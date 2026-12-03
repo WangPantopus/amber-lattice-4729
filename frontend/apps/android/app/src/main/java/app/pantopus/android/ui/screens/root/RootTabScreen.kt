@@ -118,6 +118,7 @@ import app.pantopus.android.ui.screens.businesses.BusinessAccessGate
 import app.pantopus.android.ui.screens.businesses.MyBusinessesScreen
 import app.pantopus.android.ui.screens.businesses.canOpenInvoices
 import app.pantopus.android.ui.screens.businesses.canOpenLegal
+import app.pantopus.android.ui.screens.businesses.canOpenMoney
 import app.pantopus.android.ui.screens.businesses.canOpenPayments
 import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimScreen
 import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimViewModel
@@ -127,6 +128,10 @@ import app.pantopus.android.ui.screens.businesses.invoices.BusinessInvoicesScree
 import app.pantopus.android.ui.screens.businesses.legal.BusinessLegalScreen
 import app.pantopus.android.ui.screens.businesses.locations.BUSINESS_LOCATIONS_BUSINESS_ID_KEY
 import app.pantopus.android.ui.screens.businesses.locations.BusinessLocationsScreen
+import app.pantopus.android.ui.screens.businesses.money.BUSINESS_CUSTOMERS_FILTER_KEY
+import app.pantopus.android.ui.screens.businesses.money.BusinessCustomersScreen
+import app.pantopus.android.ui.screens.businesses.money.BusinessMoneyScreen
+import app.pantopus.android.ui.screens.businesses.money.BusinessStatementScreen
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.BusinessOwnerScreen
 import app.pantopus.android.ui.screens.businesses.page_blocks.BusinessPageBlocksScreen
 import app.pantopus.android.ui.screens.businesses.page_blocks.PAGE_BLOCKS_BUSINESS_ID_KEY
@@ -548,6 +553,8 @@ import app.pantopus.android.ui.screens.settings.about.AboutScreen
 import app.pantopus.android.ui.screens.settings.blocks.BlockedUsersScreen
 import app.pantopus.android.ui.screens.settings.data_export.DataExportScreen
 import app.pantopus.android.ui.screens.settings.help.HelpCenterScreen
+import app.pantopus.android.ui.screens.settings.help.SendFeedbackScreen
+import app.pantopus.android.ui.screens.settings.knownbusinesses.BusinessesThatKnowMeScreen
 import app.pantopus.android.ui.screens.settings.legal.LegalContentScreen
 import app.pantopus.android.ui.screens.settings.legal.LegalDocument
 import app.pantopus.android.ui.screens.settings.legal.LegalEmptyState
@@ -1233,6 +1240,9 @@ private object ChildRoutes {
     /** Privacy preferences (T3.1). */
     const val SETTINGS_PRIVACY = "settings/privacy"
 
+    /** Wave A — Privacy → "Businesses that know me" (board U1). */
+    const val SETTINGS_BUSINESSES_THAT_KNOW_ME = "settings/privacy/businesses"
+
     /** P8 / T6.2c — Settings → Blocked users. */
     const val SETTINGS_BLOCKED_USERS = "settings/blocks"
 
@@ -1247,6 +1257,9 @@ private object ChildRoutes {
 
     /** P8 / T6.2c — Settings → Help (static FAQ + contact CTA). */
     const val SETTINGS_HELP = "settings/help"
+
+    /** Settings → Help → Send feedback: the in-app feedback form (Google Play's Child Safety Standards policy). */
+    const val SETTINGS_FEEDBACK = "settings/help/feedback"
 
     /** Help's “Tips for each screen” (guidance cards, spec §4): the tab cards, each shown again on a tap. */
     const val GUIDANCE_TIPS = "settings/help/tips"
@@ -2312,6 +2325,24 @@ private object ChildRoutes {
     const val BUSINESS_INVOICES_OWNER = "businesses/{$BUSINESS_OWNER_ID_KEY}/invoices"
 
     fun businessInvoicesOwner(businessId: String): String = "businesses/$businessId/invoices"
+
+    /** Wave A — the Money hub (`finance.view`). Reuses [BUSINESS_OWNER_ID_KEY]. */
+    const val BUSINESS_MONEY = "businesses/{$BUSINESS_OWNER_ID_KEY}/money"
+
+    fun businessMoney(businessId: String): String = "businesses/$businessId/money"
+
+    /** Wave A — the statement on a phone (board M2). Reuses [BUSINESS_OWNER_ID_KEY]. */
+    const val BUSINESS_STATEMENT = "businesses/{$BUSINESS_OWNER_ID_KEY}/money/statement"
+
+    fun businessStatement(businessId: String): String = "businesses/$businessId/money/statement"
+
+    /** Wave A — People you know (board M3), optionally opening on a chip (`new`). Reuses [BUSINESS_OWNER_ID_KEY]. */
+    const val BUSINESS_CUSTOMERS = "businesses/{$BUSINESS_OWNER_ID_KEY}/money/customers?filter={${BUSINESS_CUSTOMERS_FILTER_KEY}}"
+
+    fun businessCustomers(
+        businessId: String,
+        filter: String? = null,
+    ): String = "businesses/$businessId/money/customers" + (filter?.let { "?filter=$it" } ?: "")
 
     /**
      * Fast business onboarding: Find your business in claim mode for an existing business, from its dashboard's
@@ -7294,7 +7325,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenPrivacyPolicy = {
                             navController.navigate(ChildRoutes.settingsLegalContent(LegalDocument.Privacy.rowId))
                         },
+                        onOpenBusinessesThatKnowMe = { navController.navigate(ChildRoutes.SETTINGS_BUSINESSES_THAT_KNOW_ME) },
                     )
+                }
+                composable(ChildRoutes.SETTINGS_BUSINESSES_THAT_KNOW_ME) {
+                    BusinessesThatKnowMeScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ChildRoutes.SETTINGS_BLOCKED_USERS) {
                     BlockedUsersScreen(onBack = { navController.popBackStack() })
@@ -7339,11 +7374,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onEmailSupport = {
                             showsEmailFallback = !context.openMailto("mailto:support@pantopus.com?subject=Help")
                         },
+                        onSendFeedback = { navController.navigate(ChildRoutes.SETTINGS_FEEDBACK) },
                         onOpenTips = { navController.navigate(ChildRoutes.GUIDANCE_TIPS) }.takeIf { guidance?.tipsAvailable() == true },
                     )
                     if (showsEmailFallback) {
                         EmailFallbackDialog("support@pantopus.com") { showsEmailFallback = false }
                     }
+                }
+                composable(ChildRoutes.SETTINGS_FEEDBACK) {
+                    SendFeedbackScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ChildRoutes.GUIDANCE_TIPS) {
                     GuidanceTipsScreen(onBack = { navController.popBackStack() })
@@ -8259,6 +8298,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(ChildRoutes.businessInvoicesOwner(businessId))
                         },
                         onOpenLegal = { navController.navigate(ChildRoutes.businessLegal(businessId)) },
+                        onOpenMoney = { navController.navigate(ChildRoutes.businessMoney(businessId)) },
                         onClaim = { navController.navigate(ChildRoutes.businessClaim(businessId)) },
                         onOpenFile = { navController.navigate(ChildRoutes.businessFile(businessId)) },
                         onOpenChatRoom = { roomId, name, _ ->
@@ -8299,12 +8339,84 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     route = ChildRoutes.BUSINESS_INVOICES_OWNER,
                     arguments = listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }),
                 ) {
+                    val businessId = it.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY).orEmpty()
                     BusinessAccessGate(
                         title = "Invoices",
-                        refusal = "You don't have permission to bill for this business.",
-                        allows = { it.canOpenInvoices },
+                        refusal = "You don't have permission to see this business's invoices.",
+                        allows = { access -> access.canOpenInvoices },
                         onBack = { navController.popBackStack() },
-                    ) { BusinessInvoicesScreen(onBack = { navController.popBackStack() }) }
+                    ) { access ->
+                        BusinessInvoicesScreen(
+                            onBack = { navController.popBackStack() },
+                            canManage = access.allows(BusinessPermission.FINANCE_MANAGE),
+                            canOpenPayouts = access.canOpenPayments,
+                            onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
+                        )
+                    }
+                }
+                composable(
+                    route = ChildRoutes.BUSINESS_MONEY,
+                    arguments = listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }),
+                ) {
+                    val businessId = it.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY).orEmpty()
+                    BusinessAccessGate(
+                        title = "Money",
+                        refusal = "You don't have permission to see this business's money.",
+                        allows = { access -> access.canOpenMoney },
+                        onBack = { navController.popBackStack() },
+                    ) { access ->
+                        BusinessMoneyScreen(
+                            canOpenPayouts = access.canOpenPayments,
+                            onBack = { navController.popBackStack() },
+                            onOpenInvoices = { navController.navigate(ChildRoutes.businessInvoicesOwner(businessId)) },
+                            onOpenStatement = { navController.navigate(ChildRoutes.businessStatement(businessId)) },
+                            onOpenCustomers = { navController.navigate(ChildRoutes.businessCustomers(businessId)) },
+                            onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
+                        )
+                    }
+                }
+                composable(
+                    route = ChildRoutes.BUSINESS_STATEMENT,
+                    arguments = listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }),
+                ) {
+                    val businessId = it.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY).orEmpty()
+                    BusinessAccessGate(
+                        title = "Statement",
+                        refusal = "You don't have permission to see this business's statement.",
+                        allows = { access -> access.canOpenMoney },
+                        onBack = { navController.popBackStack() },
+                    ) {
+                        BusinessStatementScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenNewCustomers = { navController.navigate(ChildRoutes.businessCustomers(businessId, filter = "new")) },
+                        )
+                    }
+                }
+                composable(
+                    route = ChildRoutes.BUSINESS_CUSTOMERS,
+                    arguments =
+                        listOf(
+                            navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType },
+                            navArgument(BUSINESS_CUSTOMERS_FILTER_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
+                ) {
+                    val businessId = it.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY).orEmpty()
+                    BusinessAccessGate(
+                        title = "People you know",
+                        refusal = "You don't have permission to see this business's customers.",
+                        allows = { access -> access.canOpenMoney && access.allows(BusinessPermission.INSIGHTS_VIEW) },
+                        onBack = { navController.popBackStack() },
+                    ) { access ->
+                        BusinessCustomersScreen(
+                            canOpenPayouts = access.canOpenPayments,
+                            onBack = { navController.popBackStack() },
+                            onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.BUSINESS_LEGAL,

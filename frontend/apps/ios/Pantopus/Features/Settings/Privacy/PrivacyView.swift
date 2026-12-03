@@ -42,6 +42,8 @@ public struct PrivacyView: View {
             neighbors.onToast = { [weak viewModel] toast in viewModel?.toast = toast }
             await neighbors.load()
         }
+        // "Businesses that know me" shows only while its list answers (404 while the feature is off).
+        .task { await viewModel.loadKnownBusinessesRow() }
         .sheet(
             isPresented: $showsEditor,
             onDismiss: { Task { await neighbors.load() } },

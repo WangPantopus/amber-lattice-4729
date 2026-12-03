@@ -133,7 +133,8 @@ struct MagazineAlertStrip: View {
     }
 }
 
-/// "Coming up around <Town>": local calendars' events, each with "+ Cal".
+/// "Coming up around <Town>": local calendars' events, each with "+ Cal", and its story's picture in a 56 pt tile
+/// beside the title when it has one.
 struct MagazineComingUp: View {
     let title: String
     let events: [AroundYouUpcomingDTO]
@@ -141,6 +142,7 @@ struct MagazineComingUp: View {
     let onAdd: @MainActor (AroundYouUpcomingDTO) -> Void
     let onOpen: @MainActor (AroundYouUpcomingDTO) -> Void
     @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 224
+    @ScaledMetric(relativeTo: .body) private var tileSide: CGFloat = 56
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -166,36 +168,33 @@ struct MagazineComingUp: View {
         let isAdded = added.contains(event.id)
         return VStack(alignment: .leading, spacing: Spacing.s2) {
             Button { onOpen(event) } label: {
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text(MagazineTime.dayChip(event.startsAt, timezone: event.timezone))
-                        .scaledFont(10, weight: .bold, relativeTo: .caption2)
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .padding(.horizontal, Spacing.s2)
-                        .padding(.vertical, 2)
-                        .background(Theme.Color.primary100, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                        .padding(.bottom, Spacing.s1)
-                    Text(event.title)
-                        .scaledFont(12, weight: .bold, relativeTo: .caption)
-                        .foregroundStyle(Theme.Color.appText)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let place = event.placeLabel {
-                        Text(place)
-                            .scaledFont(11, relativeTo: .caption2)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(1)
+                HStack(alignment: .top, spacing: Spacing.s2) {
+                    eventText(event)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let picture = event.thumbnail?.webURL {
+                        // An event's picture that can't load leaves the calendar glyph in its place.
+                        MagazineThumbTile(
+                            picture: picture,
+                            side: tileSide,
+                            icon: .calendarDays,
+                            identifier: "aroundYouUpcomingThumb_\(event.id)"
+                        )
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(event.storyId == nil && event.url == nil)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(
-                [event.title, MagazineTime.dayChip(event.startsAt, timezone: event.timezone), event.placeLabel, event.sourceName]
-                    .compactMap { $0 }.joined(separator: ", ")
+                [
+                    event.title,
+                    MagazineTime.upcomingDay(event),
+                    event.placeLabel,
+                    event.sourceName,
+                    event.thumbnail?.webURL == nil ? nil : event.thumbnail?.creditText
+                ]
+                .compactMap { $0 }.joined(separator: ", ")
             )
             Spacer(minLength: 0)
             Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
@@ -228,6 +227,31 @@ struct MagazineComingUp: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+    }
+
+    /// The event's day ("Through Sun, Jan 4" for one under way), its title and its place.
+    private func eventText(_ event: AroundYouUpcomingDTO) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            Text(MagazineTime.upcomingDay(event))
+                .scaledFont(10, weight: .bold, relativeTo: .caption2)
+                .foregroundStyle(Theme.Color.primaryInk)
+                .padding(.horizontal, Spacing.s2)
+                .padding(.vertical, 2)
+                .background(Theme.Color.primary100, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .padding(.bottom, Spacing.s1)
+            Text(event.title)
+                .scaledFont(12, weight: .bold, relativeTo: .caption)
+                .foregroundStyle(Theme.Color.appText)
+                .multilineTextAlignment(.leading)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            if let place = event.placeLabel {
+                Text(place)
+                    .scaledFont(11, relativeTo: .caption2)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .lineLimit(1)
+            }
+        }
     }
 }
 

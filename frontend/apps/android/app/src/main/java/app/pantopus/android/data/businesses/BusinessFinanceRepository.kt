@@ -57,13 +57,14 @@ open class BusinessFinanceRepository
 
         // ─── Invoicing ────────────────────────────────────────────────
 
-        /** `GET /{id}/invoices` — paged, newest-first, optional status filter. */
+        /** `GET /{id}/invoices` — paged, newest-first, optional status and way (`invoice` · `pay_link` · `counter_qr`) filters. */
         open suspend fun invoices(
             businessId: String,
             page: Int,
             pageSize: Int,
             status: String?,
-        ): NetworkResult<BusinessInvoiceListResponse> = safeApiCall { api.invoices(businessId, page, pageSize, status) }
+            way: String? = null,
+        ): NetworkResult<BusinessInvoiceListResponse> = safeApiCall { api.invoices(businessId, page, pageSize, status, way) }
 
         /** `GET /{id}/invoice-recipients` — the people the crew already knows, for the recipient picker. */
         open suspend fun invoiceRecipients(

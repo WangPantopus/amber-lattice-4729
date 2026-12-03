@@ -20,6 +20,7 @@ import app.pantopus.android.data.api.models.aroundyou.StoryMediaItemDto
 import app.pantopus.android.data.api.models.aroundyou.StoryReactionDto
 import app.pantopus.android.data.api.models.aroundyou.StorySourceDto
 import app.pantopus.android.data.api.models.aroundyou.StorySourcePreviewDto
+import app.pantopus.android.data.api.models.aroundyou.StoryThumbnailDto
 import app.pantopus.android.data.api.models.aroundyou.StoryTimelineEntryDto
 import app.pantopus.android.data.api.models.common.TolerantJsonAdapterFactory
 import app.pantopus.android.data.api.models.feed.AroundYouStoryFacts
@@ -63,6 +64,7 @@ import app.pantopus.android.data.api.services.BusinessFinanceApi
 import app.pantopus.android.data.api.services.BusinessFoundingApi
 import app.pantopus.android.data.api.services.BusinessInboxApi
 import app.pantopus.android.data.api.services.BusinessInvoicesApi
+import app.pantopus.android.data.api.services.BusinessMoneyApi
 import app.pantopus.android.data.api.services.BusinessPagesApi
 import app.pantopus.android.data.api.services.BusinessPostsApi
 import app.pantopus.android.data.api.services.BusinessTeamApi
@@ -156,6 +158,7 @@ import app.pantopus.android.data.api.services.SchedulingApi
 import app.pantopus.android.data.api.services.SchedulingPublicApi
 import app.pantopus.android.data.api.services.SportsApi
 import app.pantopus.android.data.api.services.StudioApi
+import app.pantopus.android.data.api.services.SupportFeedbackApi
 import app.pantopus.android.data.api.services.SupportTrainActionsApi
 import app.pantopus.android.data.api.services.SupportTrainsApi
 import app.pantopus.android.data.api.services.TenantApi
@@ -280,6 +283,7 @@ object NetworkModule {
                         StoryTimelineEntryDto::class.java,
                         StorySourceDto::class.java,
                         LocalBriefDto::class.java,
+                        StoryThumbnailDto::class.java,
                     ),
                     // A post's quoted post and its "reposted" line read as none when they can't be read (contract §9).
                     // The lookup's order and money parts likewise: the lookup still shows in the built-in order.
@@ -304,6 +308,8 @@ object NetworkModule {
                             StoryActionItemDto::class.java,
                             StoryBriefDto::class.java,
                             StoryLinkDto::class.java,
+                            // A story's picture (CONTRACT §7b): one that can't be read is none; the card keeps its tile.
+                            StoryThumbnailDto::class.java,
                         ),
                 ),
             )
@@ -550,6 +556,10 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideBusinessFinanceApi(retrofit: Retrofit): BusinessFinanceApi = retrofit.create(BusinessFinanceApi::class.java)
+
+    /** Wave A business money: the Money hub, pay-links, refunds, statement, people you know, businesses that know me. */
+    @Provides @Singleton
+    fun provideBusinessMoneyApi(retrofit: Retrofit): BusinessMoneyApi = retrofit.create(BusinessMoneyApi::class.java)
 
     @Provides @Singleton
     fun provideBusinessTeamApi(retrofit: Retrofit): BusinessTeamApi = retrofit.create(BusinessTeamApi::class.java)
@@ -839,6 +849,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideAccountDeletionApi(retrofit: Retrofit): AccountDeletionApi = retrofit.create(AccountDeletionApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideSupportFeedbackApi(retrofit: Retrofit): SupportFeedbackApi = retrofit.create(SupportFeedbackApi::class.java)
 
     @Provides
     @Singleton

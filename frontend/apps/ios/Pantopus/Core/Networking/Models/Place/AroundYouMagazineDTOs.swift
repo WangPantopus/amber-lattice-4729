@@ -68,14 +68,6 @@ public struct AroundYouActionItemDTO: Decodable, Sendable, Hashable {
     }
 }
 
-/// A picture the story may show, with its credit and license.
-public struct AroundYouMediaDTO: Decodable, Sendable, Hashable {
-    public let url: String
-    public let alt: String?
-    public let credit: String?
-    public let license: String?
-}
-
 /// The top of a story: a map of where it is, a number that sums it up, licensed pictures, or a typographic masthead.
 public enum AroundYouHeroDTO: Decodable, Sendable, Hashable {
     case map(Map)
@@ -236,13 +228,15 @@ public struct AroundYouStoryCardDTO: Decodable, Sendable, Hashable, Identifiable
     public let publishedAt: String
     public let updatedAt: String?
     public let hero: AroundYouHeroDTO?
+    /// The story's first picture, for its tile and its card (nil without one, or from a server before §7b).
+    public let thumbnail: AroundYouThumbnailDTO?
     public let actionItem: AroundYouActionItemDTO?
     public let reactionPalette: [AroundYouReactionDTO]
     /// The story's post in the feed's shape: its reactions, the viewer's own, replies, reposts and Saved.
     public let post: FeedPostDTO?
 
     enum CodingKeys: String, CodingKey {
-        case id, slug, headline, dek, topic, topics, hero, post
+        case id, slug, headline, dek, topic, topics, hero, post, thumbnail
         case postId = "post_id"
         case shareURL = "share_url"
         case topicLabel = "topic_label"
@@ -289,9 +283,25 @@ public struct AroundYouStoryCardDTO: Decodable, Sendable, Hashable, Identifiable
         publishedAt = c.lenient(String.self, forKey: .publishedAt) ?? ""
         updatedAt = c.lenient(String.self, forKey: .updatedAt)
         hero = c.lenient(AroundYouHeroDTO.self, forKey: .hero)
+        thumbnail = c.lenient(AroundYouThumbnailDTO.self, forKey: .thumbnail)
         actionItem = c.lenient(AroundYouActionItemDTO.self, forKey: .actionItem)
         reactionPalette = c.lossyList(AroundYouReactionDTO.self, forKey: .reactionPalette)
         post = c.lenient(FeedPostDTO.self, forKey: .post)
+    }
+
+    /// The story's picture for a tile or a card: its thumbnail, else its hero's first picture (a server before
+    /// `thumbnail` sent pictures only in the hero).
+    public var picture: AroundYouThumbnailDTO? {
+        if let thumbnail { return thumbnail }
+        guard case let .media(items)? = hero, let first = items.first else { return nil }
+        return AroundYouThumbnailDTO(url: first.url, credit: first.creditText)
+    }
+
+    /// The pictures the lead card shows: the hero's, else the thumbnail alone (a picture wins the hero, §7b).
+    public var pictures: [AroundYouMediaDTO]? {
+        if case let .media(items)? = hero { return items }
+        guard let thumbnail else { return nil }
+        return [AroundYouMediaDTO(url: thumbnail.url, alt: headline, credit: thumbnail.credit, license: nil, link: nil)]
     }
 
     /// A civic brief (written from official sources in full).
@@ -439,9 +449,11 @@ public struct AroundYouUpcomingDTO: Decodable, Sendable, Hashable, Identifiable 
     public let timezone: String?
     public let sourceName: String?
     public let url: String?
+    /// Its story's first picture (AYM contract §7b); nil without one, or from a server before it.
+    public let thumbnail: AroundYouThumbnailDTO?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, timezone, url, location
+        case id, title, timezone, url, location, thumbnail
         case storyId = "story_id"
         case postId = "post_id"
         case placeLabel = "place_label"
@@ -465,6 +477,7 @@ public struct AroundYouUpcomingDTO: Decodable, Sendable, Hashable, Identifiable 
         timezone = c.lenient(String.self, forKey: .timezone)
         sourceName = c.lenient(String.self, forKey: .sourceName)
         url = c.lenient(String.self, forKey: .url)
+        thumbnail = c.lenient(AroundYouThumbnailDTO.self, forKey: .thumbnail)
     }
 }
 

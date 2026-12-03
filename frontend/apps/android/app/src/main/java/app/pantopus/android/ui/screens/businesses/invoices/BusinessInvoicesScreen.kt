@@ -11,20 +11,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -45,26 +38,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.pantopus.android.core.identity.MadeUpUsername
-import app.pantopus.android.data.api.models.businesses.InvoiceRecipientDto
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.OfflineBannerHost
-import app.pantopus.android.ui.components.PantopusTextField
-import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
-import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.businesses.money.BusinessPaymentDetailViewModel
+import app.pantopus.android.ui.screens.businesses.money.KindBadge
+import app.pantopus.android.ui.screens.businesses.money.LinkActions
+import app.pantopus.android.ui.screens.businesses.money.PaymentDetailSheetHost
+import app.pantopus.android.ui.screens.businesses.money.SendMoneySheet
+import app.pantopus.android.ui.screens.businesses.money.SendMoneyViewModel
+import app.pantopus.android.ui.screens.businesses.money.SendTab
 import app.pantopus.android.ui.screens.businesses.payments.ActionToast
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBarAction
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
-import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
@@ -81,18 +74,35 @@ const val BUSINESS_INVOICES_TAG = "businessInvoices.screen"
 @Composable
 fun BusinessInvoicesScreen(
     onBack: () -> Unit,
+    /** `finance.manage`: sending and voiding. Without it the list is read-only, as the server's rules are. */
+    canManage: Boolean = false,
+    canOpenPayouts: Boolean = false,
+    onOpenPayouts: () -> Unit = {},
     viewModel: BusinessInvoicesViewModel = hiltViewModel(),
+    sendViewModel: SendMoneyViewModel = hiltViewModel(),
+    paymentViewModel: BusinessPaymentDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val action by viewModel.action.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val online by viewModel.isOnline.collectAsStateWithLifecycle()
+    val paymentsOn by viewModel.paymentsOn.collectAsStateWithLifecycle()
 
     var showCreateSheet by remember { mutableStateOf(false) }
     var voidTarget by remember { mutableStateOf<BusinessInvoiceRow?>(null) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val openSend = {
+        sendViewModel.open(SendTab.Named)
+        showCreateSheet = true
+    }
 
     LaunchedEffect(Unit) { viewModel.load() }
+    LaunchedEffect(Unit) {
+        sendViewModel.sent.collect {
+            viewModel.showSucceeded(it)
+            viewModel.refresh()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag(BUSINESS_INVOICES_TAG)) {
         Column(Modifier.fillMaxSize()) {
@@ -103,8 +113,8 @@ fun BusinessInvoicesScreen(
                     ContentDetailTopBarAction(
                         icon = PantopusIcon.Plus,
                         contentDescription = "New invoice",
-                        onClick = { showCreateSheet = true },
-                    ),
+                        onClick = openSend,
+                    ).takeIf { canManage },
             )
             OfflineBannerHost(isOffline = !online) {
                 Column(Modifier.fillMaxSize()) {
@@ -116,7 +126,10 @@ fun BusinessInvoicesScreen(
                                 rows = current.rows,
                                 pageError = current.pageError,
                                 onEndReached = viewModel::loadMoreIfNeeded,
-                                onVoid = { voidTarget = it },
+                                onVoid = ({ row: BusinessInvoiceRow -> voidTarget = row }).takeIf { canManage },
+                                // A paid row opens its payment only while the business's payment reads are on.
+                                onOpenPayment = paymentViewModel::open.takeIf { paymentsOn },
+                                onCopied = { viewModel.showSucceeded("Link copied.") },
                             )
                         BusinessInvoicesUiState.Empty ->
                             EmptyState(
@@ -128,8 +141,8 @@ fun BusinessInvoicesScreen(
                                         "No ${filter.label.lowercase()} invoices"
                                     },
                                 subcopy = "Create an invoice to bill a customer after service delivery.",
-                                ctaTitle = "New invoice",
-                                onCta = { showCreateSheet = true },
+                                ctaTitle = "New invoice".takeIf { canManage },
+                                onCta = openSend.takeIf { canManage },
                                 tint = PantopusColors.businessBg,
                                 accent = PantopusColors.business,
                                 modifier = Modifier.testTag("businessInvoices.empty"),
@@ -203,9 +216,22 @@ fun BusinessInvoicesScreen(
             sheetState = sheetState,
             containerColor = PantopusColors.appBg,
         ) {
-            CreateInvoiceSheet(viewModel = viewModel, onDismiss = { showCreateSheet = false })
+            SendMoneySheet(
+                viewModel = sendViewModel,
+                canOpenPayouts = canOpenPayouts,
+                onOpenPayouts = {
+                    showCreateSheet = false
+                    onOpenPayouts()
+                },
+                onDismiss = { showCreateSheet = false },
+                onCopied = { viewModel.showSucceeded("Link copied.") },
+            )
         }
     }
+    PaymentDetailSheetHost(viewModel = paymentViewModel, onRefunded = {
+        viewModel.showSucceeded(it)
+        viewModel.refresh()
+    })
 }
 
 // ─── Filter chips ─────────────────────────────────────────────────────
@@ -267,7 +293,9 @@ private fun InvoicesList(
     rows: List<BusinessInvoiceRow>,
     pageError: String?,
     onEndReached: () -> Unit,
-    onVoid: (BusinessInvoiceRow) -> Unit,
+    onVoid: ((BusinessInvoiceRow) -> Unit)?,
+    onOpenPayment: ((String) -> Unit)?,
+    onCopied: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("businessInvoices.list"),
@@ -275,7 +303,12 @@ private fun InvoicesList(
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         items(rows, key = { it.id }) { row ->
-            InvoiceCard(row = row, onVoid = { onVoid(row) })
+            InvoiceCard(
+                row = row,
+                onVoid = onVoid?.let { void -> { void(row) } },
+                onOpenPayment = row.paymentId?.let { id -> onOpenPayment?.let { open -> { open(id) } } },
+                onCopied = onCopied,
+            )
             if (row.id == rows.lastOrNull()?.id) {
                 LaunchedEffect(row.id) { onEndReached() }
             }
@@ -294,7 +327,9 @@ private fun InvoicesList(
 @Composable
 private fun InvoiceCard(
     row: BusinessInvoiceRow,
-    onVoid: () -> Unit,
+    onVoid: (() -> Unit)?,
+    onOpenPayment: (() -> Unit)?,
+    onCopied: () -> Unit,
 ) {
     Column(
         modifier =
@@ -303,6 +338,7 @@ private fun InvoiceCard(
                 .clip(RoundedCornerShape(Radii.lg))
                 .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
                 .background(PantopusColors.appSurface)
+                .then(if (onOpenPayment != null) Modifier.clickable(onClick = onOpenPayment) else Modifier)
                 .padding(14.dp)
                 .testTag("businessInvoices.row.${row.id}"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -331,6 +367,7 @@ private fun InvoiceCard(
                 StatusPill(status = row.status, label = row.statusLabel)
             }
         }
+        if (row.kind != "invoice") KindBadge(row.kind)
 
         row.memo?.let { memo ->
             Text(
@@ -350,13 +387,27 @@ private fun InvoiceCard(
                     Text(text = item.amountLabel, color = PantopusColors.appTextSecondary, fontSize = 13.sp)
                 }
             }
+            row.taxLabel?.let { tax ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(text = "Sales tax", color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+                    Text(text = tax, color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+                }
+            }
+            row.tipLabel?.let { tip ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(text = "Tip", color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+                    Text(text = tip, color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(text = "Platform fee", color = PantopusColors.appTextMuted, fontSize = 12.sp)
                 Text(text = row.feeLabel, color = PantopusColors.appTextMuted, fontSize = 12.sp)
             }
         }
 
-        if (row.canVoid) {
+        row.payLinkUrl?.let { url -> LinkActions(url = url, onCopied = onCopied, testTagPrefix = "businessInvoices.link.${row.id}") }
+
+        if (row.canVoid && onVoid != null) {
             Text(
                 text = "Void invoice",
                 color = PantopusColors.error,
@@ -405,352 +456,4 @@ private fun statusBackground(status: String): Color =
         "overdue" -> PantopusColors.warningBg
         "sent", "viewed" -> PantopusColors.infoBg
         else -> PantopusColors.appBorderSubtle
-    }
-
-// ─── Create sheet ─────────────────────────────────────────────────────
-
-/**
- * "New invoice" — recipient + 1..50 line items (description / unit amount /
- * quantity) + optional due date and memo. The client never computes a
- * total; the server derives subtotal / fee / total from the line items
- * (`backend/routes/businesses.js:4789`).
- */
-@Composable
-private fun CreateInvoiceSheet(
-    viewModel: BusinessInvoicesViewModel,
-    onDismiss: () -> Unit,
-) {
-    val recipient by viewModel.recipient.collectAsStateWithLifecycle()
-    val recipientQuery by viewModel.recipientQuery.collectAsStateWithLifecycle()
-    val recipientOptions by viewModel.recipientOptions.collectAsStateWithLifecycle()
-    val isSearchingRecipients by viewModel.isSearchingRecipients.collectAsStateWithLifecycle()
-    val recipientSearchError by viewModel.recipientSearchError.collectAsStateWithLifecycle()
-    val dueDate by viewModel.dueDate.collectAsStateWithLifecycle()
-    val memo by viewModel.memo.collectAsStateWithLifecycle()
-    val lineItems by viewModel.lineItems.collectAsStateWithLifecycle()
-    val isCreating by viewModel.isCreating.collectAsStateWithLifecycle()
-    val createError by viewModel.createError.collectAsStateWithLifecycle()
-
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .imePadding()
-                .navigationBarsPadding()
-                .padding(Spacing.s4)
-                .testTag("createInvoice.sheet"),
-        verticalArrangement = Arrangement.spacedBy(Spacing.s4),
-    ) {
-        Text(
-            text = "New invoice",
-            color = PantopusColors.appText,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-        )
-
-        LaunchedEffect(Unit) { viewModel.searchRecipients(immediately = true) }
-
-        RecipientPicker(
-            recipient = recipient,
-            query = recipientQuery,
-            options = recipientOptions,
-            isSearching = isSearchingRecipients,
-            error = recipientSearchError,
-            onRetry = { viewModel.searchRecipients(immediately = true) },
-            onQueryChange = viewModel::setRecipientQuery,
-            onSelect = viewModel::selectRecipient,
-            onClear = viewModel::clearRecipient,
-        )
-
-        Text(
-            text = "LINE ITEMS",
-            color = PantopusColors.appTextSecondary,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp,
-        )
-
-        lineItems.forEach { item ->
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(Radii.md))
-                        .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.md))
-                        .background(PantopusColors.appSurface)
-                        .padding(Spacing.s3),
-                verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    PantopusTextField(
-                        label = "Description",
-                        value = item.description,
-                        onValueChange = { viewModel.updateLineItem(item.key, description = it) },
-                        placeholder = "What are you billing for?",
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (lineItems.size > 1) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .padding(top = 18.dp)
-                                    .clickable { viewModel.removeLineItem(item.key) }
-                                    .testTag("createInvoice.removeLineItem"),
-                        ) {
-                            PantopusIconImage(
-                                icon = PantopusIcon.Trash2,
-                                contentDescription = "Remove line item",
-                                size = 18.dp,
-                                tint = PantopusColors.error,
-                            )
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    PantopusTextField(
-                        label = "Amount",
-                        value = item.amount,
-                        onValueChange = { viewModel.updateLineItem(item.key, amount = it) },
-                        placeholder = "0.00",
-                        keyboardType = KeyboardType.Decimal,
-                        modifier = Modifier.weight(1f),
-                    )
-                    PantopusTextField(
-                        label = "Qty",
-                        value = item.quantity,
-                        onValueChange = { viewModel.updateLineItem(item.key, quantity = it) },
-                        placeholder = "1",
-                        keyboardType = KeyboardType.Number,
-                        modifier = Modifier.width(84.dp),
-                    )
-                }
-            }
-        }
-
-        Row(
-            modifier =
-                Modifier
-                    .clickable { viewModel.addLineItem() }
-                    .testTag("createInvoice.addLineItem"),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PantopusIconImage(
-                icon = PantopusIcon.PlusCircle,
-                contentDescription = null,
-                size = 18.dp,
-                tint = PantopusColors.business,
-            )
-            Text(
-                text = "Add line item",
-                color = PantopusColors.business,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-
-        PantopusTextField(
-            label = "Due date (optional)",
-            value = dueDate,
-            onValueChange = viewModel::setDueDate,
-            placeholder = "YYYY-MM-DD",
-            fieldTestTag = "createInvoice.dueDate",
-        )
-
-        PantopusTextField(
-            label = "Memo (optional)",
-            value = memo,
-            onValueChange = viewModel::setMemo,
-            placeholder = "Note to recipient…",
-            fieldTestTag = "createInvoice.memo",
-        )
-
-        createError?.let { error ->
-            Text(
-                text = error,
-                color = PantopusColors.error,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.testTag("createInvoice.error"),
-            )
-        }
-
-        PrimaryButton(
-            title = "Send invoice",
-            onClick = { viewModel.createInvoice(onSent = onDismiss) },
-            isLoading = isCreating,
-            modifier = Modifier.fillMaxWidth().testTag("createInvoice.submit"),
-        )
-
-        Spacer(Modifier.height(Spacing.s10))
-    }
-}
-
-/**
- * The invoice's recipient, picked from the people this crew already knows
- * (`GET …/invoice-recipients`); their id is what's sent. Mirrors iOS
- * `CreateBusinessInvoiceSheet.recipientSection` and the web `InvoicesTab`.
- */
-@Composable
-private fun RecipientPicker(
-    recipient: InvoiceRecipientDto?,
-    query: String,
-    options: List<InvoiceRecipientDto>,
-    isSearching: Boolean,
-    error: String?,
-    onRetry: () -> Unit,
-    onQueryChange: (String) -> Unit,
-    onSelect: (InvoiceRecipientDto) -> Unit,
-    onClear: () -> Unit,
-) {
-    if (recipient != null) {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = "Recipient", color = PantopusColors.appTextSecondary, fontSize = 12.sp)
-                Text(text = "*", color = PantopusColors.error, fontSize = 12.sp)
-            }
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(Radii.md))
-                        .background(PantopusColors.appSurface)
-                        .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.md))
-                        .padding(Spacing.s3)
-                        .testTag("createInvoice.recipient.chosen"),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RecipientInitials(recipient.name)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = recipient.name,
-                        color = PantopusColors.appText,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                    MadeUpUsername.handle(recipient.username)?.let { handle ->
-                        Text(text = handle, color = PantopusColors.appTextSecondary, fontSize = 11.5.sp, maxLines = 1)
-                    }
-                }
-                Box(
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(Radii.pill))
-                            .clickable(onClick = onClear)
-                            .padding(Spacing.s2)
-                            .testTag("createInvoice.recipient.change"),
-                ) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.X,
-                        contentDescription = "Change recipient",
-                        size = 16.dp,
-                        tint = PantopusColors.appTextSecondary,
-                    )
-                }
-            }
-        }
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        PantopusTextField(
-            label = "Recipient",
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = "Search people you know",
-            isRequired = true,
-            fieldTestTag = "createInvoice.recipient",
-        )
-        // While typing, the first tap on a person only puts the keyboard away.
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .firstTapClosesKeyboard()
-                    .clip(RoundedCornerShape(Radii.md))
-                    .background(PantopusColors.appSurface)
-                    .border(1.dp, PantopusColors.appBorderSubtle, RoundedCornerShape(Radii.md)),
-        ) {
-            if (error != null) {
-                Text(text = error, color = PantopusColors.error, modifier = Modifier.padding(Spacing.s3))
-                TextButton(onClick = onRetry) { Text("Try again") }
-            } else if (options.isEmpty()) {
-                Text(
-                    text =
-                        if (isSearching) {
-                            "Searching…"
-                        } else {
-                            "No one found. You can invoice people you’ve invoiced, booked or worked for, " +
-                                "people who messaged your business, and your connections."
-                        },
-                    color = PantopusColors.appTextMuted,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(Spacing.s3).testTag("createInvoice.recipient.empty"),
-                )
-            } else {
-                options.forEachIndexed { index, person ->
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelect(person) }
-                                .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
-                                .testTag("createInvoice.recipient.option"),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RecipientInitials(person.name)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = person.name,
-                                color = PantopusColors.appText,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text =
-                                    listOfNotNull(MadeUpUsername.handle(person.username), relationLabel(person.relation))
-                                        .joinToString(" · "),
-                                color = PantopusColors.appTextSecondary,
-                                fontSize = 11.5.sp,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    if (index < options.lastIndex) {
-                        HorizontalDivider(thickness = 1.dp, color = PantopusColors.appBorderSubtle)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecipientInitials(name: String) {
-    Box(
-        modifier = Modifier.size(32.dp).clip(RoundedCornerShape(Radii.pill)).background(PantopusColors.business),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = name.take(1).uppercase(),
-            color = PantopusColors.appTextInverse,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-}
-
-/** The row's second line after the username. */
-private fun relationLabel(relation: String): String =
-    when (relation) {
-        "invoiced" -> "Invoiced before"
-        "booked" -> "Booked with you"
-        "hired" -> "Hired you"
-        "messaged" -> "Messaged you"
-        "connection" -> "Your connection"
-        else -> ""
     }

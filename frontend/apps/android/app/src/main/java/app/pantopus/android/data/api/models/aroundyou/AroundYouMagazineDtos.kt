@@ -99,6 +99,8 @@ data class MagazineUpcomingDto(
     val url: String? = null,
     /** The whole location ("Overlook Park, 1 Main Ave, Ridgefield"), for the calendar; [placeLabel] is the card's short venue. */
     val location: String? = null,
+    /** Its story's first picture, for the card's tile; null without a story or a picture. */
+    val thumbnail: StoryThumbnailDto? = null,
 )
 
 /** One line of the coverage footer. */
@@ -144,6 +146,8 @@ data class StoryCardDto(
     @Json(name = "published_at") val publishedAt: String? = null,
     @Json(name = "updated_at") val updatedAt: String? = null,
     val hero: StoryHeroDto? = null,
+    /** The story's first picture, for its row tile, shelf card, lead card and brief rows; null when it has none. */
+    val thumbnail: StoryThumbnailDto? = null,
     @Json(name = "action_item") val actionItem: StoryActionItemDto? = null,
     /** The reactions this story offers, in order (a sensitive story's are subdued). */
     @Json(name = "reaction_palette") val reactionPalette: List<StoryReactionDto> = emptyList(),
@@ -228,13 +232,28 @@ data class StoryHeroDto(
     }
 }
 
-/** One licensed or public-domain picture, with its credit. */
+/**
+ * One picture of a photo hero, with its credit ("Photo: The Columbian") and where it is shown from ("Shown from
+ * columbian.com"). Outlet pictures are hotlinked from the outlet's own address, never copied (`CONTRACT.md` §7b).
+ */
 @JsonClass(generateAdapter = true)
 data class StoryMediaItemDto(
     val url: String,
     val alt: String = "",
     val credit: String = "",
     val license: String = "",
+    /** The article the picture comes from; a tap on the photo or its credit opens it outside the app. */
+    val link: String? = null,
+)
+
+/**
+ * A story's picture for a tile (`CONTRACT.md` §7b): the outlet's own https address, never copied, and its credit
+ * ("Photo: The Columbian"). One that can't be read reads as none.
+ */
+@JsonClass(generateAdapter = true)
+data class StoryThumbnailDto(
+    val url: String,
+    val credit: String = "",
 )
 
 /** Something to do about a story: an event, a hearing, a deadline or a closure (`CONTRACT.md` §3.1 `ActionItem`). */
@@ -356,4 +375,8 @@ data class LocalBriefDto(
     @Json(name = "topic_label") val topicLabel: String = "",
     @Json(name = "source_count") val sourceCount: Int = 0,
     val link: String? = null,
+    /** The story's first picture, for the row's tile (`CONTRACT.md` §7b); null when it has none. */
+    val thumbnail: StoryThumbnailDto? = null,
+    /** The story's topic id when known (At home makes its rows from the edition's cards); picks a failed picture's glyph. */
+    val topic: String? = null,
 )

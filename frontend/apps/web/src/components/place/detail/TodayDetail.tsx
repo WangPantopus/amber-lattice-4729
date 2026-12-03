@@ -571,6 +571,31 @@ export function placeWeatherChips(intelligence: PlaceIntelligence): string[] {
   return chips;
 }
 
+/** A slot's height: on a phone (below 640 px, where some rows wrap) and wider. */
+export type DaySlotHeight = { phone: number; wide: number };
+
+/**
+ * The room the place's day takes on Today's At home before it can be drawn: its times follow this browser's clock, so
+ * it waits for the page to come alive, and its slots hold these heights so nothing under them moves when it comes
+ * (2026-12-03; CLS 0.34 at 1,440 px before). Measured on the web at 390 and 768 px and wider; without the place's
+ * answer yet, a home's usual day. Keep in step with the parts below.
+ */
+export function placeDaySlots(intelligence: PlaceIntelligence | null): { hours: DaySlotHeight | null; conditions: DaySlotHeight; alerts: DaySlotHeight | null } {
+  const weather = intelligence ? findPlaceSection(intelligence, 'weather') : undefined;
+  const weatherData = isShown(weather) ? weather!.data as PlaceWeatherData : null;
+  const days = intelligence ? Math.min(weatherData?.daily.length ?? 0, 5) : 5;
+  const goodDay = intelligence ? findPlaceSection(intelligence, 'good_day_to') : undefined;
+  const tiles = intelligence ? (isShown(goodDay) ? (goodDay!.data as PlaceGoodDayData).tiles.length : 0) : 1;
+  // Forecast (label and source, 43 px a day), Good day to…, the air, the sun: 16 px apart.
+  const parts = (air: number, sun: number) => [days > 0 ? 52 + days * 43 : 0, tiles > 0 ? 175 : 0, air, sun].filter((height) => height > 0);
+  const total = (heights: number[]) => heights.reduce((sum, height) => sum + height, 0) + (heights.length - 1) * 16;
+  return {
+    hours: !intelligence || weatherData ? { phone: 115, wide: 115 } : null,
+    conditions: { phone: total(parts(305, 179)), wide: total(parts(267, 162)) },
+    alerts: !intelligence || findPlaceSection(intelligence, 'alerts') ? { phone: 150, wide: 131 } : null,
+  };
+}
+
 /** The hours ahead, under Today's sky. */
 export function PlaceDayHours({ intelligence }: { intelligence: PlaceIntelligence }) {
   const weather = findPlaceSection(intelligence, 'weather');
