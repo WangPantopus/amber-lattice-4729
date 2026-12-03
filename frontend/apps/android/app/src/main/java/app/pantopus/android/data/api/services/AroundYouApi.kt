@@ -1,5 +1,10 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.aroundyou.AroundYouOkDto
+import app.pantopus.android.data.api.models.aroundyou.AroundYouPreferencesBody
+import app.pantopus.android.data.api.models.aroundyou.AroundYouPreferencesDto
+import app.pantopus.android.data.api.models.aroundyou.StoryDetailDto
+import app.pantopus.android.data.api.models.aroundyou.StorySourceFeedbackBody
 import app.pantopus.android.data.api.models.saved_places.AreaAroundListBody
 import app.pantopus.android.data.api.models.saved_places.AreaTodayBody
 import app.pantopus.android.data.api.models.saved_places.AroundYouDto
@@ -9,6 +14,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -65,4 +71,35 @@ interface AroundYouApi {
     suspend fun areaAroundList(
         @Body body: AreaAroundListBody,
     ): AroundYouListPageDto
+
+    /**
+     * `GET /api/around-you/stories/:key` — route `backend/routes/aroundYou.js` (`CONTRACT.md` §3.3): a story with its
+     * Pantopus Brief, timeline and sources. [key] is the story's id, its post's id or its slug. [wait] 1 holds the
+     * answer up to 20 seconds while the brief is still being written; 404 `STORY_NOT_FOUND` when there is no such story.
+     */
+    @GET("api/around-you/stories/{key}")
+    suspend fun story(
+        @Path("key") key: String,
+        @Query("wait") wait: Int?,
+    ): StoryDetailDto
+
+    /** `GET /api/around-you/preferences` — route `backend/routes/aroundYou.js`: the muted topics and which can be muted. */
+    @GET("api/around-you/preferences")
+    suspend fun preferences(): AroundYouPreferencesDto
+
+    /**
+     * `PUT /api/around-you/preferences` — route `backend/routes/aroundYou.js`: mutes exactly [AroundYouPreferencesBody]
+     * `muted_topics` for Around you and the Morning and Evening Briefings.
+     */
+    @PUT("api/around-you/preferences")
+    suspend fun updatePreferences(
+        @Body body: AroundYouPreferencesBody,
+    ): AroundYouPreferencesDto
+
+    /** `POST /api/around-you/sources/:id/feedback` — route `backend/routes/aroundYou.js`: "Not local", "Low quality", … */
+    @POST("api/around-you/sources/{id}/feedback")
+    suspend fun sourceFeedback(
+        @Path("id") storySourceId: String,
+        @Body body: StorySourceFeedbackBody,
+    ): AroundYouOkDto
 }

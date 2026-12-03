@@ -2,6 +2,25 @@ package app.pantopus.android.di
 
 import app.pantopus.android.BuildConfig
 import app.pantopus.android.data.api.ApiService
+import app.pantopus.android.data.api.models.aroundyou.AroundYouMagazineDto
+import app.pantopus.android.data.api.models.aroundyou.LocalBriefDto
+import app.pantopus.android.data.api.models.aroundyou.MagazineAlertDto
+import app.pantopus.android.data.api.models.aroundyou.MagazineCoverageDto
+import app.pantopus.android.data.api.models.aroundyou.MagazineTopicDto
+import app.pantopus.android.data.api.models.aroundyou.MagazineUpcomingDto
+import app.pantopus.android.data.api.models.aroundyou.StoryActionItemDto
+import app.pantopus.android.data.api.models.aroundyou.StoryBriefDto
+import app.pantopus.android.data.api.models.aroundyou.StoryBriefSectionDto
+import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
+import app.pantopus.android.data.api.models.aroundyou.StoryDetailDto
+import app.pantopus.android.data.api.models.aroundyou.StoryHeroDto
+import app.pantopus.android.data.api.models.aroundyou.StoryKeyFactDto
+import app.pantopus.android.data.api.models.aroundyou.StoryLinkDto
+import app.pantopus.android.data.api.models.aroundyou.StoryMediaItemDto
+import app.pantopus.android.data.api.models.aroundyou.StoryReactionDto
+import app.pantopus.android.data.api.models.aroundyou.StorySourceDto
+import app.pantopus.android.data.api.models.aroundyou.StorySourcePreviewDto
+import app.pantopus.android.data.api.models.aroundyou.StoryTimelineEntryDto
 import app.pantopus.android.data.api.models.common.TolerantJsonAdapterFactory
 import app.pantopus.android.data.api.models.feed.AroundYouStoryFacts
 import app.pantopus.android.data.api.models.feed.FeedConversation
@@ -239,6 +258,27 @@ object NetworkModule {
                         // The lookup's glance lines and could-not-check names (LOOKUPORDER): an odd line is skipped.
                         PlacePreviewGlanceRow::class.java,
                         PlacePreviewNotChecked::class.java,
+                        // Around you's magazine and Story Reader (CONTRACT §3): one story, source, chip or line that
+                        // can't be read is left out; a field sent as null takes its default.
+                        AroundYouMagazineDto::class.java,
+                        MagazineTopicDto::class.java,
+                        MagazineUpcomingDto::class.java,
+                        MagazineCoverageDto::class.java,
+                        StoryCardDto::class.java,
+                        StorySourcePreviewDto::class.java,
+                        StoryReactionDto::class.java,
+                        StoryMediaItemDto::class.java,
+                        MagazineAlertDto::class.java,
+                        StoryHeroDto::class.java,
+                        StoryActionItemDto::class.java,
+                        StoryBriefDto::class.java,
+                        StoryLinkDto::class.java,
+                        StoryDetailDto::class.java,
+                        StoryBriefSectionDto::class.java,
+                        StoryKeyFactDto::class.java,
+                        StoryTimelineEntryDto::class.java,
+                        StorySourceDto::class.java,
+                        LocalBriefDto::class.java,
                     ),
                     // A post's quoted post and its "reposted" line read as none when they can't be read (contract §9).
                     // The lookup's order and money parts likewise: the lookup still shows in the built-in order.
@@ -254,6 +294,15 @@ object NetworkModule {
                             PlaceMoneyLead::class.java,
                             FeedConversation::class.java,
                             AroundYouStoryFacts::class.java,
+                            // The magazine and its optional parts (also tolerant above): a magazine, story, alert, hero,
+                            // action, brief or prev/next link that can't be read is none, and the page still shows.
+                            AroundYouMagazineDto::class.java,
+                            StoryCardDto::class.java,
+                            MagazineAlertDto::class.java,
+                            StoryHeroDto::class.java,
+                            StoryActionItemDto::class.java,
+                            StoryBriefDto::class.java,
+                            StoryLinkDto::class.java,
                         ),
                 ),
             )

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -45,6 +46,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -431,6 +434,13 @@ import app.pantopus.android.ui.screens.place.privacy.PlacePrivacyMirrorScreen
 import app.pantopus.android.ui.screens.place.pulse.PLACE_PULSE_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.pulse.PlacePulseScreen
 import app.pantopus.android.ui.screens.place.today.TodayTabScreen
+import app.pantopus.android.ui.screens.place.today.TodayTabViewModel
+import app.pantopus.android.ui.screens.place.today.magazine.AroundYouLinkResolverViewModel
+import app.pantopus.android.ui.screens.place.today.magazine.STORY_READER_KEY
+import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderPane
+import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderScreen
+import app.pantopus.android.ui.screens.place.today.showsSwitch
+import app.pantopus.android.ui.screens.place.today.windowFitsStorySplit
 import app.pantopus.android.ui.screens.place.verify.BillVerifiedScreen
 import app.pantopus.android.ui.screens.place.verify.LocationCheckScreen
 import app.pantopus.android.ui.screens.place.verify.PLACE_VERIFY_ADDRESS_KEY
@@ -1122,6 +1132,11 @@ private object ChildRoutes {
     ): String = "business/$businessId/page/${Uri.encode(pageSlug)}"
 
     const val PULSE_POST = "posts/{$PULSE_POST_DETAIL_ID_KEY}?reply={$PULSE_POST_REPLY_KEY}"
+
+    /** Around you's Story Reader over Today (`CONTRACT.md` §3.6): a story's id, its post's id or its slug. */
+    const val AROUND_STORY = "today/around/{$STORY_READER_KEY}"
+
+    fun aroundStory(key: String): String = "today/around/${Uri.encode(key)}"
 
     const val INVITE_OWNER =
         "homes/{$INVITE_OWNER_HOME_ID_KEY}/invite?email={$INVITE_OWNER_CURRENT_EMAIL_KEY}"
@@ -2564,7 +2579,8 @@ private val TAB_BAR_STAYS_ROUTES = setOf(ChildRoutes.MAILBOX_ITEM_DETAIL, Pantop
  * sending a Christmas card, all five steps and the card sent (founder, 2026-11-09), and the Moments viewer and camera
  * (boards V1 to P4). Back returns to the screen underneath, where the bar is.
  */
-private val NO_TAB_BAR_ROUTES = setOf(ChildRoutes.CHAT_CONVERSATION, ChildRoutes.MAILBOX_CARDS) + MomentsRoutes.fullScreen
+private val NO_TAB_BAR_ROUTES =
+    setOf(ChildRoutes.CHAT_CONVERSATION, ChildRoutes.MAILBOX_CARDS, ChildRoutes.AROUND_STORY) + MomentsRoutes.fullScreen
 
 /** Where the first-run notices may show: nothing else is asking there. */
 private val NOTICE_ROUTES = setOf(PantopusRoute.Place.path, PantopusRoute.Today.path)
@@ -2913,6 +2929,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val pendingDeepLink by DeepLinkRouter.pending.collectAsStateWithLifecycle()
     // Fetches nothing until a chat link needs its direct room's other person.
     val deepLinkChatResolver: DeepLinkChatResolverViewModel = hiltViewModel()
+    val aroundYouLinks: AroundYouLinkResolverViewModel = hiltViewModel()
+    val aroundLinkChecking by aroundYouLinks.checking.collectAsStateWithLifecycle()
     val assistantLinks: AssistantLinkViewModel = hiltViewModel()
     val reinventedLink =
         if (pulseReinvented) {
@@ -3041,8 +3059,18 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.Post -> {
-                openPulseTab()
-                navController.navigate(ChildRoutes.pulsePost(pending.id))
+                // An Around you story's post (a public story page's "Open in Pantopus", a notice about it): the Story
+                // Reader over Today. Any other post, or no answer in time: its page, as before.
+                val storyId = aroundYouLinks.storyForPost(pending.id)
+                if (storyId != null) {
+                    aroundYouLinks.showAroundUnderneath()
+                    navController.navigateToRootTab(PantopusRoute.Today)
+                    navController.navigate(ChildRoutes.aroundStory(storyId))
+                    DeepLinkRouter.completeArrival(pending)
+                } else {
+                    openPulseTab()
+                    navController.navigate(ChildRoutes.pulsePost(pending.id))
+                }
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.Conversation -> {
@@ -3361,6 +3389,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigateToRootTab(PantopusRoute.Today)
                 DeepLinkRouter.consume()
             }
+            // An Around you story (a briefing's "Top local briefs", a notice, a /news page tapped in the app): the Story
+            // Reader over Today, so Back lands on Today.
+            is DeepLinkRouter.Destination.AroundStory -> {
+                aroundYouLinks.showAroundUnderneath()
+                navController.navigateToRootTab(PantopusRoute.Today)
+                navController.navigate(ChildRoutes.aroundStory(pending.key))
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.HubToday -> {
                 // Morning/Evening Briefing push → the stored delivery, not just
                 // the live `/api/hub/today` snapshot.
@@ -3637,6 +3673,18 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onReplyPost = { postId -> navController.navigate(ChildRoutes.pulsePostReply(postId)) },
                         // "Repost with your words" on an Around you post: the Pulse composer with the headline quoted.
                         onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
+                        // A magazine story on a phone: the Story Reader, pushed over Today.
+                        onOpenStory = { storyId -> navController.navigate(ChildRoutes.aroundStory(storyId)) },
+                        // Tablets and unfolded foldables: the live reader beside the magazine.
+                        storyPane = { storyId, onOpen, onMuted, paneModifier ->
+                            StoryReaderPane(
+                                storyKey = storyId,
+                                onOpenStory = onOpen,
+                                onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
+                                onMutedTopic = onMuted,
+                                modifier = paneModifier,
+                            )
+                        },
                         scrollToTop = todayReselects,
                         radonHomeId = radonHomeId,
                         onRadonShown = { radonHomeId = null },
@@ -6157,6 +6205,35 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     BusinessPageBlocksScreen(onBack = { navController.popBackStack() })
                 }
                 composable(
+                    route = ChildRoutes.AROUND_STORY,
+                    arguments = listOf(navArgument(STORY_READER_KEY) { type = NavType.StringType }),
+                ) { entry ->
+                    // Unfolding a foldable (or widening the window) while reading pushed: the same story moves to the right
+                    // of Today's 2-pane split. The window decides, by the same rule as Today's own split, and only when Today
+                    // is underneath with an edition to show beside it; otherwise the story stays open here.
+                    var showing by rememberSaveable { mutableStateOf<String?>(null) }
+                    val todayEntry =
+                        remember(entry) { runCatching { navController.getBackStackEntry(PantopusRoute.Today.path) }.getOrNull() }
+                    val today: TodayTabViewModel? = todayEntry?.let { hiltViewModel(it) }
+                    val todayAround = today?.around?.collectAsStateWithLifecycle()?.value
+                    val editionBeside = todayAround.showsSwitch && todayAround?.magazine != null
+                    val wide = windowFitsStorySplit()
+                    LaunchedEffect(wide, showing, today, editionBeside) {
+                        val id = showing ?: return@LaunchedEffect
+                        val underneath = today ?: return@LaunchedEffect
+                        // Only while this reader is on top (not a page opened over it).
+                        if (wide && editionBeside && navController.currentBackStackEntry == entry) {
+                            underneath.handOverStory(id)
+                            navController.popBackStack()
+                        }
+                    }
+                    StoryReaderScreen(
+                        onBack = { navController.popBackStack() },
+                        onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
+                        onShowing = { showing = it },
+                    )
+                }
+                composable(
                     route = ChildRoutes.PULSE_POST,
                     arguments =
                         listOf(
@@ -8620,6 +8697,21 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             // Keeping a disabled handler registered lets subsequently mounted destinations take Back instead.
             if (navDrawerState.isOpen) {
                 androidx.activity.compose.BackHandler { navDrawerScope.launch { navDrawerState.close() } }
+            }
+            // A post link is being checked for an Around you story (a second at most): a thin bar under the status bar
+            // says the tap was heard, then the reader or the post's page opens.
+            if (aroundLinkChecking) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    modifier =
+                        Modifier
+                            .padding(top = padding.calculateTopPadding())
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .semantics { contentDescription = "Opening the link" }
+                            .testTag("aroundLinkChecking"),
+                    color = PantopusColors.primary600,
+                    trackColor = PantopusColors.primary100,
+                )
             }
         }
     }

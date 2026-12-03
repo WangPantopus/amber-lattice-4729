@@ -26,6 +26,7 @@ import java.lang.reflect.Type
  *
  * A third rule covers the optional parts a post may carry ([optionalTypes], such as a quoted post or the "reposted"
  * line): a value of one of them that can't be read reads as missing (null), so the post that carries it still shows.
+ * A type in both sets gets both rules (Around you's magazine, its story cards and their optional parts).
  */
 class TolerantJsonAdapterFactory(
     private val tolerantTypes: Set<Type>,
@@ -38,6 +39,9 @@ class TolerantJsonAdapterFactory(
     ): JsonAdapter<*>? =
         when {
             annotations.isNotEmpty() -> null
+            // In both sets: its null fields read as missing, and a value that still can't be read reads as none.
+            type in tolerantTypes && type in optionalTypes ->
+                NullOnFailureAdapter(NullAsMissingAdapter(moshi.nextAdapter<Any>(this, type, annotations)))
             type in tolerantTypes -> NullAsMissingAdapter(moshi.nextAdapter<Any>(this, type, annotations))
             type in optionalTypes -> NullOnFailureAdapter(moshi.nextAdapter<Any>(this, type, annotations))
             else -> tolerantElementOf(type)?.let { TolerantListAdapter(moshi.adapter<Any>(it)) }
