@@ -52,11 +52,37 @@ function phoneHint(e164) {
   return `(${digits.slice(0, 3)}) •••-•${digits.slice(7)}`;
 }
 
-const dayOf = (value) => (value ? new Date(value).toISOString().slice(0, 10) : null);
+// A state's time zone (the most-used one where a state has two), for "checked on" days: a load at 4:40 PM Pacific is
+// checked that day in Washington, not the next UTC day. Unknown: Pacific, as the server's other day words.
+const STATE_ZONE = (() => {
+  const zones = {
+    'America/Los_Angeles': 'WA OR CA NV',
+    'America/Phoenix': 'AZ',
+    'America/Denver': 'MT WY CO NM UT ID',
+    'America/Chicago': 'TX OK KS NE SD ND MN IA MO AR LA MS AL WI IL TN',
+    'America/New_York': 'ME NH VT MA RI CT NY NJ PA DE MD DC VA WV NC SC GA FL OH MI IN KY',
+    'America/Anchorage': 'AK',
+    'Pacific/Honolulu': 'HI',
+    'America/Puerto_Rico': 'PR VI',
+  };
+  const map = {};
+  for (const [zone, states] of Object.entries(zones)) for (const st of states.split(' ')) map[st] = zone;
+  return map;
+})();
+const dayFormats = new Map();
+function dayOf(value, st) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const zone = STATE_ZONE[String(st || '').toUpperCase()] || 'America/Los_Angeles';
+  if (!dayFormats.has(zone)) dayFormats.set(zone, new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }));
+  return dayFormats.get(zone).format(date);
+}
 const yearOf = (value) => (value && /^\d{4}/.test(value) ? Number(String(value).slice(0, 4)) : null);
 
-function checkedOn(row, days) {
-  return days[row.source] || dayOf(row.fetched_at);
+/** The day the record was last checked against its source, in its state's time zone. */
+function checkedOn(row, times) {
+  return dayOf(times[row.source] || row.fetched_at, row.state);
 }
 
 /** The street a client may see: none for a home-like, individual or PO box record. */
@@ -224,7 +250,7 @@ async function searchRecords({ q, state: st, city, phone, licence, ubi, ein, npi
     const [exact, named, days] = await Promise.all([
       exactRows({ numbers: [...numbers], phone: e164, keys: NUMBER_KEYS }),
       read.name ? nameRows({ name: read.name, state: wantedState, city, limit: max }) : [],
-      state.lastGoodDays(),
+      state.lastGoodTimes(),
     ]);
     exact.sort((a, b) => Number(b.state === wantedState) - Number(a.state === wantedState)
       || Number(b.status === 'ACTIVE') - Number(a.status === 'ACTIVE'));
@@ -253,7 +279,7 @@ async function getRecord(id) {
   try {
     const [rows, days] = await Promise.all([
       db.read('get', `SELECT ${SERVER_COLUMNS} FROM public."PublicBusinessRecord" WHERE id = $1`, [id]),
-      state.lastGoodDays(),
+      state.lastGoodTimes(),
     ]);
     return rows[0] ? toServerRecord(rows[0], days) : null;
   } catch (error) {
@@ -278,7 +304,7 @@ async function recordsSharingBusinessNumber(record) {
            AND ((identifiers ? 'ubi' AND identifiers->>'ubi' = $1) OR (identifiers ? 'ein' AND identifiers->>'ein' = $2))
          ORDER BY (status = 'ACTIVE') DESC, valid_until DESC NULLS LAST
          LIMIT 20`, [ubi, ein, record.id || '00000000-0000-0000-0000-000000000000']),
-      state.lastGoodDays(),
+      state.lastGoodTimes(),
     ]);
     return rows.map((row) => toCandidate(row, days));
   } catch (error) {
@@ -329,7 +355,7 @@ async function nonprofitByEin(ein) {
         SELECT ${SERVER_COLUMNS} FROM public."PublicBusinessRecord"
          WHERE source = 'irs_eo_bmf' AND identifiers ? 'ein' AND identifiers->>'ein' = $1 AND gone_at IS NULL
          LIMIT 1`, [digits]),
-      state.lastGoodDays(),
+      state.lastGoodTimes(),
     ]);
     return rows[0] ? toServerRecord(rows[0], days) : null;
   } catch (error) {
@@ -439,16 +465,17 @@ function recordLines(row, today, checked) {
  */
 async function trustLinesFor(businessUserId, { today } = {}) {
   if (!businessUserId || !db.available()) return null;
-  const day = today || new Date().toISOString().slice(0, 10);
   try {
     const [linked, days] = await Promise.all([
       db.read('trust_linked', `
         SELECT ${SERVER_COLUMNS} FROM public."PublicBusinessRecord"
          WHERE business_user_id = $1 AND gone_at IS NULL
          ORDER BY linked_at ASC NULLS LAST`, [businessUserId]),
-      state.lastGoodDays(),
+      state.lastGoodTimes(),
     ]);
     if (!linked.length) return null;
+    // Today in the business's own state, so a line doesn't turn the evening before it should.
+    const day = today || dayOf(new Date(), linked[0].state);
     const ubis = [...new Set(linked.map((row) => row.identifiers?.ubi).filter(Boolean))];
     const eins = [...new Set(linked.map((row) => row.identifiers?.ein).filter(Boolean))];
     const siblings = ubis.length || eins.length
@@ -489,9 +516,9 @@ async function trustLinesForRecord(recordOrId, { today } = {}) {
   const record = typeof recordOrId === 'string' ? await getRecord(recordOrId) : recordOrId;
   if (!record || record.gone_at) return null;
   try {
-    const days = await state.lastGoodDays();
+    const days = await state.lastGoodTimes();
     const checked = record.checked_on || checkedOn(record, days);
-    const lines = recordLines(record, today || new Date().toISOString().slice(0, 10), checked);
+    const lines = recordLines(record, today || dayOf(new Date(), record.state), checked);
     return lines.length ? { trust_lines: lines, trust_source: sourceLabel(record.source), trust_checked_on: checked } : null;
   } catch (error) {
     unavailable('trustLinesForRecord', error);
