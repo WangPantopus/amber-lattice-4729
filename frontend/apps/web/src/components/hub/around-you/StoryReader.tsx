@@ -341,7 +341,7 @@ export default function StoryReader({
   const chromeTop = layout === 'page' ? 'top-14' : 'top-0';
   return (
     <article
-      className={`aym-paper ${layout === 'pane' ? 'flex h-full min-h-0 flex-col' : 'min-h-[calc(100dvh-3.5rem)]'}`}
+      className={`aym-paper aym-reader ${layout === 'pane' ? 'flex h-full min-h-0 flex-col' : 'min-h-[calc(100dvh-3.5rem)]'}`}
       data-paper={attribute}
       aria-label={story ? story.headline : 'Story'}
       data-testid="storyReader"

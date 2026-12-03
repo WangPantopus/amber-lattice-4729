@@ -122,11 +122,11 @@ export default function PublicStoryReader({
   const badge = (name: 'appstore' | 'playstore') => `/landing/badge-${name}${paper === 'dark' ? '-dark' : ''}.svg`;
 
   return (
-    <div className="aym-paper min-h-screen" data-paper={attribute} data-testid="publicStoryReader">
+    <div className="aym-paper aym-reader min-h-screen" data-paper={attribute} data-testid="publicStoryReader">
       <header className="sticky top-0 z-30 bg-[var(--p-surface)]">
         <div className="border-b border-[var(--p-border)]">
           <div className={`${COLUMN} flex items-center justify-between gap-2 py-2.5`}>
-            <Link
+            <Link prefetch={false}
               href="/news"
               className="flex min-w-0 items-center gap-2 rounded-lg text-xs font-bold text-[var(--p-ink)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--p-primary)]"
             >
@@ -171,7 +171,7 @@ export default function PublicStoryReader({
                 <li key={`${crumb.name}-${i}`} className="flex items-center gap-1.5">
                   {i > 0 ? <span aria-hidden="true">›</span> : null}
                   {crumb.path ? (
-                    <Link
+                    <Link prefetch={false}
                       href={crumb.path}
                       className={`underline-offset-2 hover:underline ${last ? 'font-semibold text-[var(--p-primary)]' : 'text-[var(--p-ink-muted)]'}`}
                     >
@@ -194,7 +194,7 @@ export default function PublicStoryReader({
           writing={false}
           failed={false}
           paper={paper}
-          size={size}
+          size={hydrated ? size : undefined}
           now={now}
           headingLevel={1}
         />
