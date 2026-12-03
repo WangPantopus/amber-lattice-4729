@@ -35,8 +35,8 @@ async function businessName(businessUserId) {
 }
 
 /** Refuse a send over the day's three or inside the cooldown. Answers the budget. */
-async function checkBudget(businessUserId, evidenceType, cooldownS) {
-  const budget = await evidence.sendBudget(businessUserId, evidenceType, cooldownS);
+async function checkBudget(businessUserId, evidenceType, cooldownS, options = {}) {
+  const budget = await evidence.sendBudget(businessUserId, evidenceType, cooldownS, options);
   if (budget.retryAfterS > 0) {
     const daily = budget.sendsLeft === 0;
     throw new ClaimError(429, 'too_many_codes', daily
@@ -125,7 +125,7 @@ async function phoneStart(businessUserId, actorUserId, body) {
   const phone = phoneTarget(target, Boolean(body.record_id));
   if (!phone) throw new ClaimError(422, 'no_phone_on_record', 'There\'s no phone number on this record. Try another way.');
   if (phone.method === 'catalog_phone') await checkListingAddress(businessUserId, target.place);
-  const budget = await checkBudget(businessUserId, phone.type, codes.RESEND_AFTER_S);
+  const budget = await checkBudget(businessUserId, phone.type, codes.RESEND_AFTER_S, { channel });
 
   const expiresAt = iso(Date.now() + codes.CODE_TTL_MS);
   const row = await evidence.insert(businessUserId, phone.type, {

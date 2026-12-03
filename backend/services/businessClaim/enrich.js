@@ -44,8 +44,14 @@ const LISTING_SOURCES = { overture: 'overture', foursquare: 'foursquare', allthe
 
 /** S1's trust-line builder for one record when it has one; otherwise the licence/nonprofit status in plain words. */
 async function officialLines(record) {
-  const { ok, value } = await sources.call('records', 'trustLinesForRecord', [record, { today: new Date() }], null);
-  if (ok && Array.isArray(value)) return value;
+  // No `today`: the records module takes the day in the record's own state, as YYYY-MM-DD (a Date never matched).
+  const { ok, value } = await sources.call('records', 'trustLinesForRecord', [record, {}], null);
+  // The records module's own lines for this record: the same words and states as the public page's (P1).
+  const fromModule = Array.isArray(value) ? value : value?.trust_lines;
+  if (ok && Array.isArray(fromModule)) {
+    return fromModule.map((line) => ({ kind: line.kind, text: line.text, state: line.state,
+      source_label: line.source_label || value?.trust_source || null, checked_on: line.checked_on || value?.trust_checked_on || null }));
+  }
   const label = record.source_label || 'Public record';
   const checked = record.checked_on || day(record.fetched_at);
   const lines = [];

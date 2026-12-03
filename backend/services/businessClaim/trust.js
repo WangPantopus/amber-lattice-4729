@@ -41,7 +41,8 @@ async function trustFor(businessUserId, viewer) {
     logger.warn('businessClaim.trust_flag_failed', { error: err.message });
     return null;
   }
-  const { value } = await sources.call('records', 'trustLinesFor', [businessUserId, { today: new Date() }], null);
+  // No `today`: the records module takes the day in the record's own state, as YYYY-MM-DD (a Date never matched).
+  const { value } = await sources.call('records', 'trustLinesFor', [businessUserId, {}], null);
   if (!value || !Array.isArray(value.trust_lines) || !value.trust_lines.length) return null;
   // Plan rule 3: the owner can answer an official line; the page shows the answer, dated, beside it.
   const { data: profile } = await supabaseAdmin.from('BusinessProfile').select('attributes')

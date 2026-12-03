@@ -172,7 +172,8 @@ async function readFile(businessUserId) {
   for (const [key, rule] of Object.entries(EDITABLE)) {
     lines.push(lineFor(key, rule.label, business, facts[key], overrides[key], { canFix: true, canHide: rule.canHide }));
   }
-  const { value: trust } = await sources.call('records', 'trustLinesFor', [businessUserId, { today: new Date() }], null);
+  // No `today`: the records module takes the day in the record's own state, as YYYY-MM-DD (a Date never matched).
+  const { value: trust } = await sources.call('records', 'trustLinesFor', [businessUserId, {}], null);
   const trustLines = trust?.trust_lines || [];
   const keys = lineKeys(trustLines);
   for (const [i, line] of trustLines.entries()) {

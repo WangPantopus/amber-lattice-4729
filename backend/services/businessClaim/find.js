@@ -36,7 +36,8 @@ function readQuery(raw) {
  */
 function recordSearches(query, { state, city, phone, licence }) {
   const searches = [];
-  const base = { state: state || undefined, city: city || undefined, limit: MAX_RESULTS };
+  // serverFields: the records module adds each candidate's phone and street for the tie rule (stripped before answering).
+  const base = { state: state || undefined, city: city || undefined, limit: MAX_RESULTS, serverFields: true };
   const tel = normalizePhone(phone);
   if (tel) searches.push({ search: { ...base, phone: tel }, exact: true });
   if (licence) searches.push({ search: { ...base, licence: String(licence).trim().toUpperCase() }, exact: true });
@@ -56,16 +57,17 @@ function matchesNumber(candidate, number) {
 }
 
 /**
- * The tie rule needs a record's phone and street, which the safe candidate never carries: read them from the server
- * record (getRecord, a direct Postgres read) for the candidates that lack them. Kept server-side only.
+ * The tie rule needs a record's phone and street, which the safe candidate never carries. The records module adds them
+ * as `_server` when asked (serverFields); for a candidate without them, or without a category, read the server record
+ * (getRecord, a direct Postgres read). Kept server-side only.
  */
 async function attachTieFields(candidates) {
-  const missing = candidates.filter((c) => !c._server).slice(0, 16);
+  const missing = candidates.filter((c) => !c._server || (!c.category && !c._server.category)).slice(0, 16);
   const full = await Promise.all(missing.map((c) => sources.call('records', 'getRecord', [c.id], null)));
   missing.forEach((c, i) => {
     const record = full[i].value;
     if (record) {
-      c._server = { phone_e164: record.phone_e164 || null, address: record.address || null, zipcode: record.zipcode || null };
+      c._server = c._server || { phone_e164: record.phone_e164 || null, address: record.address || null, zipcode: record.zipcode || null };
       c._category = categoryOfRecord(record);
     }
   });
@@ -97,7 +99,7 @@ function fromRecord(c, exact) {
     source_label: c.source_label || 'Public record',
     kind: c.kind,
     name: c.name,
-    category: c.category || c._category || null,
+    category: c.category || c._server?.category || c._category || null,
     street: c.is_home_like || c.is_individual ? null : (c.street || null),
     city: c.city || null,
     state: c.state || null,
