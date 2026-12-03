@@ -39,10 +39,14 @@ export function usualWeek(): Range[] {
 
 const filled = (r: Range) => !r.is_closed && !!r.open_time && !!r.close_time;
 
+const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+/** When a range closes, in minutes from the day's start: a close at or before its opening is after midnight. */
+const closesAt = (r: Range) => minutes(r.close_time) + (minutes(r.close_time) <= minutes(r.open_time) ? 24 * 60 : 0);
+
 /**
  * The rows to save (at most seven). One row per range, closed days as closed rows. If that's more than seven, closed
- * days are left unset; if still more, a day with two ranges becomes one row from its first opening to its last
- * closing, with both ranges in the row's note.
+ * days are left unset; if still more, a day with two ranges becomes one row from its earliest opening to its latest
+ * closing (a range past midnight closes latest), with both ranges in the row's note.
  */
 export function rowsToSave(ranges: Range[]): { rows: SavedRow[]; folded: boolean; closedLeftOut: boolean } {
   const days = DAY_NAMES.map((_, day) => {
@@ -54,13 +58,18 @@ export function rowsToSave(ranges: Range[]): { rows: SavedRow[]; folded: boolean
   if (full.length <= MAX_ROWS) return { rows: full, folded: false, closedLeftOut: false };
   const openOnly = full.filter((r) => !r.is_closed);
   if (openOnly.length <= MAX_ROWS) return { rows: openOnly, folded: false, closedLeftOut: true };
-  const folded: SavedRow[] = days.filter((d) => !d.closed).map((d) => (d.open.length === 1 ? d.open[0] : {
-    day_of_week: d.day,
-    open_time: d.open[0].open_time,
-    close_time: d.open[d.open.length - 1].close_time,
-    is_closed: false,
-    notes: `Open ${d.open.map((r) => `${r.open_time}–${r.close_time}`).join(' and ')}`,
-  }));
+  const folded: SavedRow[] = days.filter((d) => !d.closed).map((d) => {
+    if (d.open.length === 1) return d.open[0];
+    const byOpening = [...d.open].sort((a, b) => minutes(a.open_time) - minutes(b.open_time));
+    const lastToClose = d.open.reduce((latest, r) => (closesAt(r) > closesAt(latest) ? r : latest));
+    return {
+      day_of_week: d.day,
+      open_time: byOpening[0].open_time,
+      close_time: lastToClose.close_time,
+      is_closed: false,
+      notes: `Open ${byOpening.map((r) => `${r.open_time}–${r.close_time}`).join(' and ')}`,
+    };
+  });
   return { rows: folded, folded: true, closedLeftOut: true };
 }
 
@@ -115,7 +124,7 @@ export default function WeekHours({ ranges, onChange }: { ranges: Range[]; onCha
       })}
       {folded ? (
         <Notice tone="info" testId="claim-hours-folded">
-          That&apos;s more than seven time ranges, the most a week holds. Each day with two ranges is saved as one span from its first opening to its last closing, with both ranges in that day&apos;s note, and closed days are left unset. You can change them later in Locations &amp; Hours.
+          That&apos;s more than seven time ranges, the most a week holds. Each day with two ranges is saved as one span from its earliest opening to its latest closing, with both ranges in that day&apos;s note, and closed days are left unset. You can change them later in Locations &amp; Hours.
         </Notice>
       ) : closedLeftOut ? (
         <p className="text-xs text-app-text-secondary" data-testid="claim-hours-closed-left-out">Closed days are left unset so the open times fit in a week&apos;s seven rows.</p>
