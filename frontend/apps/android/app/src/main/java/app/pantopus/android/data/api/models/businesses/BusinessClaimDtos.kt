@@ -295,6 +295,8 @@ data class BusinessFileLine(
     /** Official lines: the owner may reply to them (`respond` / `unrespond`); the reply shows on the public page. */
     @Json(name = "can_respond") val canRespond: Boolean = false,
     @Json(name = "response") val response: BusinessOwnerResponse? = null,
+    /** Licence, bond and insurance lines: `good`, `warn` (ends within 30 days) or `bad`, as on the public page. */
+    @Json(name = "state") val state: String? = null,
 )
 
 /** A file or prefill value as text: strings as they are, lists joined, numbers without a trailing ".0". */

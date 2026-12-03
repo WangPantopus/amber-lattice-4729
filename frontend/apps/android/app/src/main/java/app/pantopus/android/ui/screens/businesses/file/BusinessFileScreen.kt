@@ -52,6 +52,7 @@ import app.pantopus.android.ui.screens.businesses.claim.ClaimNoteTone
 import app.pantopus.android.ui.screens.businesses.claim.ClaimSourceLine
 import app.pantopus.android.ui.screens.businesses.file.BusinessFileUiState.Companion.STATUS_CONFIRMED
 import app.pantopus.android.ui.screens.businesses.file.BusinessFileUiState.Companion.STATUS_FIXED
+import app.pantopus.android.ui.screens.businesses.file.BusinessFileUiState.Companion.STATUS_FOUND
 import app.pantopus.android.ui.screens.businesses.file.BusinessFileUiState.Companion.STATUS_HIDDEN
 import app.pantopus.android.ui.screens.businesses.file.BusinessFileUiState.Companion.STATUS_MISSING
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
@@ -222,19 +223,32 @@ private fun OfficialGroup(
     onUnrespond: (String) -> Unit,
 ) {
     val allConfirmed = lines.all { it.status == STATUS_CONFIRMED }
-    val title = if (lines.all { it.key in LICENCE_BOND_INSURANCE }) "Licence, bond and insurance" else "Official records"
     ClaimCard(modifier = Modifier.testTag("businessFile.official")) {
-        Header(title = title, status = if (allConfirmed) STATUS_CONFIRMED else lines.first().status)
+        Header(title = "Licence, bond and insurance", status = if (allConfirmed) STATUS_CONFIRMED else STATUS_FOUND)
         lines.forEachIndexed { index, line ->
             if (index > 0) ClaimDivider()
-            Column(Modifier.padding(vertical = Spacing.s2)) {
-                Text(line.label ?: line.key, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
-                Text(
-                    displayValue(line.value) ?: "—",
-                    style = PantopusTextStyle.body.copy(fontWeight = FontWeight.SemiBold),
-                    color = PantopusColors.appText,
-                )
-                OwnerReply(line, busy = busyKey == line.key, onRespond = onRespond, onUnrespond = onUnrespond)
+            // The same tone as the public page: current, ending soon, not current.
+            val (icon, tint, word) =
+                when (line.state) {
+                    "warn" -> Triple(PantopusIcon.Clock, PantopusColors.warning, "Ends soon")
+                    "bad" -> Triple(PantopusIcon.AlertCircle, PantopusColors.error, "Not current")
+                    else -> Triple(PantopusIcon.CheckCircle, PantopusColors.success, "Current")
+                }
+            Row(
+                modifier = Modifier.padding(vertical = Spacing.s2).testTag("businessFile.trustLine.${line.state}"),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+                verticalAlignment = Alignment.Top,
+            ) {
+                PantopusIconImage(icon = icon, contentDescription = word, size = 20.dp, tint = tint)
+                Column(Modifier.weight(1f)) {
+                    Text(line.label ?: line.key, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+                    Text(
+                        displayValue(line.value) ?: displayValue(line.sourceValue) ?: "—",
+                        style = PantopusTextStyle.body.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (line.state == "bad") PantopusColors.error else PantopusColors.appText,
+                    )
+                    OwnerReply(line, busy = busyKey == line.key, onRespond = onRespond, onUnrespond = onUnrespond)
+                }
             }
         }
         if (allConfirmed) {
@@ -258,9 +272,8 @@ private fun OfficialGroup(
     }
 }
 
-private val LICENCE_BOND_INSURANCE = setOf("licence", "bond", "insurance")
 
-/** Plan rule 3: the owner may answer an official line; the reply shows under it on the public page. */
+/** Plan rule 3: the owner may answer an official line; the answer shows under it on the public page. */
 @Composable
 private fun OwnerReply(
     line: BusinessFileLine,
@@ -271,7 +284,7 @@ private fun OwnerReply(
     val reply = line.response?.takeIf { it.text.isNotBlank() }
     if (reply != null) {
         Text(
-            listOfNotNull("Your reply", ClaimDates.long(reply.at)).joinToString(", ") + ": " + reply.text,
+            listOfNotNull("Your answer", ClaimDates.short(reply.at)).joinToString(", ") + ": " + reply.text,
             style = PantopusTextStyle.small,
             color = PantopusColors.appTextSecondary,
             modifier = Modifier.padding(top = Spacing.s1).testTag("businessFile.reply.${line.key}"),
@@ -280,7 +293,14 @@ private fun OwnerReply(
     if (!line.canRespond) return
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         TextButton(onClick = { onRespond(line) }, enabled = !busy, modifier = Modifier.testTag("businessFile.respond.${line.key}")) {
-            Text(if (reply != null) "Edit your reply" else "Reply to this line", color = PantopusColors.primary600)
+            Text(
+                when {
+                    reply != null -> "Change your answer"
+                    line.state == "good" -> "Add an answer"
+                    else -> "Answer this line"
+                },
+                color = PantopusColors.primary600,
+            )
         }
         if (reply != null) {
             TextButton(
@@ -288,7 +308,7 @@ private fun OwnerReply(
                 enabled = !busy,
                 modifier = Modifier.testTag("businessFile.unrespond.${line.key}"),
             ) {
-                Text("Remove reply", color = PantopusColors.appTextSecondary)
+                Text("Remove answer", color = PantopusColors.appTextSecondary)
             }
         }
     }
@@ -304,11 +324,11 @@ private fun RespondDialog(
     AlertDialog(
         modifier = Modifier.closesKeyboardOnTapOrScroll(),
         onDismissRequest = onDismiss,
-        title = { Text("Reply to ${(line.label ?: line.key).lowercase()}") },
+        title = { Text("Your answer to ${(line.label ?: line.key).lowercase()}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 PantopusTextField(
-                    label = "Your reply",
+                    label = "Your answer",
                     value = text,
                     onValueChange = { text = it.take(BusinessFileViewModel.MAX_RESPONSE) },
                     fieldTestTag = "businessFile.respondField",
@@ -323,7 +343,7 @@ private fun RespondDialog(
         },
         confirmButton = {
             TextButton(onClick = { onSave(text) }, enabled = text.isNotBlank(), modifier = Modifier.testTag("businessFile.respondSave")) {
-                Text("Save")
+                Text("Save answer")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

@@ -27,7 +27,11 @@ sealed interface BusinessFileUiState {
         val lines: List<BusinessFileLine>,
     ) : BusinessFileUiState {
         /** Licence, bond and insurance: confirm only, shown together. */
-        val official: List<BusinessFileLine> get() = lines.filter { it.official && !it.canFix && !it.canHide }
+        /**
+         * The licence, bond and insurance lines: official, confirm-only and carrying a state. Their keys are
+         * `<kind>:<record_id>` (or `licence_2`), so they're told apart by these flags, never by the key (as on the web).
+         */
+        val official: List<BusinessFileLine> get() = lines.filter { it.official && !it.canFix && !it.canHide && it.state != null }
         val others: List<BusinessFileLine> get() = lines - official.toSet()
 
         /** "3 of 6 lines still need a look": found or missing lines. */
