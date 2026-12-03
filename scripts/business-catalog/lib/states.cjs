@@ -1,0 +1,94 @@
+'use strict';
+// The fifty states and DC: their codes, their names (a source sometimes spells a state out) and a box around each,
+// padded half a degree, that lets a regional build read only the Parquet row groups near its states. A state the box
+// table lacks (Alaska crosses the date line) makes the read take the whole country, which is only slower.
+
+const STATES = {
+  AL: ['Alabama', [-88.5, 30.1, -84.9, 35.0]],
+  AK: ['Alaska', null],
+  AZ: ['Arizona', [-114.9, 31.3, -109.0, 37.0]],
+  AR: ['Arkansas', [-94.7, 33.0, -89.6, 36.5]],
+  CA: ['California', [-124.5, 32.5, -114.1, 42.0]],
+  CO: ['Colorado', [-109.1, 37.0, -102.0, 41.0]],
+  CT: ['Connecticut', [-73.8, 40.9, -71.8, 42.1]],
+  DE: ['Delaware', [-75.8, 38.4, -75.0, 39.9]],
+  DC: ['District of Columbia', [-77.2, 38.8, -76.9, 39.0]],
+  FL: ['Florida', [-87.7, 24.4, -80.0, 31.0]],
+  GA: ['Georgia', [-85.7, 30.3, -80.8, 35.0]],
+  HI: ['Hawaii', [-178.4, 18.9, -154.8, 28.5]],
+  ID: ['Idaho', [-117.3, 41.9, -111.0, 49.0]],
+  IL: ['Illinois', [-91.6, 36.9, -87.0, 42.5]],
+  IN: ['Indiana', [-88.1, 37.7, -84.8, 41.8]],
+  IA: ['Iowa', [-96.7, 40.3, -90.1, 43.6]],
+  KS: ['Kansas', [-102.1, 36.9, -94.5, 40.0]],
+  KY: ['Kentucky', [-89.6, 36.4, -81.9, 39.2]],
+  LA: ['Louisiana', [-94.1, 28.9, -88.8, 33.1]],
+  ME: ['Maine', [-71.1, 42.9, -66.9, 47.5]],
+  MD: ['Maryland', [-79.5, 37.9, -75.0, 39.8]],
+  MA: ['Massachusetts', [-73.6, 41.2, -69.9, 42.9]],
+  MI: ['Michigan', [-90.5, 41.6, -82.1, 48.3]],
+  MN: ['Minnesota', [-97.3, 43.4, -89.4, 49.4]],
+  MS: ['Mississippi', [-91.7, 30.1, -88.1, 35.0]],
+  MO: ['Missouri', [-95.8, 35.9, -89.1, 40.7]],
+  MT: ['Montana', [-116.1, 44.3, -104.0, 49.0]],
+  NE: ['Nebraska', [-104.1, 39.9, -95.3, 43.0]],
+  NV: ['Nevada', [-120.1, 35.0, -114.0, 42.0]],
+  NH: ['New Hampshire', [-72.6, 42.6, -70.6, 45.4]],
+  NJ: ['New Jersey', [-75.6, 38.9, -73.8, 41.4]],
+  NM: ['New Mexico', [-109.1, 31.3, -103.0, 37.0]],
+  NY: ['New York', [-79.8, 40.4, -71.8, 45.1]],
+  NC: ['North Carolina', [-84.4, 33.8, -75.4, 36.6]],
+  ND: ['North Dakota', [-104.1, 45.9, -96.5, 49.0]],
+  OH: ['Ohio', [-84.9, 38.4, -80.5, 42.4]],
+  OK: ['Oklahoma', [-103.1, 33.6, -94.4, 37.0]],
+  OR: ['Oregon', [-124.6, 41.9, -116.4, 46.3]],
+  PA: ['Pennsylvania', [-80.6, 39.7, -74.7, 42.3]],
+  RI: ['Rhode Island', [-71.9, 41.1, -71.1, 42.1]],
+  SC: ['South Carolina', [-83.4, 32.0, -78.5, 35.3]],
+  SD: ['South Dakota', [-104.1, 42.4, -96.4, 45.9]],
+  TN: ['Tennessee', [-90.4, 34.9, -81.6, 36.7]],
+  TX: ['Texas', [-106.7, 25.8, -93.5, 36.6]],
+  UT: ['Utah', [-114.1, 36.9, -109.0, 42.0]],
+  VT: ['Vermont', [-73.5, 42.7, -71.4, 45.1]],
+  VA: ['Virginia', [-83.7, 36.5, -75.2, 39.5]],
+  WA: ['Washington', [-124.9, 45.5, -116.9, 49.1]],
+  WV: ['West Virginia', [-82.7, 37.2, -77.7, 40.7]],
+  WI: ['Wisconsin', [-92.9, 42.4, -86.2, 47.4]],
+  WY: ['Wyoming', [-111.1, 41.0, -104.0, 45.0]],
+};
+
+const CODES = Object.keys(STATES);
+
+/** Parses `--states WA,OR` into codes; refuses an unknown one. Null means the whole country. */
+function parseStates(text) {
+  if (!text) return null;
+  const codes = String(text).split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
+  for (const code of codes) if (!STATES[code]) throw new Error(`Unknown state code ${code}`);
+  return codes.length ? [...new Set(codes)].sort() : null;
+}
+
+/** One box around the states (west, south, east, north), padded half a degree; null when any lacks one. */
+function boxAround(codes) {
+  if (!codes) return null;
+  let box = null;
+  for (const code of codes) {
+    const own = STATES[code][1];
+    if (!own) return null;
+    box = box
+      ? [Math.min(box[0], own[0]), Math.min(box[1], own[1]), Math.max(box[2], own[2]), Math.max(box[3], own[3])]
+      : [...own];
+  }
+  return [box[0] - 0.5, box[1] - 0.5, box[2] + 0.5, box[3] + 0.5];
+}
+
+/**
+ * A DuckDB expression turning a source's state word (`US-WA`, `WA`, `wa`, `Washington`) into its code, or NULL.
+ * `column` is SQL.
+ */
+function stateCodeSql(column) {
+  const names = CODES.map((code) => `WHEN '${STATES[code][0].toUpperCase()}' THEN '${code}'`).join(' ');
+  const word = `upper(trim(regexp_replace(${column}, '^US-', '', 'i')))`;
+  return `(CASE WHEN ${word} IN (${CODES.map((c) => `'${c}'`).join(',')}) THEN ${word} ELSE (CASE ${word} ${names} ELSE NULL END) END)`;
+}
+
+module.exports = { STATES, CODES, parseStates, boxAround, stateCodeSql };

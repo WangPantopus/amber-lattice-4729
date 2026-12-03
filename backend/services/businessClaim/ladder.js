@@ -14,7 +14,7 @@ const codes = require('./codes');
 const evidence = require('./evidence');
 const link = require('./link');
 const {
-  ownDomain, domainOf, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, isoDay,
+  ownDomain, domainOf, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, isoDay, categoryOfRecord,
 } = require('./proofs');
 const { sendClaimCodeEmail, canSendEmail } = require('./emailCode');
 const { findToken } = require('./domainCheck');
@@ -35,8 +35,8 @@ async function businessName(businessUserId) {
 }
 
 /** Refuse a send over the day's three or inside the cooldown. Answers the budget. */
-async function checkBudget(businessUserId, evidenceType, cooldownS) {
-  const budget = await evidence.sendBudget(businessUserId, evidenceType, cooldownS);
+async function checkBudget(businessUserId, evidenceType, cooldownS, options = {}) {
+  const budget = await evidence.sendBudget(businessUserId, evidenceType, cooldownS, options);
   if (budget.retryAfterS > 0) {
     const daily = budget.sendsLeft === 0;
     throw new ClaimError(429, 'too_many_codes', daily
@@ -125,7 +125,7 @@ async function phoneStart(businessUserId, actorUserId, body) {
   const phone = phoneTarget(target, Boolean(body.record_id));
   if (!phone) throw new ClaimError(422, 'no_phone_on_record', 'There\'s no phone number on this record. Try another way.');
   if (phone.method === 'catalog_phone') await checkListingAddress(businessUserId, target.place);
-  const budget = await checkBudget(businessUserId, phone.type, codes.RESEND_AFTER_S);
+  const budget = await checkBudget(businessUserId, phone.type, codes.RESEND_AFTER_S, { channel });
 
   const expiresAt = iso(Date.now() + codes.CODE_TTL_MS);
   const row = await evidence.insert(businessUserId, phone.type, {
@@ -191,8 +191,14 @@ function targetDomain(target) {
 }
 
 /** The email's domain is the site's domain, or one is a subdomain of the other (mail.joes.com, www.joes.com). */
-function sameSite(emailDomain, siteDomain) {
-  return emailDomain === siteDomain || siteDomain.endsWith(`.${emailDomain}`) || emailDomain.endsWith(`.${siteDomain}`);
+/**
+ * Does a domain the person controls (an email's, or one they point DNS at) prove this site? The same domain, or one
+ * under it (mail.joescafe.com for joescafe.com). Never one above it: the domain above a site's subdomain
+ * (food-ts.com above cafenatalia.food-ts.com) belongs to whoever hosts the subdomain, usually a platform that serves
+ * many businesses, so its staff could otherwise prove any business it hosts. `www.` is already dropped (domainOf).
+ */
+function sameSite(provingDomain, siteDomain) {
+  return provingDomain === siteDomain || provingDomain.endsWith(`.${siteDomain}`);
 }
 
 async function domainStart(businessUserId, actorUserId, body) {
@@ -423,7 +429,7 @@ async function linkedRecordCandidates(businessUserId) {
       state: r.state, zipcode: r.zipcode, street: r.is_home_like || r.is_individual ? null : (r.address || null),
       licence: r.identifiers?.licence || null, status: r.status, valid_until: isoDay(r.valid_until),
       phone_hint: maskPhone(r.phone_e164), has_phone: Boolean(r.phone_e164), website_domain: r.website_domain || null,
-      checked_on: isoDay(r.fetched_at), claimed: true,
+      checked_on: r.checked_on || isoDay(r.fetched_at), claimed: true, category: categoryOfRecord(r),
     is_individual: Boolean(r.is_individual), is_home_like: Boolean(r.is_home_like),
   });
   return more.map((m) => toCandidate(m.value)).filter(Boolean);

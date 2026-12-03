@@ -87,7 +87,7 @@ async function supersede(businessUserId, evidenceType, keepId) {
  * Sends in the last day for this business (3 a day), and how long until the next one is allowed: the day's limit, or
  * the cooldown after the last send of the same kind.
  */
-async function sendBudget(businessUserId, evidenceType, cooldownS) {
+async function sendBudget(businessUserId, evidenceType, cooldownS, { channel = null } = {}) {
   const since = new Date(Date.now() - DAY_MS).toISOString();
   const { data, error } = await supabaseAdmin.from('BusinessVerificationEvidence')
     .select('evidence_type, created_at, metadata')
@@ -102,7 +102,9 @@ async function sendBudget(businessUserId, evidenceType, cooldownS) {
   if (sent.length >= SENDS_PER_DAY) {
     retryAfterS = Math.ceil((new Date(sent[sent.length - SENDS_PER_DAY].created_at).getTime() + DAY_MS - now) / 1000);
   }
-  const lastSame = [...sent].reverse().find((row) => row.evidence_type === evidenceType);
+  // The wait between sends is per channel: "Call me instead" right after a text goes at once (it still counts).
+  const lastSame = [...sent].reverse().find((row) => row.evidence_type === evidenceType
+    && (!channel || (row.metadata?.channel || 'sms') === channel));
   if (lastSame && cooldownS) {
     const wait = Math.ceil((new Date(lastSame.metadata.sent_at).getTime() + cooldownS * 1000 - now) / 1000);
     retryAfterS = Math.max(retryAfterS, wait);

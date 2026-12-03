@@ -7,7 +7,7 @@
 const { tie, normalizePhone, namesAgree } = require('../../utils/businessTieRule');
 const sources = require('./sources');
 const { recordIdOf, catalogRefOf } = require('./link');
-const { domainOf, displayPhone, isoDay, httpsUrl } = require('./proofs');
+const { domainOf, displayPhone, isoDay, httpsUrl, categoryOfRecord } = require('./proofs');
 const { osmHoursNear, osmHoursFor } = require('./osmHours');
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
@@ -42,12 +42,27 @@ const LISTING_SOURCES = { overture: 'overture', foursquare: 'foursquare', allthe
 
 // ─── Official lines from a record (before it is linked) ────────────────────
 
+// The state that issued a record, from its source ('or_ccb' → Oregon): never the business's mailing address, which
+// can be anywhere (an Oregon licence held by a contractor in Missouri).
+const ISSUING_STATES = {
+  wa: 'Washington', or: 'Oregon', ny: 'New York', co: 'Colorado', ct: 'Connecticut', fl: 'Florida', ca: 'California',
+};
+function issuingState(source) {
+  return ISSUING_STATES[String(source || '').split('_')[0]] || null;
+}
+
 /** S1's trust-line builder for one record when it has one; otherwise the licence/nonprofit status in plain words. */
 async function officialLines(record) {
-  const { ok, value } = await sources.call('records', 'trustLinesForRecord', [record, { today: new Date() }], null);
-  if (ok && Array.isArray(value)) return value;
+  // No `today`: the records module takes the day in the record's own state, as YYYY-MM-DD (a Date never matched).
+  const { ok, value } = await sources.call('records', 'trustLinesForRecord', [record, {}], null);
+  // The records module's own lines for this record: the same words and states as the public page's (P1).
+  const fromModule = Array.isArray(value) ? value : value?.trust_lines;
+  if (ok && Array.isArray(fromModule)) {
+    return fromModule.map((line) => ({ kind: line.kind, text: line.text, state: line.state,
+      source_label: line.source_label || value?.trust_source || null, checked_on: line.checked_on || value?.trust_checked_on || null }));
+  }
   const label = record.source_label || 'Public record';
-  const checked = day(record.fetched_at);
+  const checked = record.checked_on || day(record.fetched_at);
   const lines = [];
   const licence = record.facts?.licence;
   if (licence?.number || record.identifiers?.licence) {
@@ -55,7 +70,7 @@ async function officialLines(record) {
     const since = yearOf(licence?.since || record.valid_from);
     lines.push({
       kind: 'licence',
-      text: `${record.state ? `${record.state} ` : ''}contractor licence ${licence?.number || record.identifiers.licence}`
+      text: `${issuingState(record.source) ? `${issuingState(record.source)} ` : ''}contractor licence ${licence?.number || record.identifiers.licence}`
         + `${status ? ` · ${status[0].toUpperCase()}${status.slice(1)}` : ''}${since ? ` since ${since}` : ''}`,
       state: status === 'active' ? 'good' : 'warn',
       source_label: label,
@@ -83,7 +98,7 @@ function entityTypeOf(record) {
 
 function recordFields(record) {
   const base = { source: record.source, source_label: record.source_label || 'Public record',
-    checked_on: day(record.fetched_at), official: true };
+    checked_on: record.checked_on || day(record.fetched_at), official: true };
   const fields = [
     { key: 'name', value: record.name, ...base },
     { key: 'legal_name', value: record.name, ...base },
@@ -93,14 +108,13 @@ function recordFields(record) {
       zipcode: record.zipcode || null }, ...base });
   }
   if (record.website_domain) fields.push({ key: 'website', value: `https://${record.website_domain}`, ...base });
-  const founded = yearOf(record.facts?.registration?.formed || record.facts?.licence?.since);
+  // The year the business was formed, from a state registration only (a licence's first year is not that).
+  const founded = yearOf(record.facts?.registration?.formed);
   if (founded) fields.push({ key: 'founded_year', value: founded, ...base });
   const entity = entityTypeOf(record);
   if (entity) fields.push({ key: 'entity_type', value: entity, ...base });
-  const specialties = record.facts?.licence?.specialties;
-  if (Array.isArray(specialties) && specialties.length) {
-    fields.push({ key: 'categories', value: specialties.slice(0, 5), ...base });
-  }
+  const category = categoryOfRecord(record);
+  if (category && record.kind !== 'nonprofit') fields.push({ key: 'categories', value: [category], ...base });
   return fields;
 }
 
@@ -211,24 +225,37 @@ async function enrichPreview(body, { userId, signal }) {
       close_time: h.close_time, is_closed: false, source: listing.hours_source || 'alltheplaces',
       source_label: 'Business listing' }));
   }
+  // A map place's opening hours (OSM), asked beside the website reader so its wait adds little. A map place chosen
+  // without a website of its own waits for OSM first: OSM may name the website to read.
   let osm = null;
-  if (!suggestedHours.length) {
-    osm = osmRef ? await osmHoursFor(osmRef)
-      : listing && Number.isFinite(listing.lat) ? await osmHoursNear(listing) : null;
-    if (osm?.hours?.length) {
-      suggestedHours = osm.hours.map((h) => ({ ...h, is_closed: false, source: 'osm', source_label: 'Map place' }));
-    }
-  }
+  // The venues index always (no network call: hours, wheelchair access, outdoor seating); OpenStreetMap itself only
+  // while the hours are still missing.
+  const needHours = !suggestedHours.length;
+  const osmAsked = needHours && Boolean(osmRef || (listing && Number.isFinite(listing.lat)));
+  const osmPromise = osmRef ? osmHoursFor(osmRef, { overpass: needHours })
+    : listing && Number.isFinite(listing.lat) ? osmHoursNear(listing, { overpass: needHours }) : Promise.resolve(null);
+  if (osmRef && !websiteInput) osm = await osmPromise;
 
   const websiteUrl = httpsUrl(websiteInput) || httpsUrl(listing?.website) || (officialRecord?.website_domain
     ? `https://${officialRecord.website_domain}` : null) || httpsUrl(osm?.website) || null;
   // What the website reader is told we already know (it reads the page either way; the AI draft fills only gaps).
-  const site = await websitePart(websiteUrl, userId, {
+  const sitePromise = websitePart(websiteUrl, userId, {
     phone_e164: listing?.phone_e164 || null,
     city: listing?.city || officialRecord?.city || null,
     has_hours: suggestedHours.length > 0,
     has_description: false,
   }, signal);
+  const [site, osmAnswer] = await Promise.all([sitePromise, osm ? Promise.resolve(osm) : osmPromise]);
+  osm = osm || osmAnswer;
+  if (!suggestedHours.length && osm?.hours?.length) {
+    suggestedHours = osm.hours.map((h) => ({ ...h, is_closed: false, source: 'osm', source_label: 'Map place' }));
+  }
+  // What mappers say about the place itself (apps that don't know these keys skip them).
+  const osmBase = { source: 'osm', source_label: 'OpenStreetMap', checked_on: null, official: false };
+  const osmFields = [
+    ...(typeof osm?.wheelchair === 'boolean' ? [{ key: 'wheelchair_accessible', value: osm.wheelchair, ...osmBase }] : []),
+    ...(typeof osm?.outdoor_seating === 'boolean' ? [{ key: 'outdoor_seating', value: osm.outdoor_seating, ...osmBase }] : []),
+  ];
   if (!suggestedHours.length && Array.isArray(site.suggested_hours)) suggestedHours = site.suggested_hours;
 
   const websiteFields = (site.fields || [])
@@ -242,6 +269,7 @@ async function enrichPreview(body, { userId, signal }) {
     ...(osm?.name && !listing ? [{ key: 'name', value: osm.name, source: 'osm', source_label: 'Map place',
       checked_on: null, official: false }] : []),
     ...websiteFields,
+    ...osmFields,
   ];
 
   const homeLike = Boolean(officialRecord?.is_home_like || officialRecord?.is_individual || listing?.home_like);
@@ -270,7 +298,8 @@ async function enrichPreview(body, { userId, signal }) {
       fetched: Boolean(site.website?.fetched), reason: site.website?.reason ?? (websiteUrl ? null : 'no_website') },
   };
   if (!domainOf(answer.website.url)) answer.website.url = websiteUrl;
-  remember(key, answer);
+  // Not kept while OSM hasn't answered yet: its answer lands in its own cache, so the next ask has the hours.
+  if (!osmAsked || osm) remember(key, answer);
   return answer;
 }
 

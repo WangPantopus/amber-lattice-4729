@@ -15,7 +15,7 @@ import Foundation
 /// Editable field keys for the A13.10 profile form. The address is split
 /// into its backend columns — `address` is the street line only.
 public enum EditBusinessPageFieldKey: String, Sendable {
-    case name, tagline, category, price, description
+    case name, tagline, category, price, description, businessType
     case phone, email, website, bookingLink
     case address, suite, city, state, zip
 }
@@ -99,6 +99,8 @@ public final class EditBusinessPageViewModel {
     public private(set) var closeFailure: CloseBusinessFailure?
     /// Set once the server closed the business; the host leaves the editor.
     public private(set) var didClose = false
+    /// The Unpublish confirmation is up.
+    public var showsUnpublishConfirm = false
 
     private let businessId: String
     private let api: APIClient
@@ -482,6 +484,7 @@ public final class EditBusinessPageViewModel {
 
     // MARK: - Field setters
 
+    // swiftlint:disable:next cyclomatic_complexity
     public func update(_ key: EditBusinessPageFieldKey, to value: String) {
         guard case let .loaded(content) = state, canEdit(key) else { return }
         var next = content
@@ -494,6 +497,8 @@ public final class EditBusinessPageViewModel {
             next = EditBusinessPageMapper.copy(content, category: content.category.updating(current: value))
         case .price:
             next = EditBusinessPageMapper.copy(content, price: content.price.updating(current: value))
+        case .businessType:
+            next = EditBusinessPageMapper.copy(content, businessType: content.businessType.updating(current: value))
         case .description:
             if case let .field(field, limit) = content.description {
                 next = EditBusinessPageMapper.copy(
@@ -604,6 +609,45 @@ public final class EditBusinessPageViewModel {
 
     public func discardRequested() {
         showsDiscardConfirm = true
+    }
+
+    // MARK: - Unpublish
+
+    /// A published page can be hidden again; it asks first.
+    public var canUnpublish: Bool {
+        guard canEditProfile, case let .loaded(content) = state, case .published = content.mode else { return false }
+        return true
+    }
+
+    public func unpublishRequested() {
+        guard canUnpublish else { return }
+        if hasUnsavedChanges {
+            toastMessage = "Save or discard your edits first."
+            return
+        }
+        showsUnpublishConfirm = true
+    }
+
+    /// `POST /:businessId/unpublish`, then the editor reads the page again and shows it as a draft with Publish.
+    public func unpublish() async {
+        showsUnpublishConfirm = false
+        guard canUnpublish, !hasInFlightOperation else { return }
+        isPublishing = true
+        defer { isPublishing = false }
+        do {
+            try await confirmAccess()
+            _ = try await api.request(
+                BusinessesEndpoints.unpublishBusiness(businessId: businessId),
+                as: BusinessMutationMessageResponse.self
+            )
+            try requireSession()
+            toastMessage = "Your page is hidden. Publish it again any time."
+            let refreshed = await fetchProfile(showLoading: false)
+            isPublishing = false
+            if refreshed { await loadSections() }
+        } catch {
+            toastMessage = (error as? APIError)?.errorDescription ?? "Couldn't unpublish. Try again."
+        }
     }
 
     public func discardConfirmed() async {
@@ -894,6 +938,9 @@ public final class EditBusinessPageViewModel {
             request.name = content.name.current.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         if content.tagline.isDirty { request.tagline = content.tagline.current }
+        if content.businessType.isDirty, BusinessEntityType(key: content.businessType.current) != nil {
+            request.businessType = content.businessType.current
+        }
         if content.category.isDirty {
             request.categories = content.category.current
                 .split(separator: "·")
@@ -940,6 +987,7 @@ public final class EditBusinessPageViewModel {
             || patch.socialLinks != nil
             || patch.attributes != nil
             || patch.isPublished != nil
+            || patch.businessType != nil
     }
 
     private func hasUnresolvedMediaDirty(_ content: EditBusinessPageContent) -> Bool {
@@ -990,7 +1038,8 @@ public final class EditBusinessPageViewModel {
             email: content.email.cleaned,
             website: content.website.cleaned,
             bookingLink: content.bookingLink?.cleaned,
-            location: content.location.cleaned
+            location: content.location.cleaned,
+            businessType: content.businessType.cleaned
         )
     }
 
@@ -1013,7 +1062,8 @@ public final class EditBusinessPageViewModel {
             email: content.email.reverted,
             website: content.website.reverted,
             bookingLink: content.bookingLink?.reverted,
-            location: content.location.reverted
+            location: content.location.reverted,
+            businessType: content.businessType.reverted
         )
     }
 

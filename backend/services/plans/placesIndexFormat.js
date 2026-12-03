@@ -73,10 +73,14 @@ const VENUES = {
     ['nwr', 'natural', ['beach', 'peak']],
     ['n', 'waterway', ['waterfall']],
   ],
-  // The tags venues.js reads (its category, label and address); the index keeps only these.
+  // The tags venues.js reads (its category, label and address, and the local facts fast business onboarding's
+  // prefill shows: opening hours, wheelchair access, outdoor seating); the index keeps only these.
+  // The last three are optional facts, not a change to what is listed, so they don't bump VERSION: an index built
+  // before them stays readable and simply has no facts until the next monthly build.
   TAGS: [
     'name', 'amenity', 'leisure', 'tourism', 'shop', 'craft', 'railway', 'aeroway', 'place', 'natural', 'waterway',
     'cuisine', 'religion', 'sport', 'addr:housenumber', 'addr:street', 'addr:city', 'addr:state',
+    'opening_hours', 'wheelchair', 'outdoor_seating',
   ],
 };
 

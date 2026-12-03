@@ -154,6 +154,12 @@ public enum BusinessesEndpoints {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/publish")
     }
 
+    /// `POST /api/businesses/:businessId/unpublish` — hide a published page until it's published again
+    /// (`profile.edit`). Route `backend/routes/businesses.js:1736`.
+    public static func unpublishBusiness(businessId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/unpublish")
+    }
+
     /// `DELETE /api/businesses/:businessId` — the owner closes the business:
     /// the profile is unpublished and every team member's access ends, in
     /// one transaction. 403 for anyone but an active owner, 503

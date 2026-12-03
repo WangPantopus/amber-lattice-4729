@@ -36,9 +36,11 @@ public extension CreateBusinessStep {
     }
 }
 
-/// Category tiles rendered in the 2×4 picker grid. Order is meaningful —
+/// Category tiles rendered in the two-column picker grid. Order is meaningful —
 /// the grid renders row-major in this order, with `.other` always last
-/// so the "Something else" tile sits in the bottom-right.
+/// so the "Something else" tile sits in the bottom-right. Food & drink,
+/// Beauty & wellness, Shops & markets and Clubs & venues sit beside Home
+/// services at the top (fast business onboarding, December 2026).
 ///
 /// The `accent` color is the per-category swatch used for the icon tile
 /// background, the selected ring, the selected check disc, and the
@@ -46,6 +48,10 @@ public extension CreateBusinessStep {
 /// chrome stays business-violet via `WizardIdentity.business`.
 public enum BusinessCategory: String, CaseIterable, Sendable, Identifiable {
     case home
+    case food
+    case beauty
+    case shops
+    case clubs
     case personal
     case tech
     case delivery
@@ -64,6 +70,10 @@ public extension BusinessCategory {
     var label: String {
         switch self {
         case .home: "Home services"
+        case .food: "Food & drink"
+        case .beauty: "Beauty & wellness"
+        case .shops: "Shops & markets"
+        case .clubs: "Clubs & venues"
         case .personal: "Personal services"
         case .tech: "Tech & repair"
         case .delivery: "Delivery & errands"
@@ -78,6 +88,10 @@ public extension BusinessCategory {
     var subcopy: String {
         switch self {
         case .home: "Handyman · cleaning · moving"
+        case .food: "Restaurants · bars · cafés"
+        case .beauty: "Salons · gyms · spas"
+        case .shops: "Stores · markets · boutiques"
+        case .clubs: "Nightlife · event spaces · clubs"
         case .personal: "Tutoring · childcare · pet care"
         case .tech: "Devices · networks · break-fix"
         case .delivery: "Last-mile · courier · grocery"
@@ -92,6 +106,10 @@ public extension BusinessCategory {
     var icon: PantopusIcon {
         switch self {
         case .home: .wrench
+        case .food: .utensils
+        case .beauty: .scissors
+        case .shops: .store
+        case .clubs: .partyPopper
         case .personal: .graduationCap
         case .tech: .cpu
         case .delivery: .truck
@@ -108,6 +126,10 @@ public extension BusinessCategory {
     var accent: Color {
         switch self {
         case .home: Theme.Color.handyman
+        case .food: Theme.Color.childCare
+        case .beauty: Theme.Color.categoryParty
+        case .shops: Theme.Color.cleaning
+        case .clubs: Theme.Color.moving
         case .personal: Theme.Color.tutoring
         case .tech: Theme.Color.tech
         case .delivery: Theme.Color.delivery
@@ -139,6 +161,11 @@ public extension BusinessCategory {
     private var legacySlug: String {
         switch self {
         case .home: "home_services"
+        // Never saved as slugs: these tiles came after the wizard saved names.
+        case .food: "food_drink"
+        case .beauty: "beauty_wellness"
+        case .shops: "shops_markets"
+        case .clubs: "clubs_venues"
         case .personal: "personal_services"
         case .tech: "tech_repair"
         case .delivery: "delivery_errands"
@@ -149,13 +176,64 @@ public extension BusinessCategory {
         }
     }
 
-    /// Sensible `business_type` entity for create-full. Home maps to
-    /// `home_service`; everything else defaults to `for_profit`.
-    var entityType: String {
+    /// The `business_type` the wizard starts with for this tile. Home maps to
+    /// `home_service`; everything else starts as `for_profit`. The owner can
+    /// change it on the Basic info step.
+    var entityType: BusinessEntityType {
         switch self {
-        case .home: "home_service"
-        default: "for_profit"
+        case .home: .homeService
+        default: .forProfit
         }
+    }
+}
+
+/// The legal kind of business (`business_type` on create-full and PATCH): the
+/// server accepts only these keys (`ENTITY_TYPES`, `backend/utils/businessConstants.js`).
+/// Labels follow `ENTITY_TYPE_CONFIG` in `@pantopus/types`; Android and web say the same.
+public enum BusinessEntityType: String, CaseIterable, Sendable, Identifiable {
+    case forProfit = "for_profit"
+    case homeService = "home_service"
+    case nonprofit = "nonprofit_501c3"
+    case religiousOrg = "religious_org"
+    case communityGroup = "community_group"
+    case soleProprietor = "sole_proprietor"
+    case popUp = "pop_up_temporary"
+    case franchise = "franchise_location"
+
+    public var id: String {
+        rawValue
+    }
+
+    public var label: String {
+        switch self {
+        case .forProfit: "For-profit business"
+        case .homeService: "Home service"
+        case .nonprofit: "Nonprofit (501(c)(3))"
+        case .religiousOrg: "Religious organization"
+        case .communityGroup: "Community group"
+        case .soleProprietor: "Sole proprietor"
+        case .popUp: "Pop-up or temporary"
+        case .franchise: "Franchise location"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .forProfit: "Shop, restaurant, salon, contractor or other business"
+        case .homeService: "You go to your customers: lawn care, cleaning, repairs"
+        case .nonprofit: "Food bank, shelter, arts group or other tax-exempt nonprofit"
+        case .religiousOrg: "Church, mosque, temple, synagogue or other place of worship"
+        case .communityGroup: "HOA, residents' association, club or community organization"
+        case .soleProprietor: "Freelancer, independent contractor or one-person business"
+        case .popUp: "Market stall, seasonal pop-up or other short-term business"
+        case .franchise: "One location of a chain or franchise"
+        }
+    }
+
+    /// The type for a stored key, or nil for one the app doesn't know.
+    public init?(key: String?) {
+        guard let key, let type = BusinessEntityType(rawValue: key) else { return nil }
+        self = type
     }
 }
 

@@ -33,6 +33,9 @@ import ErrorState from '@/components/ui/ErrorState';
 import { chosenUsername } from '@pantopus/utils';
 import { streetLine } from './shared/streetLine';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
+import { ShieldCheck } from 'lucide-react';
+import TrustLinesList from './claim/TrustLines';
+import type { TrustLine } from './claim/claimApi';
 
 interface BusinessPublicProfileProps {
   username: string;
@@ -59,6 +62,13 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [pages, setPages] = useState<BusinessPage[]>([]);
   const [defaultPage, setDefaultPage] = useState<BusinessPage | null>(null);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  // P1: licence, bond and insurance from records a proof linked (absent unless business_claim is on for the viewer).
+  const [trustLines, setTrustLines] = useState<TrustLine[]>([]);
+  // The "Verified business" mark (board P1) shows only with business_claim on for the viewer. A signed-in viewer reads
+  // the switch; for anyone, an answer that carries trust_lines means the server has it on for them.
+  const [trustKeysSent, setTrustKeysSent] = useState(false);
+  const [verifiedBadge, setVerifiedBadge] = useState<string | null>(null);
+  const claimOn = useFeatureFlag('business_claim', { enabled: !!currentUser?.id });
 
   const [activeTab, setActiveTab] = useState<string>('overview');
   const businessPlans = useFeatureFlag('plans_business', { enabled: !!currentUser?.id });
@@ -92,6 +102,10 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       setPages(res.pages || []);
       setDefaultPage(res.defaultPage || null);
       setCatalog(res.catalog || []);
+      const official = (res as { trust_lines?: unknown }).trust_lines;
+      setTrustLines(Array.isArray(official) ? (official as TrustLine[]) : []);
+      setTrustKeysSent(Array.isArray(official));
+      setVerifiedBadge(res.trust?.verification_badge || null);
       if (initialSlug) {
         const hasSlug = Array.isArray(res.pages) && res.pages.some((p: { slug?: string }) => p.slug === initialSlug);
         if (!hasSlug) {
@@ -296,6 +310,12 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
             {/* Info */}
             <div className="flex-1 min-w-0">
               <h1 className="text-2xl sm:text-3xl font-bold text-app-text">{business.name}</h1>
+              {(claimOn || trustKeysSent) && (verifiedBadge === 'verified' || verifiedBadge === 'gov_verified') && (
+                <div className="mt-0.5 inline-flex items-center gap-1 text-sm font-medium text-violet-700 dark:text-violet-300" data-testid="business-verified-mark">
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  Verified business
+                </div>
+              )}
 
               {/* Categories */}
               {profile.categories && profile.categories.length > 0 && (
@@ -421,6 +441,12 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
         {/* Overview (published blocks) */}
         {activeTab === 'overview' && (
           <div className="space-y-4">
+            {trustLines.length > 0 && (
+              <section aria-labelledby="business-trust-heading" data-testid="business-trust-card">
+                <h2 id="business-trust-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Licence, bond and insurance</h2>
+                <TrustLinesList lines={trustLines} testId="business-trust-lines" />
+              </section>
+            )}
             {/* Description fallback if no blocks */}
             {(!defaultPage || !defaultPage.blocks || defaultPage.blocks.length === 0) && profile.description && (
               <div className="rounded-xl border border-app-border bg-app-surface p-6">
