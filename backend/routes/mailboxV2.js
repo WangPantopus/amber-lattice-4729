@@ -33,6 +33,7 @@ const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
 const mailObjects = require('../services/mailObjectStorage');
+const mailPrivateMedia = require('../services/mailPrivateMedia');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
 const { loadChatPeople } = require('../services/chatPeople');
@@ -510,6 +511,7 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
         .from('MailPackage')
         .select('*')
         .in('mail_id', packageMailIds);
+      await mailPrivateMedia.signPackagePhotos(pkgs); // private condition photos as signed links, one call for the list
       if (pkgs) {
         for (const pkg of pkgs) {
           packageData[pkg.mail_id] = pkg;
@@ -681,6 +683,7 @@ router.get('/item/:id', verifyToken, async (req, res) => {
         .select('*')
         .eq('mail_id', id)
         .single();
+      await mailPrivateMedia.signPackagePhotos([pkg]);
       packageInfo = pkg;
 
       if (pkg) {
@@ -1036,6 +1039,7 @@ router.get('/package/:mailId', verifyToken, async (req, res) => {
       .single();
 
     if (!pkg) return res.status(404).json({ error: 'Package not found' });
+    await mailPrivateMedia.signPackagePhotos([pkg]);
 
     const { data: events } = await supabaseAdmin
       .from('PackageEvent')

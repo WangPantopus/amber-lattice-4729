@@ -152,7 +152,10 @@ export interface MagazineUpcoming {
   story_id: string | null;
   post_id: string | null;
   title: string;
+  /** The venue as people say it ("Papa Pete's Pizza, Ridgefield"), for the card. */
   place_label: string | null;
+  /** The calendar entry's whole LOCATION, for "+ Cal" (2026-12-03; servers before it leave it out). */
+  location?: string | null;
   starts_at: string;
   ends_at: string | null;
   all_day: boolean;

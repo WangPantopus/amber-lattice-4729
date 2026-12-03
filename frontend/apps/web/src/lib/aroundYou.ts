@@ -6,7 +6,7 @@ import * as api from '@pantopus/api';
 import type {
   AroundYou, AroundYouListPage, AroundYouMagazine, StoryActionItem, StoryCard, StoryDetail,
 } from '@pantopus/api';
-import type { Post } from '@pantopus/types';
+import type { HubTodayLocalBrief, Post } from '@pantopus/types';
 import { mergePostPatch } from '@/components/feed/repost';
 import { queryKeys } from '@/lib/query-keys';
 
@@ -231,6 +231,26 @@ export function storyIdFromPath(pathname: string | null): string | null {
 /** The Story Reader's address for a story. */
 export function storyPath(storyId: string): string {
   return `/app/today/around/${encodeURIComponent(storyId)}`;
+}
+
+/**
+ * At home's "Top local briefs around you" from an Around you edition: its lead and first row (muted topics are already
+ * out). The server picks /api/hub/today's `local_briefs` the same way (magazine.js topLocal), and the apps draw the
+ * rows from the shown edition (2026-12-03); the web uses it where Today's answer has none, the area view.
+ */
+export function briefsFromEdition(magazine: AroundYouMagazine | null | undefined): HubTodayLocalBrief[] {
+  if (!magazine) return [];
+  return [magazine.lead, ...magazine.stories]
+    .filter((card): card is StoryCard => Boolean(card))
+    .slice(0, 2)
+    .map((card) => ({
+      story_id: card.id,
+      post_id: card.post_id,
+      headline: card.headline,
+      topic_label: card.topic_label,
+      source_count: Math.max(card.source_count || 0, 1),
+      link: storyPath(card.id),
+    }));
 }
 
 /** Whether this history entry was added for a story (so leaving it goes back rather than adding an entry). */

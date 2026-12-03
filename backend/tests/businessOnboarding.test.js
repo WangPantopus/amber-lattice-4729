@@ -45,7 +45,8 @@ async function checkEmailCollision(email, actorId) {
     .eq('email', email)
     .maybeSingle();
   if (!existing) return null; // no collision
-  return existing.id === actorId ? 'EMAIL_IS_PERSONAL' : 'EMAIL_TAKEN';
+  // The owner's own email no longer refuses: the business gets an internal account email instead.
+  return existing.id === actorId ? 'USE_INTERNAL_EMAIL' : 'EMAIL_TAKEN';
 }
 
 // ── Tests ───────────────────────────────────────────────────
@@ -91,11 +92,11 @@ describe('Business creation — rate limiting', () => {
 
 describe('Business creation — email collision', () => {
   test('distinguishes personal email collision from other collision', async () => {
-    // Case 1: email matches actor's own account → EMAIL_IS_PERSONAL
+    // Case 1: email matches actor's own account → create with an internal account email
     seedTable('User', [{ id: 'actor-1', username: 'personaluser', email: 'test@example.com' }]);
 
     const personalResult = await checkEmailCollision('test@example.com', 'actor-1');
-    expect(personalResult).toBe('EMAIL_IS_PERSONAL');
+    expect(personalResult).toBe('USE_INTERNAL_EMAIL');
 
     // Case 2: email matches a different user → EMAIL_TAKEN
     resetTables();

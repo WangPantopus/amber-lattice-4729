@@ -19,6 +19,9 @@
         <!-- Persistent login: device identity is per install (see backup_rules.xml). -->
         <exclude domain="sharedpref" path="device_identity.xml" />
         <exclude domain="sharedpref" path="app_lock_prefs_secure.xml" />
+        <!-- A booking's manage token (ManageTokenStore.kt) and the plain store it moved out of. -->
+        <exclude domain="sharedpref" path="secure_calendarly_manage_tokens.xml" />
+        <exclude domain="file" path="datastore/calendarly_manage_tokens.preferences_pb" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="private_gig_tips_v1.xml" />
@@ -37,5 +40,7 @@
         <exclude domain="file" path="datastore/auth_tokens.preferences_pb" />
         <exclude domain="sharedpref" path="device_identity.xml" />
         <exclude domain="sharedpref" path="app_lock_prefs_secure.xml" />
+        <exclude domain="sharedpref" path="secure_calendarly_manage_tokens.xml" />
+        <exclude domain="file" path="datastore/calendarly_manage_tokens.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

@@ -42,6 +42,8 @@ describe('supportTrainSlotAvailability', () => {
         dish_title: 'Lasagna', restaurant_name: null, status,
         private_note_to_organizer: 'private note sentinel',
         guest_address_shared_at: shared,
+        // The address is shared only with a guest who confirmed their email.
+        guest_email_confirmed_at: shared,
         last_reminder_sent: eveningMarker, day_of_reminder_sent_at: dayMarker,
         SupportTrain: { ...coords, status: trainStatus },
         SupportTrainSlot: { id: 'slot', slot_date: date, slot_label: 'Dinner',

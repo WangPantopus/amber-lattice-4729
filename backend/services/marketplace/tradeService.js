@@ -29,6 +29,24 @@ async function fetchTrade(tradeId) {
   return data;
 }
 
+// Moves a trade on only from the status its caller read, so two people acting at once can't both move it: the
+// loser gets `refusal` (the answer it would have had a moment later) and nothing changes.
+async function moveTrade(tradeId, fromStatus, fields, refusal) {
+  const { data: rows, error } = await supabaseAdmin
+    .from('ListingTrade')
+    .update({ ...fields, updated_at: new Date().toISOString() })
+    .eq('id', tradeId)
+    .eq('status', fromStatus)
+    .select();
+  if (error) return { error };
+  if (!rows || rows.length === 0) {
+    const err = new Error(refusal);
+    err.status = 400;
+    return { error: err, refused: true };
+  }
+  return { trade: rows[0] };
+}
+
 // ─── Public API ──────────────────────────────────────────────
 
 // Put listings held by this accept attempt (pending_pickup) back on sale when it can't finish.
@@ -180,15 +198,13 @@ async function respondToTrade({ tradeId, targetUserId, action }) {
     }
 
     // Update trade status
-    const { data: updated, error: updateErr } = await supabaseAdmin
-      .from('ListingTrade')
-      .update({ status: 'accepted', responded_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq('id', tradeId)
-      .select()
-      .single();
+    const { trade: updated, error: updateErr, refused } = await moveTrade(
+      tradeId, 'proposed', { status: 'accepted', responded_at: new Date().toISOString() }, 'Trade is no longer pending',
+    );
 
     if (updateErr) {
       await releaseHeldListings(listingIds);
+      if (refused) throw updateErr;
       throw new Error(`Failed to accept trade: ${updateErr.message}`);
     }
 
@@ -206,13 +222,11 @@ async function respondToTrade({ tradeId, targetUserId, action }) {
   }
 
   // Decline
-  const { data: updated, error: updateErr } = await supabaseAdmin
-    .from('ListingTrade')
-    .update({ status: 'declined', responded_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-    .eq('id', tradeId)
-    .select()
-    .single();
+  const { trade: updated, error: updateErr, refused } = await moveTrade(
+    tradeId, 'proposed', { status: 'declined', responded_at: new Date().toISOString() }, 'Trade is no longer pending',
+  );
 
+  if (refused) throw updateErr;
   if (updateErr) throw new Error(`Failed to decline trade: ${updateErr.message}`);
 
   // Notify proposer (non-blocking)
@@ -246,13 +260,12 @@ async function completeTrade({ tradeId, userId }) {
   await assertListingInteractionAllowed(trade.proposer_id, trade.target_user_id);
 
   // Update trade status
-  const { data: updated, error: updateErr } = await supabaseAdmin
-    .from('ListingTrade')
-    .update({ status: 'completed', completed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-    .eq('id', tradeId)
-    .select()
-    .single();
+  const { trade: updated, error: updateErr, refused } = await moveTrade(
+    tradeId, 'accepted', { status: 'completed', completed_at: new Date().toISOString() },
+    'Trade must be accepted before completing',
+  );
 
+  if (refused) throw updateErr;
   if (updateErr) throw new Error(`Failed to complete trade: ${updateErr.message}`);
 
   // Mark every listing in the trade as gone: 'sold' (the listing_status enum has no 'traded').
@@ -267,7 +280,8 @@ async function completeTrade({ tradeId, userId }) {
     const { error: revertErr } = await supabaseAdmin
       .from('ListingTrade')
       .update({ status: 'accepted', completed_at: null, updated_at: new Date().toISOString() })
-      .eq('id', tradeId);
+      .eq('id', tradeId)
+      .eq('status', 'completed');
     if (revertErr) logger.error('trade.complete.revert_error', { error: revertErr.message, tradeId });
     throw new Error(`Failed to mark the trade's listings sold: ${soldErr.message}`);
   }
@@ -302,13 +316,11 @@ async function cancelTrade({ tradeId, userId }) {
     throw err;
   }
 
-  const { data: updated, error: updateErr } = await supabaseAdmin
-    .from('ListingTrade')
-    .update({ status: 'cancelled', updated_at: new Date().toISOString() })
-    .eq('id', tradeId)
-    .select()
-    .single();
+  const { trade: updated, error: updateErr, refused } = await moveTrade(
+    tradeId, 'proposed', { status: 'cancelled' }, 'Only proposed trades can be cancelled',
+  );
 
+  if (refused) throw updateErr;
   if (updateErr) throw new Error(`Failed to cancel trade: ${updateErr.message}`);
 
   // A proposed trade owns no listing hold. A listing may now be held for a different accepted

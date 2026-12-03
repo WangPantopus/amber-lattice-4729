@@ -131,8 +131,9 @@ targets:
         LSRequiresIPhoneOS: true
         # Phase 6b — active-task Live Activity (PantopusWidgets extension).
         NSSupportsLiveActivities: true
-        NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+        # No App Transport Security exception: every build reaches its API over https, and
+        # since iOS 10 ATS doesn't apply to plain http to an IP address (the dev server at
+        # 127.0.0.1 or the Mac's LAN address in Debug builds).
         NSLocalNetworkUsageDescription: "Pantopus connects to the local development server on your Mac while testing."
         UILaunchScreen:
           UIColorName: LaunchBackground

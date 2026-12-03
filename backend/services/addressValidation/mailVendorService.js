@@ -7,7 +7,7 @@
  *
  * Printer selection for a new piece:
  *   - MAIL_PROVIDER_<FLOW> names the printer for one flow (home_postcard,
- *     address_verification, block_founders), else MAIL_PROVIDER for all of them
+ *     address_verification, block_founders, business_claim), else MAIL_PROVIDER for all of them
  *   - Nothing set: Lob when configured, otherwise in local development the mock
  *     (logs code to console), otherwise in hosted environments Lob, which refuses to send
  *   - MAIL_FAILOVER_PROVIDER, when set, takes NEW pieces while the chosen printer keeps
@@ -35,6 +35,7 @@ const FLOW_SETTINGS = {
   home_postcard: 'MAIL_PROVIDER_HOME_POSTCARD',
   address_verification: 'MAIL_PROVIDER_ADDRESS_VERIFICATION',
   block_founders: 'MAIL_PROVIDER_BLOCK_FOUNDERS',
+  business_claim: 'MAIL_PROVIDER_BUSINESS_CLAIM',
 };
 const FAILOVER_AFTER_FAILURES = 3;
 const FAILOVER_WINDOW_MS = 5 * 60 * 1000;
@@ -69,7 +70,7 @@ class MailVendorService {
 
   /**
    * Return the printer for a new piece.
-   * @param {'home_postcard'|'address_verification'|'block_founders'} [flow]
+   * @param {'home_postcard'|'address_verification'|'block_founders'|'business_claim'} [flow]
    * @returns {object} provider with sendPostcard / sendCustomPostcard / findPieces / getJobStatus methods
    */
   getProvider(flow) {
@@ -304,6 +305,66 @@ class MailVendorService {
     });
 
     return { success: true, vendorJobId: result.vendorJobId };
+  }
+
+  /**
+   * A business claim's code by postcard (fast business onboarding, flow `business_claim`). It has its own row,
+   * BusinessVerificationEvidence (mail_code), which keeps the code's hash and this piece's receipt: no
+   * MailVerificationJob, no attempt, no home table. The code is passed in memory and never stored. Suppression runs
+   * first, as for every send. Only the business's commercial address comes here (the caller ran the business address
+   * checks).
+   *
+   * @param {object} p
+   * @param {string} p.evidenceId
+   * @param {{ line1: string, line2?: string|null, city: string, state: string, zip: string }} p.address
+   * @param {string} p.code
+   * @param {string} [p.businessName]
+   * @returns {Promise<{ success: boolean, vendor?: string, vendorJobId?: string, deliveryUnknown?: boolean,
+   *   error?: string }>}
+   */
+  async dispatchBusinessClaimPostcard({ evidenceId, address, code, businessName }) {
+    const provider = this.getProvider('business_claim');
+    if (isHosted() && !provider.isAvailable()) {
+      return { success: false, deliveryUnknown: false, error: 'Mail provider is not configured' };
+    }
+    const destination = {
+      line1: address.line1, line2: address.line2 || null, city: address.city, state: address.state, zip: address.zip,
+    };
+    if (await noMailToDestination(destination)) {
+      return { success: false, deliveryUnknown: false, error: 'Mail could not be sent to this address' };
+    }
+    const escape = (value) => String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const name = escape(businessName || 'your business');
+    const card = {
+      description: 'Pantopus business verification',
+      useType: 'operational',
+      toName: businessName ? String(businessName).slice(0, 40) : 'Business Owner',
+      frontHtml: `<html><body style="margin:0;font-family:Helvetica,Arial,sans-serif;"><div style="padding:0.5in;">
+        <div style="font-size:28px;font-weight:700;color:#1e293b;">Pantopus</div>
+        <div style="font-size:16px;color:#334155;margin-top:12px;">A code to prove ${name} on Pantopus</div>
+        </div></body></html>`,
+      backHtml: `<html><body style="margin:0;font-family:Helvetica,Arial,sans-serif;"><div style="padding:0.4in;">
+        <div style="font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:1px;">Your business code</div>
+        <div style="font-size:36px;font-weight:700;letter-spacing:8px;color:#1e293b;margin:8px 0;">${escape(code)}</div>
+        <div style="font-size:13px;color:#334155;">Type it in the Pantopus app to prove ${name}. It expires in 30 days.
+        If you didn't ask for this, you can throw this card away.</div>
+        </div></body></html>`,
+    };
+    try {
+      const result = await provider.sendCustomPostcard({ ...destination, line2: destination.line2 || undefined }, card);
+      this.noteSendResult(provider.name, true);
+      logger.info('MailVendorService.dispatchBusinessClaimPostcard: sent', { evidenceId, provider: provider.name });
+      // The mock (local development only; a hosted server never selects it) shows the code, as its own sends do.
+      if (provider === mockMailProvider && !isHosted()) logger.info(`  MOCK BUSINESS CLAIM CODE: ${code}`);
+      return { success: true, vendor: provider.name, vendorJobId: result.vendorJobId };
+    } catch (err) {
+      this.noteSendResult(provider.name, err.definitelyRejected === true);
+      logger.error('MailVendorService.dispatchBusinessClaimPostcard: provider error', {
+        evidenceId, provider: provider.name, definitelyRejected: err.definitelyRejected === true,
+      });
+      return { success: false, deliveryUnknown: err.definitelyRejected !== true, error: 'Mail provider did not confirm delivery' };
+    }
   }
 
   /**

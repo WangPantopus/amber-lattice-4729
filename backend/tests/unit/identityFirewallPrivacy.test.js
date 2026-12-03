@@ -646,7 +646,7 @@ describe('Identity Firewall two-user privacy contract', () => {
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
-  test('Member+ broadcasts keep legacy subscriber relationships gated correctly', async () => {
+  test('Member+ broadcasts stay locked for a free follow the Beacon labels subscriber', async () => {
     const app = createApp();
     seedIdentityFixture({ follow: true });
     seedTable('PersonaTier', [
@@ -698,26 +698,33 @@ describe('Identity Firewall two-user privacy contract', () => {
       status: 'active',
     });
 
+    // The label is the Beacon's word for its audience; only a paid tier
+    // unlocks Member+ updates, so this free follow reads as a Follower.
     const subscriberMessages = await request(app)
       .get(`/api/broadcast/channels/${CHANNEL_A}/messages`)
       .set('x-test-user-id', USER_C);
     expect(subscriberMessages.status).toBe(200);
-    expect(subscriberMessages.body.messages.map((message) => message.id)).toContain('broadcast-subscribers');
+    const labelledRow = subscriberMessages.body.messages
+      .find((message) => message.id === 'broadcast-subscribers');
+    if (labelledRow) {
+      expect(labelledRow.locked).toBe(true);
+      expect(labelledRow.body).toBeUndefined();
+      expect(labelledRow.media).toBeUndefined();
+    }
 
     const subscriberRead = await request(app)
       .post('/api/broadcast/messages/broadcast-subscribers/read')
       .set('x-test-user-id', USER_C);
-    expect(subscriberRead.status).toBe(200);
+    expect(subscriberRead.status).toBe(403);
 
     const publishRes = await request(app)
       .post(`/api/broadcast/channels/${CHANNEL_A}/messages`)
       .set('x-test-user-id', USER_A)
       .send({ body: 'New subscriber note', visibility: 'tier_or_above', target_tier_rank: 2 });
     expect(publishRes.status).toBe(201);
-    expect(publishRes.body.message.delivered_count).toBe(1);
-    expect(notificationService.notifyPersonaBroadcast).toHaveBeenLastCalledWith(expect.objectContaining({
-      recipientUserIds: [USER_C],
-      visibility: 'tier_or_above',
+    expect(publishRes.body.message.delivered_count).toBe(0);
+    expect(notificationService.notifyPersonaBroadcast).not.toHaveBeenCalledWith(expect.objectContaining({
+      recipientUserIds: expect.arrayContaining([USER_C]),
     }));
   });
 

@@ -42,6 +42,9 @@ const { ensureTodayItems, getAccessibleHomeIds, kindFor } = require('../services
 const { readableMail, sendHomeMailRemovedNotice } = require('../utils/homeMailAccess');
 
 const UNDO_SECONDS = 5;
+// The apps offer Undo on every piece reviewed today (each row, and "Undo all from today"), so a decision's letter can
+// be moved back for three days after it was made: well past the longest the apps show it.
+const UNDO_WINDOW_MS = 72 * 60 * 60 * 1000;
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -537,9 +540,9 @@ router.post('/items/:itemId/return', verifyToken, (req, res) => applyDecision(re
  * this piece's own decision left (a Mail Day route, a shredded letter, a queue
  * row this user resolved), so an undo never overwrites someone's later change.
  * A failed write fails the undo, so the piece stays decided rather than looking
- * undone while its letter has not moved.
+ * undone while its letter has not moved. `mail` is the letter as undoCheck read it.
  */
-async function revertLinkedMail(item, userId) {
+async function revertLinkedMail(item, userId, mail) {
   if (!item.mail_id || item.status !== 'reviewed') return;
   if (item.action === 'routed') {
     const { error } = await supabaseAdmin
@@ -556,12 +559,6 @@ async function revertLinkedMail(item, userId) {
       .not('recipient_home_id', 'is', null);
     if (error) throw error;
   } else if (item.action === 'junked') {
-    const { data: mail, error: readErr } = await supabaseAdmin
-      .from('Mail')
-      .select('opened_at, viewed_at')
-      .eq('id', item.mail_id)
-      .maybeSingle();
-    if (readErr) throw readErr;
     const { error } = await supabaseAdmin
       .from('Mail')
       .update({ lifecycle: mail && (mail.opened_at || mail.viewed_at) ? 'opened' : 'delivered' })
@@ -577,6 +574,41 @@ async function revertLinkedMail(item, userId) {
   if (queueErr) throw queueErr;
 }
 
+const UNDO_CLOSED = { code: 'MAIL_DAY_UNDO_CLOSED', error: 'This piece can no longer be undone.' };
+
+/**
+ * May this person still move a decided piece's letter back? Only within the undo window, only while they may read
+ * mail for the piece's Home (and the letter's), and not once the member it was routed to has opened it since the
+ * decision. A piece without a letter changes only the person's own row and needs no check.
+ * Returns { refusal } to send, or { mail } (the letter, read once here for the revert).
+ */
+async function undoCheck(item, userId) {
+  if (!item.mail_id || item.status !== 'reviewed') return { mail: null };
+  const decidedAt = Date.parse(item.reviewed_at || '');
+  if (!Number.isFinite(decidedAt) || Date.now() - decidedAt > UNDO_WINDOW_MS) {
+    return { refusal: { status: 409, body: UNDO_CLOSED } };
+  }
+  const [homeIds, { data: mail, error }] = await Promise.all([
+    getAccessibleHomeIds(userId),
+    supabaseAdmin.from('Mail')
+      .select('recipient_home_id, recipient_user_id, opened_at, viewed_at, routing_method')
+      .eq('id', item.mail_id)
+      .maybeSingle(),
+  ]);
+  if (homeIds === null || error) throw new Error('Mail day undo access could not be checked');
+  const notMember = { refusal: { status: 403, body: { error: 'Not a member of that home' } } };
+  if (item.home_id && !homeIds.includes(item.home_id)) return notMember;
+  if (!mail) return { mail: null };
+  if (mail.recipient_home_id ? !homeIds.includes(mail.recipient_home_id) : mail.recipient_user_id !== userId) {
+    return notMember;
+  }
+  const openedByRecipient = item.action === 'routed' && mail.routing_method === 'mailday_resolved'
+    && mail.recipient_user_id && mail.recipient_user_id !== userId
+    && mail.opened_at && Date.parse(mail.opened_at) >= decidedAt;
+  if (openedByRecipient) return { refusal: { status: 409, body: UNDO_CLOSED } };
+  return { mail };
+}
+
 // POST /items/:itemId/undo — back to unreviewed, with the letter back in the queue.
 router.post('/items/:itemId/undo', verifyToken, async (req, res) => {
   try {
@@ -584,7 +616,9 @@ router.post('/items/:itemId/undo', verifyToken, async (req, res) => {
     const item = await loadOwnedItem(req.params.itemId, userId);
     if (!item) return res.status(404).json({ error: 'Mail item not found' });
 
-    await revertLinkedMail(item, userId);
+    const { refusal, mail } = await undoCheck(item, userId);
+    if (refusal) return res.status(refusal.status).json(refusal.body);
+    await revertLinkedMail(item, userId, mail);
 
     const { data: updated, error } = await supabaseAdmin
       .from('MailDayItem')

@@ -20,9 +20,13 @@ import httpx
 
 from src.config.constants import FRESHNESS_HOURS
 from src.sources.base import ContentSource, RawContentItem
+from src.utils import guarded_fetch
+from src.utils.guarded_fetch import FetchRefused, web_link
 from src.utils.media import canonicalize_media_url
 
-_FETCH_TIMEOUT = 15  # seconds
+_FETCH_TIMEOUT = 15  # seconds for the whole fetch: connecting, redirects, headers and body
+_MAX_FEED_BYTES = 5 * 1024 * 1024
+_MAX_REDIRECTS = 3
 _MAX_ITEMS = 15
 _MAX_MEDIA_PER_ITEM = 4
 _REQUEST_HEADERS = {
@@ -34,6 +38,10 @@ _REQUEST_HEADERS = {
 # Google News wraps the real source URL in a redirect; titles often end with
 # " - Source Name".  We strip the suffix to avoid duplicate attribution.
 _SOURCE_SUFFIX_RE = re.compile(r"\s*[-–—]\s*[A-Z][\w\s&'.]+$")
+
+
+def _https_redirect(_feed: httpx.URL, target: httpx.URL) -> bool:
+    return target.scheme == "https"
 
 
 class GoogleNewsSource(ContentSource):
@@ -56,14 +64,17 @@ class GoogleNewsSource(ContentSource):
     def fetch(self) -> list[RawContentItem]:
         self._clear_fetch_error()
         try:
-            response = httpx.get(
-                self.feed_url,
-                timeout=_FETCH_TIMEOUT,
-                follow_redirects=True,
-                headers=_REQUEST_HEADERS,
+            # Public addresses only, at most _MAX_FEED_BYTES, up to _MAX_REDIRECTS https redirects.
+            response = guarded_fetch.fetch(
+                self.feed_url, headers=_REQUEST_HEADERS, timeout=_FETCH_TIMEOUT, max_bytes=_MAX_FEED_BYTES,
+                max_redirects=_MAX_REDIRECTS, may_redirect=_https_redirect,
             )
             response.raise_for_status()
             feed = feedparser.parse(response.content)
+        except FetchRefused as exc:
+            self._set_fetch_error(f"fetch_refused:{exc.reason}")
+            self.log.warning("Refused Google News feed for '%s': %s", self.query, exc.reason)
+            return []
         except httpx.HTTPStatusError as exc:
             self._set_fetch_error(f"http_{exc.response.status_code}")
             self.log.warning("Failed to fetch Google News feed for '%s'", self.query, exc_info=True)
@@ -98,7 +109,7 @@ class GoogleNewsSource(ContentSource):
                 if age_hours > freshness_limit:
                     continue
 
-            source_url = entry.get("link") or None
+            source_url = web_link(entry.get("link"))
             body = entry.get("summary") or entry.get("description")
 
             # Extract image from Google News description HTML
@@ -131,8 +142,8 @@ class GoogleNewsSource(ContentSource):
         types: list[str] = []
         seen_canonicals: set[str] = set()
         for match in re.finditer(r'<img[^>]+src=["\']([^"\']+)["\']', html):
-            url = match.group(1).strip()
-            if not url or url.startswith("data:"):
+            url = web_link(match.group(1))
+            if not url:
                 continue
             canonical = canonicalize_media_url(url)
             if canonical in seen_canonicals:

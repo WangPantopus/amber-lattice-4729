@@ -213,7 +213,9 @@ describe('POST /:businessId/members/:userId/permissions – rank enforcement', (
     await togglePermHandler(req, res);
 
     expect(res.statusCode).toBe(403);
-    expect(mockAssertCanGrantPermission).toHaveBeenCalledWith('admin', 'ownership.transfer');
+    expect(mockAssertCanGrantPermission).toHaveBeenCalledWith('admin', 'ownership.transfer', {
+      businessUserId: 'biz-1', actorUserId: 'actor-id',
+    });
   });
 
   test('admin CAN grant team.view to a staff member (200)', async () => {

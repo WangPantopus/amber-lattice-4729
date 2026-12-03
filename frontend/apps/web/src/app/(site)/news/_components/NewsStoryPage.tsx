@@ -1,4 +1,3 @@
-import { preload } from 'react-dom';
 import type { PublicNewsStory } from '@pantopus/api';
 import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL, buildPostAppUrl, buildPostPath, buildPostShareUrl } from '@pantopus/utils';
 import PublicStoryReader from '@/components/hub/around-you/PublicStoryReader';
@@ -20,11 +19,11 @@ export default async function NewsStoryPage({ data, where }: {
   data: PublicNewsStory;
   where: NewsStoryWhere;
 }) {
-  // A picture hero is the page's largest thing on a phone: its first picture is asked for with the page.
+  // A photo hero is the page's largest thing from 768 px up, so its first picture is asked for with the page there.
+  // A phone draws the story's masthead instead and never loads the photo (CONTRACT §7a): the preload carries the same
+  // width rule, which react-dom's preload() can't, so it is a <link> (React puts it in <head>).
   const hero = data.story.hero;
-  if (hero.kind === 'licensed_media' && hero.items[0]?.url) {
-    preload(hero.items[0].url, { as: 'image', fetchPriority: 'high', referrerPolicy: 'no-referrer' });
-  }
+  const heroPhoto = hero.kind === 'licensed_media' ? hero.items.find((item) => item.url)?.url ?? null : null;
   const crumbs = storyCrumbs(where, data.story, hubPathsOf(await fetchNewsSitemap()));
   const appPath = storyAppPath(data.story.id);
   // On a phone, "Open in Pantopus" opens the story's post by the link every store app already claims (/posts/<id>):
@@ -32,6 +31,9 @@ export default async function NewsStoryPage({ data, where }: {
   const postPath = buildPostPath(data.story.post_id);
   return (
     <>
+      {heroPhoto ? (
+        <link rel="preload" as="image" href={heroPhoto} media="(min-width: 768px)" fetchPriority="high" referrerPolicy="no-referrer" />
+      ) : null}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(newsStoryLd(data, where, crumbs)) }} />
       {/* The paper and text size this browser kept (the reader's Aa), set before the article is drawn, so a returning
           reader's page doesn't change once it loads. */}

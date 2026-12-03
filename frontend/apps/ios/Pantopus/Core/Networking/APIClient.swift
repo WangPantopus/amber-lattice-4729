@@ -115,7 +115,8 @@ final class APIClient: @unchecked Sendable {
             config.requestCachePolicy = .useProtocolCachePolicy
             config.timeoutIntervalForRequest = 20
             config.timeoutIntervalForResource = 60
-            self.session = URLSession(configuration: config)
+            // Redirects keep the credentials on the API's own origin (`APIRedirectGuard`).
+            self.session = URLSession(configuration: config, delegate: APIRedirectGuard.shared, delegateQueue: nil)
         }
 
         let decoder = JSONDecoder()
@@ -524,11 +525,8 @@ final class APIClient: @unchecked Sendable {
         // `appendingPathComponent` encodes the path but keeps `.` and `..`
         // segments, which a proxy that normalizes paths resolves to another
         // route. No endpoint has one; only an id from a link or a payload can.
-        // A segment an endpoint encoded itself ("%2E%2E") is judged as what it stands for.
-        guard !endpoint.path.split(separator: "/").contains(where: { segment in
-            let plain = segment.removingPercentEncoding ?? String(segment)
-            return plain == "." || plain == ".."
-        }) else {
+        // A segment an endpoint encoded itself ("%2E%2E", "%2F") is judged as what it stands for.
+        guard endpoint.path.split(separator: "/").allSatisfy(Self.staysOneSegment) else {
             throw APIError.invalidURL
         }
         guard var components = URLComponents(
@@ -540,13 +538,26 @@ final class APIClient: @unchecked Sendable {
         // Many endpoints encode an id before putting it in their path, and `appendingPathComponent` then encodes the
         // "%" of that again ("%20" went out as "%2520", I-H12): the server read an id with "%20" in it and answered
         // not found. An escape the endpoint wrote is sent as written. Ids here are UUIDs and slugs, which hold no "%",
-        // so nothing that worked changes.
+        // so nothing that worked changes. An escape of `/`, `\`, `.` or a control character stays encoded twice: the
+        // server reads it as text, never as a separator or a dot segment.
         if endpoint.path.contains("%") {
             components.percentEncodedPath = components.percentEncodedPath.replacingOccurrences(
-                of: "%25([0-9A-Fa-f]{2})", with: "%$1", options: .regularExpression
+                of: "%25(?![01][0-9A-Fa-f]|2[EeFf]|5[Cc]|7[Ff])([0-9A-Fa-f]{2})", with: "%$1", options: .regularExpression
             )
         }
         return components
+    }
+
+    /// Whether `segment` of an endpoint's path, read as what it stands for with every layer of encoding undone,
+    /// is still one segment: not `.` or `..`, and no `/` or `\` inside.
+    private static func staysOneSegment(_ segment: Substring) -> Bool {
+        var plain = String(segment)
+        while true {
+            if plain == "." || plain == ".." || plain.contains("/") || plain.contains("\\") { return false }
+            // Each decoding shortens the text, so this ends; nil or no change means nothing is left to decode.
+            guard let decoded = plain.removingPercentEncoding, decoded != plain else { return true }
+            plain = decoded
+        }
     }
 
     private func buildRequest(for endpoint: Endpoint, extraHeaders: [String: String] = [:]) async throws -> URLRequest {

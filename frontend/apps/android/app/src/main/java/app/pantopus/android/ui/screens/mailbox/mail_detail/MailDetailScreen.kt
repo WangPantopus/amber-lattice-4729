@@ -5,7 +5,6 @@ package app.pantopus.android.ui.screens.mailbox.mail_detail
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
-import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,6 +39,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.mailbox.MailRemovedDto
 import app.pantopus.android.data.api.models.mailbox.v2.CommunityRsvpStatus
 import app.pantopus.android.data.api.models.mailbox.v2.PartyRsvpStatus
@@ -196,8 +196,10 @@ fun MailDetailScreen(
     LaunchedEffect(bookletPdfLink) {
         val link = bookletPdfLink ?: return@LaunchedEffect
         viewModel.bookletPdfOpened()
+        // Only a web address opens: the PDF's address comes from the server.
+        val uri = ExternalLinks.webUri(link) ?: return@LaunchedEffect
         try {
-            CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, Uri.parse(link))
+            CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri)
         } catch (_: ActivityNotFoundException) {
             viewModel.say("No app on this phone can open this PDF.")
         }

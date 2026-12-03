@@ -2,7 +2,6 @@ package app.pantopus.android.ui.screens.place.today
 
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.aroundyou.AroundYouMagazineDto
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.saved_places.AroundYouDto
@@ -390,9 +390,11 @@ internal fun TodayAroundYouPage(
         return
     }
     val context = LocalContext.current
-    val open: (String) -> Unit = { link ->
+    val open: (String) -> Unit = open@{ link ->
+        // Only a web address opens: a headline's link comes from its outlet.
+        val uri = ExternalLinks.webUri(link) ?: return@open
         try {
-            CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, Uri.parse(link))
+            CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri)
         } catch (_: ActivityNotFoundException) {
             // No browser on this phone: the headline stays readable.
         }

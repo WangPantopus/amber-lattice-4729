@@ -305,7 +305,8 @@ async function run() {
         stats.gdelt = 'waiting';
         break;
       }
-      add(region, gdelt.gdeltRows(region, source, articles));
+      // Each row names its outlet ("From KTVH."), not its domain.
+      add(region, await gdelt.nameRows(gdelt.gdeltRows(region, source, articles), { robotsFor }));
     } catch (err) {
       failed('gdelt', err);
     }

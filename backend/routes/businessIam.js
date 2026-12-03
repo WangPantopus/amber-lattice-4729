@@ -35,6 +35,7 @@ const {
 } = require('../utils/businessPermissions');
 const membershipService = require('../services/businessMembershipService');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { isBlocked } = require('../services/blockService');
 
 // A team change that could not be read or finished answers 503 with what didn't happen; trying again finishes it.
 function teamUnavailable(res, error) {
@@ -263,10 +264,30 @@ router.post('/:businessId/members', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'Only the owner can add another owner' });
     }
 
+    // Nobody is added to a team across a block: between them and the business, or them and the person adding them.
+    // Read alongside the actor's role.
+    let blocked;
+    let actorRole = null;
+    try {
+      const [blockedByBusiness, blockedByActor, role] = await Promise.all([
+        isBlocked(targetUserId, businessId),
+        isBlocked(targetUserId, actorId),
+        access.isOwner ? null : readActorRole(businessId, actorId),
+      ]);
+      blocked = blockedByBusiness || blockedByActor;
+      actorRole = role;
+    } catch (checkErr) {
+      if (checkErr?.code === 'AUTHORIZATION_UNAVAILABLE') throw checkErr;
+      return teamUnavailable(res, "Couldn't check this person right now. Please try again.");
+    }
+    if (blocked) {
+      return res.status(403).json({ error: "This person can't be added to the team.", code: 'MEMBER_UNAVAILABLE' });
+    }
+
     // As with seat invites, someone who isn't an owner adds only roles below their own: an invite permission
     // granted to a staff member must not let them add an admin.
     if (!access.isOwner) {
-      const assignCheck = assertCanMutateTarget(await readActorRole(businessId, actorId), role_base);
+      const assignCheck = assertCanMutateTarget(actorRole, role_base);
       if (!assignCheck.allowed) {
         return res.status(403).json({ error: `Cannot add a member as '${role_base}': ${assignCheck.reason}` });
       }
@@ -470,7 +491,9 @@ router.post('/:businessId/members/:userId/permissions', verifyToken, async (req,
     }
 
     if (allowed) {
-      const grantCheck = await assertCanGrantPermission(actorRoleBase, permission);
+      const grantCheck = await assertCanGrantPermission(actorRoleBase, permission, {
+        businessUserId: businessId, actorUserId: actorId,
+      });
       if (!grantCheck.allowed) {
         logger.warn('auth.denied', { event: 'permission_override_denied', actor_id: actorId, target_id: targetUserId, reason: grantCheck.reason, permission, business_id: businessId, ip: req.ip });
         return res.status(403).json({ error: grantCheck.reason });

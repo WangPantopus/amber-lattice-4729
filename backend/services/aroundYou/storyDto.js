@@ -28,9 +28,9 @@ const SENSITIVE_REACTIONS = Object.freeze([
   { emoji: '😢', label: 'Sad' },
 ]);
 
-// The brief a calendar listing or a fact sheet makes without Claude: a story's reader works, but its public page waits
-// for a written brief.
-const UNWRITTEN_MODELS = new Set(['facts-only', 'calendar']);
+// The brief a calendar listing, a road project, a forecast or a fact sheet makes without Claude: a story's reader
+// works, but it has no public page (publicNews.js serves none) and so no share link, until a written brief.
+const UNWRITTEN_MODELS = new Set(['facts-only', 'calendar', 'official-data']);
 
 const ACCENTS = { roads: 'amber', crime: 'red', politics: 'primary', business: 'emerald', kids: 'emerald',
   sports: 'primary', events: 'primary', local: 'primary' };
@@ -155,6 +155,11 @@ function isEventStory(story) {
 // A state road project as a story (the clusterer's 'road:' stories, from the feeds job's work-zone rows).
 function isRoadStory(story) {
   return String(story?.cluster_key || '').startsWith('road:');
+}
+
+// A forecast office's discussion of the weather as a story (the clusterer's 'weather:' stories, one a day per office).
+function isWeatherStory(story) {
+  return String(story?.cluster_key || '').startsWith('weather:');
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -307,6 +312,25 @@ function sameSite(a, b) {
   return Boolean(x && y) && (x === y || x.endsWith(`.${y}`) || y.endsWith(`.${x}`));
 }
 
+// Only a web address leaves the server in an Around you payload (the apps open an outlet's link only when it is an
+// http(s) address; dev's security audit, December 2026): a feed or a model never hands them a javascript:, data: or
+// intent: link. The address is returned as stored, or null.
+function httpUrl(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const { protocol } = new URL(value.trim());
+    return protocol === 'https:' || protocol === 'http:' ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An action item as it leaves the server: its link only when it is a web address. */
+function safeAction(action) {
+  if (!action || typeof action !== 'object') return null;
+  return { ...action, url: httpUrl(action.url) };
+}
+
 /**
  * Licensed media for a story: an official source's own picture, from its own site (a city's or an agency's photo of
  * its own work), credited to it. A commercial outlet's photo never leads a story; it shows only on its source card.
@@ -337,7 +361,7 @@ function officialMedia(sources = []) {
  * outlet's photo is shown only on its own source card.
  */
 function defaultHero(story, sources = [], timeZone = null) {
-  const topic = primaryTopic(story.topics || []);
+  const topic = primaryTopic(story.topics || [], story.headline);
   const label = storyTopicLabel(topic) || 'Local news';
   const place = String(story.place_label || '').split(',')[0];
   const eyebrow = `${label}${place ? ` · ${place}` : ''}`.toUpperCase();
@@ -367,11 +391,13 @@ function defaultHero(story, sources = [], timeZone = null) {
   const value = money || road || (vote ? `${vote[1]}–${vote[2]} vote` : null) || (percent ? percent[0].replace(/\s/g, '') : null);
   const count = Math.max(Number(story.source_count) || 0, sources.length, 1);
   if (value) {
+    // The line under the figure says what it is, never the headline again (it is right below): a road project's dates.
+    const dates = isRoadStory(story) ? String(story.dek || '').replace(/\.\s*$/, '').trim() : '';
     return {
       kind: 'stat',
       eyebrow,
       value,
-      sub_value: shortLine(story.headline, 80),
+      sub_value: dates && dates.length <= 80 ? dates : null,
       accent,
       chips: [`${count} ${count === 1 ? 'source' : 'sources'}`, outlets].filter(Boolean),
       tile_value: value.length > 8 ? value.split(' ')[0] : value,
@@ -394,6 +420,11 @@ function heroOf(story, sources, { viewerPoint = null, timeZone = null } = {}) {
     return defaultHero(story, sources, timeZone);
   }
   const hero = { ...stored };
+  if (hero.kind === 'licensed_media') {
+    // Pictures only from web addresses; none left and the story takes its default hero.
+    hero.items = (Array.isArray(hero.items) ? hero.items : []).filter((item) => httpUrl(item?.url));
+    if (!hero.items.length) return defaultHero(story, sources, timeZone);
+  }
   if (hero.kind === 'map') {
     delete hero.distance_miles;
     delete hero.distance_label;
@@ -411,8 +442,10 @@ function heroOf(story, sources, { viewerPoint = null, timeZone = null } = {}) {
   return hero;
 }
 
-/** A source as the reader lists it. */
+/** A source as the reader lists it, or null when its link is not a web address (the reader leaves it out). */
 function sourceDto(source) {
+  const link = httpUrl(source.original_url);
+  if (!link) return null;
   return {
     id: source.id,
     citation_index: Number(source.citation_index) || 1,
@@ -420,10 +453,25 @@ function sourceDto(source) {
     outlet_domain: source.outlet_domain || null,
     access: source.access || 'free',
     original_title: source.original_title,
-    original_url: source.original_url,
-    thumbnail_url: source.thumbnail_url || null,
+    original_url: link,
+    thumbnail_url: httpUrl(source.thumbnail_url),
     published_at: source.published_at || null,
   };
+}
+
+// An outlet's summary the feed cut ("… Officials say … mitigation strategies…"): its whole sentences, when it has
+// some (never cut after a short form: "Army Maj. Nidal Hasan", "the U.S. military").
+const SHORT_FORM_END = /(?:\b(?:St|Mt|Ft|No|Co|Jr|Sr|Dr|Gov|Sen|Rep|Rd|Ave|Blvd|Hwy|Pkwy|Maj|Gen|Col|Capt|Lt|Sgt|Mr|Mrs|Ms|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|vs|etc|Inc|Corp)|\b[A-Z]|U\.S)\.$/;
+function wholeSentences(text) {
+  const plain = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!plain || !/(…|\.\.\.)$/.test(plain)) return plain || null;
+  const parts = [];
+  for (const part of plain.split(/(?<=[.!?])\s+(?=["“‘(A-Z0-9])/)) {
+    if (parts.length && SHORT_FORM_END.test(parts[parts.length - 1])) parts[parts.length - 1] += ` ${part}`;
+    else parts.push(part);
+  }
+  const kept = parts.slice(0, -1).join(' ');
+  return parts.length > 1 && kept.length >= 40 ? kept : plain;
 }
 
 function latestOf(values) {
@@ -436,7 +484,7 @@ function latestOf(values) {
  */
 function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZone = null } = {}) {
   const ordered = [...sources].sort((a, b) => (a.citation_index - b.citation_index));
-  const topic = primaryTopic(story.topics || []);
+  const topic = primaryTopic(story.topics || [], story.headline);
   const ready = story.brief_status === 'ready' && story.brief_json;
   // Updated: the newest source's time (a story that gains a source moves; a brief written later doesn't).
   const updated = latestOf([story.published_at, ...ordered.map((source) => source.published_at || source.added_at)]);
@@ -445,9 +493,9 @@ function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZ
     id: story.id,
     post_id: story.post_id || null,
     slug: story.slug || null,
-    share_url: shareUrl(story),
+    share_url: httpUrl(shareUrl(story)),
     headline: story.headline,
-    dek: story.dek || null,
+    dek: wholeSentences(story.dek),
     topic,
     topic_label: storyTopicLabel(topic) || 'Local news',
     topics: Array.isArray(story.topics) ? story.topics : [],
@@ -465,7 +513,7 @@ function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZ
     published_at: new Date(story.published_at).toISOString(),
     updated_at: new Date(updated || Date.parse(story.updated_at) || Date.now()).toISOString(),
     hero: heroOf(story, ordered, { viewerPoint, timeZone }),
-    action_item: ready ? (story.brief_json.action_item || null) : null,
+    action_item: ready ? safeAction(story.brief_json.action_item) : null,
     reaction_palette: reactionPalette(story.is_sensitive),
     post,
   };
@@ -482,7 +530,8 @@ const SUITE = /^(suite|ste\.?|unit|apt\.?|#\S*|room|rm\.?)$/i;
 // what follows the street's last word (or its suite) before the state and ZIP, or `knownTown` when the address ends
 // with it. Null when the text isn't an address.
 function addressParts(text, knownTown = null) {
-  const match = /^(.*?)[,\s]+([A-Z]{2})\s+\d{5}(?:-\d{4})?\s*$/.exec(text) || /^(.*?),\s*([A-Z]{2})\s*$/.exec(text);
+  // "… Camas WA 98607", "… Camas, WA, 98607" (some calendars put a comma before the ZIP), "… Camas, WA".
+  const match = /^(.*?)[,\s]+([A-Z]{2}),?\s+\d{5}(?:-\d{4})?\s*$/.exec(text) || /^(.*?),\s*([A-Z]{2})\s*$/.exec(text);
   const body = (match ? match[1] : text).replace(/,\s*$/, '').trim();
   const words = body.split(/[\s,]+/).filter(Boolean);
   let cut = -1;
@@ -559,6 +608,7 @@ module.exports = {
   rightsBadge,
   isEventStory,
   isRoadStory,
+  isWeatherStory,
   roadworkWhen,
   roadDates,
   routeName,
@@ -570,6 +620,8 @@ module.exports = {
   officialMedia,
   heroOf,
   sourceDto,
+  httpUrl,
+  safeAction,
   storyCard,
   dateParts,
   joinNames,
