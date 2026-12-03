@@ -45,12 +45,19 @@ export interface PrefillField {
   official?: boolean;
 }
 
+/** The business's own answer to an official line (plan rule 3: owners can respond to bad news). */
+export interface OwnerResponse {
+  text: string;
+  at: string | null;
+}
+
 export interface TrustLine {
   kind: string;
   text: string;
   state: 'good' | 'warn' | 'bad';
   source_label: string;
   checked_on: string | null;
+  response?: OwnerResponse | null;
 }
 
 export interface SuggestedHour {
@@ -226,6 +233,9 @@ export interface FileLine {
   at: string | null;
   /** Official lines: good, ends within 30 days, or bad (from the linked record itself). */
   state?: 'good' | 'warn' | 'bad';
+  /** Official lines: the owner may answer them, shown under the line on the public page. */
+  can_respond?: boolean;
+  response?: OwnerResponse | null;
 }
 
 export interface BusinessFile {
@@ -235,5 +245,14 @@ export interface BusinessFile {
 }
 
 export const getBusinessFile = (businessId: string) => api.get<BusinessFile>(`/api/businesses/${businessId}/file`);
-export const changeBusinessFile = (businessId: string, body: { key: string; action: 'confirm' | 'fix' | 'hide' | 'unhide'; value?: string }) =>
+export type FileAction = 'confirm' | 'fix' | 'hide' | 'unhide' | 'respond' | 'unrespond';
+
+export const changeBusinessFile = (businessId: string, body: { key: string; action: FileAction; value?: string }) =>
   api.apiRequest<BusinessFile>('PATCH', `/api/businesses/${businessId}/file`, body);
+
+/** "The business says, Dec 2: …": the date of an answer, short. */
+export function responseDate(at: string | null | undefined): string | null {
+  if (!at) return null;
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
