@@ -1175,9 +1175,21 @@ class StripeService {
         piParams.metadata.off_session = 'true';
       }
 
-      const paymentIntent = idempotencyKey
-        ? await stripe.paymentIntents.create(piParams, { idempotencyKey })
-        : await stripe.paymentIntents.create(piParams);
+      let paymentIntent;
+      try {
+        paymentIntent = idempotencyKey
+          ? await stripe.paymentIntents.create(piParams, { idempotencyKey })
+          : await stripe.paymentIntents.create(piParams);
+      } catch (err) {
+        // The statement line is a nicety: Stripe refuses a suffix that makes the account's descriptor too long or
+        // otherwise invalid, and a payment must never fail for it. Retried once without it, under its own key.
+        if (!piParams.statement_descriptor_suffix || !/statement_descriptor/i.test(`${err?.param || ''} ${err?.message || ''}`)) throw err;
+        logger.warn('PaymentIntent statement suffix refused; creating without it', { error: err.message });
+        delete piParams.statement_descriptor_suffix;
+        paymentIntent = idempotencyKey
+          ? await stripe.paymentIntents.create(piParams, { idempotencyKey: `${idempotencyKey}:nodesc` })
+          : await stripe.paymentIntents.create(piParams);
+      }
 
       // Determine initial status based on Stripe response
       let initialStatus = PAYMENT_STATES.AUTHORIZE_PENDING;
