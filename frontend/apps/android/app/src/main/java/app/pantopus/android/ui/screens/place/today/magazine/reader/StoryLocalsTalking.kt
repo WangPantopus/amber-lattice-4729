@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "TooManyFunctions", "LongMethod")
+@file:Suppress("MagicNumber", "TooManyFunctions", "LongMethod", "MatchingDeclarationName")
 
 package app.pantopus.android.ui.screens.place.today.magazine.reader
 
@@ -107,6 +107,7 @@ private val DEFAULT_PALETTE = listOf(PostReactionEmoji.Like, PostReactionEmoji.C
 /** The section's head: "Locals talking (N)", the sensitive note, the two repost buttons and the reactions. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+@Suppress("LongParameterList")
 internal fun LocalsTalkingHead(
     count: Int,
     sensitive: Boolean,

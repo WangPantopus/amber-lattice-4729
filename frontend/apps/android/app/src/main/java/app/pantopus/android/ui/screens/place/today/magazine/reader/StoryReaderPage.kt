@@ -537,7 +537,11 @@ private fun StoryMeta(
             }
         }
         val published = clockLabel(story.publishedAt, nowMs)
-        val updated = agoLabel(story.updatedAt, nowMs)?.takeIf { story.updatedAt != story.publishedAt }
+        // "Updated yesterday", "Updated just now": the words read on after "Updated" in lower case.
+        val updated =
+            agoLabel(story.updatedAt, nowMs)
+                ?.takeIf { story.updatedAt != story.publishedAt }
+                ?.let { if (it == "Just now" || it == "Yesterday") it.lowercase() else it }
         if (published != null || updated != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 published?.let { Text(text = "Published $it", fontSize = 13.sp, color = colors.inkSecondary) }

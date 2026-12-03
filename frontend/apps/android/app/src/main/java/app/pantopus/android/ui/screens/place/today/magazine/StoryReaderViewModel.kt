@@ -105,6 +105,7 @@ data class StoryThread(
  * tablet's reader pane passes its story to [load].
  */
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class StoryReaderViewModel
     @Inject
     constructor(
@@ -199,6 +200,7 @@ class StoryReaderViewModel
          * asked for again with `wait=1` up to [MAX_WAITS] times (the server holds each up to 20 seconds); with
          * [waitForBrief] false (the pager reading the next story ahead) it is read once, and waited for when it shows.
          */
+        @Suppress("CyclomaticComplexMethod")
         fun load(
             key: String,
             force: Boolean = false,
