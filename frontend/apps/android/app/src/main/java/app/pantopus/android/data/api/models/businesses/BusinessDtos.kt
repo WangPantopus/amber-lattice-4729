@@ -328,6 +328,13 @@ data class BusinessPublicResponse(
     val hours: List<BusinessHoursDto> = emptyList(),
     val catalog: List<BusinessCatalogItemDto> = emptyList(),
     val business: BusinessUserDto? = null,
+    /**
+     * The official licence, bond and insurance lines (P1), present only while `business_claim` is on for the viewer
+     * and a public record is linked to the business by a proof. Absent otherwise: today's answer reads unchanged.
+     */
+    @Json(name = "trust_lines") val trustLines: List<BusinessTrustLineDto>? = null,
+    @Json(name = "trust_source") val trustSource: String? = null,
+    @Json(name = "trust_checked_on") val trustCheckedOn: String? = null,
 )
 
 // ---------------------------------------------------------------------------

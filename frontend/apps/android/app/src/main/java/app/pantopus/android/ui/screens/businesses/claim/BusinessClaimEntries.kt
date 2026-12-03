@@ -40,22 +40,25 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** What the owner dashboard adds while `business_claim` is on: the claim banner. */
+/** What the owner dashboard adds while the switches are on: the claim banner and "Your business file". */
 data class BusinessClaimEntriesState(
     /** Unverified (or only self-attested) and `business_claim` is on for this person. */
     val showsClaimBanner: Boolean = false,
     /** A postcard code is on its way: the banner asks for it. */
     val waitingForPostcard: Boolean = false,
+    /** `business_file` is on for this person. */
+    val showsFile: Boolean = false,
 )
 
 /**
- * Reads the switch and the business's claim status for its dashboard. `GET /:businessId/claim/status` answers
+ * Reads the two switches and the business's claim status for its dashboard. `GET /:businessId/claim/status` answers
  * only someone with `profile.edit` while `business_claim` is on, so a teammate without it (or anyone while the switch is
  * off) sees nothing new.
  */
@@ -73,13 +76,16 @@ class BusinessClaimEntriesViewModel
         fun refresh() {
             if (businessId.isBlank()) return
             viewModelScope.launch {
+                val claimOn = async { claims.isOn(BusinessSwitch.Claim) }
+                val fileOn = async { claims.isOn(BusinessSwitch.File) }
                 val status =
-                    if (claims.isOn(BusinessSwitch.Claim)) (claims.claimStatus(businessId) as? NetworkResult.Success)?.data else null
+                    if (claimOn.await()) (claims.claimStatus(businessId) as? NetworkResult.Success)?.data else null
                 val verified = status?.verificationStatus in VERIFIED
                 _state.value =
                     BusinessClaimEntriesState(
                         showsClaimBanner = status != null && !verified,
                         waitingForPostcard = status?.pending?.any { it.method == ClaimProof.MailCode.wire } == true,
+                        showsFile = fileOn.await(),
                     )
             }
         }
@@ -91,10 +97,11 @@ class BusinessClaimEntriesViewModel
         }
     }
 
-/** The banner, drawn above the dashboard's sections; nothing while the switch is off or the business is verified. */
+/** The banner and the file row, drawn above the dashboard's sections; nothing while both switches are off. */
 @Composable
 fun BusinessClaimEntries(
     onClaim: () -> Unit,
+    onOpenFile: () -> Unit,
     viewModel: BusinessClaimEntriesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -102,7 +109,7 @@ fun BusinessClaimEntries(
         viewModel.refresh()
         onPauseOrDispose { }
     }
-    if (!state.showsClaimBanner) return
+    if (!state.showsClaimBanner && !state.showsFile) return
     Column(modifier = Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         if (state.showsClaimBanner) {
             EntryCard(
@@ -117,6 +124,16 @@ fun BusinessClaimEntries(
                 accent = true,
                 onClick = onClaim,
                 testTag = "businessOwner.claimBanner",
+            )
+        }
+        if (state.showsFile) {
+            EntryCard(
+                icon = PantopusIcon.FileText,
+                title = "Your business file",
+                detail = "What public records say about you. Confirm, fix or hide each line.",
+                accent = false,
+                onClick = onOpenFile,
+                testTag = "businessOwner.businessFile",
             )
         }
     }

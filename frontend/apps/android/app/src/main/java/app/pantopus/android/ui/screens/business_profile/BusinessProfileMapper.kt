@@ -104,7 +104,14 @@ object BusinessProfileMapper {
             websiteUrl = normalizedWebsite(profile?.website),
             viewerIsOwner = detail.access?.isOwner == true,
             hasPublicPage = publicResponse != null,
+            trust = trustCard(publicResponse),
         )
+    }
+
+    /** P1: the official lines the public answer carries (only while `business_claim` is on); none draws nothing. */
+    private fun trustCard(response: BusinessPublicResponse?): BusinessTrustCard? {
+        val lines = response?.trustLines?.takeIf { it.isNotEmpty() } ?: return null
+        return BusinessTrustCard(lines = lines, source = response.trustSource, checkedOn = response.trustCheckedOn)
     }
 
     private fun primaryLocation(detail: BusinessDetailResponse): BusinessLocationDto? =

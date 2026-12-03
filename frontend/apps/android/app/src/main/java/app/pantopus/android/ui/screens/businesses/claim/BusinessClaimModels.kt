@@ -8,6 +8,8 @@ import app.pantopus.android.data.businesses.ClaimRefusal
 import app.pantopus.android.ui.screens.businesses.BusinessEntityType
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessHoursDay
 import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
@@ -241,7 +243,19 @@ internal object ClaimDates {
     private val LONG = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
     private val MONTH_YEAR = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
 
-    fun parse(iso: String?): LocalDate? = iso?.take(ISO_DATE_LENGTH)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    /**
+     * A date ("2026-12-02") as it is; a moment ("2026-12-03T03:15:00Z", an owner's reply or fix) on this phone's own
+     * calendar, so a reply written this evening isn't dated tomorrow.
+     */
+    fun parse(iso: String?): LocalDate? {
+        val text = iso?.trim().orEmpty()
+        if (text.length > ISO_DATE_LENGTH) {
+            runCatching { OffsetDateTime.parse(text).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate() }
+                .getOrNull()
+                ?.let { return it }
+        }
+        return runCatching { LocalDate.parse(text.take(ISO_DATE_LENGTH)) }.getOrNull()
+    }
 
     /** "checked today, Dec 2", "checked Nov 28, 2026", or null. */
     fun checked(
