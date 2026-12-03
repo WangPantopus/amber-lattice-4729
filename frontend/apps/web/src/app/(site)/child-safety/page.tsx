@@ -43,8 +43,11 @@ export default function ChildSafetyPage() {
             <p className="text-xl text-app-text-secondary dark:text-app-text-muted leading-relaxed max-w-2xl mx-auto mb-4">
               Pantopus is committed to protecting children and preventing child sexual abuse and exploitation (CSAE) on our platform.
             </p>
+            <p className="text-base text-app-text-secondary dark:text-app-text-muted leading-relaxed max-w-2xl mx-auto mb-4">
+              These are the published standards of the Pantopus app on Google Play (package <span className="font-mono">com.pantopus.app</span>, developer ypantopus), the Pantopus iPhone app and pantopus.com. They prohibit CSAE in every part of Pantopus.
+            </p>
             <p className="text-sm text-app-text-muted dark:text-app-text-secondary">
-              Last updated: March 2026
+              Last updated: December 2026
             </p>
           </div>
         </section>
@@ -58,13 +61,30 @@ export default function ChildSafetyPage() {
             </p>
           </PolicySection>
 
-          <PolicySection title="2. Age requirements">
+          <PolicySection title="2. What our standards prohibit">
+            <p>
+              Pantopus prohibits child sexual abuse and exploitation (CSAE) of any kind, anywhere in the app: posts, Moments, messages, mail, listings, gigs, plans, profiles and anything else a person can create or send. Nobody may use Pantopus to:
+            </p>
+            <PolicyList items={[
+              { label: 'Child sexual abuse material', detail: 'Create, upload, share, request, store or link to child sexual abuse material (CSAM), including drawn, edited or AI-generated images of minors in sexual content.' },
+              { label: 'Sexualizing a child', detail: 'Make sexual comments about a child, or post sexualized images or videos of a child.' },
+              { label: 'Grooming', detail: 'Befriend, message or meet a child to sexually abuse or exploit them, online or in person.' },
+              { label: 'Sextortion', detail: 'Threaten to share, or pressure a child to send, intimate images or videos.' },
+              { label: 'Trafficking and solicitation', detail: 'Solicit, advertise or arrange sexual contact with a child, or traffic a child.' },
+              { label: 'Helping others do any of this', detail: 'Share instructions for it, or share a child’s private details (such as where they live) to make it possible.' },
+            ]} />
+            <p>
+              Anyone who breaks these standards loses their account, and we report apparent CSAM to the authorities (section 5).
+            </p>
+          </PolicySection>
+
+          <PolicySection title="3. Age requirements">
             <p>
               Pantopus is designed for users aged 13 and older. We do not knowingly allow children under 13 to create accounts or use our services. If we discover that a user is under 13, we will promptly disable their account and delete their personal information.
             </p>
           </PolicySection>
 
-          <PolicySection title="3. Prevention measures">
+          <PolicySection title="4. Prevention measures">
             <p>We employ a range of measures to prevent CSAE on our platform:</p>
             <PolicyList items={[
               { label: 'Content moderation', detail: 'We use a combination of automated systems and human review to detect and remove prohibited content, including CSAM.' },
@@ -74,7 +94,7 @@ export default function ChildSafetyPage() {
             ]} />
           </PolicySection>
 
-          <PolicySection title="4. Detection and reporting">
+          <PolicySection title="5. Detection and reporting">
             <p>
               When we become aware of apparent CSAM or child exploitation, we take the following actions:
             </p>
@@ -86,18 +106,20 @@ export default function ChildSafetyPage() {
             ]} />
           </PolicySection>
 
-          <PolicySection title="5. In-app reporting">
+          <PolicySection title="6. In-app feedback and reporting">
             <p>
-              Pantopus allows users to report child safety concerns directly within the app. To report concerning content or behavior:
+              Pantopus lets people tell us about child safety concerns inside the app, without leaving it:
             </p>
             <PolicyList items={[
-              { label: 'Report a post', detail: 'Tap the menu icon on any post and select "Report." Choose the appropriate category related to child safety.' },
-              { label: 'Report a user', detail: 'Visit the user\'s profile, tap the menu icon, and select "Report." Describe the concern and our team will review it promptly.' },
-              { label: 'Contact us directly', detail: 'You can also email safety concerns to safety@pantopus.com for immediate attention.' },
+              { label: 'Send feedback (Android)', detail: 'In the Pantopus app for Android, open the side menu, tap Help & Support, tap "Send feedback" at the top and choose "Report a child safety concern". The form is part of the app: it needs no email app or browser, and it goes straight to our child safety contact.' },
+              { label: 'Report a post', detail: 'Tap the menu icon (•••) on a post and select "Report", then choose "Safety concern".' },
+              { label: 'Report a person', detail: 'Open the person\'s profile, tap the menu icon (•••), select "Report" and describe the concern. Our team reviews every report, and reports about children are reviewed first.' },
+              { label: 'Block', detail: 'Block anyone from their profile so they cannot contact you.' },
+              { label: 'Email us', detail: 'You can also write to safety@pantopus.com at any time.' },
             ]} />
           </PolicySection>
 
-          <PolicySection title="6. Compliance">
+          <PolicySection title="7. Compliance">
             <p>
               Pantopus complies with all relevant child safety laws and regulations, including but not limited to:
             </p>
@@ -108,9 +130,9 @@ export default function ChildSafetyPage() {
             ]} />
           </PolicySection>
 
-          <PolicySection title="7. Contact">
+          <PolicySection title="8. Child safety point of contact">
             <p>
-              For child safety concerns or questions about our child safety standards, contact us at:{' '}
+              Our designated child safety point of contact is ready and able to speak about Pantopus&apos;s CSAM prevention practices and compliance, and receives reports from the in-app form above:{' '}
               <a href="mailto:safety@pantopus.com" className="text-indigo-600 dark:text-indigo-400 underline underline-offset-2 hover:decoration-2 font-medium">
                 safety@pantopus.com
               </a>

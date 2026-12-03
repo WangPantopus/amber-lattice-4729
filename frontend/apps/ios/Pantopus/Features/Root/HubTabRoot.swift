@@ -347,6 +347,8 @@ public enum HubRoute: Hashable {
     /// preview's "Manage privacy" link when it lands in the Hub stack
     /// (via the `pantopus://identity/preview` deep link).
     case privacySettings
+    /// Privacy → "Businesses that know me" (board U1).
+    case knownBusinesses
     /// A14.5 — Notification & briefing preferences. Pushed from the Today
     /// detail's "Manage" (Android opens the same settings screen).
     case notificationSettings
@@ -512,6 +514,12 @@ public enum HubRoute: Hashable {
     /// C3 — Business invoicing (list / create / void).
     /// `pantopus://businesses/:id/invoices`.
     case businessInvoicesOwner(businessId: String)
+    /// Wave A — the business Money hub. `pantopus://businesses/:id?tab=money`.
+    case businessMoney(businessId: String)
+    /// Wave A — the monthly statement (board M2).
+    case businessStatement(businessId: String)
+    /// Wave A — "People you know" (board M3), opened on one chip.
+    case businessCustomers(businessId: String, filter: String)
     /// C3 — Business legal record + verification.
     /// `pantopus://businesses/:id/legal`.
     case businessLegal(businessId: String)
@@ -1152,7 +1160,8 @@ public struct HubTabRoot: View {
         case .homeDashboard, .homeRecord, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
              .documentDetail, .packageDetail, .homePhotos, .trustedNeighbors, .propertyDetails,
              .helpCenter, .publicProfile, .homeSettings, .homeSecurity, .homeOwnershipSecurity,
-             .homeNotifications, .privacySettings, .notificationSettings, .assistantMemory, .assistantRules, .dataExport, .blockedUsers,
+             .homeNotifications, .privacySettings, .knownBusinesses, .notificationSettings, .assistantMemory, .assistantRules,
+             .dataExport, .blockedUsers,
              .editProfile, .menu,
              .paymentsSettings, .securityDevices, .mailItemDetail,
              .gigDetail, .listingDetail, .invoiceDetail, .businessProfile, .businessProfilePage,
@@ -1610,6 +1619,7 @@ public struct HubTabRoot: View {
             case .payments: path.append(.businessPaymentsOwner(businessId: businessId))
             case .invoices: path.append(.businessInvoicesOwner(businessId: businessId))
             case .legal: path.append(.businessLegal(businessId: businessId))
+            case .money: path.append(.businessMoney(businessId: businessId))
             case .file: path.append(.businessFile(businessId: businessId))
             }
             _ = router.consume()
@@ -4036,6 +4046,7 @@ public struct HubTabRoot: View {
                 onOpenPayments: { Task { @MainActor in push(.businessPaymentsOwner(businessId: businessId)) } },
                 onOpenInvoices: { Task { @MainActor in push(.businessInvoicesOwner(businessId: businessId)) } },
                 onOpenLegal: { Task { @MainActor in push(.businessLegal(businessId: businessId)) } },
+                onOpenMoney: { Task { @MainActor in push(.businessMoney(businessId: businessId)) } },
                 onOpenClaim: { Task { @MainActor in push(.claimBusiness(businessId: businessId)) } },
                 onOpenFile: { Task { @MainActor in push(.businessFile(businessId: businessId)) } },
                 onOpenChatRoom: { roomId, name, _ in
@@ -4057,7 +4068,23 @@ public struct HubTabRoot: View {
         case let .businessPaymentsOwner(businessId):
             BusinessPaymentsView(businessId: businessId)
         case let .businessInvoicesOwner(businessId):
-            BusinessInvoicesView(businessId: businessId)
+            BusinessInvoicesView(businessId: businessId) {
+                push(.businessPaymentsOwner(businessId: businessId))
+            }
+        case let .businessMoney(businessId):
+            BusinessMoneyView(
+                businessId: businessId,
+                onOpenInvoices: { push(.businessInvoicesOwner(businessId: businessId)) },
+                onOpenStatement: { push(.businessStatement(businessId: businessId)) },
+                onOpenCustomers: { push(.businessCustomers(businessId: businessId, filter: "all")) },
+                onOpenPayouts: { push(.businessPaymentsOwner(businessId: businessId)) }
+            )
+        case let .businessStatement(businessId):
+            BusinessStatementView(businessId: businessId)
+        case let .businessCustomers(businessId, filter):
+            BusinessCustomersView(businessId: businessId, filter: BusinessCustomerFilter(rawValue: filter) ?? .all) {
+                push(.businessPaymentsOwner(businessId: businessId))
+            }
         case let .businessLegal(businessId):
             BusinessLegalView(businessId: businessId)
         case let .claimBusiness(businessId):
@@ -4087,8 +4114,11 @@ public struct HubTabRoot: View {
                 switch link {
                 case .dataExport: push(.dataExport)
                 case .privacyPolicy: push(.legalContent(.privacy))
+                case .knownBusinesses: push(.knownBusinesses)
                 }
             }) { Task { @MainActor in pop() } }
+        case .knownBusinesses:
+            KnownBusinessesView { Task { @MainActor in pop() } }
         case .notificationSettings:
             NotificationSettingsView { Task { @MainActor in pop() } }
         case .assistantMemory:

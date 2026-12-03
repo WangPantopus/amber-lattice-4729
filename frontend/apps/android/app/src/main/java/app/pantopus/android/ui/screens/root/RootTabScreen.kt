@@ -553,6 +553,7 @@ import app.pantopus.android.ui.screens.settings.about.AboutScreen
 import app.pantopus.android.ui.screens.settings.blocks.BlockedUsersScreen
 import app.pantopus.android.ui.screens.settings.data_export.DataExportScreen
 import app.pantopus.android.ui.screens.settings.help.HelpCenterScreen
+import app.pantopus.android.ui.screens.settings.help.SendFeedbackScreen
 import app.pantopus.android.ui.screens.settings.knownbusinesses.BusinessesThatKnowMeScreen
 import app.pantopus.android.ui.screens.settings.legal.LegalContentScreen
 import app.pantopus.android.ui.screens.settings.legal.LegalDocument
@@ -1256,6 +1257,9 @@ private object ChildRoutes {
 
     /** P8 / T6.2c — Settings → Help (static FAQ + contact CTA). */
     const val SETTINGS_HELP = "settings/help"
+
+    /** Settings → Help → Send feedback: the in-app feedback form (Google Play's Child Safety Standards policy). */
+    const val SETTINGS_FEEDBACK = "settings/help/feedback"
 
     /** Help's “Tips for each screen” (guidance cards, spec §4): the tab cards, each shown again on a tap. */
     const val GUIDANCE_TIPS = "settings/help/tips"
@@ -7370,11 +7374,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onEmailSupport = {
                             showsEmailFallback = !context.openMailto("mailto:support@pantopus.com?subject=Help")
                         },
+                        onSendFeedback = { navController.navigate(ChildRoutes.SETTINGS_FEEDBACK) },
                         onOpenTips = { navController.navigate(ChildRoutes.GUIDANCE_TIPS) }.takeIf { guidance?.tipsAvailable() == true },
                     )
                     if (showsEmailFallback) {
                         EmailFallbackDialog("support@pantopus.com") { showsEmailFallback = false }
                     }
+                }
+                composable(ChildRoutes.SETTINGS_FEEDBACK) {
+                    SendFeedbackScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ChildRoutes.GUIDANCE_TIPS) {
                     GuidanceTipsScreen(onBack = { navController.popBackStack() })

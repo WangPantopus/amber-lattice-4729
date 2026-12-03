@@ -32,6 +32,8 @@ public enum SettingsStackRoute: Hashable {
     /// (earnings-in) which lives under the Wallet tab.
     case payments
     case dataExport
+    /// Privacy → "Businesses that know me" (board U1).
+    case knownBusinesses
     /// Privacy → What Pantopus remembers (AI phase 3 contract §5.7).
     case assistantMemory
     /// Privacy → What Pantopus does for you (AI phase 3 contract §18.5).
@@ -127,7 +129,7 @@ public struct SettingsView: View {
 
     @ViewBuilder private func destination(for route: SettingsStackRoute) -> some View {
         switch route {
-        case .notifications, .privacy:
+        case .notifications, .privacy, .knownBusinesses:
             groupedDestination(for: route)
         case .identityCenter:
             IdentityCenterView(
@@ -204,8 +206,11 @@ public struct SettingsView: View {
                 switch link {
                 case .dataExport: path.append(.dataExport)
                 case .privacyPolicy: path.append(.legalContent(.privacy))
+                case .knownBusinesses: path.append(.knownBusinesses)
                 }
             }) { popLast() }
+        case .knownBusinesses:
+            KnownBusinessesView { popLast() }
         default:
             EmptyView()
         }

@@ -331,6 +331,8 @@ const createNextConfig = (phase) => ({
         '/book/o/:path*',
         '/booking/:path*',
         '/support-trains/:path*',
+        // A business's payment link or counter QR (Wave A): a private request.
+        '/pay/:path*',
       ].map((source) => ({
         source,
         headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],

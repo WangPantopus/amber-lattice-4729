@@ -2,10 +2,12 @@
 //  BusinessInvoicesView.swift
 //  Pantopus
 //
-//  A10.7 owner surface — "Invoices". Status-filter chips over a paged list
-//  of invoice cards (recipient · dates · total · status pill · line items ·
-//  platform fee), a "New invoice" sheet, and a destructive Void action
-//  behind a confirm.
+//  A10.7 owner surface — "Invoices & links". Status-filter chips over a
+//  paged list of invoice, pay-link and counter-payment cards (who · dates ·
+//  total · kind badge · status pill · line items · platform fee), the Send
+//  sheet (named invoice · pay-link · counter QR), a paid row's payment and
+//  refund sheet, and a destructive Void behind a confirm. Sending, voiding
+//  and refunding follow the server's `finance.manage`.
 //
 //  Mirrors RN `src/components/business/tabs/InvoicesTab.tsx` and Android
 //  `BusinessInvoicesScreen.kt`.
@@ -13,58 +15,92 @@
 
 import SwiftUI
 
-/// Owner-only invoicing surface for a single business.
+/// Invoicing surface for a single business (finance.view).
 public struct BusinessInvoicesView: View {
     @State private var viewModel: BusinessInvoicesViewModel
-    @State private var showsCreateSheet = false
+    @State private var sendModel: BusinessSendViewModel?
     @State private var voidTarget: BusinessInvoiceRow?
+    @State private var paymentTarget: MoneyPaymentTarget?
+    @State private var shareItem: MoneyShareItem?
+    private let onOpenPayouts: (@MainActor () -> Void)?
 
-    public init(businessId: String) {
+    public init(businessId: String, onOpenPayouts: (@MainActor () -> Void)? = nil) {
         _viewModel = State(initialValue: BusinessInvoicesViewModel(businessId: businessId))
+        self.onOpenPayouts = onOpenPayouts
     }
 
     /// Preview / test seam.
     init(viewModel: BusinessInvoicesViewModel) {
         _viewModel = State(initialValue: viewModel)
+        onOpenPayouts = nil
     }
 
     public var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.Color.appBg)
-            .navigationTitle("Invoices")
+            .navigationTitle(viewModel.showsPayLinks ? "Invoices & links" : "Invoices")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showsCreateSheet = true } label: {
-                        Icon(.plus, size: 18, strokeWidth: 2.4, color: Theme.Color.business)
+                if viewModel.canManage {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { openSend() } label: {
+                            Icon(.plus, size: 18, strokeWidth: 2.4, color: Theme.Color.business)
+                        }
+                        .accessibilityLabel("New invoice")
+                        .accessibilityIdentifier("businessInvoices.new")
                     }
-                    .accessibilityLabel("New invoice")
-                    .accessibilityIdentifier("businessInvoices.new")
                 }
             }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("businessInvoices.screen")
             .task { await viewModel.load() }
-            .refreshable { await viewModel.refresh() }
-            .sheet(isPresented: $showsCreateSheet) {
-                CreateBusinessInvoiceSheet(viewModel: viewModel) { showsCreateSheet = false }
+            // Its own task: the iOS 18 SDK cancels a refresh task when the list redraws (PR 4536).
+            .refreshable { await Task { await viewModel.refresh() }.value }
+            .sheet(item: $sendModel) { model in
+                CreateBusinessInvoiceSheet(
+                    viewModel: model,
+                    onSent: { message in
+                        sendModel = nil
+                        Task { await viewModel.didSend(message) }
+                    },
+                    onDismiss: {
+                        sendModel = nil
+                        Task { await viewModel.refresh() }
+                    },
+                    onOpenPayouts: onOpenPayouts.map { open in
+                        {
+                            sendModel = nil
+                            open()
+                        }
+                    }
+                )
+            }
+            .sheet(item: $paymentTarget) { target in
+                BusinessPaymentDetailSheet(
+                    businessId: viewModel.businessId,
+                    paymentId: target.id,
+                    canRefund: viewModel.canRefund
+                ) { Task { await viewModel.refresh() } }
+            }
+            .sheet(item: $shareItem) { item in
+                SystemShareSheet(items: item.items)
             }
             .confirmationDialog(
-                "Void invoice?",
+                voidTarget?.voidWords.title ?? "Void invoice?",
                 isPresented: voidBinding,
                 titleVisibility: .visible,
                 presenting: voidTarget
             ) { row in
-                Button("Void \(row.totalLabel) invoice", role: .destructive) {
+                Button(row.voidWords.confirm, role: .destructive) {
                     let id = row.id
                     voidTarget = nil
                     Task { await viewModel.voidInvoice(id: id) }
                 }
                 .accessibilityIdentifier("businessInvoices_voidConfirm")
-                Button("Keep invoice", role: .cancel) { voidTarget = nil }
+                Button(row.voidWords.keep, role: .cancel) { voidTarget = nil }
             } message: { row in
-                Text("The \(row.totalLabel) invoice to \(row.recipientName) can't be collected once voided. This cannot be undone.")
+                Text(row.voidWords.message)
             }
             .overlay(alignment: .bottom) { actionToast }
     }
@@ -74,6 +110,22 @@ public struct BusinessInvoicesView: View {
             get: { voidTarget != nil },
             set: { if !$0 { voidTarget = nil } }
         )
+    }
+
+    /// Void follows the server's `finance.manage`.
+    private var voidAction: (@MainActor (BusinessInvoiceRow) -> Void)? {
+        guard viewModel.canManage else { return nil }
+        return { row in voidTarget = row }
+    }
+
+    /// A paid row opens its payment only while the server can show one.
+    private var openPaymentAction: (@MainActor (String) -> Void)? {
+        guard viewModel.opensPayments else { return nil }
+        return { paymentId in paymentTarget = MoneyPaymentTarget(id: paymentId) }
+    }
+
+    private func openSend() {
+        sendModel = BusinessSendViewModel(businessId: viewModel.businessId, access: viewModel.access)
     }
 
     // MARK: - Filter chips
@@ -138,12 +190,20 @@ public struct BusinessInvoicesView: View {
         case let .loaded(rows):
             LazyVStack(spacing: Spacing.s3) {
                 ForEach(rows) { row in
-                    invoiceCard(row)
-                        .onAppear {
-                            if row.id == rows.last?.id {
-                                Task { await viewModel.loadMoreIfNeeded() }
-                            }
+                    BusinessInvoiceCard(
+                        row: row,
+                        showsPayLinks: viewModel.showsPayLinks,
+                        showsExtras: viewModel.showsExtras,
+                        onVoid: voidAction,
+                        onOpenPayment: openPaymentAction,
+                        onCopied: { viewModel.didCopyLink() },
+                        onShare: { shareItem = $0 }
+                    )
+                    .onAppear {
+                        if row.id == rows.last?.id {
+                            Task { await viewModel.loadMoreIfNeeded() }
                         }
+                    }
                 }
             }
             .padding(.horizontal, Spacing.s4)
@@ -153,10 +213,12 @@ public struct BusinessInvoicesView: View {
                 headline: viewModel.filter == .all
                     ? "No invoices yet"
                     : "No \(viewModel.filter.label.lowercased()) invoices",
-                subcopy: "Create an invoice to bill a customer after service delivery.",
-                cta: EmptyState.CTA(title: "New invoice") {
-                    await MainActor.run { showsCreateSheet = true }
-                },
+                subcopy: viewModel.showsPayLinks
+                    ? "Send an invoice or a pay-link to get paid for your work."
+                    : "Create an invoice to bill a customer after service delivery.",
+                cta: viewModel.canManage
+                    ? EmptyState.CTA(title: "New invoice") { await MainActor.run { openSend() } }
+                    : nil,
                 tint: Theme.Color.businessBg,
                 accent: Theme.Color.business
             )
@@ -184,114 +246,6 @@ public struct BusinessInvoicesView: View {
         .accessibilityIdentifier("businessInvoices.loading")
     }
 
-    // MARK: - Invoice card
-
-    private func invoiceCard(_ row: BusinessInvoiceRow) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.recipientName)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                    Text([row.createdLabel, row.dueLabel].compactMap { $0 }.joined(separator: " · "))
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                Spacer(minLength: Spacing.s2)
-                VStack(alignment: .trailing, spacing: Spacing.s1) {
-                    Text(row.totalLabel)
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Theme.Color.appText)
-                    statusPill(row.status, label: row.statusLabel)
-                }
-            }
-
-            if let memo = row.memo {
-                Text(memo)
-                    .font(.system(size: 13))
-                    .italic()
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
-
-            VStack(spacing: 2) {
-                ForEach(row.lineItems) { item in
-                    HStack {
-                        Text(item.title)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                        Spacer(minLength: Spacing.s2)
-                        Text(item.amountLabel)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                }
-                HStack {
-                    Text("Platform fee")
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                    Spacer(minLength: Spacing.s2)
-                    Text(row.feeLabel)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                }
-                .padding(.top, Spacing.s1)
-            }
-
-            if row.canVoid {
-                Button { voidTarget = row } label: {
-                    Text("Void invoice")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.Color.error)
-                }
-                .buttonStyle(.plain)
-                .padding(.top, Spacing.s1)
-                .accessibilityIdentifier("businessInvoices.void.\(row.id)")
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .accessibilityIdentifier("businessInvoices.row.\(row.id)")
-    }
-
-    private func statusPill(_ status: String, label: String) -> some View {
-        Text(label)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Self.statusForeground(status))
-            .padding(.horizontal, Spacing.s2)
-            .padding(.vertical, 2)
-            .background(Self.statusBackground(status))
-            .clipShape(Capsule())
-    }
-
-    static func statusForeground(_ status: String) -> Color {
-        switch status {
-        case "paid": Theme.Color.success
-        case "void": Theme.Color.error
-        case "overdue": Theme.Color.warning
-        case "sent", "viewed": Theme.Color.info
-        default: Theme.Color.appTextSecondary
-        }
-    }
-
-    static func statusBackground(_ status: String) -> Color {
-        switch status {
-        case "paid": Theme.Color.successBg
-        case "void": Theme.Color.errorBg
-        case "overdue": Theme.Color.warningBg
-        case "sent", "viewed": Theme.Color.infoBg
-        default: Theme.Color.appBorderSubtle
-        }
-    }
-
     // MARK: - Action toast
 
     @ViewBuilder private var actionToast: some View {
@@ -317,7 +271,7 @@ public struct BusinessInvoicesView: View {
             .padding(Spacing.s4)
             .accessibilityIdentifier("businessInvoices.actionToast")
             .onTapGesture { viewModel.clearAction() }
-            .task {
+            .task(id: message) {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 viewModel.clearAction()
             }

@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.guidance.GUIDANCE_TIPS_TITLE
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailShell
@@ -38,6 +39,8 @@ import app.pantopus.android.ui.theme.Spacing
 fun HelpCenterScreen(
     onBack: () -> Unit = {},
     onEmailSupport: () -> Unit = {},
+    /** “Send feedback”: the in-app form (no email app), so a person can reach us without leaving the app; null hides it. */
+    onSendFeedback: (() -> Unit)? = null,
     /** “Tips for each screen” (guidance cards, spec §4): the first row of “Getting started”; null hides it. */
     onOpenTips: (() -> Unit)? = null,
 ) {
@@ -71,6 +74,8 @@ fun HelpCenterScreen(
                         .testTag("helpCenter"),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s5),
             ) {
+                // First on the screen, so nobody has to scroll past the answers to reach us.
+                if (onSendFeedback != null) FeedbackRow(onSendFeedback)
                 Sections.forEach { section ->
                     Column(
                         modifier =
@@ -121,15 +126,56 @@ fun HelpCenterScreen(
                         style = PantopusTextStyle.caption,
                         color = PantopusColors.appTextSecondary,
                     )
-                    PrimaryButton(
-                        title = "Email support",
-                        onClick = onEmailSupport,
-                        modifier = Modifier.testTag("helpCenterContactCTA"),
-                    )
+                    if (onSendFeedback != null) {
+                        PrimaryButton(
+                            title = "Send feedback",
+                            onClick = onSendFeedback,
+                            modifier = Modifier.testTag("helpCenterFeedbackCTA"),
+                        )
+                        GhostButton(
+                            title = "Email support",
+                            onClick = onEmailSupport,
+                            modifier = Modifier.fillMaxWidth().testTag("helpCenterContactCTA"),
+                        )
+                    } else {
+                        PrimaryButton(
+                            title = "Email support",
+                            onClick = onEmailSupport,
+                            modifier = Modifier.testTag("helpCenterContactCTA"),
+                        )
+                    }
                 }
             }
         },
     )
+}
+
+/** “Send feedback”: opens the in-app form (feedback, a problem, or a child safety concern). */
+@Composable
+private fun FeedbackRow(onOpen: () -> Unit) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.s4)
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.appSurface)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .testTag("helpCenter.feedback")
+                .padding(Spacing.s4),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            Text(text = "Send feedback", style = PantopusTextStyle.body, color = PantopusColors.appText)
+            Text(
+                text = "Share an idea, tell us what isn't working, or report a safety concern.",
+                style = PantopusTextStyle.small,
+                color = PantopusColors.appTextSecondary,
+            )
+        }
+        PantopusIconImage(PantopusIcon.ChevronRight, contentDescription = null, size = Spacing.s4, tint = PantopusColors.appTextMuted)
+    }
 }
 
 /** “Tips for each screen”: opens the list of the tab cards, each shown again on a tap. */
@@ -211,6 +257,13 @@ private val Sections =
                         answer =
                             "Open their profile, tap the kebab menu (•••), and choose Block. " +
                                 "You can unblock them later from Settings → Blocked users.",
+                    ),
+                    Item(
+                        question = "How do I report a safety concern?",
+                        answer =
+                            "On a post or a profile, tap the kebab menu (•••) and choose Report. For anything " +
+                                "else, including a child safety concern, tap Send feedback below and pick what " +
+                                "it's about. Pantopus has zero tolerance for child sexual abuse and exploitation.",
                     ),
                     Item(
                         question = "How do I delete my account?",
