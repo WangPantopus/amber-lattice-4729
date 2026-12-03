@@ -179,7 +179,7 @@ final class ReinventedMapModel {
     func pick(time: String, persist: Bool = true) {
         guard time != self.time else { return }
         self.time = time
-        if persist { ReinventedPulseFilterStore.shared.set(time: time) } // kept with the filters, per person on this phone
+        keep(time: time, persist: persist) // kept with the filters, per person on this phone (or for this visit only)
         reading?.cancel()
         reading = Task { [weak self] in await self?.read() }
     }

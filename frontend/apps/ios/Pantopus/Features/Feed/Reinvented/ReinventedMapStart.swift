@@ -82,6 +82,26 @@ extension ReinventedMapModel {
         return CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude)
     }
 
+    /// Maps whose When the wider first look widened for this visit only (`pick(time:persist: false)`). The kept When is
+    /// not put back over it each time Pulse shows again (from a post, another tab); the person's own pick ends it.
+    private static let visitTimed = NSHashTable<ReinventedMapModel>.weakObjects()
+
+    /// The When kept on this phone (`ReinventedPulseFilterStore`), unless this visit's first look widened it.
+    func pickKept(time: String) {
+        guard !Self.visitTimed.contains(self) else { return }
+        pick(time: time)
+    }
+
+    /// A new When: kept with the filters, per person on this phone, or (the first look's widening) for this visit only.
+    func keep(time: String, persist: Bool) {
+        if persist {
+            Self.visitTimed.remove(self)
+            ReinventedPulseFilterStore.shared.set(time: time)
+        } else {
+            Self.visitTimed.add(self)
+        }
+    }
+
     /// Widens the map ~2.5x around its current center (used by the empty state's "Zoom out" button).
     func zoomOut() {
         guard let current = shownRegion else { return }

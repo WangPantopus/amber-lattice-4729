@@ -307,9 +307,10 @@ private fun ReadsFiltered(
     followModel: ReinventedFollowViewModel,
 ) {
     // The kept time goes to the map once; until the map has it, the list's first read already carries it.
+    // A time the first look widened for this visit only (not kept) stays when Pulse comes back from a post or another tab.
     val kept = filtersModel.keptTime
-    var taken by remember(kept) { mutableStateOf(kept == null) }
-    LaunchedEffect(kept) { kept?.let(mapModel::pickTime) }
+    var taken by remember(kept) { mutableStateOf(kept == null || !mapModel.state.value.persistTime) }
+    LaunchedEffect(kept) { if (mapModel.state.value.persistTime) kept?.let(mapModel::pickTime) }
     val mapState by mapModel.state.collectAsStateWithLifecycle()
     val mapTime = mapState.time
     LaunchedEffect(mapTime) { if (mapTime == kept) taken = true }
