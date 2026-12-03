@@ -83,6 +83,9 @@ const LOCAL_ANGLE = /\b(count(y|ies)|cit(y|ies)|towns?|councils?|commission(ers?
 // Letters and opinion pieces are not news about the place; nor are a paper's legal notices.
 const OPINION = /^\s*(letters?|opinion|commentary|editorial|column|poll|pov|viewpoints?|op-?ed|guest (column|opinion|commentary|view)|my turn|other views?|in my opinion|perspective)\s*:/i;
 const NOTICE = /\b(notice to creditors|probate notice|summons by publication|trustee'?s sale|notice of trustee)\b/i;
+// An official's own column: a governor's or a mayor's monthly letter in first person ("Governor's Message",
+// "Message from the Mayor") is opinion, however the office files it.
+const COLUMN = /\b(governor|mayor|county executive|superintendent|commissioner|chair)['’]?s (monthly )?(message|letter|column|corner)\b|\b(message|letter) from the (governor|mayor|county executive|superintendent|chair)\b/i;
 // A topic feed mixes in wire stories; its story waits this long for the outlet's own labels (the hourly job reads
 // them), which say whether it is local. A feed without labels shows after the wait.
 const TOPIC_FEED_WAIT_MS = 90 * 60_000;
@@ -118,6 +121,9 @@ function escapeRegExp(text) {
 function headline(row, outlet, { whole = false } = {}) {
   let text = plainText(row.raw_title);
   if (outlet) text = text.replace(new RegExp(`\\s+[-–—|]\\s+${escapeRegExp(outlet)}$`, 'i'), '').trim();
+  // An office's label on its own title ("News Release: Waiāhole Elementary School Teacher Receives …") is not its
+  // headline.
+  text = text.replace(/^\s*((news|press|media) release|for immediate release)\s*[:–—-]\s*/i, '').trim() || text;
   if (whole) return text;
   return text.length > MAX_TITLE_LENGTH ? `${text.slice(0, MAX_TITLE_LENGTH - 1).trimEnd()}…` : text;
 }
@@ -288,7 +294,7 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
       if (!link && row.category !== 'seasonal') continue;
       const outlet = outletName(row, link, source);
       const title = headline(row, outlet);
-      if (!title || (!FEED_KINDS.has(kind) && (LEFT_OUT.test(title) || OPINION.test(title) || NOTICE.test(title)
+      if (!title || (!FEED_KINDS.has(kind) && (LEFT_OUT.test(title) || OPINION.test(title) || COLUMN.test(title) || NOTICE.test(title)
         || (NATIONAL.test(title) && !LOCAL_ANGLE.test(title)
           && !(words.get(row.region) || []).some((word) => word.test(title)))))) continue;
       // The outlet's own labels for the story (a notice, an obituary, a wire story from elsewhere).
