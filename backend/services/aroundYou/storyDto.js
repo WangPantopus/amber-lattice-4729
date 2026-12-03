@@ -735,7 +735,9 @@ function addressParts(text, knownTown = null) {
  * "Lakeway"), used when the address doesn't name one.
  */
 function shortPlace(place, { homeTown = null, calendarTown = null } = {}) {
-  const text = String(place || '').replace(/\s+/g, ' ').replace(/[\s…]+$/, '').trim();
+  // A calendar that names its venue twice ("Downtown Camas, Downtown Camas") names it once.
+  const text = [...new Set(String(place || '').replace(/\s+/g, ' ').replace(/[\s…]+$/, '').trim()
+    .split(/\s*,\s*/).map((part) => part.trim()))].join(', ');
   if (!text) return null;
   let parts = text.split(/\s+[-–—]\s+/);
   // A venue run straight into its address ("The Black Pearl on the Columbia 56 S. First Street Washougal WA 98671").
