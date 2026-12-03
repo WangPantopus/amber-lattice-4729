@@ -631,7 +631,7 @@ export default function AdminSourcesPage() {
             <p className="text-sm text-app-text-secondary">
               Around you reads every place in four tiers: its county, its metro and its state (and a city with sources
               of its own). Every state&rsquo;s capitol outlet and every government&rsquo;s own site is turned on by rule
-              (Tier A). When the first person sets a place in a new county, the finder asks Claude, with web search,
+              (Tier A), unless its own terms forbid it. When the first person sets a place in a new county, the finder asks Claude, with web search,
               for the county&rsquo;s own sources; the server reads each address itself, and an outlet with 3+ items in
               two weeks, mostly about the place, free to read and passed by Claude&rsquo;s short screen is turned on
               (Tier B). Everything else waits here (Tier C). A source that keeps failing or goes 30 days without a new
