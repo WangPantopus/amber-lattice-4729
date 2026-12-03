@@ -54,9 +54,11 @@ const { recordFunnelEvent } = require('./funnelEvents');
 const { clusterSections } = require('./aroundYou/clusterer');
 const {
   editionFor, magazineFor, editionPostIds, frontIds, mutedFrom, listStories, readStory, topLocal, eagerCandidates,
+  quakeMagnitude, quakeId, QUAKE_PLACED_FROM,
 } = require('./aroundYou/magazine');
+const { pacedFetch } = require('./aroundYou/guardedFetch');
 const { ensureBrief, onBriefSaved, writerReady, budget } = require('./aroundYou/briefGenerator');
-const { storyCard } = require('./aroundYou/storyDto');
+const { storyCard, roadDates, laneImpact, LANE_WORDS } = require('./aroundYou/storyDto');
 const geoResolver = require('./aroundYou/geoResolver');
 
 const { resolveAround, markRegionsOpened } = geoResolver;
@@ -71,6 +73,8 @@ const MAX_REGIONS = 2;
 const MAX_ROWS = 400;
 // The hourly history pass reads this many of the fetcher's rows at most, newest first.
 const MAX_ARCHIVE_ROWS = 5000;
+// The seeder keeps a quake for two days; the hourly job places the ones that could take the alert strip.
+const QUAKE_KEPT_HOURS = 48;
 const QUEUE_COLUMNS = 'id, source, source_url, raw_title, raw_body, region, category, fetched_at, created_at, scheduled_for, media_urls, media_types, outlet_tags, published_at, story_id, failure_reason, source_priority';
 const SOURCE_COLUMNS = 'source_id, source_type, display_name, region, active, keep_hours, access, topic';
 // AYM-SOURCES' seeder_sources.rights_tier (what Pantopus may show of a source), read once it exists.
@@ -266,6 +270,7 @@ function changeFor(now, { post, status, headline }) {
 }
 
 // Makes the posts these sections' items don't have yet, and lets the ones they have follow their items (changeFor).
+// Answers the posts that were made before (post id → { id, content, post_metadata, media_urls }).
 // One that exists, or was removed by moderation, is otherwise left as it is.
 async function makePosts(sections, regionOfItem, regions, picturesOfItem) {
   const curatorOf = new Map(regions.map((region) => [region.region, region.curator_user_id]));
@@ -281,7 +286,7 @@ async function makePosts(sections, regionOfItem, regions, picturesOfItem) {
     const post = postRow(item, section.id, curator, profileOf.get(String(curator)), picturesOfItem.get(item.id), regionId);
     return [{ post, status: STATUS_KINDS.has(item._kind), headline: item.title }];
   }));
-  if (!wanted.length) return;
+  if (!wanted.length) return new Map();
   const made = await madePosts(wanted.map(({ post }) => post.id));
   const missing = wanted.filter(({ post }) => !made.has(post.id)).map(({ post }) => post);
   for (const batch of chunks(missing, 200)) {
@@ -300,9 +305,10 @@ async function makePosts(sections, regionOfItem, regions, picturesOfItem) {
     const failed = results.find((result) => result.error);
     if (failed) {
       logger.warn('Around you posts could not follow their items', { error: failed.error.message });
-      return;
+      return made;
     }
   }
+  return made;
 }
 
 // The state outlet's stories the first page's rules leave out (not about homes): the magazine's Across <State> has
@@ -340,6 +346,68 @@ async function movedSources(queueRows, sourceRows, columns) {
     // An active region's row speaks before a paused or quarantined one.
     if (!before || (before.active === false && row.active !== false)) all.set(row.source_id, row);
   }
+  return all;
+}
+
+/**
+ * A road project the feeds job lists as several days (Iowa writes US-34's work on Dec 4, Dec 7 and Dec 10 as three rows
+ * with the same words) is one row with its whole window. The first of them in reading order stands for it (the one the
+ * page shows, so its post and story stay), reading from the earliest start to the latest end of the days not over yet
+ * (all of them when every one is over), with the most closed lanes any of those days reports, in the feeds job's words:
+ * "Starts Dec 4; ends Dec 10, 2026. All lanes open." The rows themselves are never changed.
+ */
+function joinRoadDays(rows, regions, now = Date.now()) {
+  const zoneOf = new Map((regions || []).map((region) => [region.region, region.timezone]));
+  const projects = new Map();
+  for (const row of rows) {
+    if (!String(row.source || '').startsWith('roadwork:')) continue;
+    const key = `${row.source}\n${String(row.raw_title || '').replace(/\s+/g, ' ').trim().toLowerCase()}`;
+    if (!projects.has(key)) projects.set(key, []);
+    projects.get(key).push(row);
+  }
+  const joined = new Map();
+  for (const days of projects.values()) {
+    if (days.length < 2 || days.every((row) => row.raw_body === days[0].raw_body)) continue;
+    const read = days.map((row) => ({
+      row,
+      ...roadDates(row.raw_body, zoneOf.get(row.region) || 'America/Los_Angeles', now),
+      lanes: laneImpact(row.raw_body),
+    }));
+    // A day is over once its end day (or its start day, when it gives no end) has passed in the region's time.
+    const open = read.filter((day) => {
+      const last = Date.parse(day.end || day.start);
+      return !Number.isFinite(last) || last + 86_400_000 > now;
+    });
+    const window = open.length ? open : read;
+    const first = (list, pick, better) => list.filter(pick).sort(better)[0] || null;
+    const from = first(window, (day) => day.start, (a, b) => Date.parse(a.start) - Date.parse(b.start));
+    const to = first(window, (day) => day.end, (a, b) => Date.parse(b.end) - Date.parse(a.end));
+    const starts = from && /\bstart(?:s|ed)?\s+[A-Za-z]{3,9}\.?\s+\d{1,2}(?:,\s*\d{4})?/i.exec(from.row.raw_body)?.[0];
+    const ends = to && /\bends?\s+[A-Za-z]{3,9}\.?\s+\d{1,2}(?:,\s*\d{4})?/i.exec(to.row.raw_body)?.[0];
+    if (!starts && !ends) continue;
+    const lanes = LANE_WORDS.find((words) => window.some((day) => day.lanes === words)) || null;
+    const said = [starts, ends].filter(Boolean).join('; ');
+    const body = `${said.charAt(0).toUpperCase()}${said.slice(1)}.${lanes ? ` ${lanes}.` : ''}`;
+    if (body !== days[0].raw_body) joined.set(days[0].id, body);
+  }
+  return joined.size ? rows.map((row) => (joined.has(row.id) ? { ...row, raw_body: joined.get(row.id) } : row)) : rows;
+}
+
+// The check notes of the paused sources among these rows (the page reads no notes: one can run to kilobytes), so the
+// sections can tell a source paused by its site's own terms, whose items leave every page and story, from one paused
+// for going quiet. Without the notes, a paused source on a site TERMS_FORBID names is still left out.
+async function withPauseNotes(sourceRows) {
+  const paused = [...sourceRows.values()].filter((row) => row.active === false && row.review_state === 'paused');
+  if (!paused.length) return sourceRows;
+  const { data, error } = await supabaseAdmin.from('seeder_sources').select('source_id, region, check_note')
+    .in('source_id', [...new Set(paused.map((row) => row.source_id))]);
+  if (error) {
+    logger.warn('Around you paused sources could not be read', { error: error.message });
+    return sourceRows;
+  }
+  const notes = new Map((data || []).map((row) => [`${row.source_id}|${row.region}`, row.check_note]));
+  const all = new Map(sourceRows);
+  for (const row of paused) all.set(row.source_id, { ...row, check_note: notes.get(`${row.source_id}|${row.region}`) ?? null });
   return all;
 }
 
@@ -382,15 +450,15 @@ async function readPage(regions, geo = null) {
   if (sources.error) logger.warn('Around you sources could not be read', { error: sources.error.message });
   // A source's name, keep window, access and topic are niceties: without the table's answer an item is named for
   // its site.
-  const sourceRows = await movedSources(queue.data || [], sourcesById(sources.data, regionIds), columns);
+  const sourceRows = await withPauseNotes(await movedSources(queue.data || [], sourcesById(sources.data, regionIds), columns));
   // The nearest region's items first, newest first within a region: a place between two metros reads its own news
   // before the next one's.
   const order = new Map(regionIds.map((id, index) => [id, index]));
-  const rows = (queue.data || [])
+  const rows = joinRoadDays((queue.data || [])
     .map((row, index) => ({ row, index }))
     .sort((x, y) => (order.get(x.row.region) - order.get(y.row.region))
       || (Date.parse(y.row.fetched_at) - Date.parse(x.row.fetched_at)) || (x.index - y.index))
-    .map(({ row }) => row);
+    .map(({ row }) => row), regions);
   const now = Date.now();
   const built = buildSections(rows, sourceRows, regions, now);
   // Everything the rules let through, not only what the first page has room for: each becomes a post, so a topic's
@@ -411,8 +479,9 @@ async function readPage(regions, geo = null) {
   // items get posts too, so each can anchor a story.
   const echoes = withPostIds(buildSections(rows, sourceRows, regions, now, { everything: true, echoes: true, stateNews: true }));
   let postsReady = true;
+  let made = new Map();
   try {
-    await makePosts([...all, ...stateExtras(echoes, all)], regionOfItem, regions, new Map(rows.map((row) => [row.id, pictures(row)])));
+    made = await makePosts([...all, ...stateExtras(echoes, all)], regionOfItem, regions, new Map(rows.map((row) => [row.id, pictures(row)])));
   } catch (err) {
     postsReady = false;
     logger.warn('Around you posts could not be made', { error: err.message });
@@ -441,8 +510,15 @@ async function readPage(regions, geo = null) {
       return new Map(rows.filter((row) => row.story_id).map((row) => [row.id, row.story_id]));
     })
     : new Map(rows.filter((row) => row.story_id).map((row) => [row.id, row.story_id]));
+  // The quakes' epicenters the hourly job stored on their posts (placeQuakes): the alert strip weighs a quake by them,
+  // and never waits for one.
+  const epicenters = new Map(sections.filter((section) => section.id === 'alerts').flatMap((section) => section.items)
+    .flatMap((item) => {
+      const epicenter = made.get(item.post_id)?.post_metadata?.epicenter;
+      return epicenter && typeof epicenter === 'object' ? [[item.id, epicenter]] : [];
+    }));
   const edition = await editionFor({
-    regions, geo, sections: all, alertSections: sections, storyOfItem, sourceRows, talked: facts.talked, now,
+    regions, geo, sections: all, alertSections: sections, storyOfItem, sourceRows, talked: facts.talked, epicenters, now,
   }).catch((err) => {
     logger.warn('Around you edition could not be read', { error: err.message });
     return null;
@@ -779,8 +855,13 @@ function listQuery(input) {
  */
 async function archivePass({ sinceHours = 3 } = {}) {
   if (!aroundYouEnabled()) return { skipped: 'off' };
+  // The recent quakes' epicenters, for the alert strip (pages never read USGS).
+  const quakes = await placeQuakes().catch((err) => {
+    logger.warn('Around you quakes could not be placed', { error: err.message });
+    return null;
+  });
   const regions = await activeRegions();
-  if (!regions.length) return { regions: 0, stories: 0 };
+  if (!regions.length) return { regions: 0, stories: 0, quakes };
   const since = new Date(Date.now() - sinceHours * HOUR_MS).toISOString();
   const rows = [];
   for (let from = 0; from < MAX_ARCHIVE_ROWS; from += 1000) {
@@ -798,7 +879,7 @@ async function archivePass({ sinceHours = 3 } = {}) {
     rows.push(...(data || []));
     if ((data || []).length < 1000) break;
   }
-  if (!rows.length) return { regions: regions.length, stories: 0 };
+  if (!rows.length) return { regions: regions.length, stories: 0, quakes };
   const byRegion = new Map();
   for (const row of rows) {
     if (!byRegion.has(row.region)) byRegion.set(row.region, []);
@@ -813,10 +894,10 @@ async function archivePass({ sinceHours = 3 } = {}) {
   const sources = sourceAnswers.flatMap((answer) => answer.data || []);
   let stories = 0;
   for (const region of regions) {
-    const regionRows = byRegion.get(region.region);
-    if (!regionRows) continue;
-    const sourceRows = await movedSources(regionRows, sourcesById(sources.filter((row) => row.region === region.region),
-      [region.region]), columns);
+    if (!byRegion.has(region.region)) continue;
+    const regionRows = joinRoadDays(byRegion.get(region.region), [region]);
+    const sourceRows = await withPauseNotes(await movedSources(regionRows,
+      sourcesById(sources.filter((row) => row.region === region.region), [region.region]), columns));
     const sections = withPostIds(buildSections(regionRows, sourceRows, [region], Date.now(), { everything: true, anyAge: true }));
     stories += sections.reduce((count, section) => count + section.items.length, 0);
     try {
@@ -840,7 +921,60 @@ async function archivePass({ sinceHours = 3 } = {}) {
     logger.warn('Around you briefs ahead of time failed', { error: err.message });
     return null;
   });
-  return { regions: byRegion.size, stories, briefs };
+  return { regions: byRegion.size, stories, briefs, quakes };
+}
+
+/**
+ * Where each recent quake that could take the alert strip was (M3.5 or more, the last two days): USGS's own record of
+ * it (public domain), read here in the hourly job through the fetch guard's pacing and kept on the quake's post as
+ * post_metadata.epicenter ({ lat, lng }, or { unplaced: true } when USGS has no place for it) for the strip (magazine's
+ * quakeOnStrip). A quake whose post no page has made yet waits for the next run, as does one whose read failed. A page
+ * never reads USGS. Answers how many quakes it placed.
+ */
+async function placeQuakes({ now = Date.now(), from = QUAKE_PLACED_FROM } = {}) {
+  const { data, error } = await supabaseAdmin.from('seeder_content_queue').select('id, raw_title, source_url')
+    .like('source', 'usgs_earthquakes:%')
+    .or(SHOWN_STATUSES)
+    .gte('fetched_at', new Date(now - QUAKE_KEPT_HOURS * HOUR_MS).toISOString())
+    .limit(1000);
+  if (error) throw error;
+  const quakes = (data || []).filter((row) => quakeMagnitude(row.raw_title) >= from && quakeId(row.source_url));
+  if (!quakes.length) return 0;
+  const posts = await madePosts(quakes.map((row) => postIdFor(row.id)));
+  const read = new Map();
+  let placed = 0;
+  for (const row of quakes) {
+    const post = posts.get(postIdFor(row.id));
+    if (!post || post.post_metadata?.epicenter) continue;
+    const id = quakeId(row.source_url);
+    if (!read.has(id)) read.set(id, await epicenterOf(id));
+    const epicenter = read.get(id);
+    if (!epicenter) continue;
+    const answer = await supabaseAdmin.from('Post').update({ post_metadata: { ...(post.post_metadata || {}), epicenter } })
+      .eq('id', post.id).eq('origin', 'curator');
+    if (answer.error) {
+      logger.warn('Around you quake could not be placed', { error: answer.error.message });
+      continue;
+    }
+    placed += 1;
+  }
+  return placed;
+}
+
+// USGS's record of a quake by its event id: { lat, lng }; { unplaced: true } when USGS has no place for it; null when
+// it couldn't be read (tried again next run).
+async function epicenterOf(id) {
+  try {
+    const answer = await pacedFetch(`https://earthquake.usgs.gov/earthquakes/feed/v1.0/detail/${id}.geojson`,
+      { accept: 'application/json', maxBytes: 2 * 1024 * 1024, timeoutMs: 10_000 });
+    if (answer.status === 404) return { unplaced: true };
+    if (answer.status !== 200) return null;
+    const [lng, lat] = JSON.parse(answer.body.toString('utf8'))?.geometry?.coordinates || [];
+    return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+      ? { lat: Math.round(lat * 10_000) / 10_000, lng: Math.round(lng * 10_000) / 10_000 } : { unplaced: true };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -918,5 +1052,5 @@ function resetAroundYouCache() {
 
 module.exports = {
   aroundYou, archivePass, listQuery, resetAroundYouCache, buildSections, coveringRegions, postIdFor, pictures, EMPTY,
-  storyDetail, readPosts, localBriefs, eagerBriefs,
+  storyDetail, readPosts, localBriefs, eagerBriefs, placeQuakes,
 };

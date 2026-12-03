@@ -17,9 +17,11 @@ const {
 } = require('./topics');
 const {
   bucketOfRegion, stateBucket, storyCard, sourceDto, isEventStory, isRoadStory, isWeatherStory, placeOf, roadworkWhen,
-  routeName, shortPlace, calendarTownOf, httpUrl, safeAction,
+  shortPlace, calendarTownOf, httpUrl, safeAction,
 } = require('./storyDto');
-const { STORY_COLUMNS, SOURCE_COLUMNS, cleanPlace } = require('./clusterer');
+const { STORY_COLUMNS, SOURCE_COLUMNS, cleanPlace, roadName } = require('./clusterer');
+const { leftOutSource } = require('./sections');
+const { haversineM } = require('../seederProvisioningService');
 const { ensureBrief } = require('./briefGenerator');
 
 // The hourly batch writes briefs ahead of time for this many of a read place's front-page stories (and for every story
@@ -59,28 +61,39 @@ function chunks(list, size = 100) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * The sources readers' reports have quarantined (AYM-SOURCES' sourceHealth: active false, review_state 'quarantined',
- * and no region still carrying them): their items leave every story until a person approves them again.
+ * The sources whose items leave every story until a person approves them again (sections' leftOutSource): the ones
+ * readers' reports quarantined (AYM-SOURCES' sourceHealth) and the ones paused because their site's own terms forbid
+ * what Pantopus does with a feed (stateOutlets' TERMS_FORBID), where no region still carries them.
  */
-async function quarantinedSources(sourceIds) {
+async function leftOutSources(sourceIds) {
   const found = new Set();
   const ids = [...new Set(sourceIds.filter(Boolean))];
   for (const batch of chunks(ids, 100)) {
-    const { data, error } = await supabaseAdmin.from('seeder_sources').select('source_id, active, review_state')
+    const { data, error } = await supabaseAdmin.from('seeder_sources').select('source_id, region, active, review_state, url')
       .in('source_id', batch);
     if (error) throw error;
-    const active = new Set((data || []).filter((row) => row.active !== false).map((row) => row.source_id));
-    for (const row of data || []) {
-      if (row.review_state === 'quarantined' && row.active === false && !active.has(row.source_id)) found.add(row.source_id);
+    const rows = data || [];
+    const active = new Set(rows.filter((row) => row.active !== false).map((row) => row.source_id));
+    // A paused row's note says whether its site's terms paused it; only those notes are read (one can run to kilobytes).
+    const paused = rows.filter((row) => row.active === false && row.review_state === 'paused' && !active.has(row.source_id));
+    if (paused.length) {
+      const notes = await supabaseAdmin.from('seeder_sources').select('source_id, region, check_note')
+        .in('source_id', [...new Set(paused.map((row) => row.source_id))]);
+      if (notes.error) throw notes.error;
+      const noteOf = new Map((notes.data || []).map((row) => [`${row.source_id}|${row.region}`, row.check_note]));
+      for (const row of paused) row.check_note = noteOf.get(`${row.source_id}|${row.region}`) ?? null;
+    }
+    for (const row of rows) {
+      if (!active.has(row.source_id) && leftOutSource(row)) found.add(row.source_id);
     }
   }
   return found;
 }
 
 /**
- * The sources of these stories, in citation order: story id → [source rows]. A quarantined source's rows are left
- * out, so a story it alone reported has none (every reader leaves such a story out) and a story others reported
- * lists only theirs.
+ * The sources of these stories, in citation order: story id → [source rows]. A left-out source's rows (quarantined,
+ * or paused by its site's terms) are left out, so a story it alone reported has none (every reader leaves such a story
+ * out) and a story others reported lists only theirs.
  */
 async function sourcesOf(storyIds) {
   const byStory = new Map();
@@ -92,16 +105,16 @@ async function sourcesOf(storyIds) {
     if (error) throw error;
     rows.push(...(data || []));
   }
-  const quarantined = rows.length ? await quarantinedSources(rows.map((row) => row.source_id)) : new Set();
+  const leftOut = rows.length ? await leftOutSources(rows.map((row) => row.source_id)) : new Set();
   for (const row of rows) {
-    if (quarantined.has(row.source_id)) continue;
+    if (leftOut.has(row.source_id)) continue;
     if (!byStory.has(row.story_id)) byStory.set(row.story_id, []);
     byStory.get(row.story_id).push(row);
   }
   return byStory;
 }
 
-// A story some source still stands behind (one whose sources were all quarantined is no story to show).
+// A story some source still stands behind (one whose sources were all left out is no story to show).
 const sourced = (sources) => (story) => (sources.get(story.id) || []).length > 0;
 
 // One card per item, whichever tier holds it: a story filed twice (by a process that ran before towns, counties and
@@ -157,7 +170,7 @@ function withLead(list) {
  * `alertSections` the first page's (the alert strip shows what the first page does), `storyOfItem` item id → story id,
  * `sourceRows` source id → seeder_sources row (for which sources are topic feeds). Throws when it can't be read.
  */
-async function editionFor({ regions, geo = null, sections, alertSections = null, storyOfItem, sourceRows, talked = false, now = Date.now() }) {
+async function editionFor({ regions, geo = null, sections, alertSections = null, storyOfItem, sourceRows, talked = false, epicenters = new Map(), now = Date.now() }) {
   const nearest = regions[0];
   const tierOf = (region) => region.tier || region.geo_tier;
   const localRegions = regions.filter((region) => tierOf(region) !== 'state');
@@ -193,7 +206,8 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
   events.data = onePerKey(events.data || []);
   const all = [...local.data, ...(state.data || []), ...events.data];
   const sources = await sourcesOf(all.map((story) => story.id));
-  // A story whose every source was quarantined leaves the edition; one with others keeps them only.
+  // A story whose every source was left out (quarantined, or paused by its site's terms) leaves the edition; one with
+  // others keeps them only.
   local.data = local.data.filter(sourced(sources));
   state.data = (state.data || []).filter(sourced(sources));
   events.data = events.data.filter(sourced(sources));
@@ -267,7 +281,10 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
     topics,
     talked,
     olderExists: Boolean((older.data || []).length),
-    alert: alertOf(alertSections || sections, nearest),
+    // The strip's choices; magazineFor picks the reader's (a quake only near enough to their point).
+    alerts: alertChoices(alertSections || sections, nearest, epicenters),
+    point: Number.isFinite(Number(nearest?.lat)) && Number.isFinite(Number(nearest?.lng))
+      ? { latitude: Number(nearest.lat), longitude: Number(nearest.lng) } : null,
     coverage,
   };
 }
@@ -341,17 +358,66 @@ function alertRank(item) {
   return 1;
 }
 
-// The alert strip: the most urgent alert (a river flooding now, a wildfire, a federal disaster notice, an earthquake),
-// then road work. Not a story.
-function alertOf(sections, region) {
+// An earthquake on the strip (coordinator, 2026-12-03): one people at the reader's point would feel or want to know of
+// now. M6 or more anywhere the feed reads (the seeder looks 200 km out), M4.5 or more within 100 km, M3.5 or more within
+// 25 km; one USGS couldn't place, from M5.5. Its epicenter is the one the hourly job stored on the quake's post
+// (aroundYouService's placeQuakes); a quake with none stored yet stays in the Alerts list, off the strip. A page never
+// waits on USGS.
+const QUAKE_STRIP = [{ magnitude: 6, km: Infinity }, { magnitude: 4.5, km: 100 }, { magnitude: 3.5, km: 25 }];
+const QUAKE_UNPLACED = 5.5;
+// A smaller quake never takes the strip, so its place is never looked up.
+const QUAKE_PLACED_FROM = 3.5;
+
+// "M3.2 light earthquake — 18 km S of Nixon, Texas" (the seeder's USGS rows) → 3.2.
+function quakeMagnitude(title) {
+  const found = /^M\s?(\d+(?:\.\d+)?)\b/.exec(String(title || ''));
+  return found ? Number(found[1]) : null;
+}
+
+// USGS's event id in a quake's link ("https://earthquake.usgs.gov/earthquakes/eventpage/tx2026xqjqjd").
+function quakeId(link) {
+  const found = /^https:\/\/earthquake\.usgs\.gov\/earthquakes\/eventpage\/([a-z0-9]{4,24})\/?(?:[?#].*)?$/i.exec(String(link || ''));
+  return found ? found[1].toLowerCase() : null;
+}
+
+// Whether a quake ({ magnitude, epicenter: { lat, lng } | { unplaced: true } | null }) goes on the strip for someone at
+// `point` ({ latitude, longitude }).
+function quakeOnStrip(quake, point) {
+  const { magnitude, epicenter } = quake || {};
+  if (!Number.isFinite(magnitude) || !epicenter) return false;
+  const lat = Number(epicenter.lat);
+  const lng = Number(epicenter.lng);
+  if (epicenter.unplaced || !Number.isFinite(lat) || !Number.isFinite(lng)
+    || !point || !Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) {
+    return magnitude >= QUAKE_UNPLACED;
+  }
+  const km = haversineM(Number(point.latitude), Number(point.longitude), lat, lng) / 1000;
+  return QUAKE_STRIP.some((rule) => magnitude >= rule.magnitude && km <= rule.km);
+}
+
+// The alert strip's choices, most urgent first, each { alert, quake }: the ranked alerts (a quake with its magnitude
+// and its stored epicenter, item id → epicenter in `epicenters`, for quakeOnStrip), then the first road project. Not a
+// story.
+function alertChoices(sections, region, epicenters = new Map()) {
   const alerts = (sections.find((section) => section.id === 'alerts')?.items || [])
     .map((item, index) => ({ item, index, rank: alertRank(item) }))
     .filter(({ rank }) => rank !== null)
     .sort((a, b) => (a.rank - b.rank) || (a.index - b.index))
     .map(({ item }) => item);
   const roads = sections.find((section) => section.id === 'roads')?.items || [];
-  const pick = alerts[0] || roads[0];
-  if (!pick) return null;
+  return [...alerts, ...roads.slice(0, 1)].map((item) => ({
+    alert: alertOf(item, region),
+    quake: item._kind === 'usgs_earthquakes' ? { magnitude: quakeMagnitude(item.title), epicenter: epicenters.get(item.id) || null } : null,
+  }));
+}
+
+// The strip for someone at `point`: the most urgent choice that is theirs (a quake only where quakeOnStrip says so).
+function alertFor(choices, point) {
+  return (choices || []).find((choice) => !choice.quake || quakeOnStrip(choice.quake, point))?.alert || null;
+}
+
+// One alert as the strip says it.
+function alertOf(pick, region) {
   const kind = pick._kind === 'roadwork' ? 'roadwork'
     : pick._kind === 'wildfire' ? 'wildfire' : pick._kind === 'fema' ? 'fema' : pick._kind === 'recalls' ? 'recall' : 'weather';
   const tone = kind === 'roadwork' || kind === 'recall' ? 'amber' : (kind === 'wildfire' ? 'red' : 'amber');
@@ -367,10 +433,9 @@ function alertOf(sections, region) {
     return { id: String(pick.id), kind: 'weather', tone: now ? 'red' : 'amber', eyebrow, title, story_id: null, url: httpUrl(pick.url) };
   }
   if (kind === 'roadwork') {
-    // "014: Contract - XE3708 Cape Horn area" → "SR 14: Cape Horn area", "205: Contract - XE3747" → "I-205 roadwork";
-    // its dates go in the eyebrow.
-    const road = /^0*(\d{1,3}[A-Z]?):\s*(?:contract\s*-\s*\S+\s*)?(.*)$/i.exec(title);
-    if (road) title = `${routeName(road[1], region?.state)}${road[2] ? `: ${road[2]}` : ' roadwork'}`;
+    // The project's story's own name ("014: Contract - XE3708 Cape Horn area" → "SR 14: Cape Horn area", Iowa's
+    // 338-character record → "US 34 construction near Creston"); its dates go in the eyebrow.
+    title = roadName(pick, region) || title;
     if (pick.summary) eyebrow = roadworkWhen(pick.summary, region?.timezone);
   } else if (pick.summary) {
     eyebrow = `${eyebrow} · ${pick.summary.split(/[.;]/)[0].slice(0, 60)}`;
@@ -526,7 +591,7 @@ function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsO
     state_label: edition.stateLabel,
     topics: topicChips(edition, muted),
     muted_topics: STORY_TOPIC_IDS.filter((id) => muted.has(id)),
-    alert: edition.alert,
+    alert: alertFor(edition.alerts, viewerPoint || edition.point),
     lead: lead ? card(lead) : null,
     stories: rows.map(card),
     upcoming,
@@ -720,7 +785,7 @@ async function readStory(key, { readPost = async () => null, waitMs = 0 } = {}) 
   let story = await findStory(key);
   if (!story) return null;
   const sources = (await sourcesOf([story.id])).get(story.id) || [];
-  // Every source behind it was quarantined: there is no story to open until one is approved again.
+  // Every source behind it was left out: there is no story to open until one is approved again.
   if (!sources.length) return null;
   if (story.brief_status !== 'ready') {
     // Opening a story starts its brief (once, however many open it); ?wait=1 holds the answer up to `waitMs` for it,
@@ -843,7 +908,10 @@ async function eagerCandidates(region, now = Date.now()) {
 
 module.exports = {
   topLocal,
-  quarantinedSources,
+  leftOutSources,
+  quakeMagnitude,
+  quakeId,
+  QUAKE_PLACED_FROM,
   roadworkWhen,
   eagerCandidates,
   SURFACE,

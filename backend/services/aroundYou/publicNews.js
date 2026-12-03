@@ -13,7 +13,8 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const { storyCard, sourceDto, publicPath, briefIsWritten, httpUrl, safeAction } = require('./storyDto');
 const { storyTopicLabel, primaryTopic } = require('./topics');
 const { STORY_COLUMNS, SOURCE_COLUMNS } = require('./clusterer');
-const { quarantinedSources } = require('./magazine');
+const { leftOutSources } = require('./magazine');
+const { TERMS_FORBID } = require('./stateOutlets');
 
 const PUBLIC_SITE = () => String(process.env.PUBLIC_WEB_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
 const HUB_MINIMUM = 3;
@@ -40,10 +41,11 @@ async function sourcesOf(ids) {
   const { data, error } = await supabaseAdmin.from('around_you_story_sources').select(SOURCE_COLUMNS)
     .in('story_id', ids).order('citation_index', { ascending: true });
   if (error) throw error;
-  // A source readers' reports quarantined is left out; a story it alone reported has no public page.
-  const quarantined = (data || []).length ? await quarantinedSources(data.map((row) => row.source_id)) : new Set();
+  // A source readers' reports quarantined, or one paused by its site's own terms, is left out; a story it alone
+  // reported has no public page.
+  const leftOut = (data || []).length ? await leftOutSources(data.map((row) => row.source_id)) : new Set();
   for (const row of data || []) {
-    if (quarantined.has(row.source_id)) continue;
+    if (leftOut.has(row.source_id)) continue;
     if (!byStory.has(row.story_id)) byStory.set(row.story_id, []);
     byStory.get(row.story_id).push(row);
   }
@@ -220,6 +222,40 @@ async function hubAt(state, city, { before = null } = {}) {
   };
 }
 
+// The stories with no source left to show: every one quarantined, or paused by its site's own terms. Their pages answer
+// 404, so the sitemap lists neither them nor a hub only they would fill. Few sources are ever left out: three small reads.
+async function unsourcedStories() {
+  const inactive = () => supabaseAdmin.from('seeder_sources').select('source_id').eq('active', false).limit(5000);
+  const reads = await Promise.all([
+    inactive().eq('review_state', 'quarantined'),
+    inactive().eq('review_state', 'paused').ilike('check_note', '%paused_by%terms%'),
+    inactive().eq('review_state', 'paused').or(Object.keys(TERMS_FORBID).map((site) => `url.ilike.*${site}*`).join(',')),
+  ]);
+  const failed = reads.find((read) => read.error);
+  if (failed) throw failed.error;
+  const left = await leftOutSources(reads.flatMap((read) => (read.data || []).map((row) => row.source_id)));
+  if (!left.size) return new Set();
+  const cited = new Set();
+  for (const batch of chunks([...left], 100)) {
+    const { data, error } = await supabaseAdmin.from('around_you_story_sources').select('story_id').in('source_id', batch).limit(10000);
+    if (error) throw error;
+    for (const row of data || []) cited.add(row.story_id);
+  }
+  const kept = new Set();
+  for (const batch of chunks([...cited], 100)) {
+    const { data, error } = await supabaseAdmin.from('around_you_story_sources').select('story_id, source_id').in('story_id', batch);
+    if (error) throw error;
+    for (const row of data || []) if (!left.has(row.source_id)) kept.add(row.story_id);
+  }
+  return new Set([...cited].filter((id) => !kept.has(id)));
+}
+
+function chunks(list, size) {
+  const out = [];
+  for (let at = 0; at < list.length; at += size) out.push(list.slice(at, at + size));
+  return out;
+}
+
 /**
  * GET /api/public/news/sitemap — every public story page and every hub with at least three written stories:
  * { stories: [{ path, updated_at }], hubs: [{ path, place_label, updated_at }] }, newest first.
@@ -234,9 +270,11 @@ async function sitemap() {
     rows.push(...(data || []));
     if ((data || []).length < 1000) break;
   }
+  const gone = rows.length ? await unsourcedStories() : new Set();
   const stories = [];
   const hubs = new Map();
   for (const row of rows) {
+    if (gone.has(row.id)) continue;
     const story = { ...row, brief_json: { model: row.model } };
     const path = publicPath(story);
     if (!path) continue;
