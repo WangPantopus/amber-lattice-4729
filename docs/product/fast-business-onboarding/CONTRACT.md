@@ -36,6 +36,9 @@ Background, measured and designed earlier (read the parts your area needs):
 8. Only the founder creates the S3 bucket, the EBS volume, Twilio/Foursquare/Lob accounts and keys. Build so that
    everything degrades cleanly when those are missing (logged once, feature answers "unavailable", nothing crashes).
 9. Small PRs. Each says what was checked in which app and what could not be checked.
+10. A new migration must be dated after the newest migration on `dev` when it merges: the staging release runs
+    `supabase db push` without `--include-all`, so an older-dated file fails the release. Re-date it before asking
+    for the merge if `dev` gained a newer one.
 
 ## 1. Sessions and the files each owns
 
@@ -58,7 +61,7 @@ develop on top of its branch (stack your branch on it, or run its code in a deta
 
 ## 2. Data (foundation PR, owned by the coordinator)
 
-Migration `supabase/migrations/20261202120000_business_claim_foundation.sql`, exactly the plan's §3.A DDL, plus:
+Migration `supabase/migrations/20261202230000_business_claim_foundation.sql`, exactly the plan's §3.A DDL, plus:
 
 - `CREATE INDEX public_business_record_ubi_idx ON public."PublicBusinessRecord" ((identifiers->>'ubi')) WHERE identifiers ? 'ubi';`
   and the same for `licence`, `ein`, `npi`, `usdot` (exact lookups by business number; contract 03 §3.1).
