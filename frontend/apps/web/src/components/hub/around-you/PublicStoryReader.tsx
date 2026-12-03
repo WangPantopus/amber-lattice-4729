@@ -8,7 +8,7 @@
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Share2 } from 'lucide-react';
 import type { StoryBrief, StoryCard, StorySource, StoryTimelineEntry } from '@pantopus/api';
 import { postReactionName, shownPostReactions } from '@pantopus/ui-utils';
@@ -67,7 +67,7 @@ function phoneOf(): 'ios' | 'android' | null {
   return /android/.test(agent) ? 'android' : null;
 }
 
-function ChromeButton({ children, className = '', ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+function ChromeButton({ children, className = '', ...props }: React.ComponentProps<'button'>) {
   return (
     <button
       type="button"
@@ -87,6 +87,7 @@ export default function PublicStoryReader({
   const now = hydrated ? Date.now() : null;
   const phone = hydrated ? phoneOf() : null;
   const [controlsOpen, setControlsOpen] = useState(false);
+  const aaRef = useRef<HTMLButtonElement>(null);
 
   const town = story.place_label.split(',')[0].trim() || story.place_label;
   const post = story.post;
@@ -122,11 +123,11 @@ export default function PublicStoryReader({
   const badge = (name: 'appstore' | 'playstore') => `/landing/badge-${name}${paper === 'dark' ? '-dark' : ''}.svg`;
 
   return (
-    <div className="aym-paper min-h-screen" data-paper={attribute} data-testid="publicStoryReader">
+    <div className="aym-paper aym-reader min-h-screen" data-paper={attribute} data-layout="public" data-testid="publicStoryReader">
       <header className="sticky top-0 z-30 bg-[var(--p-surface)]">
         <div className="border-b border-[var(--p-border)]">
           <div className={`${COLUMN} flex items-center justify-between gap-2 py-2.5`}>
-            <Link
+            <Link prefetch={false}
               href="/news"
               className="flex min-w-0 items-center gap-2 rounded-lg text-xs font-bold text-[var(--p-ink)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--p-primary)]"
             >
@@ -135,6 +136,7 @@ export default function PublicStoryReader({
             </Link>
             <div className="flex flex-shrink-0 items-center gap-1.5">
               <ChromeButton
+                ref={aaRef}
                 onClick={() => setControlsOpen((value) => !value)}
                 onPointerEnter={() => { void loadReader(); }}
                 onFocus={() => { void loadReader(); }}
@@ -156,7 +158,7 @@ export default function PublicStoryReader({
           // The app's band, centred over the article on a wide window: its own colour runs the full width.
           <div className="border-b border-[var(--p-border)] bg-[var(--p-surface-raised)]">
             <div className={`${COLUMN} [&>div]:border-b-0 [&>div]:px-0`}>
-              <ReaderControls onClose={() => setControlsOpen(false)} />
+              <ReaderControls onClose={() => setControlsOpen(false)} trigger={aaRef} />
             </div>
           </div>
         ) : null}
@@ -171,7 +173,7 @@ export default function PublicStoryReader({
                 <li key={`${crumb.name}-${i}`} className="flex items-center gap-1.5">
                   {i > 0 ? <span aria-hidden="true">›</span> : null}
                   {crumb.path ? (
-                    <Link
+                    <Link prefetch={false}
                       href={crumb.path}
                       className={`underline-offset-2 hover:underline ${last ? 'font-semibold text-[var(--p-primary)]' : 'text-[var(--p-ink-muted)]'}`}
                     >
@@ -194,7 +196,7 @@ export default function PublicStoryReader({
           writing={false}
           failed={false}
           paper={paper}
-          size={size}
+          size={hydrated ? size : undefined}
           now={now}
           headingLevel={1}
         />

@@ -10,9 +10,9 @@ import type { NewsCrumb } from '@/lib/site/news';
 /** The top bar, as wide as the page's own column (`wide`: /news's). */
 export function NewsNav({ wide = false }: { wide?: boolean }) {
   return (
-    <nav className="sticky top-0 z-50 border-b border-app-border-subtle bg-app-surface/90 backdrop-blur-md" aria-label="Pantopus">
+    <nav className="sticky top-0 z-50 border-b border-app-border-subtle bg-app-surface/90 backdrop-blur-md" aria-label="Pantopus News">
       <div className={`mx-auto flex h-16 items-center justify-between gap-3 px-4 sm:px-6 ${wide ? 'max-w-4xl' : 'max-w-3xl'}`}>
-        <Link href="/" className="flex min-w-0 items-center gap-2.5">
+        <Link prefetch={false} href="/" className="flex min-w-0 items-center gap-2.5">
           <PantopusMark size={28} className="flex-shrink-0" />
           <span className="text-xl font-bold tracking-tight text-app-text">Pantopus</span>
           <span className="hidden text-sm font-semibold text-app-text-secondary sm:inline">
@@ -20,10 +20,10 @@ export function NewsNav({ wide = false }: { wide?: boolean }) {
           </span>
         </Link>
         <div className="flex flex-shrink-0 items-center gap-2">
-          <Link href="/login" className="px-3 py-2 text-sm font-medium text-app-text-strong transition hover:text-primary-700 dark:hover:text-primary-300">
+          <Link prefetch={false} href="/login" className="px-3 py-2 text-sm font-medium text-app-text-strong transition hover:text-primary-700 dark:hover:text-primary-300">
             Sign in
           </Link>
-          <Link href="/download" className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700">
+          <Link prefetch={false} href="/download" className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700">
             Get the app
           </Link>
         </div>
@@ -45,7 +45,7 @@ export function NewsBreadcrumb({ items }: { items: NewsCrumb[] }) {
               {last ? (
                 <span aria-current="page" className="font-medium text-app-text">{item.name}</span>
               ) : item.path ? (
-                <Link href={item.path} className="underline-offset-2 hover:text-primary-700 hover:underline dark:hover:text-primary-300">
+                <Link prefetch={false} href={item.path} className="underline-offset-2 hover:text-primary-700 hover:underline dark:hover:text-primary-300">
                   {item.name}
                 </Link>
               ) : (
@@ -79,7 +79,7 @@ export function NewsAppButtons() {
           </picture>
         </a>
       ) : null}
-      <Link href="/register" className="text-sm font-semibold text-primary-600 underline-offset-2 hover:underline dark:text-primary-400">
+      <Link prefetch={false} href="/register" className="text-sm font-semibold text-primary-600 underline-offset-2 hover:underline dark:text-primary-400">
         Or sign up free on the web
       </Link>
     </div>

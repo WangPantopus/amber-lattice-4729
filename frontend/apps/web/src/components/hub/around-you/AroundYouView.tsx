@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { QueryKey } from '@tanstack/react-query';
 import type { AroundYou, AroundYouMagazine as Magazine, StoryCard, StoryTopicId } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
-import { leaveStory, pushStoryPath, replaceStoryPath, storyPath } from '@/lib/aroundYou';
+import { leaveStory, pushStoryPath, replaceStoryPath, storyPath, takeAskedStory } from '@/lib/aroundYou';
 import AroundYouMagazine from './AroundYouMagazine';
 import StoryReader, { type StoryStep } from './StoryReader';
 import { mutableTopics, useTopicMutes } from './TopicsButton';
@@ -67,12 +67,19 @@ export default function AroundYouView({
   const next = index >= 0 ? step(list[index + 1]) : null;
 
   const go = useCallback((id: string, mode: 'push' | 'replace') => {
-    if (window.location.pathname === storyPath(id)) return;
-    if (mode === 'push') {
-      listScroll.current = window.scrollY;
-      pushStoryPath(id);
-    } else {
-      replaceStoryPath(id);
+    // Already in the reader (two panes, the story shown beside the list): take the focus there.
+    const shown = document.getElementById(`aym-headline-${id}`);
+    if (window.location.pathname !== storyPath(id)) {
+      if (mode === 'push') {
+        listScroll.current = window.scrollY;
+        pushStoryPath(id);
+      } else {
+        replaceStoryPath(id);
+      }
+    }
+    if (shown) {
+      takeAskedStory(id);
+      shown.focus({ preventScroll: true });
     }
   }, []);
 
@@ -95,15 +102,29 @@ export default function AroundYouView({
 
   const back = useCallback(() => leaveStory(basePath), [basePath]);
 
-  // Back on a phone: the list comes back where it was.
-  const hadStory = useRef(Boolean(storyId));
+  // Back on a phone: the list comes back where it was, with the focus on the story that was open.
+  const lastStory = useRef<string | null>(storyId);
   useEffect(() => {
-    if (!wide && hadStory.current && !storyId) {
+    const closed = lastStory.current;
+    if (!wide && closed && !storyId) {
       const y = listScroll.current;
-      requestAnimationFrame(() => window.scrollTo({ top: y }));
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: y });
+        const row = document.querySelector<HTMLElement>(`[data-testid="aroundYouLead_${closed}"], [data-testid="aroundYouStory_${closed}"], [data-testid="aroundYouState_${closed}"]`);
+        row?.focus({ preventScroll: true });
+        // Clear of the tab bar and the header (the page's scroll padding) when it came back under one.
+        row?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
     }
-    hadStory.current = Boolean(storyId);
+    lastStory.current = storyId;
   }, [storyId, wide]);
+
+  // Two panes: when Prev / Next moves the reader on, the list keeps the story it shows in sight.
+  useEffect(() => {
+    if (!wide || !shownId) return;
+    document.querySelector<HTMLElement>(`[data-testid="aroundYouLead_${shownId}"], [data-testid="aroundYouStory_${shownId}"], [data-testid="aroundYouState_${shownId}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [wide, shownId]);
 
   // Muting from the reader: the story's topic leaves the magazine, so the edition shows again.
   const { setMuted } = useTopicMutes(magazine);
