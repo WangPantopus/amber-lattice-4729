@@ -10,12 +10,14 @@ const { isFeatureEnabled } = require('../featureFlagService');
 const sources = require('./sources');
 
 /**
- * Each official line's key, the same in the business file and on the public page: its kind ('licence', 'bond'), and
- * for a second line of the same kind (two linked records) 'licence_2', 'licence_3'.
+ * Each official line's key, the same in the business file and on the public page, so an owner's answer stays with its
+ * line however the records module orders them: '<kind>:<record id>' ('bond:3f2a…') when the line names its record,
+ * else its kind ('licence'), and 'licence_2', 'licence_3' for a second line of the same kind.
  */
 function lineKeys(lines) {
   const seen = {};
   return (lines || []).map((line) => {
+    if (line.record_id) return `${line.kind}:${line.record_id}`;
     seen[line.kind] = (seen[line.kind] || 0) + 1;
     return seen[line.kind] > 1 ? `${line.kind}_${seen[line.kind]}` : line.kind;
   });
