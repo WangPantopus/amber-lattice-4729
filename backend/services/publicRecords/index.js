@@ -20,7 +20,10 @@ const { nameFolded, normalizePhone, isPoBox } = require('./normalize');
 
 const CANDIDATE_COLUMNS = `id, source, kind, name, address, address_hash, city, state, zipcode, phone_e164, website_domain, status,
   valid_from::text AS valid_from, valid_until::text AS valid_until, is_individual, is_home_like, identifiers,
-  facts->'licence'->>'since' AS licence_since, fetched_at, business_user_id`;
+  facts->'licence'->>'since' AS licence_since, facts->'licence'->>'type' AS licence_type,
+  facts->'licence'->'specialties'->>0 AS licence_specialty, facts->'health'->>'credential' AS health_credential,
+  facts->'trade'->>'kind' AS trade_kind, facts->'trade'->>'facility' AS trade_facility,
+  facts->'registration'->>'entity_type' AS entity_type, fetched_at, business_user_id`;
 const SERVER_COLUMNS = `id, source, source_id, kind, name, name_folded, address, city, state, zipcode, address_hash,
   phone_e164, website_domain, status, status_at::text AS status_at, valid_from::text AS valid_from,
   valid_until::text AS valid_until, is_individual, is_home_like, identifiers, facts, source_updated_at, fetched_at,
@@ -80,6 +83,16 @@ function dayOf(value, st) {
 }
 const yearOf = (value) => (value && /^\d{4}/.test(value) ? Number(String(value).slice(0, 4)) : null);
 
+/**
+ * The day to judge lines by: a caller's 'YYYY-MM-DD' as given, a caller's Date (or time) as that day in the record's
+ * state, else today there.
+ */
+function dayToJudge(today, st) {
+  if (typeof today === 'string' && /^\d{4}-\d{2}-\d{2}/.test(today)) return today.slice(0, 10);
+  if (today instanceof Date || typeof today === 'number') return dayOf(today, st) || dayOf(new Date(), st);
+  return dayOf(new Date(), st);
+}
+
 /** The day the record was last checked against its source, in its state's time zone. */
 function checkedOn(row, times) {
   return dayOf(times[row.source] || row.fetched_at, row.state);
@@ -91,6 +104,49 @@ function publicStreet(row) {
   return row.address;
 }
 
+const ACRONYMS = /\b(hvac\/r|hvac|llc|llp|lllp|lp|cpa|ems|rn|lpn|arnp|dds|md|do)\b/g;
+/** 'PAINTING/WALLCOVERING' or 'Floor Covering and Counter Tops' → 'Painting/wallcovering', 'Floor covering and counter tops'. */
+function sentenceCase(text) {
+  const value = String(text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!value) return null;
+  const restored = value.replace(ACRONYMS, (word) => word.toUpperCase());
+  return restored.charAt(0).toUpperCase() + restored.slice(1);
+}
+
+/**
+ * A few public words for what the record is (S5's K1/K2): the contractor's trade, the credential, the facility,
+ * "Nonprofit", "Motor carrier", the entity type. From the record's own facts; null when they say nothing.
+ */
+function categoryOf(row) {
+  switch (row.kind) {
+    case 'contractor_licence': {
+      const type = String(row.licence_type || '');
+      const specialty = String(row.licence_specialty || '');
+      if (/^construction contractor$/i.test(type)) {
+        return !specialty || /^general$/i.test(specialty) ? 'General contractor' : sentenceCase(specialty);
+      }
+      // Oregon's endorsements: "Residential General Contractor", "Commercial Specialty Contractor Level 2".
+      return sentenceCase(type.replace(/\b(residential|commercial)\b/ig, '').replace(/\blevel\s*\d+\b/ig, '')) || null;
+    }
+    case 'health_credential':
+      return row.health_credential
+        ? sentenceCase(String(row.health_credential).replace(/\s+(license|licence|registration|certification|certificate|permit)$/i, ''))
+        : 'Health care provider';
+    case 'childcare_licence':
+      return sentenceCase(row.trade_facility) || 'Child care';
+    case 'liquor_licence':
+      return row.trade_kind === 'cannabis' ? 'Cannabis licence' : 'Liquor licence';
+    case 'nonprofit':
+      return 'Nonprofit';
+    case 'carrier':
+      return 'Motor carrier';
+    case 'registration':
+      return row.entity_type || 'Business registration';
+    default:
+      return null;
+  }
+}
+
 function toCandidate(row, days) {
   const identifiers = row.identifiers || {};
   const shown = {};
@@ -100,6 +156,7 @@ function toCandidate(row, days) {
     source: row.source,
     source_label: sourceLabel(row.source),
     kind: row.kind,
+    category: categoryOf(row),
     name: row.name,
     city: row.city,
     state: row.state,
@@ -387,12 +444,16 @@ const BAD_STATUS = /(suspend|revok|expired|cancel|inactive|closed|denied|surrend
 
 const titleCase = (text) => String(text || '').toLowerCase().replace(/\b([a-z])/g, (letter) => letter.toUpperCase());
 
-/** The lines one record gives, each { kind, text, state, source_label, checked_on }. */
+/**
+ * The lines one record gives, each { kind, text, state, source_label, checked_on, record_id }. record_id (the record the
+ * line comes from) is for server code: the business file keys an owner's answer by kind + record_id, and the public
+ * mappings leave it out.
+ */
 function recordLines(row, today, checked) {
   const lines = [];
   const facts = row.facts || {};
   const label = sourceLabel(row.source);
-  const add = (kind, text, lineState) => lines.push({ kind, text, state: lineState, source_label: label, checked_on: checked });
+  const add = (kind, text, lineState) => lines.push({ kind, text, state: lineState, source_label: label, checked_on: checked, record_id: row.id });
   const status = row.status || facts.licence?.status || null;
   const until = facts.licence?.expires || row.valid_until || null;
 
@@ -470,12 +531,12 @@ async function trustLinesFor(businessUserId, { today } = {}) {
       db.read('trust_linked', `
         SELECT ${SERVER_COLUMNS} FROM public."PublicBusinessRecord"
          WHERE business_user_id = $1 AND gone_at IS NULL
-         ORDER BY linked_at ASC NULLS LAST`, [businessUserId]),
+         ORDER BY linked_at ASC NULLS LAST, id`, [businessUserId]),
       state.lastGoodTimes(),
     ]);
     if (!linked.length) return null;
     // Today in the business's own state, so a line doesn't turn the evening before it should.
-    const day = today || dayOf(new Date(), linked[0].state);
+    const day = dayToJudge(today, linked[0].state);
     const ubis = [...new Set(linked.map((row) => row.identifiers?.ubi).filter(Boolean))];
     const eins = [...new Set(linked.map((row) => row.identifiers?.ein).filter(Boolean))];
     const siblings = ubis.length || eins.length
@@ -484,6 +545,7 @@ async function trustLinesFor(businessUserId, { today } = {}) {
            WHERE gone_at IS NULL AND NOT (id = ANY($3::uuid[]))
              AND ((identifiers ? 'ubi' AND (identifiers->>'ubi') = ANY($1::text[]))
                OR (identifiers ? 'ein' AND (identifiers->>'ein') = ANY($2::text[])))
+           ORDER BY source, source_id
            LIMIT 10`, [ubis, eins, linked.map((row) => row.id)])
       : [];
     const lines = [];
@@ -491,7 +553,7 @@ async function trustLinesFor(businessUserId, { today } = {}) {
     for (const [row, own] of [...linked.map((row) => [row, true]), ...siblings.map((row) => [row, false])]) {
       for (const line of recordLines(row, day, checkedOn(row, days))) {
         if (!own && line.state === 'bad') continue;
-        const key = `${line.kind}|${line.text}`;
+        const key = `${line.kind}|${line.record_id}`;
         if (seen.has(key)) continue;
         seen.add(key);
         lines.push(line);
@@ -518,7 +580,7 @@ async function trustLinesForRecord(recordOrId, { today } = {}) {
   try {
     const days = await state.lastGoodTimes();
     const checked = record.checked_on || checkedOn(record, days);
-    const lines = recordLines(record, today || dayOf(new Date(), record.state), checked);
+    const lines = recordLines(record, dayToJudge(today, record.state), checked);
     return lines.length ? { trust_lines: lines, trust_source: sourceLabel(record.source), trust_checked_on: checked } : null;
   } catch (error) {
     unavailable('trustLinesForRecord', error);
