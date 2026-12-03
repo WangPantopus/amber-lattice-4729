@@ -9,8 +9,9 @@ import { useInfiniteQuery, type QueryKey } from '@tanstack/react-query';
 import { CalendarPlus, Check, ChevronRight, MessageCircle, Repeat2 } from 'lucide-react';
 import type { AroundYou, AroundYouMagazine as Magazine, MagazineUpcoming, StoryCard } from '@pantopus/api';
 import { shownPostReactions, summaryReactionEmojis, viewerPostReaction } from '@pantopus/ui-utils';
-import { AROUND_ALL, aroundYouListQuery, dayLabel, listStories, shortAgo, shelfDay, storyPath } from '@/lib/aroundYou';
-import StoryHero, { StoryTile } from './StoryHero';
+import { AROUND_ALL, aroundYouListQuery, dayLabel, listStories, shelfDateLabel, shortAgo, storyPath } from '@/lib/aroundYou';
+import StoryHero, { StoryTile, storyMasthead } from './StoryHero';
+import { PictureTile, SMALL_TILE, TILE, storyPicture } from './StoryPicture';
 import { addedToCalendar, downloadIcs, rememberAdded } from './calendar';
 import { useAppPaper } from './readerSettings';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
@@ -140,7 +141,7 @@ function StoryRow({ card, now, selected, onOpen }: {
           {card.rights_tier === 'civic_full' ? <span className="text-emerald-600">Official brief</span> : null}
         </div>
       </div>
-      <StoryTile hero={card.hero} />
+      <StoryTile card={card} />
     </a>
   );
 }
@@ -153,6 +154,12 @@ function LeadCard({ card, now, selected, onOpen }: {
 }) {
   const paper = useAppPaper();
   const full = card.rights_tier !== 'commercial_brief';
+  // The story's picture leads the card (CONTRACT §7b: a picture wins over a map or a figure); one that can't load gives
+  // way to the story's masthead in the same box.
+  const picture = storyPicture(card);
+  const hero: StoryCard['hero'] = picture && card.hero.kind !== 'licensed_media'
+    ? { kind: 'licensed_media', items: [{ url: picture.url, alt: '', credit: picture.credit, license: '' }] }
+    : card.hero;
   return (
     <section aria-label="Lead story">
       <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
@@ -174,7 +181,13 @@ function LeadCard({ card, now, selected, onOpen }: {
       >
         {/* The picture repeats what the card says (its headline, its figure), so the link reads only the words. */}
         <div className="aym-paper bg-transparent p-3 pb-0" data-paper="auto" aria-hidden="true">
-          <StoryHero hero={card.hero} compact paper={paper} headline={card.headline} />
+          <StoryHero
+            hero={hero}
+            compact
+            paper={paper}
+            headline={card.headline}
+            masthead={hero.kind === 'licensed_media' ? storyMasthead(card) : null}
+          />
         </div>
         <div className="p-4">
           <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-app-text-secondary">
@@ -196,6 +209,8 @@ function LeadCard({ card, now, selected, onOpen }: {
           </div>
           <h2 className="aym-serif m-0 mb-1.5 line-clamp-4 text-xl font-bold leading-snug text-app-text">{card.headline}</h2>
           {card.dek ? <p className="m-0 mb-3 text-xs leading-relaxed text-app-text-secondary">{card.dek}</p> : null}
+          {/* The picture's credit, for screen readers (the picture itself repeats the card). */}
+          {picture?.credit ? <span className="sr-only">{picture.credit}</span> : null}
           <div className="flex items-center justify-between gap-3 border-t border-app pt-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-3 font-semibold text-app-text-secondary"><Counts card={card} lead /></div>
             <span className="inline-flex flex-shrink-0 items-center gap-0.5 font-bold text-primary-600">
@@ -251,7 +266,7 @@ function UpcomingShelf({ items, town, onOpenStory }: { items: MagazineUpcoming[]
       </div>
       <ul className="aym-no-scrollbar -mx-1 -mt-1 flex snap-x scroll-px-1 gap-2.5 overflow-x-auto px-1 pb-1 pt-1" data-no-swipe>
         {items.map((item) => {
-          const { day, date } = shelfDay(item.starts_at, item.timezone);
+          const when = shelfDateLabel(item, Date.now());
           const isAdded = added.has(`upcoming-${item.id}`);
           const title = item.story_id ? (
             <a
@@ -266,10 +281,16 @@ function UpcomingShelf({ items, town, onOpenStory }: { items: MagazineUpcoming[]
           ) : item.title;
           return (
             <li key={item.id} className="flex w-56 flex-shrink-0 snap-start flex-col justify-between rounded-2xl border border-app bg-surface p-3">
-              <div>
-                <span className="mb-2 inline-block rounded-lg bg-primary-100 px-2 py-0.5 text-[10px] font-bold text-primary-600">{day} · {date}</span>
-                <div className="mb-1 text-xs font-bold leading-snug text-app-text">{title}</div>
-                {item.place_label ? <div className="text-[11px] text-app-text-secondary">{item.place_label}</div> : null}
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <span className="mb-2 inline-block rounded-lg bg-primary-100 px-2 py-0.5 text-[10px] font-bold text-primary-600">{when}</span>
+                  <div className="mb-1 text-xs font-bold leading-snug text-app-text">{title}</div>
+                  {item.place_label ? <div className="text-[11px] text-app-text-secondary">{item.place_label}</div> : null}
+                </div>
+                {/* Its story's picture (CONTRACT §7b); the calendar's glyph keeps the place if it can't load. */}
+                {item.thumbnail?.url ? (
+                  <PictureTile src={item.thumbnail.url} credit={item.thumbnail.credit} box={SMALL_TILE} calendar />
+                ) : null}
               </div>
               <div className="mt-3 flex items-center justify-between gap-2 border-t border-app pt-2">
                 <span className="truncate text-[10px] text-app-text-muted">{item.source_name}</span>
@@ -312,6 +333,7 @@ function StateShelf({ label, cards, selectedId, onOpen }: {
         {cards.map((card) => {
           const source = card.sources_preview[0];
           const access = source ? (source.access === 'subscription' ? 'Subscription' : source.access === 'official' ? 'Official' : 'Free') : null;
+          const picture = storyPicture(card);
           return (
             <li key={card.id} className={many ? 'w-72 flex-shrink-0 snap-start' : ''}>
               <a
@@ -323,10 +345,18 @@ function StateShelf({ label, cards, selectedId, onOpen }: {
                   selectedId === card.id ? 'border-primary-600 ring-2 ring-primary-600/25' : 'border-app'
                 }`}
               >
-                <div className="mb-1 text-[11px] font-bold text-primary-600">
-                  {source ? `${source.outlet_name}${access ? ` · ${access}` : ''}` : card.topic_label}
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1 text-[11px] font-bold text-primary-600">
+                      {source ? `${source.outlet_name}${access ? ` · ${access}` : ''}` : card.topic_label}
+                    </div>
+                    <h3 className="aym-serif m-0 mb-1 line-clamp-4 text-base font-bold leading-snug text-app-text">{card.headline}</h3>
+                  </div>
+                  {/* The story's picture (CONTRACT §7b); its topic's glyph keeps the place if it can't load. */}
+                  {picture ? (
+                    <PictureTile src={picture.url} credit={picture.credit} box={TILE} topic={card.topic} topicLabel={card.topic_label} />
+                  ) : null}
                 </div>
-                <h3 className="aym-serif m-0 mb-1 line-clamp-4 text-base font-bold leading-snug text-app-text">{card.headline}</h3>
                 {card.dek ? <p className="m-0 line-clamp-3 text-xs text-app-text-secondary">{card.dek}</p> : null}
               </a>
             </li>

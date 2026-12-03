@@ -20,9 +20,9 @@ export default async function NewsStoryPage({ data, where }: {
   data: PublicNewsStory;
   where: NewsStoryWhere;
 }) {
-  // A photo hero is the page's largest thing from 768 px up, so its first picture is asked for with the page there.
-  // A phone draws the story's masthead instead and never loads the photo (CONTRACT §7a): the preload carries the same
-  // width rule, which react-dom's preload() can't, so it is a <link> (React puts it in <head>).
+  // A photo hero is the page's largest thing at every width, phones included (CONTRACT §7b, founder 2026-12-03; it
+  // replaces §7a's phone masthead), so its first picture is asked for with the page, first. The outlet's own file is
+  // shown, never copied or resized: the box is drawn at its size before the picture arrives, so nothing moves.
   const hero = data.story.hero;
   // The same address the hero's <img> loads (safeHttpUrl in StoryHero), so the browser uses the preloaded copy.
   const heroPhoto = hero.kind === 'licensed_media'
@@ -36,7 +36,7 @@ export default async function NewsStoryPage({ data, where }: {
   return (
     <>
       {heroPhoto ? (
-        <link rel="preload" as="image" href={heroPhoto} media="(min-width: 768px)" fetchPriority="high" referrerPolicy="no-referrer" />
+        <link rel="preload" as="image" href={heroPhoto} fetchPriority="high" referrerPolicy="no-referrer" />
       ) : null}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(newsStoryLd(data, where, crumbs)) }} />
       {/* The paper and text size this browser kept (the reader's Aa), set before the article is drawn, so a returning

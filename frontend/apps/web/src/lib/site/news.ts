@@ -277,6 +277,15 @@ export function newsTitleOf(headline: string): string {
 export const newsStoryImages = (where: NewsStoryWhere) => ['16x9', '4x3', '1x1']
   .map((ratio) => `${SITE_URL}${newsStoryImagePath(where)}&ratio=${ratio}`);
 
+/**
+ * The story's own pictures (CONTRACT §7b: the article's `image` is its picture): the outlets' https addresses the page
+ * shows them from, first picture first. Empty for a story without one.
+ */
+export function newsStoryPhotos(story: StoryCard): string[] {
+  const urls = [story.thumbnail?.url, ...(story.hero.kind === 'licensed_media' ? story.hero.items.map((item) => item.url) : [])];
+  return [...new Set(urls.map((url) => safeHttpUrl(url)).filter((url): url is string => Boolean(url?.startsWith('https://'))))];
+}
+
 /** A road closure's page stops being found once the closure is over. */
 function closureEnds(data: PublicNewsStory): string | null {
   const action = data.brief?.action_item ?? data.story.action_item;
@@ -482,7 +491,8 @@ export function newsStoryLd(data: PublicNewsStory, where: NewsStoryWhere, crumbs
         mainEntityOfPage: { '@id': url },
         headline,
         description,
-        image: newsStoryImages(where),
+        // The story's picture first, then the share cards in the shapes Google asks for.
+        image: [...newsStoryPhotos(story), ...newsStoryImages(where)],
         datePublished: story.published_at,
         dateModified: modified,
         author: { '@id': ORGANIZATION_ID },

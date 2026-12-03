@@ -13,7 +13,8 @@ import type {
 import { dayLabel, publishedLabel, readTimeLabel, shortAgo, whenLabel } from '@/lib/aroundYou';
 import ProfileMenu from '@/components/profile/public/ProfileMenu';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
-import StoryHero, { FromTablet, photoMasthead } from './StoryHero';
+import StoryHero, { storyMasthead } from './StoryHero';
+import { usePictureFailed } from './StoryPicture';
 import { addedToCalendar, downloadIcs, rememberAdded } from './calendar';
 import type { Paper } from './readerSettings';
 
@@ -216,9 +217,31 @@ function SourceMenu({ source, onFeedback }: {
 }
 
 /**
+ * A source card's thumbnail: the outlet's own preview, from the outlet's own address (never a copy). One that can't
+ * load leaves its place empty, so the card keeps its size and shows no broken picture.
+ */
+function SourceThumb({ src, eager = false }: { src: string; eager?: boolean }) {
+  const { failed, onError, ref } = usePictureFailed(src);
+  if (failed) return <span className="block h-11 w-11 flex-shrink-0" aria-hidden="true" data-testid="sourceThumbGone" />;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      ref={ref}
+      src={src}
+      alt=""
+      className="h-11 w-11 flex-shrink-0 rounded-lg object-cover"
+      loading={eager ? 'eager' : 'lazy'}
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={onError}
+    />
+  );
+}
+
+/**
  * A source card's thumbnail on a public page: asked for only when the card comes near the screen, so a phone doesn't
- * spend its data on an outlet's full-size picture for a 44 px box nobody scrolled to (2026-12-03). Always the outlet's
- * own address, never a copy; until then the box keeps its place.
+ * spend its data on an outlet's full-size picture for a 44 px box nobody scrolled to (2026-12-03). Until then the box
+ * keeps its place.
  */
 function NearScreenThumb({ src }: { src: string }) {
   const box = useRef<HTMLSpanElement>(null);
@@ -239,17 +262,15 @@ function NearScreenThumb({ src }: { src: string }) {
     return () => watch.disconnect();
   }, [near]);
   if (!near) return <span ref={box} className="block h-11 w-11 flex-shrink-0 rounded-lg" aria-hidden="true" />;
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt="" className="h-11 w-11 flex-shrink-0 rounded-lg object-cover" decoding="async" referrerPolicy="no-referrer" />;
+  // Near the screen it is asked for at once (its own lazy margin would hold it back again).
+  return <SourceThumb src={src} eager />;
 }
 
-function Sources({ storyId, sources, now, onFeedback, photosFromTablet = null, thumbnailsNearScreen = false }: {
+function Sources({ storyId, sources, now, onFeedback, thumbnailsNearScreen = false }: {
   storyId: string;
   sources: StorySource[];
   now: number | null;
   onFeedback?: (source: StorySource, reason: SourceFeedbackReason) => Promise<boolean>;
-  /** A public page's photo hero, which a phone doesn't load: a source card showing the same picture waits for 768 px too. */
-  photosFromTablet?: Set<string> | null;
   /** A public page: thumbnails load only when their card nears the screen. */
   thumbnailsNearScreen?: boolean;
 }) {
@@ -293,20 +314,7 @@ function Sources({ storyId, sources, now, onFeedback, photosFromTablet = null, t
                   </span>
                   <span className="block truncate text-xs text-[var(--p-ink-sec)]">{source.original_title}</span>
                 </span>
-                {thumb && photosFromTablet?.has(thumb) ? (
-                  <span className="hidden flex-shrink-0 md:block">
-                    <FromTablet on>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={thumb} alt="" className="h-11 w-11 rounded-lg object-cover" loading="lazy" referrerPolicy="no-referrer" />
-                    </FromTablet>
-                  </span>
-                ) : thumb && thumbnailsNearScreen ? (
-                  <NearScreenThumb src={thumb} />
-                ) : thumb ? (
-                  // The outlet's own preview, linked from the outlet and shown only on its source card.
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={thumb} alt="" className="h-11 w-11 flex-shrink-0 rounded-lg object-cover" loading="lazy" referrerPolicy="no-referrer" />
-                ) : null}
+                {thumb && thumbnailsNearScreen ? <NearScreenThumb src={thumb} /> : thumb ? <SourceThumb src={thumb} /> : null}
                 <ExternalLink className="h-3.5 w-3.5 flex-shrink-0 text-[var(--p-primary)]" aria-hidden="true" />
               </a>
               {onFeedback ? <SourceMenu source={source} onFeedback={onFeedback} /> : null}
@@ -350,15 +358,13 @@ export interface StoryArticleProps {
   onRetryBrief?: () => void;
   /** The heading level of the headline (1 on its own page). */
   headingLevel?: 1 | 2;
-  /** A public page: a photo hero shows from 768 px, with a typographic masthead on phones (CONTRACT §7a). */
-  photoFromTablet?: boolean;
   /** A public page: source thumbnails load only when their card nears the screen. */
   thumbnailsNearScreen?: boolean;
 }
 
 export default function StoryArticle({
   story, brief, timeline, sources, writing, failed, paper, size, now, distanceLabel = null, badgeAction,
-  onSourceFeedback, onRetryBrief, headingLevel = 1, photoFromTablet = false, thumbnailsNearScreen = false,
+  onSourceFeedback, onRetryBrief, headingLevel = 1, thumbnailsNearScreen = false,
 }: StoryArticleProps) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const readTime = readTimeLabel(story, brief?.read_minutes ?? null);
@@ -374,10 +380,6 @@ export default function StoryArticle({
     : null;
   const sensitive = story.is_sensitive;
   const action = brief?.action_item ?? story.action_item;
-  // A public page's photo hero shows from 768 px (a masthead on phones), and so does a source card's copy of it.
-  const phonePhotos = photoFromTablet && story.hero.kind === 'licensed_media'
-    ? new Set(story.hero.items.map((item) => safeHttpUrl(item.url)).filter((url): url is string => Boolean(url)))
-    : null;
   return (
     // The article lays out by its own width (CSS container queries in aroundYou.css), so a page drawn on the server is
     // already laid out as the browser will keep it.
@@ -391,7 +393,7 @@ export default function StoryArticle({
         paper={paper}
         distanceLabel={distanceLabel}
         headline={story.headline}
-        phoneMasthead={phonePhotos ? photoMasthead(story, sources) : null}
+        masthead={story.hero.kind === 'licensed_media' ? storyMasthead(story, sources) : null}
       />
 
       <header>
@@ -509,7 +511,6 @@ export default function StoryArticle({
           sources={sources}
           now={now}
           onFeedback={onSourceFeedback}
-          photosFromTablet={phonePhotos}
           thumbnailsNearScreen={thumbnailsNearScreen}
         />
       ) : null}

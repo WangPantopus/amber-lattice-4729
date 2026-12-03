@@ -10,6 +10,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import type { StoryCard } from '@pantopus/api';
+import { PictureTile } from '@/components/hub/around-you/StoryPicture';
 import SiteFooter from '@/components/site/SiteFooter';
 import { jsonLd } from '@/lib/site/jsonLd';
 import {
@@ -45,34 +46,43 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   return newsHubMetadata(place.state, place.city, hub, before);
 }
 
+// A story's picture on a place's page (CONTRACT §7b): the magazine's tile, a little larger from the small breakpoint.
+const HUB_TILE = 'pointer-events-none h-16 w-16 rounded-xl border border-app sm:h-24 sm:w-24';
+
 function HubStory({ card, href }: { card: StoryCard; href: string }) {
   return (
-    <article className="relative px-4 py-4 transition hover:bg-surface-raised sm:px-5" data-testid="newsHubStory">
-      <div className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-semibold">
-        <span className={card.is_sensitive ? 'text-amber-700' : 'text-primary-600'}>{card.topic_label}</span>
-        {/* A story from the metro area or the state names its place, as the app's magazine does. */}
-        {(card.geo_tier === 'metro' || card.geo_tier === 'state') && card.place_label ? (
-          <>
-            <span className="text-app-text-muted" aria-hidden="true">·</span>
-            <span className="text-app-text-secondary">{card.place_label}</span>
-          </>
-        ) : null}
-        <span className="text-app-text-muted" aria-hidden="true">·</span>
-        <span className="text-app-text-secondary">{card.source_count} {card.source_count === 1 ? 'source' : 'sources'}</span>
-        <span className="text-app-text-muted" aria-hidden="true">·</span>
-        <span className="text-app-text-muted"><NewsDate iso={card.published_at} /></span>
+    <article className="relative flex items-start gap-4 px-4 py-4 transition hover:bg-surface-raised sm:px-5" data-testid="newsHubStory">
+      <div className="min-w-0 flex-1">
+        <div className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-semibold">
+          <span className={card.is_sensitive ? 'text-amber-700' : 'text-primary-600'}>{card.topic_label}</span>
+          {/* A story from the metro area or the state names its place, as the app's magazine does. */}
+          {(card.geo_tier === 'metro' || card.geo_tier === 'state') && card.place_label ? (
+            <>
+              <span className="text-app-text-muted" aria-hidden="true">·</span>
+              <span className="text-app-text-secondary">{card.place_label}</span>
+            </>
+          ) : null}
+          <span className="text-app-text-muted" aria-hidden="true">·</span>
+          <span className="text-app-text-secondary">{card.source_count} {card.source_count === 1 ? 'source' : 'sources'}</span>
+          <span className="text-app-text-muted" aria-hidden="true">·</span>
+          <span className="text-app-text-muted"><NewsDate iso={card.published_at} /></span>
+        </div>
+        <h2 className="aym-serif m-0 text-lg font-bold leading-snug text-app-text sm:text-xl">
+          {/* The whole card opens the story. */}
+          <Link
+            href={href}
+            className="after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary-500"
+          >
+            {card.headline}
+          </Link>
+        </h2>
+        {card.dek ? <p className="m-0 mt-1.5 line-clamp-2 text-sm leading-relaxed text-app-text-secondary">{card.dek}</p> : null}
+        <p className="m-0 mt-2 text-xs text-app-text-muted">{card.rights_badge}</p>
       </div>
-      <h2 className="aym-serif m-0 text-lg font-bold leading-snug text-app-text sm:text-xl">
-        {/* The whole card opens the story. */}
-        <Link
-          href={href}
-          className="after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary-500"
-        >
-          {card.headline}
-        </Link>
-      </h2>
-      {card.dek ? <p className="m-0 mt-1.5 line-clamp-2 text-sm leading-relaxed text-app-text-secondary">{card.dek}</p> : null}
-      <p className="m-0 mt-2 text-xs text-app-text-muted">{card.rights_badge}</p>
+      {/* The outlet's own picture, from its own address; the card's link covers it, so a click opens the story. */}
+      {card.thumbnail?.url ? (
+        <PictureTile src={card.thumbnail.url} credit={card.thumbnail.credit} box={HUB_TILE} topic={card.topic} topicLabel={card.topic_label} />
+      ) : null}
     </article>
   );
 }

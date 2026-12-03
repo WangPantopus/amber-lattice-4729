@@ -6,7 +6,7 @@
 // go to the story's post (`post_id`) through the post endpoints, as on a Pulse card.
 // Contract: ~/pantopus-around-you/magazine/CONTRACT.md §3 (snake_case, ISO-8601 UTC times).
 import { get, put, post } from '../client';
-import type { HubTodayLocalBrief, Post } from '@pantopus/types';
+import type { HubTodayLocalBrief, Post, StoryThumbnail } from '@pantopus/types';
 
 /**
  * A story's topic. 'local' ("Local news") is a story's topic when none of the seven fits: never a chip, a list or a mute.
@@ -62,7 +62,14 @@ export type StoryHero =
     tile_value: string;
     tile_caption: string;
   }
-  | { kind: 'licensed_media'; items: { url: string; alt: string; credit: string; license: string }[] }
+  | {
+    kind: 'licensed_media';
+    /**
+     * One to four pictures, each shown from its outlet's own address (never copied or resized): `credit` "Photo:
+     * <Outlet>", `license` "Shown from <domain>", and `link` the article it came from (CONTRACT §7b; absent before it).
+     */
+    items: { url: string; alt: string; credit: string; license: string; link?: string }[];
+  }
   | { kind: 'typography'; eyebrow: string; callout: string; caption: string };
 
 /** Something a story asks of the reader: an event, a hearing, a deadline or a closure, for the calendar. */
@@ -123,6 +130,11 @@ export interface StoryCard {
   reaction_palette: StoryReaction[];
   /** The story's post as the feed sends it (reactions, replies, saves, reposts); null when it could not be read. */
   post: Post | null;
+  /**
+   * The story's first picture, for row tiles, shelf cards, the lead card and briefing rows (CONTRACT §7b; the same
+   * address as the hero's first picture). Null without one; absent from servers before it.
+   */
+  thumbnail?: StoryThumbnail | null;
 }
 
 /** A chip over the magazine. Muted topics are sent with `muted: true` and are not drawn. */
@@ -162,6 +174,8 @@ export interface MagazineUpcoming {
   timezone: string;
   source_name: string;
   url: string | null;
+  /** Its story's picture when it has a story (CONTRACT §7b); absent from servers before it. */
+  thumbnail?: StoryThumbnail | null;
 }
 
 /** The magazine on Around you's first page. */
@@ -244,6 +258,9 @@ export type SourceFeedbackReason = 'not_local' | 'low_quality' | 'broken_link';
 
 /** A top local brief inside Today's At home briefing card (GET /api/hub/today, GET /api/hub/briefings/:id). */
 export type LocalBrief = HubTodayLocalBrief;
+
+/** A story's picture, `{ url, credit }`, on its card, its upcoming entry and its briefing row (CONTRACT §7b). */
+export type { StoryThumbnail };
 
 /**
  * GET /api/around-you/stories/:key: a story, its brief, timeline and sources. `key` is the story's id, its post's id
