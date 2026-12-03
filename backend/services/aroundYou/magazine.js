@@ -17,10 +17,10 @@ const {
 } = require('./topics');
 const {
   bucketOfRegion, stateBucket, storyCard, sourceDto, isEventStory, isRoadStory, isWeatherStory, placeOf, roadworkWhen,
-  shortPlace, calendarTownOf, httpUrl, safeAction,
+  shortPlace, calendarTownOf, httpUrl, safeAction, briefWithSources, timelineWithSources,
 } = require('./storyDto');
 const { STORY_COLUMNS, SOURCE_COLUMNS, cleanPlace, roadName } = require('./clusterer');
-const { leftOutSource } = require('./sections');
+const { leftOutSource, forbiddenLink } = require('./sections');
 const { haversineM } = require('../seederProvisioningService');
 const { ensureBrief } = require('./briefGenerator');
 
@@ -107,7 +107,8 @@ async function sourcesOf(storyIds) {
   }
   const leftOut = rows.length ? await leftOutSources(rows.map((row) => row.source_id)) : new Set();
   for (const row of rows) {
-    if (leftOut.has(row.source_id)) continue;
+    // An item whose own link is on a site whose terms forbid our use (a GDELT row pointing at it) leaves the story too.
+    if (leftOut.has(row.source_id) || forbiddenLink(row.original_url)) continue;
     if (!byStory.has(row.story_id)) byStory.set(row.story_id, []);
     byStory.get(row.story_id).push(row);
   }
@@ -360,9 +361,10 @@ function alertRank(item) {
 
 // An earthquake on the strip (coordinator, 2026-12-03): one people at the reader's point would feel or want to know of
 // now. M6 or more anywhere the feed reads (the seeder looks 200 km out), M4.5 or more within 100 km, M3.5 or more within
-// 25 km; one USGS couldn't place, from M5.5. Its epicenter is the one the hourly job stored on the quake's post
-// (aroundYouService's placeQuakes); a quake with none stored yet stays in the Alerts list, off the strip. A page never
-// waits on USGS.
+// 25 km. Its epicenter is the one the seeder wrote into the quake's row from USGS's own feed ("Epicenter 29.105° N,
+// 97.768° W."), else the one the hourly job stored on its post (aroundYouService's placeQuakes); a quake with neither
+// yet, or one USGS couldn't place, takes the strip from M5.5 and otherwise stays in the Alerts list until its epicenter
+// lands. A page never waits on USGS.
 const QUAKE_STRIP = [{ magnitude: 6, km: Infinity }, { magnitude: 4.5, km: 100 }, { magnitude: 3.5, km: 25 }];
 const QUAKE_UNPLACED = 5.5;
 // A smaller quake never takes the strip, so its place is never looked up.
@@ -380,11 +382,21 @@ function quakeId(link) {
   return found ? found[1].toLowerCase() : null;
 }
 
+// The epicenter the seeder writes into a quake's row from USGS's feed: "… Epicenter 29.105° N, 97.768° W." → { lat, lng }.
+function epicenterIn(text) {
+  const found = /\bEpicenter:?\s*(\d{1,2}(?:\.\d+)?)°\s*([NS]),\s*(\d{1,3}(?:\.\d+)?)°\s*([EW])\b/.exec(String(text || ''));
+  if (!found) return null;
+  const lat = Number(found[1]) * (found[2] === 'S' ? -1 : 1);
+  const lng = Number(found[3]) * (found[4] === 'W' ? -1 : 1);
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+
 // Whether a quake ({ magnitude, epicenter: { lat, lng } | { unplaced: true } | null }) goes on the strip for someone at
-// `point` ({ latitude, longitude }).
+// `point` ({ latitude, longitude }). With no epicenter yet it is a quake no one could place.
 function quakeOnStrip(quake, point) {
   const { magnitude, epicenter } = quake || {};
-  if (!Number.isFinite(magnitude) || !epicenter) return false;
+  if (!Number.isFinite(magnitude)) return false;
+  if (!epicenter) return magnitude >= QUAKE_UNPLACED;
   const lat = Number(epicenter.lat);
   const lng = Number(epicenter.lng);
   if (epicenter.unplaced || !Number.isFinite(lat) || !Number.isFinite(lng)
@@ -761,9 +773,10 @@ async function neighbours(story) {
   return { prev_story: pick(newer), next_story: pick(older) };
 }
 
-function briefOut(story) {
+// The brief as the reader gets it; with the story's listed `sources`, without citations whose source was left out.
+function briefOut(story, sources = null) {
   if (story.brief_status !== 'ready' || !story.brief_json) return null;
-  const brief = story.brief_json;
+  const brief = sources ? briefWithSources(story.brief_json, sources) : story.brief_json;
   return {
     in_15_seconds: Array.isArray(brief.in_15_seconds) ? brief.in_15_seconds : [],
     sections: Array.isArray(brief.sections) ? brief.sections.map((section) => ({
@@ -810,12 +823,13 @@ async function readStory(key, { readPost = async () => null, waitMs = 0 } = {}) 
     story.post_id ? readPost(story.post_id).catch(() => null) : null,
     neighbours(story).catch(() => ({ prev_story: null, next_story: null })),
   ]);
-  const timeline = (Array.isArray(story.timeline_json) ? story.timeline_json : []).map((entry) => ({
+  // A left-out source's entries leave the timeline, and its citations the brief, until the brief is written again.
+  const timeline = timelineWithSources(story.timeline_json, sources).map((entry) => ({
     at: entry.at, label: entry.label, summary: entry.summary, citation_indexes: entry.citation_indexes || [],
   }));
   return {
     story: storyCard(story, sources, { post }),
-    brief: briefOut(story),
+    brief: briefOut(story, sources),
     timeline,
     sources: sources.map(sourceDto).filter(Boolean),
     ...around,
@@ -911,6 +925,7 @@ module.exports = {
   leftOutSources,
   quakeMagnitude,
   quakeId,
+  epicenterIn,
   QUAKE_PLACED_FROM,
   roadworkWhen,
   eagerCandidates,

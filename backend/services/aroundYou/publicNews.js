@@ -10,11 +10,14 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { storyCard, sourceDto, publicPath, briefIsWritten, httpUrl, safeAction } = require('./storyDto');
+const {
+  storyCard, sourceDto, publicPath, briefIsWritten, httpUrl, safeAction, briefWithSources, timelineWithSources,
+} = require('./storyDto');
 const { storyTopicLabel, primaryTopic } = require('./topics');
 const { STORY_COLUMNS, SOURCE_COLUMNS } = require('./clusterer');
 const { leftOutSources } = require('./magazine');
 const { TERMS_FORBID } = require('./stateOutlets');
+const { forbiddenLink } = require('./sections');
 
 const PUBLIC_SITE = () => String(process.env.PUBLIC_WEB_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
 const HUB_MINIMUM = 3;
@@ -45,7 +48,8 @@ async function sourcesOf(ids) {
   // reported has no public page.
   const leftOut = (data || []).length ? await leftOutSources(data.map((row) => row.source_id)) : new Set();
   for (const row of data || []) {
-    if (leftOut.has(row.source_id)) continue;
+    // An item whose own link is on a site whose terms forbid our use (a GDELT row pointing at it) is left out too.
+    if (leftOut.has(row.source_id) || forbiddenLink(row.original_url)) continue;
     if (!byStory.has(row.story_id)) byStory.set(row.story_id, []);
     byStory.get(row.story_id).push(row);
   }
@@ -111,7 +115,8 @@ function jsonLdOf(story, sources, canonical) {
 }
 
 function storyPayload(story, sources, counts) {
-  const brief = story.brief_json;
+  // Without citations, or timeline entries, whose source was left out (the in-app reader's open writes it again).
+  const brief = briefWithSources(story.brief_json, sources);
   const canonical = canonicalOf(story);
   return {
     story: publicCard(story, sources, counts),
@@ -122,7 +127,7 @@ function storyPayload(story, sources, counts) {
       action_item: safeAction(brief.action_item),
       read_minutes: Number(brief.read_minutes) || 1,
     },
-    timeline: (Array.isArray(story.timeline_json) ? story.timeline_json : []).map((entry) => ({
+    timeline: timelineWithSources(story.timeline_json, sources).map((entry) => ({
       at: entry.at, label: entry.label, summary: entry.summary, citation_indexes: entry.citation_indexes || [],
     })),
     sources: sources.map(sourceDto).filter(Boolean),
@@ -222,8 +227,9 @@ async function hubAt(state, city, { before = null } = {}) {
   };
 }
 
-// The stories with no source left to show: every one quarantined, or paused by its site's own terms. Their pages answer
-// 404, so the sitemap lists neither them nor a hub only they would fill. Few sources are ever left out: three small reads.
+// The stories with no source left to show: every one quarantined, paused by its site's own terms, or an item linking to a
+// site whose terms forbid our use. Their pages answer 404, so the sitemap lists neither them nor a hub only they would
+// fill. Few sources are ever left out: a few small reads.
 async function unsourcedStories() {
   const inactive = () => supabaseAdmin.from('seeder_sources').select('source_id').eq('active', false).limit(5000);
   const reads = await Promise.all([
@@ -234,18 +240,24 @@ async function unsourcedStories() {
   const failed = reads.find((read) => read.error);
   if (failed) throw failed.error;
   const left = await leftOutSources(reads.flatMap((read) => (read.data || []).map((row) => row.source_id)));
-  if (!left.size) return new Set();
   const cited = new Set();
   for (const batch of chunks([...left], 100)) {
     const { data, error } = await supabaseAdmin.from('around_you_story_sources').select('story_id').in('source_id', batch).limit(10000);
     if (error) throw error;
     for (const row of data || []) cited.add(row.story_id);
   }
+  // And the stories citing an item whose own link is on a site whose terms forbid our use (a GDELT row pointing at it).
+  const forbidden = await supabaseAdmin.from('around_you_story_sources').select('story_id')
+    .or(Object.keys(TERMS_FORBID).map((site) => `original_url.ilike.*${site}*`).join(',')).limit(10000);
+  if (forbidden.error) throw forbidden.error;
+  for (const row of forbidden.data || []) cited.add(row.story_id);
+  if (!cited.size) return new Set();
   const kept = new Set();
   for (const batch of chunks([...cited], 100)) {
-    const { data, error } = await supabaseAdmin.from('around_you_story_sources').select('story_id, source_id').in('story_id', batch);
+    const { data, error } = await supabaseAdmin.from('around_you_story_sources').select('story_id, source_id, original_url')
+      .in('story_id', batch);
     if (error) throw error;
-    for (const row of data || []) if (!left.has(row.source_id)) kept.add(row.story_id);
+    for (const row of data || []) if (!left.has(row.source_id) && !forbiddenLink(row.original_url)) kept.add(row.story_id);
   }
   return new Set([...cited].filter((id) => !kept.has(id)));
 }

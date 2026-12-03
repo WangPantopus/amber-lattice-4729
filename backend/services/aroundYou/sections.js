@@ -12,7 +12,7 @@
 
 const { stateName } = require('../../utils/usState');
 const { roadAgency } = require('./feeds/roadwork');
-const { termsForbid } = require('./stateOutlets');
+const { termsForbid, TERMS_FORBID } = require('./stateOutlets');
 const { topicsOf, leftOutByTags, STORY_SECTIONS } = require('./topics');
 
 const HOUR_MS = 3_600_000;
@@ -184,6 +184,13 @@ function leftOutSource(source) {
   return source.review_state === 'paused' && (pausedByTerms(source.check_note) || Boolean(termsForbid(source.url)));
 }
 
+// Whether an item's own link is on a site whose terms forbid our use (stateOutlets' TERMS_FORBID): a quick test of the
+// text first, so a page's hundreds of links are not each parsed.
+const FORBIDDEN_LINK = new RegExp(Object.keys(TERMS_FORBID).map((site) => site.replace(/\./g, '\\.')).join('|'), 'i');
+function forbiddenLink(link) {
+  return Boolean(link) && FORBIDDEN_LINK.test(String(link)) && Boolean(termsForbid(link));
+}
+
 // Whether a source row's check note (JSON text) says its site's own terms paused it.
 function pausedByTerms(note) {
   if (!note) return false;
@@ -284,6 +291,7 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
   const nearestOutlet = nearest?.state ? `rss:state_${nearest.state.toLowerCase()}` : null;
   const seen = new Set();
   const sections = [];
+  const forbidden = new Set(rows.filter((row) => forbiddenLink(row.source_url)).map((row) => row.id));
   // The outlets that label their stories (the hourly job found labels for at least one of these rows).
   const labelled = new Set(rows.filter((row) => Array.isArray(row.outlet_tags) && row.outlet_tags.length)
     .map((row) => row.source));
@@ -297,6 +305,8 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
       if (kind === 'google_news' && !GOOGLE_NEWS_ON_PAGE) continue;
       // Readers' reports quarantined the source, or its site's own terms paused it: its items wait for a person's review.
       if (leftOutSource(source)) continue;
+      // An item whose own link is on a site whose terms forbid our use (a GDELT row pointing at it) is never shown.
+      if (forbidden.has(row.id)) continue;
       const facts = {
         category: row.category,
         kind,
@@ -471,6 +481,7 @@ function publicItem(item) {
 module.exports = {
   leftOutSource,
   pausedByTerms,
+  forbiddenLink,
   SECTIONS,
   CATEGORIES,
   LONGEST_HOURS,

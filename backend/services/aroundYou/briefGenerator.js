@@ -32,12 +32,12 @@ const { complete, parseJsonObject } = require('../ai/llm');
 const { guardedFetch, pacedFetch } = require('./guardedFetch');
 const { robotsRules, robotsAllows } = require('./sourceFinder');
 const { termsForbid } = require('./stateOutlets');
-const { plainText } = require('./sections');
+const { plainText, forbiddenLink } = require('./sections');
 const {
   STORY_TOPIC_IDS, storyTopicLabel, primaryTopic, capTopics,
 } = require('./topics');
 const {
-  dateParts, joinNames, isEventStory, rightsOfSource, hostOf, officialMedia, UNWRITTEN_MODELS, slugify,
+  dateParts, joinNames, isEventStory, rightsOfSource, hostOf, officialMedia, UNWRITTEN_MODELS, slugify, citationsIn,
 } = require('./storyDto');
 
 const FACTS_ONLY = 'facts-only';
@@ -281,6 +281,8 @@ async function materialOf(story, sources, { paced = false } = {}) {
   let fullTexts = 0;
   const material = [];
   for (const source of ordered) {
+    // An item whose own link is on a site whose terms forbid our use (a GDELT row pointing at it) is never written from.
+    if (forbiddenLink(source.original_url)) continue;
     const feed = feedOf.get(source.source_id) || null;
     const rights = rightsOfSource(feed, source.original_url);
     const told = plainText(bodyOf.get(source.queue_row_id) || '')
@@ -1003,6 +1005,8 @@ async function writeBrief(story, sources, { timeZone = null, eager = false } = {
       said.set(n, { label: withoutNeighbor(cleanString(entry?.label, 40)), summary: withoutNeighbor(summary) });
     }
   }
+  // The whole timeline stays stored (a left-out source's entries are only hidden where it is read, so they come back
+  // if the source is approved again).
   const timeline = (Array.isArray(story.timeline_json) ? story.timeline_json : []).map((entry, index) => {
     const better = (entry.citation_indexes || []).map((n) => said.get(n)).find(Boolean);
     if (!better) return entry;
@@ -1055,7 +1059,7 @@ async function waitForOther(id, waitMs) {
   return row;
 }
 
-async function saveWritten(leased, written, { upgrade = false } = {}) {
+async function saveWritten(leased, written, { upgrade = false, over = null } = {}) {
   // A story's first written brief names its public page: until now it had none (only written briefs are public), so
   // no one holds a link to it, and the slug follows the headline people will see ("clark-county-council-adopts-…",
   // not the first outlet's "sheriff-questions-…"). Once public, the slug never changes: a written brief is never
@@ -1076,8 +1080,10 @@ async function saveWritten(leased, written, { upgrade = false } = {}) {
     hero_json: written.hero_json,
     timeline_json: written.timeline_json,
   }).eq('id', leased.id);
-  // A lease's brief lands only while the lease is still ours; an upgrade only over the facts-only brief it replaces.
-  query = upgrade ? query.eq('brief_status', 'ready').eq('brief_json->>model', FACTS_ONLY) : query.eq('brief_status', 'generating');
+  // A lease's brief lands only while the lease is still ours; an upgrade only over the facts-only brief it replaces; a
+  // rewrite only over the very brief it was written to replace.
+  if (over) query = query.eq('brief_status', 'ready').eq('brief_json->>generated_at', String(over.brief_json?.generated_at || ''));
+  else query = upgrade ? query.eq('brief_status', 'ready').eq('brief_json->>model', FACTS_ONLY) : query.eq('brief_status', 'generating');
   const { data, error } = await query.select(STORY_COLUMNS).maybeSingle();
   if (error) throw error;
   return data ? saved(data) : readStoryRow(leased.id);
@@ -1085,6 +1091,17 @@ async function saveWritten(leased, written, { upgrade = false } = {}) {
 
 function upgradeable(story) {
   return story?.brief_status === 'ready' && story.brief_json?.model === FACTS_ONLY && !isEventStory(story);
+}
+
+// A written brief that cites a source no longer listed under its story (`sources`: the story's sources once the left-out
+// ones are gone: quarantined, paused by its site's terms, on a site whose terms forbid our use). It is written again
+// from the sources left on its next open; its slug stays, and it stays as it is until the new one lands.
+function citesLeftOut(story, sources) {
+  if (story?.brief_status !== 'ready' || !story.brief_json || UNWRITTEN_MODELS.has(story.brief_json.model) || isEventStory(story)) {
+    return false;
+  }
+  const kept = new Set((sources || []).map((source) => Number(source.citation_index)));
+  return kept.size > 0 && [...citationsIn(story.brief_json)].some((n) => !kept.has(n));
 }
 
 /**
@@ -1095,12 +1112,16 @@ function upgradeable(story) {
 async function ensureBrief(story, sources, { timeZone = null, eager = false, waitMs = 0 } = {}) {
   if (!story) return story;
   if (story.brief_status === 'ready') {
-    // A facts-only brief is written over in the background when a writer is ready; the reader keeps it meanwhile.
-    if (upgradeable(story) && writerReady() && !inFlight.has(story.id)) {
+    // A facts-only brief, or a written one that cites a source since left out, is written over in the background when
+    // a writer is ready; the reader keeps it meanwhile (without the citations that lead nowhere). A failed rewrite
+    // leaves the written brief as it is: never downgraded.
+    const rewrite = citesLeftOut(story, sources);
+    if ((upgradeable(story) || rewrite) && writerReady() && !inFlight.has(story.id)) {
       const upgrade = writeBrief(story, sources, { timeZone, eager })
-        .then((written) => saveWritten(story, written, { upgrade: true }))
+        .then((written) => saveWritten(story, written, rewrite ? { over: story } : { upgrade: true }))
         .catch((err) => {
-          logger.info('Around you: a facts-only brief was not upgraded', { story: story.id, error: err.message });
+          logger.info(`Around you: a ${rewrite ? 'brief citing a left-out source was not rewritten' : 'facts-only brief was not upgraded'}`,
+            { story: story.id, error: err.message });
           return story;
         })
         .finally(() => inFlight.delete(story.id));
