@@ -73,6 +73,56 @@ async function downloadToFile(url, dest, { label = 'file', timeoutMs = 20 * 60 *
   throw lastError;
 }
 
+/**
+ * A Socrata dataset's rows matching `where`, only the `select` columns, fetched a page at a time through its query API
+ * (`/resource/<id>.csv`) into one CSV file at `dest` (one header). For a national file kept for a few states, so a
+ * two-state scope never downloads the country. Answers { bytes, sha256, rows }.
+ */
+async function socrataQueryToFile({ endpoint, select, where, dest, label = 'dataset', pageSize = 50000 }) {
+  const hash = crypto.createHash('sha256');
+  const out = fs.createWriteStream(dest);
+  let bytes = 0;
+  let rows = 0;
+  const write = (text) => new Promise((resolve, reject) => {
+    bytes += Buffer.byteLength(text);
+    hash.update(text);
+    out.write(text, (error) => (error ? reject(error) : resolve()));
+  });
+  try {
+    for (let offset = 0; ; offset += pageSize) {
+      const query = new URLSearchParams({ $select: select.join(','), $order: ':id', $limit: String(pageSize), $offset: String(offset) });
+      if (where) query.set('$where', where);
+      let text = null;
+      for (let attempt = 1; attempt <= ATTEMPTS && text === null; attempt += 1) {
+        try {
+          const response = await fetch(`${endpoint}?${query}`, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(5 * 60 * 1000) });
+          if (!response.ok) {
+            const error = new Error(`${label} answered ${response.status} at row ${offset}`);
+            error.status = response.status;
+            throw error;
+          }
+          text = await response.text();
+        } catch (error) {
+          if ((error.status && error.status < 500) || attempt === ATTEMPTS) throw error;
+          await wait(attempt * 15 * 1000);
+        }
+      }
+      const lines = text.endsWith('\n') ? text : `${text}\n`;
+      const firstBreak = lines.indexOf('\n');
+      const body = lines.slice(firstBreak + 1);
+      // Rows on this page: a quoted field may hold a line break, so count records by the CSV reader's rule cheaply:
+      // the page size is what Socrata sent unless it is the last page.
+      const pageRows = body ? body.split(/\n(?=")/).filter((line) => line.trim()).length : 0;
+      await write(offset === 0 ? lines : body);
+      rows += pageRows;
+      if (pageRows < pageSize) break;
+    }
+  } finally {
+    await new Promise((resolve) => out.end(resolve));
+  }
+  return { bytes, sha256: hash.digest('hex'), expected_bytes: null, rows };
+}
+
 /** SHA-256 and size of a file already on disk (an operator's download, read by the CLI). */
 async function describeFile(file) {
   const hash = crypto.createHash('sha256');
@@ -150,6 +200,7 @@ module.exports = {
   IncompleteDownloadError,
   workFolder,
   downloadToFile,
+  socrataQueryToFile,
   describeFile,
   keepRawCopy,
   keepNote,
