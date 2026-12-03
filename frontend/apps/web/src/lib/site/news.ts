@@ -178,7 +178,8 @@ export const fetchNewsStoryByPost = cache(async (postId: string): Promise<Public
 export const fetchNewsHub = cache(async (state: string, city: string, before: string | null): Promise<PublicNewsHub | null> => {
   const query = before ? `?before=${encodeURIComponent(before)}` : '';
   const result = await fetchNewsJson<PublicNewsHub>(`/api/public/news/${state}/${city}${query}`);
-  if (result.status === 404) return null;
+  // 404: no page for the place; 400: a cursor the server can't read (a made-up ?before=).
+  if (result.status === 404 || result.status === 400) return null;
   if (!result.data || !Array.isArray(result.data.stories)) throw new Error(`The public news place answered ${result.status}`);
   return result.data;
 });
@@ -253,7 +254,34 @@ export const newsStoryImagePath = (where: NewsStoryWhere) => `/api/og/news?story
 
 /** The story's own words for a search result: its dek, else the first line of In 15 Seconds. */
 export function newsStoryDescription(data: PublicNewsStory): string {
-  return summarizeText(data.story.dek || data.brief?.in_15_seconds?.[0] || data.story.headline, 160);
+  // The brief's own lines say more than a dek that only names the outlets ("KXAN covers this story in Austin area"):
+  // In 15 Seconds without its [n] marks, else the dek, else the headline.
+  const lines = (data.brief?.in_15_seconds ?? [])
+    .map((line) => line.replace(/\s*\[\d+\]/g, '').replace(/\s+([.,;:!?])/g, '$1').trim())
+    .filter((line) => line.length > 12);
+  const fromBrief = lines.join(' ');
+  return summarizeText(fromBrief.length >= 60 ? fromBrief : data.story.dek || fromBrief || data.story.headline, 155);
+}
+
+/** A title for a search result: the headline cut near 60 characters at a word ("…"), the full one stays in the page. */
+export function newsTitleOf(headline: string): string {
+  const max = 62;
+  if (headline.length <= max) return headline;
+  const cut = headline.slice(0, max);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > 36 ? cut.slice(0, at) : cut).replace(/[\s,;:.–—-]+$/u, '')}…`;
+}
+
+/** The share pictures of a story in the shapes Google asks for with an article (16:9, 4:3, 1:1). */
+export const newsStoryImages = (where: NewsStoryWhere) => ['16x9', '4x3', '1x1']
+  .map((ratio) => `${SITE_URL}${newsStoryImagePath(where)}&ratio=${ratio}`);
+
+/** A road closure's page stops being found once the closure is over. */
+function closureEnds(data: PublicNewsStory): string | null {
+  const action = data.brief?.action_item ?? data.story.action_item;
+  if (action?.kind !== 'closure' || !action.ends_at) return null;
+  const at = new Date(action.ends_at);
+  return Number.isNaN(at.getTime()) ? null : at.toISOString();
 }
 
 /** The in-app Story Reader's address, which the app buttons and Safari's banner open. */
@@ -278,8 +306,15 @@ export function newsStoryMetadata(data: PublicNewsStory, where: NewsStoryWhere):
   });
   return {
     ...base,
-    title: { absolute: `${story.headline} | Pantopus` },
-    robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },
+    title: { absolute: `${newsTitleOf(story.headline)} | Pantopus` },
+    robots: {
+      index: true,
+      follow: true,
+      googleBot: {
+        index: true, follow: true, 'max-image-preview': 'large',
+        ...(closureEnds(data) ? { unavailable_after: closureEnds(data) as string } : {}),
+      },
+    },
     openGraph: {
       type: 'article',
       url: where.canonical,
@@ -295,6 +330,15 @@ export function newsStoryMetadata(data: PublicNewsStory, where: NewsStoryWhere):
     twitter: { card: 'summary_large_image', title: story.headline, description, images: [{ url: image, alt }] },
   };
 }
+
+/** The site, once in a page's graph, for its pages to be part of by its @id. */
+const WEBSITE_NODE = {
+  '@type': 'WebSite',
+  '@id': WEBSITE_ID,
+  url: SITE_URL,
+  name: 'Pantopus',
+  publisher: { '@id': ORGANIZATION_ID },
+};
 
 /** Pantopus, once in a page's graph, for everything there to name by its @id. */
 const ORGANIZATION_NODE = {
@@ -316,9 +360,25 @@ function localDay(iso: string, timeZone: string): string {
 }
 
 /** An event or a public hearing the story asks people to: its own node in the page's graph. */
+/** "2026-12-12T18:30:00-08:00": an instant in the event's own time zone, as Google prefers for an event. */
+function isoInZone(iso: string, timeZone: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+      second: '2-digit', timeZoneName: 'longOffset',
+    }).formatToParts(at).map((part) => [part.type, part.value]));
+    const offset = String(parts.timeZoneName ?? '').replace('GMT', '') || '+00:00';
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}${offset}`;
+  } catch {
+    return iso;
+  }
+}
+
 function eventNode(item: StoryActionItem, story: StoryCard, url: string, image: string) {
   const online = /^online$/i.test(item.place_label?.trim() ?? '');
-  const day = (iso: string) => (item.all_day ? localDay(iso, item.timezone) : iso);
+  const day = (iso: string) => (item.all_day ? localDay(iso, item.timezone) : isoInZone(iso, item.timezone));
   return {
     '@type': 'Event',
     '@id': `${url}#event`,
@@ -398,6 +458,7 @@ export function newsStoryLd(data: PublicNewsStory, where: NewsStoryWhere, crumbs
     '@context': 'https://schema.org',
     '@graph': [
       ORGANIZATION_NODE,
+      WEBSITE_NODE,
       {
         '@type': 'WebPage',
         '@id': url,
@@ -420,7 +481,7 @@ export function newsStoryLd(data: PublicNewsStory, where: NewsStoryWhere, crumbs
         mainEntityOfPage: { '@id': url },
         headline,
         description,
-        image: [image],
+        image: newsStoryImages(where),
         datePublished: story.published_at,
         dateModified: modified,
         author: { '@id': ORGANIZATION_ID },
@@ -476,7 +537,8 @@ export function newsHubMetadata(state: NewsState, city: string, hub: PublicNewsH
     metadataBase: new URL(SITE_URL),
     title: { absolute: `${title} | Pantopus` },
     description,
-    alternates: { canonical: path },
+    // A later page (?before=) names itself: it is noindex, and its own address is what it is.
+    alternates: { canonical: before ? `${path}?before=${encodeURIComponent(before)}` : path },
     robots: hub.indexable && !before ? { index: true, follow: true } : { index: false, follow: true },
     openGraph: { type: 'website', url: path, siteName: 'Pantopus', locale: 'en_US', title, description, images: [image] },
     twitter: { card: 'summary_large_image', title, description, images: [image.url] },
@@ -491,18 +553,21 @@ export function hubStoryPath(card: StoryCard, state: NewsState, city: string): s
 }
 
 /** A place page's structured data: the collection, its stories in order, and its breadcrumb. */
-export function newsHubLd({ path, name, description, items, crumbs }: {
+export function newsHubLd({ path, name, description, items, crumbs, order = 'descending' }: {
   path: string;
   name: string;
   description: string;
   items: { name: string; path: string }[];
   crumbs: NewsCrumb[];
+  /** A place's stories are newest first; /news's places are in no order of their own. */
+  order?: 'descending' | 'unordered';
 }) {
   const url = `${SITE_URL}${path}`;
   return {
     '@context': 'https://schema.org',
     '@graph': [
       ORGANIZATION_NODE,
+      WEBSITE_NODE,
       {
         '@type': 'CollectionPage',
         '@id': url,
@@ -520,7 +585,7 @@ export function newsHubLd({ path, name, description, items, crumbs }: {
         '@id': `${url}#stories`,
         name,
         numberOfItems: items.length,
-        itemListOrder: 'https://schema.org/ItemListOrderDescending',
+        itemListOrder: order === 'descending' ? 'https://schema.org/ItemListOrderDescending' : 'https://schema.org/ItemListUnordered',
         itemListElement: items.map((item, i) => ({ '@type': 'ListItem', position: i + 1, name: item.name, url: `${SITE_URL}${item.path}` })),
       },
       breadcrumbNode(`${url}#breadcrumb`, crumbs, null),

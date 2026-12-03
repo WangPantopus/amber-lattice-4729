@@ -11,10 +11,10 @@ import type {
   SourceFeedbackReason, StoryActionItem, StoryBrief, StoryCard, StorySource, StoryTimelineEntry,
 } from '@pantopus/api';
 import { dayLabel, publishedLabel, readTimeLabel, shortAgo, whenLabel } from '@/lib/aroundYou';
+import ProfileMenu from '@/components/profile/public/ProfileMenu';
 import StoryHero from './StoryHero';
 import { addedToCalendar, downloadIcs, rememberAdded } from './calendar';
 import type { Paper } from './readerSettings';
-import { useElementWidth } from './useElementWidth';
 
 const ACCESS: Record<string, { label: string; className: string }> = {
   official: { label: 'Official · Free', className: 'bg-[var(--p-emerald-tint)] text-[var(--p-emerald)] font-bold' },
@@ -47,7 +47,8 @@ function Cited({ text, storyId, sources }: { text: string; storyId: string; sour
         onClick={() => {
           const card = document.getElementById(sourceAnchor(storyId, n));
           if (!card) return;
-          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+          card.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' });
           card.classList.remove('aym-cite-flash');
           // Restart the flash when the same source is cited twice in a row.
           void card.offsetWidth;
@@ -131,13 +132,13 @@ function Timeline({ entries, now, storyId, sources }: {
   );
 }
 
-function ActionCard({ item, uid, wide }: { item: StoryActionItem; uid: string; wide: boolean }) {
+function ActionCard({ item, uid }: { item: StoryActionItem; uid: string }) {
   const [added, setAdded] = useState(false);
   useEffect(() => { setAdded(addedToCalendar().has(uid)); }, [uid]);
   const eyebrow = item.kind === 'hearing' ? 'Public hearing' : item.kind === 'deadline' ? 'Deadline' : item.kind === 'closure' ? 'Closure' : 'Upcoming event';
   return (
     <section
-      className={`flex gap-3 rounded-2xl border border-[var(--p-border)] bg-[var(--p-emerald-tint)] p-4 ${wide ? 'items-center justify-between' : 'flex-col'}`}
+      className="aym-action rounded-2xl border border-[var(--p-border)] bg-[var(--p-emerald-tint)] p-4"
       aria-label={eyebrow}
     >
       <div className="min-w-0 flex-1">
@@ -184,66 +185,42 @@ function SourceMenu({ source, onFeedback }: {
   source: StorySource;
   onFeedback: (source: StorySource, reason: SourceFeedbackReason) => Promise<boolean>;
 }) {
-  const [open, setOpen] = useState(false);
   const [sent, setSent] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    ref.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
-    const onPointer = (event: MouseEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); } };
-    document.addEventListener('mousedown', onPointer);
-    document.addEventListener('keydown', onKey, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointer);
-      document.removeEventListener('keydown', onKey, true);
-    };
-  }, [open]);
+  // The app's small menu (arrow keys; Escape, Tab, a choice or a click elsewhere close it and give the focus back to ⋯).
+  // Once a reason is sent the button rests (✓); the focus moves to the source's own link rather than being lost.
+  const send = (reason: SourceFeedbackReason) => {
+    void onFeedback(source, reason).then((ok) => {
+      if (!ok) return;
+      if (ref.current?.contains(document.activeElement)) {
+        ref.current.closest('li')?.querySelector<HTMLElement>('a[href]')?.focus({ preventScroll: true });
+      }
+      setSent(true);
+    });
+  };
   return (
-    <div ref={ref} className="relative flex-shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
+    <div ref={ref} className="flex-shrink-0">
+      <ProfileMenu
+        ariaLabel={sent ? `Thanks, ${source.outlet_name} was reported` : `More about ${source.outlet_name}`}
+        menuLabel="Tell us about this source"
         disabled={sent}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={sent ? `Thanks, ${source.outlet_name} was reported` : `More about ${source.outlet_name}`}
-        className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--p-ink-muted)] hover:bg-[var(--p-surface-sunken)] disabled:opacity-50"
-      >
-        {sent ? <Check className="h-4 w-4" aria-hidden="true" /> : <MoreHorizontal className="h-4 w-4" aria-hidden="true" />}
-      </button>
-      {open ? (
-        <div role="menu" aria-label="Tell us about this source" className="absolute right-0 top-full z-30 mt-1 w-48 rounded-xl border border-[var(--p-border)] bg-[var(--p-surface)] py-1 shadow-xl">
-          {FEEDBACK.map((item) => (
-            <button
-              key={item.reason}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                void onFeedback(source, item.reason).then((ok) => { if (ok) setSent(true); });
-              }}
-              className="block w-full px-3.5 py-2.5 text-left text-sm font-medium text-[var(--p-ink)] hover:bg-[var(--p-surface-raised)]"
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
+        trigger={sent ? <Check className="h-4 w-4" aria-hidden="true" /> : <MoreHorizontal className="h-4 w-4" aria-hidden="true" />}
+        triggerClassName="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--p-ink-muted)] hover:bg-[var(--p-surface-sunken)] disabled:opacity-50"
+        items={FEEDBACK.map((item) => ({ key: item.reason, label: item.label, onSelect: () => send(item.reason) }))}
+      />
     </div>
   );
 }
 
-function Sources({ storyId, sources, now, onFeedback, wide }: {
+function Sources({ storyId, sources, now, onFeedback }: {
   storyId: string;
   sources: StorySource[];
   now: number | null;
   onFeedback?: (source: StorySource, reason: SourceFeedbackReason) => Promise<boolean>;
-  wide: boolean;
 }) {
   return (
     <section className="border-t border-[var(--p-border)] pt-4" aria-labelledby={`aym-sources-${storyId}`}>
-      <div className={`mb-2.5 flex gap-x-2 gap-y-0.5 ${wide ? 'items-center justify-between' : 'flex-col'}`}>
+      <div className="aym-split-head mb-2.5">
         <h2 id={`aym-sources-${storyId}`} className="m-0 text-xs font-extrabold uppercase tracking-wider text-[var(--p-ink-sec)]">
           Sources &amp; Further Reading ({sources.length})
         </h2>
@@ -294,6 +271,13 @@ function Sources({ storyId, sources, now, onFeedback, wide }: {
   );
 }
 
+/** The headline's size: the design's 24–30 px, smaller for the long headlines some sources write. */
+function headlineSize(headline: string): string {
+  if (headline.length > 110) return 'text-xl sm:text-2xl';
+  if (headline.length > 70) return 'text-2xl sm:text-[26px]';
+  return 'text-2xl sm:text-[30px]';
+}
+
 export interface StoryArticleProps {
   story: StoryCard;
   brief: StoryBrief | null;
@@ -304,7 +288,11 @@ export interface StoryArticleProps {
   /** The brief could not be written: the sources stand alone. */
   failed: boolean;
   paper: Paper;
-  size: number;
+  /**
+   * The body text's size (the Aa setting). Left out on a page drawn on the server until it loads: the page's early
+   * script has already set the size this browser kept, so nothing moves when the page comes alive.
+   */
+  size?: number;
   now: number | null;
   /** How far, from the card it was opened from. */
   distanceLabel?: string | null;
@@ -321,17 +309,28 @@ export default function StoryArticle({
   story, brief, timeline, sources, writing, failed, paper, size, now, distanceLabel = null, badgeAction,
   onSourceFeedback, onRetryBrief, headingLevel = 1,
 }: StoryArticleProps) {
-  const { ref, width } = useElementWidth<HTMLDivElement>();
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const readTime = readTimeLabel(story, brief?.read_minutes ?? null);
-  const published = now !== null ? publishedLabel(story.published_at, now) : null;
+  // Before the page knows its clock (a page drawn on the server), the days are fixed ("Dec 2", UTC), so the server's
+  // HTML carries the dates and hydrates as drawn; then they read in the reader's own time ("3:48 PM", "18m ago").
+  const validDate = (iso: string) => Number.isFinite(Date.parse(iso));
+  const published = validDate(story.published_at)
+    ? (now !== null ? publishedLabel(story.published_at, now) : `Published ${fixedDay(new Date(story.published_at))}`)
+    : null;
   const updatedMs = Date.parse(story.updated_at) - Date.parse(story.published_at);
-  const updated = now !== null && updatedMs > 5 * 60_000 ? `Updated ${shortAgo(story.updated_at, now)}` : null;
+  const updated = updatedMs > 5 * 60_000
+    ? `Updated ${now !== null ? shortAgo(story.updated_at, now) : fixedDay(new Date(story.updated_at))}`
+    : null;
   const sensitive = story.is_sensitive;
   const action = brief?.action_item ?? story.action_item;
-  const wide = width >= 560;
   return (
-    <div ref={ref} className="mx-auto max-w-[68ch] space-y-5" data-testid="storyArticle">
+    // The article lays out by its own width (CSS container queries in aroundYou.css), so a page drawn on the server is
+    // already laid out as the browser will keep it.
+    <div
+      className="aym-article mx-auto max-w-[68ch] space-y-5"
+      style={size ? ({ '--aym-size': `${size}px` } as React.CSSProperties) : undefined}
+      data-testid="storyArticle"
+    >
       <StoryHero hero={story.hero} paper={paper} distanceLabel={distanceLabel} headline={story.headline} />
 
       <header>
@@ -345,17 +344,22 @@ export default function StoryArticle({
           {published ? (
             <>
               <span className="text-[var(--p-ink-muted)]" aria-hidden="true">·</span>
-              <span className="text-[var(--p-ink-sec)]">{published}</span>
+              <time dateTime={story.published_at} className="text-[var(--p-ink-sec)]">{published}</time>
             </>
           ) : null}
           {updated ? (
             <>
               <span className="text-[var(--p-ink-muted)]" aria-hidden="true">·</span>
-              <span className="text-[var(--p-primary)]">{updated}</span>
+              <time dateTime={story.updated_at} className="text-[var(--p-primary)]">{updated}</time>
             </>
           ) : null}
         </div>
-        <Heading className="aym-serif m-0 mb-2.5 text-2xl font-bold leading-tight text-[var(--p-ink)] sm:text-[30px]">
+        {/* tabIndex -1: the reader moves the focus here when it changes story, so a screen reader reads the new one. */}
+        <Heading
+          id={`aym-headline-${story.id}`}
+          tabIndex={-1}
+          className={`aym-serif m-0 mb-2.5 font-bold leading-tight text-[var(--p-ink)] outline-none ${headlineSize(story.headline)}`}
+        >
           {story.headline}
         </Heading>
         {story.dek ? <p className="m-0 mb-3 text-[15px] leading-relaxed text-[var(--p-ink-sec)]">{story.dek}</p> : null}
@@ -394,7 +398,7 @@ export default function StoryArticle({
           {brief.in_15_seconds.length ? (
             <section className="rounded-2xl border border-[var(--p-brief-border)] bg-[var(--p-brief-box)] p-4" aria-labelledby={`aym-15-${story.id}`}>
               <h2 id={`aym-15-${story.id}`} className="m-0 mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-[var(--p-primary)]">In 15 Seconds</h2>
-              <ul className="m-0 list-disc space-y-2 pl-4 leading-relaxed text-[var(--p-ink-strong)]" style={{ fontSize: Math.max(13, size - 1) }}>
+              <ul className="aym-15-text m-0 list-disc space-y-2 pl-4 leading-relaxed text-[var(--p-ink-strong)]">
                 {brief.in_15_seconds.map((line) => <li key={line}><Cited text={line} storyId={story.id} sources={sources} /></li>)}
               </ul>
             </section>
@@ -403,8 +407,11 @@ export default function StoryArticle({
           {brief.key_facts.length ? (
             <section aria-label="Key facts">
               <dl
-                className="m-0 grid gap-2"
-                style={{ gridTemplateColumns: `repeat(${Math.min(wide ? 4 : 2, brief.key_facts.length)}, minmax(0, 1fr))` }}
+                className="aym-facts m-0"
+                style={{
+                  '--aym-facts-narrow': Math.min(2, brief.key_facts.length),
+                  '--aym-facts-wide': Math.min(4, brief.key_facts.length),
+                } as React.CSSProperties}
               >
                 {brief.key_facts.map((fact) => (
                   <div key={fact.label} className="rounded-xl border border-[var(--p-border)] bg-[var(--p-surface-raised)] p-2.5">
@@ -423,7 +430,7 @@ export default function StoryArticle({
               <section key={`${section.heading}-${index}`} className="space-y-3">
                 <h2 className="aym-serif m-0 text-lg font-bold text-[var(--p-ink)]">{section.heading}</h2>
                 {section.paragraphs.map((paragraph, at) => (
-                  <p key={at} className="m-0 leading-[1.7] text-[var(--p-ink-strong)]" style={{ fontSize: size }}>
+                  <p key={at} className="aym-body-text m-0 leading-[1.7] text-[var(--p-ink-strong)]">
                     <Cited text={paragraph} storyId={story.id} sources={sources} />
                   </p>
                 ))}
@@ -433,9 +440,9 @@ export default function StoryArticle({
         </>
       ) : null}
 
-      {action ? <ActionCard item={action} uid={`${story.id}-action`} wide={wide} /> : null}
+      {action ? <ActionCard item={action} uid={`${story.id}-action`} /> : null}
 
-      {sources.length ? <Sources storyId={story.id} sources={sources} now={now} onFeedback={onSourceFeedback} wide={wide} /> : null}
+      {sources.length ? <Sources storyId={story.id} sources={sources} now={now} onFeedback={onSourceFeedback} /> : null}
     </div>
   );
 }

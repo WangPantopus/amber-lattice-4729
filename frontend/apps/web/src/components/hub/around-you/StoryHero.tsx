@@ -9,7 +9,6 @@ import { ChevronLeft, ChevronRight, Navigation, ZoomIn, ZoomOut } from 'lucide-r
 import type { StoryHero as Hero } from '@pantopus/api';
 import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
 import type { Paper } from './readerSettings';
-import { useElementWidth } from './useElementWidth';
 
 const StoryMap = dynamic(() => import('./StoryMap'), { ssr: false, loading: () => null });
 
@@ -60,9 +59,6 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
 }) {
   const [zoomed, setZoomed] = useState(false);
   const [drawn, setDrawn] = useState(!MAP_PUBLIC_TOKEN);
-  // Under 520 px the buttons show their icons only, so the place's name keeps its room.
-  const { ref: boxRef, width } = useElementWidth<HTMLDivElement>();
-  const roomy = width >= 520;
   const tone = (hero.tone in TONE ? hero.tone : 'primary') as keyof typeof TONE;
   const distance = distanceLabel ?? hero.distance_label ?? null;
   const directions = directionsUrl(hero.lat, hero.lng);
@@ -70,14 +66,25 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
     <>
       <DrawnMap tone={tone} />
       {!drawn ? (
-        <StoryMap lat={hero.lat} lng={hero.lng} radius={hero.radius_m} tone={tone} paper={paper} zoomed={zoomed} onTilesFailed={() => setDrawn(true)} />
+        <StoryMap
+          lat={hero.lat}
+          lng={hero.lng}
+          radius={hero.radius_m}
+          tone={tone}
+          paper={paper}
+          zoomed={zoomed}
+          onTilesFailed={() => setDrawn(true)}
+          // The reader's map names the pin's source beside the tiles' credit; a card's tiles already credit OSM.
+          credit={compact ? null : hero.attribution ?? null}
+          decorative={compact}
+        />
       ) : null}
     </>
   );
   return (
     <div
-      ref={boxRef}
-      className={`aym-map relative overflow-hidden rounded-2xl border border-[var(--p-border)] ${compact ? 'h-40' : 'h-52 md:h-64'}`}
+      // isolate: the map's own layers (Leaflet's 400s, the pills' 500) stay inside it, under the reader's sticky bar.
+      className={`aym-map relative isolate overflow-hidden rounded-2xl border border-[var(--p-border)] ${compact ? 'h-40' : 'h-52 md:h-64'}`}
       data-paper={paper}
       data-testid="storyHeroMap"
     >
@@ -94,12 +101,18 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
           {map}
         </div>
       )}
+      {drawn && hero.attribution ? (
+        // No tiles, so no tile credit: the pin's own credit stands alone, where the tiles' would be.
+        <span className="pointer-events-none absolute bottom-0 right-0 z-[500] rounded-tl-md bg-white/80 px-1.5 text-[9px] font-medium leading-[1.4] text-slate-700">
+          {hero.attribution}
+        </span>
+      ) : null}
       <div className="pointer-events-none absolute left-3 top-3 z-[500] flex flex-wrap items-center gap-1.5">
         {distance ? <Pill dot={TONE[tone]}>{distance}</Pill> : null}
         {!compact && hero.corridor_label ? <Pill>{hero.corridor_label}</Pill> : null}
       </div>
       <div className={`pointer-events-none absolute left-3 z-[500] truncate rounded-lg bg-slate-900/80 px-2.5 py-1 text-[11px] font-semibold text-white ${
-        compact ? 'bottom-6 max-w-[80%]' : roomy ? 'bottom-6 max-w-[calc(100%-17rem)]' : 'bottom-6 max-w-[calc(100%-7.5rem)]'
+        compact ? 'bottom-6 max-w-[80%]' : 'aym-map-place bottom-6'
       }`}>
         {hero.label}
       </div>
@@ -110,19 +123,22 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
               type="button"
               onClick={() => setZoomed((value) => !value)}
               aria-pressed={zoomed}
+              aria-label={zoomed ? 'Zoom out' : 'Zoom in'}
               className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--p-border)] bg-[var(--p-surface)] px-2.5 text-[11px] font-semibold text-[var(--p-primary)] shadow-sm hover:bg-[var(--p-surface-raised)]"
             >
               {zoomed ? <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" /> : <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />}
-              <span className={roomy ? undefined : 'sr-only'}>{zoomed ? 'Zoom out' : 'Zoom in'}</span>
+              {/* Under 520 px the buttons show their icons only (aroundYou.css), so the place's name keeps its room. */}
+              <span className="aym-map-label">{zoomed ? 'Zoom out' : 'Zoom in'}</span>
             </button>
           ) : null}
           <a
             href={directions}
             target="_blank"
             rel="noopener noreferrer"
+            aria-label={`Directions to ${hero.label}, opens in a new tab`}
             className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--p-border)] bg-[var(--p-surface)] px-2.5 text-[11px] font-semibold text-[var(--p-primary)] shadow-sm hover:bg-[var(--p-surface-raised)]"
           >
-            <Navigation className="h-3.5 w-3.5" aria-hidden="true" /> <span className={roomy ? undefined : 'sr-only'}>Directions</span>
+            <Navigation className="h-3.5 w-3.5" aria-hidden="true" /> <span className="aym-map-label">Directions</span>
           </a>
         </div>
       ) : null}
@@ -155,13 +171,21 @@ function MediaHero({ hero, compact }: { hero: Extract<Hero, { kind: 'licensed_me
   const items = hero.items.filter((item) => item.url);
   if (!items.length) return null;
   const item = items[Math.min(index, items.length - 1)];
+  // The first picture is the page's largest thing: asked for at once and first (the public page also preloads it);
+  // both layers are the same address, so one request serves them. Like the outlets' own previews, no referrer goes.
+  const first = item === items[0];
+  const load = first ? { loading: 'eager' as const, fetchPriority: 'high' as const } : { loading: 'lazy' as const };
   return (
     <figure className="m-0" data-testid="storyHeroMedia">
       <div className={`relative overflow-hidden rounded-2xl border border-[var(--p-border)] bg-[var(--p-surface-sunken)] ${compact ? 'h-40' : 'h-56 md:h-72'}`}>
-        {/* Licensed or public-domain photos from the story's own record (any host): drawn as they are. */}
+        {/* Licensed or public-domain pictures from the story's own record (any host). An official source's picture is
+            often a flyer with words on it, so the whole picture shows, over a soft blur of itself. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={item.url} alt={item.alt} className="h-full w-full object-cover" loading="lazy" />
-        {items.length > 1 ? (
+        <img src={item.url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" decoding="async" referrerPolicy="no-referrer" {...load} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={item.url} alt={item.alt} className="relative h-full w-full object-contain" decoding="async" referrerPolicy="no-referrer" {...load} />
+        {/* A card shows the first picture only: the card itself opens the story. */}
+        {items.length > 1 && !compact ? (
           <>
             <button
               type="button"
@@ -262,7 +286,7 @@ export function StoryTile({ hero, distanceLabel }: { hero: Hero; distanceLabel?:
     return (
       <div className={`${base} p-0`} aria-hidden="true">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={hero.items[0].url} alt="" className="h-full w-full object-cover" loading="lazy" />
+        <img src={hero.items[0].url} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
       </div>
     );
   }

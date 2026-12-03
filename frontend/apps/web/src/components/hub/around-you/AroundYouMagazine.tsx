@@ -23,10 +23,34 @@ const sourcesLabel = (count: number) => `${count} ${count === 1 ? 'source' : 'so
 /** The town in a place label ("Vancouver" from "Vancouver, WA"). */
 export const townOf = (label: string | null | undefined) => (label ?? '').split(',')[0].trim();
 
-/** "Around Camas & Clark County", or "Around Clark County" when the edition is the county itself. */
-function aroundHeading(town: string, magazine: Pick<Magazine, 'coverage'>): string {
+/** A story from the town or its county (not the wider metro area or the state). */
+const isLocal = (card: Pick<StoryCard, 'geo_tier'>) => card.geo_tier === 'place' || card.geo_tier === 'county';
+
+/**
+ * The rows' heading: "Around Camas & Clark County" ("Around Clark County" when the edition is the county itself). A
+ * thin edition's rows may hold no story of its own place: then they are titled by what they are ("Nearby", or "Top
+ * stories across Iowa"), each row naming its place, and never as an "Around <Town>" with nothing from the town.
+ */
+function aroundHeading(town: string, magazine: Pick<Magazine, 'coverage' | 'stories' | 'state_label'>): string {
+  const state = magazine.state_label ?? 'the state';
+  if (!magazine.stories.some(isLocal)) {
+    if (magazine.stories.every((card) => card.geo_tier === 'state')) return `Top stories across ${state}`;
+    return magazine.stories.some((card) => card.geo_tier === 'state') ? `Nearby & across ${state}` : 'Nearby';
+  }
   const county = townOf(magazine.coverage.find((ring) => ring.tier === 'county')?.label);
   return county && county.toLowerCase() !== town.toLowerCase() ? `Around ${town} & ${county}` : `Around ${town}`;
+}
+
+/** "Here's what's happening across Iowa": where a thin edition's stories come from instead. */
+function widerPhrase(magazine: Pick<Magazine, 'lead' | 'stories' | 'across_state' | 'state_label'>): string {
+  const cards = [...(magazine.lead ? [magazine.lead] : []), ...magazine.stories];
+  const metro = cards.some((card) => card.geo_tier === 'metro');
+  const state = magazine.across_state.length > 0 || cards.some((card) => card.geo_tier === 'state');
+  const name = magazine.state_label ?? 'the state';
+  if (metro && state) return `Here’s what’s happening nearby and across ${name}.`;
+  if (metro) return 'Here’s what’s happening nearby.';
+  if (state) return `Here’s what’s happening across ${name}.`;
+  return 'Here’s what’s coming up.';
 }
 
 /** The reactions and replies under a card: "👍 34", "💬 14 replies". */
@@ -39,7 +63,7 @@ function Counts({ card, lead = false }: { card: StoryCard; lead?: boolean }) {
   const replies = post.comment_count ?? 0;
   const reposts = post.share_count ?? 0;
   const parts: ReactNode[] = [];
-  if (total > 0) parts.push(<span key="r"><span aria-hidden="true">{emoji}</span> {total}<span className="sr-only"> reactions</span></span>);
+  if (total > 0) parts.push(<span key="r"><span aria-hidden="true">{emoji}</span> {total}<span className="sr-only">{total === 1 ? ' reaction' : ' reactions'}</span></span>);
   if (replies > 0) {
     parts.push(
       <span key="c" className="inline-flex items-center gap-1">
@@ -48,7 +72,7 @@ function Counts({ card, lead = false }: { card: StoryCard; lead?: boolean }) {
       </span>,
     );
   }
-  if (lead && reposts > 0) parts.push(<span key="s" className="inline-flex items-center gap-1"><Repeat2 className="h-3 w-3" aria-hidden="true" />{reposts}<span className="sr-only"> reposts</span></span>);
+  if (lead && reposts > 0) parts.push(<span key="s" className="inline-flex items-center gap-1"><Repeat2 className="h-3 w-3" aria-hidden="true" />{reposts}<span className="sr-only">{reposts === 1 ? ' repost' : ' reposts'}</span></span>);
   return parts.length ? <>{parts}</> : null;
 }
 
@@ -108,7 +132,7 @@ function StoryRow({ card, now, selected, onOpen }: {
       {selected ? <span className="absolute inset-y-2 left-0 w-1 rounded-r bg-primary-600" aria-hidden="true" /> : null}
       <div className="min-w-0 flex-1">
         <RowMeta card={card} now={now} />
-        <h3 className="aym-serif m-0 mb-1 text-base font-bold leading-snug text-app-text">{card.headline}</h3>
+        <h3 className="aym-serif m-0 mb-1 line-clamp-3 text-base font-bold leading-snug text-app-text">{card.headline}</h3>
         {card.dek ? <p className="m-0 line-clamp-2 text-xs leading-relaxed text-app-text-secondary">{card.dek}</p> : null}
         <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] font-semibold text-app-text-muted">
           <Counts card={card} />
@@ -147,7 +171,8 @@ function LeadCard({ card, now, selected, onOpen }: {
           selected ? 'border-primary-600 ring-2 ring-primary-600/25' : 'border-app'
         }`}
       >
-        <div className="aym-paper bg-transparent p-3 pb-0" data-paper="auto">
+        {/* The picture repeats what the card says (its headline, its figure), so the link reads only the words. */}
+        <div className="aym-paper bg-transparent p-3 pb-0" data-paper="auto" aria-hidden="true">
           <StoryHero hero={card.hero} compact paper={paper} headline={card.headline} />
         </div>
         <div className="p-4">
@@ -168,7 +193,7 @@ function LeadCard({ card, now, selected, onOpen }: {
               </>
             ) : null}
           </div>
-          <h2 className="aym-serif m-0 mb-1.5 text-xl font-bold leading-snug text-app-text">{card.headline}</h2>
+          <h2 className="aym-serif m-0 mb-1.5 line-clamp-4 text-xl font-bold leading-snug text-app-text">{card.headline}</h2>
           {card.dek ? <p className="m-0 mb-3 text-xs leading-relaxed text-app-text-secondary">{card.dek}</p> : null}
           <div className="flex items-center justify-between gap-3 border-t border-app pt-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-3 font-semibold text-app-text-secondary"><Counts card={card} lead /></div>
@@ -222,7 +247,7 @@ function UpcomingShelf({ items, town, onOpenStory }: { items: MagazineUpcoming[]
         <h2 className="m-0 text-[11px] font-bold uppercase tracking-wider text-app-text-secondary">Coming up around {town}</h2>
         <span className="text-[11px] font-semibold text-app-text-muted">Local calendars</span>
       </div>
-      <ul className="aym-no-scrollbar -mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-1" data-no-swipe>
+      <ul className="aym-no-scrollbar -mx-1 -mt-1 flex snap-x scroll-px-1 gap-2.5 overflow-x-auto px-1 pb-1 pt-1" data-no-swipe>
         {items.map((item) => {
           const { day, date } = shelfDay(item.starts_at, item.timezone);
           const isAdded = added.has(`upcoming-${item.id}`);
@@ -278,7 +303,7 @@ function StateShelf({ label, cards, selectedId, onOpen }: {
   return (
     <section aria-label={`Across ${label}`}>
       <h2 className={SECTION}>Across {label}</h2>
-      <ul className={many ? 'aym-no-scrollbar -mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-1' : ''} data-no-swipe>
+      <ul className={many ? 'aym-no-scrollbar -mx-1 -mt-1 flex snap-x scroll-px-1 gap-2.5 overflow-x-auto px-1 pb-1 pt-1' : ''} data-no-swipe>
         {cards.map((card) => {
           const source = card.sources_preview[0];
           const access = source ? (source.access === 'subscription' ? 'Subscription' : source.access === 'official' ? 'Official' : 'Free') : null;
@@ -296,7 +321,7 @@ function StateShelf({ label, cards, selectedId, onOpen }: {
                 <div className="mb-1 text-[11px] font-bold text-primary-600">
                   {source ? `${source.outlet_name}${access ? ` · ${access}` : ''}` : card.topic_label}
                 </div>
-                <h3 className="aym-serif m-0 mb-1 text-base font-bold leading-snug text-app-text">{card.headline}</h3>
+                <h3 className="aym-serif m-0 mb-1 line-clamp-4 text-base font-bold leading-snug text-app-text">{card.headline}</h3>
                 {card.dek ? <p className="m-0 line-clamp-3 text-xs text-app-text-secondary">{card.dek}</p> : null}
               </a>
             </li>
@@ -369,7 +394,7 @@ function MoreLoader({ hasNext, loading, onMore, testId }: { hasNext: boolean; lo
 
 function ChipsRow({ topics, active, onChange }: { topics: Magazine['topics']; active: string; onChange: (id: string) => void }) {
   return (
-    <div role="group" aria-label="Topics" data-testid="aroundYouLists" className="aym-no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
+    <div role="group" aria-label="Topics" data-testid="aroundYouLists" className="aym-no-scrollbar -mx-1 -my-1 flex gap-1.5 overflow-x-auto px-1 pb-1.5 pt-1">
       {topics.map((topic) => (
         <button
           key={topic.id}
@@ -461,6 +486,12 @@ export default function AroundYouMagazine({
           <p className="m-0 text-sm font-bold text-app-text">Nothing new around {town} yet</p>
           <p className="m-0 mt-1 text-xs text-app-text-secondary">New stories from local sources arrive through the day.</p>
         </div>
+      ) : null}
+      {!empty && !(magazine.lead && isLocal(magazine.lead)) && !magazine.stories.some(isLocal) ? (
+        // A place whose own sources have nothing yet still has its area's and state's: say so, then show them.
+        <p className="m-0 rounded-2xl border border-app bg-surface px-4 py-3 text-xs leading-relaxed text-app-text-secondary" data-testid="aroundYouNothingLocal">
+          <strong className="font-semibold text-app-text">Nothing new around {town} yet.</strong> {widerPhrase(magazine)}
+        </p>
       ) : null}
       {magazine.lead ? <LeadCard card={magazine.lead} now={now} selected={selectedId === magazine.lead.id} onOpen={open} /> : null}
       {magazine.stories.length ? (
