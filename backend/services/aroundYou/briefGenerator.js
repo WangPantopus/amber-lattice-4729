@@ -221,11 +221,22 @@ async function robotsLets(link, { paced = false } = {}) {
   return Array.isArray(rules) && robotsAllows(rules, url);
 }
 
-// The readable text of an official page: its main content, without scripts, menus, headers and footers.
+// The readable text of an official page: its main content, without scripts, menus, headers and footers. A page's own
+// story ends where another article begins: a "Recent news" or "Related" block is other stories (gov.ca.gov nests three
+// other releases' excerpts inside its own release's article, and a brief must never read their facts as this one's).
 function pageText(html) {
   let text = String(html || '');
-  const main = /<(main|article)\b[^>]*>([\s\S]*?)<\/\1>/i.exec(text);
-  if (main) text = main[2];
+  const block = /<(main|article)\b[^>]*>([\s\S]*?)<\/\1>/i.exec(text);
+  if (block) {
+    text = block[2];
+    if (block[1].toLowerCase() === 'main') {
+      // Inside <main>, the page's story is its first article, from the end of that article's opening tag.
+      const own = text.search(/<article\b/i);
+      if (own >= 0) text = text.slice(text.indexOf('>', own) + 1);
+    }
+    const other = text.search(/<article\b/i);
+    if (other >= 0) text = text.slice(0, other);
+  }
   text = text
     .replace(/<(script|style|noscript|nav|header|footer|form|aside|svg)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<br\s*\/?>/gi, '\n')
@@ -268,10 +279,12 @@ async function materialOf(story, sources, { paced = false } = {}) {
   for (const source of ordered) {
     const feed = feedOf.get(source.source_id) || null;
     const rights = rightsOfSource(feed, source.original_url);
-    const summary = plainText(bodyOf.get(source.queue_row_id) || '')
+    const told = plainText(bodyOf.get(source.queue_row_id) || '')
       .replace(/\s*The post .{1,300}? appeared first on .{1,120}?\.?\s*$/i, '')
       .replace(/\s*(continue reading|read more)\b.*$/i, '')
-      .slice(0, SUMMARY_CHARS) || null;
+      .slice(0, SUMMARY_CHARS);
+    // A feed "summary" that is only a link's label ("Source", gov.ca.gov's; "Read more") or a word or two says nothing.
+    const summary = told.split(/\s+/).filter(Boolean).length >= 4 ? told : null;
     const entry = {
       n: Number(source.citation_index),
       outlet: source.outlet_name,
@@ -529,7 +542,8 @@ const SELF_PRAISE = new RegExp([
   '\\b(historic|landmark)\\s+(investments?|agreements?|deals?|legislation|laws?|bills?|steps?|day|milestones?|achievements?|funding|budgets?|wins?|victor(y|ies)|partnerships?|expansions?|announcements?|commitments?|moments?|packages?|plans?|efforts?|actions?|progress)\\b',
   '\\b(groundbreaking|unprecedented|transformative|game[- ]changing|world[- ]class|momentous|visionary|nation[- ]leading|first[- ]in[- ]the[- ]nation|unparalleled)\\b',
   '\\bbold\\s+(plans?|actions?|steps?|vision|investments?|moves?|agenda|leadership)\\b',
-  '\\b(proud|thrilled|delighted|excited|honou?red|pleased)\\s+to\\s+(announce|share|sign|welcome|celebrate|unveil)\\b',
+  '\\b(proud|thrilled|delighted|excited|honou?red|pleased)\\s+to\\s+(announce|share|sign|welcome|celebrate|unveil|support|stand\\s+(with|alongside|behind)|partner\\s+with|work\\s+with)\\b',
+  '\\b(an?|this|another|marks?\\s+an?|marking\\s+an?)\\s+(major|significant|important|historic|key|huge|monumental)\\s+milestones?\\b',
 ].join('|'), 'i');
 // Said as the office's own words ("the governor's office called it a historic investment"): attributed, so it stays.
 const ATTRIBUTED = /\b(called|calls|describ(ed|es)|termed|terms|said|says|according to|in (its|their|his|her) words)\b/i;
@@ -670,8 +684,10 @@ function guard(reply, story, material, { limit, trim = false }) {
       if (trim) heroStat = null;
     }
   }
+  // An office's label on a title ("News Release: …") is not a headline's (sections.js strips it from titles too).
   const finalHeadline = headlineOk && headline && headlineWords <= 16 && !/(…|\.\.\.)\s*$/.test(headline) && !headlineDangles
-    && !headlinePraises ? withoutNeighbor(headline) : null;
+    && !headlinePraises
+    ? withoutNeighbor(headline.replace(/^\s*((news|press|media) release|for immediate release)\s*[:–—-]\s*/i, '').trim() || headline) : null;
   const brief = {
     in_15_seconds: bullets.slice(0, MAX_BULLETS).map(withoutNeighbor),
     sections: sections.map((section) => ({
