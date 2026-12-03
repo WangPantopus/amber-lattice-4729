@@ -16,8 +16,9 @@ const {
   STORY_TOPICS, STORY_TOPIC_IDS, MUTABLE_TOPICS, LIST_TOPICS, ALL, TALKED, storyTopicLabel, primaryTopic,
 } = require('./topics');
 const {
-  bucketOfRegion, stateBucket, storyCard, sourceDto, isEventStory, isRoadStory, isWeatherStory, placeOf, roadworkWhen,
-  shortPlace, calendarTownOf, httpUrl, safeAction, briefWithSources, timelineWithSources,
+  bucketOfRegion, stateBucket, storyCard, storyThumbnail, sourceDto, isEventStory, isRoadStory, isWeatherStory, placeOf,
+  roadworkWhen, shortPlace, calendarTownOf, httpUrl, safeAction, briefWithSources, timelineWithSources, rowPictures,
+  securePicture, forbiddenPicture,
 } = require('./storyDto');
 const { STORY_COLUMNS, SOURCE_COLUMNS, cleanPlace, roadName } = require('./clusterer');
 const { leftOutSource, forbiddenLink } = require('./sections');
@@ -49,6 +50,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG = /^[a-z0-9][a-z0-9-]{2,140}$/;
 const CURSOR_PREFIX = 's1.';
 const EVENT_CURSOR_PREFIX = 'e1.';
+// An event already under way (a multi-day drive or exhibit that started before today) is listed until its last day,
+// when that day is within this window, at most UNDER_WAY_SHELF of them on the shelf, after the week's new listings
+// (coordinator, 2026-12-03).
+const UNDER_WAY_DAYS_MS = 30 * 24 * HOUR_MS;
+const UNDER_WAY_SHELF = 2;
 
 function chunks(list, size = 100) {
   const out = [];
@@ -113,6 +119,89 @@ async function sourcesOf(storyIds) {
     byStory.get(row.story_id).push(row);
   }
   return byStory;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Anchor posts' pictures (CONTRACT §7b; coordinator 2026-12-03: credit-safe)
+// ---------------------------------------------------------------------------------------------------------------
+
+// A story's anchor post is its first outlet's item as a curator post (aroundYouService's postRow; the source with
+// citation 1). The store apps' Around you and Pulse draw a post's pictures under that outlet's name and link, with no
+// credit of their own, so an anchor post carries only its own outlet's pictures: back-filled from its item when it has
+// none, gone while that outlet is left out (quarantined, or paused by its site's terms) and whenever a picture sits on a
+// site whose terms forbid our use. Another outlet's photo shows only where it is credited (the story's hero, thumbnail).
+// Each post is looked at once per ANCHOR_RECHECK_MS per process; a page never waits for it.
+const ANCHOR_RECHECK_MS = 10 * 60 * 1000;
+const anchorLooks = new Map();
+
+/** The anchor post's own pictures as they should be now, or null when they are right as they are. */
+function anchorPicturesNow(post, anchor) {
+  const media = Array.isArray(post.media_urls) ? post.media_urls : [];
+  const types = Array.isArray(post.media_types) ? post.media_types : [];
+  if (!anchor) return media.length ? { media_urls: [], media_types: [] } : null;
+  const kept = media.map((link, index) => ({ link, type: types[index] || 'image' }))
+    .filter(({ link }) => typeof link === 'string' && !forbiddenPicture(link));
+  if (kept.length === media.length) return null;
+  return { media_urls: kept.map(({ link }) => link), media_types: kept.map(({ type }) => type) };
+}
+
+/**
+ * Brings the anchor posts of these stories (rows as read, before any were left out) in step with their own outlet's
+ * pictures. `sources` is story id → the story's sources as read (left-out ones already gone). Returns how many posts
+ * changed.
+ */
+async function followAnchorPictures(stories, sources, now = Date.now()) {
+  const due = stories.filter((story) => story?.post_id && !((anchorLooks.get(story.post_id) || 0) > now - ANCHOR_RECHECK_MS));
+  if (!due.length) return 0;
+  if (anchorLooks.size > 20000) anchorLooks.clear();
+  for (const story of due) anchorLooks.set(story.post_id, now);
+  const posts = new Map();
+  for (const batch of chunks([...new Set(due.map((story) => story.post_id))], 100)) {
+    const { data, error } = await supabaseAdmin.from('Post').select('id, media_urls, media_types')
+      .in('id', batch).eq('origin', 'curator');
+    if (error) throw error;
+    for (const row of data || []) posts.set(row.id, row);
+  }
+  const changes = new Map();
+  const empty = [];
+  for (const story of due) {
+    const post = posts.get(story.post_id);
+    if (!post || changes.has(post.id)) continue;
+    const anchor = (sources.get(story.id) || []).find((row) => Number(row.citation_index) === 1) || null;
+    const change = anchorPicturesNow(post, anchor);
+    if (change) changes.set(post.id, change);
+    else if (anchor && !(post.media_urls || []).length && anchor.queue_row_id && securePicture(anchor.thumbnail_url)) {
+      empty.push({ postId: post.id, rowId: anchor.queue_row_id });
+    }
+  }
+  // Back-fill: the pictures the anchor's own item had (its queue row), as a new post would take them.
+  for (const batch of chunks(empty, 100)) {
+    const { data, error } = await supabaseAdmin.from('seeder_content_queue').select('id, media_urls, media_types')
+      .in('id', batch.map(({ rowId }) => rowId));
+    if (error) throw error;
+    const rowOf = new Map((data || []).map((row) => [row.id, row]));
+    for (const { postId, rowId } of batch) {
+      const found = rowPictures(rowOf.get(rowId));
+      if (found.length) changes.set(postId, { media_urls: found, media_types: found.map(() => 'image') });
+    }
+  }
+  for (const batch of chunks([...changes], 20)) {
+    const results = await Promise.all(batch.map(([id, change]) => supabaseAdmin.from('Post').update(change)
+      .eq('id', id).eq('origin', 'curator')));
+    const failed = results.find((result) => result.error);
+    if (failed) throw failed.error;
+  }
+  return changes.size;
+}
+
+// followAnchorPictures after the read that has these stories has answered.
+function followAnchorsLater(stories, sources) {
+  if (!stories?.length) return;
+  setImmediate(() => {
+    followAnchorPictures(stories, sources).catch((err) => {
+      logger.warn('Around you anchor posts could not follow their pictures', { error: err.message });
+    });
+  });
 }
 
 // A story some source still stands behind (one whose sources were all left out is no story to show).
@@ -207,6 +296,7 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
   events.data = onePerKey(events.data || []);
   const all = [...local.data, ...(state.data || []), ...events.data];
   const sources = await sourcesOf(all.map((story) => story.id));
+  followAnchorsLater(all, sources);
   // A story whose every source was left out (quarantined, or paused by its site's terms) leaves the edition; one with
   // others keeps them only.
   local.data = local.data.filter(sourced(sources));
@@ -229,7 +319,7 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
   for (const item of sections.find((section) => section.id === 'events')?.items || []) {
     const story = eventById.get(storyOfItem.get(item.id));
     const action = story?.brief_json?.action_item;
-    if (!story || listed.has(story.id) || !action?.starts_at || Date.parse(action.starts_at) < now - EVENT_GRACE_MS
+    if (!story || listed.has(story.id) || !action?.starts_at || !listedNow(action, now)
       || !forThePublic(story, action)) continue;
     listed.add(story.id);
     upcoming.push({ story, action, item });
@@ -237,10 +327,14 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
   upcoming.sort((a, b) => Date.parse(a.action.starts_at) - Date.parse(b.action.starts_at));
   // A listing is the town's own when its calendar is the town region's (the Camas library's in a Camas edition).
   const homeRegion = regions.find((region) => tierOf(region) === 'place')?.region || null;
-  const coming = calendarMix(upcoming, sources, {
-    home: (entry) => Boolean(homeRegion) && (sources.get(entry.story.id) || [])
-      .some((source) => sourceRows?.get?.(source.source_id)?.region === homeRegion),
-  });
+  const home = (entry) => Boolean(homeRegion) && (sources.get(entry.story.id) || [])
+    .some((source) => sourceRows?.get?.(source.source_id)?.region === homeRegion);
+  // The week's new listings, then up to two under way (the soonest to end first).
+  const coming = [
+    ...calendarMix(upcoming.filter((entry) => !underWay(entry.action, now)), sources, { home }),
+    ...upcoming.filter((entry) => underWay(entry.action, now))
+      .sort((a, b) => Date.parse(a.action.ends_at) - Date.parse(b.action.ends_at)).slice(0, UNDER_WAY_SHELF),
+  ];
   const topics = new Set((topicRows.data || []).flatMap((row) => row.topics || []));
   // "Edition sources active": each tier that feeds this edition, named as people say it — the town, the county, the
   // metro area ("Portland area"), the state.
@@ -312,6 +406,20 @@ function shelfRank(entry) {
 
 function forThePublic(story, action = story?.brief_json?.action_item) {
   return !NOT_FOR_PUBLIC.test(String(action?.title || story?.headline || ''));
+}
+
+/** Whether a listing is an event under way now: started before the grace window, its last day not over and near. */
+function underWay(action, now) {
+  const start = Date.parse(action?.starts_at);
+  const end = Date.parse(action?.ends_at);
+  return Number.isFinite(start) && Number.isFinite(end) && start < now - EVENT_GRACE_MS && end >= now
+    && end <= now + UNDER_WAY_DAYS_MS;
+}
+
+/** Whether a listing belongs on the shelf and in Events now: starting soon (or just started), or under way. */
+function listedNow(action, now) {
+  const start = Date.parse(action?.starts_at);
+  return (Number.isFinite(start) && start >= now - EVENT_GRACE_MS) || underWay(action, now);
 }
 
 // Coming up: hearings, meetings and the town's events before routine programs (official calendars first among
@@ -533,7 +641,7 @@ function frontPage(edition, muted, town, shown = (story) => visible(story, muted
 /**
  * The edition's top local stories for Today's briefing rows ("Top local briefs around you", CONTRACT §3.5): the front
  * page's first `count`, without muted topics or posts the person hid. [{ story_id, post_id, headline, topic_label,
- * source_count, link }]
+ * source_count, link, thumbnail }] (`thumbnail` the story's first picture, { url, credit } or null: CONTRACT §7b).
  */
 function topLocal(edition, { muted = new Set(), town = null, hiddenPostIds = new Set(), count = 2 } = {}) {
   if (!edition) return [];
@@ -546,6 +654,7 @@ function topLocal(edition, { muted = new Set(), town = null, hiddenPostIds = new
       topic_label: storyTopicLabel(primaryTopic(story.topics || [], story.headline)) || 'Local news',
       source_count: Math.max(Number(story.source_count) || 0, (edition.sources.get(story.id) || []).length, 1),
       link: `/app/today/around/${story.id}`,
+      thumbnail: storyThumbnail(edition.sources.get(story.id) || []),
     }));
 }
 
@@ -590,6 +699,8 @@ function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsO
       timezone: action.timezone || edition.timeZone,
       source_name: String(item.source || (edition.sources.get(story.id) || [])[0]?.outlet_name || ''),
       url: httpUrl(action.url) || httpUrl(item.url),
+      // The listing's story's first picture, as its card has it (CONTRACT §7b), or null.
+      thumbnail: storyThumbnail(edition.sources.get(story.id) || []),
     }));
   const total = edition.local.filter((story) => visible(story, muted)).length + edition.state.filter((story) => visible(story, muted)).length
     + (edition.roads || []).filter((story) => visible(story, muted)).length
@@ -658,6 +769,7 @@ async function listStories(edition, { list, before = null, muted = new Set(), ex
     const shown = (data || []).filter((story) => visible(story, muted))
       .sort((a, b) => order.get(a.post_id) - order.get(b.post_id));
     const sources = await sourcesOf(shown.map((story) => story.id));
+    followAnchorsLater(shown, sources);
     return { stories: shown.filter(sourced(sources)), next: null, sources };
   }
   if (list === 'events') {
@@ -673,9 +785,14 @@ async function listStories(edition, { list, before = null, muted = new Set(), ex
     // listings (their places differ).
     const once = new Set();
     const fold = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    // Soonest first; events under way after the new ones, the soonest to end first.
+    const when = (story) => {
+      const action = story.brief_json.action_item;
+      return underWay(action, now) ? [1, Date.parse(action.ends_at)] : [0, Date.parse(action.starts_at)];
+    };
     const coming = onePerKey(data || [])
-      .filter((story) => Date.parse(story.brief_json?.action_item?.starts_at) >= now - EVENT_GRACE_MS && forThePublic(story))
-      .sort((a, b) => Date.parse(a.brief_json.action_item.starts_at) - Date.parse(b.brief_json.action_item.starts_at))
+      .filter((story) => listedNow(story.brief_json?.action_item, now) && forThePublic(story))
+      .sort((a, b) => (when(a)[0] - when(b)[0]) || (when(a)[1] - when(b)[1]))
       .filter((story) => {
         const action = story.brief_json.action_item;
         const key = `${story.geo_key}|${fold(action.title || story.headline)}|${fold(action.place_label)}`;
@@ -685,6 +802,7 @@ async function listStories(edition, { list, before = null, muted = new Set(), ex
       });
     const slice = coming.slice(from, from + PAGE_SIZE);
     const sources = await sourcesOf(slice.map((story) => story.id));
+    followAnchorsLater(slice, sources);
     return {
       stories: slice.filter(sourced(sources)),
       next: from + PAGE_SIZE < coming.length ? `${EVENT_CURSOR_PREFIX}${from + PAGE_SIZE}` : null,
@@ -707,6 +825,7 @@ async function listStories(edition, { list, before = null, muted = new Set(), ex
   const rows = data || [];
   const page = rows.slice(0, PAGE_SIZE);
   const sources = await sourcesOf(page.map((story) => story.id));
+  followAnchorsLater(page, sources);
   return {
     stories: onePerKey(page).filter(sourced(sources)),
     next: rows.length > PAGE_SIZE && page.length ? encodeCursor(page[page.length - 1]) : null,
@@ -797,7 +916,9 @@ function briefOut(story, sources = null) {
 async function readStory(key, { readPost = async () => null, waitMs = 0 } = {}) {
   let story = await findStory(key);
   if (!story) return null;
-  const sources = (await sourcesOf([story.id])).get(story.id) || [];
+  const sourcesById = await sourcesOf([story.id]);
+  const sources = sourcesById.get(story.id) || [];
+  followAnchorsLater([story], sourcesById);
   // Every source behind it was left out: there is no story to open until one is approved again.
   if (!sources.length) return null;
   if (story.brief_status !== 'ready') {
@@ -940,6 +1061,7 @@ module.exports = {
   findStory,
   readStory,
   sourcesOf,
+  followAnchorPictures,
   preferencesOf,
   readMutedTopics,
   writeMutedTopics,

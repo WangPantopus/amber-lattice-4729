@@ -3,7 +3,7 @@
  *
  * One thing (a fire, a declaration, a project, an event) keeps one live row: its dedup_hash is
  * sha256("pantopus:aroundfeeds:v1|<region>|<source>|<the feed's own id>"), and the partial unique index on dedup_hash
- * holds one live row per hash. Seen again, the row gets a new fetched_at, and its title and body when the numbers
+ * holds one live row per hash. Seen again, the row gets a new fetched_at, and its title, body and picture when they
  * changed, so it keeps its post (reactions, replies) and leaves the page some hours after the feed stops listing it.
  * Rows are written as 'posted' so the Lambda's poster and its stale pass leave them alone.
  *
@@ -59,13 +59,26 @@ async function liveRows(hashes) {
   for (let start = 0; start < hashes.length; start += HASH_CHUNK) {
     const { data, error } = await supabaseAdmin
       .from('seeder_content_queue')
-      .select('id, dedup_hash, raw_title, raw_body, source_url, scheduled_for')
+      .select('id, dedup_hash, raw_title, raw_body, source_url, scheduled_for, media_urls')
       .in('dedup_hash', hashes.slice(start, start + HASH_CHUNK))
       .not('status', 'in', '(filtered_out,skipped)');
     if (error) throw error;
     for (const row of data || []) out.set(row.dedup_hash, row);
   }
   return out;
+}
+
+// A row's picture (`picture`: a secure link, or null for none; a calendar event's) as the queue's media columns, the
+// ones every app's Around you reads. Rows of feeds that give no `picture` leave the columns as they are.
+function pictureColumns(row) {
+  if (row.picture === undefined) return {};
+  return row.picture ? { media_urls: [row.picture], media_types: ['image'] } : { media_urls: [], media_types: [] };
+}
+
+function samePicture(kept, row) {
+  if (row.picture === undefined) return true;
+  const urls = Array.isArray(kept.media_urls) ? kept.media_urls : [];
+  return row.picture ? urls.length === 1 && urls[0] === row.picture : urls.length === 0;
 }
 
 function newRow(region, row, now) {
@@ -83,10 +96,12 @@ function newRow(region, row, now) {
     scope: 'local',
     // A calendar event's start, so the page can list events soonest first (the Lambda's poster reads only queued rows).
     ...(row.startsAt ? { scheduled_for: new Date(row.startsAt).toISOString() } : {}),
+    ...pictureColumns(row),
   };
 }
 
-// rows: [{ source, feedId, category, priority, rank, title, body, url }] for one region. Returns { added, refreshed }.
+// rows: [{ source, feedId, category, priority, rank, title, body, url, picture? }] for one region. Returns
+// { added, refreshed }.
 async function writeRows(region, rows) {
   const unique = capped(region, rows);
   if (!unique.size) return { added: 0, refreshed: 0 };
@@ -99,7 +114,7 @@ async function writeRows(region, rows) {
     const kept = live.get(hash);
     if (!kept) fresh.push(row);
     else if (kept.raw_title === row.title && (kept.raw_body || null) === row.body && kept.source_url === row.url
-      && (!row.startsAt || Date.parse(kept.scheduled_for) === row.startsAt)) {
+      && (!row.startsAt || Date.parse(kept.scheduled_for) === row.startsAt) && samePicture(kept, row)) {
       unchanged.push(kept.id);
     } else changed.push({ id: kept.id, row });
   }
@@ -112,6 +127,7 @@ async function writeRows(region, rows) {
     const { error } = await supabaseAdmin.from('seeder_content_queue').update({
       fetched_at: now, updated_at: now, raw_title: row.title, raw_body: row.body, source_url: row.url,
       ...(row.startsAt ? { scheduled_for: new Date(row.startsAt).toISOString() } : {}),
+      ...pictureColumns(row),
     }).eq('id', id);
     if (error) throw error;
   }

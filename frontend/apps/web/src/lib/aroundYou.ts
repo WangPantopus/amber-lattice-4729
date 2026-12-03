@@ -255,6 +255,7 @@ export function briefsFromEdition(magazine: AroundYouMagazine | null | undefined
       topic_label: card.topic_label,
       source_count: Math.max(card.source_count || 0, 1),
       link: storyPath(card.id),
+      thumbnail: card.thumbnail ?? null,
     }));
 }
 
@@ -331,6 +332,30 @@ export function shelfDay(iso: string, timeZone: string): { day: string; date: st
     day: at.toLocaleDateString('en-US', { weekday: 'short', timeZone: zone }).toUpperCase(),
     date: at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: zone }),
   };
+}
+
+/** A moment's calendar day in a time zone, as "2026-12-03" (sorts and compares as text). */
+function calendarDay(at: Date, zone: string | undefined): string {
+  const parts = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: zone }).formatToParts(at);
+  const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+/**
+ * A Coming up card's date line: "MON · Dec 7", or, for an event that began before today and is still on (CONTRACT §7b,
+ * 2026-12-03: an under-way multi-day event), "Through Sun, Jan 4" from its last day (`ends_at` is that day's last
+ * moment in the event's time zone). "+ Cal" keeps the event's own dates.
+ */
+export function shelfDateLabel(item: { starts_at: string; ends_at: string | null; timezone: string }, now: number): string {
+  const zone = safeZone(item.timezone);
+  const start = new Date(item.starts_at);
+  const end = item.ends_at ? new Date(item.ends_at) : null;
+  if (end && !Number.isNaN(end.getTime()) && !Number.isNaN(start.getTime())
+    && calendarDay(start, zone) < calendarDay(new Date(now), zone)) {
+    return `Through ${end.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: zone })}`;
+  }
+  const { day, date } = shelfDay(item.starts_at, item.timezone);
+  return `${day} · ${date}`;
 }
 
 function safeZone(timeZone: string | null | undefined): string | undefined {
