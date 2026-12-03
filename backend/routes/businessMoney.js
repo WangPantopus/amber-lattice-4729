@@ -750,6 +750,21 @@ router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema)
   }
 });
 
+/** The counter QR as the business sees it, or null when the business has no username yet. */
+async function counterQrView(businessId) {
+  const business = await payLinks.publicBusiness(businessId);
+  if (!business?.username) return null;
+  const ready = Boolean(await shared.payoutAccountReady(businessId));
+  return {
+    url: payLinks.counterUrl(business.username),
+    tips_on: business.counter_qr_tips_on,
+    tips_available: await isFeatureEnabled('business_invoice_tips', String(businessId)),
+    ready: ready && business.verified && business.published,
+    not_ready_text: !ready ? 'Set up payouts first.' : (!business.verified || !business.published)
+      ? 'The counter QR works once Pantopus has verified your business and its page is published.' : null,
+  };
+}
+
 /** GET /:businessId/counter-qr — the counter QR's link and whether it asks for a tip (finance.view). */
 router.get('/:businessId/counter-qr', verifyToken, async (req, res) => {
   try {
@@ -757,17 +772,9 @@ router.get('/:businessId/counter-qr', verifyToken, async (req, res) => {
     if (!(await isFeatureEnabled('business_pay_links', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     const acting = await actingFor(req, res, 'finance.view');
     if (!acting) return;
-    const business = await payLinks.publicBusiness(businessId);
-    if (!business?.username) return res.status(409).json({ error: 'Choose a username for this business first.', code: 'NO_USERNAME' });
-    const ready = Boolean(await shared.payoutAccountReady(businessId));
-    res.json({
-      url: payLinks.counterUrl(business.username),
-      tips_on: business.counter_qr_tips_on,
-      tips_available: await isFeatureEnabled('business_invoice_tips', String(businessId)),
-      ready: ready && business.verified && business.published,
-      not_ready_text: !ready ? 'Set up payouts first.' : (!business.verified || !business.published)
-        ? 'The counter QR works once Pantopus has verified your business and its page is published.' : null,
-    });
+    const view = await counterQrView(businessId);
+    if (!view) return res.status(409).json({ error: 'Choose a username for this business first.', code: 'NO_USERNAME' });
+    res.json(view);
   } catch (err) {
     sendError(res, err, 'Failed to load the counter QR', 'Counter QR error');
   }
@@ -785,7 +792,8 @@ router.patch('/:businessId/counter-qr', verifyToken, validate(Joi.object({ tips_
     const { error } = await supabaseAdmin.from('BusinessProfile').update({ counter_qr_tips_on: req.body.tips_on }).eq('business_user_id', businessId);
     if (error) throw error;
     void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.counter_qr_tips', metadata: { tips_on: req.body.tips_on } });
-    res.json({ tips_on: req.body.tips_on });
+    // The same shape as GET, so the apps don't read it again.
+    res.json((await counterQrView(businessId)) || { tips_on: req.body.tips_on });
   } catch (err) {
     sendError(res, err, 'Failed to change the counter QR', 'Counter QR change error');
   }
