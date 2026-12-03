@@ -76,6 +76,8 @@ public struct ReinventedNearestResponse: Decodable, Sendable {
     public let box: Box?
     public let miles: Int?
     public let within: Int?
+    /// Set when the server widened time (`week` or `all`) from a quiet Live view before flying farther away.
+    public let time: String?
 }
 
 /// A distance band: `{ "band": "town", "label": "Camas" }`.

@@ -6,31 +6,91 @@
 //  threads `WizardIdentity.business` through so the progress rail and
 //  the primary CTA render in violet.
 //
+//  While `business_claim` is on, the wizard opens on find-your-business and
+//  prove-it (K1–K6, `BusinessClaimWizardView`); "Mine isn't here. Enter it
+//  myself" opens the four steps below. Off, it is exactly the four steps.
+//  `claimBusinessId` opens the claim steps for a business that exists.
+//
 
 import SwiftUI
 
 @MainActor
 public struct CreateBusinessWizardView: View {
     @State private var viewModel: CreateBusinessWizardViewModel
+    @State private var claimModel: BusinessClaimModel
+    @State private var claimFlags = BusinessClaimFlags.shared
+    /// The claim steps are on screen (the switch is on, or a business is being claimed).
+    @State private var showsClaim: Bool
     @State private var createdBusinessId: String?
     @State private var showsCreationWarning = false
+    @Environment(\.openURL) private var openURL
     private let onClose: @MainActor () -> Void
     private let onOpenBusiness: @MainActor (String) -> Void
+    private let onOpenDocumentUpload: (@MainActor (String) -> Void)?
 
     init(
         api: APIClient = .shared,
+        claimBusinessId: String? = nil,
         onClose: @escaping @MainActor () -> Void,
-        onOpenBusiness: @escaping @MainActor (String) -> Void
+        onOpenBusiness: @escaping @MainActor (String) -> Void,
+        onOpenDocumentUpload: (@MainActor (String) -> Void)? = nil
     ) {
         _viewModel = State(initialValue: CreateBusinessWizardViewModel(api: api))
+        _claimModel = State(initialValue: BusinessClaimModel(
+            mode: claimBusinessId.map { .claimExisting(businessId: $0) } ?? .create,
+            api: api
+        ))
+        // The last answer this account got, so the first frame is the right one.
+        _showsClaim = State(initialValue: claimBusinessId != nil || BusinessClaimFlags.shared.claim)
         self.onClose = onClose
         self.onOpenBusiness = onOpenBusiness
+        self.onOpenDocumentUpload = onOpenDocumentUpload
     }
 
     /// The scroll target each step puts on its error sentence.
     static let submitErrorID = "createBusinessSubmitError"
 
     public var body: some View {
+        Group {
+            if showsClaim {
+                BusinessClaimWizardView(model: claimModel) { handleClaim($0) }
+            } else {
+                manualWizard
+            }
+        }
+        .task { await claimFlags.refreshCurrent() }
+        .onChange(of: claimFlags.claim) { _, isOn in
+            // A late answer only switches a wizard nobody has touched yet, either way; claiming an existing page
+            // always stays on the claim steps.
+            if isOn {
+                guard !showsClaim, viewModel.currentStep == .pickCategory, !viewModel.chrome.dirty else { return }
+                showsClaim = true
+            } else {
+                guard showsClaim, claimModel.mode == .create, claimModel.step == .find, claimModel.query.isEmpty else { return }
+                showsClaim = false
+            }
+        }
+    }
+
+    private func handleClaim(_ event: ClaimOutboundEvent) {
+        switch event {
+        case .dismiss:
+            onClose()
+        case .enterManually:
+            // Today's four steps, with the name the owner searched for carried over.
+            let typed = claimModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if typed.contains(where: \.isLetter), viewModel.businessName.isEmpty { viewModel.setBusinessName(typed) }
+            showsClaim = false
+        case let .openBusiness(businessId):
+            onOpenBusiness(businessId)
+        case let .openDocumentUpload(businessId):
+            if let onOpenDocumentUpload { onOpenDocumentUpload(businessId) } else { onOpenBusiness(businessId) }
+        case let .openURL(url):
+            openURL(url)
+        }
+    }
+
+    private var manualWizard: some View {
         ScrollViewReader { proxy in
             WizardShell(model: viewModel, identity: .business, scrollResetID: viewModel.currentStep) {
                 stepContent

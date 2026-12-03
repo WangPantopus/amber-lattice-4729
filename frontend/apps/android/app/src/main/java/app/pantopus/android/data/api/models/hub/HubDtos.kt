@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.models.hub
 
+import app.pantopus.android.data.api.models.aroundyou.LocalBriefDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -53,6 +54,8 @@ data class HubTodayPayload(
     val alerts: List<TodayAlertDto>? = null,
     val signals: List<TodaySignalDto>? = null,
     val error: String? = null,
+    /** "Top local briefs around you" (Around you redesign, `CONTRACT.md` §3.5): 0–2 stories; empty from older servers. */
+    @Json(name = "local_briefs") val localBriefs: List<LocalBriefDto> = emptyList(),
 ) {
     /** True when the payload carries a renderable briefing (not the error or
      *  hidden-location path). */
@@ -121,6 +124,8 @@ data class TodaySignalActionDto(
 @JsonClass(generateAdapter = true)
 data class BriefingDeliveryResponse(
     val briefing: BriefingDeliveryDto,
+    /** "Top local briefs around you" for this briefing (`CONTRACT.md` §3.5); empty from older servers. */
+    @Json(name = "local_briefs") val localBriefs: List<LocalBriefDto> = emptyList(),
 )
 
 /**

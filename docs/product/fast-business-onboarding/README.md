@@ -1,7 +1,8 @@
 # Fast business onboarding
 
-December 2, 2026 · Confirmed by the founder. Being built into `dev` by parallel sessions, behind the switches
-`business_claim` and `business_file` (both off).
+December 2, 2026 · Confirmed by the founder. Built into `dev` by parallel sessions (December 2–3), behind the switches
+`business_claim` and `business_file` (both off everywhere). What is built, what was checked and the founder's steps
+are in [NEXT_STEPS.md](../../../NEXT_STEPS.md#fast-business-onboarding-added-december-2).
 
 | | What it is |
 | --- | --- |

@@ -88,6 +88,13 @@ export * as hub from './endpoints/hub';                     // Hub (Mission Cont
 export * as location from './endpoints/location';           // Viewing Location
 export * as listings from './endpoints/listings';           // Marketplace Listings
 export * as savedPlaces from './endpoints/savedPlaces';    // Saved Places
+export * as aroundYou from './endpoints/aroundYou';        // Around you Magazine, Story Reader, topic mutes
+export type {
+  StoryTopicId, MagazineTopicId, StoryGeoTier, StoryRightsTier, StoryBriefStatus, StorySourceAccess, StoryHero,
+  StoryActionItem, StoryReaction, StoryCard, MagazineTopic, MagazineAlert, MagazineUpcoming, AroundYouMagazine,
+  StoryBrief, StoryTimelineEntry, StorySource, StoryDetail, AroundYouPreferences, SourceFeedbackReason, LocalBrief,
+  PublicNewsStory, PublicNewsHub, PublicNewsSitemap,
+} from './endpoints/aroundYou';
 export type {
   AreaToday, TodayArea, AroundYou, AroundYouSection, AroundYouItem, AroundYouList, AroundYouListPage, AroundYouListQuery,
 } from './endpoints/savedPlaces';

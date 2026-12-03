@@ -119,7 +119,7 @@ router.get('/:id/around', verifyToken, async (req, res) => {
   try {
     const { data: place, error } = await supabaseAdmin
       .from('SavedPlace')
-      .select('id, latitude, longitude')
+      .select('id, latitude, longitude, city, state')
       .eq('id', req.params.id)
       .eq('user_id', req.user.id)
       .maybeSingle();
@@ -127,7 +127,11 @@ router.get('/:id/around', verifyToken, async (req, res) => {
     if (!place) return res.status(404).json({ error: 'Saved place not found' });
     res.setHeader('Cache-Control', 'private, no-store');
     const { aroundYou, listQuery } = require('../services/aroundYouService');
-    return res.json(await aroundYou({ ...place, userId: req.user.id, ...listQuery(req.query) }));
+    // The saved address's own town names the Around you edition ("Camas, WA Edition").
+    const town = place.city && place.state ? `${place.city}, ${place.state}` : null;
+    return res.json(await aroundYou({
+      latitude: place.latitude, longitude: place.longitude, town, userId: req.user.id, ...listQuery(req.query),
+    }));
   } catch (err) {
     logger.error('Failed to load Around you for a saved place:', { error: err.message });
     return res.status(500).json({ error: 'Failed to load what is around this saved place' });
@@ -137,6 +141,9 @@ router.get('/:id/around', verifyToken, async (req, res) => {
 // POST /api/saved-places/area/around { latitude, longitude } — Around you for the city Today shows before the person
 // has a Home, a saved address or a claim. Like POST /area/today: the point comes in the body, is rounded to two
 // decimal places, and is neither stored nor logged.
+//
+// Four tiers (December 2026): the county around the point gets its own region in the background, keyed by the public
+// 5-digit county code alone (never the point or the person); its metro and state are read on this very request.
 router.post('/area/around', verifyToken, async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   const { latitude, longitude } = req.body || {};
@@ -147,6 +154,8 @@ router.post('/area/around', verifyToken, async (req, res) => {
   const { coordinates } = require('../utils/timezone');
   const point = coordinates(Number(latitude.toFixed(2)), Number(longitude.toFixed(2)));
   if (!point) return res.status(400).json({ error: 'A valid latitude and longitude are required' });
+  const county = require('../services/aroundYou/geoResolver').resolveGeo(point)?.county.fips;
+  if (county) void require('../services/seederProvisioningService').ensureCountyCoverage(county);
   // `list` and `before` (a list behind the first page) come in the body too.
   const { aroundYou, listQuery } = require('../services/aroundYouService');
   return res.json(await aroundYou({ ...point, userId: req.user.id, ...listQuery(req.body) }));
@@ -250,6 +259,10 @@ router.post('/', verifyToken, async (req, res) => {
 
     if (error) throw error;
     require('../services/context/providerOrchestrator').clearHubTodayCache(req.user.id);
+    // Around you for the saved address's county, its metro and its state, in the background (the point finds the
+    // county in memory and is not stored or logged there), as a new viewing area or a new Home does.
+    require('../services/seederProvisioningService')
+      .ensureRegionCoverage({ latitude, longitude, userId: req.user.id }).catch(() => {});
     // New accounts start with both briefings on. Insert only preserves every
     // existing notification choice, including an explicit opt-out.
     const { error: preferencesError } = await supabaseAdmin
