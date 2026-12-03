@@ -121,20 +121,22 @@ struct BusinessCatalogItemEditorView: View {
     private var pricingGroup: some View {
         FormFieldGroup("Pricing") {
             PantopusTextField(
-                "Price (cents)",
-                text: $draft.priceCents,
-                placeholder: "1500 = $15.00",
+                "Price",
+                text: $draft.price,
+                placeholder: "15.00",
                 state: draft.priceError.map { .error($0) } ?? .default,
-                keyboardType: .numberPad,
-                identifier: "businessCatalog.editor.price"
+                keyboardType: .decimalPad,
+                identifier: "businessCatalog.editor.price",
+                leadingText: "$"
             )
             PantopusTextField(
-                "Max price (cents)",
-                text: $draft.priceMaxCents,
+                "Max price",
+                text: $draft.priceMax,
                 placeholder: "For a price range",
                 state: draft.priceMaxError.map { .error($0) } ?? .default,
-                keyboardType: .numberPad,
-                identifier: "businessCatalog.editor.priceMax"
+                keyboardType: .decimalPad,
+                identifier: "businessCatalog.editor.priceMax",
+                leadingText: "$"
             )
             PantopusTextField(
                 "Price unit",
