@@ -4,8 +4,8 @@
  * feed — small-town papers, television stations — found by the metro's own place names in the last 24 hours.
  *
  * Only metro regions whose 'gdelt' source is on are read, people's places first (seeder_config.last_opened_at), at
- * most MAX_PER_RUN a run, one request every SPACING_MS at least (GDELT asks for one every 5 seconds); after a 429 the
- * process waits BACKOFF_MS before asking again. Kept: English articles from US outlets whose title names one of the
+ * most MAX_PER_RUN a run, each SPACING_MS at least after the previous answer (GDELT asks for one every 5 seconds);
+ * after a 429 the process waits BACKOFF_MS before asking again. Kept: English articles from US outlets whose title names one of the
  * metro's places, not from a blocked site (social networks, aggregators) or a national outlet, at most 10 a metro,
  * newest first. A row is the outlet's own headline with a link to the story at the outlet (rights: brief-only). The
  * articles themselves are never fetched.
@@ -71,8 +71,14 @@ async function readMetro(region, { robotsFor = null } = {}) {
   if (robotsFor && !(await robotsFor(checked)).allowed) throw new Error('robots.txt disallows api.gdeltproject.org');
   const wait = nextAt - Date.now();
   if (wait > 0) await new Promise((resolve) => { setTimeout(resolve, wait); });
-  nextAt = Date.now() + SPACING_MS;
-  const answer = await guardedFetch(checked.href, { accept: 'application/json' });
+  let answer;
+  try {
+    answer = await guardedFetch(checked.href, { accept: 'application/json' });
+  } finally {
+    // GDELT counts its five seconds from the end of the last answer: a request sent as soon as a slow answer (16 s on
+    // the rig) arrived was refused on 2026-12-03, so the next one waits SPACING_MS from here.
+    nextAt = Date.now() + SPACING_MS;
+  }
   if (answer.status === 429) {
     pausedUntil = Date.now() + BACKOFF_MS;
     return null;

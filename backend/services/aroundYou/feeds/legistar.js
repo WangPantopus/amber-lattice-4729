@@ -10,7 +10,7 @@
  */
 
 const { DateTime } = require('luxon');
-const { guardedFetch, checkedUrl } = require('../guardedFetch');
+const { pacedFetch, checkedUrl } = require('../guardedFetch');
 
 const AHEAD_DAYS = 14;
 const ADOPTED_DAYS = 7;
@@ -41,7 +41,7 @@ function secure(link) {
 async function readJson(url, robotsFor) {
   const checked = checkedUrl(url);
   if (robotsFor && !(await robotsFor(checked)).allowed) throw new Error(`robots.txt disallows ${checked.host}`);
-  const answer = await guardedFetch(checked.href, { accept: 'application/json' });
+  const answer = await pacedFetch(checked.href, { accept: 'application/json' });
   if (answer.status !== 200) throw new Error(`HTTP ${answer.status} from ${checked.host}`);
   return JSON.parse(answer.body.toString('utf8'));
 }

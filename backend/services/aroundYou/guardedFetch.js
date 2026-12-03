@@ -233,6 +233,32 @@ async function guardedFetch(address, { accept, timeoutMs = DEADLINE_MS, maxBytes
   }
 }
 
+// ── Pacing ──────────────────────────────────────────────────────────────────
+// At least SITE_SPACING_MS between two requests to one host from this process, so a run of reads (a robots.txt and
+// then the page, a site's several calendars, every Legistar client on webapi.legistar.com, a probe of many feeds) never
+// reads like a burst. Each caller reserves the next free slot for its host, so callers running side by side queue.
+// guardedFetch itself stays unpaced: a story a reader opens never waits on the hourly job's reads.
+const SITE_SPACING_MS = 1000;
+const nextSlotAt = new Map(); // host -> when its last reserved request starts
+async function pacedFetch(address, options) {
+  let host = '';
+  try {
+    host = new URL(address).host.toLowerCase();
+  } catch { /* the guard refuses it below */ }
+  if (host) {
+    const now = Date.now();
+    const startAt = Math.max(now, (nextSlotAt.get(host) || 0) + SITE_SPACING_MS);
+    nextSlotAt.set(host, startAt);
+    if (nextSlotAt.size > 2000) {
+      // Hosts whose last request is more than a spacing ago no longer hold anyone back.
+      for (const [key, at] of nextSlotAt) if (at < now - SITE_SPACING_MS) nextSlotAt.delete(key);
+    }
+    if (startAt > now) await new Promise((resolve) => { setTimeout(resolve, startAt - now); });
+  }
+  return guardedFetch(address, options);
+}
+
 module.exports = {
-  guardedFetch, GuardError, publicAddress, checkedUrl, siteOf, USER_AGENT, MAX_BYTES, DEADLINE_MS, MAX_REDIRECTS,
+  guardedFetch, pacedFetch, GuardError, publicAddress, checkedUrl, siteOf, USER_AGENT, MAX_BYTES, DEADLINE_MS,
+  MAX_REDIRECTS, SITE_SPACING_MS,
 };

@@ -36,7 +36,7 @@ const {
 } = require('../ai/llm');
 const { aroundYouSourceFinderEnabled } = require('../../utils/featureFlags');
 const { stateName, resolveUsState } = require('../../utils/usState');
-const { guardedFetch, checkedUrl, siteOf } = require('./guardedFetch');
+const { pacedFetch, checkedUrl, siteOf } = require('./guardedFetch');
 const { stateOutlet } = require('./stateOutlets');
 const { placeName } = require('./feeds/place');
 const {
@@ -296,23 +296,6 @@ function robotsAllows(rules, url) {
 const CONVENTIONAL_FEEDS = ['/feed/', '/search/?f=rss'];
 // Where most chamber, library and city sites keep their calendar file (The Events Calendar for WordPress).
 const CONVENTIONAL_CALENDARS = ['/events/?ical=1', '/events/list/?ical=1'];
-
-// At least a second between two requests to one site, so a check never reads like a burst.
-const SITE_SPACING_MS = 1000;
-const lastRequestAt = new Map();
-async function pacedFetch(address, options) {
-  let host = '';
-  try {
-    host = new URL(address).host.toLowerCase();
-  } catch { /* the guard refuses it below */ }
-  if (host) {
-    const wait = (lastRequestAt.get(host) || 0) + SITE_SPACING_MS - Date.now();
-    lastRequestAt.set(host, Date.now() + Math.max(wait, 0));
-    if (wait > 0) await new Promise((resolve) => { setTimeout(resolve, wait); });
-    if (lastRequestAt.size > 2000) lastRequestAt.clear();
-  }
-  return guardedFetch(address, options);
-}
 
 const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, text/calendar, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5';
 const PAYWALL_SIGNS = [
