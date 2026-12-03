@@ -14,7 +14,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { GeoCache } = require('../../utils/geoCache');
-const { escapeIlike } = require('../../utils/escapeIlike');
+const { ilikeContains } = require('../../utils/escapeIlike');
 const { isUuid, isIsoTime, finiteNumber, invalidPosition } = require('../../utils/pagingValues');
 const s3 = require('../s3Service');
 const {
@@ -508,7 +508,7 @@ async function browseListings({
       .select(LISTING_BROWSE_SELECT)
       .eq('status', 'active')
       .is('archived_at', null)
-      .or(`title.ilike.%${escapeIlike(trimmed)}%,description.ilike.%${escapeIlike(trimmed)}%`);
+      .or(`title.ilike.${ilikeContains(trimmed)},description.ilike.${ilikeContains(trimmed)}`);
 
     // Re-apply bounding box
     if (south != null) fuzzyQuery = fuzzyQuery.gte('latitude', searchBounds.south);
@@ -607,7 +607,7 @@ async function browseListings({
         .eq('status', 'active')
         .is('archived_at', null)
         .is('latitude', null)
-        .or(`title.ilike.%${escapeIlike(trimmed)}%,description.ilike.%${escapeIlike(trimmed)}%`);
+        .or(`title.ilike.${ilikeContains(trimmed)},description.ilike.${ilikeContains(trimmed)}`);
 
       if (category) fuzzyRemote = fuzzyRemote.eq('category', category);
       if (listingType) fuzzyRemote = fuzzyRemote.eq('listing_type', listingType);
