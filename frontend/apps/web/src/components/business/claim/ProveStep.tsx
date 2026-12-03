@@ -231,7 +231,7 @@ function PhoneProof({ businessId, candidate, method, onProved, onOtherWay }: {
     setRefusal(null);
     setCode('');
     try {
-      const answer = await startPhoneCode(businessId, { ...proofTarget(candidate), channel: how });
+      const answer = await startPhoneCode(businessId, { ...proofTarget(candidate, method), channel: how });
       setSent(answer);
       setChannel(answer.channel || how);
     } catch (e) {
@@ -335,7 +335,7 @@ function DomainProof({ businessId, candidate, onProved, onOtherWay }: {
     setRefusal(null);
     setCode('');
     try {
-      setSent(await startDomainCode(businessId, { email: email.trim(), ...proofTarget(candidate) }));
+      setSent(await startDomainCode(businessId, { email: email.trim(), ...proofTarget(candidate, 'domain_email') }));
     } catch (e) {
       setRefusal(refusalOf(e));
     } finally {
@@ -431,7 +431,7 @@ function DnsProof({ businessId, candidate, onProved, onOtherWay }: {
     setBusy(true);
     setRefusal(null);
     try {
-      setStarted(await startDns(businessId, { ...proofTarget(candidate), ...(candidate.website_domain ? { domain: candidate.website_domain } : {}) }));
+      setStarted(await startDns(businessId, { ...proofTarget(candidate, 'dns_txt'), ...(candidate.website_domain ? { domain: candidate.website_domain } : {}) }));
     } catch (e) {
       setRefusal(refusalOf(e));
     } finally {
@@ -544,7 +544,7 @@ function MailProof({ businessId, candidate, onProved, onOtherWay, onLater }: {
     setBusy(true);
     setRefusal(null);
     try {
-      setSent(await startMailCode(businessId, proofTarget(candidate)));
+      setSent(await startMailCode(businessId, proofTarget(candidate, 'mail_code')));
     } catch (e) {
       setRefusal(refusalOf(e));
     } finally {
