@@ -41,7 +41,7 @@ const NO_LABEL = 'No licence shown on the dataset page';
  *   national       true: a national file, kept only for the states in scope (PUBLIC_RECORDS_STATES)
  *   fetch          'download' (the job fetches it) | 'manual' (an operator downloads it; the CLI reads the file)
  *   files          what is read, each with its own page and terms
- *   terms_verified the loader refuses a source without it
+ *   terms_verified the loader refuses a source without it (the local CLI can pass --allow-unverified-terms)
  *   legal_check    true: listed for the founder's legal check before production (LEGAL_CHECK below says why)
  */
 const SOURCES = {
@@ -214,7 +214,7 @@ const SOURCES = {
         terms: { licence: NO_LABEL, read_on: '2026-12-02' },
       },
     },
-    terms_verified: true,
+    terms_verified: false,
     legal_check: true,
   },
 
@@ -238,7 +238,7 @@ const SOURCES = {
         terms: { licence: NO_LABEL, read_on: '2026-12-02' },
       },
     },
-    terms_verified: true,
+    terms_verified: false,
     legal_check: true,
   },
 
@@ -311,7 +311,7 @@ const SOURCES = {
         },
       },
     },
-    terms_verified: true,
+    terms_verified: false,
     legal_check: true,
   },
 
@@ -358,7 +358,7 @@ const SOURCES = {
         terms: { licence: NO_LABEL, read_on: '2026-12-02' },
       },
     },
-    terms_verified: true,
+    terms_verified: false,
     legal_check: true,
   },
 
@@ -402,7 +402,11 @@ const SKIPPED = [
     + 'each needs the founder\'s approval to buy' },
 ];
 
-/** What the founder's legal check before production covers (plan §8), for the sources listed here. */
+/**
+ * What the founder's legal check before production covers (plan §8), for the sources listed here. The four whose pages
+ * show no licence at all (or_sos, ny_dos, wa_del_childcare, fl_sunbiz) stay `terms_verified: false` until that check
+ * flips them: the nightly job refuses them. The L&I bond file is loaded meanwhile, as 07-data-design §2.1 decided.
+ */
 const LEGAL_CHECK = [
   { source: 'wa_lni_contractor', file: 'bond', why: 'data.wa.gov shows no licence label on bzff-4fmt; treated like its public-domain sister files' },
   { source: 'or_sos', file: 'active', why: 'data.oregon.gov shows no licence label on tckn-sxa6' },
