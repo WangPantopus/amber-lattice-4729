@@ -82,12 +82,22 @@ async function readGauges(regions, { robotsFor = null, now = Date.now() } = {}) 
     boxes.set(state, union(boxes.get(state), boxOf(region)));
   }
   const kept = new Map();
+  let lastError = null;
+  let read = 0;
   for (const box of boxes.values()) {
     const params = new URLSearchParams({
       'bbox.xmin': box.minLng.toFixed(3), 'bbox.ymin': box.minLat.toFixed(3),
       'bbox.xmax': box.maxLng.toFixed(3), 'bbox.ymax': box.maxLat.toFixed(3), srid: 'EPSG_4326',
     });
-    const data = await readJson(`${API}?${params}`, robotsFor);
+    // One state's read failing leaves the other states' rivers in this run.
+    let data;
+    try {
+      data = await readJson(`${API}?${params}`, robotsFor);
+      read += 1;
+    } catch (err) {
+      lastError = err;
+      continue;
+    }
     for (const gauge of Array.isArray(data?.gauges) ? data.gauges : []) {
       const level = levels(gauge, now);
       if (!gauge.lid || !(level.now || level.ahead)) continue;
@@ -98,17 +108,18 @@ async function readGauges(regions, { robotsFor = null, now = Date.now() } = {}) 
       });
     }
   }
+  if (!read && lastError) throw lastError;
   // Flood stages and what flooding there does, for the highest gauges first.
   const list = [...kept.values()].sort((a, b) => Math.max(b.level.now, b.level.ahead) - Math.max(a.level.now, a.level.ahead));
-  let read = 0;
+  let detailed = 0;
   for (const gauge of list) {
     const known = details.get(gauge.lid);
     if (known && now - known.at < DETAIL_KEEP_MS) {
       Object.assign(gauge, known.value);
       continue;
     }
-    if (read >= DETAILS_PER_RUN) continue;
-    read += 1;
+    if (detailed >= DETAILS_PER_RUN) continue;
+    detailed += 1;
     try {
       const detail = await readJson(`${API}/${encodeURIComponent(gauge.lid)}`, robotsFor);
       const value = {
