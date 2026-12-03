@@ -103,9 +103,31 @@ class BusinessFileViewModel
         fun respond(
             key: String,
             text: String,
-        ) = act(key, ACTION_RESPOND, text.trim().take(MAX_RESPONSE), "Your reply is on your page")
+        ) = act(key, ACTION_RESPOND, text.trim().take(MAX_RESPONSE), "Your answer is on your page")
 
-        fun unrespond(key: String) = act(key, ACTION_UNRESPOND, null, "Reply removed")
+        fun unrespond(key: String) = act(key, ACTION_UNRESPOND, null, "Answer removed")
+
+        /**
+         * The licence, bond and insurance group's Confirm: every line in turn, each PATCH awaited before the next, under
+         * one busy state for the group; the first refusal stops it and is said.
+         */
+        fun confirmAll(keys: List<String>) {
+            if (_busyKey.value != null || keys.isEmpty()) return
+            viewModelScope.launch {
+                _busyKey.value = keys.first()
+                for (key in keys) {
+                    val body = BusinessFilePatchRequest(key = key, action = ACTION_CONFIRM, value = null)
+                    when (val result = claims.updateBusinessFile(businessId, body)) {
+                        is NetworkResult.Success -> _state.update { BusinessFileUiState.Loaded(result.data.lines) }
+                        is NetworkResult.Failure -> {
+                            _toast.value = ClaimRefusal.from(result.error).message
+                            break
+                        }
+                    }
+                }
+                _busyKey.value = null
+            }
+        }
 
         fun dismissToast() {
             _toast.value = null

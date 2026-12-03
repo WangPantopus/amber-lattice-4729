@@ -111,6 +111,7 @@ fun BusinessFileScreen(
                         actions =
                             FileActions(
                                 onConfirm = viewModel::confirm,
+                                onConfirmAll = viewModel::confirmAll,
                                 onFix = { fixing = it },
                                 onHide = viewModel::hide,
                                 onUnhide = viewModel::unhide,
@@ -170,6 +171,7 @@ private fun FileLoading() {
 /** What a file line's buttons do. */
 private data class FileActions(
     val onConfirm: (String) -> Unit,
+    val onConfirmAll: (List<String>) -> Unit,
     val onFix: (BusinessFileLine) -> Unit,
     val onHide: (String) -> Unit,
     val onUnhide: (String) -> Unit,
@@ -200,7 +202,7 @@ private fun FileLoaded(
             color = PantopusColors.appTextSecondary,
         )
         if (state.official.isNotEmpty()) {
-            OfficialGroup(state.official, busyKey, actions.onConfirm, actions.onRespond, actions.onUnrespond)
+            OfficialGroup(state.official, busyKey, actions.onConfirmAll, actions.onRespond, actions.onUnrespond)
         }
         state.others.forEach { line ->
             LineCard(line, busy = busyKey == line.key, actions.onConfirm, actions.onFix, actions.onHide, actions.onUnhide)
@@ -218,7 +220,7 @@ private fun FileLoaded(
 private fun OfficialGroup(
     lines: List<BusinessFileLine>,
     busyKey: String?,
-    onConfirm: (String) -> Unit,
+    onConfirmAll: (List<String>) -> Unit,
     onRespond: (BusinessFileLine) -> Unit,
     onUnrespond: (String) -> Unit,
 ) {
@@ -262,7 +264,7 @@ private fun OfficialGroup(
         } else {
             PrimaryButton(
                 title = "Confirm",
-                onClick = { lines.filter { it.status != STATUS_CONFIRMED }.forEach { onConfirm(it.key) } },
+                onClick = { onConfirmAll(lines.filter { it.status != STATUS_CONFIRMED }.map { it.key }) },
                 isLoading = busyKey != null && lines.any { it.key == busyKey },
                 modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s2).testTag("businessFile.official.confirm"),
             )
