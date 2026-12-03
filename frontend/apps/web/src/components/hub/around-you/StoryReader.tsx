@@ -5,17 +5,18 @@
 // still being written asks the server to hold the answer until it is (`wait`), showing the sources meanwhile; a brief
 // that can't be written leaves the original reporting. Its post carries the conversation (Locals talking), saves and
 // reposts. Prev / Next follow the list it was opened from; on a phone a sideways swipe does the same.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, MoreHorizontal, Share2 } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { StoryCard, StoryDetail, StorySource, SourceFeedbackReason, StoryTopicId } from '@pantopus/api';
 import { buildCanonicalShareUrlForPost } from '@pantopus/utils';
+import ProfileMenu from '@/components/profile/public/ProfileMenu';
 import ReportModal from '@/components/ui/ReportModal';
 import { toast } from '@/components/ui/toast-store';
 import { SAVED_POSTS_PATH, SAVED_TOAST, UNSAVED_TOAST } from '@/components/feed/feedToasts';
 import { usePostDetail } from '@/hooks/usePostDetail';
-import { aroundStoryKey, aroundStoryQuery, patchAroundYouStoryEverywhere } from '@/lib/aroundYou';
+import { aroundStoryKey, aroundStoryQuery, patchAroundYouStoryEverywhere, takeAskedStory } from '@/lib/aroundYou';
 import StoryArticle from './StoryArticle';
 import StoryLocals, { usePatchStoryPost } from './StoryLocals';
 import { PAPERS, SIZES, useReaderSettings } from './readerSettings';
@@ -26,16 +27,26 @@ export interface StoryStep { id: string; headline: string; card?: StoryCard | nu
 
 const MUTABLE_FALLBACK = new Set(['politics', 'crime', 'sports']);
 
-/** The Aa band: paper and text size. */
-export function ReaderControls({ onClose }: { onClose: () => void }) {
+/** The Aa band: paper and text size. Escape closes it, giving the focus back to its Aa button (`trigger`). */
+export function ReaderControls({ onClose, trigger }: { onClose: () => void; trigger?: RefObject<HTMLElement | null> }) {
   const { paper, size, setPaper, setSize } = useReaderSettings();
   const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus({ preventScroll: true });
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } };
+  }, []);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      const inside = ref.current?.contains(document.activeElement) ?? false;
+      close.current();
+      if (inside) trigger?.current?.focus({ preventScroll: true });
+    };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  }, [trigger]);
   const swatch: Record<string, string> = {
     light: 'bg-white text-gray-900 border-gray-300',
     sepia: 'bg-[#FAF6EE] text-[#231D15] border-[#D6C7AE]',
@@ -88,56 +99,37 @@ export function ReaderControls({ onClose }: { onClose: () => void }) {
   );
 }
 
-function ChromeButton({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { children: ReactNode }) {
+const CHROME_BUTTON = 'inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--p-border)] px-2.5 text-xs font-semibold text-[var(--p-ink-sec)] transition hover:bg-[var(--p-surface-raised)] disabled:opacity-50';
+
+function ChromeButton({ children, className = '', ...props }: React.ComponentProps<'button'>) {
   return (
-    <button
-      type="button"
-      {...props}
-      className={`inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--p-border)] px-2.5 text-xs font-semibold text-[var(--p-ink-sec)] transition hover:bg-[var(--p-surface-raised)] disabled:opacity-50 ${props.className ?? ''}`}
-    >
+    <button type="button" {...props} className={`${CHROME_BUTTON} ${className}`}>
       {children}
     </button>
   );
 }
 
-/** The story's own ⋯: mute its topic (when it may be muted) and report it. */
-function MoreMenu({ topic, topicLabel, mutable, onMute, onReport }: {
-  topic: string;
+/**
+ * The story's own ⋯: mute its topic (when it may be muted) and report it. The app's small menu (arrow keys; Escape,
+ * Tab, a choice or a click elsewhere close it and give the focus back to ⋯), drawn on the reader's paper.
+ */
+function MoreMenu({ topicLabel, mutable, onMute, onReport }: {
   topicLabel: string;
   mutable: boolean;
   onMute: () => void;
   onReport: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    ref.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
-    const onPointer = (event: MouseEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); } };
-    document.addEventListener('mousedown', onPointer);
-    document.addEventListener('keydown', onKey, true);
-    return () => { document.removeEventListener('mousedown', onPointer); document.removeEventListener('keydown', onKey, true); };
-  }, [open]);
-  const item = 'block w-full px-3.5 py-2.5 text-left text-sm font-medium text-[var(--p-ink)] hover:bg-[var(--p-surface-raised)]';
   return (
-    <div ref={ref} className="relative">
-      <ChromeButton onClick={() => setOpen((value) => !value)} aria-haspopup="menu" aria-expanded={open} aria-label="More" className="px-2">
-        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-      </ChromeButton>
-      {open ? (
-        <div role="menu" className="absolute right-0 top-full z-40 mt-1 w-56 rounded-xl border border-[var(--p-border)] bg-[var(--p-surface)] py-1 shadow-xl" data-topic={topic}>
-          {mutable ? (
-            <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); onMute(); }}>
-              Mute {topicLabel}
-            </button>
-          ) : null}
-          <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); onReport(); }}>
-            Report story
-          </button>
-        </div>
-      ) : null}
-    </div>
+    <ProfileMenu
+      ariaLabel="More"
+      menuLabel="Story options"
+      trigger={<MoreHorizontal className="h-4 w-4" aria-hidden="true" />}
+      triggerClassName={`${CHROME_BUTTON} px-2`}
+      items={[
+        ...(mutable ? [{ key: 'mute', label: `Mute ${topicLabel}`, onSelect: onMute }] : []),
+        { key: 'report', label: 'Report story', onSelect: onReport },
+      ]}
+    />
   );
 }
 
@@ -181,6 +173,7 @@ export default function StoryReader({
   const [controlsOpen, setControlsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const aaRef = useRef<HTMLButtonElement>(null);
 
   // The story; then, while its brief is being written, the same read held by the server until it is.
   const detail = useQuery<StoryDetail>({ ...aroundStoryQuery(account, storyId) });
@@ -228,15 +221,17 @@ export default function StoryReader({
     else window.scrollTo({ top: 0 });
   }, [storyId, layout]);
 
-  // When the reader changes story (a row in two panes, Prev / Next), the focus goes to the new headline, so keyboard
-  // and screen reader users land on what they asked for; the first story shown needs no move.
+  // A story the person opened (a row, a brief, Prev / Next) or one the reader moved to (Back and Forward between
+  // stories) takes the focus to its headline once it is drawn, so keyboard and screen reader users land on what they
+  // asked for. A story reached by its address alone keeps the page's own start.
   const shownStory = useRef<string | null>(null);
-  const headlineReady = Boolean(data?.story ?? card);
+  const headlineReady = (data?.story ?? card)?.id === storyId;
   useEffect(() => {
     if (!headlineReady) return;
     const previous = shownStory.current;
     shownStory.current = storyId;
-    if (previous === null || previous === storyId) return;
+    const asked = takeAskedStory(storyId);
+    if (!asked && (previous === null || previous === storyId)) return;
     document.getElementById(`aym-headline-${storyId}`)?.focus({ preventScroll: true });
   }, [storyId, headlineReady]);
 
@@ -355,6 +350,7 @@ export default function StoryReader({
     <article
       className={`aym-paper aym-reader ${layout === 'pane' ? 'flex h-full min-h-0 flex-col' : 'min-h-[calc(100dvh-3.5rem)]'}`}
       data-paper={attribute}
+      data-layout={layout}
       aria-label={story ? story.headline : 'Story'}
       data-testid="storyReader"
     >
@@ -375,6 +371,7 @@ export default function StoryReader({
           </div>
           <div className="flex flex-shrink-0 items-center gap-1.5">
             <ChromeButton
+              ref={aaRef}
               onClick={() => setControlsOpen((value) => !value)}
               aria-expanded={controlsOpen}
               aria-label="Reading settings"
@@ -383,25 +380,26 @@ export default function StoryReader({
             >
               Aa
             </ChromeButton>
-            <ChromeButton onClick={() => { void toggleSave(); }} disabled={!post} aria-pressed={saved} data-testid="storySave" className={saved ? 'text-[var(--p-primary)]' : ''}>
+            {/* The word says the state ("Save" / "Saved"), so it is no toggle; on a phone it is read, not shown. */}
+            <ChromeButton onClick={() => { void toggleSave(); }} disabled={!post} data-testid="storySave" data-saved={saved ? 'true' : 'false'} className={saved ? 'text-[var(--p-primary)]' : ''}>
               {saved ? <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" /> : <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />}
-              <span className="hidden sm:inline">{saved ? 'Saved' : 'Save'}</span>
+              <span className="sr-only sm:not-sr-only">{saved ? 'Saved' : 'Save'}</span>
             </ChromeButton>
             <ChromeButton onClick={() => { void share(); }} disabled={!story} aria-label="Share" data-testid="storyShare">
               <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Share</span>
             </ChromeButton>
             {story && post ? (
-              <MoreMenu topic={story.topic} topicLabel={story.topic_label} mutable={mutable && Boolean(onMuteTopic)} onMute={mute} onReport={() => setReportOpen(true)} />
+              <MoreMenu topicLabel={story.topic_label} mutable={mutable && Boolean(onMuteTopic)} onMute={mute} onReport={() => setReportOpen(true)} />
             ) : null}
           </div>
         </div>
-        {controlsOpen ? <ReaderControls onClose={() => setControlsOpen(false)} /> : null}
+        {controlsOpen ? <ReaderControls onClose={() => setControlsOpen(false)} trigger={aaRef} /> : null}
       </div>
 
       <div
         ref={scrollRef}
-        className={layout === 'pane' ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain' : ''}
+        className={layout === 'pane' ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-pb-28' : ''}
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
       >

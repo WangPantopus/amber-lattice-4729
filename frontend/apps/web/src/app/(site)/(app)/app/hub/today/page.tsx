@@ -426,7 +426,7 @@ export default function HubTodayPage() {
   const edition = showAround && magazine ? `${townOf(magazine.place_label)} · ${magazine.date_label}` : null;
   const todayTop = reading ? null : (
     <>
-      <div className={`flex items-center justify-between gap-3 ${split ? 'mb-3' : 'mb-5'}`}>
+      <div className={`relative flex items-center justify-between gap-3 ${split ? 'mb-3' : 'mb-5'}`}>
         <div className="flex min-w-0 items-center gap-3">
           {!isTab && (
             <button
@@ -463,7 +463,9 @@ export default function HubTodayPage() {
   );
 
   return (
-    <div className={`min-h-screen bg-app ${split ? '' : 'pb-16'}`}>
+    // Two panes fill the window under the app's header exactly (the shell's main already sits below it), so the page
+    // itself never scrolls; the panes do.
+    <div className={`bg-app ${split ? 'min-h-[calc(100dvh-3.5rem)]' : 'min-h-screen pb-16'}`}>
       <div className={split ? 'mx-auto max-w-[1480px] lg:px-6' : reading ? 'max-w-3xl mx-auto sm:px-4 sm:py-6' : 'max-w-3xl mx-auto px-4 py-6'}>
         {split ? null : todayTop}
         {loneStory && routeStory ? (

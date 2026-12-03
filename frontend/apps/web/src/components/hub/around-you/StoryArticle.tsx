@@ -11,6 +11,7 @@ import type {
   SourceFeedbackReason, StoryActionItem, StoryBrief, StoryCard, StorySource, StoryTimelineEntry,
 } from '@pantopus/api';
 import { dayLabel, publishedLabel, readTimeLabel, shortAgo, whenLabel } from '@/lib/aroundYou';
+import ProfileMenu from '@/components/profile/public/ProfileMenu';
 import StoryHero from './StoryHero';
 import { addedToCalendar, downloadIcs, rememberAdded } from './calendar';
 import type { Paper } from './readerSettings';
@@ -46,7 +47,8 @@ function Cited({ text, storyId, sources }: { text: string; storyId: string; sour
         onClick={() => {
           const card = document.getElementById(sourceAnchor(storyId, n));
           if (!card) return;
-          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+          card.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' });
           card.classList.remove('aym-cite-flash');
           // Restart the flash when the same source is cited twice in a row.
           void card.offsetWidth;
@@ -183,52 +185,29 @@ function SourceMenu({ source, onFeedback }: {
   source: StorySource;
   onFeedback: (source: StorySource, reason: SourceFeedbackReason) => Promise<boolean>;
 }) {
-  const [open, setOpen] = useState(false);
   const [sent, setSent] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    ref.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
-    const onPointer = (event: MouseEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); } };
-    document.addEventListener('mousedown', onPointer);
-    document.addEventListener('keydown', onKey, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointer);
-      document.removeEventListener('keydown', onKey, true);
-    };
-  }, [open]);
+  // The app's small menu (arrow keys; Escape, Tab, a choice or a click elsewhere close it and give the focus back to ⋯).
+  // Once a reason is sent the button rests (✓); the focus moves to the source's own link rather than being lost.
+  const send = (reason: SourceFeedbackReason) => {
+    void onFeedback(source, reason).then((ok) => {
+      if (!ok) return;
+      if (ref.current?.contains(document.activeElement)) {
+        ref.current.closest('li')?.querySelector<HTMLElement>('a[href]')?.focus({ preventScroll: true });
+      }
+      setSent(true);
+    });
+  };
   return (
-    <div ref={ref} className="relative flex-shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
+    <div ref={ref} className="flex-shrink-0">
+      <ProfileMenu
+        ariaLabel={sent ? `Thanks, ${source.outlet_name} was reported` : `More about ${source.outlet_name}`}
+        menuLabel="Tell us about this source"
         disabled={sent}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={sent ? `Thanks, ${source.outlet_name} was reported` : `More about ${source.outlet_name}`}
-        className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--p-ink-muted)] hover:bg-[var(--p-surface-sunken)] disabled:opacity-50"
-      >
-        {sent ? <Check className="h-4 w-4" aria-hidden="true" /> : <MoreHorizontal className="h-4 w-4" aria-hidden="true" />}
-      </button>
-      {open ? (
-        <div role="menu" aria-label="Tell us about this source" className="absolute right-0 top-full z-30 mt-1 w-48 rounded-xl border border-[var(--p-border)] bg-[var(--p-surface)] py-1 shadow-xl">
-          {FEEDBACK.map((item) => (
-            <button
-              key={item.reason}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                void onFeedback(source, item.reason).then((ok) => { if (ok) setSent(true); });
-              }}
-              className="block w-full px-3.5 py-2.5 text-left text-sm font-medium text-[var(--p-ink)] hover:bg-[var(--p-surface-raised)]"
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
+        trigger={sent ? <Check className="h-4 w-4" aria-hidden="true" /> : <MoreHorizontal className="h-4 w-4" aria-hidden="true" />}
+        triggerClassName="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--p-ink-muted)] hover:bg-[var(--p-surface-sunken)] disabled:opacity-50"
+        items={FEEDBACK.map((item) => ({ key: item.reason, label: item.label, onSelect: () => send(item.reason) }))}
+      />
     </div>
   );
 }

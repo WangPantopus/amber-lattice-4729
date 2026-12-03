@@ -63,7 +63,7 @@ function Counts({ card, lead = false }: { card: StoryCard; lead?: boolean }) {
   const replies = post.comment_count ?? 0;
   const reposts = post.share_count ?? 0;
   const parts: ReactNode[] = [];
-  if (total > 0) parts.push(<span key="r"><span aria-hidden="true">{emoji}</span> {total}<span className="sr-only"> reactions</span></span>);
+  if (total > 0) parts.push(<span key="r"><span aria-hidden="true">{emoji}</span> {total}<span className="sr-only">{total === 1 ? ' reaction' : ' reactions'}</span></span>);
   if (replies > 0) {
     parts.push(
       <span key="c" className="inline-flex items-center gap-1">
@@ -72,7 +72,7 @@ function Counts({ card, lead = false }: { card: StoryCard; lead?: boolean }) {
       </span>,
     );
   }
-  if (lead && reposts > 0) parts.push(<span key="s" className="inline-flex items-center gap-1"><Repeat2 className="h-3 w-3" aria-hidden="true" />{reposts}<span className="sr-only"> reposts</span></span>);
+  if (lead && reposts > 0) parts.push(<span key="s" className="inline-flex items-center gap-1"><Repeat2 className="h-3 w-3" aria-hidden="true" />{reposts}<span className="sr-only">{reposts === 1 ? ' repost' : ' reposts'}</span></span>);
   return parts.length ? <>{parts}</> : null;
 }
 
@@ -171,7 +171,8 @@ function LeadCard({ card, now, selected, onOpen }: {
           selected ? 'border-primary-600 ring-2 ring-primary-600/25' : 'border-app'
         }`}
       >
-        <div className="aym-paper bg-transparent p-3 pb-0" data-paper="auto">
+        {/* The picture repeats what the card says (its headline, its figure), so the link reads only the words. */}
+        <div className="aym-paper bg-transparent p-3 pb-0" data-paper="auto" aria-hidden="true">
           <StoryHero hero={card.hero} compact paper={paper} headline={card.headline} />
         </div>
         <div className="p-4">
@@ -246,7 +247,7 @@ function UpcomingShelf({ items, town, onOpenStory }: { items: MagazineUpcoming[]
         <h2 className="m-0 text-[11px] font-bold uppercase tracking-wider text-app-text-secondary">Coming up around {town}</h2>
         <span className="text-[11px] font-semibold text-app-text-muted">Local calendars</span>
       </div>
-      <ul className="aym-no-scrollbar -mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-1" data-no-swipe>
+      <ul className="aym-no-scrollbar -mx-1 -mt-1 flex snap-x scroll-px-1 gap-2.5 overflow-x-auto px-1 pb-1 pt-1" data-no-swipe>
         {items.map((item) => {
           const { day, date } = shelfDay(item.starts_at, item.timezone);
           const isAdded = added.has(`upcoming-${item.id}`);
@@ -302,7 +303,7 @@ function StateShelf({ label, cards, selectedId, onOpen }: {
   return (
     <section aria-label={`Across ${label}`}>
       <h2 className={SECTION}>Across {label}</h2>
-      <ul className={many ? 'aym-no-scrollbar -mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-1' : ''} data-no-swipe>
+      <ul className={many ? 'aym-no-scrollbar -mx-1 -mt-1 flex snap-x scroll-px-1 gap-2.5 overflow-x-auto px-1 pb-1 pt-1' : ''} data-no-swipe>
         {cards.map((card) => {
           const source = card.sources_preview[0];
           const access = source ? (source.access === 'subscription' ? 'Subscription' : source.access === 'official' ? 'Official' : 'Free') : null;
@@ -393,7 +394,7 @@ function MoreLoader({ hasNext, loading, onMore, testId }: { hasNext: boolean; lo
 
 function ChipsRow({ topics, active, onChange }: { topics: Magazine['topics']; active: string; onChange: (id: string) => void }) {
   return (
-    <div role="group" aria-label="Topics" data-testid="aroundYouLists" className="aym-no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
+    <div role="group" aria-label="Topics" data-testid="aroundYouLists" className="aym-no-scrollbar -mx-1 -my-1 flex gap-1.5 overflow-x-auto px-1 pb-1.5 pt-1">
       {topics.map((topic) => (
         <button
           key={topic.id}

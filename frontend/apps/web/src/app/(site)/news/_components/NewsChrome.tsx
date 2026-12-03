@@ -10,7 +10,7 @@ import type { NewsCrumb } from '@/lib/site/news';
 /** The top bar, as wide as the page's own column (`wide`: /news's). */
 export function NewsNav({ wide = false }: { wide?: boolean }) {
   return (
-    <nav className="sticky top-0 z-50 border-b border-app-border-subtle bg-app-surface/90 backdrop-blur-md" aria-label="Pantopus">
+    <nav className="sticky top-0 z-50 border-b border-app-border-subtle bg-app-surface/90 backdrop-blur-md" aria-label="Pantopus News">
       <div className={`mx-auto flex h-16 items-center justify-between gap-3 px-4 sm:px-6 ${wide ? 'max-w-4xl' : 'max-w-3xl'}`}>
         <Link prefetch={false} href="/" className="flex min-w-0 items-center gap-2.5">
           <PantopusMark size={28} className="flex-shrink-0" />

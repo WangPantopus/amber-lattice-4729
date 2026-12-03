@@ -76,13 +76,15 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
           onTilesFailed={() => setDrawn(true)}
           // The reader's map names the pin's source beside the tiles' credit; a card's tiles already credit OSM.
           credit={compact ? null : hero.attribution ?? null}
+          decorative={compact}
         />
       ) : null}
     </>
   );
   return (
     <div
-      className={`aym-map relative overflow-hidden rounded-2xl border border-[var(--p-border)] ${compact ? 'h-40' : 'h-52 md:h-64'}`}
+      // isolate: the map's own layers (Leaflet's 400s, the pills' 500) stay inside it, under the reader's sticky bar.
+      className={`aym-map relative isolate overflow-hidden rounded-2xl border border-[var(--p-border)] ${compact ? 'h-40' : 'h-52 md:h-64'}`}
       data-paper={paper}
       data-testid="storyHeroMap"
     >
@@ -182,7 +184,8 @@ function MediaHero({ hero, compact }: { hero: Extract<Hero, { kind: 'licensed_me
         <img src={item.url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" decoding="async" referrerPolicy="no-referrer" {...load} />
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={item.url} alt={item.alt} className="relative h-full w-full object-contain" decoding="async" referrerPolicy="no-referrer" {...load} />
-        {items.length > 1 ? (
+        {/* A card shows the first picture only: the card itself opens the story. */}
+        {items.length > 1 && !compact ? (
           <>
             <button
               type="button"

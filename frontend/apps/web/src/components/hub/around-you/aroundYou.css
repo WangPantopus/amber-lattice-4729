@@ -218,7 +218,32 @@ html[data-aym-paper='dark'] .aym-reader[data-paper='auto'] {
 
 @media (prefers-reduced-motion: reduce) {
   .aym-cite-flash, .aym-shimmer, .aym-pin > span:first-child { animation: none; }
+  /* The cited source still stands out, without moving. */
+  .aym-cite-flash { box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.45); }
 }
+
+/* A focused control never rests under the app's fixed header or a phone's tab bar, nor, in a phone's reader, under
+   the reader's own top bar or the reply box: the window keeps that much room when it brings a focused control into
+   view. Two panes scroll inside themselves and keep their own room (AroundYouView). */
+html:has([data-testid='todayAtHome']),
+html:has(.aym-reader[data-layout='public']) {
+  scroll-padding-top: 4.5rem;
+  scroll-padding-bottom: 5.5rem;
+}
+html:has(.aym-reader[data-layout='page']) {
+  scroll-padding-top: 7.5rem;
+  scroll-padding-bottom: 14rem;
+}
+
+/* The reply thread is the app's own; in the reader its box shows where the typing goes, and Delete reads clearly. */
+.aym-thread :has(> textarea:focus-visible) {
+  border-color: rgb(var(--accent-primary-fill));
+  box-shadow: 0 0 0 1px rgb(var(--accent-primary-fill));
+}
+/* The app's small menus (story ⋯, source ⋯) mark the focused choice with a ring on the paper, not a faint tint. */
+.aym-paper [role='menuitem']:focus-visible { outline: 2px solid rgb(var(--accent-primary-fill)); outline-offset: -2px; }
+.aym-thread .text-red-400 { color: rgb(var(--hue-red-text-600)); }
+.aym-thread .hover\:text-red-500:hover { color: rgb(var(--hue-red-text-700)); }
 
 /* The app's own tokens inside the paper, so app components reused in the reader (the reply thread, made-up names)
    take the paper's look. Generated from src/app/globals.css (light and dark); sepia is light on the sepia surfaces.
