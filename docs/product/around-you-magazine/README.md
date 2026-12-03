@@ -397,12 +397,17 @@ databases.
 ### Before `feature/around-you-redesign` goes into `dev`
 
 1. Its three migrations (names ending `_around_you_tiers.sql`, `_around_you_stories.sql` and
-   `_around_you_tiers_pilot_sources.sql`) must sort after every migration on `dev`. Their date prefixes are moved
-   when `dev` is merged into this branch (`dev` already has one dated `20261203011500`, after the build's
-   `20261202230100`–`20261202235500`). Check again just before the PR:
-   `git ls-tree --name-only origin/dev supabase/migrations | tail -3` must list nothing dated after them. If it does,
-   rename the three (they have reached only local databases) so they sort last, in the same order. Then the deploy's
-   `supabase db push` takes them without `--include-all`.
+   `_around_you_tiers_pilot_sources.sql`) must sort after every migration on `dev`.
+   - **The coordinator renames the three once,** as the last step before the PR into `dev`. They sort after `dev`'s
+     newest migration at that moment (on December 3, `20261203011500`, so later), keeping their order and suffixes.
+     The coordinator also updates the local rig's migration ledger. They have reached only local databases.
+   - **Not earlier:** in a PR into the feature branch, `scripts/db/check-migrations.cjs` treats the branch's
+     migrations as applied, so a rename there fails "Applied migrations are immutable". Merging `dev` into the branch
+     keeps their names (that PR's migration check is expected to be red: `dev`'s older files don't sort after the
+     branch's newest).
+   - **You confirm** two things: `git ls-tree --name-only origin/dev supabase/migrations | tail -3` lists nothing that
+     sorts after them, and the feature → `dev` PR's "Deployment and migration safeguards" check passes. Then the
+     deploy's `supabase db push` takes them without `--include-all`.
 2. Open one PR from `feature/around-you-redesign` into `dev` and merge it as a merge commit once CI is green.
 
 ### Staging
