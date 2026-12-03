@@ -5,8 +5,9 @@
 // is never read, and a home-like record or PO box never shows a street.
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const directDb = require('../../config/directDb');
 const logger = require('../../utils/logger');
-const { tie, namesAgree, foldName, normalizePhone } = require('../../utils/businessTieRule');
+const { tie, namesAgree, foldName, normalizePhone, normalizeStreet } = require('../../utils/businessTieRule');
 const sources = require('./sources');
 const { availableProofs, maskPhone, displayPhone, domainOf, isoDay } = require('./proofs');
 const { chainDomainsOf } = require('./link');
@@ -191,12 +192,30 @@ function metersBetween(a, b) {
 }
 
 /** The tie rule, with the map's stand-in: a map place and a listing tie by name within 100 m. */
+/** An entry's tie keys, worked out once: its phone, its street key, its folded name. */
+function keysOf(entry) {
+  if (!entry.keys) {
+    entry.keys = {
+      phone: normalizePhone(entry.tie.phone_e164),
+      street: normalizeStreet(entry.tie.street, entry.tie.zipcode),
+      folded: foldName(entry.name),
+    };
+  }
+  return entry.keys;
+}
+
 function tieOf(a, b) {
   if (a.source === 'map_place' || b.source === 'map_place') {
     if (a.source === 'map_place' && b.source === 'map_place') return 'none';
-    return namesAgree(a.name, b.name) && metersBetween(a, b) <= MAP_SAME_PLACE_M ? 'tied' : 'none';
+    return metersBetween(a, b) <= MAP_SAME_PLACE_M && namesAgree(a.name, b.name) ? 'tied' : 'none';
   }
-  return tie(a.tie, b.tie);
+  // The tie rule answers 'tied' or 'offer' only when the phone, the street key or the folded name is the same; the
+  // rest is 'none' without asking it (a search's 20 entries make 200 pairs).
+  const ka = keysOf(a);
+  const kb = keysOf(b);
+  const maybe = (ka.phone && ka.phone === kb.phone) || (ka.street && ka.street === kb.street)
+    || (ka.folded && ka.folded === kb.folded);
+  return maybe ? tie(a.tie, b.tie) : 'none';
 }
 
 // ─── Ranking: exact numbers first, then nearby → city → state → US ─────────
@@ -235,8 +254,7 @@ function groupEntries(entries) {
     if (placed) continue;
     const offeredTo = groups.find((group) => group.members.some((member) => tieOf(member, entry) === 'offer'));
     if (offeredTo) {
-      const samePhone = offeredTo.members.some((m) => m.tie.phone_e164 && normalizePhone(m.tie.phone_e164)
-        === normalizePhone(entry.tie.phone_e164));
+      const samePhone = offeredTo.members.some((m) => keysOf(m).phone && keysOf(m).phone === keysOf(entry).phone);
       offeredTo.maybe.push({ entry, reason: samePhone ? 'same_phone' : 'same_name' });
       continue;
     }
@@ -247,29 +265,50 @@ function groupEntries(entries) {
 
 // ─── Already claimed ───────────────────────────────────────────────────────
 
-/** Catalog and map ids some business already proved, as Map(id → business id). */
+const LINKED_SQL = `SELECT business_user_id,
+  attributes->'catalog_ids'->>'pantopus_id' AS pantopus_id, attributes->'catalog_ids'->>'osm_ref' AS osm_ref
+  FROM public."BusinessProfile"
+  WHERE attributes ? 'claim'
+    AND (attributes->'catalog_ids'->>'pantopus_id' = ANY($1::text[]) OR attributes->'catalog_ids'->>'osm_ref' = ANY($2::text[]))`;
+
+/**
+ * Catalog and map ids some business already proved, as Map(id → business id). With DIRECT_DB_READS on, one direct
+ * Postgres read (a few ms; the Data API costs 60-80 ms a call in production), else the Data API.
+ */
 async function linkedPlaces(entries) {
   const pantopusIds = entries.filter((e) => e.source === 'catalog').map((e) => e.ids.pantopus_id).filter(Boolean);
   // attributes.catalog_ids.osm_ref holds the OSM ref ('node/123'); the candidate id is 'osm:node/123'.
   const osmRefs = entries.filter((e) => e.source === 'map_place').map((e) => e.candidate_id.slice(4));
   const linked = new Map();
-  const ask = async (path, ids, prefix) => {
-    if (!ids.length) return;
+  if (!pantopusIds.length && !osmRefs.length) return linked;
+  const keep = (rows) => {
+    for (const row of rows || []) {
+      if (row.pantopus_id && pantopusIds.includes(row.pantopus_id)) linked.set(`cat:${row.pantopus_id}`, row.business_user_id);
+      if (row.osm_ref && osmRefs.includes(row.osm_ref)) linked.set(`osm:${row.osm_ref}`, row.business_user_id);
+    }
+    return linked;
+  };
+  if (directDb.mode() === 'on') {
+    try {
+      return keep(await directDb.read('business_claim_linked_places', LINKED_SQL, [pantopusIds, osmRefs]));
+    } catch (error) {
+      directDb.fellBack('business_claim_linked_places', error);
+    }
+  }
+  const ask = async (path, ids, key) => {
+    if (!ids.length) return [];
     const { data, error } = await supabaseAdmin.from('BusinessProfile')
       .select('business_user_id, attributes')
       .in(path, ids)
       .not('attributes->claim', 'is', null);
     if (error) throw error;
-    for (const row of data || []) {
-      const ref = prefix === 'cat:' ? row.attributes?.catalog_ids?.pantopus_id : row.attributes?.catalog_ids?.osm_ref;
-      if (ref) linked.set(`${prefix}${ref}`, row.business_user_id);
-    }
+    return (data || []).map((row) => ({ business_user_id: row.business_user_id, [key]: row.attributes?.catalog_ids?.[key] }));
   };
-  await Promise.all([
-    ask('attributes->catalog_ids->>pantopus_id', pantopusIds, 'cat:'),
-    ask('attributes->catalog_ids->>osm_ref', osmRefs, 'osm:'),
+  const [cat, osm] = await Promise.all([
+    ask('attributes->catalog_ids->>pantopus_id', pantopusIds, 'pantopus_id'),
+    ask('attributes->catalog_ids->>osm_ref', osmRefs, 'osm_ref'),
   ]);
-  return linked;
+  return keep([...cat, ...osm]);
 }
 
 // ─── The answer ────────────────────────────────────────────────────────────
@@ -391,7 +430,8 @@ async function find(params) {
     logger.warn('businessClaim.find_linked_failed', { error: err.message });
   }
 
-  entries.sort((a, b) => compareRanks(rankOf(a, { query, city, state }), rankOf(b, { query, city, state })));
+  const ranks = new Map(entries.map((e) => [e, rankOf(e, { query, city, state })]));
+  entries.sort((a, b) => compareRanks(ranks.get(a), ranks.get(b)));
   const groups = groupEntries(entries).slice(0, MAX_RESULTS);
   const chainDomains = await chainDomainsOf(groups.flatMap((g) => g.members.map((m) => m.website_domain)));
 
