@@ -404,6 +404,13 @@ function CivicLine({ region }: { region: Region }) {
   );
 }
 
+// "1 paused", "2 quarantined", "1 paused · 1 quarantined": what the health monitor and readers turned off.
+function attentionLabel(sources: { review_state: string }[]) {
+  const paused = sources.filter((s) => s.review_state === 'paused').length;
+  const quarantined = sources.filter((s) => s.review_state === 'quarantined').length;
+  return [paused ? `${paused} paused` : null, quarantined ? `${quarantined} quarantined` : null].filter(Boolean).join(' · ');
+}
+
 function RegionCard({ region, kinds, onChanged }: { region: Region; kinds: Kind[]; onChanged: () => void }) {
   const [starting, setStarting] = useState(false);
   const proposals = region.sources.filter((s) => s.review_state === 'proposed');
@@ -444,7 +451,7 @@ function RegionCard({ region, kinds, onChanged }: { region: Region; kinds: Kind[
         )}
         {attention.length > 0 && (
           <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
-            {attention.length} paused
+            {attentionLabel(attention)}
           </span>
         )}
       </summary>
@@ -628,7 +635,7 @@ export default function AdminSourcesPage() {
               for the county&rsquo;s own sources; the server reads each address itself, and an outlet with 3+ items in
               two weeks, mostly about the place, free to read and passed by Claude&rsquo;s short screen is turned on
               (Tier B). Everything else waits here (Tier C). A source that keeps failing or goes 30 days without a new
-              item is paused, and one readers report as not local or low quality is quarantined, until you resume it.
+              item is paused, and one that readers report as not local or low quality is quarantined, until you resume it.
               {!data.finder_on && ' Claude search is off on this server (AROUND_YOU_SOURCE_FINDER): Find sources checks the state outlet only.'}
               {data.finder_on && data.runs_per_day ? ` The feeds job hands the finder up to ${data.runs_per_day} new places a day.` : ''}
             </p>

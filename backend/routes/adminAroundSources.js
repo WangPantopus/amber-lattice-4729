@@ -237,6 +237,10 @@ router.post('/sources/:id/approve', validate(approveSchema), async (req, res) =>
     if ('auto_approved' in row) update.auto_approved = false;
     if ('consecutive_failures' in row) update.consecutive_failures = 0;
     if ('user_flag_count' in row) update.user_flag_count = 0;
+    // With its failures and reports cleared, its health is what its last item says.
+    if ('health_score' in row) {
+      update.health_score = require('../services/aroundYou/sourceHealth').healthScore({ failures: 0, lastItemAt: row.last_item_at, flags: 0 });
+    }
     // Piece 2's columns, where they are there.
     if ('access' in row) update.access = req.body.access;
     if ('keep_hours' in row) update.keep_hours = req.body.keep_hours;
