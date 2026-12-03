@@ -23,10 +23,34 @@ const sourcesLabel = (count: number) => `${count} ${count === 1 ? 'source' : 'so
 /** The town in a place label ("Vancouver" from "Vancouver, WA"). */
 export const townOf = (label: string | null | undefined) => (label ?? '').split(',')[0].trim();
 
-/** "Around Camas & Clark County", or "Around Clark County" when the edition is the county itself. */
-function aroundHeading(town: string, magazine: Pick<Magazine, 'coverage'>): string {
+/** A story from the town or its county (not the wider metro area or the state). */
+const isLocal = (card: Pick<StoryCard, 'geo_tier'>) => card.geo_tier === 'place' || card.geo_tier === 'county';
+
+/**
+ * The rows' heading: "Around Camas & Clark County" ("Around Clark County" when the edition is the county itself). A
+ * thin edition's rows may hold no story of its own place: then they are titled by what they are ("Nearby", or "Top
+ * stories across Iowa"), each row naming its place, and never as an "Around <Town>" with nothing from the town.
+ */
+function aroundHeading(town: string, magazine: Pick<Magazine, 'coverage' | 'stories' | 'state_label'>): string {
+  const state = magazine.state_label ?? 'the state';
+  if (!magazine.stories.some(isLocal)) {
+    if (magazine.stories.every((card) => card.geo_tier === 'state')) return `Top stories across ${state}`;
+    return magazine.stories.some((card) => card.geo_tier === 'state') ? `Nearby & across ${state}` : 'Nearby';
+  }
   const county = townOf(magazine.coverage.find((ring) => ring.tier === 'county')?.label);
   return county && county.toLowerCase() !== town.toLowerCase() ? `Around ${town} & ${county}` : `Around ${town}`;
+}
+
+/** "Here's what's happening across Iowa": where a thin edition's stories come from instead. */
+function widerPhrase(magazine: Pick<Magazine, 'lead' | 'stories' | 'across_state' | 'state_label'>): string {
+  const cards = [...(magazine.lead ? [magazine.lead] : []), ...magazine.stories];
+  const metro = cards.some((card) => card.geo_tier === 'metro');
+  const state = magazine.across_state.length > 0 || cards.some((card) => card.geo_tier === 'state');
+  const name = magazine.state_label ?? 'the state';
+  if (metro && state) return `Here’s what’s happening nearby and across ${name}.`;
+  if (metro) return 'Here’s what’s happening nearby.';
+  if (state) return `Here’s what’s happening across ${name}.`;
+  return 'Here’s what’s coming up.';
 }
 
 /** The reactions and replies under a card: "👍 34", "💬 14 replies". */
@@ -462,11 +486,10 @@ export default function AroundYouMagazine({
           <p className="m-0 mt-1 text-xs text-app-text-secondary">New stories from local sources arrive through the day.</p>
         </div>
       ) : null}
-      {!empty && !magazine.lead && !magazine.stories.length ? (
+      {!empty && !(magazine.lead && isLocal(magazine.lead)) && !magazine.stories.some(isLocal) ? (
         // A place whose own sources have nothing yet still has its area's and state's: say so, then show them.
         <p className="m-0 rounded-2xl border border-app bg-surface px-4 py-3 text-xs leading-relaxed text-app-text-secondary" data-testid="aroundYouNothingLocal">
-          <strong className="font-semibold text-app-text">Nothing new around {town} yet.</strong>{' '}
-          {magazine.across_state.length ? `Here’s what’s happening across ${magazine.state_label ?? 'the state'}.` : 'Here’s what’s coming up.'}
+          <strong className="font-semibold text-app-text">Nothing new around {town} yet.</strong> {widerPhrase(magazine)}
         </p>
       ) : null}
       {magazine.lead ? <LeadCard card={magazine.lead} now={now} selected={selectedId === magazine.lead.id} onOpen={open} /> : null}

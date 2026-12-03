@@ -158,9 +158,12 @@ function MediaHero({ hero, compact }: { hero: Extract<Hero, { kind: 'licensed_me
   return (
     <figure className="m-0" data-testid="storyHeroMedia">
       <div className={`relative overflow-hidden rounded-2xl border border-[var(--p-border)] bg-[var(--p-surface-sunken)] ${compact ? 'h-40' : 'h-56 md:h-72'}`}>
-        {/* Licensed or public-domain photos from the story's own record (any host): drawn as they are. */}
+        {/* Licensed or public-domain pictures from the story's own record (any host). An official source's picture is
+            often a flyer with words on it, so the whole picture shows, over a soft blur of itself. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={item.url} alt={item.alt} className="h-full w-full object-cover" loading="lazy" />
+        <img src={item.url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" loading="lazy" />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={item.url} alt={item.alt} className="relative h-full w-full object-contain" loading="lazy" />
         {items.length > 1 ? (
           <>
             <button
