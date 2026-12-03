@@ -34,7 +34,7 @@ const {
   STORY_TOPIC_IDS, storyTopicLabel, primaryTopic, capTopics,
 } = require('./topics');
 const {
-  dateParts, joinNames, isEventStory, rightsOfSource, hostOf, UNWRITTEN_MODELS,
+  dateParts, joinNames, isEventStory, rightsOfSource, hostOf, officialMedia, UNWRITTEN_MODELS,
 } = require('./storyDto');
 
 const FACTS_ONLY = 'facts-only';
@@ -507,6 +507,9 @@ function guard(reply, story, material, { limit, trim = false }) {
   const headline = cleanString(reply?.headline, 160);
   const dek = cleanString(reply?.dek, 280);
   if (!headline) problems.push('the headline is missing');
+  // A long headline is written again by the model, never cut: what follows a colon is usually the news.
+  const headlineWords = wordCount(headline);
+  if (headlineWords > 16) problems.push(`the headline has ${headlineWords} words; write one of at most 12`);
   const wordRule = [headline, dek, ...(reply?.in_15_seconds || []),
     ...(reply?.sections || []).flatMap((section) => [section?.heading, ...(section?.paragraphs || [])])]
     .some((text) => NEIGHBOR_WORDS.test(String(text || '')));
@@ -728,8 +731,10 @@ async function writeBrief(story, sources, { timeZone = null, eager = false } = {
   const topics = isEventStory(story) ? (story.topics || []) : (checked.topics.length ? checked.topics : story.topics || []);
   const sensitive = Boolean(story.is_sensitive || checked.isSensitive);
   const pin = await pinFor(checked.location, story, centre);
+  // The hero: a map of the place, else an official source's own picture, else the brief's figure.
   let hero = null;
   if (pin) hero = { ...pin, tone: heroTone({ is_sensitive: sensitive }, topics) };
+  else if (officialMedia(sources)) hero = officialMedia(sources);
   else if (checked.heroStat) hero = { ...statHero(checked.heroStat, { ...story, topics }), accent: accentOf({ is_sensitive: sensitive }, topics) };
   const runs = runsOf(material);
   // The living timeline keeps its dates and citations; the brief may say better what each report added.

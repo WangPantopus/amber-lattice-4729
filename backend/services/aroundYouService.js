@@ -292,6 +292,15 @@ async function makePosts(sections, regionOfItem, regions, picturesOfItem) {
   }
 }
 
+// The state outlet's stories the first page's rules leave out (not about homes): the magazine's Across <State> has
+// them, so they get posts as well.
+function stateExtras(storySections, pageSections) {
+  const listed = new Set(pageSections.flatMap((section) => section.items.map((item) => item.id)));
+  return storySections.filter((section) => section.id === 'across_state')
+    .map((section) => ({ ...section, items: section.items.filter((item) => !listed.has(item.id)) }))
+    .filter((section) => section.items.length);
+}
+
 // Each section's items with the id of the post each has or will have.
 function withPostIds(sections) {
   return sections
@@ -358,9 +367,12 @@ async function readPage(regions, geo = null) {
   const all = withPostIds(everything);
   const regionOfItem = new Map(rows.map((row) => [row.id, row.region]));
   if (watch) regionOfItem.set(watch.items[0].id, regions[0].region);
+  // The magazine's stories read every story the state outlet runs (Across <State> is not only about homes); their
+  // items get posts too, so each can anchor a story.
+  const echoes = withPostIds(buildSections(rows, sourceRows, regions, now, { everything: true, echoes: true, stateNews: true }));
   let postsReady = true;
   try {
-    await makePosts(all, regionOfItem, regions, new Map(rows.map((row) => [row.id, pictures(row)])));
+    await makePosts([...all, ...stateExtras(echoes, all)], regionOfItem, regions, new Map(rows.map((row) => [row.id, pictures(row)])));
   } catch (err) {
     postsReady = false;
     logger.warn('Around you posts could not be made', { error: err.message });
@@ -380,8 +392,6 @@ async function readPage(regions, geo = null) {
   // The Magazine (AYM): the items in stories (once their posts are made), and the edition they make. A failure leaves
   // the page as it was; the apps from before the magazine never read it.
   const rowsById = new Map(rows.map((row) => [row.id, row]));
-  const echoes = postsReady
-    ? withPostIds(buildSections(rows, sourceRows, regions, now, { everything: true, echoes: true })) : [];
   const storyOfItem = postsReady
     ? await clusterSections({ sections: echoes, rowsById, regionOfItem, regions, sourceRows, now }).catch((err) => {
       logger.warn('Around you stories could not be clustered', { error: err.message });
@@ -585,7 +595,39 @@ function countOpen(userId, page) {
  * feature is off, where no content region covers the point, and when the region has nothing to show. A failed read
  * answers the same way: Today's first half never waits on this.
  */
-async function aroundYou({ latitude, longitude, userId = null, list = null, before = null, town = null }) {
+// The person's own town for a read that didn't name one, from what the request already knows — never an outside
+// call: their saved address's city (GET /api/hub/today/around on a saved place), a viewing location named "Bozeman, MT",
+// or the city POST /area/today just looked up for this point (kept five minutes in geoCache, routes/savedPlaces.js).
+const savedTowns = new Map(); // saved place id → { town, at }
+async function townFor({ town, savedPlaceId, label, source, latitude, longitude }) {
+  if (typeof town === 'string' && town.trim()) return town.trim();
+  if (typeof savedPlaceId === 'string' && /^[0-9a-f-]{36}$/i.test(savedPlaceId)) {
+    const kept = savedTowns.get(savedPlaceId);
+    if (kept && Date.now() - kept.at < 600_000) return kept.town;
+    const { data } = await supabaseAdmin.from('SavedPlace').select('city, state').eq('id', savedPlaceId).maybeSingle();
+    const named = data?.city && data?.state ? `${data.city}, ${data.state}` : null;
+    if (savedTowns.size > 5000) savedTowns.clear();
+    savedTowns.set(savedPlaceId, { town: named, at: Date.now() });
+    if (named) return named;
+  }
+  if (typeof source === 'string' && source.startsWith('viewing') && typeof label === 'string'
+    && /^[A-Za-z .'-]{2,40}, [A-Z]{2}$/.test(label.trim())) return label.trim();
+  try {
+    const { geoCache } = require('../utils/geoCache');
+    const area = geoCache.get(`area:${Number(latitude).toFixed(2)}:${Number(longitude).toFixed(2)}`);
+    if (area?.city) {
+      const { STATE_CODES } = require('../utils/usState');
+      const state = String(area.state || '').toUpperCase();
+      return STATE_CODES.has(state) ? `${area.city}, ${state}` : area.city;
+    }
+  } catch { /* no town: the county names the edition */ }
+  return null;
+}
+
+async function aroundYou({
+  latitude, longitude, userId = null, list = null, before = null, town = null, savedPlaceId = null, label = null,
+  source = null,
+}) {
   // A list's answer keeps its shape when there is nothing to give (off, no region, a failed read): no posts, no next.
   const nothing = list ? { ...EMPTY, lists: [], list, posts: [], next: null } : EMPTY;
   if (!aroundYouEnabled()) return nothing;
@@ -606,7 +648,8 @@ async function aroundYou({ latitude, longitude, userId = null, list = null, befo
     // Where the person reads from, for a mapped story's distance (rounded, never kept or logged).
     const viewerPoint = { latitude: Math.round(lat * 100) / 100, longitude: Math.round(lng * 100) / 100 };
     // The person's own town ("Camas, WA": their Home's or saved place's), for the edition's name; never logged.
-    const ownTown = typeof town === 'string' && town.trim().length >= 2 && town.length <= 80 ? town.trim() : null;
+    const named = await townFor({ town, savedPlaceId, label, source, latitude: lat, longitude: lng }).catch(() => null);
+    const ownTown = typeof named === 'string' && named.length >= 2 && named.length <= 80 ? named : null;
     if (list) {
       return await listPage(page, {
         list: STORY_LISTS.includes(list) ? list : ALL, before, viewerId: userId, viewerPoint, town: ownTown,
@@ -714,11 +757,13 @@ async function archivePass({ sinceHours = 3 } = {}) {
     stories += sections.reduce((count, section) => count + section.items.length, 0);
     try {
       const regionOfItem = new Map(regionRows.map((row) => [row.id, row.region]));
-      await makePosts(sections, regionOfItem, [region], new Map(regionRows.map((row) => [row.id, pictures(row)])));
+      const storySections = withPostIds(buildSections(regionRows, sourceRows, [region], Date.now(),
+        { everything: true, anyAge: true, echoes: true, stateNews: true }));
+      await makePosts([...sections, ...stateExtras(storySections, sections)], regionOfItem, [region],
+        new Map(regionRows.map((row) => [row.id, pictures(row)])));
       // The stories these items make (AYM), whether or not anyone opened the place.
       await clusterSections({
-        sections: withPostIds(buildSections(regionRows, sourceRows, [region], Date.now(),
-          { everything: true, anyAge: true, echoes: true })),
+        sections: storySections,
         rowsById: new Map(regionRows.map((row) => [row.id, row])), regionOfItem, regions: [region], sourceRows,
       });
     } catch (err) {

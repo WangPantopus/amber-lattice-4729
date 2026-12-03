@@ -165,7 +165,8 @@ const SENSITIVE_WORDS = words(['killed', 'kills?', 'killing', 'dead', 'dies', 'd
   'homicides?', 'murder(ed|s)?', 'missing', 'drown(ed|ing|s)?', 'overdoses?', 'victims?', 'body found',
   'remains found', 'tributes?', 'mourn(s|ing)?', 'memorial', 'sexual']);
 // Homes being built, zoned or sold are Business & housing, even when an outlet files them under transportation.
-const HOUSING_WORDS = words(['housing', 'homes? (built|planned|proposed)', 'apartments?', 'condos?', 'townhomes?',
+const HOUSING_WORDS = words(['housing', 'homes? (built|planned|proposed)', 'apartment (complex|building|project|development|units)s?',
+  'new apartments', 'condos?', 'townhomes?',
   'developments?', 'developers?', 'subdivisions?', 'zoning', 'rezon(e|es|ing)', 'middle housing', 'flex ?plex',
   'duplex(es)?', 'triplex(es)?', 'plex', 'affordable units?', 'housing units?', 'rents?', 'landlords?', 'tenants?',
   'real estate', 'home prices?', 'mortgages?']);

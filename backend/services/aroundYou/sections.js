@@ -199,9 +199,10 @@ function dayIn(at, timeZone) {
  * topic); `regions` are the page's regions, nearest first. `everything` lifts the sections' sizes and the outlets'
  * shares: every item the rules let through, for the lists behind the first page (a topic's list, Earlier). `anyAge`
  * also lifts how long a story stays, and returns only the sections that hold stories: what the history keeps.
- * `echoes` keeps a second outlet's identical headline (the clusterer files it as another source of the same story).
+ * `echoes` keeps a second outlet's identical headline (the clusterer files it as another source of the same story);
+ * `stateNews` keeps every story the state outlet runs in Across <State>, not only those about homes.
  */
-function buildSections(rows, sources, regions = [], now = Date.now(), { everything = false, anyAge = false, echoes = false } = {}) {
+function buildSections(rows, sources, regions = [], now = Date.now(), { everything = false, anyAge = false, echoes = false, stateNews = false } = {}) {
   const regionIndex = new Map(regions.map((region, index) => [region.region, index]));
   const regionById = new Map(regions.map((region) => [region.region, region]));
   const words = new Map(regions.map((region) => [region.region, placeWords(region)]));
@@ -247,7 +248,8 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
           && !(words.get(row.region) || []).some((word) => word.test(title)))))) continue;
       // The outlet's own labels for the story (a notice, an obituary, a wire story from elsewhere).
       if (!FEED_KINDS.has(kind) && leftOutByTags(row.outlet_tags, words.get(row.region))) continue;
-      if (spec.id === 'across_state' && !HOME_WORDS.test(title)) continue;
+      // `stateNews` (the magazine's stories): every story the state outlet runs; the first page keeps to homes.
+      if (spec.id === 'across_state' && !stateNews && !HOME_WORDS.test(title)) continue;
       // `echoes` (the story clusterer's read, AYM): two outlets' identical headlines are two sources of one story, so only
       // the same outlet's repeat of a headline is left out.
       const key = echoes ? `${titleKey(title)}|${row.source}` : titleKey(title);
