@@ -228,13 +228,20 @@ async function fetchFiles({ source, reader, scope, folder, given, now, report })
  * @param {number}  [options.limit]    stop after this many records; never marks rows gone nor guards (local use)
  * @param {object}  [options.scope]    { states, activeOnly, types } over the environment's
  * @param {boolean} [options.allowDrop] load even under the drop guard (the CLI's --allow-drop, after a person looked)
+ * @param {boolean} [options.allowUnverifiedTerms] the local CLI only: load a source whose terms aren't verified yet
  * @param {Date}    [options.now]
  */
 async function loadSource(source, options = {}) {
   const now = options.now || new Date();
   const started = Date.now();
   const report = { source, status: 'failed', raw: [], at: now.toISOString() };
-  const refused = config.refusal(source);
+  let refused = config.refusal(source);
+  // Only the local CLI passes allowUnverifiedTerms (its --allow-unverified-terms, for measuring and development on
+  // this machine); the nightly job never does, so a source whose terms aren't verified never loads on a server.
+  if (refused === 'terms not verified' && options.allowUnverifiedTerms) {
+    logger.warn('publicRecords: loading a source whose terms are not verified (local only)', { source });
+    refused = null;
+  }
   const reader = readers()[source];
   if (refused || !reader) {
     report.status = 'refused';
