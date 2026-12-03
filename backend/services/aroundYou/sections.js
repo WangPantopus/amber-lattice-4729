@@ -29,8 +29,8 @@ const QUIET_SECTIONS = ['alerts', 'roads', 'headlines', 'events'];
 const QUIET_AT_MOST = 2;
 // The feeds job's rows (services/aroundYou/feeds/): not news, so the news word lists never run on them ("Dead Horse
 // Fire", "Flu shot clinic"), and their own body line shows under the title as an outlet's summary does.
-const FEED_KINDS = new Set(['wildfire', 'fema', 'roadwork', 'ical']);
-const BODY_LINE_KINDS = new Set(['rss', 'wildfire', 'fema', 'roadwork']);
+const FEED_KINDS = new Set(['wildfire', 'fema', 'roadwork', 'ical', 'legistar', 'recalls']);
+const BODY_LINE_KINDS = new Set(['rss', 'wildfire', 'fema', 'roadwork', 'recalls']);
 // Rows that may share a link and still be different things: road projects share their state's map, a calendar's
 // events without their own page share the calendar's site.
 const OWN_LINK_KINDS = new Set(['roadwork', 'ical', 'wildfire']);
@@ -38,7 +38,7 @@ const OWN_LINK_KINDS = new Set(['roadwork', 'ical', 'wildfire']);
 const SECTIONS = [
   { id: 'alerts', title: 'Alerts', hours: 48, max: 4,
     takes: (row) => row.category === 'earthquake'
-      || (row.category === 'safety' && ['wildfire', 'fema', 'usgs_earthquakes'].includes(row.kind)) },
+      || (row.category === 'safety' && ['wildfire', 'fema', 'usgs_earthquakes', 'recalls'].includes(row.kind)) },
   { id: 'roads', title: 'Roads', hours: 48, max: 4, takes: (row) => row.kind === 'roadwork' },
   { id: 'headlines', title: 'Headlines', hours: 48, max: 8,
     takes: (row) => row.category === 'local_news' && !row.stateOutlet && !row.topicFeed },
@@ -168,6 +168,8 @@ function outletName(row, link, source) {
   if (kind === 'wildfire') return /(^|\.)inciweb\.wildfire\.gov$/.test(hostName(link) || '') ? 'InciWeb' : 'AirNow Fire and Smoke Map';
   if (kind === 'fema') return 'FEMA';
   if (kind === 'roadwork') return roadAgency(row.source);
+  // A GDELT row is an article found for the metro: its outlet is the article's own site, not the finder's name.
+  if (kind === 'gdelt') return hostName(link) || null;
   return source?.display_name || hostName(link) || null;
 }
 

@@ -7,6 +7,7 @@
  *   GET  /preferences                  { muted_topics, topics: [{ id, label, mutable }] }
  *   PUT  /preferences { muted_topics } the same, after replacing the person's Around you topic mutes.
  *   POST /sources/:storySourceId/feedback { reason: 'not_local' | 'low_quality' | 'broken_link' } → { ok: true }
+ *                                      (counted by AYM-SOURCES' services/aroundYou/sourceHealth.js)
  *
  * Reactions, replies, saves and reposts of a story are its post's (story.post_id), through the post routes.
  */
@@ -26,7 +27,7 @@ const KEY = /^[a-z0-9][a-z0-9-]{2,140}$/i;
 const REASONS = ['not_local', 'low_quality', 'broken_link'];
 const WAIT_MS = 20_000;
 
-// A person flags a source at most this often; a source's count moves once per person and source in this process.
+// A person flags sources at most this often (each source once a day per person: services/aroundYou/sourceHealth.js).
 const feedbackLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 30,
@@ -35,7 +36,6 @@ const feedbackLimiter = rateLimit({
   keyGenerator: (req) => req.user?.id || clientIpKey(req),
   message: { error: 'RATE_LIMITED', message: 'Too many reports. Please try again later.' },
 });
-const flagged = new Set();
 
 router.get('/stories/:key', verifyToken, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
@@ -96,13 +96,12 @@ router.post('/sources/:storySourceId/feedback', verifyToken, feedbackLimiter, as
       .eq('id', storySourceId).maybeSingle();
     if (error) throw error;
     if (!source) return res.status(404).json({ code: 'SOURCE_NOT_FOUND' });
-    const once = `${req.user.id}|${source.source_id}`;
-    if (!flagged.has(once)) {
-      if (flagged.size > 50_000) flagged.clear();
-      flagged.add(once);
-      const { flagSource } = require('../services/aroundYou/magazine');
-      await flagSource({ sourceId: source.source_id, region: source.story?.region || null, reason });
-    }
+    // AYM-SOURCES' source health counts it (five reports quarantine a source; a broken link re-reads the feed). The
+    // person's id only stops repeat reports, in memory for a day; it is never stored or logged.
+    const { flagSource } = require('../services/aroundYou/sourceHealth');
+    await flagSource({
+      sourceId: source.source_id, region: source.story?.region || null, reason, reporterKey: req.user.id,
+    });
     return res.json({ ok: true });
   } catch (err) {
     logger.error('Around you source feedback error', { error: err.message });
