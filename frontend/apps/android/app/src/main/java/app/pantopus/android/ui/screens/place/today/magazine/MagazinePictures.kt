@@ -11,7 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +35,10 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import kotlin.coroutines.cancellation.CancellationException
 
 /*
  * Outlet pictures on Around you's cards (`CONTRACT.md` §7b, founder 2026-12-03): a story's picture on its row tile, its
@@ -92,8 +96,8 @@ internal fun PictureTile(
     tag: String,
     fallback: @Composable () -> Unit,
 ) {
-    // Kept with the list's saved state, so a broken picture isn't asked for again each time its row scrolls back in.
-    var failed by rememberSaveable(picture.url) { mutableStateOf(false) }
+    // Not kept with the list's saved state: a picture that failed (offline, say) is asked for again when its row is drawn again.
+    var failed by remember(picture.url) { mutableStateOf(false) }
     if (failed) {
         fallback()
         return
@@ -103,7 +107,7 @@ internal fun PictureTile(
         model = picture.url,
         contentDescription = photoCredit(picture.credit) ?: "Photo",
         contentScale = ContentScale.Crop,
-        onError = { failed = true },
+        onError = { if (it.cannotShow()) failed = true },
         modifier =
             Modifier
                 .size(size)
@@ -112,6 +116,16 @@ internal fun PictureTile(
                 .border(1.dp, PantopusColors.appBorder, shape)
                 .testTag(tag),
     )
+}
+
+/**
+ * Whether a picture really can't be shown. A load cut off because its row scrolled away or its request was replaced (the
+ * read is interrupted) is not a failure: the picture loads when it is drawn again. A timeout still is one.
+ */
+internal fun AsyncImagePainter.State.Error.cannotShow(): Boolean {
+    val error = result.throwable
+    val cutOff = error is CancellationException || (error is InterruptedIOException && error !is SocketTimeoutException)
+    return !cutOff
 }
 
 /** A tile with a glyph and a word under it (decorative), where a picture couldn't be shown. */

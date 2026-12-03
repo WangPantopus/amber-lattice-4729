@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -626,7 +625,7 @@ private fun LeadPhoto(
     story: StoryCardDto,
 ) {
     val shape = RoundedCornerShape(Radii.xl)
-    var failed by rememberSaveable(picture.url) { mutableStateOf(false) }
+    var failed by remember(picture.url) { mutableStateOf(false) }
     if (failed) {
         MastheadPreview(story.topicWords, story.placeLabel, null, shape, modifier = Modifier.height(LEAD_PICTURE_HEIGHT))
         return
@@ -645,7 +644,7 @@ private fun LeadPhoto(
             // The credit chip says whose photo it is; the card's own words say what the story is.
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            onError = { failed = true },
+            onError = { if (it.cannotShow()) failed = true },
             modifier = Modifier.fillMaxSize(),
         )
         photoCredit(picture.credit)?.let { credit ->

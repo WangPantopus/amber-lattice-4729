@@ -67,6 +67,7 @@ import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.aroundyou.StoryHeroDto
 import app.pantopus.android.ui.screens.place.today.magazine.EditorialSerif
+import app.pantopus.android.ui.screens.place.today.magazine.cannotShow
 import app.pantopus.android.ui.screens.place.today.magazine.openOutside
 import app.pantopus.android.ui.screens.place.today.magazine.photoCredit
 import app.pantopus.android.ui.screens.place.today.magazine.photos
@@ -637,7 +638,7 @@ private fun MediaHero(
                 model = item.url,
                 contentDescription = item.alt.ifBlank { "Photo ${page + 1} of ${items.size}" },
                 contentScale = ContentScale.Crop,
-                onError = { failed = failed + item.url },
+                onError = { if (it.cannotShow()) failed = failed + item.url },
                 modifier =
                     Modifier
                         .fillMaxSize()
