@@ -17,6 +17,8 @@ public enum BusinessMoneyState: Sendable, Equatable {
     case loaded
     /// The member can't see this business's money (or isn't on its team).
     case noAccess(message: String)
+    /// Every money switch is off for the business.
+    case off
     case error(message: String)
 }
 
@@ -67,6 +69,16 @@ public final class BusinessMoneyViewModel {
         access?.switches.statement == true
     }
 
+    /// Pay-links (and the counter QR) are on: kind badges, link actions.
+    public var showsPayLinks: Bool {
+        access?.switches.payLinks == true
+    }
+
+    /// A paid row opens its payment only while the server can show one.
+    public var opensPayments: Bool {
+        access?.paymentsReadable == true
+    }
+
     public var showsCustomers: Bool {
         showsStatement && access?.canSeeCustomers == true
     }
@@ -86,6 +98,10 @@ public final class BusinessMoneyViewModel {
             access = switches
             guard switches.canView else {
                 state = .noAccess(message: "Your role on this team doesn't include the business's money.")
+                return
+            }
+            guard switches.hubIsOn else {
+                state = .off
                 return
             }
         } catch {
@@ -183,12 +199,13 @@ public final class BusinessMoneyViewModel {
         await refresh()
     }
 
-    /// For the owner screen's "Money" row: the server's `can_view`, false
-    /// on a refusal, nil when the read failed otherwise (keep what's shown).
+    /// For the owner screen's "Money" row: the web's `moneyHubOn` (can view,
+    /// and a money switch is on), false on a refusal, nil when the read failed
+    /// otherwise (keep what's shown).
     nonisolated static func canView(businessId: String, client: APIClient) async -> Bool? {
         do {
             let access: BusinessMoneyAccessDTO = try await client.request(BusinessMoneyEndpoints.money(businessId: businessId))
-            return access.canView
+            return access.hubIsOn
         } catch {
             switch error as? APIError {
             case .forbidden, .notFound: return false

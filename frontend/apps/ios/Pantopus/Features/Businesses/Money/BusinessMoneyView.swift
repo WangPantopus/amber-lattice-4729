@@ -49,7 +49,9 @@ public struct BusinessMoneyView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("businessMoney.screen")
             .task { await viewModel.load() }
-            .refreshable { await viewModel.refresh() }
+            // Its own task: the iOS 18 SDK cancels a refresh task when the hub redraws (PR 4536), which would drop
+            // the statement, invoice and payment reads half way.
+            .refreshable { await Task { await viewModel.refresh() }.value }
             .sheet(item: $sendModel) { model in
                 CreateBusinessInvoiceSheet(
                     viewModel: model,
@@ -78,20 +80,19 @@ public struct BusinessMoneyView: View {
                 SystemShareSheet(items: item.items)
             }
             .confirmationDialog(
-                "Void it?",
+                voidTarget?.voidWords.title ?? "Void invoice?",
                 isPresented: Binding(get: { voidTarget != nil }, set: { if !$0 { voidTarget = nil } }),
                 titleVisibility: .visible,
                 presenting: voidTarget
             ) { row in
-                Button("Void \(row.totalLabel) \(row.kindLabel.lowercased())", role: .destructive) {
+                Button(row.voidWords.confirm, role: .destructive) {
                     let id = row.id
                     voidTarget = nil
                     Task { await viewModel.voidInvoice(id: id) }
                 }
-                Button("Keep it", role: .cancel) { voidTarget = nil }
+                Button(row.voidWords.keep, role: .cancel) { voidTarget = nil }
             } message: { row in
-                Text("It can't be collected once voided. This cannot be undone.")
-                    .accessibilityLabel("The \(row.totalLabel) \(row.kindLabel) can't be collected once voided.")
+                Text(row.voidWords.message)
             }
             .overlay(alignment: .bottom) {
                 if let toast = viewModel.toast {
@@ -108,6 +109,12 @@ public struct BusinessMoneyView: View {
     private var voidAction: (@MainActor (BusinessInvoiceRow) -> Void)? {
         guard viewModel.canManage else { return nil }
         return { row in voidTarget = row }
+    }
+
+    /// A paid row opens its payment only while the server can show one.
+    private var openPaymentAction: (@MainActor (String) -> Void)? {
+        guard viewModel.opensPayments else { return nil }
+        return { paymentId in paymentTarget = MoneyPaymentTarget(id: paymentId) }
     }
 
     private func openSend(_ tab: BusinessSendTab) {
@@ -133,6 +140,15 @@ public struct BusinessMoneyView: View {
                 accent: Theme.Color.business
             )
             .accessibilityIdentifier("businessMoney.noAccess")
+        case .off:
+            EmptyState(
+                icon: .wallet,
+                headline: "Money isn't on yet",
+                subcopy: "Money isn't on for this business yet. Invoices and Payments stay where they were.",
+                tint: Theme.Color.businessBg,
+                accent: Theme.Color.business
+            )
+            .accessibilityIdentifier("businessMoney.off")
         case let .error(message):
             EmptyState(
                 icon: .alertCircle,
@@ -146,8 +162,12 @@ public struct BusinessMoneyView: View {
         case .loaded:
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
-                    overview
-                        .padding(.top, 14)
+                    BusinessMoneyOverview(
+                        viewModel: viewModel,
+                        onSend: { openSend(.named) },
+                        onCounterQR: { openSend(.counterQR) }
+                    )
+                    .padding(.top, 14)
                     if viewModel.access?.payoutsReady == false {
                         payoutsBanner
                             .padding(.top, Spacing.s3)
@@ -162,119 +182,6 @@ public struct BusinessMoneyView: View {
                 .padding(.bottom, Spacing.s10)
             }
         }
-    }
-
-    // MARK: - Overview
-
-    private var overview: some View {
-        VStack(spacing: Spacing.s0) {
-            if viewModel.showsStatement {
-                HStack {
-                    Text(viewModel.statement.map { BusinessMoneyFormat.monthTitle($0.month) } ?? "This month")
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(0.3)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 9)
-                .padding(.bottom, 7)
-                Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
-                if let totals = viewModel.statement?.totals {
-                    HStack(spacing: Spacing.s0) {
-                        tile(BusinessMoneyFormat.money(totals.paidOutCents), label: "Paid out this month", id: "paidOut")
-                        divider
-                        tile(BusinessMoneyFormat.money(totals.waitingCents), label: "On its way", id: "onItsWay")
-                        divider
-                        tile(BusinessMoneyFormat.money(totals.tipsCents), label: "Tips", id: "tips")
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                } else if let error = viewModel.statementError {
-                    Text(error)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .padding(Spacing.s3)
-                } else {
-                    Shimmer(height: 52, cornerRadius: Radii.sm).padding(Spacing.s3)
-                }
-                Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
-            }
-            quickActions
-        }
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("businessMoney.overview")
-    }
-
-    private var divider: some View {
-        Rectangle().fill(Theme.Color.appBorderSubtle).frame(width: 1).frame(maxHeight: .infinity)
-    }
-
-    private func tile(_ value: String, label: String, id: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.system(size: 15, weight: .bold))
-                .tracking(-0.3)
-                .foregroundStyle(Theme.Color.appText)
-                .monospacedDigit()
-                .minimumScaleFactor(0.7)
-                .lineLimit(1)
-            Text(label.uppercased())
-                .font(.system(size: 9.5, weight: .semibold))
-                .tracking(0.3)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, Spacing.s2)
-        .padding(.vertical, 11)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("businessMoney.tile.\(id)")
-    }
-
-    @ViewBuilder private var quickActions: some View {
-        let showsSend = viewModel.canManage
-        let showsCounter = viewModel.access?.switches.payLinks == true
-        if showsSend || showsCounter {
-            HStack(spacing: Spacing.s2) {
-                if showsSend {
-                    quickButton("Send", icon: .send, identifier: "businessMoney.send") { openSend(.named) }
-                }
-                if showsCounter {
-                    quickButton("Counter QR", icon: .qrCode, identifier: "businessMoney.counterQR") {
-                        openSend(.counterQR)
-                    }
-                }
-            }
-            .padding(Spacing.s3)
-        }
-    }
-
-    private func quickButton(
-        _ title: String,
-        icon: PantopusIcon,
-        identifier: String,
-        action: @escaping @MainActor () -> Void
-    ) -> some View {
-        Button { action() } label: {
-            HStack(spacing: Spacing.s2) {
-                Icon(icon, size: 16, strokeWidth: 2, color: Theme.Color.business)
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Color.business)
-            }
-            .frame(maxWidth: .infinity, minHeight: 40)
-            .background(Theme.Color.businessBg)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(identifier)
     }
 
     private var payoutsBanner: some View {
@@ -307,7 +214,7 @@ public struct BusinessMoneyView: View {
     private var invoicesSection: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             OwnerSectionHeader(
-                title: "Invoices & links",
+                title: viewModel.showsPayLinks ? "Invoices & links" : "Invoices",
                 actionLabel: "See all",
                 onAction: onOpenInvoices
             )
@@ -316,7 +223,7 @@ public struct BusinessMoneyView: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
             } else if viewModel.invoices.isEmpty {
-                Text(viewModel.canManage ? "Nothing sent yet. Send an invoice or make a pay-link." : "Nothing sent yet.")
+                Text(viewModel.canManage ? "Nothing sent yet. Send an invoice to get paid." : "Nothing sent yet.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .accessibilityIdentifier("businessMoney.invoices.empty")
@@ -326,8 +233,10 @@ public struct BusinessMoneyView: View {
                         BusinessInvoiceCard(
                             row: row,
                             showsLineItems: false,
+                            showsPayLinks: viewModel.showsPayLinks,
+                            showsExtras: true,
                             onVoid: voidAction,
-                            onOpenPayment: { paymentTarget = MoneyPaymentTarget(id: $0) },
+                            onOpenPayment: openPaymentAction,
                             onCopied: { viewModel.toast = ToastMessage(text: "Link copied.", kind: .success) },
                             onShare: { shareItem = $0 }
                         )
@@ -397,7 +306,9 @@ struct BusinessMoneyPaymentsSection: View {
                 VStack(spacing: Spacing.s0) {
                     ForEach(Array(viewModel.payments.enumerated()), id: \.element.id) { index, payment in
                         if index > 0 {
-                            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+                            Rectangle()
+                                .fill(Theme.Color.appBorderSubtle)
+                                .frame(height: 1)
                                 .padding(.leading, 14)
                         }
                         row(payment)

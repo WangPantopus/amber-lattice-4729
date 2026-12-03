@@ -41,8 +41,17 @@ public final class InvoiceDetailViewModel {
     public var isTipSheetPresented = false
     /// None until the payer picks one: Pay stays off until then.
     public internal(set) var tipSelection: InvoiceTipSelection?
-    /// Dollars typed for a custom tip.
-    public var customTipText: String = ""
+    /// Dollars typed for a custom tip. Editing them after Apply drops the
+    /// server's price (and the Custom pick) until Apply prices them again.
+    public var customTipText: String = "" {
+        didSet {
+            guard oldValue != customTipText else { return }
+            customTipEdited()
+        }
+    }
+
+    /// The custom amount field is open (Custom was tapped).
+    public internal(set) var showsCustomTipField = false
     /// The server's price for the custom tip.
     public internal(set) var customQuote: InvoicePayQuoteDTO?
     public internal(set) var isQuotingCustomTip = false
@@ -99,7 +108,11 @@ public final class InvoiceDetailViewModel {
         paymentStatus = .paying
         let payment: PayInvoiceResponse
         do {
-            payment = try await api.request(BusinessInvoicesEndpoints.payInvoice(id: invoiceId))
+            // The total the payer saw goes with every pay: a changed one answers 409 QUOTE_CHANGED.
+            payment = try await api.request(BusinessInvoicesEndpoints.payInvoice(
+                id: invoiceId,
+                body: PayInvoiceRequest(expectedTotalCents: quote?.totalCents)
+            ))
         } catch {
             paymentStatus = .declined(
                 message: (error as? APIError)?.errorDescription
@@ -112,18 +125,6 @@ public final class InvoiceDetailViewModel {
             return
         }
         await finishCheckout(checkout.present(payment.sheetParams))
-    }
-
-    /// Short summary handed to the paid dock's Share action (system share
-    /// sheet). Mirrors the Android string exactly, and quotes the server's
-    /// own total so the shared text can never disagree with the screen.
-    public var shareSummary: String {
-        let reference = Self.reference(for: invoiceId)
-        guard let invoice else { return "Invoice \(reference) via Pantopus" }
-        let total = Self.money(invoice.totalCents)
-        return invoice.status == "paid"
-            ? "Invoice \(reference) · Paid \(total) via Pantopus"
-            : "Invoice \(reference) · \(total) due via Pantopus"
     }
 
     // MARK: - Backend

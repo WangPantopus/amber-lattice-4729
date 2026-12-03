@@ -14,6 +14,10 @@ import SwiftUI
 struct BusinessInvoiceCard: View {
     let row: BusinessInvoiceRow
     var showsLineItems = true
+    /// The kind badge and pay-link actions, while pay-links are on.
+    var showsPayLinks = false
+    /// The server's tax / tip / refunded lines, while the money hub is on.
+    var showsExtras = false
     /// Nil hides Void (no finance.manage).
     var onVoid: (@MainActor (BusinessInvoiceRow) -> Void)?
     /// Opens the payment detail sheet for a paid row.
@@ -37,7 +41,7 @@ struct BusinessInvoiceCard: View {
                 lineItems
             }
 
-            if let url = row.payLinkURL {
+            if showsPayLinks, let url = row.payLinkURL {
                 MoneyLinkActions(url: url, onCopied: onCopied, onShare: onShare)
                     .padding(.top, Spacing.s1)
             }
@@ -74,7 +78,9 @@ struct BusinessInvoiceCard: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Theme.Color.appText)
                             .lineLimit(1)
-                        kindBadge
+                        if showsPayLinks {
+                            kindBadge
+                        }
                     }
                     Text([row.createdLabel, row.dueLabel].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 13))
@@ -116,7 +122,7 @@ struct BusinessInvoiceCard: View {
 
     private var lineItems: some View {
         VStack(spacing: 2) {
-            ForEach(row.lineItems + row.extras) { item in
+            ForEach(showsExtras ? row.lineItems + row.extras : row.lineItems) { item in
                 HStack {
                     Text(item.title)
                         .font(.system(size: 13))

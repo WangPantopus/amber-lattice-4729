@@ -61,6 +61,8 @@ public final class BusinessCustomersViewModel {
     public var query: String = "" {
         didSet {
             guard oldValue != query else { return }
+            // The list on screen belongs to the old words: a page still loading for it is dropped.
+            listGeneration += 1
             scheduleSearch()
         }
     }
@@ -71,7 +73,11 @@ public final class BusinessCustomersViewModel {
     private let api: APIClient
     private var customers: [BusinessCustomerDTO] = []
     private var nextCursor: String?
-    private var readSequence = 0
+    /// Bumped whenever the list starts over (new words, a chip, a refresh):
+    /// a later page only joins the list it was asked for.
+    private var listGeneration = 0
+    /// The newest first-page read; an older one's answer is dropped.
+    private var firstPageRead = 0
     private var searchTask: Task<Void, Never>?
 
     public convenience init(businessId: String, filter: BusinessCustomerFilter = .all) {
@@ -99,33 +105,44 @@ public final class BusinessCustomersViewModel {
     public func load() async {
         state = .loading
         async let switches: Void = loadAccess()
-        await fetch(reset: true)
+        await fetchFirstPage()
         await switches
     }
 
+    /// Pull to refresh reads the switches again too.
     public func refresh() async {
-        await fetch(reset: true)
+        async let switches: Void = loadAccess()
+        await fetchFirstPage()
+        await switches
     }
 
     public func select(_ next: BusinessCustomerFilter) async {
         guard next != filter else { return }
         filter = next
         state = .loading
-        await fetch(reset: true)
+        await fetchFirstPage()
     }
 
     public func loadMoreIfNeeded() async {
-        guard nextCursor != nil, !isLoadingMore else { return }
+        guard let cursor = nextCursor, !isLoadingMore else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
-        await fetch(reset: false)
+        let generation = listGeneration
+        guard let response = try? await read(cursor: cursor), generation == listGeneration else { return }
+        customers += response.customers
+        nextCursor = response.nextCursor
+        if let counts = response.counts { self.counts = counts }
+        state = customers.isEmpty ? .empty : .loaded(customers)
     }
 
+    /// A failed read keeps what is known.
     private func loadAccess() async {
-        access = try? await api.request(
+        if let read = try? await api.request(
             BusinessMoneyEndpoints.money(businessId: businessId),
             as: BusinessMoneyAccessDTO.self
-        )
+        ) {
+            access = read
+        }
     }
 
     private func scheduleSearch() {
@@ -136,32 +153,36 @@ public final class BusinessCustomersViewModel {
             } catch {
                 return
             }
-            await self?.fetch(reset: true)
+            await self?.fetchFirstPage()
         }
     }
 
-    private func fetch(reset: Bool) async {
-        readSequence += 1
-        let sequence = readSequence
-        do {
-            let response: BusinessCustomersResponse = try await api.request(
-                BusinessMoneyEndpoints.customers(
-                    businessId: businessId,
-                    query: query.trimmingCharacters(in: .whitespacesAndNewlines),
-                    filter: filter.rawValue,
-                    cursor: reset ? nil : nextCursor
-                )
+    private func read(cursor: String?) async throws -> BusinessCustomersResponse {
+        try await api.request(
+            BusinessMoneyEndpoints.customers(
+                businessId: businessId,
+                query: query.trimmingCharacters(in: .whitespacesAndNewlines),
+                filter: filter.rawValue,
+                cursor: cursor
             )
-            guard sequence == readSequence else { return }
-            customers = reset ? response.customers : customers + response.customers
+        )
+    }
+
+    /// Starts the list over; only the newest such read lands.
+    private func fetchFirstPage() async {
+        listGeneration += 1
+        firstPageRead += 1
+        let readNumber = firstPageRead
+        do {
+            let response = try await read(cursor: nil)
+            guard readNumber == firstPageRead else { return }
+            customers = response.customers
             nextCursor = response.nextCursor
             if let counts = response.counts { self.counts = counts }
             state = customers.isEmpty ? .empty : .loaded(customers)
         } catch {
-            guard sequence == readSequence else { return }
-            if reset || customers.isEmpty {
-                state = .error(message: MoneyErrorBody.message(for: error, fallback: "Couldn't load people."))
-            }
+            guard readNumber == firstPageRead else { return }
+            state = .error(message: MoneyErrorBody.message(for: error, fallback: "Couldn't load people."))
         }
     }
 }

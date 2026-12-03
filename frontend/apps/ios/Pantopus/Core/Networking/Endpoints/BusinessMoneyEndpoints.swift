@@ -16,7 +16,7 @@ public enum BusinessMoneyEndpoints {
     // MARK: - The hub
 
     /// `GET /api/businesses/:businessId/money` — route
-    /// `backend/routes/businessMoney.js:682`. Any active team member; 403
+    /// `backend/routes/businessMoney.js:688`. Any active team member; 403
     /// `not_your_business` otherwise. `{ can_view, can_manage,
     /// can_see_customers, switches, payouts_ready, verified_published,
     /// counter_qr_url }`.
@@ -27,20 +27,21 @@ public enum BusinessMoneyEndpoints {
     // MARK: - Pay-links and the counter QR
 
     /// `POST /api/businesses/:businessId/pay-links` — route
-    /// `backend/routes/businessMoney.js:730`. `finance.manage`, a verified
+    /// `backend/routes/businessMoney.js:736`. `finance.manage`, a verified
     /// and published business. 201 `{ invoice, email }`.
     public static func createPayLink(businessId: String, body: CreatePayLinkRequest) -> Endpoint {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/pay-links", body: body)
     }
 
     /// `GET /api/businesses/:businessId/counter-qr` — route
-    /// `backend/routes/businessMoney.js:754`. `finance.view`.
+    /// `backend/routes/businessMoney.js:775`. `finance.view`.
     public static func counterQR(businessId: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/businesses/\(businessId)/counter-qr", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     /// `PATCH /api/businesses/:businessId/counter-qr { tips_on }` — route
-    /// `backend/routes/businessMoney.js:777`. `finance.manage`; answers `{ tips_on }`.
+    /// `backend/routes/businessMoney.js:790`. `finance.manage`; answers the GET
+    /// shape (only `{ tips_on }` while the business has no username).
     public static func updateCounterQR(businessId: String, tipsOn: Bool) -> Endpoint {
         Endpoint(
             method: .patch,
@@ -52,7 +53,7 @@ public enum BusinessMoneyEndpoints {
     // MARK: - Payments and refunds
 
     /// `GET /api/businesses/:businessId/payments?before=&limit=` — route
-    /// `backend/routes/businessMoney.js:843`. `finance.view`; 404 while
+    /// `backend/routes/businessMoney.js:857`. `finance.view`; 404 while
     /// both the statement and refunds switches are off.
     public static func payments(businessId: String, before: String? = nil, limit: Int = 20) -> Endpoint {
         var query = ["limit": String(limit)]
@@ -66,7 +67,7 @@ public enum BusinessMoneyEndpoints {
     }
 
     /// `GET /api/businesses/:businessId/payments/:paymentId` — route
-    /// `backend/routes/businessMoney.js:859`. `{ payment }` with its lines,
+    /// `backend/routes/businessMoney.js:873`. `{ payment }` with its lines,
     /// payout and what can be refunded.
     public static func payment(businessId: String, paymentId: String) -> Endpoint {
         Endpoint(
@@ -77,7 +78,7 @@ public enum BusinessMoneyEndpoints {
     }
 
     /// `POST /api/businesses/:businessId/payments/:paymentId/refund` — route
-    /// `backend/routes/businessMoney.js:885`. `finance.manage`, refunds
+    /// `backend/routes/businessMoney.js:901`. `finance.manage`, refunds
     /// switch. A retry with the same `client_request_id` is the same refund.
     public static func refund(businessId: String, paymentId: String, body: BusinessRefundRequest) -> Endpoint {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/payments/\(paymentId)/refund", body: body)
@@ -86,7 +87,7 @@ public enum BusinessMoneyEndpoints {
     // MARK: - Statement
 
     /// `GET /api/businesses/:businessId/statement?month=YYYY-MM` — route
-    /// `backend/routes/businessMoney.js:903`. `finance.view`; 404 while the
+    /// `backend/routes/businessMoney.js:920`. `finance.view`; 404 while the
     /// statement switch is off. No month answers the current one.
     public static func statement(businessId: String, month: String?) -> Endpoint {
         Endpoint(
@@ -98,7 +99,7 @@ public enum BusinessMoneyEndpoints {
     }
 
     /// `GET /api/businesses/:businessId/statement.csv?month=YYYY-MM` — route
-    /// `backend/routes/businessMoney.js:921`. A `text/csv` attachment.
+    /// `backend/routes/businessMoney.js:938`. A `text/csv` attachment.
     public static func statementCSV(businessId: String, month: String) -> Endpoint {
         Endpoint(
             method: .get,
@@ -112,7 +113,7 @@ public enum BusinessMoneyEndpoints {
     // MARK: - People you know
 
     /// `GET /api/businesses/:businessId/customers?q=&filter=&cursor=&limit=`
-    /// — route `backend/routes/businessMoney.js:942`. `insights.view`.
+    /// — route `backend/routes/businessMoney.js:959`. `insights.view`.
     public static func customers(
         businessId: String,
         query: String,
@@ -132,7 +133,7 @@ public enum BusinessMoneyEndpoints {
     }
 
     /// `GET /api/businesses/:businessId/customers/:userId/history` — route
-    /// `backend/routes/businessMoney.js:956`. `finance.view`.
+    /// `backend/routes/businessMoney.js:973`. `finance.view`.
     public static func customerHistory(businessId: String, userId: String) -> Endpoint {
         Endpoint(
             method: .get,

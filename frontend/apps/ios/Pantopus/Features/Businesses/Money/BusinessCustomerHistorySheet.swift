@@ -110,7 +110,7 @@ struct BusinessCustomerHistorySheet: View {
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.Color.appTextSecondary)
             HStack(spacing: Spacing.s2) {
-                CustomerBadge(broughtBy: customer.broughtBy, wayIn: customer.wayIn)
+                CustomerBadge(broughtBy: customer.broughtBy, wayIn: customer.wayIn, wayText: customer.wayText)
                 if let since = BusinessMoneyFormat.shortMonth(customer.firstMet) {
                     Text("since \(since)")
                         .font(.system(size: 13))

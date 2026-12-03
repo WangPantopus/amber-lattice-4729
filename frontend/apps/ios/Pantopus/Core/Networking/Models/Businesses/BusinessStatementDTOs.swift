@@ -47,12 +47,15 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
         public let pantopusCustomers: Int
         public let pantopusNew: Int
         public let pantopusFeeCents: Int
+        /// The server's "or $X a customer".
+        public let pantopusFeePerCustomerCents: Int?
         public let ownFeeCents: Int
 
         private enum CodingKeys: String, CodingKey {
             case pantopusCustomers = "pantopus_customers"
             case pantopusNew = "pantopus_new"
             case pantopusFeeCents = "pantopus_fee_cents"
+            case pantopusFeePerCustomerCents = "pantopus_fee_per_customer_cents"
             case ownFeeCents = "own_fee_cents"
         }
     }
@@ -87,26 +90,7 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
             case tipsCents = "tips_cents"
             case tipCardFeeCents = "tip_card_fee_cents"
         }
-
-        public init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            func int(_ key: CodingKeys) -> Int {
-                (try? container.decodeIfPresent(Int.self, forKey: key)) ?? 0
-            }
-            sales = int(.sales)
-            customers = int(.customers)
-            paidCents = int(.paidCents)
-            refundedCents = int(.refundedCents)
-            pantopusFeeCents = int(.pantopusFeeCents)
-            cardFeeCents = int(.cardFeeCents)
-            yoursCents = int(.yoursCents)
-            paidOutCents = int(.paidOutCents)
-            waitingCents = int(.waitingCents)
-            disputedHeldCents = int(.disputedHeldCents)
-            taxCents = int(.taxCents)
-            tipsCents = int(.tipsCents)
-            tipCardFeeCents = int(.tipCardFeeCents)
-        }
+        // Decoded strictly: a missing figure is an error, never a "$0.00".
     }
 
     /// One row of "What you sold".
@@ -122,8 +106,9 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
         public let cardFeeCents: Int
         public let cardFeeIncluded: Bool
 
+        /// A null rate and a 0% rate are different rows.
         public var id: String {
-            "\(feature)-\(broughtBy)-\(ratePct ?? 0)"
+            "\(feature)-\(broughtBy)-\(ratePct.map { "\($0)" } ?? "none")"
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -222,6 +207,8 @@ public struct BusinessCustomerDTO: Decodable, Sendable, Hashable, Identifiable {
     public let firstMet: String?
     public let firstFeature: String?
     public let wayIn: String?
+    /// The server's words for `way_in` ("the map", "your invoice").
+    public let wayText: String?
     /// `pantopus` · `own`.
     public let broughtBy: String?
     public let paidCount: Int
@@ -243,6 +230,7 @@ public struct BusinessCustomerDTO: Decodable, Sendable, Hashable, Identifiable {
         case firstMet = "first_met"
         case firstFeature = "first_feature"
         case wayIn = "way_in"
+        case wayText = "way_text"
         case broughtBy = "brought_by"
         case paidCount = "paid_count"
         case paidCents = "paid_cents"
@@ -260,6 +248,7 @@ public struct BusinessCustomerDTO: Decodable, Sendable, Hashable, Identifiable {
         firstMet = try? container.decodeIfPresent(String.self, forKey: .firstMet)
         firstFeature = try? container.decodeIfPresent(String.self, forKey: .firstFeature)
         wayIn = try? container.decodeIfPresent(String.self, forKey: .wayIn)
+        wayText = try? container.decodeIfPresent(String.self, forKey: .wayText)
         broughtBy = try? container.decodeIfPresent(String.self, forKey: .broughtBy)
         paidCount = (try? container.decodeIfPresent(Int.self, forKey: .paidCount)) ?? 0
         paidCents = (try? container.decodeIfPresent(Int.self, forKey: .paidCents)) ?? 0

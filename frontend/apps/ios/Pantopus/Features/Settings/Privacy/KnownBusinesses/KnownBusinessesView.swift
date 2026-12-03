@@ -30,7 +30,8 @@ public struct KnownBusinessesView: View {
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, Spacing.s10)
             }
-            .refreshable { await viewModel.refresh() }
+            // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
+            .refreshable { await Task { await viewModel.refresh() }.value }
         }
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)

@@ -4063,9 +4063,7 @@ public struct HubTabRoot: View {
                 onOpenPayouts: { push(.businessPaymentsOwner(businessId: businessId)) }
             )
         case let .businessStatement(businessId):
-            BusinessStatementView(businessId: businessId) {
-                push(.businessCustomers(businessId: businessId, filter: BusinessCustomerFilter.new.rawValue))
-            }
+            BusinessStatementView(businessId: businessId)
         case let .businessCustomers(businessId, filter):
             BusinessCustomersView(businessId: businessId, filter: BusinessCustomerFilter(rawValue: filter) ?? .all) {
                 push(.businessPaymentsOwner(businessId: businessId))

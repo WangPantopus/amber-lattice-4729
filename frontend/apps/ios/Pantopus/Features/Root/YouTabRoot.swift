@@ -2905,9 +2905,7 @@ public struct YouTabRoot: View {
                 onOpenPayouts: { path.append(.businessPaymentsOwner(businessId: businessId)) }
             )
         case let .businessStatement(businessId):
-            BusinessStatementView(businessId: businessId) {
-                path.append(.businessCustomers(businessId: businessId, filter: BusinessCustomerFilter.new.rawValue))
-            }
+            BusinessStatementView(businessId: businessId)
         case let .businessCustomers(businessId, filter):
             BusinessCustomersView(businessId: businessId, filter: BusinessCustomerFilter(rawValue: filter) ?? .all) {
                 path.append(.businessPaymentsOwner(businessId: businessId))

@@ -50,7 +50,13 @@ struct SendPayLinkTab: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             SendDraftFields(viewModel: viewModel)
-            if let error = viewModel.sendError {
+            if let blocked = viewModel.payLinkBlockedText {
+                Text(blocked)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Color.warningDeep)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("createPayLink.notVerified")
+            } else if let error = viewModel.sendError {
                 Text(error)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.Color.error)
@@ -59,7 +65,7 @@ struct SendPayLinkTab: View {
             PrimaryButton(
                 title: "Make pay-link",
                 isLoading: viewModel.isSending,
-                isEnabled: viewModel.payoutsReady
+                isEnabled: viewModel.payoutsReady && viewModel.payLinkBlockedText == nil
             ) {
                 await viewModel.makePayLink()
             }

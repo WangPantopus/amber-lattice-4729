@@ -29,7 +29,7 @@ public struct BusinessInvoiceResponse: Decodable, Sendable, Hashable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         invoice = try container.decode(BusinessInvoiceDTO.self, forKey: .invoice)
-        pay = try? container.decodeIfPresent(InvoicePayQuoteDTO.self, forKey: .pay)
+        pay = try container.decodeIfPresent(InvoicePayQuoteDTO.self, forKey: .pay)
     }
 
     public init(invoice: BusinessInvoiceDTO, pay: InvoicePayQuoteDTO? = nil) {
@@ -199,7 +199,7 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
 }
 
 /// One entry of the invoice's `line_items` jsonb array
-/// (`lineItemsSchema`, `backend/routes/businessMoney.js:358`).
+/// (`lineItemsSchema`, `backend/routes/businessMoney.js:364`).
 public struct BusinessInvoiceLineItemDTO: Decodable, Sendable, Hashable {
     public let description: String
     /// Unit price in cents.
@@ -366,16 +366,16 @@ public struct InvoicePayQuoteDTO: Decodable, Sendable, Hashable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        lines = (try? container.decodeIfPresent([MoneyLineDTO].self, forKey: .lines)) ?? []
-        subtotalCents = (try? container.decodeIfPresent(Int.self, forKey: .subtotalCents)) ?? 0
-        taxCents = (try? container.decodeIfPresent(Int.self, forKey: .taxCents)) ?? 0
-        tipCents = (try? container.decodeIfPresent(Int.self, forKey: .tipCents)) ?? 0
-        totalCents = (try? container.decodeIfPresent(Int.self, forKey: .totalCents)) ?? 0
-        totalText = (try? container.decodeIfPresent(String.self, forKey: .totalText)) ?? ""
+        lines = try container.decodeIfPresent([MoneyLineDTO].self, forKey: .lines) ?? []
+        subtotalCents = try container.decode(Int.self, forKey: .subtotalCents)
+        taxCents = try container.decode(Int.self, forKey: .taxCents)
+        tipCents = try container.decode(Int.self, forKey: .tipCents)
+        totalCents = try container.decode(Int.self, forKey: .totalCents)
+        totalText = try container.decode(String.self, forKey: .totalText)
         tipsOn = (try? container.decodeIfPresent(Bool.self, forKey: .tipsOn)) ?? false
-        tipChoices = (try? container.decodeIfPresent([TipChoice].self, forKey: .tipChoices)) ?? []
-        noTip = try? container.decodeIfPresent(NoTip.self, forKey: .noTip)
-        customTip = try? container.decodeIfPresent(CustomTip.self, forKey: .customTip)
+        tipChoices = try container.decodeIfPresent([TipChoice].self, forKey: .tipChoices) ?? []
+        noTip = try container.decodeIfPresent(NoTip.self, forKey: .noTip)
+        customTip = try container.decodeIfPresent(CustomTip.self, forKey: .customTip)
         tipNote = try? container.decodeIfPresent(String.self, forKey: .tipNote)
     }
 }
@@ -383,13 +383,6 @@ public struct InvoicePayQuoteDTO: Decodable, Sendable, Hashable {
 /// `POST /api/businesses/invoices/{id}/quote` → `{ pay }`.
 public struct InvoicePayQuoteResponse: Decodable, Sendable, Hashable {
     public let pay: InvoicePayQuoteDTO
-}
-
-/// The 409 `QUOTE_CHANGED` body: `{ error, code, quote }`.
-public struct InvoiceQuoteChangedBody: Decodable, Sendable, Hashable {
-    public let error: String?
-    public let code: String?
-    public let quote: InvoicePayQuoteDTO?
 }
 
 /// `POST /api/businesses/invoices/{id}/pay` response

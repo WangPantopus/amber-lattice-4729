@@ -43,25 +43,19 @@ struct CreateBusinessInvoiceSheet: View {
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.Color.error)
                     }
-                    if !viewModel.payoutsReady, viewModel.tab != .counterQR {
-                        payoutsBanner
-                    }
-                    switch viewModel.tab {
-                    case .named:
-                        namedTab
-                    case .payLink:
-                        SendPayLinkTab(
-                            viewModel: viewModel,
-                            onDone: { onSent("Pay-link made.") },
-                            onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) },
-                            onShare: { shareItem = $0 }
-                        )
-                    case .counterQR:
-                        CounterQRPanel(
-                            viewModel: viewModel,
-                            onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) },
-                            onShare: { shareItem = $0 }
-                        )
+                    if viewModel.tabs.contains(viewModel.tab) {
+                        if !viewModel.payoutsReady, viewModel.tab != .counterQR {
+                            payoutsBanner
+                        }
+                        tabContent
+                    } else if viewModel.access != nil {
+                        // Without finance.manage (and no counter QR) there is nothing to send here.
+                        Text("Your role on this team doesn't include sending invoices or pay-links.")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .accessibilityIdentifier("createInvoice.notAllowed")
+                    } else if viewModel.accessError == nil {
+                        Shimmer(height: 240, cornerRadius: Radii.lg)
                     }
                 }
                 .padding(Spacing.s4)
@@ -78,16 +72,39 @@ struct CreateBusinessInvoiceSheet: View {
                             onDismiss()
                         }
                     }
+                    // A send in flight finishes before the sheet can close.
+                    .disabled(viewModel.isSending)
                     .accessibilityIdentifier("createInvoice.cancel")
                 }
             }
             .overlay(alignment: .bottom) { toastOverlay }
         }
+        .interactiveDismissDisabled(viewModel.isSending)
         .accessibilityIdentifier("createInvoice.sheet")
         .task { await viewModel.load() }
         .onChange(of: viewModel.recipientQuery) { _, _ in viewModel.searchRecipients() }
         .sheet(item: $shareItem) { item in
             SystemShareSheet(items: item.items)
+        }
+    }
+
+    @ViewBuilder private var tabContent: some View {
+        switch viewModel.tab {
+        case .named:
+            namedTab
+        case .payLink:
+            SendPayLinkTab(
+                viewModel: viewModel,
+                onDone: { onSent("Pay-link made.") },
+                onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) },
+                onShare: { shareItem = $0 }
+            )
+        case .counterQR:
+            CounterQRPanel(
+                viewModel: viewModel,
+                onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) },
+                onShare: { shareItem = $0 }
+            )
         }
     }
 

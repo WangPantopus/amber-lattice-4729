@@ -20,19 +20,33 @@ enum BusinessMoneyFormat {
         )
     }
 
-    /// `"125.50"` / `"$1,250"` → integer cents, parsed from the text (no
-    /// floating point). Nil for anything that isn't a positive amount with at
-    /// most two decimals, up to $999,999.99.
+    /// Typed dollars → integer cents, parsed from the text (no floating
+    /// point), by the rule the three apps share: trim and drop a leading "$";
+    /// `1,234` / `1,234.50` use commas as thousands separators; `12,50` uses
+    /// the comma as the decimal point; any other comma is refused; then 1–9
+    /// digits with at most two decimals. Nil for anything else, and for zero.
+    /// "12,50" → 1250, "1,234" → 123400, "12,500" → 1250000, "0.1" → 10;
+    /// "1,23,4", "12,", "-5", "" and "1.234" are refused.
     static func cents(fromDollars text: String) -> Int? {
         var cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.hasPrefix("$") { cleaned.removeFirst() }
-        let pattern = #"^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]{1,2})?$"#
-        guard cleaned.range(of: pattern, options: .regularExpression) != nil else { return nil }
-        let parts = cleaned.replacingOccurrences(of: ",", with: "").split(separator: ".")
-        guard let first = parts.first, let dollars = Int(first), dollars <= 999_999 else { return nil }
+        if matches(cleaned, #"^\d{1,3}(,\d{3})+(\.\d{1,2})?$"#) {
+            cleaned = cleaned.replacingOccurrences(of: ",", with: "")
+        } else if matches(cleaned, #"^\d+,\d{1,2}$"#) {
+            cleaned = cleaned.replacingOccurrences(of: ",", with: ".")
+        } else if cleaned.contains(",") {
+            return nil
+        }
+        guard matches(cleaned, #"^\d{1,9}(\.\d{0,2})?$"#) else { return nil }
+        let parts = cleaned.split(separator: ".", omittingEmptySubsequences: false)
+        guard let dollars = parts.first.flatMap({ Int($0) }) else { return nil }
         let fraction = parts.count == 2 ? String(parts[1]) : ""
         let cents = dollars * 100 + (Int(fraction.padding(toLength: 2, withPad: "0", startingAt: 0)) ?? 0)
         return cents > 0 ? cents : nil
+    }
+
+    private static func matches(_ text: String, _ pattern: String) -> Bool {
+        text.range(of: pattern, options: .regularExpression) != nil
     }
 
     // MARK: - Kinds and statuses
@@ -103,10 +117,11 @@ enum BusinessMoneyFormat {
         ][wayIn]
     }
 
-    /// "Pantopus · the map" / "You · your invoice".
-    static func broughtByBadge(broughtBy: String?, wayIn: String?) -> String {
+    /// "Pantopus · the map" / "You · your invoice": the server's `way_text`,
+    /// else the shared words for its `way_in`.
+    static func broughtByBadge(broughtBy: String?, wayIn: String?, wayText: String? = nil) -> String {
         let who = broughtBy == "pantopus" ? "Pantopus" : "You"
-        guard let way = wayWords(wayIn) else { return who }
+        guard let way = wayText ?? wayWords(wayIn) else { return who }
         return "\(who) · \(way)"
     }
 
@@ -157,10 +172,11 @@ enum BusinessMoneyFormat {
         return utcString(shifted, format: "yyyy-MM")
     }
 
-    /// This month on this phone, `YYYY-MM`.
+    /// This month in UTC, `YYYY-MM` — the server's statement months are UTC.
     static func currentMonth(now: Date = Date()) -> String {
         let formatter = DateFormatter()
         formatter.locale = posix
+        formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyy-MM"
         return formatter.string(from: now)
     }

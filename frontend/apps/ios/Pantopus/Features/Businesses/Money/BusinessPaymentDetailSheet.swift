@@ -44,6 +44,8 @@ struct BusinessPaymentDetailSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Done") { dismiss() }
+                            // A refund in flight finishes before the sheet can close.
+                            .disabled(viewModel.isRefunding)
                             .accessibilityIdentifier("moneyPayment.done")
                     }
                 }
@@ -54,6 +56,7 @@ struct BusinessPaymentDetailSheet: View {
         .interactiveDismissDisabled(viewModel.isRefunding)
         .accessibilityIdentifier("moneyPayment.sheet")
         .task { await viewModel.load() }
+        .onDisappear { if viewModel.attemptedRefund { onChanged() } }
         .onChange(of: viewModel.refundDone) { _, done in
             guard let done else { return }
             toast = ToastMessage(text: done, kind: .success)
@@ -182,6 +185,9 @@ struct BusinessPaymentDetailSheet: View {
                         .foregroundStyle(Theme.Color.error)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("moneyPayment.refundError")
+                    if viewModel.refundErrorNeedsSupport {
+                        supportLink
+                    }
                 }
                 DestructiveButton(
                     title: viewModel.refundButtonTitle,
@@ -212,17 +218,21 @@ struct BusinessPaymentDetailSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("moneyPayment.refundClosed")
             DestructiveButton(title: "Refund", isEnabled: false) {}
-            // After payout only Pantopus support can refund it.
-            if refundable.closedReason == "refund_window_closed" {
-                Button { contactSupport() } label: {
-                    Text("Contact Pantopus support")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.Color.business)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("moneyPayment.contactSupport")
+            // After payout, a failed refund or a dispute, only Pantopus support can help.
+            if BusinessPaymentDetailViewModel.supportReasons.contains(refundable.closedReason ?? "") {
+                supportLink
             }
         }
+    }
+
+    private var supportLink: some View {
+        Button { contactSupport() } label: {
+            Text("Contact Pantopus support")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.Color.business)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("moneyPayment.contactSupport")
     }
 
     private func noteLine(_ text: String, icon: PantopusIcon) -> some View {
@@ -286,7 +296,9 @@ struct MoneyLinesCard: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("moneyLine.\(line.key)")
                 if index < lines.count - 1 {
-                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+                    Rectangle()
+                        .fill(Theme.Color.appBorderSubtle)
+                        .frame(height: 1)
                         .padding(.horizontal, Spacing.s4)
                 }
             }

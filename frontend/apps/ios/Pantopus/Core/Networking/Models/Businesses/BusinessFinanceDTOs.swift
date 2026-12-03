@@ -76,7 +76,7 @@ public struct BusinessStripeDashboardLinkResponse: Decodable, Sendable, Hashable
 // MARK: - Invoicing (biller side)
 
 /// `GET /api/businesses/:id/invoices` — route
-/// `backend/routes/businessMoney.js:587`.
+/// `backend/routes/businessMoney.js:593`.
 public struct BusinessInvoiceListResponse: Decodable, Sendable, Hashable {
     public let invoices: [BusinessInvoiceDTO]
     public let pagination: BusinessInvoicePaginationDTO?
@@ -114,7 +114,7 @@ public struct BusinessInvoicePaginationDTO: Decodable, Sendable, Hashable {
 }
 
 /// One line item on the way out. `lineItemsSchema`,
-/// `backend/routes/businessMoney.js:358` — description ≤255 chars,
+/// `backend/routes/businessMoney.js:364` — description ≤255 chars,
 /// `amount_cents` a positive integer, `quantity` ≥1.
 public struct CreateBusinessInvoiceLineItem: Encodable, Sendable, Hashable {
     public let description: String
@@ -135,7 +135,7 @@ public struct CreateBusinessInvoiceLineItem: Encodable, Sendable, Hashable {
 }
 
 /// Body for `POST /api/businesses/:id/invoices` — route
-/// `backend/routes/businessMoney.js:417`. 1–50 line items; the server derives
+/// `backend/routes/businessMoney.js:423`. 1–50 line items; the server derives
 /// every money field, so the client sends only unit price × quantity, plus an
 /// optional pass-through sales tax and whether the payer may add a tip.
 public struct CreateBusinessInvoiceRequest: Encodable, Sendable, Hashable {
@@ -186,7 +186,7 @@ public struct CreateBusinessInvoiceRequest: Encodable, Sendable, Hashable {
 }
 
 /// Body for `PATCH /api/businesses/:id/invoices/:invoiceId`. `void` is the
-/// only status the route accepts (`backend/routes/businessMoney.js:637`).
+/// only status the route accepts (`backend/routes/businessMoney.js:643`).
 public struct VoidBusinessInvoiceRequest: Encodable, Sendable, Hashable {
     public let status: String
 

@@ -39,7 +39,7 @@ public struct BusinessInvoicesView: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.Color.appBg)
-            .navigationTitle("Invoices & links")
+            .navigationTitle(viewModel.showsPayLinks ? "Invoices & links" : "Invoices")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if viewModel.canManage {
@@ -55,7 +55,8 @@ public struct BusinessInvoicesView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("businessInvoices.screen")
             .task { await viewModel.load() }
-            .refreshable { await viewModel.refresh() }
+            // Its own task: the iOS 18 SDK cancels a refresh task when the list redraws (PR 4536).
+            .refreshable { await Task { await viewModel.refresh() }.value }
             .sheet(item: $sendModel) { model in
                 CreateBusinessInvoiceSheet(
                     viewModel: model,
@@ -63,7 +64,10 @@ public struct BusinessInvoicesView: View {
                         sendModel = nil
                         Task { await viewModel.didSend(message) }
                     },
-                    onDismiss: { sendModel = nil },
+                    onDismiss: {
+                        sendModel = nil
+                        Task { await viewModel.refresh() }
+                    },
                     onOpenPayouts: onOpenPayouts.map { open in
                         {
                             sendModel = nil
@@ -83,21 +87,20 @@ public struct BusinessInvoicesView: View {
                 SystemShareSheet(items: item.items)
             }
             .confirmationDialog(
-                "Void it?",
+                voidTarget?.voidWords.title ?? "Void invoice?",
                 isPresented: voidBinding,
                 titleVisibility: .visible,
                 presenting: voidTarget
             ) { row in
-                Button("Void \(row.totalLabel) \(row.kindLabel.lowercased())", role: .destructive) {
+                Button(row.voidWords.confirm, role: .destructive) {
                     let id = row.id
                     voidTarget = nil
                     Task { await viewModel.voidInvoice(id: id) }
                 }
                 .accessibilityIdentifier("businessInvoices_voidConfirm")
-                Button("Keep it", role: .cancel) { voidTarget = nil }
+                Button(row.voidWords.keep, role: .cancel) { voidTarget = nil }
             } message: { row in
-                Text("The \(row.totalLabel) \(row.kindLabel.lowercased()) to \(row.recipientName) can't be "
-                    + "collected once voided. This cannot be undone.")
+                Text(row.voidWords.message)
             }
             .overlay(alignment: .bottom) { actionToast }
     }
@@ -113,6 +116,12 @@ public struct BusinessInvoicesView: View {
     private var voidAction: (@MainActor (BusinessInvoiceRow) -> Void)? {
         guard viewModel.canManage else { return nil }
         return { row in voidTarget = row }
+    }
+
+    /// A paid row opens its payment only while the server can show one.
+    private var openPaymentAction: (@MainActor (String) -> Void)? {
+        guard viewModel.opensPayments else { return nil }
+        return { paymentId in paymentTarget = MoneyPaymentTarget(id: paymentId) }
     }
 
     private func openSend() {
@@ -183,8 +192,10 @@ public struct BusinessInvoicesView: View {
                 ForEach(rows) { row in
                     BusinessInvoiceCard(
                         row: row,
+                        showsPayLinks: viewModel.showsPayLinks,
+                        showsExtras: viewModel.showsExtras,
                         onVoid: voidAction,
-                        onOpenPayment: { paymentTarget = MoneyPaymentTarget(id: $0) },
+                        onOpenPayment: openPaymentAction,
                         onCopied: { viewModel.didCopyLink() },
                         onShare: { shareItem = $0 }
                     )
@@ -202,7 +213,9 @@ public struct BusinessInvoicesView: View {
                 headline: viewModel.filter == .all
                     ? "No invoices yet"
                     : "No \(viewModel.filter.label.lowercased()) invoices",
-                subcopy: "Send an invoice or a pay-link to get paid for your work.",
+                subcopy: viewModel.showsPayLinks
+                    ? "Send an invoice or a pay-link to get paid for your work."
+                    : "Create an invoice to bill a customer after service delivery.",
                 cta: viewModel.canManage
                     ? EmptyState.CTA(title: "New invoice") { await MainActor.run { openSend() } }
                     : nil,

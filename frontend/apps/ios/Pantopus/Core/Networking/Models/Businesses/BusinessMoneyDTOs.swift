@@ -67,6 +67,20 @@ public struct BusinessMoneyAccessDTO: Decodable, Sendable, Hashable {
     }
 }
 
+public extension BusinessMoneyAccessDTO {
+    /// The web's `moneyHubOn`: this member may view the money, and at least
+    /// one money switch is on. Off, the apps are as they were before Wave A.
+    var hubIsOn: Bool {
+        canView && (switches.payLinks || switches.invoiceTips || switches.invoiceRefunds || switches.statement)
+    }
+
+    /// A payment's detail (and its refund) can be read while the statement or
+    /// the refunds switch is on; the server answers 404 otherwise.
+    var paymentsReadable: Bool {
+        switches.statement || switches.invoiceRefunds
+    }
+}
+
 /// The business's four money switches.
 public struct BusinessMoneySwitchesDTO: Decodable, Sendable, Hashable {
     public let payLinks: Bool
@@ -167,7 +181,9 @@ public struct PayLinkEmailDTO: Decodable, Sendable, Hashable {
     }
 }
 
-/// `GET`/`PATCH /api/businesses/:id/counter-qr`.
+/// `GET`/`PATCH /api/businesses/:id/counter-qr`. The PATCH answers the same
+/// shape, or only `{ tips_on }` when the business has no username yet
+/// (`url` is then nil and the caller reads the counter QR again).
 public struct CounterQRDTO: Decodable, Sendable, Hashable {
     public let url: String?
     public let tipsOn: Bool
@@ -183,21 +199,21 @@ public struct CounterQRDTO: Decodable, Sendable, Hashable {
         case notReadyText = "not_ready_text"
     }
 
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        url = try container.decodeIfPresent(String.self, forKey: .url)
+        tipsOn = try container.decode(Bool.self, forKey: .tipsOn)
+        tipsAvailable = try container.decodeIfPresent(Bool.self, forKey: .tipsAvailable) ?? false
+        ready = try container.decodeIfPresent(Bool.self, forKey: .ready) ?? false
+        notReadyText = try container.decodeIfPresent(String.self, forKey: .notReadyText)
+    }
+
     public init(url: String?, tipsOn: Bool, tipsAvailable: Bool, ready: Bool, notReadyText: String? = nil) {
         self.url = url
         self.tipsOn = tipsOn
         self.tipsAvailable = tipsAvailable
         self.ready = ready
         self.notReadyText = notReadyText
-    }
-}
-
-/// `PATCH /api/businesses/:id/counter-qr` → `{ tips_on }`.
-public struct CounterQRTipsResponse: Decodable, Sendable, Hashable {
-    public let tipsOn: Bool
-
-    private enum CodingKeys: String, CodingKey {
-        case tipsOn = "tips_on"
     }
 }
 
@@ -287,11 +303,11 @@ public struct BusinessPaymentSummaryDTO: Decodable, Sendable, Hashable, Identifi
         kindText = try? container.decodeIfPresent(String.self, forKey: .kindText)
         customer = try? container.decodeIfPresent(Customer.self, forKey: .customer)
         broughtBy = try? container.decodeIfPresent(String.self, forKey: .broughtBy)
-        paidCents = (try? container.decodeIfPresent(Int.self, forKey: .paidCents)) ?? 0
+        paidCents = try container.decode(Int.self, forKey: .paidCents)
         paidText = try? container.decodeIfPresent(String.self, forKey: .paidText)
-        tipCents = (try? container.decodeIfPresent(Int.self, forKey: .tipCents)) ?? 0
-        refundedCents = (try? container.decodeIfPresent(Int.self, forKey: .refundedCents)) ?? 0
-        yoursCents = (try? container.decodeIfPresent(Int.self, forKey: .yoursCents)) ?? 0
+        tipCents = try container.decode(Int.self, forKey: .tipCents)
+        refundedCents = try container.decode(Int.self, forKey: .refundedCents)
+        yoursCents = try container.decode(Int.self, forKey: .yoursCents)
         yoursText = try? container.decodeIfPresent(String.self, forKey: .yoursText)
         paymentStatus = try? container.decodeIfPresent(String.self, forKey: .paymentStatus)
         payout = try? container.decodeIfPresent(String.self, forKey: .payout)
@@ -353,12 +369,12 @@ public struct BusinessPaymentDetailDTO: Decodable, Sendable, Hashable, Identifia
     public init(from decoder: any Decoder) throws {
         summary = try BusinessPaymentSummaryDTO(from: decoder)
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        lines = (try? container.decodeIfPresent([MoneyLineDTO].self, forKey: .lines)) ?? []
+        lines = try container.decodeIfPresent([MoneyLineDTO].self, forKey: .lines) ?? []
         payoutText = try? container.decodeIfPresent(String.self, forKey: .payoutText)
         methodText = try? container.decodeIfPresent(String.self, forKey: .methodText)
         receiptMailId = try? container.decodeIfPresent(String.self, forKey: .receiptMailId)
         tipNote = try? container.decodeIfPresent(String.self, forKey: .tipNote)
-        refundable = try? container.decodeIfPresent(BusinessRefundableDTO.self, forKey: .refundable)
+        refundable = try container.decodeIfPresent(BusinessRefundableDTO.self, forKey: .refundable)
     }
 }
 
@@ -399,9 +415,9 @@ public struct BusinessRefundableDTO: Decodable, Sendable, Hashable {
         canRefund = (try? container.decodeIfPresent(Bool.self, forKey: .canRefund)) ?? false
         canPartial = (try? container.decodeIfPresent(Bool.self, forKey: .canPartial)) ?? false
         fullAllowed = (try? container.decodeIfPresent(Bool.self, forKey: .fullAllowed)) ?? false
-        leftCents = (try? container.decodeIfPresent(Int.self, forKey: .leftCents)) ?? 0
-        tipCents = (try? container.decodeIfPresent(Int.self, forKey: .tipCents)) ?? 0
-        maxPartialCents = (try? container.decodeIfPresent(Int.self, forKey: .maxPartialCents)) ?? 0
+        leftCents = try container.decode(Int.self, forKey: .leftCents)
+        tipCents = try container.decode(Int.self, forKey: .tipCents)
+        maxPartialCents = try container.decode(Int.self, forKey: .maxPartialCents)
         closedReason = try? container.decodeIfPresent(String.self, forKey: .closedReason)
         closedText = try? container.decodeIfPresent(String.self, forKey: .closedText)
         package = try? container.decodeIfPresent(Package.self, forKey: .package)
@@ -409,11 +425,14 @@ public struct BusinessRefundableDTO: Decodable, Sendable, Hashable {
 }
 
 /// Body for `POST …/payments/:paymentId/refund`. `amountCents` nil refunds
-/// all that is left (sent as an explicit `null`).
+/// all that is left (sent as an explicit `null`). `expectedRefundedCents` is
+/// what the screen showed as already refunded: the server answers 409
+/// `REFUND_STATE_CHANGED` when that is stale.
 public struct BusinessRefundRequest: Encodable, Sendable, Hashable {
     public let amountCents: Int?
     public let reason: String?
     public let note: String?
+    public let expectedRefundedCents: Int?
     /// One per refund attempt, reused on a retry: a retry is the same refund.
     public let clientRequestId: String
 
@@ -421,13 +440,21 @@ public struct BusinessRefundRequest: Encodable, Sendable, Hashable {
         case amountCents = "amount_cents"
         case reason
         case note
+        case expectedRefundedCents = "expected_refunded_cents"
         case clientRequestId = "client_request_id"
     }
 
-    public init(amountCents: Int?, reason: String? = nil, note: String? = nil, clientRequestId: String) {
+    public init(
+        amountCents: Int?,
+        reason: String? = nil,
+        note: String? = nil,
+        expectedRefundedCents: Int? = nil,
+        clientRequestId: String
+    ) {
         self.amountCents = amountCents
         self.reason = reason
         self.note = note
+        self.expectedRefundedCents = expectedRefundedCents
         self.clientRequestId = clientRequestId
     }
 
@@ -436,6 +463,7 @@ public struct BusinessRefundRequest: Encodable, Sendable, Hashable {
         try container.encode(amountCents, forKey: .amountCents)
         try container.encodeIfPresent(reason, forKey: .reason)
         try container.encodeIfPresent(note, forKey: .note)
+        try container.encodeIfPresent(expectedRefundedCents, forKey: .expectedRefundedCents)
         try container.encode(clientRequestId, forKey: .clientRequestId)
     }
 }
@@ -443,38 +471,4 @@ public struct BusinessRefundRequest: Encodable, Sendable, Hashable {
 /// `{ refund, payment }` — the payment comes back with its new breakdown.
 public struct BusinessRefundResponse: Decodable, Sendable, Hashable {
     public let payment: BusinessPaymentDetailDTO
-}
-
-// MARK: - Errors
-
-/// The money routes' error body: `{ error, code, field?, quote? }`.
-public struct MoneyErrorBody: Decodable, Sendable, Hashable {
-    public let error: String?
-    public let code: String?
-    public let field: String?
-
-    /// Reads the body an `APIError` carries, when there is one.
-    public static func from(_ error: any Error) -> MoneyErrorBody? {
-        guard let raw = rawBody(of: error), let data = raw.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(MoneyErrorBody.self, from: data)
-    }
-
-    /// The raw JSON body of a 4xx or 5xx, if the error kept one.
-    public static func rawBody(of error: any Error) -> String? {
-        switch error as? APIError {
-        case let .clientError(_, message): message
-        case let .server(_, body): body
-        default: nil
-        }
-    }
-
-    /// The server's sentence, which the money routes always make safe to
-    /// show; otherwise the client's usual copy for the error.
-    public static func message(for error: any Error, fallback: String) -> String {
-        if let text = from(error)?.error?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
-           !APIError.isMachineCode(text) {
-            return text
-        }
-        return (error as? APIError)?.errorDescription ?? fallback
-    }
 }

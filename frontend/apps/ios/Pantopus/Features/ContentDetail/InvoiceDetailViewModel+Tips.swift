@@ -6,8 +6,8 @@
 //  20% / 25% / no tip (each with its total) and prices a custom tip
 //  (`POST …/quote`); none is picked until the payer picks one, and Pay
 //  stays off until then. Pay sends the chosen `tip_cents` with the
-//  `expected_total_cents` the payer saw; a 409 `QUOTE_CHANGED` carries a
-//  fresh quote, which is shown so the payer can choose again. Then the
+//  `expected_total_cents` the payer saw; on a 409 `QUOTE_CHANGED` the
+//  invoice's own quote is read again and the payer chooses again. Then the
 //  shipped Stripe PaymentSheet, exactly as without a tip.
 //
 
@@ -22,6 +22,18 @@ public enum InvoiceTipSelection: Hashable, Sendable {
 }
 
 public extension InvoiceDetailViewModel {
+    /// Short summary handed to the paid dock's Share action (system share
+    /// sheet). Mirrors the Android string exactly, and quotes the server's
+    /// own total so the shared text can never disagree with the screen.
+    var shareSummary: String {
+        let reference = Self.reference(for: invoiceId)
+        guard let invoice else { return "Invoice \(reference) via Pantopus" }
+        let total = Self.money(invoice.totalCents)
+        return invoice.status == "paid"
+            ? "Invoice \(reference) · Paid \(total) via Pantopus"
+            : "Invoice \(reference) · \(total) due via Pantopus"
+    }
+
     /// Clear a result toast once the view has shown it.
     func clearPaymentStatus() {
         paymentStatus = .idle
@@ -52,20 +64,37 @@ public extension InvoiceDetailViewModel {
     internal func openTipSheet() {
         tipSelection = nil
         customQuote = nil
+        showsCustomTipField = false
         customTipText = ""
         tipMessage = nil
         isTipSheetPresented = true
     }
 
     func selectTip(_ selection: InvoiceTipSelection) {
-        tipSelection = selection
         tipMessage = nil
+        if selection == .custom {
+            showsCustomTipField = true
+            // Custom counts as picked only once the server has priced the amount.
+            tipSelection = customQuote == nil ? nil : .custom
+        } else {
+            showsCustomTipField = false
+            tipSelection = selection
+        }
+    }
+
+    /// The custom amount changed after Apply: its price no longer holds, so
+    /// neither does the Custom pick, until Apply prices it again.
+    internal func customTipEdited() {
+        guard customQuote != nil || tipSelection == .custom else { return }
+        customQuote = nil
+        if tipSelection == .custom { tipSelection = nil }
     }
 
     /// Prices the typed custom tip on the server; picks it when it's allowed.
     func quoteCustomTip() async {
         guard !isQuotingCustomTip else { return }
-        guard let cents = BusinessMoneyFormat.cents(fromDollars: customTipText) else {
+        let asked = customTipText
+        guard let cents = BusinessMoneyFormat.cents(fromDollars: asked) else {
             tipMessage = "Enter a tip as an amount, like 5.00."
             return
         }
@@ -75,6 +104,8 @@ public extension InvoiceDetailViewModel {
             let response: InvoicePayQuoteResponse = try await api.request(
                 BusinessInvoicesEndpoints.quoteInvoice(id: invoiceId, tipCents: cents)
             )
+            // Typed over while it was being priced: that price is for other words.
+            guard customTipText == asked else { return }
             customQuote = response.pay
             tipSelection = .custom
             tipMessage = nil
@@ -117,16 +148,18 @@ public extension InvoiceDetailViewModel {
             ))
         } catch {
             paymentStatus = .idle
-            if let fresh = Self.changedQuote(in: error) {
-                // The total moved: show the server's new quote and ask again.
-                quote = fresh
+            let message = MoneyErrorBody.message(for: error, fallback: "Couldn't start this payment. Please try again.")
+            if MoneyErrorBody.from(error)?.code == "QUOTE_CHANGED" {
+                // The total moved: read the invoice's own quote again (it has no tip in it), clear every pick, and
+                // keep the server's sentence so the payer chooses again.
                 customQuote = nil
                 tipSelection = nil
-                state = .loaded(Self.project(invoice, quote: fresh))
-                tipMessage = MoneyErrorBody.message(for: error, fallback: "The total changed. Check it and pay again.")
+                showsCustomTipField = false
+                await fetch(showLoading: false)
+                tipMessage = message
                 return
             }
-            tipMessage = MoneyErrorBody.message(for: error, fallback: "Couldn't start this payment. Please try again.")
+            tipMessage = message
             if case let .clientError(status, _) = error as? APIError, status == 400 || status == 409 {
                 await fetch(showLoading: false)
             }
@@ -142,15 +175,6 @@ public extension InvoiceDetailViewModel {
             break
         }
         await finishCheckout(outcome)
-    }
-
-    /// The fresh quote a 409 `QUOTE_CHANGED` carries.
-    internal static func changedQuote(in error: any Error) -> InvoicePayQuoteDTO? {
-        guard case let .clientError(status, body) = error as? APIError, status == 409,
-              let data = body?.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode(InvoiceQuoteChangedBody.self, from: data),
-              decoded.code == "QUOTE_CHANGED" else { return nil }
-        return decoded.quote
     }
 }
 

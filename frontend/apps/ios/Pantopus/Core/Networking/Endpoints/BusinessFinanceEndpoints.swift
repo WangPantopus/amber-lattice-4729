@@ -64,7 +64,7 @@ public enum BusinessFinanceEndpoints {
     // MARK: - Invoicing (biller side)
 
     /// `GET /api/businesses/:businessId/invoices` — route
-    /// `backend/routes/businessMoney.js:587`. `finance.view`. Paged,
+    /// `backend/routes/businessMoney.js:593`. `finance.view`. Paged,
     /// newest-first, optionally filtered by `status` and by `way`
     /// (`invoice | pay_link | counter_qr`). `page_size` is clamped to 50
     /// server-side. Answers `{ invoices, pagination: { page, page_size, total } }`;
@@ -87,7 +87,7 @@ public enum BusinessFinanceEndpoints {
     }
 
     /// `GET /api/businesses/:businessId/invoice-recipients?q=` — route
-    /// `backend/routes/businessMoney.js:308`. Requires `finance.manage`. The
+    /// `backend/routes/businessMoney.js:314`. Requires `finance.manage`. The
     /// people this crew already knows (invoiced, booked, hired it, messaged it,
     /// its customers) and the sender's connections, matched by name or
     /// username; never an open search.
@@ -100,7 +100,7 @@ public enum BusinessFinanceEndpoints {
     }
 
     /// `POST /api/businesses/:businessId/invoices` — route
-    /// `backend/routes/businessMoney.js:417`. Requires `finance.manage`. The
+    /// `backend/routes/businessMoney.js:423`. Requires `finance.manage`. The
     /// server computes `subtotal_cents` / `fee_cents` / `total_cents` from the
     /// line items (plus the optional `tax_cents`, and a tip the payer may add
     /// when `tips_on`) and sends the invoice (`status: 'sent'`) plus a
@@ -114,7 +114,7 @@ public enum BusinessFinanceEndpoints {
     }
 
     /// `PATCH /api/businesses/:businessId/invoices/:invoiceId` — route
-    /// `backend/routes/businessMoney.js:632`. Requires `finance.manage`. The
+    /// `backend/routes/businessMoney.js:638`. Requires `finance.manage`. The
     /// only supported transition is `{ status: 'void' }`; a paid or
     /// already-void invoice answers 400 (`ALREADY_PAID` says to refund it).
     /// Returns the updated `{ invoice }`.

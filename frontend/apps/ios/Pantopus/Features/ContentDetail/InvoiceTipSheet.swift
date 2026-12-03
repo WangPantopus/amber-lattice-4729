@@ -24,7 +24,7 @@ struct InvoiceTipSheet: View {
                     if let quote = viewModel.quote {
                         MoneyLinesCard(lines: quote.lines.filter { $0.key != "total" })
                         choices(quote)
-                        if viewModel.tipSelection == .custom {
+                        if viewModel.showsCustomTipField {
                             customField(quote)
                         }
                         if let note = quote.tipNote {
@@ -94,7 +94,8 @@ struct InvoiceTipSheet: View {
         selection: InvoiceTipSelection,
         identifier: String
     ) -> some View {
-        let isOn = viewModel.tipSelection == selection
+        // Custom stays lit while its field is open, priced or not; Pay waits for the price.
+        let isOn = selection == .custom ? viewModel.showsCustomTipField : viewModel.tipSelection == selection
         return Button {
             viewModel.selectTip(selection)
             if selection == .custom { customFocused = true }

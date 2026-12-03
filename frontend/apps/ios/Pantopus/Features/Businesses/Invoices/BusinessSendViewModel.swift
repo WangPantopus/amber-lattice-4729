@@ -121,8 +121,12 @@ public final class BusinessSendViewModel {
 
     // MARK: - What the sheet offers
 
+    /// Sending (an invoice, a pay-link) needs `finance.manage`; without it a
+    /// team member only sees the counter QR, and only while pay-links are on.
     public var tabs: [BusinessSendTab] {
-        access?.switches.payLinks == true ? BusinessSendTab.allCases : [.named]
+        let payLinks = access?.switches.payLinks == true
+        guard canManage else { return payLinks ? [.counterQR] : [] }
+        return payLinks ? BusinessSendTab.allCases : [.named]
     }
 
     /// Tips and a tax line follow the business's tips switch.
@@ -134,8 +138,16 @@ public final class BusinessSendViewModel {
         access?.payoutsReady ?? true
     }
 
+    /// Unknown until the switches are read: nothing that sends shows before.
     public var canManage: Bool {
-        access?.canManage ?? true
+        access?.canManage ?? false
+    }
+
+    /// Pay-links need a business Pantopus has verified, with a published page
+    /// (the server's own words for the refusal).
+    public var payLinkBlockedText: String? {
+        access?.verifiedPublished == false
+            ? "This needs a business Pantopus has verified, with a published page." : nil
     }
 
     /// Reads the switches when the host had none, then the counter QR if
@@ -149,7 +161,7 @@ public final class BusinessSendViewModel {
                 accessError = MoneyErrorBody.message(for: error, fallback: "Couldn't load your money settings.")
             }
         }
-        if !tabs.contains(tab) { tab = .named }
+        if !tabs.contains(tab), let first = tabs.first { tab = first }
         if tab == .named, recipient == nil { searchRecipients(immediately: true) }
         if tab == .counterQR { await loadCounterQR() }
     }
@@ -243,8 +255,8 @@ public final class BusinessSendViewModel {
             guard !description.isEmpty, !amount.isEmpty else {
                 return .failure(DraftError("Complete the description and amount for line \(index + 1), or remove it."))
             }
-            guard let cents = BusinessInvoicesViewModel.cents(fromDollars: amount) else {
-                return .failure(DraftError("Enter a positive amount with at most two decimal places, up to $999,999.99."))
+            guard let cents = BusinessMoneyFormat.cents(fromDollars: amount) else {
+                return .failure(DraftError("Enter the amount for line \(index + 1) like 125.50, with at most two decimals."))
             }
             guard let quantity = Int(item.quantity.trimmingCharacters(in: .whitespacesAndNewlines)),
                   (1...10000).contains(quantity)
@@ -261,8 +273,8 @@ public final class BusinessSendViewModel {
         guard offersTipsAndTax else { return .success(nil) }
         let text = taxText.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return .success(nil) }
-        if text.range(of: #"^\$?0+(\.0{1,2})?$"#, options: .regularExpression) != nil { return .success(nil) }
-        guard let cents = BusinessInvoicesViewModel.cents(fromDollars: text) else {
+        if text.range(of: #"^\$?0+([.,]0{0,2})?$"#, options: .regularExpression) != nil { return .success(nil) }
+        guard let cents = BusinessMoneyFormat.cents(fromDollars: text) else {
             return .failure(DraftError("Enter the sales tax as an amount like 4.30, or leave it empty."))
         }
         return .success(cents)
@@ -282,7 +294,7 @@ public final class BusinessSendViewModel {
     /// `POST …/invoices`. True when the invoice was sent (the sheet closes).
     @discardableResult
     public func sendInvoice() async -> Bool {
-        guard !isSending else { return false }
+        guard !isSending, canManage else { return false }
         sendError = nil
         guard let recipientId = recipient?.id else {
             sendError = "Choose who to invoice"
@@ -330,8 +342,12 @@ public extension BusinessSendViewModel {
     /// `POST …/pay-links`. True when the link was made (the sheet then shows it).
     @discardableResult
     func makePayLink() async -> Bool {
-        guard !isSending else { return false }
+        guard !isSending, canManage else { return false }
         sendError = nil
+        if let blocked = payLinkBlockedText {
+            sendError = blocked
+            return false
+        }
         let items: [CreateBusinessInvoiceLineItem]
         let tax: Int?
         switch (parsedLineItems(), parsedTax()) {
@@ -423,11 +439,16 @@ public extension BusinessSendViewModel {
         isSavingCounterTips = true
         defer { isSavingCounterTips = false }
         do {
-            _ = try await api.request(
-                BusinessMoneyEndpoints.updateCounterQR(businessId: businessId, tipsOn: isOn),
-                as: CounterQRTipsResponse.self
+            let answer: CounterQRDTO = try await api.request(
+                BusinessMoneyEndpoints.updateCounterQR(businessId: businessId, tipsOn: isOn)
             )
-            await loadCounterQR()
+            // The full counter QR, unless the business has no username yet.
+            if answer.url != nil {
+                counterQR = answer
+                counterQRError = nil
+            } else {
+                await loadCounterQR()
+            }
         } catch {
             await loadCounterQR()
             counterQRError = MoneyErrorBody.message(for: error, fallback: "Couldn't change the counter QR's tip.")

@@ -104,6 +104,33 @@ public struct BusinessInvoiceRow: Sendable, Hashable, Identifiable {
     public var kindLabel: String {
         BusinessMoneyFormat.kindLabel(kind)
     }
+
+    /// The Void confirmation's words: an invoice keeps its old wording; a
+    /// pay-link names no payer (it has none until it's paid).
+    public var voidWords: VoidWords {
+        if kind == "pay_link" {
+            return VoidWords(
+                title: "Void pay-link?",
+                confirm: "Void \(totalLabel) pay-link",
+                keep: "Keep pay-link",
+                message: "The \(totalLabel) pay-link can't be paid once voided. This cannot be undone."
+            )
+        }
+        return VoidWords(
+            title: "Void invoice?",
+            confirm: "Void \(totalLabel) invoice",
+            keep: "Keep invoice",
+            message: "The \(totalLabel) invoice to \(recipientName) can't be collected once voided. "
+                + "This cannot be undone."
+        )
+    }
+
+    public struct VoidWords: Sendable, Hashable {
+        public let title: String
+        public let confirm: String
+        public let keep: String
+        public let message: String
+    }
 }
 
 /// Render state for the Invoices screen.
@@ -197,6 +224,23 @@ public final class BusinessInvoicesViewModel {
         canManage && access?.switches.invoiceRefunds == true
     }
 
+    /// A paid row opens its payment only while the server can show one
+    /// (statement or refunds switch on); otherwise rows are as before.
+    public var opensPayments: Bool {
+        access?.paymentsReadable == true
+    }
+
+    /// "Invoices & links", the kind badges and pay-link actions belong to
+    /// pay-links; with them off the screen is the old Invoices screen.
+    public var showsPayLinks: Bool {
+        access?.switches.payLinks == true
+    }
+
+    /// The server's tax / tip / refunded lines, while the money hub is on.
+    public var showsExtras: Bool {
+        access?.hubIsOn == true
+    }
+
     public func load() async {
         guard seededRows == nil else { return }
         page = 1
@@ -208,12 +252,16 @@ public final class BusinessInvoicesViewModel {
         await switches
     }
 
+    /// Pull to refresh reads the switches again too, so a failed read never
+    /// keeps Send / Void hidden.
     public func refresh() async {
         guard seededRows == nil else { return }
         page = 1
         rows = []
         hasMore = false
+        async let switches: Void = loadAccess()
         await fetchPage()
+        await switches
     }
 
     /// Called from the list's last row.
@@ -223,11 +271,14 @@ public final class BusinessInvoicesViewModel {
         await fetchPage()
     }
 
+    /// A failed read keeps what is known; pull to refresh tries again.
     private func loadAccess() async {
-        access = try? await api.request(
+        if let read = try? await api.request(
             BusinessMoneyEndpoints.money(businessId: businessId),
             as: BusinessMoneyAccessDTO.self
-        )
+        ) {
+            access = read
+        }
     }
 
     private func fetchPage() async {

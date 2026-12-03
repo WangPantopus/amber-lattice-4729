@@ -14,11 +14,11 @@ import SwiftUI
 public struct BusinessStatementView: View {
     @State private var viewModel: BusinessStatementViewModel
     @State private var shareItem: StatementFile?
-    private let onOpenNewCustomers: (@MainActor () -> Void)?
+    /// "See the N new customers": the month's new customers from Pantopus.
+    @State private var newCustomers: NewCustomersList?
 
-    public init(businessId: String, onOpenNewCustomers: (@MainActor () -> Void)? = nil) {
+    public init(businessId: String) {
         _viewModel = State(initialValue: BusinessStatementViewModel(businessId: businessId))
-        self.onOpenNewCustomers = onOpenNewCustomers
     }
 
     public var body: some View {
@@ -55,9 +55,13 @@ public struct BusinessStatementView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("statement.screen")
         .task { await viewModel.load() }
-        .refreshable { await viewModel.refresh() }
+        // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
+        .refreshable { await Task { await viewModel.refresh() }.value }
         .sheet(item: $shareItem) { file in
             SystemShareSheet(items: [file.url]) { viewModel.discardExport(file.url) }
+        }
+        .sheet(item: $newCustomers) { list in
+            StatementNewCustomersSheet(month: list.month, customers: list.customers)
         }
     }
 
@@ -135,9 +139,12 @@ public struct BusinessStatementView: View {
             StatementAddsUpSection(totals: statement.totals)
             StatementPayoutsSection(payouts: statement.payouts, waitingCents: statement.totals.waitingCents)
         }
-        if let onOpenNewCustomers, statement.month == viewModel.thisMonth, statement.headline.pantopusNew > 0 {
-            GhostButton(title: "See the \(statement.headline.pantopusNew) new customers") { onOpenNewCustomers() }
-                .accessibilityIdentifier("statement.newCustomers")
+        if !statement.newFromPantopus.isEmpty {
+            let count = statement.newFromPantopus.count
+            GhostButton(title: count == 1 ? "See the new customer" : "See the \(count) new customers") {
+                newCustomers = NewCustomersList(month: statement.month, customers: statement.newFromPantopus)
+            }
+            .accessibilityIdentifier("statement.newCustomers")
         }
     }
 
@@ -160,7 +167,8 @@ public struct BusinessStatementView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
                 Text(
-                    "It kept \(BusinessMoneyFormat.money(headline.pantopusFeeCents)) on their sales. "
+                    "It kept \(BusinessMoneyFormat.money(headline.pantopusFeeCents)) on their sales"
+                        + perCustomer(headline) + ". "
                         + "It kept \(BusinessMoneyFormat.money(headline.ownFeeCents)) on sales to customers "
                         + "you brought yourself."
                 )
@@ -181,4 +189,95 @@ public struct BusinessStatementView: View {
 private struct StatementFile: Identifiable {
     let id = UUID()
     let url: URL
+}
+
+private struct NewCustomersList: Identifiable {
+    let id = UUID()
+    let month: String
+    let customers: [BusinessStatementDTO.NewCustomer]
+}
+
+private extension BusinessStatementView {
+    /// ", or $17.40 a customer" — the server's figure, while Pantopus brought anyone.
+    func perCustomer(_ headline: BusinessStatementDTO.Headline) -> String {
+        guard headline.pantopusCustomers > 0, let cents = headline.pantopusFeePerCustomerCents else { return "" }
+        return ", or \(BusinessMoneyFormat.money(cents)) a customer"
+    }
+}
+
+/// The month's new customers from Pantopus: first name, what they bought,
+/// when, what they paid and what Pantopus kept (the server's figures).
+@MainActor
+struct StatementNewCustomersSheet: View {
+    let month: String
+    let customers: [BusinessStatementDTO.NewCustomer]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    Text("New to you, brought by Pantopus in \(BusinessMoneyFormat.monthTitle(month)).")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    VStack(spacing: Spacing.s0) {
+                        ForEach(Array(customers.enumerated()), id: \.offset) { index, customer in
+                            if index > 0 {
+                                Rectangle()
+                                    .fill(Theme.Color.appBorderSubtle)
+                                    .frame(height: 1)
+                                    .padding(.horizontal, Spacing.s4)
+                            }
+                            row(customer)
+                        }
+                    }
+                    .background(Theme.Color.appSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                            .stroke(Theme.Color.appBorder, lineWidth: 1)
+                    )
+                }
+                .padding(Spacing.s4)
+            }
+            .background(Theme.Color.appBg)
+            .navigationTitle(customers.count == 1 ? "1 new customer" : "\(customers.count) new customers")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("statementNewCustomers.done")
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .accessibilityIdentifier("statementNewCustomers.sheet")
+    }
+
+    private func row(_ customer: BusinessStatementDTO.NewCustomer) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(customer.firstName)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                Text([customer.what, BusinessMoneyFormat.shortDay(customer.on)].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            Spacer(minLength: Spacing.s2)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(BusinessMoneyFormat.money(customer.paidCents))
+                    .font(.system(size: 15, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appText)
+                Text("kept \(BusinessMoneyFormat.money(customer.feeCents))")
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+        }
+        .padding(Spacing.s4)
+        .accessibilityElement(children: .combine)
+    }
 }

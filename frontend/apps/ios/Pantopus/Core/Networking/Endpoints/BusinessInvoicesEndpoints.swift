@@ -47,7 +47,7 @@ public enum BusinessInvoicesEndpoints {
     /// `POST /api/businesses/invoices/{invoiceId}/pay` — route
     /// `backend/routes/businessMoney.js:182`. Creates the PaymentIntent for the
     /// server's total with the tip the payer chose and returns its
-    /// `client_secret`; 409 `QUOTE_CHANGED` (with a fresh `quote`) when the
+    /// `client_secret`; 409 `QUOTE_CHANGED` when the
     /// total the payer saw no longer holds. The invoice itself stays unpaid
     /// until `confirmInvoicePayment` (or the Stripe webhook) lands.
     public static func payInvoice(id: String, body: PayInvoiceRequest = .init()) -> Endpoint {

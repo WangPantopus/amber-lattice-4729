@@ -45,7 +45,8 @@ public struct BusinessCustomersView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("customers.screen")
         .task { await viewModel.load() }
-        .refreshable { await viewModel.refresh() }
+        // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
+        .refreshable { await Task { await viewModel.refresh() }.value }
         .sheet(item: $selected) { customer in
             BusinessCustomerHistorySheet(
                 businessId: viewModel.businessId,
@@ -228,7 +229,7 @@ struct CustomerRow: View {
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     HStack(spacing: Spacing.s2) {
-                        CustomerBadge(broughtBy: customer.broughtBy, wayIn: customer.wayIn)
+                        CustomerBadge(broughtBy: customer.broughtBy, wayIn: customer.wayIn, wayText: customer.wayText)
                         if let since = BusinessMoneyFormat.shortMonth(customer.firstMet) {
                             Text("since \(since)")
                                 .font(.system(size: 13))
@@ -253,10 +254,11 @@ struct CustomerRow: View {
 struct CustomerBadge: View {
     let broughtBy: String?
     let wayIn: String?
+    var wayText: String?
 
     var body: some View {
         let byPantopus = broughtBy == "pantopus"
-        Text(BusinessMoneyFormat.broughtByBadge(broughtBy: broughtBy, wayIn: wayIn))
+        Text(BusinessMoneyFormat.broughtByBadge(broughtBy: broughtBy, wayIn: wayIn, wayText: wayText))
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(byPantopus ? Theme.Color.primary700 : Theme.Color.appTextStrong)
             .lineLimit(1)
