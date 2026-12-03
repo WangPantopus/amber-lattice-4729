@@ -18,7 +18,7 @@ const db = require('./db');
 const state = require('./state');
 const { nameFolded, normalizePhone, isPoBox } = require('./normalize');
 
-const CANDIDATE_COLUMNS = `id, source, kind, name, address, city, state, zipcode, phone_e164, website_domain, status,
+const CANDIDATE_COLUMNS = `id, source, kind, name, address, address_hash, city, state, zipcode, phone_e164, website_domain, status,
   valid_from::text AS valid_from, valid_until::text AS valid_until, is_individual, is_home_like, identifiers,
   facts->'licence'->>'since' AS licence_since, fetched_at, business_user_id`;
 const SERVER_COLUMNS = `id, source, source_id, kind, name, name_folded, address, city, state, zipcode, address_hash,
@@ -204,9 +204,12 @@ async function nameRows({ name, state: st, city, limit }) {
  * Up to `limit` RecordCandidates (contract §4.1): exact business numbers and phone first (individual rows included),
  * then names (individual rows never), the asked state before others, then the closest name. Gone rows never.
  * `city` (optional, beyond contract §4.1) ranks names in that city first: many chapters of one nonprofit share a name.
- * @param {{ q?, state?, city?, phone?, licence?, ubi?, ein?, npi?, usdot?, limit? }} query
+ * `q` may be a name, a phone or a bare business number: searchRecords tells which itself (readQuery), so callers pass
+ * it as typed. `serverFields: true` adds `_server: { phone_e164, address, zipcode, address_hash }` to each candidate for
+ * server code that ties records to listings (businessTieRule.tie); the caller strips `_server` before answering.
+ * @param {{ q?, state?, city?, phone?, licence?, ubi?, ein?, npi?, usdot?, limit?, serverFields? }} query
  */
-async function searchRecords({ q, state: st, city, phone, licence, ubi, ein, npi, usdot, limit = 8 } = {}) {
+async function searchRecords({ q, state: st, city, phone, licence, ubi, ein, npi, usdot, limit = 8, serverFields = false } = {}) {
   if (!db.available()) return [];
   const max = Math.min(Math.max(Number(limit) || 8, 1), MAX_LIMIT);
   const read = readQuery(q);
@@ -230,7 +233,11 @@ async function searchRecords({ q, state: st, city, phone, licence, ubi, ein, npi
     for (const row of [...exact, ...named]) {
       if (seen.has(row.id)) continue;
       seen.add(row.id);
-      out.push(toCandidate(row, days));
+      const candidate = toCandidate(row, days);
+      if (serverFields) {
+        candidate._server = { phone_e164: row.phone_e164, address: row.address, zipcode: row.zipcode, address_hash: row.address_hash };
+      }
+      out.push(candidate);
       if (out.length >= max) break;
     }
     return out;
@@ -472,12 +479,33 @@ async function trustLinesFor(businessUserId, { today } = {}) {
   }
 }
 
+/**
+ * The official lines one record gives by itself, linked or not (the claim's "Is this you?" preview): the same text and
+ * states as trustLinesFor, from that record only, with its source and checked date. `bad` lines are that official
+ * record's own facts, tied by the record itself, never by a name. Takes a record from getRecord, or its id.
+ * @returns {{ trust_lines, trust_source, trust_checked_on } | null}
+ */
+async function trustLinesForRecord(recordOrId, { today } = {}) {
+  const record = typeof recordOrId === 'string' ? await getRecord(recordOrId) : recordOrId;
+  if (!record || record.gone_at) return null;
+  try {
+    const days = await state.lastGoodDays();
+    const checked = record.checked_on || checkedOn(record, days);
+    const lines = recordLines(record, today || new Date().toISOString().slice(0, 10), checked);
+    return lines.length ? { trust_lines: lines, trust_source: sourceLabel(record.source), trust_checked_on: checked } : null;
+  } catch (error) {
+    unavailable('trustLinesForRecord', error);
+    return null;
+  }
+}
+
 module.exports = {
   searchRecords,
   getRecord,
   recordsSharingBusinessNumber,
   principalNamesMatch,
   trustLinesFor,
+  trustLinesForRecord,
   nonprofitByEin,
   sourceLabel,
   phoneHint,
