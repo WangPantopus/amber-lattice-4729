@@ -74,6 +74,8 @@ fun HelpCenterScreen(
                         .testTag("helpCenter"),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s5),
             ) {
+                // First on the screen, so nobody has to scroll past the answers to reach us.
+                if (onSendFeedback != null) FeedbackRow(onSendFeedback)
                 Sections.forEach { section ->
                     Column(
                         modifier =
@@ -146,6 +148,34 @@ fun HelpCenterScreen(
             }
         },
     )
+}
+
+/** “Send feedback”: opens the in-app form (feedback, a problem, or a child safety concern). */
+@Composable
+private fun FeedbackRow(onOpen: () -> Unit) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.s4)
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.appSurface)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .testTag("helpCenter.feedback")
+                .padding(Spacing.s4),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            Text(text = "Send feedback", style = PantopusTextStyle.body, color = PantopusColors.appText)
+            Text(
+                text = "Share an idea, tell us what isn't working, or report a safety concern.",
+                style = PantopusTextStyle.small,
+                color = PantopusColors.appTextSecondary,
+            )
+        }
+        PantopusIconImage(PantopusIcon.ChevronRight, contentDescription = null, size = Spacing.s4, tint = PantopusColors.appTextMuted)
+    }
 }
 
 /** “Tips for each screen”: opens the list of the tab cards, each shown again on a tap. */
