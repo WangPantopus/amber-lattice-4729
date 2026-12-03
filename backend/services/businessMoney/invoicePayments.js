@@ -70,6 +70,11 @@ function tipChoices(subtotalCents) {
   return TIP_PERCENTS.map((pct) => ({ key: String(pct), pct, tip_cents: Math.round((subtotalCents * pct) / 100) }));
 }
 
+/** What a tip is a share of: the line items less any discount (the quote's subtotal). */
+function tipBase(invoice) {
+  return Math.max(0, (invoice.subtotal_cents || 0) - (invoice.discount_cents || 0));
+}
+
 /** The most a custom tip can be: the subtotal, but never less than $20. */
 function customTipMax(subtotalCents) {
   return Math.max(CUSTOM_TIP_FLOOR_MAX, subtotalCents);
@@ -84,16 +89,17 @@ function checkedTip(invoice, value) {
   const tip = Number(value);
   if (!invoice.tips_on) throw fail(422, 'TIPS_OFF', 'This payment takes no tip.', { field: 'tip_cents' });
   if (!Number.isSafeInteger(tip) || tip < 0) throw fail(422, 'VALIDATION', 'Choose a tip.', { field: 'tip_cents' });
-  if (tipChoices(invoice.subtotal_cents).some((c) => c.tip_cents === tip)) return tip;
-  if (tip < CUSTOM_TIP_MIN || tip > customTipMax(invoice.subtotal_cents)) {
-    throw fail(422, 'VALIDATION', `A custom tip can be ${shared.money(CUSTOM_TIP_MIN)} up to ${shared.money(customTipMax(invoice.subtotal_cents))}.`, { field: 'tip_cents' });
+  const base = tipBase(invoice);
+  if (tipChoices(base).some((c) => c.tip_cents === tip)) return tip;
+  if (tip < CUSTOM_TIP_MIN || tip > customTipMax(base)) {
+    throw fail(422, 'VALIDATION', `A custom tip can be ${shared.money(CUSTOM_TIP_MIN)} up to ${shared.money(customTipMax(base))}.`, { field: 'tip_cents' });
   }
   return tip;
 }
 
 function tipLabel(invoice, tip) {
   if (!tip) return null;
-  const preset = tipChoices(invoice.subtotal_cents).find((c) => c.tip_cents === tip);
+  const preset = tipChoices(tipBase(invoice)).find((c) => c.tip_cents === tip);
   return preset ? `${preset.pct}%` : null;
 }
 
@@ -103,7 +109,7 @@ function tipLabel(invoice, tip) {
  */
 function quote(invoice, businessName, { tipCents = 0 } = {}) {
   const paid = invoice.status === 'paid';
-  const subtotal = invoice.subtotal_cents - (invoice.discount_cents || 0);
+  const subtotal = tipBase(invoice);
   const tax = invoice.tax_cents || 0;
   const tip = paid ? (invoice.tip_cents || 0) : tipCents;
   const total = subtotal + tax + tip;
