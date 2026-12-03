@@ -4,7 +4,7 @@
  * The app's "Send feedback" form (Settings → Help) posts here, so a person can reach the team
  * without leaving the app. Google Play's Child Safety Standards policy asks for this, and it is
  * also where a person reports a child safety concern that is not about one post or one person.
- * There is no table: each send is an email to the team (child safety reports to the safety inbox),
+ * There is no table: each send is an email to the team (child safety reports to the safety inbox and support),
  * with Reply-To set to the sender so a reply goes straight to them.
  *
  * Mount at: app.use('/api/support', require('./routes/supportFeedback'));
@@ -28,7 +28,8 @@ const SAFETY_EMAIL = process.env.SAFETY_EMAIL || 'safety@pantopus.com';
 const CATEGORIES = {
   feedback: { label: 'Feedback', to: () => SUPPORT_EMAIL },
   problem: { label: 'Problem', to: () => SUPPORT_EMAIL },
-  child_safety: { label: 'CHILD SAFETY CONCERN', to: () => SAFETY_EMAIL },
+  // Both inboxes: a child safety report must reach a person even if one address is ever misconfigured.
+  child_safety: { label: 'CHILD SAFETY CONCERN', to: () => [SAFETY_EMAIL, SUPPORT_EMAIL] },
 };
 
 const feedbackSchema = Joi.object({
