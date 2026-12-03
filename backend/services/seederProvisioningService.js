@@ -29,7 +29,8 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const geoResolver = require('./aroundYou/geoResolver');
-const { STATE_OUTLETS, stateOutlet } = require('./aroundYou/stateOutlets');
+const { STATE_OUTLETS, stateOutlet, stateExtras } = require('./aroundYou/stateOutlets');
+const { RECALL_SOURCES } = require('./aroundYou/feeds/recalls');
 
 // Earth radius in meters
 const EARTH_RADIUS_M = 6_371_000;
@@ -195,6 +196,28 @@ function countySources(regionId, county) {
   ];
 }
 
+// Sources a rule turns on (recalls for a state, GDELT for a metro). One already there, perhaps turned off by a person,
+// is left as it is.
+async function ensureRuleSources(regionId, sources) {
+  const now = new Date().toISOString();
+  await addSources(regionId, sources.map((source) => ({
+    active: true,
+    auto_approved: true,
+    review_state: 'approved',
+    access: 'free',
+    ...source,
+    check_note: JSON.stringify({ v: 1, status: 'proposed', checked_at: now, tier: 'A', gates: { rule: source.source_type } }),
+  })));
+}
+
+// A metro's discovery backstop (feeds/gdelt.js): the outlets' own headlines, brief-only.
+function gdeltSource(regionId) {
+  return {
+    source_id: `gdelt:${regionId}`, source_type: 'gdelt', url: 'https://api.gdeltproject.org/api/v2/doc/doc',
+    category: 'local_news', display_name: 'Local outlets (GDELT)', priority: 3, rights_tier: 'commercial_brief',
+  };
+}
+
 // ── State regions ───────────────────────────────────────────────────────────
 
 // DC has no States Newsroom outlet: The 51st, the District's nonprofit newsroom on its own government (its feed read
@@ -280,6 +303,18 @@ async function ensureStateRegion(code, { force = false } = {}) {
     }));
   }
 
+  // Federal recalls for the state (feeds/recalls.js reads them once for the whole country): public record, on by rule.
+  await ensureRuleSources(region.region, RECALL_SOURCES.map((source) => ({
+    ...source, source_type: 'federal_recalls', category: 'safety', priority: 1, rights_tier: 'civic_full',
+  })));
+
+  // The state's other statewide newsrooms (stateOutlets.js STATE_EXTRAS), each checked live before it is turned on.
+  for (const extra of stateExtras(stateCode)) {
+    await ensureCheckedFeed(region, {
+      sourceId: `rss:${extra.id}`, name: extra.name, feed: extra.feed, rights: 'commercial_brief', kind: 'nonprofit_news', stateCode, force,
+    }).catch((err) => logger.warn('Around you state newsroom not checked', { region: region.region, source: extra.id, error: err.message }));
+  }
+
   // The state's outlet: read once for the whole state.
   const sourceId = `rss:state_${stateCode.toLowerCase()}`;
   const { data: existing, error } = await supabaseAdmin.from('seeder_sources')
@@ -291,6 +326,7 @@ async function ensureStateRegion(code, { force = false } = {}) {
   // A row a person turned off or decided on stays as they left it; a rule's paused row is checked again daily.
   const ruleOwned = !existing || (existing.auto_approved && !existing.active && existing.review_state === 'paused');
   if (existing?.active || !ruleOwned || (existing && checkedRecently && !force)) {
+    if (existing?.active) await retireCopies(region.region, sourceId);
     if (made) afterRegionChange();
     return region;
   }
@@ -314,12 +350,69 @@ async function ensureStateRegion(code, { force = false } = {}) {
   };
   const { error: writeError } = await supabaseAdmin.from('seeder_sources').upsert(row, { onConflict: 'source_id,region' });
   if (writeError) throw writeError;
+  if (check.ok) await retireCopies(region.region, sourceId);
   logger.info('Around you state region', {
     region: region.region, geo_key: geoKey, made, feed: check.ok ? 'on' : 'paused',
     ...(check.ok ? {} : { reason: check.result.reason || check.result.status }),
   });
   afterRegionChange();
   return region;
+}
+
+/**
+ * One rule-made feed of a region: added after a live check (on when it reads, paused when not), checked again daily
+ * while paused. A row a person turned off or decided on is left as it is. Resolves to 'on', 'paused' or 'kept'.
+ */
+async function ensureCheckedFeed(region, { sourceId, name, feed, rights, kind, stateCode, force = false }) {
+  const { data: existing, error } = await supabaseAdmin.from('seeder_sources')
+    .select('id, active, review_state, auto_approved, check_note')
+    .eq('region', region.region).eq('source_id', sourceId).maybeSingle();
+  if (error) throw error;
+  const note = parsedNote(existing?.check_note);
+  const checkedRecently = note?.checked_at && Date.now() - Date.parse(note.checked_at) < STATE_RECHECK_MS;
+  const ruleOwned = !existing || (existing.auto_approved && !existing.active && existing.review_state === 'paused');
+  if (existing?.active || !ruleOwned || (existing && checkedRecently && !force)) return 'kept';
+  const check = await checkTierFeed({ name, feed, kind, stateCode });
+  const { error: writeError } = await supabaseAdmin.from('seeder_sources').upsert({
+    source_id: sourceId,
+    source_type: 'rss',
+    url: check.ok ? check.result.url : feed,
+    category: 'local_news',
+    display_name: name,
+    region: region.region,
+    active: check.ok,
+    priority: 3,
+    access: 'free',
+    auto_approved: true,
+    rights_tier: rights,
+    review_state: check.ok ? 'approved' : 'paused',
+    check_note: JSON.stringify(check.note),
+    ...(check.ok && check.result.numbers?.newest_at ? { last_item_at: check.result.numbers.newest_at } : {}),
+  }, { onConflict: 'source_id,region' });
+  if (writeError) throw writeError;
+  return check.ok ? 'on' : 'paused';
+}
+
+/**
+ * The same capitol outlet read inside a county or metro region (the pilot's clark_county and portland_metro read
+ * rss:state_wa and rss:state_or before the tiers): once the state's own region reads it for everyone in the state, the
+ * copy is turned off, with a note saying which region reads it now. Resolves to how many were turned off.
+ */
+async function retireCopies(stateRegionId, sourceId) {
+  const { data, error } = await supabaseAdmin.from('seeder_sources').select('id, region, check_note')
+    .eq('source_id', sourceId).eq('active', true).neq('region', stateRegionId);
+  if (error) throw error;
+  for (const row of data || []) {
+    const note = parsedNote(row.check_note) || {};
+    const { error: updateError } = await supabaseAdmin.from('seeder_sources').update({
+      active: false,
+      check_note: JSON.stringify({ ...note, read_by: stateRegionId, retired_at: new Date().toISOString() }),
+    }).eq('id', row.id).eq('active', true);
+    if (updateError) throw updateError;
+    logger.info('Around you state outlet now read by its state region', { region: row.region, source: sourceId, read_by: stateRegionId });
+  }
+  if (data?.length) afterRegionChange();
+  return (data || []).length;
 }
 
 let statesRunning = null;
@@ -398,10 +491,31 @@ async function ensureMetroRegion(code) {
     sources_checked_at: new Date().toISOString(),
   });
   if (made) {
+    await ensureRuleSources(row.region, [gdeltSource(row.region)]);
     logger.info('Around you metro region made', { region: row.region, geo_key: geoKey });
     afterRegionChange();
   }
   return row;
+}
+
+/**
+ * The sources a rule gives every state and metro region (recalls, GDELT), for regions made before those sources
+ * existed. Runs with the daily state check. Resolves to how many regions were looked at.
+ */
+async function ensureTierSources() {
+  const { data, error } = await supabaseAdmin.from('seeder_config').select('region, geo_tier, provisioned_by')
+    .eq('active', true).in('geo_tier', ['state', 'metro']);
+  if (error) throw error;
+  for (const region of data || []) {
+    if (region.geo_tier === 'state') {
+      await ensureRuleSources(region.region, RECALL_SOURCES.map((source) => ({
+        ...source, source_type: 'federal_recalls', category: 'safety', priority: 1, rights_tier: 'civic_full',
+      })));
+    } else if (region.provisioned_by === 'tiers') {
+      await ensureRuleSources(region.region, [gdeltSource(region.region)]);
+    }
+  }
+  return (data || []).length;
 }
 
 // ── County regions ──────────────────────────────────────────────────────────
@@ -573,6 +687,7 @@ module.exports = {
   ensureMetroRegion,
   ensureStateRegion,
   ensureStateRegions,
+  ensureTierSources,
   stateRegionCodes,
   provisionInstantRegion,
   // Exported for testing

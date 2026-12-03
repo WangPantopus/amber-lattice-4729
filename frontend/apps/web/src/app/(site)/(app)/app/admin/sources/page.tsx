@@ -90,16 +90,24 @@ function healthLine(source: Source) {
   return parts.join(' · ');
 }
 
+// The rules that turn a source on (Tier A), in words.
+const RULES: Record<string, string> = {
+  government_site: 'a government\u2019s own site',
+  state_outlet: 'the state capitol outlet',
+  nonprofit_news: 'a statewide newsroom',
+  pilot_list: 'the Clark County and Portland pilot list',
+  federal_recalls: 'federal recalls (public record)',
+  gdelt: 'the GDELT backstop for the metro',
+};
+
 /** Why a source is on (or waits): "Tier A · government site", "Tier B · passed every check and Claude's screen". */
 function tierLine(source: Source) {
   const note = source.note;
   // A person's decision outranks the check's tier.
   if (!source.auto_approved && source.review_state === 'approved' && note?.reviewed_at) return `Approved by a reviewer ${when(note.reviewed_at)}`;
   if (note?.tier === 'A') {
-    const rule = note.gates?.rule;
-    const why = rule === 'government_site' ? 'a government site'
-      : rule === 'state_outlet' ? 'the state capitol outlet'
-        : rule?.startsWith('directory:') ? `listed in ${rule.slice('directory:'.length)}` : 'a rule';
+    const rule = note.gates?.rule || '';
+    const why = RULES[rule] || (rule.startsWith('directory:') ? `listed in ${rule.slice('directory:'.length)}` : 'a rule');
     return `Tier A · turned on by rule: ${why}`;
   }
   if (note?.tier === 'B') return 'Tier B · turned on: passed every check and Claude\u2019s screen';
@@ -369,6 +377,33 @@ function RunLine({ region }: { region: Region }) {
   );
 }
 
+/** What civic discovery found on the county's government sites (feeds/civicPlus.js keeps it on one record row). */
+function CivicLine({ region }: { region: Region }) {
+  const record = region.sources.find((s) => s.source_type === 'civic_plus');
+  const note = record?.note as unknown as {
+    checked_at?: string;
+    governments?: { url: string; read: string; civicplus?: boolean }[];
+    on?: { name: string; url: string }[];
+    noted?: { name: string; reason: string }[];
+    legistar?: string[];
+  } | null;
+  if (!note?.checked_at) return null;
+  return (
+    <details className="text-xs text-app-text-secondary" data-testid={`admin-sources-civic.${region.region}`}>
+      <summary className="cursor-pointer">
+        Government sites checked {when(note.checked_at)}: {num(note.governments?.length ?? 0)} sites, {num(note.on?.length ?? 0)} turned on
+        {note.legistar?.length ? `, meetings from ${note.legistar.join(', ')}` : ''}, {num(note.noted?.length ?? 0)} noted
+      </summary>
+      <ul className="mt-1 pl-5 list-disc space-y-0.5">
+        {(note.governments || []).map((g) => (
+          <li key={g.url}>{g.url} · {g.read === 'ok' ? (g.civicplus ? 'read (CivicPlus)' : 'read') : g.read}</li>
+        ))}
+        {(note.noted || []).map((n, i) => <li key={`n${i}`}>{n.name}: {n.reason}</li>)}
+      </ul>
+    </details>
+  );
+}
+
 function RegionCard({ region, kinds, onChanged }: { region: Region; kinds: Kind[]; onChanged: () => void }) {
   const [starting, setStarting] = useState(false);
   const proposals = region.sources.filter((s) => s.review_state === 'proposed');
@@ -424,6 +459,7 @@ function RegionCard({ region, kinds, onChanged }: { region: Region; kinds: Kind[
           )}
           <RunLine region={region} />
         </div>
+        <CivicLine region={region} />
 
         {proposals.length > 0 && (
           <section>

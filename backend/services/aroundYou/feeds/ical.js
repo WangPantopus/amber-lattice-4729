@@ -21,10 +21,25 @@ function unfold(text) {
   return String(text || '').replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '').split('\n');
 }
 
-function unescape(value) {
+const ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘',
+  rdquo: '”', ldquo: '“', hellip: '…',
+};
+
+// Some calendars (CivicPlus) put HTML in a text value: "<p>Battle Ground City Hall &ndash; Chambers (2<sup>nd</sup>
+// Floor)</p>". The text is kept, the markup dropped.
+function htmlText(value) {
   return String(value || '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&#(\d+);/g, (_, code) => { try { return String.fromCodePoint(Number(code)); } catch { return ' '; } })
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => { try { return String.fromCodePoint(parseInt(code, 16)); } catch { return ' '; } })
+    .replace(/&([a-z]+);/gi, (match, name) => ENTITIES[name.toLowerCase()] ?? match);
+}
+
+function unescape(value) {
+  return htmlText(String(value || '')
     .replace(/\\n/gi, ' ')
-    .replace(/\\([,;\\])/g, '$1')
+    .replace(/\\([,;\\])/g, '$1'))
     .replace(/\s+/g, ' ')
     .trim();
 }
