@@ -127,8 +127,9 @@ fun BusinessOwnerScreen(
     onOpenPayments: () -> Unit = {},
     onOpenInvoices: () -> Unit = {},
     onOpenLegal: () -> Unit = {},
-    /** Fast business onboarding: the claim banner (`business_claim`). */
+    /** Fast business onboarding: the claim banner (`business_claim`) and "Your business file" (`business_file`). */
     onClaim: () -> Unit = {},
+    onOpenFile: () -> Unit = {},
     /** Business-inbox row taps — opens a chat room (`roomId`, counterpart
      *  name, counterpart handle) or a matched neighborhood post. */
     onOpenChatRoom: (String, String, String) -> Unit = { _, _, _ -> },
@@ -223,7 +224,7 @@ fun BusinessOwnerScreen(
                                             onDismissFounding = viewModel::dismissFoundingBanner,
                                             claimEntries = {
                                                 if (current.content.allows(BusinessPermission.PROFILE_EDIT)) {
-                                                    BusinessClaimEntries(onClaim = onClaim)
+                                                    BusinessClaimEntries(onClaim = onClaim, onOpenFile = onOpenFile)
                                                 }
                                             },
                                         )
@@ -314,7 +315,7 @@ internal fun OwnerEditFrame(
     /** Founding-business offer banner actions. */
     onClaimFounding: () -> Unit = {},
     onDismissFounding: () -> Unit = {},
-    /** The claim banner, above the sections (nothing while its switch is off). */
+    /** The claim banner and the business file row, above the sections (nothing while their switches are off). */
     claimEntries: @Composable () -> Unit = {},
 ) {
     val profile = content.publicProfile

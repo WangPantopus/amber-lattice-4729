@@ -119,6 +119,7 @@ import app.pantopus.android.ui.screens.businesses.canOpenPayments
 import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimScreen
 import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimViewModel
 import app.pantopus.android.ui.screens.businesses.create_business.CreateBusinessWizardScreen
+import app.pantopus.android.ui.screens.businesses.file.BusinessFileScreen
 import app.pantopus.android.ui.screens.businesses.invoices.BusinessInvoicesScreen
 import app.pantopus.android.ui.screens.businesses.legal.BusinessLegalScreen
 import app.pantopus.android.ui.screens.businesses.locations.BUSINESS_LOCATIONS_BUSINESS_ID_KEY
@@ -2305,6 +2306,11 @@ private object ChildRoutes {
 
     fun businessClaim(businessId: String): String = "businesses/$businessId/claim"
 
+    /** "Your business file" (`business_file`). Reuses [BUSINESS_OWNER_ID_KEY]. */
+    const val BUSINESS_FILE = "businesses/{$BUSINESS_OWNER_ID_KEY}/file"
+
+    fun businessFile(businessId: String): String = "businesses/$businessId/file"
+
     /** C3 — Business legal record + verification. Reuses [BUSINESS_OWNER_ID_KEY]. */
     const val BUSINESS_LEGAL = "businesses/{$BUSINESS_OWNER_ID_KEY}/legal"
 
@@ -3320,6 +3326,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     "payments" -> navController.navigate(ChildRoutes.businessPaymentsOwner(pending.businessId))
                     "invoices" -> navController.navigate(ChildRoutes.businessInvoicesOwner(pending.businessId))
                     "legal" -> navController.navigate(ChildRoutes.businessLegal(pending.businessId))
+                    "file" -> navController.navigate(ChildRoutes.businessFile(pending.businessId))
                 }
                 DeepLinkRouter.consume()
             }
@@ -4110,6 +4117,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(ChildRoutes.businessLegal(businessId))
                         },
                     )
+                }
+                composable(
+                    route = ChildRoutes.BUSINESS_FILE,
+                    arguments = listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }),
+                ) {
+                    BusinessFileScreen(onBack = { navController.popBackStack() })
                 }
                 composable(
                     route = ChildRoutes.PLACE_DASHBOARD,
@@ -8170,6 +8183,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onOpenLegal = { navController.navigate(ChildRoutes.businessLegal(businessId)) },
                         onClaim = { navController.navigate(ChildRoutes.businessClaim(businessId)) },
+                        onOpenFile = { navController.navigate(ChildRoutes.businessFile(businessId)) },
                         onOpenChatRoom = { roomId, name, _ ->
                             navController.navigate(
                                 ChildRoutes.chatConversationRoom(
