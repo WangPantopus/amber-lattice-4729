@@ -1,0 +1,239 @@
+import * as api from '@pantopus/api';
+
+// The claim, business file and trust routes (fast business onboarding contract §5). Shapes are the contract's; a
+// field the server leaves out stays undefined. Every route answers 404 while its switch is off for the person.
+
+export type ProofKind = 'registry_phone' | 'catalog_phone' | 'domain_email' | 'dns_txt' | 'mail_code' | 'document';
+
+export interface FindResult {
+  candidate_id: string;
+  source: 'public_record' | 'catalog' | 'map_place';
+  source_label: string;
+  kind: string;
+  name: string;
+  category: string | null;
+  street: string | null;
+  city: string | null;
+  state: string | null;
+  zipcode: string | null;
+  distance_m: number | null;
+  licence: string | null;
+  status: string | null;
+  since: number | null;
+  phone_display: string | null;
+  phone_masked: boolean;
+  website_domain: string | null;
+  checked_on: string | null;
+  already_claimed: boolean;
+  claimed_by_this_business: boolean;
+  also?: { candidate_id: string; source_label: string }[];
+  maybe_also?: { candidate_id: string; name: string; source_label: string; reason: string }[];
+  available_proofs: ProofKind[];
+}
+
+export interface FindAnswer {
+  results: FindResult[];
+  sources?: { records?: 'ok' | 'unavailable'; catalog?: 'ok' | 'unavailable'; map?: 'ok' | 'unavailable' };
+}
+
+export interface PrefillField {
+  key: string;
+  value: unknown;
+  source: string;
+  source_label: string;
+  checked_on?: string | null;
+  official?: boolean;
+}
+
+export interface TrustLine {
+  kind: string;
+  text: string;
+  state: 'good' | 'warn' | 'bad';
+  source_label: string;
+  checked_on: string | null;
+}
+
+export interface SuggestedHour {
+  day_of_week: number;
+  open_time: string | null;
+  close_time: string | null;
+  is_closed: boolean;
+  source: string;
+  source_label: string;
+}
+
+export interface SuggestedItem {
+  name: string;
+  kind: string;
+  price_cents: number | null;
+  description: string | null;
+  source: string;
+  source_label: string;
+}
+
+export interface EnrichPreview {
+  candidate_id: string;
+  fields: PrefillField[];
+  official: TrustLine[];
+  suggested_hours: SuggestedHour[];
+  suggested_catalog_items: SuggestedItem[];
+  suggested_categories: string[];
+  suggested_entity_type: string | null;
+  location: {
+    street: string | null;
+    city: string | null;
+    state: string | null;
+    zipcode: string | null;
+    lat: number | null;
+    lng: number | null;
+    home_like: boolean;
+    service_area_suggested: boolean;
+  } | null;
+  website: { url: string | null; fetched: boolean; reason: string | null } | null;
+}
+
+export interface CodeSent {
+  evidence_id: string;
+  method: ProofKind;
+  channel?: 'sms' | 'call';
+  target_hint?: string;
+  expires_at?: string;
+  resend_after_s?: number;
+  sends_left_today?: number;
+}
+
+export interface DnsStarted {
+  evidence_id: string;
+  method: 'dns_txt';
+  domain: string;
+  txt_record: string;
+  meta_tag: string;
+  expires_at?: string;
+}
+
+export interface MailStarted {
+  evidence_id: string;
+  method: 'mail_code';
+  address_hint: string;
+  expected_by: string | null;
+  resend_after_s?: number;
+}
+
+export interface ClaimResult {
+  verified: boolean;
+  verification_status: 'government_verified' | 'document_verified';
+  identity_verification_tier: string;
+  linked: { record_id: string | null; catalog_id: string | null };
+  filled: string[];
+  business: { id: string; username: string; name: string; is_published: boolean };
+  /** A 501(c)(3) approved by its EIN on the IRS list at the same time. */
+  nonprofit_verified?: boolean;
+}
+
+export interface ClaimStatus {
+  verification_status: string | null;
+  identity_verification_tier: string | null;
+  linked_records: unknown[];
+  catalog_ids: Record<string, string | null> | null;
+  pending: { evidence_id: string; method: ProofKind; target_hint: string | null; expires_at: string | null }[];
+}
+
+/** Which id a candidate is sent as: a public record's, or a listing's / map place's. */
+export function proofTarget(candidate: Pick<FindResult, 'candidate_id' | 'source'>): { record_id?: string; catalog_id?: string } {
+  return candidate.source === 'public_record' ? { record_id: candidate.candidate_id } : { catalog_id: candidate.candidate_id };
+}
+
+export const findBusinesses = (params: {
+  q: string;
+  lat?: number;
+  lng?: number;
+  state?: string;
+  city?: string;
+  business_id?: string;
+}, signal?: AbortSignal) => api.get<FindAnswer>('/api/businesses/find', params, { signal });
+
+export const enrichPreview = (body: { candidate_id: string; source: FindResult['source']; website_url?: string }) =>
+  api.post<EnrichPreview>('/api/businesses/enrich-preview', body);
+
+const claimPath = (businessId: string, rest: string) => `/api/businesses/${businessId}/claim/${rest}`;
+
+export const startPhoneCode = (businessId: string, body: { record_id?: string; catalog_id?: string; channel: 'sms' | 'call' }) =>
+  api.post<CodeSent>(claimPath(businessId, 'phone/start'), body);
+export const confirmPhoneCode = (businessId: string, body: { evidence_id: string; code: string }) =>
+  api.post<ClaimResult>(claimPath(businessId, 'phone/confirm'), body);
+
+export const startDomainCode = (businessId: string, body: { email: string; record_id?: string; catalog_id?: string }) =>
+  api.post<CodeSent>(claimPath(businessId, 'domain/start'), body);
+export const confirmDomainCode = (businessId: string, body: { evidence_id: string; code: string }) =>
+  api.post<ClaimResult>(claimPath(businessId, 'domain/confirm'), body);
+
+export const startDns = (businessId: string, body: { record_id?: string; catalog_id?: string; domain?: string }) =>
+  api.post<DnsStarted>(claimPath(businessId, 'dns/start'), body);
+export const confirmDns = (businessId: string, body: { evidence_id: string }) =>
+  api.post<ClaimResult>(claimPath(businessId, 'dns/confirm'), body);
+
+export const startMailCode = (businessId: string, body: { record_id?: string; catalog_id?: string; location_id?: string }) =>
+  api.post<MailStarted>(claimPath(businessId, 'mail/start'), body);
+export const confirmMailCode = (businessId: string, body: { evidence_id: string; code: string }) =>
+  api.post<ClaimResult>(claimPath(businessId, 'mail/confirm'), body);
+
+export const getClaimStatus = (businessId: string) => api.get<ClaimStatus>(claimPath(businessId, 'status'));
+
+/** A refusal's code, its sentence, and the extra fields some carry (tries_left, retry_after_s, support_url, checked). */
+export function refusalOf(error: unknown): {
+  code: string | null;
+  status: number | null;
+  message: string;
+  data: Record<string, unknown>;
+} {
+  const e = error as { code?: unknown; statusCode?: unknown; message?: unknown; data?: unknown } | null;
+  const data = (e && typeof e.data === 'object' && e.data) ? e.data as Record<string, unknown> : {};
+  return {
+    code: typeof data.code === 'string' ? data.code : typeof e?.code === 'string' ? e.code : null,
+    status: typeof e?.statusCode === 'number' ? e.statusCode : null,
+    message: typeof data.error === 'string' ? data.error : typeof e?.message === 'string' ? e.message : 'Something went wrong. Please try again.',
+    data,
+  };
+}
+
+/** "2026-12-02" → "Dec 2, 2026"; today → "today, Dec 2". */
+export function checkedOnText(date: string | null | undefined, today = new Date()): string | null {
+  if (!date || !/^\d{4}-\d{2}-\d{2}/.test(date)) return null;
+  const [y, m, d] = date.slice(0, 10).split('-').map(Number);
+  const when = new Date(y, m - 1, d);
+  const sameDay = when.getFullYear() === today.getFullYear() && when.getMonth() === today.getMonth() && when.getDate() === today.getDate();
+  const short = when.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return sameDay ? `today, ${short}` : when.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+// ─── The business file (F1, `business_file`) ────────────────────────────────────
+
+export type FileLineStatus = 'confirmed' | 'found' | 'fixed' | 'missing' | 'hidden';
+
+export interface FileLine {
+  key: string;
+  label: string;
+  value: string | null;
+  source: string | null;
+  source_label: string | null;
+  checked_on: string | null;
+  status: FileLineStatus;
+  official: boolean;
+  can_fix: boolean;
+  can_hide: boolean;
+  source_value: string | null;
+  owner_value: string | null;
+  at: string | null;
+  /** Official lines: good, ends within 30 days, or bad (from the linked record itself). */
+  state?: 'good' | 'warn' | 'bad';
+}
+
+export interface BusinessFile {
+  lines: FileLine[];
+  records: unknown[];
+  updated_at: string | null;
+}
+
+export const getBusinessFile = (businessId: string) => api.get<BusinessFile>(`/api/businesses/${businessId}/file`);
+export const changeBusinessFile = (businessId: string, body: { key: string; action: 'confirm' | 'fix' | 'hide' | 'unhide'; value?: string }) =>
+  api.apiRequest<BusinessFile>('PATCH', `/api/businesses/${businessId}/file`, body);

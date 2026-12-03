@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Activity, Inbox, Receipt, Scale } from 'lucide-react';
+import { Activity, FileCheck, Inbox, Receipt, Scale } from 'lucide-react';
 import { BusinessIcons } from '@/lib/icons';
 
 // The business workspace's one list of tabs. The app sidebar and the dashboard's own tab bar both draw it, so a
@@ -8,6 +8,7 @@ import { BusinessIcons } from '@/lib/icons';
 export type BusinessTabKey =
   | 'overview'
   | 'profile'
+  | 'file'
   | 'locations'
   | 'catalog'
   | 'pages'
@@ -39,7 +40,11 @@ export interface BusinessTab {
   plain?: boolean;
   /** Who may open it: the same rule the tab's server route applies. */
   allowed: (access: BusinessTabAccess) => boolean;
+  /** A server switch the tab waits for (shown only while it is on for the person). */
+  flag?: 'business_file';
 }
+
+export type BusinessTabFlags = Partial<Record<NonNullable<BusinessTab['flag']>, boolean>>;
 
 const can = (permission: string) => (access: BusinessTabAccess) =>
   access.hasAccess && (access.isOwner || access.permissions.includes(permission));
@@ -48,6 +53,8 @@ const member = (access: BusinessTabAccess) => access.hasAccess;
 export const BUSINESS_TABS: BusinessTab[] = [
   { key: 'overview', label: 'Overview', icon: BusinessIcons.overview, group: 'work', allowed: member },
   { key: 'profile', label: 'Profile', icon: BusinessIcons.profile, group: 'work', allowed: member },
+  // F1 · Your business file: what the public record says, to confirm, fix or hide (business_file; GET/PATCH …/file).
+  { key: 'file', label: 'Business file', icon: FileCheck, group: 'work', allowed: can('profile.edit'), flag: 'business_file' },
   { key: 'locations', label: 'Locations & Hours', shortLabel: 'Locations', icon: BusinessIcons.locations, group: 'work', allowed: member },
   { key: 'catalog', label: 'Catalog', icon: BusinessIcons.catalog, group: 'work', allowed: member },
   { key: 'pages', label: 'Pages', icon: BusinessIcons.pages, group: 'work', allowed: member },
@@ -63,9 +70,9 @@ export const BUSINESS_TABS: BusinessTab[] = [
   { key: 'settings', label: 'Settings', icon: BusinessIcons.settings, group: 'admin', plain: true, allowed: can('profile.edit') },
 ];
 
-export function businessTabsFor(access: BusinessTabAccess | null | undefined): BusinessTab[] {
+export function businessTabsFor(access: BusinessTabAccess | null | undefined, flags: BusinessTabFlags = {}): BusinessTab[] {
   if (!access) return [];
-  return BUSINESS_TABS.filter((tab) => tab.allowed(access));
+  return BUSINESS_TABS.filter((tab) => tab.allowed(access) && (!tab.flag || flags[tab.flag] === true));
 }
 
 export function isBusinessTabKey(value: string | null | undefined): value is BusinessTabKey {
