@@ -58,7 +58,7 @@ Contents:
 
 | Tier | Key | What it covers | Where it comes from |
 |---|---|---|---|
-| Town (place) | `place:<7-digit GEOID>` | An incorporated town with sources of its own | Census 2024 places; town outlines bundled for 8,413 towns with a government site |
+| Town (place) | `place:<7-digit GEOID>` | An incorporated town with sources of its own | Census 2023 incorporated places (19,470 with a reach circle); outlines bundled for the 8,413 with a government site |
 | County | `county:<5-digit FIPS>` | The county | Census county outlines (`countyShapes.json.gz`) |
 | Metro | `metro:<5-digit CBSA>` | The Census metro or micro area (935) | Census Core-Based Statistical Areas (public domain), not Nielsen DMAs (licensed) |
 | State | `state:XX` | The state and DC | Census |
@@ -68,13 +68,14 @@ Contents:
   - Order: town, county, metro, state.
   - Regions from before the tiers (`clark_county`, `portland_metro`, keyless circles) still match.
 - **Regions** are `seeder_config` rows with `geo_tier`, `geo_key` and `metro_code`
-  (migration `20261202230100_around_you_tiers`):
+  (the migration ending `_around_you_tiers.sql`):
   - **States and DC:** made by the worker's daily check, each reading its capitol outlet once the feed has read live.
   - **Counties:** made when the first person sets a place there: setting a location (`PUT /api/location`), adding a
     home, saving a place, or opening Around you for an area (`POST /api/saved-places/area/around`).
   - **Metros:** made with their first county, or ahead of time with `scripts/seed-around-you-tiers.js --metros`.
-  - **Towns:** get their own region only when the civic discovery finds a town site with feeds of its own
-    (the pilot: Camas, Vancouver, Battle Ground, Ridgefield, Washougal).
+  - **Towns:** get their own region only when the civic discovery finds a town site with feeds of its own. On the
+    local rig it made all seven Clark County towns' (Camas, Vancouver, Battle Ground, Ridgefield, Washougal, La Center,
+    Yacolt) and Jefferson, Iowa's.
 - **Caches:** every process keeps the active regions in memory. When a writer changes a region, it bumps
   `updated_at` (`touchRegions`). Each process checks the region count and the newest `updated_at` every 30 seconds and
   reloads when either changed. `geoResolver.onRegionsChanged(fn)` lets the magazine drop its page cache at the same time.
@@ -90,7 +91,7 @@ Contents:
 
 | Kind | Read by | Region | Rights |
 |---|---|---|---|
-| A state's capitol outlet (States Newsroom and partners; DC: The 51st) | Lambda | state | open licence (DC: brief-only) |
+| A state's capitol outlet (States Newsroom and partners; DC: The 51st), plus a checked statewide newsroom where one is listed (Washington: InvestigateWest) | Lambda | state | capitol outlet: open licence (DC's: brief-only); others brief-only |
 | Local outlets' RSS feeds (found by the finder, added by hand, or from a permitted directory) | Lambda | county, metro, town | brief-only unless public record |
 | Government sites: CivicPlus News Flash, Alert Center and calendars; other `.ics` calendars; school districts | feeds job (calendars), Lambda (RSS) | county, town | public record |
 | Legistar meetings and agendas | feeds job | county, town | public record |
@@ -100,6 +101,20 @@ Contents:
 | The forecast office's discussion (its synopsis or key messages, from forecast.weather.gov) | feeds job | county | public record |
 | Federal recalls (FDA food and drugs, CPSC) | feeds job | state | public record |
 | GDELT: other outlets' headlines naming the metro's places | feeds job | metro | brief-only |
+
+**Which states get a recall** (`feeds/recalls.js`). The recall's own record decides:
+- **FDA:** its `distribution_pattern`.
+  - A record that names up to 25 states (by name or postal code) goes to those states' editions, Class I or II.
+  - One that says nationwide ("Nationwide", "throughout the United States", "all 50 states") goes to every state too,
+    but only when it is Class I and not sold online only, at most 3 a run.
+  - One that names more than 25 states goes to those states only, under the nationwide limits.
+  - One that names no state and isn't nationwide ("Unknown at this time") goes nowhere.
+- **CPSC:** the record's own "Sold At:" and "Sold Online At:" lines.
+  - Stores or dealers in named states: those states.
+  - Stores with no state named, or nationwide: every state, at most 3 a run.
+  - Sold online only (Amazon, the firm's own site): nowhere.
+- **The row's first sentence says where the recall went**, and the alert strip shows it: "Distributed in Washington
+  and 22 other states", "Distributed nationwide", "Sold in Utah and 9 other states", "Sold nationwide".
 
 Not read, and why:
 - **USDA FSIS:** its API answers 403 to automated readers.
@@ -156,15 +171,15 @@ how many name the place, and does a story page ask for a subscription.
   - Each RSS source is probed about every six hours.
   - Calendars and meeting sources are checked on every hourly read, robots.txt first.
 - **Resuming:** a source the monitor paused comes back by itself once it reads again.
-- **Quarantined:** a source becomes inactive (`quarantined`) after 5 readers' reports ("Not local", "Low quality")
-  from 5 different people.
-  - A person's repeat report on the same source within a day isn't counted.
-  - The person's id is held in memory only, never stored.
+- **Quarantined:** a source becomes inactive (`quarantined`) after 5 counted readers' reports ("Not local", "Low
+  quality") since its last review.
+  - One person's reports on a source count once a day, so 5 reports in a day come from 5 people.
+  - Who reported is told apart in memory only, for a day; no person is stored or logged.
   - Each report also lowers the source's health by 4.
   - A quarantined source's stories leave the magazine and the public pages (AYM-SERVER PR 7).
   - An admin's Resume brings everything back and resets the reports.
-- **Rights:** when the worker starts and on each read, a government site is marked public record and a capitol
-  outlet open licence.
+- **Rights:** on the worker's first hourly run, and whenever the monitor reads a feed, a government site is marked
+  public record and a capitol outlet open licence.
 
 ### Pacing and robots
 
@@ -291,7 +306,7 @@ Every setting below is read by the backend API and worker. None is new for the a
 | `AROUND_YOU_SOURCE_FINDER_RUNS_PER_DAY` | `100` (1–1000) | New county and town regions handed to the finder a day. |
 | `AROUND_YOU_SOURCE_FINDER_MODEL` | `claude-sonnet-5-5` | The finder's and the screen's model (a value not starting `claude-` is ignored). |
 | `AROUND_YOU_BRIEF_MODEL` | `claude-sonnet-5-5` | The briefs' model. |
-| `AROUND_YOU_BRIEF_DAILY_TOKEN_CAP` | `3000000` | Claude tokens (input plus output) briefs may use in a UTC day, counted per process. Briefs stop at the cap and stories show facts-only briefs until the next day. A value of 0 or anything not a positive number means the default. |
+| `AROUND_YOU_BRIEF_DAILY_TOKEN_CAP` | `3000000` | Claude tokens (input plus output) briefs may use in a UTC day, counted in memory by each process (a restart starts its count again). Each call is counted at 12,000 tokens before it is made, so a call never crosses the cap. At the cap, stories show facts-only briefs until the next day. `1` stops new Claude briefs; 0 or anything not a positive number means the default. |
 | `ANTHROPIC_API_KEY` | (existing) | Needed for briefs, the finder and the screen. Without it, briefs are facts-only and the finder doesn't run. |
 | `MAPBOX_ACCESS_TOKEN` | (existing) | Map pins for streets and addresses in briefs. |
 | `VENUES_INDEX_URL` | the repo's `places-index` release | Pantopus's own venues index, used for landmark pins (and by the place picker). Empty turns it off. |
@@ -307,14 +322,15 @@ Fixed in code, no setting:
 
 ## 9. Costs
 
-Prices as published on December 2, 2026; check before relying on them.
+Prices as published on Anthropic's pricing page on December 3, 2026; check before relying on them.
 
-- **Claude Sonnet 5.5:** $2 per million input tokens, $10 per million output tokens; web search $10 per 1,000
-  searches (Anthropic).
+- **Claude Sonnet 5.5:** $2 per million input tokens, $10 per million output tokens, cache reads $0.10 per million;
+  web search $10 per 1,000 searches, its results counted as input tokens.
 - **Briefs:** a brief is budgeted at about 12,000 tokens, roughly $0.04. At most 3,000,000 tokens a day per process
   (`AROUND_YOU_BRIEF_DAILY_TOKEN_CAP`). The API and the worker each count their own, so the ceiling is about 6,000,000
-  tokens a day, roughly $20 a day at that mix. Real use is what the read editions' lead and first rows need. Set an
-  Anthropic Console spend limit as the hard ceiling.
+  tokens a day, roughly $20 a day at that mix. The count is kept in memory, so a restart (every deploy) starts it
+  again. Real use is what the read editions' lead and first rows need. Set an Anthropic Console spend limit as the
+  hard ceiling.
 - **Finder:** a run (one new county) stops at 400,000 tokens and 24 searches, about $1.50 at most. Measured runs used
   21k–36k input tokens (mostly cache reads), 1.5k–1.8k output tokens and 1–8 searches: about $0.05–$0.20.
   - At most `AROUND_YOU_SOURCE_FINDER_RUNS_PER_DAY` runs a day (100), and only for counties no one read before.
@@ -332,10 +348,13 @@ databases.
 
 ### Before `feature/around-you-redesign` goes into `dev`
 
-1. Its three migrations must sort after every migration on `dev`. Run
-   `git ls-tree --name-only origin/dev supabase/migrations | tail -3`. If `dev` has one dated after
-   `20261202235500`, rename this branch's three (they have reached only the local rig) so they sort last, in the same
-   order. Then the deploy's `supabase db push` takes them without `--include-all`.
+1. Its three migrations (names ending `_around_you_tiers.sql`, `_around_you_stories.sql` and
+   `_around_you_tiers_pilot_sources.sql`) must sort after every migration on `dev`. Their date prefixes are moved
+   when `dev` is merged into this branch (`dev` already has one dated `20261203011500`, after the build's
+   `20261202230100`–`20261202235500`). Check again just before the PR:
+   `git ls-tree --name-only origin/dev supabase/migrations | tail -3` must list nothing dated after them. If it does,
+   rename the three (they have reached only local databases) so they sort last, in the same order. Then the deploy's
+   `supabase db push` takes them without `--include-all`.
 2. Open one PR from `feature/around-you-redesign` into `dev` and merge it as a merge commit once CI is green.
 
 ### Staging
@@ -343,16 +362,17 @@ databases.
 1. **Automatic on merge to `dev`:** the Deploy Backend workflow applies the migrations, then rolls out the API and the
    worker. Vercel deploys the web. Check that the run's "Release backend" job succeeded. The migrations:
 
-   | Order | File | What it adds |
+   | Order | File (date prefix as on the branch) | What it adds |
    |---|---|---|
-   | 1 | `20261202230100_around_you_tiers.sql` | Region columns (`geo_tier`, `geo_key`, `metro_code`, `last_opened_at`) and source columns (`auto_approved`, `rights_tier`, `health_score`, `consecutive_failures`, `last_item_at`, `user_flag_count`). New review states and source types. Keys and public-record marks for the existing Clark County and Portland regions. |
-   | 2 | `20261202230200_around_you_stories.sql` | `around_you_stories`, `around_you_story_sources` (RLS on, server only), `seeder_content_queue.published_at` and `story_id`, two more source topics. |
-   | 3 | `20261202235500_around_you_tiers_pilot_sources.sql` | Seven Clark County and Portland feeds (C-TRAN, TriMet, Portland Mercury, BikePortland, Bridgetown Bites, Eater Portland, Oregon ArtsWatch). |
+   | 1 | `…_around_you_tiers.sql` | Region columns (`geo_tier`, `geo_key`, `metro_code`, `last_opened_at`) and source columns (`auto_approved`, `rights_tier`, `health_score`, `consecutive_failures`, `last_item_at`, `user_flag_count`). New review states and source types. Keys and public-record marks for the existing Clark County and Portland regions. |
+   | 2 | `…_around_you_stories.sql` | `around_you_stories`, `around_you_story_sources` (RLS on, server only), `seeder_content_queue.published_at` and `story_id`, two more source topics. |
+   | 3 | `…_around_you_tiers_pilot_sources.sql` | Seven Clark County and Portland feeds (C-TRAN, TriMet, Portland Mercury, BikePortland, Bridgetown Bites, Eater Portland, Oregon ArtsWatch). |
 
 2. **Deploy the seeder Lambda after the backend** (its fetcher writes `published_at`, which the migrations add):
    ```bash
    cd pantopus-seeder
-   ./deploy/build.sh
+   python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt   # once
+   PATH="$PWD/.venv/bin:$PATH" ./deploy/build.sh   # copies src into build/ and runs the seeder's tests
    cd deploy
    sam build --use-container
    sam deploy --config-env staging
@@ -364,9 +384,10 @@ databases.
 4. **Nothing has to be pre-seeded.** On the worker's first hourly run, the state regions are checked and made, and
    counties are made by the first person in each.
    - Optional, to list every metro on the admin page first: on the staging server run
-     `docker exec <the staging worker container> node scripts/seed-around-you-tiers.js --metros`. It took 8 seconds
-     against the local database and makes about 5,000 database calls, so allow a few minutes on a hosted one. It
-     costs nothing.
+     `docker exec <the staging worker container> node scripts/seed-around-you-tiers.js --metros`. On the local
+     database on December 3 it made 931 metro regions (each with its GDELT source) in 11 seconds with 3,987 database
+     calls, so allow a few minutes on a hosted one. It first checks the state regions, reading each capitol outlet's
+     feed that wasn't checked that day. It costs nothing.
    - `scripts/seed-around-you-directory.js` is only for a directory whose publisher allows reuse.
 
 ### What to check on staging
