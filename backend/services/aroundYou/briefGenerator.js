@@ -27,7 +27,9 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { getAnthropicClient, resolveModel } = require('../../config/anthropic');
 const { complete, parseJsonObject } = require('../ai/llm');
-const { guardedFetch } = require('./guardedFetch');
+// The hourly batch reads a site at most once a second (AYM-SOURCES' pacedFetch: per host, per process, callers queue);
+// a reader's open never waits in that queue (guardedFetch).
+const { guardedFetch, pacedFetch } = require('./guardedFetch');
 const { robotsRules, robotsAllows } = require('./sourceFinder');
 const { plainText } = require('./sections');
 const {
@@ -178,23 +180,34 @@ async function saveFactsOnly(story, sources, timeZone) {
 
 // robots.txt for Pantopus's reader, kept six hours per site. A robots.txt that answers 404 lets everyone in; one that
 // can't be read at all (an error, a 5xx, a refusal) keeps us out, as RFC 9309 asks.
-async function robotsLets(link) {
+// A site's robots.txt read in flight, so two briefs on one site at once read it once.
+const robotsReads = new Map();
+async function robotsLets(link, { paced = false } = {}) {
   let url;
   try { url = new URL(link); } catch { return false; }
   const key = url.host.toLowerCase();
   const kept = robotsKept.get(key);
   let rules = kept && Date.now() - kept.at < ROBOTS_TTL_MS ? kept.rules : undefined;
   if (rules === undefined) {
-    try {
-      const answer = await guardedFetch(`https://${url.host}/robots.txt`, { accept: 'text/plain', maxBytes: 512 * 1024, timeoutMs: 8000 });
-      if (answer.status === 200) rules = robotsRules(answer.body.toString('utf8'));
-      else if (answer.status >= 400 && answer.status < 500) rules = [];
-      else rules = null;
-    } catch {
-      rules = null;
+    if (!robotsReads.has(key)) {
+      const read = (async () => {
+        let found;
+        try {
+          const answer = await (paced ? pacedFetch : guardedFetch)(`https://${url.host}/robots.txt`,
+            { accept: 'text/plain', maxBytes: 512 * 1024, timeoutMs: 8000 });
+          if (answer.status === 200) found = robotsRules(answer.body.toString('utf8'));
+          else if (answer.status >= 400 && answer.status < 500) found = [];
+          else found = null;
+        } catch {
+          found = null;
+        }
+        if (robotsKept.size > 2000) robotsKept.clear();
+        robotsKept.set(key, { rules: found, at: Date.now() });
+        return found;
+      })().finally(() => robotsReads.delete(key));
+      robotsReads.set(key, read);
     }
-    if (robotsKept.size > 2000) robotsKept.clear();
-    robotsKept.set(key, { rules, at: Date.now() });
+    rules = await robotsReads.get(key);
   }
   return Array.isArray(rules) && robotsAllows(rules, url);
 }
@@ -211,10 +224,10 @@ function pageText(html) {
   return plainText(text).slice(0, FULL_TEXT_CHARS);
 }
 
-async function fullTextOf(link) {
-  if (!(await robotsLets(link))) return null;
+async function fullTextOf(link, { paced = false } = {}) {
+  if (!(await robotsLets(link, { paced }))) return null;
   try {
-    const answer = await guardedFetch(link, { accept: 'text/html', maxBytes: 2 * 1024 * 1024, timeoutMs: 12_000 });
+    const answer = await (paced ? pacedFetch : guardedFetch)(link, { accept: 'text/html', maxBytes: 2 * 1024 * 1024, timeoutMs: 12_000 });
     if (answer.status !== 200) return null;
     const text = pageText(answer.body.toString('utf8'));
     return text.length >= 200 ? text : null;
@@ -228,7 +241,7 @@ async function fullTextOf(link) {
  * summary, full_text? }. A summary is the outlet's own feed text (its queue row, while the fetcher keeps it); a full
  * text only for an official or open-license source whose robots.txt allows it.
  */
-async function materialOf(story, sources) {
+async function materialOf(story, sources, { paced = false } = {}) {
   const ordered = [...sources].sort((a, b) => a.citation_index - b.citation_index);
   const rowIds = ordered.map((source) => source.queue_row_id).filter(Boolean);
   const sourceIds = [...new Set(ordered.map((source) => source.source_id))];
@@ -260,7 +273,7 @@ async function materialOf(story, sources) {
       summary,
     };
     if ((rights === 'civic_full' || rights === 'open_license') && fullTexts < FULL_TEXT_SOURCES) {
-      const text = await fullTextOf(source.original_url);
+      const text = await fullTextOf(source.original_url, { paced });
       if (text) {
         entry.full_text = text;
         fullTexts += 1;
@@ -807,7 +820,8 @@ async function writeBrief(story, sources, { timeZone = null, eager = false } = {
   const client = getAnthropicClient();
   if (!client) throw Object.assign(new Error('No Claude client'), { code: 'NO_CLIENT' });
   if (!underCap()) throw Object.assign(new Error('Daily brief budget reached'), { code: 'OVER_CAP' });
-  const material = await materialOf(story, sources);
+  // The hourly batch is paced per site; a reader's open is not.
+  const material = await materialOf(story, sources, { paced: eager });
   if (!material.length) throw Object.assign(new Error('No sources'), { code: 'NO_SOURCES' });
   const centre = await regionCentre(story);
   const zone = timeZone || centre?.timezone || 'America/Los_Angeles';
