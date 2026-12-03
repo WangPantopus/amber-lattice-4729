@@ -27,10 +27,14 @@ export default function CounterQrPanel({ businessId, businessName, open, canMana
     const svg = document.getElementById('counter-qr-card')?.innerHTML || '';
     const w = window.open('', '_blank', 'width=480,height=640');
     if (!w) return;
-    w.document.write(`<!doctype html><title>Pay ${businessName}</title><body style="font-family:system-ui;text-align:center;padding:40px">
-      <h1 style="font-size:28px;margin:0 0 8px">Pay ${businessName.replace(/[<>&]/g, '')}</h1><p style="color:#555;margin:0 0 24px">Scan with your phone camera</p>${svg}
+    // The business's name is never written as markup: the page is written without it, and the name is set as text.
+    w.document.write(`<!doctype html><title>Pay</title><body style="font-family:system-ui;text-align:center;padding:40px">
+      <h1 id="pay-name" style="font-size:28px;margin:0 0 8px">Pay</h1><p style="color:#555;margin:0 0 24px">Scan with your phone camera</p>${svg}
       <p style="color:#555;margin-top:24px">Apple Pay · Google Pay · Card · via Pantopus</p></body>`);
     w.document.close();
+    w.document.title = `Pay ${businessName}`;
+    const heading = w.document.getElementById('pay-name');
+    if (heading) heading.textContent = `Pay ${businessName}`;
     w.focus();
     w.print();
   };
