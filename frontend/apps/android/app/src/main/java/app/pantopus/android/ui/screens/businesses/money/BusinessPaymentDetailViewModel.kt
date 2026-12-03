@@ -83,7 +83,8 @@ class BusinessPaymentDetailViewModel
         private var load: Job? = null
 
         /**
-         * The refund attempt still open on a payment: its payment and request id. It stays until the server answers the
+         * The refund attempt still open on a payment: its payment and amount ("<payment id>:<cents or all>") and its
+         * request id. It stays until the server answers the
          * refund or refuses it with a 4xx (nothing was refunded); after a 5xx, a lost answer or `refund_pending` the
          * next try sends the same id, which the server answers as the same refund, never a second.
          */
@@ -101,7 +102,7 @@ class BusinessPaymentDetailViewModel
         fun open(paymentId: String) {
             _form.value = RefundForm()
             // Another payment's open attempt can't be this one's; the same payment keeps its attempt.
-            if (attempt?.first != paymentId) attempt = null
+            if (attempt?.first?.startsWith("$paymentId:") != true) attempt = null
             fetch(paymentId)
             if (_hub.value == null) {
                 viewModelScope.launch { (money.hub(businessId) as? NetworkResult.Success)?.let { _hub.value = it.data } }
@@ -183,9 +184,13 @@ class BusinessPaymentDetailViewModel
                     _form.value = _form.value.copy(error = it.message)
                     return
                 }
+            // One id for one refund: this payment and this amount. A retry of the same amount sends the same id (the
+            // server answers it as the same refund); another amount is another refund and gets its own id, so the
+            // server never answers it with the first one's.
+            val draft = "${payment.id}:${amount ?: "all"}"
             val requestId =
-                attempt?.takeIf { it.first == payment.id }?.second
-                    ?: UUID.randomUUID().toString().also { attempt = payment.id to it }
+                attempt?.takeIf { it.first == draft }?.second
+                    ?: UUID.randomUUID().toString().also { attempt = draft to it }
             _form.value = _form.value.copy(isRefunding = true, error = null, needsSupport = false)
             viewModelScope.launch {
                 val result =
