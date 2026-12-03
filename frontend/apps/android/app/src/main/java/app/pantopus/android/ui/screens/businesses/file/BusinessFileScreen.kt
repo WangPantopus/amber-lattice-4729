@@ -272,7 +272,6 @@ private fun OfficialGroup(
     }
 }
 
-
 /** Plan rule 3: the owner may answer an official line; the answer shows under it on the public page. */
 @Composable
 private fun OwnerReply(
