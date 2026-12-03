@@ -104,6 +104,12 @@ object BusinessProfileMapper {
             websiteUrl = normalizedWebsite(profile?.website),
             viewerIsOwner = detail.access?.isOwner == true,
             hasPublicPage = publicResponse != null,
+            trust =
+                publicResponse?.let { response ->
+                    response.trustLines?.takeIf { it.isNotEmpty() }?.let { lines ->
+                        BusinessTrustCard(lines = lines, source = response.trustSource, checkedOn = response.trustCheckedOn)
+                    }
+                },
         )
     }
 
