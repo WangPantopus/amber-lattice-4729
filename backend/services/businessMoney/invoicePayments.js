@@ -401,7 +401,13 @@ async function refundVoided(paymentId) {
     paymentId, amount: null, reason: 'other', description: 'Invoice voided before its payment completed',
     actorId: null, actorMode: 'policy', requestId,
   }).catch((err) => ({ success: false, error: err, refundRequest: err.refundRequest }));
-  if (result?.success) return;
+  if (result?.success) {
+    // What the customer has paid the business is counted net of refunds.
+    const payment = await readPayment(paymentId);
+    const businessId = payment?.metadata?.business_user_id;
+    if (businessId) await require('../businessCustomers').recountBusinessCustomer(businessId, payment.payer_id);
+    return;
+  }
   const status = result?.refundRequest?.status;
   logger.error('invoicePayments.void_refund_failed', { paymentId, requestId, refundStatus: status,
     error: result?.error?.message, statusCode: result?.error?.statusCode });
