@@ -138,7 +138,7 @@ struct ReinventedPulseList: View {
                     lineView(line).id(line.id)
                 }
                 // After the last placed item: the reader's people's posts and Moments without a place (2026-11-29).
-                if !model.isEmpty, !model.hasMore { ReinventedNoPlaceRow(model: model).padding(.horizontal, Spacing.s3) }
+                if !model.isLocallyEmpty, !model.hasMore { ReinventedNoPlaceRow(model: model).padding(.horizontal, Spacing.s3) }
                 more
             }
             // An older area's rows while the new one's read is out (PHASE-6 B): dimmed, never emptied.

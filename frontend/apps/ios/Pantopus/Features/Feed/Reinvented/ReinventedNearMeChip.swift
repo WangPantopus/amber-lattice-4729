@@ -74,9 +74,6 @@ struct ReinventedNearMeChip: View {
             withAnimation(.easeInOut(duration: 0.5)) { map.position = .region(ReinventedMapModel.townRegion(around: coordinate)) }
         }
     }
-
-    /// About a town across: the first view around where they are.
-    static let span: CLLocationDistance = 6000
 }
 
 // MARK: - Back to where I am, without a shared location
