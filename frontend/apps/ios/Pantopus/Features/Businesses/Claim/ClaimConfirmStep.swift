@@ -491,21 +491,18 @@ private struct ClaimHoursDayRow: View {
                 }
             }
             ForEach(Array(openings.enumerated()), id: \.element.id) { index, opening in
-                if index > 0 || dynamicTypeSize.isAccessibilitySize {
+                if dynamicTypeSize.isAccessibilitySize {
+                    // Big text: each time on its own line, so nothing runs off the screen.
+                    VStack(alignment: .leading, spacing: Spacing.s1) {
+                        picker(opening, opens: true, index: index)
+                        picker(opening, opens: false, index: index)
+                        if index > 0 { removeButton(opening) }
+                    }
+                } else if index > 0 {
                     HStack(spacing: Spacing.s2) {
-                        if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                        Spacer(minLength: 0)
                         times(opening, index: index)
-                        if index > 0 {
-                            Button {
-                                onRemove(opening.id)
-                            } label: {
-                                Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Remove \(Self.dayName(dayOfWeek))'s second opening")
-                        }
+                        removeButton(opening)
                     }
                 }
             }
@@ -522,6 +519,7 @@ private struct ClaimHoursDayRow: View {
                 .accessibilityIdentifier("businessClaim.hours.add.\(dayOfWeek)")
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, Spacing.s2)
     }
 
@@ -544,22 +542,39 @@ private struct ClaimHoursDayRow: View {
 
     @ViewBuilder
     private func times(_ opening: ClaimHoursRange, index: Int) -> some View {
+        picker(opening, opens: true, index: index)
+        Text("–").fixedSize().layoutPriority(1).accessibilityHidden(true)
+        picker(opening, opens: false, index: index)
+    }
+
+    private func picker(_ opening: ClaimHoursRange, opens: Bool, index: Int) -> some View {
         let which = index > 0 ? " (second time)" : ""
-        DatePicker(
-            "Opens",
-            selection: time(opening.openTime) { onTimes(opening.id, $0, opening.closeTime) },
-            displayedComponents: .hourAndMinute
-        )
-        .labelsHidden()
-        .accessibilityLabel("\(Self.dayName(dayOfWeek)) opens\(which)")
-        Text("–").accessibilityHidden(true)
-        DatePicker(
-            "Closes",
-            selection: time(opening.closeTime) { onTimes(opening.id, opening.openTime, $0) },
-            displayedComponents: .hourAndMinute
-        )
-        .labelsHidden()
-        .accessibilityLabel("\(Self.dayName(dayOfWeek)) closes\(which)")
+        let selection = opens
+            ? time(opening.openTime) { onTimes(opening.id, $0, opening.closeTime) }
+            : time(opening.closeTime) { onTimes(opening.id, opening.openTime, $0) }
+        return DatePicker(opens ? "Opens" : "Closes", selection: selection, displayedComponents: .hourAndMinute)
+            .labelsHidden()
+            .accessibilityLabel("\(Self.dayName(dayOfWeek)) \(opens ? "opens" : "closes")\(which)")
+    }
+
+    private func removeButton(_ opening: ClaimHoursRange) -> some View {
+        Button {
+            onRemove(opening.id)
+        } label: {
+            if dynamicTypeSize.isAccessibilitySize {
+                Text("Remove")
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            } else {
+                Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Remove \(Self.dayName(dayOfWeek))'s second opening")
     }
 
     private func time(_ value: String, other: @escaping (String) -> Void) -> Binding<Date> {

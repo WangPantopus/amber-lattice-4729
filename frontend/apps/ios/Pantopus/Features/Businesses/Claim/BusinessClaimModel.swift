@@ -580,10 +580,9 @@ final class BusinessClaimModel: WizardModel {
             start = before.start
             startedAt = before.startedAt
         }
-        // A refusal at the start is said where it happened: on the code screen for a phone, on the form for an
-        // email address, on the list of ways for the rest.
+        // A refusal at the start is said where it happened, `record_linked` (with Write to support) included: on the
+        // code screen for a phone, on the form for an email address, on the list of ways for the rest.
         if isCodeScreen { move(to: .prove) }
-        if refusal.code == "record_linked" { move(to: .isThisYou) }
     }
 
     /// The prove step's primary: Confirm a code, send the email code, or check the website.
@@ -598,6 +597,10 @@ final class BusinessClaimModel: WizardModel {
             await startProof(proof, channel: start?.channel ?? "sms")
             return
         case "code_expired", "too_many_tries":
+            await startProof(proof, channel: start?.channel ?? "sms")
+            return
+        case "not_found" where start != nil:
+            // The code request is gone on the server: a dead code, so a new one is asked for, never the same re-posted.
             await startProof(proof, channel: start?.channel ?? "sms")
             return
         default:
@@ -877,6 +880,7 @@ final class BusinessClaimModel: WizardModel {
             switch refusal?.code {
             case "could_not_send": return "Try again"
             case "code_expired", "too_many_tries": return "Send a new code"
+            case "not_found" where start != nil: return proof == .dnsTxt ? "Start again" : "Send a new code"
             default: break
             }
             return proof == .dnsTxt ? "Check my website" : "Confirm"
@@ -907,6 +911,7 @@ final class BusinessClaimModel: WizardModel {
             }
             switch refusal?.code {
             case "could_not_send", "code_expired", "too_many_tries": return true
+            case "not_found": return start != nil
             case "record_linked", "no_phone_on_record", "proof_unavailable": return false
             // `too_many_codes` stops new codes, not the one already sent: it can still be entered.
             default: break
@@ -946,7 +951,8 @@ final class BusinessClaimModel: WizardModel {
     /// One claim route, with its refusal read from the body: the sentence, the code and the numbers.
     private func send<Answer: Decodable>(_ endpoint: Endpoint, as _: Answer.Type) async -> Result<Answer, ClaimRefusal> {
         do {
-            let response = try await api.requestDataResponse(endpoint, includingForbidden: true)
+            // 403 and 404 bodies carry the sentence and the code (`wrong_code`, `not_found`): read them, don't drop them.
+            let response = try await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true)
             let status = response.response.statusCode
             guard (200..<300).contains(status) else {
                 return .failure(ClaimRefusal.from(status: status, body: response.data, fallback: Self.genericRefusal))

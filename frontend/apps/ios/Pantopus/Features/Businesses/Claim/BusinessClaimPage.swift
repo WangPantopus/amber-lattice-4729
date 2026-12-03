@@ -47,7 +47,8 @@ enum ClaimPagePrefill {
                 name: item.name,
                 price: item.priceCents.map(CatalogPrice.dollarsText) ?? "",
                 kind: BusinessCatalogKind.from(item.kind).rawValue,
-                isIncluded: true,
+                // Suggestions (most are AI drafts from the website) start unticked: Publish never adds one unasked.
+                isIncluded: false,
                 description: item.description
             )
         }
@@ -87,12 +88,14 @@ enum ClaimPagePrefill {
             .description: profile?.description
         ]
         let own = saved.compactMapValues { $0?.claimTrimmed }
+        // A hidden line stays hidden even if a value came back behind it (as on the web): the box starts empty and
+        // the sources are only offered.
         for field in ClaimTextField.allCases {
-            if let value = own[field] {
-                page.use(ClaimFieldOption(value: value, tag: yours), for: field)
-            } else if hidden.contains(field) {
+            if hidden.contains(field) {
                 page.use(ClaimFieldOption(value: "", tag: yours), for: field)
                 page.hiddenFields.insert(field)
+            } else if let value = own[field] {
+                page.use(ClaimFieldOption(value: value, tag: yours), for: field)
             }
         }
         page.phoneSource = page.phone.isEmpty ? nil : page.phoneSource

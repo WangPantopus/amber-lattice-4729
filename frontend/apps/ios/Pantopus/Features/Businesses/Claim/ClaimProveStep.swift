@@ -287,7 +287,7 @@ struct ClaimRefusalNotice: View {
                 }
             }
             .accessibilityIdentifier("businessClaim.refusal.could_not_send")
-        case "code_expired", "too_many_tries":
+        case "code_expired", "too_many_tries", "not_found":
             ClaimNotice(tone: .warning, icon: .clock, text: refusal.message)
                 .accessibilityIdentifier("businessClaim.refusal.\(refusal.code ?? "")")
         case "too_many_codes":

@@ -56,13 +56,14 @@ enum ClaimHours {
         let openOnly = full.filter { !$0.isClosed }
         if openOnly.count <= maxRows { return Saved(rows: openOnly, closedLeftOut: true, folded: false) }
         let spans = days.compactMap { openings -> SetBusinessHoursDayRequest? in
-            guard let first = openings.first, let last = openings.last else { return nil }
+            guard let first = openings.first, let latest = openings.map(\.closeTime).max() else { return nil }
             guard openings.count > 1 else { return open(first) }
             let both = openings.map { "\($0.openTime)–\($0.closeTime)" }.joined(separator: " and ")
             return SetBusinessHoursDayRequest(
                 dayOfWeek: first.dayOfWeek,
                 openTime: first.openTime,
-                closeTime: last.closeTime,
+                // From the first opening to the latest closing (an earlier opening can close later).
+                closeTime: latest,
                 isClosed: false,
                 notes: "Open \(both)"
             )
@@ -124,8 +125,12 @@ enum ClaimNames {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let digits = trimmed.filter(\.isNumber)
         if digits.count >= 7, digits.count == trimmed.filter({ !"()+-. ".contains($0) }).count { return String(digits.suffix(10)) }
-        return trimmed.replacingOccurrences(of: "^https?://(www\\.)?", with: "", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        // A website and its bare domain are one value: compare the host alone ("https://www.x.com/home" is "x.com").
+        if !trimmed.contains(" "), trimmed.range(of: "^(https?://)?([a-z0-9-]+\\.)+[a-z]{2,}(/.*)?$", options: .regularExpression) != nil {
+            let path = trimmed.replacingOccurrences(of: "^https?://", with: "", options: .regularExpression)
+            let host = path.split(separator: "/").first.map(String.init) ?? trimmed
+            return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        }
+        return trimmed.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
     }
 }
