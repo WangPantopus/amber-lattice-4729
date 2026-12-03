@@ -140,6 +140,8 @@ const nearestSchema = Joi.object({
   latitude: Joi.number().min(-90).max(90),
   longitude: Joi.number().min(-180).max(180),
   time: Joi.string().valid(...pulseMap.TIMES).default('live'),
+  // Opt-in for updated apps that can switch `When` when Live (24h) is empty locally: widen time (week -> all) before flying far.
+  widen_time: Joi.boolean().truthy('1').falsy('0'),
   // Filters (CONTRACT 10a), as the map takes them; the map's `time` is its When.
   kinds: Joi.string().max(80),
   when: Joi.string().max(16),
@@ -150,9 +152,9 @@ const nearestSchema = Joi.object({
 }).and('latitude', 'longitude');
 
 /**
- * GET /nearest — { box, miles, within } for the nearest group of things this reader's map would show within 25 miles of
- * their place, else within 100 miles; { box: null } when there is none. Read by the apps once, only when the map's
- * opening view is empty.
+ * GET /nearest — { box, miles, within, time? } for the nearest group of things this reader's map would show within 25
+ * miles of their place, else within 100 miles; { box: null } when there is none. Read by the apps once, only when the
+ * map's opening view is empty.
  */
 router.get('/nearest', async (req, res) => {
   try {
@@ -160,7 +162,11 @@ router.get('/nearest', async (req, res) => {
     if (error) return res.status(400).json({ error: error.details[0].message.replace(/"/g, ''), code: 'NEAREST_INVALID' });
     const filters = pulseFilters.parse(req.query, { forMap: true, code: 'NEAREST_INVALID' });
     res.json(await nearest.nearestFor(req.user, {
-      latitude: value.latitude ?? null, longitude: value.longitude ?? null, time: value.time, ...(filters ? { filters } : {}),
+      latitude: value.latitude ?? null,
+      longitude: value.longitude ?? null,
+      time: value.time,
+      widenTime: Boolean(value.widen_time),
+      ...(filters ? { filters } : {}),
     }));
   } catch (error) {
     sendError(res, error, 'nearest');

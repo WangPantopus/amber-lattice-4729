@@ -98,7 +98,7 @@ function publicLookup(hostname, options, callback) {
 }
 
 // One request, no redirect followed: { location } for a redirect, else { status, headers, body }.
-function requestOnce(url, { accept, signal, maxBytes }) {
+function requestOnce(url, { accept, signal, maxBytes, truncate = false }) {
   return new Promise((resolve, reject) => {
     let decoder = null;
     let settled = false;
@@ -145,7 +145,8 @@ function requestOnce(url, { accept, signal, maxBytes }) {
       let received = 0;
       response.on('data', (chunk) => {
         received += chunk.length;
-        if (received > maxBytes) stop(new GuardError('too_large', 'Larger than 5 MB'));
+        // With `truncate` the decoded body below stops the read at maxBytes instead.
+        if (received > maxBytes && !truncate) stop(new GuardError('too_large', 'Larger than 5 MB'));
       });
       let body = response;
       if (encoding !== 'identity') {
@@ -155,16 +156,28 @@ function requestOnce(url, { accept, signal, maxBytes }) {
       }
       const chunks = [];
       let size = 0;
-      body.on('data', (chunk) => {
-        size += chunk.length;
-        if (size > maxBytes) return stop(new GuardError('too_large', 'Larger than 5 MB'));
-        chunks.push(chunk);
-      });
-      body.on('end', () => {
+      const finish = (truncated) => {
         if (settled) return;
         settled = true;
-        resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) });
+        resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks), ...(truncated ? { truncated } : {}) });
+      };
+      body.on('data', (chunk) => {
+        if (settled) return;
+        if (size + chunk.length > maxBytes) {
+          if (!truncate) return stop(new GuardError('too_large', 'Larger than 5 MB'));
+          // The first maxBytes are the answer (a home page's head for its name); the rest is never read.
+          chunks.push(chunk.subarray(0, maxBytes - size));
+          size = maxBytes;
+          finish(true);
+          decoder?.destroy();
+          response.destroy();
+          return undefined;
+        }
+        size += chunk.length;
+        chunks.push(chunk);
+        return undefined;
       });
+      body.on('end', () => finish(false));
     });
     request.on('socket', (socket) => {
       socket.once('secureConnect', () => {
@@ -194,20 +207,27 @@ function requestOnce(url, { accept, signal, maxBytes }) {
  * @param {string} [options.accept]     The Accept header.
  * @param {number} [options.timeoutMs]  The whole fetch's deadline (at most 20 seconds).
  * @param {number} [options.maxBytes]   At most 5 MB.
+ * @param {Function} [options.beforeHop] Awaited with a redirect's next URL before it is requested (pacedFetch's pacing).
+ * @param {boolean} [options.truncate]  A longer answer comes back cut at maxBytes (`truncated: true`) instead of
+ *   refused; the rest is never read.
  * @returns {Promise<{status:number, url:string, headers:object, body:Buffer, redirects:number}>} `url` is where the
  *   answer came from after redirects. A non-2xx answer comes back with its status and an empty body.
  * @throws {GuardError} with code not_https, bad_address, bad_port, private_address, dns, redirect_off_site,
  *   too_many_redirects, too_large, timeout, tls, encoding or network.
  */
-async function guardedFetch(address, { accept, timeoutMs = DEADLINE_MS, maxBytes = MAX_BYTES } = {}) {
+async function guardedFetch(address, {
+  accept, timeoutMs = DEADLINE_MS, maxBytes = MAX_BYTES, beforeHop = null, truncate = false,
+} = {}) {
   const first = checkedUrl(address);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, DEADLINE_MS));
   try {
     let url = first;
     for (let redirects = 0; ; redirects += 1) {
+      // A redirect's next request waits as any other would (pacedFetch: its host's next slot).
+      if (redirects > 0 && beforeHop) await beforeHop(url);
       const answer = await requestOnce(url, {
-        accept, signal: controller.signal, maxBytes: Math.min(maxBytes, MAX_BYTES),
+        accept, signal: controller.signal, maxBytes: Math.min(maxBytes, MAX_BYTES), truncate,
       });
       if (!('location' in answer)) return { ...answer, url: url.href, redirects };
       if (redirects >= MAX_REDIRECTS || !answer.location) {
@@ -233,6 +253,36 @@ async function guardedFetch(address, { accept, timeoutMs = DEADLINE_MS, maxBytes
   }
 }
 
+// ── Pacing ──────────────────────────────────────────────────────────────────
+// At least SITE_SPACING_MS between two requests to one host from this process, so a run of reads (a robots.txt and
+// then the page, a site's several calendars, every Legistar client on webapi.legistar.com, a probe of many feeds) never
+// reads like a burst. Each caller reserves the next free slot for its host, so callers running side by side queue.
+// guardedFetch itself stays unpaced: a story a reader opens never waits on the hourly job's reads. A redirect is a
+// request too: each hop waits for its host's next slot (a CivicPlus /CivicAlerts.aspx read answers 301 to
+// /m/newsflash/…, and that hop went out 0.3 s after the first request, December 3, 2026).
+const SITE_SPACING_MS = 1000;
+const nextSlotAt = new Map(); // host -> when its last reserved request starts
+async function waitForSlot(host) {
+  if (!host) return;
+  const now = Date.now();
+  const startAt = Math.max(now, (nextSlotAt.get(host) || 0) + SITE_SPACING_MS);
+  nextSlotAt.set(host, startAt);
+  if (nextSlotAt.size > 2000) {
+    // Hosts whose last request is more than a spacing ago no longer hold anyone back.
+    for (const [key, at] of nextSlotAt) if (at < now - SITE_SPACING_MS) nextSlotAt.delete(key);
+  }
+  if (startAt > now) await new Promise((resolve) => { setTimeout(resolve, startAt - now); });
+}
+async function pacedFetch(address, options = {}) {
+  let host = '';
+  try {
+    host = new URL(address).host.toLowerCase();
+  } catch { /* the guard refuses it below */ }
+  await waitForSlot(host);
+  return guardedFetch(address, { ...options, beforeHop: (url) => waitForSlot(url.host.toLowerCase()) });
+}
+
 module.exports = {
-  guardedFetch, GuardError, publicAddress, checkedUrl, siteOf, USER_AGENT, MAX_BYTES, DEADLINE_MS, MAX_REDIRECTS,
+  guardedFetch, pacedFetch, GuardError, publicAddress, checkedUrl, siteOf, USER_AGENT, MAX_BYTES, DEADLINE_MS,
+  MAX_REDIRECTS, SITE_SPACING_MS,
 };

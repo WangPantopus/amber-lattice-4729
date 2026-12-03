@@ -105,6 +105,7 @@ interface ReinventedApi {
         @Query("latitude") latitude: String?,
         @Query("longitude") longitude: String?,
         @Query("time") time: String,
+        @Query("widen_time") widenTime: Int? = null,
         @Query("kinds") kinds: String? = null,
         @Query("from") from: String? = null,
         @Query("shared") shared: String? = null,

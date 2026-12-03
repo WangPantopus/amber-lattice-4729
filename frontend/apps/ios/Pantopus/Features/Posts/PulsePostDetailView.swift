@@ -490,7 +490,7 @@ extension PulsePostDetailView {
     }
 
     /// `reportPostSchema` reasons (`backend/routes/posts.js:339`).
-    private static let reportReasons: [(token: String, label: String)] = [
+    static let reportReasons: [(token: String, label: String)] = [
         ("spam", "Spam"),
         ("harassment", "Harassment"),
         ("inappropriate", "Inappropriate content"),

@@ -523,6 +523,11 @@ public enum HubRoute: Hashable {
     /// C3 — Business legal record + verification.
     /// `pantopus://businesses/:id/legal`.
     case businessLegal(businessId: String)
+    /// Find your business and prove it's yours (K1–K6) for a page that exists: the claim banner on an
+    /// unverified business's dashboard (`business_claim`).
+    case claimBusiness(businessId: String)
+    /// F1 — "Your business file": what the public record says, with Confirm, Fix and Hide (`business_file`).
+    case businessFile(businessId: String)
     /// Locations & Hours list MVP. `pantopus://businesses/:id/locations`.
     case businessLocations(businessId: String)
     /// A18.5 — "View as" identity preview. `pantopus://identity/preview`.
@@ -1172,7 +1177,7 @@ public struct HubTabRoot: View {
         case .logMaintenance, .editMaintenance, .startPoll, .editAccessCode, .addCalendarEvent,
              .addEmergencyInfo, .uploadDocument, .addHouseholdTask, .editHouseholdTask, .editPersona,
              .composeBroadcast, .composePost, .editPost, .editSignup, .addGuest, .addBill,
-             .claimOwnership, .verifyResidency, .verifyLandlord, .createBusiness, .composeGig,
+             .claimOwnership, .verifyResidency, .verifyLandlord, .createBusiness, .claimBusiness, .composeGig,
              .composeListing, .editListing, .startSupportTrain, .ceremonialMail:
             true
         case let .scheduling(route):
@@ -1615,6 +1620,7 @@ public struct HubTabRoot: View {
             case .invoices: path.append(.businessInvoicesOwner(businessId: businessId))
             case .legal: path.append(.businessLegal(businessId: businessId))
             case .money: path.append(.businessMoney(businessId: businessId))
+            case .file: path.append(.businessFile(businessId: businessId))
             }
             _ = router.consume()
         case let .businessConversation(businessId, roomId):
@@ -2851,6 +2857,15 @@ public struct HubTabRoot: View {
                         return false
                     }
                     path.append(.businessOwner(businessId: businessId))
+                },
+                onOpenDocumentUpload: { businessId in
+                    // The draft's dashboard, then its document upload (Legal & verification) over it.
+                    path.removeAll { route in
+                        if case .createBusiness = route { return true }
+                        return false
+                    }
+                    path.append(.businessOwner(businessId: businessId))
+                    path.append(.businessLegal(businessId: businessId))
                 }
             )
         case let .pulsePost(postId):
@@ -4032,6 +4047,8 @@ public struct HubTabRoot: View {
                 onOpenInvoices: { Task { @MainActor in push(.businessInvoicesOwner(businessId: businessId)) } },
                 onOpenLegal: { Task { @MainActor in push(.businessLegal(businessId: businessId)) } },
                 onOpenMoney: { Task { @MainActor in push(.businessMoney(businessId: businessId)) } },
+                onOpenClaim: { Task { @MainActor in push(.claimBusiness(businessId: businessId)) } },
+                onOpenFile: { Task { @MainActor in push(.businessFile(businessId: businessId)) } },
                 onOpenChatRoom: { roomId, name, _ in
                     Task { @MainActor in
                         push(.chatConversation(InboxConversationDestination(
@@ -4070,6 +4087,20 @@ public struct HubTabRoot: View {
             }
         case let .businessLegal(businessId):
             BusinessLegalView(businessId: businessId)
+        case let .claimBusiness(businessId):
+            CreateBusinessWizardView(
+                claimBusinessId: businessId,
+                onClose: { Task { @MainActor in pop() } },
+                onOpenBusiness: { _ in Task { @MainActor in pop() } },
+                onOpenDocumentUpload: { businessId in
+                    Task { @MainActor in
+                        pop()
+                        push(.businessLegal(businessId: businessId))
+                    }
+                }
+            )
+        case let .businessFile(businessId):
+            BusinessFileView(businessId: businessId) { push(.editBusinessPage(businessId: businessId)) }
         case let .businessLocations(businessId):
             BusinessLocationsView(businessId: businessId)
         case .viewAs:

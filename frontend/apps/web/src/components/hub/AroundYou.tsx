@@ -19,6 +19,7 @@ import { PostCard, PostDetailPanel } from '@/components/feed';
 import { reactedPostPatch, reactionFieldsOf, serverReactionPatch } from '@/components/feed/PostReactions';
 import { useRepostToggle } from '@/components/feed/repost';
 import ReportModal from '@/components/ui/ReportModal';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { toast } from '@/components/ui/toast-store';
 import { patchPostInFeedCaches } from '@/hooks/useFeedData';
 import {
@@ -30,13 +31,18 @@ import { useMe } from '@/lib/me';
 const HALVES = [['home', 'At home', Home], ['around', 'Around you', Newspaper]] as const;
 
 /** The big two-part switch under Today's title, drawn as Pulse draws List | Map. */
-export function TodayHalfSwitch({ half, onChange }: { half: TodayHalf; onChange: (half: TodayHalf) => void }) {
+export function TodayHalfSwitch({ half, onChange, compact = false }: {
+  half: TodayHalf;
+  onChange: (half: TodayHalf) => void;
+  /** Over Around you's rail in two panes: a little smaller, closer to the chips. */
+  compact?: boolean;
+}) {
   return (
     <div
       role="group"
       aria-label="Today"
       data-testid="todayHalfToggle"
-      className="mb-5 flex gap-1 rounded-full border border-app bg-surface-muted p-1"
+      className={`${compact ? 'mb-3' : 'mb-5'} flex gap-1 rounded-full border border-app bg-surface-muted p-1`}
     >
       {HALVES.map(([key, label, Icon]) => (
         <button
@@ -45,7 +51,7 @@ export function TodayHalfSwitch({ half, onChange }: { half: TodayHalf; onChange:
           onClick={() => onChange(key)}
           aria-pressed={half === key}
           data-testid={`todayHalfSegment_${key}`}
-          className={`flex-1 h-10 rounded-full text-[15px] font-bold flex items-center justify-center gap-2 transition ${
+          className={`flex-1 ${compact ? 'h-9 text-sm' : 'h-10 text-[15px]'} rounded-full font-bold flex items-center justify-center gap-2 transition ${
             half === key ? 'bg-primary-600 text-white' : 'text-app-muted hover:text-app'
           }`}
         >
@@ -57,6 +63,8 @@ export function TodayHalfSwitch({ half, onChange }: { half: TodayHalf; onChange:
 }
 
 function ItemRow({ item, now }: { item: AroundYouItem; now: number | null }) {
+  // A headline opens at its outlet only by an http(s) address; anything else stays as text.
+  const href = safeHttpUrl(item.url);
   // A story says when it was first seen; a tip (no link) is not news and carries no time.
   const meta = [item.source, now === null || !item.url ? null : seenAgo(item.seen_at, now)].filter(Boolean).join(' · ');
   const body = (
@@ -65,12 +73,12 @@ function ItemRow({ item, now }: { item: AroundYouItem; now: number | null }) {
       {meta ? <span className="mt-1 block text-xs text-app-text-secondary">{meta}</span> : null}
     </>
   );
-  if (!item.url) {
+  if (!href) {
     return <div className="px-4 py-3" data-testid="aroundYouItem">{body}</div>;
   }
   return (
     <a
-      href={item.url}
+      href={href}
       target="_blank"
       rel="noopener noreferrer"
       data-testid="aroundYouItem"

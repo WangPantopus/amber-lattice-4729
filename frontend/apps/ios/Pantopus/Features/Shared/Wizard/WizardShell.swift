@@ -122,7 +122,7 @@ public struct WizardShell<Content: View>: View {
                 .accessibilityIdentifier("wizardFooterHint")
             }
             ctaLayout {
-                if let secondary = chrome.secondaryCTA {
+                if let secondary = chrome.secondaryCTA, chrome.secondaryCTAPlacement == .beside {
                     if let icon = secondary.icon {
                         // Iconed ghost (A12.8 "Pick category") hugs its
                         // content so the primary keeps the wider flex.
@@ -144,7 +144,8 @@ public struct WizardShell<Content: View>: View {
                     isLoading: chrome.isSubmitting,
                     isEnabled: chrome.primaryCTAEnabled,
                     tint: identity.accent,
-                    shadow: identity.ctaShadow
+                    shadow: identity.ctaShadow,
+                    style: chrome.primaryCTAStyle
                 ) {
                     dismissKeyboard()
                     await MainActor.run { model.primaryTapped() }
@@ -156,6 +157,28 @@ public struct WizardShell<Content: View>: View {
             .besideFold()
             .padding(Spacing.s4)
             .background(Theme.Color.appSurface)
+            if let secondary = chrome.secondaryCTA, chrome.secondaryCTAPlacement == .belowAsLink {
+                Button {
+                    dismissKeyboard()
+                    model.secondaryTapped()
+                } label: {
+                    Text(secondary.label)
+                        .scaledFont(PantopusTextStyle.body.size)
+                        .foregroundStyle(Theme.Color.primary600)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(chrome.isSubmitting)
+                .accessibilityIdentifier(secondary.identifier)
+                .padBottomActionWidth()
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, -Spacing.s2)
+                .padding(.bottom, Spacing.s2)
+                .frame(maxWidth: .infinity)
+                .background(Theme.Color.appSurface)
+            }
         }
     }
 
@@ -299,6 +322,7 @@ private struct WizardPrimaryCTA: View {
     let isEnabled: Bool
     let tint: Color
     let shadow: PantopusShadow
+    var style: WizardPrimaryCTAStyle = .filled
     let action: () async -> Void
 
     var body: some View {
@@ -312,17 +336,23 @@ private struct WizardPrimaryCTA: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .opacity(isLoading ? 0 : 1)
                 if isLoading {
-                    ProgressView().tint(Theme.Color.appTextInverse)
+                    ProgressView().tint(style == .filled ? Theme.Color.appTextInverse : tint)
                 }
             }
-            .foregroundStyle(Theme.Color.appTextInverse)
+            .foregroundStyle(style == .filled ? Theme.Color.appTextInverse : Theme.Color.appText)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s2)
             .frame(minHeight: 44)
-            .background(tint)
+            .background(style == .filled ? tint : Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .pantopusShadow(shadow)
+            .overlay {
+                if style == .outlined {
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+                }
+            }
+            .pantopusShadow(style == .filled ? shadow : PantopusShadow(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
             .opacity(isEnabled ? 1 : 0.5)
         }
         .buttonStyle(.plain)

@@ -31,6 +31,7 @@ const ACCOUNT = [
 const HOME = linkCards(
   [
     { href: '/start', label: 'Look up an address' },
+    { href: '/news', label: 'Local news' },
     { href: '/property-records', label: 'Property records' },
     { href: '/tax-check', label: 'Property tax check' },
     { href: '/guides/how-to-prove-where-you-live', label: 'Prove where you live' },

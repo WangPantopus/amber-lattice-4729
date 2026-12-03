@@ -16,15 +16,33 @@ jest.mock('../utils/logger', () => ({
   error: jest.fn(),
 }));
 
-function makeChain(result) {
-  const chain = {
-    select: jest.fn(() => chain),
-    eq: jest.fn(() => chain),
-    limit: jest.fn(() => chain),
-    single: jest.fn(async () => result),
-    upsert: jest.fn(async () => result),
+// A query builder that records its filters and answers from `answer(table, query)`.
+function fakeFrom(answer, calls) {
+  return (table) => {
+    const query = { table, op: 'select', filters: [], payload: null };
+    const chain = {};
+    for (const method of ['select', 'eq', 'neq', 'is', 'in', 'like', 'order', 'limit', 'range']) {
+      chain[method] = jest.fn((...args) => {
+        if (method !== 'select' || query.op === 'select') query.filters.push([method, ...args]);
+        return chain;
+      });
+    }
+    for (const op of ['insert', 'update']) {
+      chain[op] = jest.fn((payload) => {
+        Object.assign(query, { op, payload });
+        calls.push({ table, op, payload });
+        return chain;
+      });
+    }
+    chain.upsert = jest.fn(async (payload) => {
+      calls.push({ table, op: 'upsert', payload });
+      return { error: null };
+    });
+    chain.maybeSingle = jest.fn(async () => answer(table, query));
+    chain.single = jest.fn(async () => answer(table, query));
+    chain.then = (resolve, reject) => Promise.resolve(answer(table, query)).then(resolve, reject);
+    return chain;
   };
-  return chain;
 }
 
 describe('seederProvisioningService', () => {
@@ -62,27 +80,50 @@ describe('seederProvisioningService', () => {
     expect(logger.warn).toHaveBeenCalled();
   });
 
-  test('provisionInstantRegion creates rows for valid coordinates', async () => {
-    const configChain = makeChain({ data: null, error: null });
-    const userChain = makeChain({ data: { id: 'curator-1' }, error: null });
-    const sourceChain = makeChain({ error: null });
+  test('provisionInstantRegion makes the county region for valid coordinates, keyed by the county', async () => {
+    const calls = [];
+    const keyOf = (query) => query.filters.find(([method, column]) => method === 'eq' && column === 'geo_key')?.[2];
+    supabaseAdmin.from.mockImplementation(fakeFrom((table, query) => {
+      if (table === 'User') return { data: { id: 'curator-1' }, error: null };
+      if (table === 'seeder_config' && query.op === 'insert') {
+        return { data: { ...query.payload }, error: null };
+      }
+      if (table === 'seeder_config') {
+        // The metro's and the state's regions already exist; the county has none, and no region predates the tiers.
+        const key = keyOf(query);
+        if (key === 'metro:38900' || key === 'state:WA') return { data: { region: key, geo_key: key }, error: null };
+        if (query.filters.some(([method, column]) => method === 'is' && column === 'geo_key')) return { data: [], error: null };
+        return { data: null, error: null };
+      }
+      return { data: null, error: null };
+    }, calls));
 
-    supabaseAdmin.from.mockImplementation((table) => {
-      if (table === 'seeder_config') return configChain;
-      if (table === 'User') return userChain;
-      if (table === 'seeder_sources') return sourceChain;
-      throw new Error(`Unexpected table ${table}`);
-    });
-
-    await provisionInstantRegion({
+    const row = await provisionInstantRegion({
       latitude: 45.59,
       longitude: -122.4,
       city: 'Camas',
       state: 'WA',
     });
 
-    expect(supabaseAdmin.from).toHaveBeenCalledWith('seeder_config');
-    expect(configChain.upsert).toHaveBeenCalled();
-    expect(sourceChain.upsert).toHaveBeenCalled();
+    const inserted = calls.find((call) => call.table === 'seeder_config' && call.op === 'insert');
+    expect(inserted.payload).toMatchObject({
+      region: 'clark_county_wa',
+      geo_tier: 'county',
+      geo_key: 'county:53011',
+      metro_code: '38900',
+      county_fips: '53011',
+      state: 'WA',
+      provisioned_by: 'instant',
+    });
+    // The region sits on the county's own point, never the person's.
+    expect(inserted.payload.lat).not.toBe(45.59);
+    expect(row.geo_key).toBe('county:53011');
+    const sources = calls.filter((call) => call.table === 'seeder_sources' && call.op === 'upsert');
+    expect(sources.map((call) => call.payload.source_id)).toEqual(expect.arrayContaining([
+      'nws_alerts:clark_county_wa', 'usgs_earthquakes:clark_county_wa', 'seasonal:clark_county_wa',
+    ]));
+    // No point and no person in any log line.
+    const logged = JSON.stringify([...logger.info.mock.calls, ...logger.warn.mock.calls, ...logger.error.mock.calls]);
+    expect(logged).not.toMatch(/45\.59|-122\.4\b/);
   });
 });

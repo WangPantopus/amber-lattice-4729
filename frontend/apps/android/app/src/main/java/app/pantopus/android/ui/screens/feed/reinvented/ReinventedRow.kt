@@ -201,6 +201,13 @@ data class ReinventedListActions(
     val onOpenNoPlace: (() -> Unit)? = null,
     /** A post's or a Moment's face and name: the author's profile (a business's page). Null leaves them plain. */
     val onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
+    /** Empty-state recovery: zoom the map out one step (when following the map). */
+    val onZoomOut: (() -> Unit)? = null,
+    /** Empty-state recovery: next wider time window label (e.g. "This week" or "All time") and tap handler. */
+    val widenTimeLabel: String? = null,
+    val onWidenTime: (() -> Unit)? = null,
+    /** Empty-state recovery: open the create chooser ("Post here"). */
+    val onCreate: (() -> Unit)? = null,
 )
 
 /** What a tile of the strip opens. */

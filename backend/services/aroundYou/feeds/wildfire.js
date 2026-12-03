@@ -11,7 +11,9 @@
 
 const logger = require('../../../utils/logger');
 const { readJson, readFeed } = require('./http');
-const { km, placeName, direction, dayLabel } = require('./place');
+const {
+  km, kmFromRegion, countyKeyed, placeName, direction, dayLabel,
+} = require('./place');
 
 const SOURCE = 'wildfire:nifc';
 
@@ -22,6 +24,9 @@ const FIELDS = [
 ];
 const WITHIN_KM = 80;
 const SMALL_WITHIN_KM = 25;
+// A county region (four tiers) measures from the county's outline: fires in the county, and fires this close to it.
+const COUNTY_WITHIN_KM = 40;
+const COUNTY_SMALL_WITHIN_KM = 10;
 const MIN_ACRES = 10;
 const CHANGED_MS = 3 * 24 * 3_600_000;
 // At this containment a fire is no longer news for the people near it.
@@ -97,20 +102,25 @@ function number(value) {
 // The rows for one region.
 function wildfireRows(region, fires, pages) {
   const rows = [];
+  const byCounty = countyKeyed(region);
   for (const fire of fires) {
-    const distance = km(region, fire.lat, fire.lng);
-    if (distance > WITHIN_KM) continue;
-    if (!(fire.acres >= MIN_ACRES) && distance > SMALL_WITHIN_KM) continue;
+    const distance = kmFromRegion(region, fire.lat, fire.lng);
+    if (distance > (byCounty ? COUNTY_WITHIN_KM : WITHIN_KM)) continue;
+    if (!(fire.acres >= MIN_ACRES) && distance > (byCounty ? COUNTY_SMALL_WITHIN_KM : SMALL_WITHIN_KM)) continue;
     const miles = Math.max(1, Math.round(distance / KM_PER_MILE));
     const away = `${miles} ${miles === 1 ? 'mile' : 'miles'}`;
     const size = Number.isFinite(fire.acres) && fire.acres > 0 ? `${number(fire.acres)} acres` : 'size not reported';
     const contained = fire.contained == null ? 'containment not reported' : `${Math.round(fire.contained)}% contained`;
-    const title = `${fireName(fire.name)}: ${size}, ${contained}, ${away} ${direction(region, fire.lat, fire.lng)} of ${placeName(region)}`;
+    const where = byCounty && distance === 0
+      ? `in ${placeName(region)}`
+      : `${away} ${direction(region, fire.lat, fire.lng)} of ${placeName(region)}`;
+    const title = `${fireName(fire.name)}: ${size}, ${contained}, ${where}`;
     const county = fire.county ? `${fire.county} County${fire.state ? `, ${fire.state}` : ''}. ` : '';
     const found = fire.discovered ? `Found ${dayLabel(new Date(fire.discovered), region.timezone)}. ` : '';
     const body = `${county}${found}Reported by the National Interagency Fire Center; last updated ${dayLabel(new Date(fire.changed), region.timezone)}.`;
     rows.push({
-      source: SOURCE, feedId: fire.id, category: 'safety', priority: 1, rank: distance, title, body, url: fireLink(fire, pages),
+      source: SOURCE, feedId: fire.id, category: 'safety', priority: 1, rank: byCounty ? km(region, fire.lat, fire.lng) : distance,
+      title, body, url: fireLink(fire, pages),
     });
   }
   return rows;
