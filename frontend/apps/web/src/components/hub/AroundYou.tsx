@@ -30,13 +30,18 @@ import { useMe } from '@/lib/me';
 const HALVES = [['home', 'At home', Home], ['around', 'Around you', Newspaper]] as const;
 
 /** The big two-part switch under Today's title, drawn as Pulse draws List | Map. */
-export function TodayHalfSwitch({ half, onChange }: { half: TodayHalf; onChange: (half: TodayHalf) => void }) {
+export function TodayHalfSwitch({ half, onChange, compact = false }: {
+  half: TodayHalf;
+  onChange: (half: TodayHalf) => void;
+  /** Over Around you's rail in two panes: a little smaller, closer to the chips. */
+  compact?: boolean;
+}) {
   return (
     <div
       role="group"
       aria-label="Today"
       data-testid="todayHalfToggle"
-      className="mb-5 flex gap-1 rounded-full border border-app bg-surface-muted p-1"
+      className={`${compact ? 'mb-3' : 'mb-5'} flex gap-1 rounded-full border border-app bg-surface-muted p-1`}
     >
       {HALVES.map(([key, label, Icon]) => (
         <button
@@ -45,7 +50,7 @@ export function TodayHalfSwitch({ half, onChange }: { half: TodayHalf; onChange:
           onClick={() => onChange(key)}
           aria-pressed={half === key}
           data-testid={`todayHalfSegment_${key}`}
-          className={`flex-1 h-10 rounded-full text-[15px] font-bold flex items-center justify-center gap-2 transition ${
+          className={`flex-1 ${compact ? 'h-9 text-sm' : 'h-10 text-[15px]'} rounded-full font-bold flex items-center justify-center gap-2 transition ${
             half === key ? 'bg-primary-600 text-white' : 'text-app-muted hover:text-app'
           }`}
         >

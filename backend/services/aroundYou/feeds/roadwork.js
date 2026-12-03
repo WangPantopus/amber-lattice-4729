@@ -2,8 +2,12 @@
  * State road projects near a region, from the federal registry of work zone feeds (WZDx). Only feeds the registry marks
  * active and keyless, in WZDx version 4; each feed is read once a run for all of its state's regions. Kept: a project
  * that has started or starts within 14 days, has not ended, and lies within 40 km of the centre. A state whose feed has
- * no usable dates gives none. Washington's open feed is a list of planned projects (its real closures and pass
- * conditions need an access code: a follow-up).
+ * no usable dates gives none. Washington's open feed is a list of planned projects.
+ *
+ * Washington's live highway alerts (closures, lane restrictions, construction, pass conditions) come from WSDOT's
+ * Traveler Information API when the server has WSDOT_ACCESS_CODE (a free code WSDOT issues by email; set by the
+ * founder). Without one they are not read. Kept: construction, maintenance and closure alerts that have started or
+ * start within 14 days, in a Washington county region or 10 km from it (elsewhere 40 km from the centre).
  *
  * Link: the state's traveler map (a work zone feed has no page per project), else the federal list of them.
  */
@@ -11,11 +15,13 @@
 const { createHash } = require('crypto');
 const { readJson } = require('./http');
 const { guardedFetch } = require('../guardedFetch');
-const { km, dayLabel } = require('./place');
+const { kmFromRegion, countyKeyed, dayLabel } = require('./place');
 const { STATE_CODES, stateName } = require('../../../utils/usState');
 
 const REGISTRY = 'https://data.transportation.gov/resource/69qe-yiui.json';
 const WITHIN_KM = 40;
+// A county region (four tiers) measures from the county's outline: projects in the county and this close to it.
+const COUNTY_WITHIN_KM = 10;
 const AHEAD_MS = 14 * 24 * 3_600_000;
 const FALLBACK_PAGE = 'https://www.fhwa.dot.gov/trafficinfo/';
 const FALLBACK_AGENCY = 'Federal Highway Administration';
@@ -150,8 +156,8 @@ function roadworkRows(region, entry, features, now = Date.now()) {
     const end = parseDate(props.end_date);
     if (!start || start > now + AHEAD_MS) continue;
     if (end && end <= now) continue;
-    const near = points(feature.geometry).reduce((best, [lat, lng]) => Math.min(best, km(region, lat, lng)), Infinity);
-    if (!(near <= WITHIN_KM)) continue;
+    const near = points(feature.geometry).reduce((best, [lat, lng]) => Math.min(best, kmFromRegion(region, lat, lng)), Infinity);
+    if (!(near <= (countyKeyed(region) ? COUNTY_WITHIN_KM : WITHIN_KM))) continue;
     const roads = (Array.isArray(details.road_names) ? details.road_names : []).filter(Boolean).join(' / ');
     const description = cleanDescription(details.description);
     const firstRoad = String(details.road_names?.[0] || '').toLowerCase();
@@ -176,7 +182,77 @@ function roadworkRows(region, entry, features, now = Date.now()) {
       url: TRAVEL_PAGES[state] || FALLBACK_PAGE,
     });
   }
+  // One project is often several segments with the same words (Iowa lists US-34's seven): the nearest one stands for
+  // them all.
+  const seen = new Set();
+  return rows.sort((a, b) => a.rank - b.rank).filter((row) => {
+    const key = `${row.title}\n${row.body}`.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// ── WSDOT (Washington) live highway alerts ─────────────────────────────────
+
+const WSDOT_ALERTS = 'https://wsdot.wa.gov/Traffic/api/HighwayAlerts/HighwayAlertsREST.svc/GetAlertsAsJson';
+const WSDOT_KINDS = /construction|maintenance|closure|restriction|lane|bridge|road work|pass/i;
+
+// WCF dates: "/Date(1764720000000-0800)/".
+function wcfDate(value) {
+  const match = /\/Date\((-?\d+)/.exec(String(value || ''));
+  return match ? Number(match[1]) : null;
+}
+
+/** WSDOT's current alerts, or null when the server has no access code. Read through the fetch guard. */
+async function readWsdotAlerts() {
+  const code = String(process.env.WSDOT_ACCESS_CODE || '').trim();
+  if (!code) return null;
+  const answer = await guardedFetch(`${WSDOT_ALERTS}?AccessCode=${encodeURIComponent(code)}`, { accept: 'application/json' });
+  if (answer.status !== 200) throw new Error(`HTTP ${answer.status} from wsdot.wa.gov`);
+  const data = JSON.parse(answer.body.toString('utf8'));
+  return Array.isArray(data) ? data : [];
+}
+
+/** The rows for one Washington region from WSDOT's alerts. */
+function wsdotRows(region, alerts, now = Date.now()) {
+  if (String(region.state || '').toUpperCase() !== 'WA' || !Array.isArray(alerts)) return [];
+  const limit = countyKeyed(region) ? COUNTY_WITHIN_KM : WITHIN_KM;
+  const rows = [];
+  for (const alert of alerts) {
+    const kind = `${alert.EventCategory || ''} ${alert.HeadlineDescription || ''}`;
+    if (!WSDOT_KINDS.test(kind)) continue;
+    const start = wcfDate(alert.StartTime);
+    const end = wcfDate(alert.EndTime);
+    if (start && start > now + AHEAD_MS) continue;
+    if (end && end <= now) continue;
+    const ends = [alert.StartRoadwayLocation, alert.EndRoadwayLocation]
+      .filter((place) => Number.isFinite(Number(place?.Latitude)) && Number.isFinite(Number(place?.Longitude))
+        && !(Number(place.Latitude) === 0 && Number(place.Longitude) === 0));
+    const near = ends.reduce((best, place) => Math.min(best, kmFromRegion(region, Number(place.Latitude), Number(place.Longitude))), Infinity);
+    if (!(near <= limit)) continue;
+    const road = alert.StartRoadwayLocation?.RoadName;
+    const headline = String(alert.HeadlineDescription || '').replace(/\s+/g, ' ').trim();
+    if (!headline) continue;
+    const title = road && !headline.toLowerCase().includes(String(road).toLowerCase()) ? `${road}: ${headline}` : headline;
+    const when = start
+      ? (start > now ? `Starts ${dayLabel(new Date(start), region.timezone)}` : `Started ${dayLabel(new Date(start), region.timezone)}`)
+      : null;
+    const until = end ? `; ends ${dayLabel(new Date(end), region.timezone, { year: true })}` : '';
+    rows.push({
+      source: 'roadwork:wa',
+      feedId: `wsdot:${alert.AlertID}`,
+      category: 'community_resource',
+      priority: 1,
+      rank: near,
+      title: title.length > 200 ? `${title.slice(0, 199)}…` : title,
+      body: when ? `${when}${until}.` : null,
+      url: TRAVEL_PAGES.WA,
+    });
+  }
   return rows;
 }
 
-module.exports = { readRegistry, readFeedEvents, roadworkRows, roadAgency, statesOf, TRAVEL_PAGES };
+module.exports = {
+  readRegistry, readFeedEvents, roadworkRows, roadAgency, statesOf, TRAVEL_PAGES, readWsdotAlerts, wsdotRows,
+};

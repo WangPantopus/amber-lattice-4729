@@ -1,10 +1,13 @@
 // Around you: Today's second half (founder decision 2026-11-14). Local headlines for the place Today shows, each the
 // outlet's own headline with a link to the story at the outlet. The server answers `available: false` while the
 // feature is off or the area has nothing, and Today then shows no switch.
-import type { InfiniteData, QueryKey } from '@tanstack/react-query';
+import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
-import type { AroundYou, AroundYouListPage } from '@pantopus/api';
+import type {
+  AroundYou, AroundYouListPage, AroundYouMagazine, StoryActionItem, StoryCard, StoryDetail,
+} from '@pantopus/api';
 import type { Post } from '@pantopus/types';
+import { mergePostPatch } from '@/components/feed/repost';
 import { queryKeys } from '@/lib/query-keys';
 
 /** Which half of Today shows. */
@@ -118,4 +121,204 @@ export function seenAgo(iso: string, now: number): string {
   if (hours < 24) return `${hours} hr ago`;
   const days = Math.round(hours / 24);
   return days === 1 ? 'Yesterday' : `${days} days ago`;
+}
+
+// ── Around you Magazine and Story Reader (2026-12-02) ─────────────────────────────────────────────────────────────
+// The first page carries `magazine` (lead story, stories, shelves) and each list `stories`, both StoryCards whose
+// `post` is the story's post as the feed sends it; a story's brief and sources come from GET
+// /api/around-you/stories/:key. Reactions, replies, saves and reposts change the post, so every kept copy of that post
+// under Around you's keys takes the change (patchAroundYouPostEverywhere).
+
+/** The kept story (its brief, timeline and sources) for one account. */
+export function aroundStoryKey(account: string | null, storyId: string) {
+  return ['hub', 'around-story', account, storyId] as const;
+}
+
+/** A story as the reader opens it: the brief may still be pending (`wait` asks the server to hold until it's written). */
+export function aroundStoryQuery(account: string | null, storyId: string) {
+  return {
+    queryKey: aroundStoryKey(account, storyId),
+    queryFn: (): Promise<StoryDetail> => api.aroundYou.getStory(storyId),
+    staleTime: 120_000,
+    retry: 1,
+  };
+}
+
+/** The person's muted topics and which topics may be muted. */
+export function aroundPreferencesQuery(account: string | null) {
+  return {
+    queryKey: ['hub', 'around-prefs', account] as const,
+    queryFn: () => api.aroundYou.getPreferences(),
+    staleTime: 300_000,
+    retry: 1,
+  };
+}
+
+/** A story card with its post changed (a reaction, a save, a reply count). */
+export function patchStoryCardPost(card: StoryCard, postId: string, changes: Partial<Post>): StoryCard {
+  return card.post && card.post.id === postId ? { ...card, post: mergePostPatch(card.post, changes) } : card;
+}
+
+function patchMagazine(magazine: AroundYouMagazine, postId: string, changes: Partial<Post>): AroundYouMagazine {
+  return {
+    ...magazine,
+    lead: magazine.lead ? patchStoryCardPost(magazine.lead, postId, changes) : null,
+    stories: magazine.stories.map((card) => patchStoryCardPost(card, postId, changes)),
+    across_state: magazine.across_state.map((card) => patchStoryCardPost(card, postId, changes)),
+  };
+}
+
+/** Every kept copy of a story's post under Around you (the first page, its lists, the kept stories) takes a change. */
+export function patchAroundYouPostEverywhere(queryClient: QueryClient, postId: string, changes: Partial<Post>) {
+  queryClient.setQueriesData<unknown>({ queryKey: ['hub', 'around'] }, (prev: unknown) => {
+    if (!prev) return prev;
+    if (isAroundYouListData(prev)) {
+      return {
+        ...prev,
+        pages: prev.pages.map((page) => ({
+          ...page,
+          posts: page.posts.map((post) => (post.id === postId ? mergePostPatch(post, changes) : post)),
+          ...(page.stories ? { stories: page.stories.map((card) => patchStoryCardPost(card, postId, changes)) } : {}),
+        })),
+      };
+    }
+    const page = patchAroundYouPost(prev as AroundYou, postId, changes);
+    return page.magazine ? { ...page, magazine: patchMagazine(page.magazine, postId, changes) } : page;
+  });
+  queryClient.setQueriesData<StoryDetail>({ queryKey: ['hub', 'around-story'] }, (prev) => (
+    prev?.story ? { ...prev, story: patchStoryCardPost(prev.story, postId, changes) } : prev
+  ));
+}
+
+/** A story's own fields changed everywhere it is kept (its brief was written: status and reading time). */
+export function patchAroundYouStoryEverywhere(queryClient: QueryClient, storyId: string, changes: Partial<StoryCard>) {
+  const apply = (card: StoryCard) => (card.id === storyId ? { ...card, ...changes } : card);
+  queryClient.setQueriesData<unknown>({ queryKey: ['hub', 'around'] }, (prev: unknown) => {
+    if (!prev) return prev;
+    if (isAroundYouListData(prev)) {
+      return { ...prev, pages: prev.pages.map((page) => (page.stories ? { ...page, stories: page.stories.map(apply) } : page)) };
+    }
+    const page = prev as AroundYou;
+    if (!page.magazine) return prev;
+    const m = page.magazine;
+    return {
+      ...page,
+      magazine: { ...m, lead: m.lead ? apply(m.lead) : null, stories: m.stories.map(apply), across_state: m.across_state.map(apply) },
+    };
+  });
+}
+
+/** A list's story cards, each once (a story can come back on the next page). */
+export function listStories(data: InfiniteData<AroundYouListPage> | undefined, skip?: ReadonlySet<string>): StoryCard[] {
+  const seen = new Set<string>(skip);
+  const stories: StoryCard[] = [];
+  for (const page of data?.pages ?? []) {
+    for (const card of page.stories ?? []) {
+      if (seen.has(card.id)) continue;
+      seen.add(card.id);
+      stories.push(card);
+    }
+  }
+  return stories;
+}
+
+/** The story id in a Story Reader address (/app/today/around/<id>), or null. */
+export function storyIdFromPath(pathname: string | null): string | null {
+  const match = /^\/app\/today\/around\/([^/?#]+)/.exec(pathname ?? '');
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+/** The Story Reader's address for a story. */
+export function storyPath(storyId: string): string {
+  return `/app/today/around/${encodeURIComponent(storyId)}`;
+}
+
+/** Whether this history entry was added for a story (so leaving it goes back rather than adding an entry). */
+function storyEntry(): boolean {
+  return Boolean((window.history.state as { aymStory?: boolean } | null)?.aymStory);
+}
+
+/** Opens a story as a new history entry (Back closes it). */
+export function pushStoryPath(storyId: string): void {
+  window.history.pushState({ aymStory: true }, '', storyPath(storyId));
+}
+
+/** Moves to another story in the same history entry (Prev / Next, another row in two panes). */
+export function replaceStoryPath(storyId: string): void {
+  window.history.replaceState(storyEntry() ? { aymStory: true } : null, '', storyPath(storyId));
+}
+
+/** Leaves the story: back to the entry it was opened from, or (opened from a link) to `basePath` in place. */
+export function leaveStory(basePath: string): void {
+  if (storyEntry() && window.history.length > 1) window.history.back();
+  else window.history.replaceState(null, '', basePath);
+}
+
+/** "Just now", "18m ago", "3h ago", "Yesterday", "Nov 30": how long ago, in a magazine's short words. */
+export function shortAgo(iso: string, now: number): string {
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return '';
+  const minutes = Math.max(0, Math.round((now - at) / 60_000));
+  if (minutes < 2) return 'Just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  if (dayLabel(iso, now) === 'Yesterday') return 'Yesterday';
+  return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+/** "Published 8:15 AM" today, "Published Yesterday", "Published Nov 30". */
+export function publishedLabel(iso: string, now: number): string {
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return '';
+  const day = dayLabel(iso, now);
+  if (day === 'Today') return `Published ${new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+  if (day === 'Yesterday') return 'Published Yesterday';
+  return `Published ${new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+}
+
+/** "2 min brief" for a cited brief, "3 min read" for a full article. */
+export function readTimeLabel(card: Pick<StoryCard, 'read_minutes' | 'rights_tier'>, minutes?: number | null): string | null {
+  const value = minutes ?? card.read_minutes;
+  if (!value) return null;
+  return card.rights_tier === 'commercial_brief' ? `${value} min brief` : `${value} min read`;
+}
+
+/** A date's parts in a time zone: "THU" and "Dec 4". */
+export function shelfDay(iso: string, timeZone: string): { day: string; date: string } {
+  const at = new Date(iso);
+  const zone = safeZone(timeZone);
+  return {
+    day: at.toLocaleDateString('en-US', { weekday: 'short', timeZone: zone }).toUpperCase(),
+    date: at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: zone }),
+  };
+}
+
+function safeZone(timeZone: string | null | undefined): string | undefined {
+  if (!timeZone) return undefined;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return timeZone;
+  } catch {
+    return undefined;
+  }
+}
+
+/** "Fri, Dec 18 · 5:00 PM PST", "Sat, Dec 20 · All day", "Tue, Dec 2, 9:00 PM – Fri, Dec 5, 5:00 AM PST". */
+export function whenLabel(item: Pick<StoryActionItem, 'starts_at' | 'ends_at' | 'all_day' | 'timezone'>): string {
+  const zone = safeZone(item.timezone);
+  const start = new Date(item.starts_at);
+  if (Number.isNaN(start.getTime())) return '';
+  const dayOf = (at: Date) => at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: zone });
+  const timeOf = (at: Date, zoneName = false) => at.toLocaleTimeString('en-US', {
+    hour: 'numeric', minute: '2-digit', timeZone: zone, ...(zoneName ? { timeZoneName: 'short' } : {}),
+  });
+  if (item.all_day) {
+    const end = item.ends_at ? new Date(item.ends_at) : null;
+    return end && dayOf(end) !== dayOf(start) ? `${dayOf(start)} – ${dayOf(end)} · All day` : `${dayOf(start)} · All day`;
+  }
+  const end = item.ends_at ? new Date(item.ends_at) : null;
+  if (!end || Number.isNaN(end.getTime())) return `${dayOf(start)} · ${timeOf(start, true)}`;
+  if (dayOf(end) === dayOf(start)) return `${dayOf(start)} · ${timeOf(start)} – ${timeOf(end, true)}`;
+  return `${dayOf(start)}, ${timeOf(start)} – ${dayOf(end)}, ${timeOf(end, true)}`;
 }

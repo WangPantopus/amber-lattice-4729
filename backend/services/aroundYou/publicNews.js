@@ -1,0 +1,247 @@
+/**
+ * Around you's public news pages (AYM, December 2, 2026; CONTRACT.md §3.4): a story with a written Pantopus Brief is
+ * public at https://pantopus.com/news/<state>/<city>/<slug>, and a place with at least three of them has a hub page
+ * at /news/<state>/<city> ('statewide' for a state's stories). The web renders them from these answers; nothing here
+ * reads a session or says anything about who reads.
+ *
+ * Only what is already public goes out: the story, its brief, its living timeline, its sources (outlets' own titles
+ * and links) and its post's counts. A facts-only brief or a calendar listing is never a public page (no padded pages,
+ * docs/seo/README.md).
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const { storyCard, sourceDto, publicPath, briefIsWritten } = require('./storyDto');
+const { storyTopicLabel, primaryTopic } = require('./topics');
+const { STORY_COLUMNS, SOURCE_COLUMNS } = require('./clusterer');
+
+const PUBLIC_SITE = () => String(process.env.PUBLIC_WEB_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
+const HUB_MINIMUM = 3;
+const HUB_PAGE = 20;
+const INDEXABLE_DAYS = 30;
+const SITEMAP_STORIES = 5000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const STATE = /^[a-z]{2}$/;
+const SLUG = /^[a-z0-9][a-z0-9-]{1,140}$/;
+const CURSOR_PREFIX = 'p1.';
+const UNWRITTEN = ['facts-only', 'calendar'];
+
+// Ready briefs a model wrote: the only public stories.
+function written(query) {
+  return query.eq('brief_status', 'ready').not('brief_json->>model', 'in', `(${UNWRITTEN.join(',')})`)
+    .not('cluster_key', 'like', 'event:%');
+}
+
+async function sourcesOf(ids) {
+  const byStory = new Map();
+  if (!ids.length) return byStory;
+  const { data, error } = await supabaseAdmin.from('around_you_story_sources').select(SOURCE_COLUMNS)
+    .in('story_id', ids).order('citation_index', { ascending: true });
+  if (error) throw error;
+  for (const row of data || []) {
+    if (!byStory.has(row.story_id)) byStory.set(row.story_id, []);
+    byStory.get(row.story_id).push(row);
+  }
+  return byStory;
+}
+
+// The anchor posts' public counts (no viewer's reaction, save or hide).
+async function countsOf(postIds) {
+  const ids = [...new Set(postIds.filter(Boolean))];
+  if (!ids.length) return new Map();
+  const { data, error } = await supabaseAdmin.from('Post').select('id, like_count, comment_count, share_count, moderation_state, archived_at')
+    .in('id', ids);
+  if (error) throw error;
+  return new Map((data || []).filter((row) => (row.moderation_state || 'live') === 'live' && !row.archived_at)
+    .map((row) => [row.id, {
+      id: row.id,
+      like_count: Number(row.like_count) || 0,
+      comment_count: Number(row.comment_count) || 0,
+      share_count: Number(row.share_count) || 0,
+    }]));
+}
+
+function publicCard(story, sources, counts) {
+  return storyCard(story, sources, { post: counts.get(story.post_id) || null });
+}
+
+function canonicalOf(story) {
+  const path = publicPath(story);
+  return path ? `${PUBLIC_SITE()}${path}` : null;
+}
+
+/** schema.org NewsArticle for a story page, linked to the site's organization (the web's jsonLd ORGANIZATION_ID). */
+function jsonLdOf(story, sources, canonical) {
+  const site = PUBLIC_SITE();
+  const hero = story.hero_json && story.hero_json.kind === 'map' ? story.hero_json : null;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'NewsArticle',
+    headline: story.headline,
+    ...(story.dek ? { description: story.dek } : {}),
+    url: canonical,
+    mainEntityOfPage: canonical,
+    datePublished: new Date(story.published_at).toISOString(),
+    dateModified: new Date(Date.parse(story.brief_updated_at) || Date.parse(story.updated_at) || Date.parse(story.published_at)).toISOString(),
+    articleSection: storyTopicLabel(primaryTopic(story.topics || [])) || 'Local news',
+    inLanguage: 'en-US',
+    author: { '@type': 'Organization', name: 'Pantopus', url: site },
+    publisher: { '@id': `${site}/#organization` },
+    contentLocation: {
+      '@type': 'Place',
+      name: hero?.label ? `${hero.label}, ${story.place_label}` : story.place_label,
+      ...(hero ? { geo: { '@type': 'GeoCoordinates', latitude: hero.lat, longitude: hero.lng } } : {}),
+    },
+    isBasedOn: sources.map((source) => source.original_url),
+    citation: sources.map((source) => ({
+      '@type': 'CreativeWork',
+      name: source.original_title,
+      url: source.original_url,
+      publisher: { '@type': 'Organization', name: source.outlet_name },
+      ...(source.published_at ? { datePublished: new Date(source.published_at).toISOString() } : {}),
+    })),
+  };
+}
+
+function storyPayload(story, sources, counts) {
+  const brief = story.brief_json;
+  const canonical = canonicalOf(story);
+  return {
+    story: publicCard(story, sources, counts),
+    brief: {
+      in_15_seconds: Array.isArray(brief.in_15_seconds) ? brief.in_15_seconds : [],
+      sections: Array.isArray(brief.sections) ? brief.sections : [],
+      key_facts: Array.isArray(brief.key_facts) ? brief.key_facts : [],
+      action_item: brief.action_item || null,
+      read_minutes: Number(brief.read_minutes) || 1,
+    },
+    timeline: (Array.isArray(story.timeline_json) ? story.timeline_json : []).map((entry) => ({
+      at: entry.at, label: entry.label, summary: entry.summary, citation_indexes: entry.citation_indexes || [],
+    })),
+    sources: sources.map(sourceDto),
+    canonical_url: canonical,
+    json_ld: jsonLdOf(story, sources, canonical),
+  };
+}
+
+async function publicStory(story) {
+  if (!story || !briefIsWritten(story) || !publicPath(story)) return null;
+  const [sources, counts] = await Promise.all([sourcesOf([story.id]), countsOf([story.post_id])]);
+  // A story whose post moderation removed is not public either.
+  if (story.post_id && !counts.has(story.post_id)) return null;
+  return storyPayload(story, sources.get(story.id) || [], counts);
+}
+
+/** GET /api/public/news/story/:state/:city/:slug — the story page's answer, or null (404). */
+async function storyAt(state, city, slug) {
+  const st = String(state || '').toLowerCase();
+  if (!STATE.test(st) || !SLUG.test(String(city || '')) || !SLUG.test(String(slug || ''))) return null;
+  const { data, error } = await written(supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS))
+    .eq('state_code', st.toUpperCase()).eq('city_slug', city).eq('slug', slug).maybeSingle();
+  if (error) throw error;
+  return publicStory(data);
+}
+
+/**
+ * GET /api/public/news/by-post/:postId — the story page's answer for a post: the story's anchor post or another
+ * outlet's post in it (AYM-WEB's /posts/[id] canonicalizes to the story page). null (404) when there is no written one.
+ */
+async function storyByPost(postId) {
+  const id = String(postId || '').toLowerCase();
+  if (!UUID.test(id)) return null;
+  const anchor = await written(supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS)).eq('post_id', id).maybeSingle();
+  if (anchor.error) throw anchor.error;
+  if (anchor.data) return publicStory(anchor.data);
+  const { data: post } = await supabaseAdmin.from('Post').select('id, origin, post_metadata').eq('id', id).maybeSingle();
+  const itemId = post?.origin === 'curator' ? post?.post_metadata?.around_you?.item : null;
+  if (!itemId || !UUID.test(String(itemId))) return null;
+  const { data: source } = await supabaseAdmin.from('around_you_story_sources').select('story_id')
+    .eq('queue_row_id', itemId).limit(1).maybeSingle();
+  if (!source?.story_id) return null;
+  const { data, error } = await written(supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS))
+    .eq('id', source.story_id).maybeSingle();
+  if (error) throw error;
+  return publicStory(data);
+}
+
+function encodeCursor(story) {
+  return `${CURSOR_PREFIX}${Buffer.from(JSON.stringify([story.published_at, story.id])).toString('base64url')}`;
+}
+
+function decodeCursor(text) {
+  if (typeof text !== 'string' || !text.startsWith(CURSOR_PREFIX) || text.length > 240) return null;
+  try {
+    const [at, id] = JSON.parse(Buffer.from(text.slice(CURSOR_PREFIX.length), 'base64url').toString('utf8'));
+    return Number.isFinite(Date.parse(at)) && UUID.test(id) ? { at: new Date(at).toISOString(), id } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * GET /api/public/news/:state/:city — a place's hub: { place_label, stories, next, indexable }, newest first; null
+ * (404) when the place has fewer than three written stories. `indexable` when three of them are from the last month.
+ */
+async function hubAt(state, city, { before = null } = {}) {
+  const st = String(state || '').toLowerCase();
+  if (!STATE.test(st) || !SLUG.test(String(city || ''))) return null;
+  const base = () => written(supabaseAdmin.from('around_you_stories').select('id', { count: 'exact', head: true }))
+    .eq('state_code', st.toUpperCase()).eq('city_slug', city);
+  const since = new Date(Date.now() - INDEXABLE_DAYS * 86_400_000).toISOString();
+  const [all, recent] = await Promise.all([base(), base().gte('published_at', since)]);
+  if (all.error) throw all.error;
+  if ((all.count || 0) < HUB_MINIMUM) return null;
+  const cursor = decodeCursor(before);
+  let query = written(supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS))
+    .eq('state_code', st.toUpperCase()).eq('city_slug', city);
+  if (cursor) query = query.or(`published_at.lt.${cursor.at},and(published_at.eq.${cursor.at},id.lt.${cursor.id})`);
+  const { data, error } = await query.order('published_at', { ascending: false }).order('id', { ascending: false })
+    .limit(HUB_PAGE + 1);
+  if (error) throw error;
+  const rows = data || [];
+  const page = rows.slice(0, HUB_PAGE);
+  const [sources, counts] = await Promise.all([sourcesOf(page.map((story) => story.id)), countsOf(page.map((story) => story.post_id))]);
+  const shown = page.filter((story) => !story.post_id || counts.has(story.post_id));
+  return {
+    place_label: page[0]?.place_label || null,
+    stories: shown.map((story) => publicCard(story, sources.get(story.id) || [], counts)),
+    next: rows.length > HUB_PAGE && page.length ? encodeCursor(page[page.length - 1]) : null,
+    indexable: (recent.count || 0) >= HUB_MINIMUM,
+  };
+}
+
+/**
+ * GET /api/public/news/sitemap — every public story page and every hub with at least three written stories:
+ * { stories: [{ path, updated_at }], hubs: [{ path, place_label, updated_at }] }, newest first.
+ */
+async function sitemap() {
+  const rows = [];
+  for (let from = 0; from < SITEMAP_STORIES; from += 1000) {
+    const { data, error } = await written(supabaseAdmin.from('around_you_stories')
+      .select('id, slug, state_code, city_slug, place_label, brief_status, brief_json->>model, published_at, brief_updated_at, updated_at, cluster_key'))
+      .order('published_at', { ascending: false }).range(from, from + 999);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if ((data || []).length < 1000) break;
+  }
+  const stories = [];
+  const hubs = new Map();
+  for (const row of rows) {
+    const story = { ...row, brief_json: { model: row.model } };
+    const path = publicPath(story);
+    if (!path) continue;
+    const updated = new Date(Math.max(Date.parse(row.brief_updated_at) || 0, Date.parse(row.published_at) || 0)).toISOString();
+    stories.push({ path, updated_at: updated });
+    const hub = `/news/${String(row.state_code).toLowerCase()}/${row.city_slug}`;
+    const kept = hubs.get(hub) || { path: hub, place_label: row.place_label || null, updated_at: updated, count: 0 };
+    kept.count += 1;
+    if (updated > kept.updated_at) kept.updated_at = updated;
+    hubs.set(hub, kept);
+  }
+  return {
+    stories,
+    hubs: [...hubs.values()].filter((hub) => hub.count >= HUB_MINIMUM)
+      .map(({ path, place_label, updated_at }) => ({ path, place_label, updated_at })),
+  };
+}
+
+module.exports = { storyAt, storyByPost, hubAt, sitemap, jsonLdOf, HUB_MINIMUM };

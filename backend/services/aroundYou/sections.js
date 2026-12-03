@@ -29,8 +29,8 @@ const QUIET_SECTIONS = ['alerts', 'roads', 'headlines', 'events'];
 const QUIET_AT_MOST = 2;
 // The feeds job's rows (services/aroundYou/feeds/): not news, so the news word lists never run on them ("Dead Horse
 // Fire", "Flu shot clinic"), and their own body line shows under the title as an outlet's summary does.
-const FEED_KINDS = new Set(['wildfire', 'fema', 'roadwork', 'ical']);
-const BODY_LINE_KINDS = new Set(['rss', 'wildfire', 'fema', 'roadwork']);
+const FEED_KINDS = new Set(['wildfire', 'fema', 'roadwork', 'ical', 'legistar', 'recalls']);
+const BODY_LINE_KINDS = new Set(['rss', 'wildfire', 'fema', 'roadwork', 'recalls']);
 // Rows that may share a link and still be different things: road projects share their state's map, a calendar's
 // events without their own page share the calendar's site.
 const OWN_LINK_KINDS = new Set(['roadwork', 'ical', 'wildfire']);
@@ -38,7 +38,7 @@ const OWN_LINK_KINDS = new Set(['roadwork', 'ical', 'wildfire']);
 const SECTIONS = [
   { id: 'alerts', title: 'Alerts', hours: 48, max: 4,
     takes: (row) => row.category === 'earthquake'
-      || (row.category === 'safety' && ['wildfire', 'fema', 'usgs_earthquakes'].includes(row.kind)) },
+      || (row.category === 'safety' && ['wildfire', 'fema', 'usgs_earthquakes', 'recalls'].includes(row.kind)) },
   { id: 'roads', title: 'Roads', hours: 48, max: 4, takes: (row) => row.kind === 'roadwork' },
   { id: 'headlines', title: 'Headlines', hours: 48, max: 8,
     takes: (row) => row.category === 'local_news' && !row.stateOutlet && !row.topicFeed },
@@ -56,16 +56,22 @@ const SECTIONS = [
 const CATEGORIES = ['earthquake', 'safety', 'community_resource', 'local_news', 'event', 'seasonal', 'history'];
 const LONGEST_HOURS = 168;
 
-// The fetcher's filter already drops crime, obituaries and party politics by a word list
-// (pantopus-seeder/src/config/constants.py BLOCKLIST_TERMS). The same kinds of story under words that list misses
-// stay off this page too; whole words only, headline only.
+// Calm editorial policy (AYM, December 2, 2026; founder decisions 4 and 5): local crime and public safety, and local and
+// state politics, are news here, written calmly (a story is marked sensitive where someone is hurt; people can mute
+// both topics). Still left out, by whole words in the headline: obituaries, graphic detail, sex crimes, and national
+// partisan fights with no local or state angle. Letters, opinion and legal notices are left out below. The fetcher's
+// own filter (pantopus-seeder relevance_filter.py) keeps such items out of the Pulse poster's queue
+// ('around_you_only').
 const LEFT_OUT = new RegExp(`\\b(${[
-  'police say', 'suspect', 'suspects', 'killed', 'kills', 'killing', 'dead', 'die', 'dies', 'died', 'death', 'deaths', 'fatal',
-  'fatally', 'fentanyl', 'overdose', 'overdoses', 'rape', 'raped', 'gunman', 'gunfire', 'shot', 'stabbed', 'victim',
-  'victims', 'kidnapped', 'kidnapping', 'sexual assault', 'sex abuse', 'sexual abuse', 'trafficking', 'sexualized',
-  'child pornography', 'molested', 'molestation', 'sex offenders?', 'predators?',
-  'republican', 'republicans', 'gop', 'maga', 'trump', 'biden',
+  'obituar(y|ies)', 'death notices?', 'passed away', 'in memoriam',
+  'decapitat\\w*', 'dismember\\w*', 'mutilat\\w*', 'gruesome', 'grisly', 'graphic (video|images?|footage|photos?)',
+  'rape', 'raped', 'raping', 'sexual (assault|abuse)', 'sexually (assaulted|abused)', 'sex abuse',
+  'child pornography', 'child sex', 'molested', 'molestation', 'sexualized', 'sex offenders?', 'predators?',
+  'trafficking',
 ].join('|')})\\b`, 'i');
+// A national fight: these names and bodies in a headline with nothing local or state-level beside them.
+const NATIONAL = /\b(trump|biden|maga|gop|white house|congress(ional)?|u\.?s\.? (senate|house)|supreme court|impeach\w*|schumer|mcconnell|jeffries|pelosi)\b/i;
+const LOCAL_ANGLE = /\b(count(y|ies)|cit(y|ies)|towns?|councils?|commission(ers?)?|mayors?|school boards?|school districts?|legislature|legislators?|lawmakers?|governor|gov\.|ballot|measures?|levy|levies|sheriff|police|port of)\b/i;
 // Letters and opinion pieces are not news about the place; nor are a paper's legal notices.
 const OPINION = /^\s*(letters?|opinion|commentary|editorial|column|poll)\s*:/i;
 const NOTICE = /\b(notice to creditors|probate notice|summons by publication|trustee'?s sale|notice of trustee)\b/i;
@@ -162,6 +168,8 @@ function outletName(row, link, source) {
   if (kind === 'wildfire') return /(^|\.)inciweb\.wildfire\.gov$/.test(hostName(link) || '') ? 'InciWeb' : 'AirNow Fire and Smoke Map';
   if (kind === 'fema') return 'FEMA';
   if (kind === 'roadwork') return roadAgency(row.source);
+  // A GDELT row is an article found for the metro: its outlet is the article's own site, not the finder's name.
+  if (kind === 'gdelt') return hostName(link) || null;
   return source?.display_name || hostName(link) || null;
 }
 
@@ -191,8 +199,9 @@ function dayIn(at, timeZone) {
  * topic); `regions` are the page's regions, nearest first. `everything` lifts the sections' sizes and the outlets'
  * shares: every item the rules let through, for the lists behind the first page (a topic's list, Earlier). `anyAge`
  * also lifts how long a story stays, and returns only the sections that hold stories: what the history keeps.
+ * `echoes` keeps a second outlet's identical headline (the clusterer files it as another source of the same story).
  */
-function buildSections(rows, sources, regions = [], now = Date.now(), { everything = false, anyAge = false } = {}) {
+function buildSections(rows, sources, regions = [], now = Date.now(), { everything = false, anyAge = false, echoes = false } = {}) {
   const regionIndex = new Map(regions.map((region, index) => [region.region, index]));
   const regionById = new Map(regions.map((region) => [region.region, region]));
   const words = new Map(regions.map((region) => [region.region, placeWords(region)]));
@@ -233,11 +242,15 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
       if (!link && row.category !== 'seasonal') continue;
       const outlet = outletName(row, link, source);
       const title = headline(row, outlet);
-      if (!title || (!FEED_KINDS.has(kind) && (LEFT_OUT.test(title) || OPINION.test(title) || NOTICE.test(title)))) continue;
+      if (!title || (!FEED_KINDS.has(kind) && (LEFT_OUT.test(title) || OPINION.test(title) || NOTICE.test(title)
+        || (NATIONAL.test(title) && !LOCAL_ANGLE.test(title)
+          && !(words.get(row.region) || []).some((word) => word.test(title)))))) continue;
       // The outlet's own labels for the story (a notice, an obituary, a wire story from elsewhere).
       if (!FEED_KINDS.has(kind) && leftOutByTags(row.outlet_tags, words.get(row.region))) continue;
       if (spec.id === 'across_state' && !HOME_WORDS.test(title)) continue;
-      const key = titleKey(title);
+      // `echoes` (the story clusterer's read, AYM): two outlets' identical headlines are two sources of one story, so only
+      // the same outlet's repeat of a headline is left out.
+      const key = echoes ? `${titleKey(title)}|${row.source}` : titleKey(title);
       // A story is one link; road projects, fires and calendar events can share one, so they are told apart by title.
       const linkKey = OWN_LINK_KINDS.has(kind) ? null : link;
       if (seen.has(key) || taken.has(key) || (linkKey && (seen.has(linkKey) || taken.has(linkKey)))) continue;

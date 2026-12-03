@@ -64,4 +64,16 @@ function stateOutlet(state) {
   return STATE_OUTLETS[String(state || '').trim().toUpperCase()] || null;
 }
 
-module.exports = { STATE_OUTLETS, stateOutlet };
+// More statewide newsrooms a state's region reads (Around you Magazine build, spec section 3.5), each checked live
+// before it is turned on, as the capitol outlet is. `id` is the source id's tail (rss:<id>). Brief-only.
+const STATE_EXTRAS = Object.freeze({
+  // Read 2026-12-02: 15 items, the newest the day before (invw.org redirects to this site).
+  WA: [{ id: 'investigatewest', name: 'InvestigateWest', feed: 'https://www.investigatewest.org/latest/rss/' }],
+});
+
+/** A state's extra statewide newsrooms: [{ id, name, feed }]. */
+function stateExtras(state) {
+  return STATE_EXTRAS[String(state || '').trim().toUpperCase()] || [];
+}
+
+module.exports = { STATE_OUTLETS, stateOutlet, STATE_EXTRAS, stateExtras };

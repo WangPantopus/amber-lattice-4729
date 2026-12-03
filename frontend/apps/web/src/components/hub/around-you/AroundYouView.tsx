@@ -1,0 +1,187 @@
+'use client';
+
+// Today → Around you's two layouts (Around you Magazine, 2026-12-02). From 1,024 px wide: a newspaper split, the
+// magazine in a rail on the left (with Today's title and switch over it) and the live Story Reader beside it, the open
+// story highlighted, centred so a 1,920 px window doesn't leave it hugging one side. Narrower: the magazine, and a
+// story opens over it as its own page ("← Edition" goes back to where the list was). The open story is the address
+// /app/today/around/<id>, so a reload, a link, Back and Forward all keep it.
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { QueryKey } from '@tanstack/react-query';
+import type { AroundYou, AroundYouMagazine as Magazine, StoryCard, StoryTopicId } from '@pantopus/api';
+import { toast } from '@/components/ui/toast-store';
+import { leaveStory, pushStoryPath, replaceStoryPath, storyPath } from '@/lib/aroundYou';
+import AroundYouMagazine from './AroundYouMagazine';
+import StoryReader, { type StoryStep } from './StoryReader';
+import { mutableTopics, useTopicMutes } from './TopicsButton';
+
+const WIDE = '(min-width: 1024px)';
+
+/** Whether the window is wide enough for two panes. */
+export function useWideLayout(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      if (typeof window.matchMedia !== 'function') return () => {};
+      const query = window.matchMedia(WIDE);
+      query.addEventListener?.('change', listener);
+      return () => query.removeEventListener?.('change', listener);
+    },
+    () => (typeof window.matchMedia === 'function' ? window.matchMedia(WIDE).matches : false),
+    () => false,
+  );
+}
+
+export default function AroundYouView({
+  data, queryKey, account, now, storyId, basePath, top, currentUserId,
+}: {
+  data: AroundYou & { magazine: Magazine };
+  queryKey: QueryKey;
+  /** The account the stories are kept for. */
+  account: string | null;
+  now: number | null;
+  /** The story in the address, or null. */
+  storyId: string | null;
+  /** Where "← Edition" leaves the address ("/app/today?half=around"). */
+  basePath: string;
+  /** Today's title and switch, drawn over the rail in two panes. */
+  top: ReactNode;
+  currentUserId?: string;
+}) {
+  const wide = useWideLayout();
+  const magazine = data.magazine;
+  // The list a story was opened from (Prev / Next) and the card itself (drawn at once, with its distance).
+  const [opened, setOpened] = useState<{ card: StoryCard | null; list: StoryCard[] } | null>(null);
+  const listScroll = useRef(0);
+
+  const front = useMemo(() => [
+    ...(magazine.lead ? [magazine.lead] : []), ...magazine.stories, ...magazine.across_state,
+  ], [magazine.lead, magazine.stories, magazine.across_state]);
+
+  // Two panes always show a story: the one in the address, else the lead.
+  const shownId = storyId ?? (wide ? magazine.lead?.id ?? front[0]?.id ?? null : null);
+  const list = opened?.list.length ? opened.list : front;
+  const card = (opened?.card && opened.card.id === shownId ? opened.card : null) ?? list.find((entry) => entry.id === shownId) ?? null;
+  const index = shownId ? list.findIndex((entry) => entry.id === shownId) : -1;
+  const step = (entry: StoryCard | undefined): StoryStep | null => (entry ? { id: entry.id, headline: entry.headline, card: entry } : null);
+  // A story opened from a link (not in the list) uses the server's own neighbours.
+  const prev = index >= 0 ? step(list[index - 1]) : null;
+  const next = index >= 0 ? step(list[index + 1]) : null;
+
+  const go = useCallback((id: string, mode: 'push' | 'replace') => {
+    if (window.location.pathname === storyPath(id)) return;
+    if (mode === 'push') {
+      listScroll.current = window.scrollY;
+      pushStoryPath(id);
+    } else {
+      replaceStoryPath(id);
+    }
+  }, []);
+
+  const openCard = useCallback((entry: StoryCard, from: StoryCard[]) => {
+    setOpened({ card: entry, list: from });
+    // In two panes the list stays: the address changes in place. On a phone the story is a page of its own.
+    go(entry.id, wide || storyId ? 'replace' : 'push');
+  }, [go, wide, storyId]);
+
+  const openStep = useCallback((target: StoryStep) => {
+    setOpened((prevOpened) => ({ card: target.card ?? null, list: prevOpened?.list ?? front }));
+    go(target.id, 'replace');
+  }, [go, front]);
+
+  const openId = useCallback((id: string) => {
+    const known = front.find((entry) => entry.id === id) ?? null;
+    setOpened({ card: known, list: front });
+    go(id, wide || storyId ? 'replace' : 'push');
+  }, [front, go, wide, storyId]);
+
+  const back = useCallback(() => leaveStory(basePath), [basePath]);
+
+  // Back on a phone: the list comes back where it was.
+  const hadStory = useRef(Boolean(storyId));
+  useEffect(() => {
+    if (!wide && hadStory.current && !storyId) {
+      const y = listScroll.current;
+      requestAnimationFrame(() => window.scrollTo({ top: y }));
+    }
+    hadStory.current = Boolean(storyId);
+  }, [storyId, wide]);
+
+  // Muting from the reader: the story's topic leaves the magazine, so the edition shows again.
+  const { setMuted } = useTopicMutes(magazine);
+  const mutable = useMemo(() => new Set(mutableTopics(magazine).map((topic) => topic.id)), [magazine]);
+  const muteTopic = useCallback((topic: StoryTopicId, label: string) => {
+    void setMuted(topic, true).then((ok) => {
+      if (!ok) return;
+      toast.success(`${label} muted. Your Briefings leave it out too.`, 6000, {
+        label: 'Undo',
+        onClick: () => { void setMuted(topic, false); },
+      });
+    });
+    if (wide) window.history.replaceState(null, '', basePath);
+    else back();
+  }, [setMuted, wide, back, basePath]);
+
+  const reader = shownId ? (
+    <StoryReader
+      key={wide ? 'pane' : 'page'}
+      storyId={shownId}
+      account={account}
+      card={card}
+      prev={prev}
+      next={next}
+      inList={index >= 0}
+      onOpenStory={openStep}
+      onBack={wide ? undefined : back}
+      layout={wide ? 'pane' : 'page'}
+      now={now}
+      currentUserId={currentUserId}
+      onMuteTopic={muteTopic}
+      mutableTopics={mutable}
+    />
+  ) : null;
+
+  if (wide) {
+    return (
+      <div
+        className="grid h-[calc(100dvh-3.5rem)] min-h-[520px] overflow-hidden border-x border-app bg-app"
+        style={{ gridTemplateColumns: 'clamp(320px, 38%, 410px) minmax(0, 1fr)' }}
+        data-testid="aroundYouSplit"
+      >
+        <div className="min-h-0 border-r border-app bg-app">
+          <AroundYouMagazine
+            data={data}
+            queryKey={queryKey}
+            now={now}
+            selectedId={shownId}
+            onOpen={openCard}
+            onOpenStoryId={openId}
+            layout="rail"
+            top={top}
+          />
+        </div>
+        <div className="min-h-0">
+          {reader ?? (
+            <div className="flex h-full items-center justify-center p-8 text-center text-sm text-app-text-secondary">
+              Pick a story to read it here.
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <>
+      <div className={storyId ? 'hidden' : undefined}>
+        <AroundYouMagazine
+          data={data}
+          queryKey={queryKey}
+          now={now}
+          selectedId={null}
+          onOpen={openCard}
+          onOpenStoryId={openId}
+          layout="stack"
+        />
+      </div>
+      {storyId ? <div className="sm:border sm:border-app">{reader}</div> : null}
+    </>
+  );
+}
