@@ -228,10 +228,12 @@ async function enrichPreview(body, { userId, signal }) {
   // A map place's opening hours (OSM), asked beside the website reader so its wait adds little. A map place chosen
   // without a website of its own waits for OSM first: OSM may name the website to read.
   let osm = null;
-  const osmAsked = !suggestedHours.length && Boolean(osmRef || (listing && Number.isFinite(listing.lat)));
-  const osmPromise = suggestedHours.length ? Promise.resolve(null)
-    : osmRef ? osmHoursFor(osmRef)
-      : listing && Number.isFinite(listing.lat) ? osmHoursNear(listing) : Promise.resolve(null);
+  // The venues index always (no network call: hours, wheelchair access, outdoor seating); OpenStreetMap itself only
+  // while the hours are still missing.
+  const needHours = !suggestedHours.length;
+  const osmAsked = needHours && Boolean(osmRef || (listing && Number.isFinite(listing.lat)));
+  const osmPromise = osmRef ? osmHoursFor(osmRef, { overpass: needHours })
+    : listing && Number.isFinite(listing.lat) ? osmHoursNear(listing, { overpass: needHours }) : Promise.resolve(null);
   if (osmRef && !websiteInput) osm = await osmPromise;
 
   const websiteUrl = httpsUrl(websiteInput) || httpsUrl(listing?.website) || (officialRecord?.website_domain
@@ -248,6 +250,12 @@ async function enrichPreview(body, { userId, signal }) {
   if (!suggestedHours.length && osm?.hours?.length) {
     suggestedHours = osm.hours.map((h) => ({ ...h, is_closed: false, source: 'osm', source_label: 'Map place' }));
   }
+  // What mappers say about the place itself (apps that don't know these keys skip them).
+  const osmBase = { source: 'osm', source_label: 'OpenStreetMap', checked_on: null, official: false };
+  const osmFields = [
+    ...(typeof osm?.wheelchair === 'boolean' ? [{ key: 'wheelchair_accessible', value: osm.wheelchair, ...osmBase }] : []),
+    ...(typeof osm?.outdoor_seating === 'boolean' ? [{ key: 'outdoor_seating', value: osm.outdoor_seating, ...osmBase }] : []),
+  ];
   if (!suggestedHours.length && Array.isArray(site.suggested_hours)) suggestedHours = site.suggested_hours;
 
   const websiteFields = (site.fields || [])
@@ -261,6 +269,7 @@ async function enrichPreview(body, { userId, signal }) {
     ...(osm?.name && !listing ? [{ key: 'name', value: osm.name, source: 'osm', source_label: 'Map place',
       checked_on: null, official: false }] : []),
     ...websiteFields,
+    ...osmFields,
   ];
 
   const homeLike = Boolean(officialRecord?.is_home_like || officialRecord?.is_individual || listing?.home_like);
