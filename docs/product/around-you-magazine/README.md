@@ -36,7 +36,7 @@ Contents:
    places: its town, county, metro area and state (`geoResolver`). Its region rows are found, or made on the spot
    when it is the first person in a new county.
 2. **What each place reads.** Each region has sources (`seeder_sources`):
-   - government sites and calendars, the state's capitol outlet, local outlets;
+   - government sites and calendars, the state's capitol outlet (and its listed statewide sources), local outlets;
    - federal feeds: weather alerts, earthquakes, wildfires, disaster declarations, road work, recalls, river gauges,
      the forecast office's discussion;
    - for a metro area, GDELT.
@@ -69,7 +69,8 @@ Contents:
   - Regions from before the tiers (`clark_county`, `portland_metro`, keyless circles) still match.
 - **Regions** are `seeder_config` rows with `geo_tier`, `geo_key` and `metro_code`
   (the migration ending `_around_you_tiers.sql`):
-  - **States and DC:** made by the worker's daily check, each reading its capitol outlet once the feed has read live.
+  - **States and DC:** made by the worker's daily check, each reading its capitol outlet, and any statewide source
+    listed in `stateOutlets.js` `STATE_EXTRAS`, once the feed has read live.
   - **Counties:** made when the first person sets a place there: setting a location (`PUT /api/location`), adding a
     home, saving a place, or opening Around you for an area (`POST /api/saved-places/area/around`).
   - **Metros:** made with their first county, or ahead of time with `scripts/seed-around-you-tiers.js --metros`.
@@ -91,7 +92,7 @@ Contents:
 
 | Kind | Read by | Region | Rights |
 |---|---|---|---|
-| A state's capitol outlet (States Newsroom and partners; DC: The 51st), plus a checked statewide newsroom where one is listed (Washington: InvestigateWest). Hawaii's and California's are paused by their own terms | Lambda | state | brief-only (no capitol outlet's licence covers a commercial brief; see [open items](#11-open-items-for-the-founder)) |
+| A state's capitol outlet (States Newsroom and partners; DC: The 51st), plus a checked statewide source where one is listed (Washington: InvestigateWest; California and Hawaii: the governor's own newsroom). Hawaii's and California's capitol outlets are paused by their own terms | Lambda | state | brief-only (no capitol outlet's licence covers a commercial brief; see [open items](#11-open-items-for-the-founder)); a governor's newsroom is public record |
 | Local outlets' RSS feeds (found by the finder, added by hand, or from a permitted directory) | Lambda | county, metro, town | brief-only unless public record |
 | Government sites: CivicPlus News Flash, Alert Center and calendars; other `.ics` calendars; school districts | feeds job (calendars), Lambda (RSS) | county, town | public record |
 | Legistar meetings and agendas | feeds job | county, town | public record |
@@ -135,8 +136,8 @@ how many name the place, and does a story page ask for a subscription.
   - `.gov`, `.mil`, a state's locality namespace under `.us`, `k12`;
   - or a site that `localGovernments.json` verified.
 
-  Also on by rule: a state's capitol outlet, the federal feeds, GDELT, and an outlet in a directory its publisher
-  allows us to reuse. Government sites are public record (`civic_full`).
+  Also on by rule: a state's capitol outlet and its listed statewide sources, the federal feeds, GDELT, and an outlet
+  in a directory its publisher allows us to reuse. Government sites are public record (`civic_full`).
 - **Tier B, on when every gate passes:**
   - It reads, and robots.txt allows us.
   - At least 3 items in 14 days (a calendar: 2 events in the next 30 days).
@@ -521,8 +522,9 @@ databases.
   - **CalMatters** (California's): its terms of use forbid automated access to its site.
   - Neither feed is read, here or in production. The daily state check writes each as paused by its terms and never
     turns it on, and the finder never proposes it.
-  - Hawaii's and California's editions keep their recalls, rivers, forecast discussions and county sources, but Across
-    Hawaii and Across California are empty (neither state has another statewide source).
+  - Hawaii's and California's editions keep their recalls, rivers, forecast discussions and county sources, and Across
+    Hawaii and Across California carry each governor's own newsroom (gov.ca.gov, governor.hawaii.gov: public record,
+    read since December 3). Their briefs say what was announced, by whom and when, never the office's praise of it.
   - **To turn one on:** Approve it under "Paused or quarantined" on `/app/admin/sources`; a person's decision then
     stands. Or delete its `paused` line in `backend/services/aroundYou/stateOutlets.js`, and the next daily state check
     reads it again.
