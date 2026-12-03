@@ -139,7 +139,8 @@ struct StoryTimeline: View {
                     }
                 }
                 .padding(.leading, Spacing.s3)
-                .overlay(alignment: .leading) {
+                // The rule runs under the entries' dots.
+                .background(alignment: .leading) {
                     Rectangle().fill(ink.primaryTintStrong).frame(width: 2)
                 }
                 .transition(.opacity)
@@ -174,7 +175,7 @@ struct StoryTimeline: View {
                 .fill(latest ? ink.primaryFill : ink.textMuted)
                 .frame(width: 10, height: 10)
                 .overlay(Circle().strokeBorder(ink.surfaceRaised, lineWidth: 2))
-                .offset(x: -(Spacing.s3 + 5), y: 2)
+                .offset(x: -(Spacing.s3 + 4), y: 2)
                 .accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)

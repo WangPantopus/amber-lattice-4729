@@ -85,6 +85,8 @@ struct StoryReaderView: View {
     @State private var openedLink: MagazineLink?
     @State private var calendarDenied: MagazineCalendarEvent?
     @State private var width: CGFloat = 0
+    /// The room the chrome's words need at this text size; in a narrower reader its buttons show only their icons.
+    @ScaledMetric(relativeTo: .caption) private var chromeWordsWidth: CGFloat = 360
 
     var body: some View {
         let paper = ReaderPaper(rawValue: paperRaw) ?? .following(appScheme)
@@ -109,12 +111,15 @@ struct StoryReaderView: View {
 
     private func chrome(_ style: StoryReaderStyle) -> some View {
         let ink = style.ink
+        let compact = width > 0 && width < chromeWordsWidth
         return HStack(spacing: Spacing.s2) {
             if showsBack {
                 chromeButton(ink: ink, named: "Back to the edition", identifier: "storyReader.back", action: onBack) {
                     HStack(spacing: Spacing.s1) {
                         Icon(.arrowLeft, size: 14, color: ink.text)
-                        Text("Edition").scaledFont(12, weight: .bold, relativeTo: .caption)
+                        if !compact {
+                            Text("Edition").scaledFont(12, weight: .bold, relativeTo: .caption)
+                        }
                     }
                 }
             }
@@ -141,17 +146,26 @@ struct StoryReaderView: View {
                 } label: {
                     HStack(spacing: Spacing.s1) {
                         Icon(saved ? .starFill : .star, size: 13, color: saved ? ink.primary : ink.textSecondary)
-                        Text(saved ? "Saved" : "Save").scaledFont(12, weight: .semibold, relativeTo: .caption)
+                        if !compact {
+                            Text(saved ? "Saved" : "Save").scaledFont(12, weight: .semibold, relativeTo: .caption)
+                        }
                     }
                     .foregroundStyle(saved ? ink.primary : ink.textSecondary)
                 }
             }
             if let share = shareURL {
                 ShareLink(item: share) {
-                    Text("Share")
-                        .scaledFont(12, weight: .semibold, relativeTo: .caption)
-                        .foregroundStyle(ink.textSecondary)
-                        .modifier(StoryChromeButtonShape(ink: ink, selected: false))
+                    Group {
+                        if compact {
+                            Icon(.share, size: 14, color: ink.textSecondary)
+                        } else {
+                            Text("Share").scaledFont(12, weight: .semibold, relativeTo: .caption)
+                        }
+                    }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(ink.textSecondary)
+                    .modifier(StoryChromeButtonShape(ink: ink, selected: false))
                 }
                 .accessibilityLabel("Share this story")
                 .accessibilityIdentifier("storyReaderShare")
@@ -173,6 +187,8 @@ struct StoryReaderView: View {
     ) -> some View {
         Button(action: action) {
             content()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(ink.text)
                 .modifier(StoryChromeButtonShape(ink: ink, selected: selected))
         }

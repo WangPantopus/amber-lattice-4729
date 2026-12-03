@@ -235,9 +235,10 @@ final class StoryReaderModel {
         talk?.returnsToComposer ?? false
     }
 
-    /// A fold, a turn or a resized window made the reader's screen anew: its post reads nothing again for that.
+    /// A fold, a turn or a resized window made the reader's screen anew: its post reads nothing again for that, and
+    /// only a reply box that had the keyboard (or lost it in this move) gets it back.
     func screenMoved() {
-        talk?.composerReturnPending()
+        if talk?.returnsToComposer == true { talk?.composerReturnPending() }
         talk?.screens.screensMoved()
     }
 }

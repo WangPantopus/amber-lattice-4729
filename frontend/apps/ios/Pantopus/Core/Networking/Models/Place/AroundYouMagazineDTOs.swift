@@ -95,6 +95,10 @@ public enum AroundYouHeroDTO: Decodable, Sendable, Hashable {
         public let distanceMiles: Double?
         /// "2.1 mi from your area".
         public let distanceLabel: String?
+        /// Where the pin came from: "osm" (a landmark) or "mapbox" (an address, a crossing, a part of town).
+        public let source: String?
+        /// "© OpenStreetMap contributors" for an OpenStreetMap landmark: shown under the map, which doesn't credit it.
+        public let attribution: String?
 
         /// The same map with the distance another read gave (the card the reader opened from keeps its own).
         func with(distanceMiles miles: Double?, label: String?) -> Map {
@@ -106,7 +110,9 @@ public enum AroundYouHeroDTO: Decodable, Sendable, Hashable {
                 radiusMeters: radiusMeters,
                 tone: tone,
                 distanceMiles: miles,
-                distanceLabel: label
+                distanceLabel: label,
+                source: source,
+                attribution: attribution
             )
         }
     }
@@ -130,7 +136,7 @@ public enum AroundYouHeroDTO: Decodable, Sendable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case kind, lat, lng, label, tone, eyebrow, value, accent, chips, items, callout, caption
+        case kind, lat, lng, label, tone, eyebrow, value, accent, chips, items, callout, caption, source, attribution
         case corridorLabel = "corridor_label"
         case radiusM = "radius_m"
         case distanceMiles = "distance_miles"
@@ -153,7 +159,9 @@ public enum AroundYouHeroDTO: Decodable, Sendable, Hashable {
                 radiusMeters: c.lenient(Double.self, forKey: .radiusM),
                 tone: c.lenient(String.self, forKey: .tone) ?? "primary",
                 distanceMiles: c.lenient(Double.self, forKey: .distanceMiles),
-                distanceLabel: c.lenient(String.self, forKey: .distanceLabel)
+                distanceLabel: c.lenient(String.self, forKey: .distanceLabel),
+                source: c.lenient(String.self, forKey: .source),
+                attribution: c.lenient(String.self, forKey: .attribution).flatMap { $0.isEmpty ? nil : $0 }
             ))
         case "stat":
             self = try .stat(Stat(

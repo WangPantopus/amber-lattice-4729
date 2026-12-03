@@ -195,6 +195,20 @@ private struct StoryMapHero: View {
     let onExpand: @MainActor () -> Void
 
     var body: some View {
+        VStack(alignment: .trailing, spacing: Spacing.s1) {
+            canvas
+            // An OpenStreetMap landmark's credit: Apple's map tiles don't give it.
+            if let attribution = map.attribution {
+                Text(attribution)
+                    .scaledFont(10, relativeTo: .caption2)
+                    .foregroundStyle(ink.textSecondary)
+                    .lineLimit(1)
+                    .accessibilityLabel("Map data \(attribution)")
+            }
+        }
+    }
+
+    private var canvas: some View {
         StoryMapCanvas(map: map, ink: ink, interactive: false)
             .frame(height: compact ? 160 : 208)
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
@@ -385,15 +399,26 @@ private struct StoryMapSheet: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    if let distance = map.distanceLabel {
-                        Text(distance)
-                            .scaledFont(13, weight: .semibold, relativeTo: .footnote)
-                            .foregroundStyle(Theme.Color.appText)
-                            .padding(.horizontal, Spacing.s4)
-                            .padding(.vertical, Spacing.s2)
-                            .background(.regularMaterial, in: Capsule())
-                            .padding(.bottom, Spacing.s8)
+                    VStack(spacing: Spacing.s2) {
+                        if let distance = map.distanceLabel {
+                            Text(distance)
+                                .scaledFont(13, weight: .semibold, relativeTo: .footnote)
+                                .foregroundStyle(Theme.Color.appText)
+                                .padding(.horizontal, Spacing.s4)
+                                .padding(.vertical, Spacing.s2)
+                                .background(.regularMaterial, in: Capsule())
+                        }
+                        if let attribution = map.attribution {
+                            Text(attribution)
+                                .scaledFont(11, relativeTo: .caption2)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .padding(.horizontal, Spacing.s3)
+                                .padding(.vertical, Spacing.s1)
+                                .background(.regularMaterial, in: Capsule())
+                                .accessibilityLabel("Map data \(attribution)")
+                        }
                     }
+                    .padding(.bottom, Spacing.s8)
                 }
         }
     }
