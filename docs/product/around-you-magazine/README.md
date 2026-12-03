@@ -91,7 +91,7 @@ Contents:
 
 | Kind | Read by | Region | Rights |
 |---|---|---|---|
-| A state's capitol outlet (States Newsroom and partners; DC: The 51st), plus a checked statewide newsroom where one is listed (Washington: InvestigateWest) | Lambda | state | brief-only (no capitol outlet's licence covers a commercial brief; see [open items](#11-open-items-for-the-founder)) |
+| A state's capitol outlet (States Newsroom and partners; DC: The 51st), plus a checked statewide newsroom where one is listed (Washington: InvestigateWest). Hawaii's and California's are paused by their own terms | Lambda | state | brief-only (no capitol outlet's licence covers a commercial brief; see [open items](#11-open-items-for-the-founder)) |
 | Local outlets' RSS feeds (found by the finder, added by hand, or from a permitted directory) | Lambda | county, metro, town | brief-only unless public record |
 | Government sites: CivicPlus News Flash, Alert Center and calendars; other `.ics` calendars; school districts | feeds job (calendars), Lambda (RSS) | county, town | public record |
 | Legistar meetings and agendas | feeds job | county, town | public record |
@@ -515,8 +515,17 @@ databases.
     (blocked).
   - None licenses a brief. Full-text briefs from these outlets would need their permission (a partnership would be
     `partner_full`).
-  - Honolulu Civil Beat's terms forbid any AI use of its content, and CalMatters' terms forbid automated access. Both
-    are read today as brief-only; whether to keep them is your call.
+- **Paused by their own terms; turn on only with the outlet's written permission:**
+  - **Honolulu Civil Beat** (Hawaii's capitol outlet): its terms of service forbid scraping and any AI use of its
+    content.
+  - **CalMatters** (California's): its terms of use forbid automated access to its site.
+  - Neither feed is read, here or in production. The daily state check writes each as paused by its terms and never
+    turns it on, and the finder never proposes it.
+  - Hawaii's and California's editions keep their recalls, rivers, forecast discussions and county sources, but Across
+    Hawaii and Across California are empty (neither state has another statewide source).
+  - **To turn one on:** Approve it under "Paused or quarantined" on `/app/admin/sources`; a person's decision then
+    stands. Or delete its `paused` line in `backend/services/aroundYou/stateOutlets.js`, and the next daily state check
+    reads it again.
   - Their feeds also carry other outlets' stories (half of the Washington State Standard's), so a per-feed tier can't
     describe each story's rights.
 - **Keys:** `WSDOT_ACCESS_CODE` (Washington highway alerts), and an NPS API key if park alerts are wanted.

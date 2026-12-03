@@ -292,8 +292,9 @@ async function flagSource({ sourceId, region = null, reason, reporterKey = null 
   if (error) throw error;
   if (!rows?.length) return { counted: false, quarantined: false };
   if (reason === 'broken_link') {
-    // Read it again now; five failed reads in a row pause it.
-    void probeSources({ only: rows.filter((row) => PROBED_TYPES.includes(row.source_type)) })
+    // Read it again now; five failed reads in a row pause it. Never one paused by its own terms (stateOutlets.js).
+    void probeSources({ only: rows.filter((row) => PROBED_TYPES.includes(row.source_type)
+      && parsedNote(row.check_note).health?.paused_by !== 'terms') })
       .catch((err) => logger.warn('Around you source re-read failed', { error: err.message }));
     return { counted: true, quarantined: false };
   }

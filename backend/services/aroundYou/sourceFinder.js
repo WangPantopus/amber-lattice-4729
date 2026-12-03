@@ -948,7 +948,8 @@ async function findSources(regionId, { trigger = 'button' } = {}) {
 
   // 1. The state's capitol outlet, unless the state's own region already reads it for everyone in the state.
   const outlet = stateOutlet(place.state);
-  if (outlet && !rows.some((row) => row.source_id === `rss:state_${place.state.toLowerCase()}` && !finderOwned(row))
+  // An outlet paused by its own terms (stateOutlets.js) is never read, here either.
+  if (outlet && !outlet.paused && !rows.some((row) => row.source_id === `rss:state_${place.state.toLowerCase()}` && !finderOwned(row))
     && !(await stateRegionReads(place.state))) {
     const candidate = { kind: 'state_outlet', name: outlet.name, home_page: null, feed_url: outlet.feed, why: `${place.stateName}'s capitol outlet (States Newsroom list)` };
     const result = await checkCandidate(candidate, place, robotsFor, now);

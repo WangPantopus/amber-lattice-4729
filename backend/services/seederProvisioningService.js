@@ -333,6 +333,40 @@ async function ensureStateRegion(code, { force = false } = {}) {
     .eq('region', region.region).eq('source_id', sourceId).maybeSingle();
   if (error) throw error;
   const note = parsedNote(existing?.check_note);
+  // An outlet its own terms keep us from reading (stateOutlets.js `paused`): written as paused by its terms, never read
+  // and never turned on by a rule. A person who turns it on on /app/admin/sources (with the outlet's written
+  // permission) decides: that row stays as they left it.
+  if (feed.paused) {
+    const personOn = Boolean(existing?.active && existing.auto_approved === false && note?.reviewed_at);
+    const alreadyPaused = existing && !existing.active && note?.health?.paused_by === 'terms';
+    if (!personOn && !alreadyPaused) {
+      const now = new Date().toISOString();
+      const { error: pauseError } = await supabaseAdmin.from('seeder_sources').upsert({
+        source_id: sourceId,
+        source_type: 'rss',
+        url: existing?.url || feed.feed,
+        category: 'local_news',
+        display_name: feed.name,
+        region: region.region,
+        active: false,
+        priority: 2,
+        access: 'free',
+        auto_approved: false,
+        rights_tier: feed.rights,
+        review_state: 'paused',
+        check_note: JSON.stringify({
+          ...(note || {}), v: 1, status: 'paused',
+          health: { ...(note?.health || {}), paused_at: now, paused_by: 'terms', paused_reason: feed.paused },
+        }),
+      }, { onConflict: 'source_id,region' });
+      if (pauseError) throw pauseError;
+      afterRegionChange([region.region]);
+      logger.info('Around you state outlet paused by its terms', { region: region.region, source: sourceId });
+    } else if (made) {
+      afterRegionChange();
+    }
+    return region;
+  }
   const checkedRecently = note?.checked_at && Date.now() - Date.parse(note.checked_at) < STATE_RECHECK_MS;
   // A row a person turned off or decided on stays as they left it; a rule's paused row is checked again daily.
   const ruleOwned = !existing || (existing.auto_approved && !existing.active && existing.review_state === 'paused');
