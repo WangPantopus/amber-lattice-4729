@@ -269,14 +269,21 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
 // Listings that aren't for people to come to: a court's sessions, a closed or executive session, a staff-only or
 // internal meeting, a cancelled or postponed one. Public hearings and council meetings stay.
 const NOT_FOR_PUBLIC = /\b(municipal court|court (sessions?|day|docket|calendar|hearings?)|executive session|closed session|staff[- ]only|staff meeting|internal (meeting|training)|employees? only|cancel+ed|postponed)\b|^\s*court\b/i;
-// What the shelf leads with: hearings, meetings and the town's own events; then the rest; a library's routine
-// programs (storytimes, crafts, clubs, support groups) last.
-const PUBLIC_MATTERS = /\b(public hearing|hearing|council|commission|board meeting|town hall|open house|festival|parade|tree lighting|lighting|celebration|market|fair|concert|fireworks|holiday|christmas|hanukkah|menorah|kwanzaa|new year|clean-?up|ribbon cutting|grand opening|community)\b/i;
+// What the shelf leads with: public hearings and the town's own events (a parade, a tree lighting, a market, a
+// concert); then council meetings and other listings; then commissions', boards' and committees' meetings; a
+// library's routine programs (storytimes, crafts, clubs, support groups) last.
 const ROUTINE = /\b(story ?time|bab(y|ies)|toddlers?|preschool|lapsit|tweens?|teens?|book (sale|club)|knit\w*|crochet|crafts?|lego|drop[- ]in|support group|tutoring|homework|chess|coding|esl|conversation (club|group)|bingo|yoga|tai chi|exercise|fitness)\b/i;
+const HEARING = /\bpublic hearing\b/i;
+const COUNCIL = /\b(city|town|village|county) council\b|\bcouncil (regular |special |work )?(meeting|session)\b|\bboard of (county )?commissioners\b|\bschool board\b/i;
+const MEETING = /\b(commission|board|committee|advisory|authority|corporation|district|task force|meeting)\b/i;
+const COMMUNITY = /\b(festival|parade|tree lighting|lighting|lights|celebration|market|fair|concert|sings?|show|performance|fireworks|holiday|christmas|hanukkah|menorah|kwanzaa|new year|clean-?up|ribbon cutting|grand opening|open house|town hall|community)\b/i;
 function shelfRank(entry) {
   const text = String(entry.action.title || entry.story.headline || '');
-  if (ROUTINE.test(text)) return 2;
-  return PUBLIC_MATTERS.test(text) ? 0 : 1;
+  if (ROUTINE.test(text)) return 3;
+  if (HEARING.test(text)) return 0;
+  if (COUNCIL.test(text)) return 1;
+  if (MEETING.test(text)) return 2;
+  return COMMUNITY.test(text) ? 0 : 1;
 }
 
 function forThePublic(story, action = story?.brief_json?.action_item) {

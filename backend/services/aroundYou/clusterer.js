@@ -132,7 +132,10 @@ function eventPlace(row) {
 
 // A calendar's place as plain words: some calendars send HTML ("<p>Manor City Hall</p>") or a styled paragraph.
 function cleanPlace(text) {
-  const plain = plainText(text).replace(/\s+-\s+-\s+/g, ' - ').replace(/^[\s,–—-]+|[\s,–—-]+$/g, '');
+  // A calendar that wraps notes in more paragraphs ("<p>Council Chambers</p><p>Review updated packet <a>here</a>.</p>
+  // - 5803 Thunderbird St …"): the place is the first, then the address after them.
+  const firstBlock = String(text || '').replace(/(<\/p>)\s*<p[^>]*>[\s\S]*<\/p>/i, '$1');
+  const plain = plainText(firstBlock).replace(/\s+-\s+-\s+/g, ' - ').replace(/^[\s,–—-]+|[\s,–—-]+$/g, '');
   return plain && plain.length <= 140 && !/[<>{}]|font-|rgb\(/i.test(plain) ? plain : null;
 }
 

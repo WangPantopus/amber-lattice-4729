@@ -520,7 +520,8 @@ function shortPlace(place, { homeTown = null, calendarTown = null } = {}) {
   const first = parts[0].split(/\s*\(/)[0].trim();
   const venue = /^\d/.test(first) ? null : first;
   const address = addressParts(venue ? parts.slice(1).join(' - ') : text, calendarTown);
-  const town = address?.town || (venue ? null : calendarTown) || null;
+  // The address's own town, else the calendar's (a cut LOCATION may have lost it).
+  const town = address?.town || calendarTown || null;
   const same = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
   if (venue && !addressParts(venue)?.street) {
     // A venue that is only a town ("Jonestown TX 78645") reads as the town.
@@ -535,7 +536,9 @@ function shortPlace(place, { homeTown = null, calendarTown = null } = {}) {
 
 /** The town a calendar is the government of: "City of Lakeway", "Town of Yacolt" → "Lakeway", "Yacolt". */
 function calendarTownOf(name) {
-  return /^(?:city|town|village|borough|township) of (.+)$/i.exec(String(name || '').trim())?.[1]?.trim() || null;
+  const town = /^(?:city|town|village|borough|township) of (.+)$/i.exec(String(name || '').trim())?.[1]?.trim();
+  // "City of Pflugerville meetings" is a calendar of Pflugerville's.
+  return town ? town.replace(/\s+(meetings?|events?|calendars?|agendas?|community|main|news|closures?)(\s+calendar)?$/i, '').trim() || null : null;
 }
 
 module.exports = {
