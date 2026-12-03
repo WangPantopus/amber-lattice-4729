@@ -269,7 +269,23 @@ function placeOf(event) {
     .replace(/[.\s]+$/, '')
     .trim();
   if (!text || /^https?:\/\//i.test(text)) return null;
-  return text.length > MAX_PLACE ? `${text.slice(0, MAX_PLACE - 1).trimEnd()}…` : text;
+  const place = onceEach(text);
+  return place.length > MAX_PLACE ? `${place.slice(0, MAX_PLACE - 1).trimEnd()}…` : place;
+}
+
+// A place that names a part twice reads it once: "Downtown Camas, Downtown Camas" → "Downtown Camas" (any case; the
+// first one stays). A place without a repeated part is left exactly as written.
+function onceEach(text) {
+  const parts = text.split(',');
+  const seen = new Set();
+  const kept = parts.filter((part) => {
+    const key = part.trim().toLowerCase();
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return kept.length === parts.length ? text : kept.map((part) => part.trim()).filter(Boolean).join(', ');
 }
 
 function bodyOf(event, source) {
