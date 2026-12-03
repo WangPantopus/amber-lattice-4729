@@ -227,7 +227,11 @@ export interface StatementChannel {
 export interface Statement {
   month: string;
   adds_up: boolean;
-  headline: { pantopus_customers: number; pantopus_new: number; pantopus_fee_cents: number; own_fee_cents: number };
+  headline: {
+    pantopus_customers: number; pantopus_new: number; pantopus_fee_cents: number; own_fee_cents: number;
+    /** What Pantopus kept per customer it brought (absent from older servers). */
+    pantopus_fee_per_customer_cents?: number;
+  };
   totals: {
     sales: number; customers: number; paid_cents: number; refunded_cents: number; pantopus_fee_cents: number; card_fee_cents: number;
     yours_cents: number; paid_out_cents: number; waiting_cents: number; disputed_held_cents: number; tax_cents: number;
@@ -253,6 +257,8 @@ export interface Customer {
   first_met: string | null;
   first_feature: string;
   way_in: string | null;
+  /** How they first came, in words ("the map", "your invoice"); absent from older servers. */
+  way_text?: string | null;
   brought_by: 'pantopus' | 'own';
   paid_count: number;
   paid_cents: number;

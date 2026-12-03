@@ -49,7 +49,8 @@ export default function StatementView({ businessId }: { businessId: string }) {
   if (error || !data) return <p role="alert" className="text-sm text-red-600">{apiError(error).message}</p>;
   const t = data.totals;
   const h = data.headline;
-  const perCustomer = h.pantopus_customers ? Math.round(h.pantopus_fee_cents / h.pantopus_customers) : 0;
+  const perCustomer = h.pantopus_fee_per_customer_cents
+    ?? (h.pantopus_customers ? Math.round(h.pantopus_fee_cents / h.pantopus_customers) : 0);
   const paidOut = data.payouts.filter((p) => p.to === 'payout_account');
   const ownerWallet = data.payouts.filter((p) => p.to === 'owner_wallet');
 

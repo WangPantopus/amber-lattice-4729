@@ -87,7 +87,7 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice }: 
                 <span className="block text-sm text-app-text-secondary">{c.paid_count} paid · {c.last_text}</span>
                 <span className="mt-1 flex flex-wrap items-center gap-2">
                   <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${c.brought_by === 'pantopus' ? 'bg-blue-50 text-blue-700' : 'bg-app-surface-sunken text-app-text-secondary'}`}>
-                    {c.brought_by === 'pantopus' ? 'Pantopus' : 'You'}{c.way_in && WAY_WORDS[c.way_in] ? ` · ${WAY_WORDS[c.way_in]}` : ''}
+                    {c.brought_by === 'pantopus' ? 'Pantopus' : 'You'}{(c.way_text ?? (c.way_in ? WAY_WORDS[c.way_in] : null)) ? ` · ${c.way_text ?? WAY_WORDS[c.way_in as string]}` : ''}
                   </span>
                   <span className="text-xs text-app-text-secondary">{since(c.first_met)}</span>
                 </span>
