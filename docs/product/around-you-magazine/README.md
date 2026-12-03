@@ -100,7 +100,7 @@ Contents:
 | Rivers near flood stage (NOAA National Water Prediction Service gauges) | feeds job | county | public record |
 | The forecast office's discussion (its synopsis or key messages, from forecast.weather.gov) | feeds job | county | public record |
 | Federal recalls (FDA food and drugs, CPSC) | feeds job | state | public record |
-| GDELT: other outlets' headlines naming the metro's places | feeds job | metro | brief-only |
+| GDELT: other outlets' headlines naming the metro's places, each row naming its outlet (call letters such as KTVH, else the site's own name from its home page) | feeds job | metro | brief-only |
 
 **Which states get a recall** (`feeds/recalls.js`). The recall's own record decides:
 - **FDA:** its `distribution_pattern`.
@@ -184,7 +184,7 @@ how many name the place, and does a story page ask for a subscription.
 ### Pacing and robots
 
 - **One pacer.** Every read the job makes goes through `pacedFetch` (`services/aroundYou/guardedFetch.js`): at least
-  one second between two requests to one host in a process.
+  one second between two requests to one host in a process, a redirect's next request included.
   - Calendars are read six sites at a time.
   - GDELT waits six seconds after each answer and an hour after a 429.
   - A reader's own requests (opening a story) are never paced.
@@ -206,17 +206,27 @@ how many name the place, and does a story page ask for a subscription.
 
 `services/aroundYou/clusterer.js` and `storyMatch.js` (AYM-SERVER):
 
-- **No model is used.** Clustering runs on a page build and in the hourly history pass, only over items not yet
-  clustered.
+- **No model is used.** Clustering runs on a page build and in the hourly history pass, over items not yet
+  clustered. A page build also re-reads the listing, road-project and forecast rows already in stories and writes
+  only what changed (a place, dates, a newer discussion).
+- **An item seen again** is known by its key: a listing by its link, start and title; a road project by its source and
+  title; news by its link, or by link and headline when the link is a site's front page.
 - **Filing:** items are filed by place. A state outlet's go under its state; every other item under its region's key.
 - **Families:** a town, its county and its metro area are one family. An item may join a story of a wider or narrower
   tier of its own family, under a stricter test, but never another town's or county's. A story joined by a wider
   tier moves up to that tier.
 - **Same event:** within 72 hours, matched on rare words, road numbers and amounts; the outlets' summaries settle
-  close calls. A later report within seven days joins as a timeline entry and marks the brief due again.
+  close calls. A later report within seven days joins the story's timeline and marks the brief due again: within
+  3 hours of an entry it joins that entry, later it is a new dated entry. Until a brief exists, the newest report
+  names the story.
 - **Anchor post:** each story keeps the curator post of its earliest item, so reactions, replies and saves stay with it.
-- **Listings and road projects** are stories of their own, ready at once with a facts brief and an Add to Calendar
-  action. Neither ever becomes a public page.
+- **Listings, road projects and forecast discussions** are stories of their own, ready at once with a facts brief:
+  - a listing carries an Add to Calendar action;
+  - a road project carries a closure action only when its record gives dates;
+  - a forecast discussion is one story a day per forecast office (its county and metro share it), in the office's
+    own sentences, following the office's newest discussion.
+
+  None of them ever becomes a public page.
 
 ## 5. Pantopus Briefs and the rights rules
 
@@ -232,25 +242,36 @@ how many name the place, and does a story page ask for a subscription.
 - A commercial outlet's story is written from its headline and its feed's own summary only: never its page, never
   past a paywall.
 - An official or open-licence page may be read in full, only where its robots.txt lets Pantopus in.
-- At most 180 words from one commercial source, 260 from several.
+- At most 180 words from one commercial source, 260 from several, 450 when every source is official or open-licence.
 - No run of more than 15 words copied from any source. A copying brief is rewritten once, and anything still copied
   is cut.
-- Every paragraph and bullet cites its sources as `[n]`. A citation to a missing source is removed, and an uncited
-  paragraph is dropped.
+- Every paragraph and bullet cites its sources as `[n]`. A line without one is asked for again once, then dropped;
+  on a single-source story it gets `[1]` itself. A citation to a missing source is removed. Nothing cited left means
+  a facts-only brief.
+- Asked for again: a headline over 16 words or ending in "…" (if it still fails, the outlet's own headline stays,
+  never cut), and the words ruled out of the app's copy ("neighbor", "neighborhood"), which are then swapped for
+  "area" or "people nearby".
 
 **When and how often:**
 - On first open; `?wait=1` waits up to 20 seconds.
-- Hourly ahead of time, for each read edition's lead and first rows.
+- Hourly ahead of time: the 12 front-page stories of each place people read, plus every story several outlets
+  carry, the lead and first rows first, paced per site.
 - One Claude call per story however many people open it: a promise per process, plus a `generating` lease in the
   database.
 
-**If a brief can't be written** (no key, the day's budget reached, a refusal or two failures), the story gets a
-facts-only brief: which outlets reported what and when, each line cited. It is never public, and is replaced once a
-brief can be written.
+**If a brief can't be written** (no key, the day's budget reached, an API error or timeout, or nothing usable after
+one rewrite), the story gets a facts-only brief: which outlets reported what and when, each line cited. It is never
+public, and is written over later, on an open or the hourly pass, once a writer is ready.
 
 **Map pins:** the brief's place is looked up once and kept on the story as its map hero:
-- a landmark, in Pantopus's own venues index (`VENUES_INDEX_URL`, built from OpenStreetMap);
-- a street or address, with Mapbox geocoding (see [open items](#11-open-items-for-the-founder)).
+- an address with its number, or a crossing, with Mapbox geocoding: a whole match, relevance 0.9 or more, inside the
+  region's range (see [open items](#11-open-items-for-the-founder));
+- a part of town;
+- a landmark, in Pantopus's own venues index (`VENUES_INDEX_URL`, built from OpenStreetMap; the API sends the credit
+  "© OpenStreetMap contributors" as `hero.attribution`).
+
+A street alone is never a pin. Without a pin, the hero is, in order: an official source's own picture (credited and
+shown from its own address), the brief's figure, a figure in the headline, or the headline masthead.
 
 ## 6. The magazine and the Story Reader API
 
@@ -264,11 +285,29 @@ brief can be written.
 `magazine` holds:
 - the edition, place and date labels;
 - topic chips and the person's mutes;
-- an alert strip (road work, wildfire, disaster notice, recall, weather);
+- an alert strip (below);
 - the lead and up to 12 local stories, upcoming events and up to 4 Across `<State>`;
 - the coverage footer and a cursor for Earlier.
 
-The chips' lists are the same routes with `?list=<id>&before=<cursor>`.
+**The alert strip** is the most urgent row of the edition's Alerts, else its first road work:
+1. a river flooding now (red "River flooding · <time of the reading>"), a wildfire, or a federal disaster notice;
+2. an earthquake;
+3. a river near flood stage or forecast to flood (amber);
+4. a recall that names the edition's own state ("Recall · Distributed in Washington and 22 other states").
+
+A recall that reaches the place only as one of the whole country's stays in the Alerts list, off the strip. Rows of
+equal rank keep a fixed order (their source's priority, then a stable tiebreak).
+
+**Rivers and forecasts on the page:**
+- A river gauge's row is in Alerts (old store apps list it too), named "National Water Prediction Service". It stays
+  6 hours after the job last saw the river high.
+- The On watch card for a quiet place lists "river gauges" among what was checked.
+- A forecast discussion is a story in the Roads & weather chip and in Earlier, never on old apps' first page. A thin
+  edition shows it after its road projects.
+
+The chips' lists are the same routes with `?list=<id>&before=<cursor>`: Earlier is `list=all`, Events `list=events`.
+Muted topics never show in the lead, the rows, Across `<State>`, Coming up or Today's rows. Mutable topics: Politics &
+gov, Crime & safety, Sports.
 
 **`/api/around-you`** (signed in):
 - `GET /stories/:key`: one story; the key is its id, a post id in it, or its slug.
@@ -287,11 +326,13 @@ The chips' lists are the same routes with `?list=<id>&before=<cursor>`.
 
 `/api/public/news` (no session; `services/aroundYou/publicNews.js`, `routes/publicNews.js`):
 - a story page, with `NewsArticle` structured data citing every source;
-- a place's hub (at least three written briefs);
+- a place's hub (at least three written briefs), with `indexable`; a `before` cursor it never gave out answers
+  400 `BAD_CURSOR`;
 - a post's story page;
 - the sitemap list.
 
-Only stories whose brief a model wrote are public. Listings, road projects and facts-only briefs never are. The web's
+Only stories whose brief a model wrote are public. Listings, road projects, forecast discussions and facts-only
+briefs never are. The web's
 `/news` pages, sitemap entries, share cards and tags are described in [the search guide](../../seo/README.md).
 Canonical links use `PUBLIC_WEB_URL` (default `https://pantopus.com`).
 
@@ -317,7 +358,8 @@ Fixed in code, no setting:
 - GDELT: 6 seconds after each answer, an hour's pause after a 429, up to six metros a run (those people read first).
 - Health: 5 failures, 30 days, 5 reports.
 - The one-second pacing.
-- Rivers: gauges within 3 km of a county's line.
+- Rivers: gauges within 3 km of a county's line. Priority 1 (first on the strip within a severity) only for a gauge
+  flooding now inside the county.
 - Forecast discussions: each office read at most every 2 hours.
 
 ## 9. Costs
@@ -326,17 +368,23 @@ Prices as published on Anthropic's pricing page on December 3, 2026; check befor
 
 - **Claude Sonnet 5.5:** $2 per million input tokens, $10 per million output tokens, cache reads $0.10 per million;
   web search $10 per 1,000 searches, its results counted as input tokens.
-- **Briefs:** a brief is budgeted at about 12,000 tokens, roughly $0.04. At most 3,000,000 tokens a day per process
-  (`AROUND_YOU_BRIEF_DAILY_TOKEN_CAP`). The API and the worker each count their own, so the ceiling is about 6,000,000
-  tokens a day, roughly $20 a day at that mix. The count is kept in memory, so a restart (every deploy) starts it
-  again. Real use is what the read editions' lead and first rows need. Set an Anthropic Console spend limit as the
-  hard ceiling.
+- **Briefs:** thinking is always on with Sonnet 5.5 (effort medium for the hourly batch, low for a reader's open) and
+  bills as output, within 6,000 output tokens a call. A typical call is about 3,000–8,000 tokens in and 1,000–3,000
+  out: about $0.02–$0.05. A reply that breaks a rule costs a second call. Each call reserves 12,000 tokens against
+  the day's cap before it starts; the cap counts the tokens really used.
+  - At most 3,000,000 tokens a day per process (`AROUND_YOU_BRIEF_DAILY_TOKEN_CAP`). The API and the worker each count
+    their own, so the ceiling is 6,000,000 tokens a day: at about $4.70 a million (two tokens in for one out), about
+    $25–35 a day.
+  - The count is kept in memory, so a restart (every deploy) starts it again, and a second API process would add its
+    own cap. Real use is what the read editions' front pages need. Set an Anthropic Console spend limit as the hard
+    ceiling.
 - **Finder:** a run (one new county) stops at 400,000 tokens and 24 searches, about $1.50 at most. Measured runs used
   21k–36k input tokens (mostly cache reads), 1.5k–1.8k output tokens and 1–8 searches: about $0.05–$0.20.
   - At most `AROUND_YOU_SOURCE_FINDER_RUNS_PER_DAY` runs a day (100), and only for counties no one read before.
   - Each run logs `Around you source finder run` with its tokens and searches.
 - **Source screen:** one small low-effort call per finder run.
-- **Mapbox geocoding:** at most one or two lookups per written brief. Temporary geocoding is free up to 100,000
+- **Mapbox geocoding:** at most one lookup per written brief (landmarks use the venues index), again each time a
+  brief is rewritten. Temporary geocoding is free up to 100,000
   requests a month, then $0.75 per 1,000. See the open item on storing pins.
 - **Everything else is free and keyless:** NOAA, NWS pages, USGS, FEMA, NIFC, the work-zone registry, FDA, CPSC,
   Legistar, GDELT, government sites. WSDOT and NPS keys are free.
@@ -439,7 +487,8 @@ databases.
 
 - **Mapbox pins.** Briefs geocode with Mapbox's temporary endpoint (`mapbox.places`) and keep the pin on the story,
   including for briefs written ahead of time with no one reading. Mapbox's documentation says that endpoint must be
-  triggered by user activity, and that storing results is its permanent endpoint (through Mapbox sales). The options:
+  triggered by user activity, and that storing results is its permanent endpoint (through Mapbox sales). Landmark pins don't have this problem: they come
+  from the venues index (OpenStreetMap, ODbL), which may be stored with its credit. The options:
   - ask Mapbox for permanent geocoding;
   - keep pins only from the venues index;
   - or use a public-domain geocoder for addresses.
