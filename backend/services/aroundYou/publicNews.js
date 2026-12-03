@@ -12,6 +12,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const {
   storyCard, sourceDto, publicPath, briefIsWritten, httpUrl, safeAction, briefWithSources, timelineWithSources,
+  storyPictures,
 } = require('./storyDto');
 const { storyTopicLabel, primaryTopic } = require('./topics');
 const { STORY_COLUMNS, SOURCE_COLUMNS } = require('./clusterer');
@@ -81,10 +82,14 @@ function canonicalOf(story) {
   return path ? `${PUBLIC_SITE()}${path}` : null;
 }
 
-/** schema.org NewsArticle for a story page, linked to the site's organization (the web's jsonLd ORGANIZATION_ID). */
+/**
+ * schema.org NewsArticle for a story page, linked to the site's organization (the web's jsonLd ORGANIZATION_ID). Its
+ * `image` is the story's pictures as the page shows them (the outlets' own addresses, CONTRACT §7b), when it has any.
+ */
 function jsonLdOf(story, sources, canonical) {
   const site = PUBLIC_SITE();
   const hero = story.hero_json && story.hero_json.kind === 'map' ? story.hero_json : null;
+  const images = storyPictures(sources).map((picture) => picture.url);
   return {
     '@context': 'https://schema.org',
     '@type': 'NewsArticle',
@@ -94,6 +99,7 @@ function jsonLdOf(story, sources, canonical) {
     mainEntityOfPage: canonical,
     datePublished: new Date(story.published_at).toISOString(),
     dateModified: new Date(Date.parse(story.brief_updated_at) || Date.parse(story.updated_at) || Date.parse(story.published_at)).toISOString(),
+    ...(images.length ? { image: images } : {}),
     articleSection: storyTopicLabel(primaryTopic(story.topics || [], story.headline)) || 'Local news',
     inLanguage: 'en-US',
     author: { '@type': 'Organization', name: 'Pantopus', url: site },

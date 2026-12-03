@@ -226,6 +226,13 @@ how many name the place, and does a story page ask for a subscription.
 - **Anchor post:** each story keeps the curator post of its earliest item, so reactions, replies and saves stay with it.
 - **Listings, road projects and forecast discussions** are stories of their own, ready at once with a facts brief:
   - a listing carries an Add to Calendar action;
+  - a listing keeps its event's own picture when the calendar gives one as a secure link (an `IMAGE`, or an `ATTACH`
+    marked as an image; at most one; never on a `TERMS_FORBID` site), as the row's `media_urls`;
+  - a calendar lists the events starting in the next 7 days, then up to 2 events under way (begun, running over more
+    than one day, ending within 30 days), ending soonest first. A listing under way keeps the event's own start and
+    says its last day: "<event> · Through Monday, Jan 4", and its row's text ends "Through Monday, January 4, 2027."
+    (a whole-day DTEND is exclusive, so the last day is the day before), which the server reads as its end. Coming up
+    shows at most 2 of them, after the week's new events;
   - a road project carries a closure action only when its record gives dates;
   - a forecast discussion is one story a day per forecast office (its county and metro share it), in the office's
     own sentences, following the office's newest discussion.
@@ -275,8 +282,41 @@ public, and is written over later, on an open or the hourly pass, once a writer 
 - a landmark, in Pantopus's own venues index (`VENUES_INDEX_URL`, built from OpenStreetMap; the API sends the credit
   "© OpenStreetMap contributors" as `hero.attribution`).
 
-A street alone is never a pin. Without a pin, the hero is, in order: an official source's own picture (credited and
-shown from its own address), the brief's figure, a figure in the headline, or the headline masthead.
+A street alone is never a pin. A story whose outlets gave a picture shows it as its hero (below); otherwise the hero
+is, in order: the pin, the brief's figure, a figure in the headline, or the headline masthead. The pin and the figure
+stay on the story for when no picture is left.
+
+### Pictures (CONTRACT §7b, founder 2026-12-03: "they need to come back all of them everywhere")
+
+`storyDto.storyPictures` (AYM-SERVER) picks a story's pictures for every surface: the hero, `StoryCard.thumbnail`,
+`magazine.upcoming[].thumbnail`, `local_briefs[].thumbnail`, the public pages and their JSON-LD `image`.
+- **Whose:** the pictures the sources' own feeds gave (`around_you_story_sources.thumbnail_url`): an official site's
+  photo of its own work first, then the sources in citation order, one per source, at most 4.
+- **How shown:** from the outlet's own https address, never copied, resized or re-hosted (founder, 2026-11-15); credited
+  "Photo: <Outlet>", "Shown from <site>", linked to the outlet's article. A source without a web link lends none.
+- **Never:** a left-out source's picture (quarantined, or paused by its terms), or any picture on a TERMS_FORBID site,
+  also when a photo service serves it (`i0.wp.com/www.civilbeat.org/…`).
+- **Posts:** a story's anchor post (what Pulse and the store apps draw, under the post's own outlet name and link) keeps
+  only its own outlet's pictures: back-filled from its item, removed while that outlet is left out or when a picture sits
+  on a TERMS_FORBID site (`magazine.followAnchorPictures`, after a read answers). Another outlet's photo shows only where
+  it is credited.
+- **Lighter copies** (`services/aroundYou/pictureSizes.js`, hourly job; coordinator 2026-12-03). Some feeds give only
+  the full original (OPB 5,618 px, Willamette Week 6,000 px). The outlet's own article page usually declares a smaller
+  copy of the same photo for link previews, and that copy becomes the source's picture. Guardrails:
+  1. only the page's `<head>` metadata (og:image and its width, twitter:image, an image preload's srcset), reading
+     stops at `</head>` or 128 KB; no page text is ever stored or used;
+  2. robots.txt and pacedFetch, at most once per story source per process, never a TERMS_FORBID site; a 401/403, a
+     non-200 or a redirect to a sign-in or subscription page is skipped; no cookie is sent, nothing signs in;
+  3. only for a feed picture that is big (1,600 px or more by its address) or of unknown size;
+  4. kept only when it is the same photo (same file id or stem, or the same resizer source id) and smaller;
+  5. stored as the source's `thumbnail_url`; the credit and the link stay the outlet's.
+
+  A process's first run (each deploy) looks at the sources of the stories still on a front page (72 hours, at most
+  1,500 page reads); later runs at the last two hours.
+- **Dead pictures** (same step): each new story source's picture is asked for once (its first byte only; robots.txt,
+  pacedFetch, never a TERMS_FORBID site). Only a 404 or 410 drops it (never a 403, a 5xx or a timeout), so the story
+  falls to its next source's picture or its usual hero. Once a day (the 11:00 UTC run) a dropped picture is asked for
+  again from its item's feed row and comes back when it answers.
 
 ## 6. The magazine and the Story Reader API
 

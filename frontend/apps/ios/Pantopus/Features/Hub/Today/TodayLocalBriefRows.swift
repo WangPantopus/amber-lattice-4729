@@ -5,7 +5,8 @@
 //  "Top local briefs around you" in the Morning and Evening Briefing (Around
 //  you Magazine, 2026-12-02): up to two of the place's Pantopus Briefs, the
 //  person's muted topics left out by the server. A row opens the story in
-//  Today's Around you reader (`/app/today/around/<id>`).
+//  Today's Around you reader (`/app/today/around/<id>`); a story with a
+//  picture shows it in a 56 pt tile at the row's start (AYM contract §7b).
 //
 
 import Observation
@@ -15,6 +16,7 @@ struct TodayLocalBriefRows: View {
     let briefs: [AroundYouLocalBriefDTO]
     /// "Leaves out your muted topics" under the rows (the briefing's card has no subtitle of its own).
     var showsNote = true
+    @ScaledMetric(relativeTo: .body) private var tileSide: CGFloat = 56
 
     var body: some View {
         VStack(spacing: Spacing.s2) {
@@ -23,6 +25,16 @@ struct TodayLocalBriefRows: View {
                     DeepLinkRouter.shared.handle(path: Self.path(brief))
                 } label: {
                     HStack(spacing: Spacing.s3) {
+                        if let picture = brief.thumbnail?.webURL {
+                            // A picture that can't load leaves the story's topic glyph in its place.
+                            MagazineThumbTile(
+                                picture: picture,
+                                side: tileSide,
+                                icon: MagazineTopicIcon.icon(for: brief.topic ?? MagazineTopicIcon.topic(forLabel: brief.topicLabel)),
+                                word: MagazineTopicIcon.word(brief.topicLabel),
+                                identifier: "todayLocalBriefThumb_\(brief.storyId)"
+                            )
+                        }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(Self.meta(brief))
                                 .scaledFont(11, weight: .bold, relativeTo: .caption2)
@@ -49,6 +61,7 @@ struct TodayLocalBriefRows: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
+                .accessibilityLabel(Self.spoken(brief))
                 .accessibilityHint("Opens the brief in Around you.")
                 .accessibilityIdentifier("todayLocalBrief_\(brief.storyId)")
             }
@@ -68,6 +81,12 @@ struct TodayLocalBriefRows: View {
         let sources = brief.sourceCount == 1 ? "1 source" : "\(brief.sourceCount) sources"
         guard let topic = brief.topicLabel, !topic.isEmpty else { return sources }
         return brief.sourceCount > 0 ? "\(topic) · \(sources)" : topic
+    }
+
+    /// What VoiceOver reads for a row: its topic and sources, the headline, and the picture's credit.
+    static func spoken(_ brief: AroundYouLocalBriefDTO) -> String {
+        let credit = brief.thumbnail?.webURL == nil ? nil : brief.thumbnail?.creditText
+        return [meta(brief), brief.headline, credit].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// The row's link: the server's, else the story's own reader path.

@@ -1,11 +1,12 @@
 'use client';
 
 // "Top local briefs around you" in Today's At home card (Around you Magazine, 2026-12-02): the place's top one or two
-// Pantopus Briefs (the server leaves muted topics out, as the Morning and Evening Briefings do). Each opens its story in
-// Around you's Story Reader.
+// Pantopus Briefs (the server leaves muted topics out, as the Morning and Evening Briefings do), each with its story's
+// picture when it has one (CONTRACT §7b). Each opens its story in Around you's Story Reader.
 import { ChevronRight } from 'lucide-react';
 import type { HubTodayLocalBrief } from '@pantopus/types';
 import { storyIdFromPath, storyPath } from '@/lib/aroundYou';
+import { PictureTile, SMALL_TILE } from './StoryPicture';
 
 export default function LocalBriefs({ briefs, onOpen }: { briefs: HubTodayLocalBrief[]; onOpen: (storyId: string) => void }) {
   if (!briefs.length) return null;
@@ -29,7 +30,11 @@ export default function LocalBriefs({ briefs, onOpen }: { briefs: HubTodayLocalB
             data-testid={`todayLocalBrief_${brief.story_id}`}
             className="flex w-full items-center justify-between gap-3 rounded-xl border border-app bg-surface-muted p-3 text-left transition hover-bg-app"
           >
-            <span className="min-w-0">
+            {/* The story's picture at the row's leading edge; its topic's glyph keeps the place if it can't load. */}
+            {brief.thumbnail?.url ? (
+              <PictureTile src={brief.thumbnail.url} credit={brief.thumbnail.credit} box={SMALL_TILE} topicLabel={brief.topic_label} />
+            ) : null}
+            <span className="min-w-0 flex-1">
               <span className="block text-[11px] font-bold text-primary-600">
                 {brief.topic_label} · {brief.source_count} {brief.source_count === 1 ? 'source' : 'sources'}
               </span>

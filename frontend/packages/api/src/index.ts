@@ -93,7 +93,7 @@ export type {
   StoryTopicId, MagazineTopicId, StoryGeoTier, StoryRightsTier, StoryBriefStatus, StorySourceAccess, StoryHero,
   StoryActionItem, StoryReaction, StoryCard, MagazineTopic, MagazineAlert, MagazineUpcoming, AroundYouMagazine,
   StoryBrief, StoryTimelineEntry, StorySource, StoryDetail, AroundYouPreferences, SourceFeedbackReason, LocalBrief,
-  PublicNewsStory, PublicNewsHub, PublicNewsSitemap,
+  PublicNewsStory, PublicNewsHub, PublicNewsSitemap, StoryThumbnail,
 } from './endpoints/aroundYou';
 export type {
   AreaToday, TodayArea, AroundYou, AroundYouSection, AroundYouItem, AroundYouList, AroundYouListPage, AroundYouListQuery,

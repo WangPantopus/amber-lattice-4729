@@ -63,6 +63,7 @@ export type {
   HubTodayMeta,
   HubToday,
   HubTodayLocalBrief,
+  StoryThumbnail,
   NeighborhoodPulse,
   PulseSignal,
   PulseSignalAction,

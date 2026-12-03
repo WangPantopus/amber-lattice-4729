@@ -71,6 +71,20 @@ enum MagazineTime {
         return "\(weekday) · \(day)"
     }
 
+    /// A coming event's day: "THU · Dec 4"; for one already under way (it began before today and runs on),
+    /// "Through Sun, Jan 4", its last day (AYM contract §7b: an all-day event's `ends_at` falls on its last day in its
+    /// own time zone). "+ Cal" keeps the event's own dates.
+    @MainActor
+    static func upcomingDay(_ event: AroundYouUpcomingDTO, now: Date = Date()) -> String {
+        let zone = event.timezone.flatMap(TimeZone.init(identifier:)) ?? .autoupdatingCurrent
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        guard let start = date(event.startsAt), let end = date(event.endsAt), end > start,
+              start < calendar.startOfDay(for: now)
+        else { return dayChip(event.startsAt, timezone: event.timezone) }
+        return "Through \(end.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated).month(.abbreviated).day()))"
+    }
+
     /// "Fri, Dec 18 · 5:00 PM" (an all-day event leaves the time out).
     @MainActor
     static func when(_ action: AroundYouActionItemDTO) -> String {
@@ -132,6 +146,41 @@ extension AroundYouStoryCardDTO {
 
     /// The topic's glyph, for a tile with no map or number (an unknown topic, `local` included, gets the megaphone).
     var topicIcon: PantopusIcon {
+        MagazineTopicIcon.icon(for: topic)
+    }
+
+    /// The hero a card shows: the story's pictures when it has any (a picture wins the hero, §7b), else its hero.
+    var cardHero: AroundYouHeroDTO? {
+        pictures.map(AroundYouHeroDTO.media) ?? hero
+    }
+
+    /// The story's picture with its credit, as VoiceOver reads it ("Photo: The Columbian"); nil without a picture.
+    var pictureCredit: String? {
+        guard picture?.webURL != nil else { return nil }
+        return picture?.creditText ?? "Photo"
+    }
+
+    /// What the lead card and the reader show where a picture can't load: the masthead the story had without one
+    /// ("POLITICS & GOV · CAMAS", "Reported by The Columbian & KOIN").
+    var pictureFallback: AroundYouHeroDTO.Masthead {
+        let town = MagazineWording.town(of: placeLabel)
+        let eyebrow = [topicText, town].filter { !$0.isEmpty }.joined(separator: " · ")
+        // The server's own wording for a masthead: each outlet once, "A & B", "A, B & C".
+        var outlets: [String] = []
+        for name in sourcesPreview.map(\.outletName) where !name.isEmpty && !outlets.contains(name) {
+            outlets.append(name)
+        }
+        outlets = Array(outlets.prefix(3))
+        let names = outlets.count > 1
+            ? outlets.dropLast().joined(separator: ", ") + " & " + (outlets.last ?? "")
+            : outlets.first
+        return AroundYouHeroDTO.Masthead(eyebrow: eyebrow, callout: "", caption: names.map { "Reported by \($0)" })
+    }
+}
+
+enum MagazineTopicIcon {
+    /// A topic's glyph (an unknown topic, `local` included, gets the megaphone).
+    static func icon(for topic: String?) -> PantopusIcon {
         switch topic {
         case "roads": .car
         case "politics": .landmark
@@ -142,6 +191,24 @@ extension AroundYouStoryCardDTO {
         case "events": .calendarDays
         default: .megaphone
         }
+    }
+
+    /// The topic a briefing row's label names ("Politics & gov" is politics): the briefing's rows carry only labels.
+    static func topic(forLabel label: String?) -> String? {
+        let word = label?.components(separatedBy: " ").first?.lowercased() ?? ""
+        return ["events", "roads", "politics", "kids", "business", "crime", "sports"].contains(word) ? word : nil
+    }
+
+    /// "Politics" from "Politics & gov": the word under a topic's glyph.
+    static func word(_ label: String?) -> String? {
+        label?.components(separatedBy: " ").first.flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
+extension AroundYouThumbnailDTO {
+    /// The picture's address when it is a web address (the only kind the app draws).
+    var webURL: URL? {
+        ExternalLink.webURL(url)
     }
 }
 

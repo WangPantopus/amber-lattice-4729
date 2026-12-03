@@ -1,26 +1,27 @@
 'use client';
 
 // The picture at the top of a story (Around you Magazine, 2026-12-02): a local map with how far it is, a civic figure,
-// licensed or public-domain photos with their credit, or a typographic masthead. Never a grey box: a map whose tiles
-// can't load draws its own plain map. Drawn on the reader's paper (`--p-*` tokens); magazine cards use the app's look.
+// the outlets' own photos with their credit (CONTRACT §7b: a picture wins over a map or a figure), or a typographic
+// masthead. Never a grey box: a map whose tiles can't load draws its own plain map, and a photo that can't load gives
+// way to the story's masthead. Drawn on the reader's paper (`--p-*` tokens); magazine cards use the app's look.
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Navigation, ZoomIn, ZoomOut } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { ChevronLeft, ChevronRight, ExternalLink, Navigation, ZoomIn, ZoomOut } from 'lucide-react';
 import type { StoryHero as Hero, StoryCard, StorySource } from '@pantopus/api';
 import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
+import { GlyphTile, PictureBox, TILE, pictureBroke, storyPicture, topicGlyph } from './StoryPicture';
 import type { Paper } from './readerSettings';
 
 const StoryMap = dynamic(() => import('./StoryMap'), { ssr: false, loading: () => null });
 
 const TONE = { primary: '#0369A1', amber: '#B45309', red: '#B91C1C' } as const;
 
-type Masthead = Extract<Hero, { kind: 'typography' }>;
+export type Masthead = Extract<Hero, { kind: 'typography' }>;
 
-// Below the md breakpoint (768 px): the complement of Tailwind's `md:`, which every browser reads.
-const PHONE = 'not all and (min-width: 768px)';
-// A 1×1 clear GIF, written into the page: what a phone's <picture> picks instead of the photo, so nothing is fetched.
-const NO_PICTURE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+// A photo hero's box: the lead card's, and the reader's (the masthead that replaces a photo that can't load keeps it).
+const CARD_PHOTO = 'h-40';
+const READER_PHOTO = 'h-56 md:h-72';
 
 const ACCENT: Record<string, { bg: string; fg: string; border: string }> = {
   amber: { bg: 'var(--p-amber-tint)', fg: 'var(--p-amber)', border: 'var(--p-amber-border)' },
@@ -177,79 +178,120 @@ function StatHero({ hero }: { hero: Extract<Hero, { kind: 'stat' }> }) {
   );
 }
 
-/**
- * A picture from 768 px up: below that the page draws a masthead instead, and the picture picks the blank above, so a
- * phone never asks for the outlet's file. (An <img> under `display: none` is still fetched; a <picture> source isn't.)
- */
-export function FromTablet({ on, children }: { on: boolean; children: React.ReactElement }) {
-  if (!on) return children;
-  return (
-    <picture className="contents">
-      <source media={PHONE} srcSet={NO_PICTURE} />
-      {children}
-    </picture>
-  );
-}
-
-function MediaHero({ hero, compact, fromTablet = false }: {
+function MediaHero({ hero, compact, masthead, headline }: {
   hero: Extract<Hero, { kind: 'licensed_media' }>;
   compact: boolean;
-  /** Only from 768 px (a public page, which draws a masthead on phones). */
-  fromTablet?: boolean;
+  /** What shows, in the same box, when none of the pictures can load. */
+  masthead: Masthead | null;
+  headline?: string;
 }) {
   const [index, setIndex] = useState(0);
-  // Pictures load only from http(s) addresses (the server already strips others; this is the page's own check).
+  // The pictures that couldn't load leave the carousel; when none is left the story's masthead takes the box.
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const drop = useCallback((url: string) => setFailed((prev) => (prev.has(url) ? prev : new Set(prev).add(url))), []);
+  // A picture that failed before the page came alive (a page drawn on the server): finished, with no size.
+  const seen = useCallback((img: HTMLImageElement | null) => {
+    if (img && pictureBroke(img)) drop(img.getAttribute('src') ?? '');
+  }, [drop]);
+  // Pictures load only from http(s) addresses (the server already strips others; this is the page's own check), and
+  // an article's link opens only at one.
   const items = hero.items.flatMap((item) => {
     const url = safeHttpUrl(item.url);
-    return url ? [{ ...item, url }] : [];
+    return url && !failed.has(url) ? [{ ...item, url, link: safeHttpUrl(item.link) }] : [];
   });
-  if (!items.length) return null;
-  const item = items[Math.min(index, items.length - 1)];
+  const box = compact ? CARD_PHOTO : READER_PHOTO;
+  if (!items.length) {
+    return masthead ? (
+      <div className={box} data-testid="storyHeroMediaMasthead">
+        <TypographyHero hero={masthead} headline={headline} fill />
+      </div>
+    ) : null;
+  }
+  const at = Math.min(index, items.length - 1);
+  const item = items[at];
   // The first picture is the page's largest thing: asked for at once and first (the public page also preloads it);
   // both layers are the same address, so one request serves them. Like the outlets' own previews, no referrer goes.
   const first = item === items[0];
   const load = first ? { loading: 'eager' as const, fetchPriority: 'high' as const } : { loading: 'lazy' as const };
+  const credit = `${item.credit}${item.license ? ` · ${item.license}` : ''}`;
   return (
     <figure className="m-0" data-testid="storyHeroMedia">
-      <div className={`relative overflow-hidden rounded-2xl border border-[var(--p-border)] bg-[var(--p-surface-sunken)] ${compact ? 'h-40' : 'h-56 md:h-72'}`}>
-        {/* Licensed or public-domain pictures from the story's own record (any host). An official source's picture is
-            often a flyer with words on it, so the whole picture shows, over a soft blur of itself. */}
-        <FromTablet on={fromTablet}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={item.url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" decoding="async" referrerPolicy="no-referrer" {...load} />
-        </FromTablet>
-        <FromTablet on={fromTablet}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={item.url} alt={item.alt} className="relative h-full w-full object-contain" decoding="async" referrerPolicy="no-referrer" {...load} />
-        </FromTablet>
-        {/* A card shows the first picture only: the card itself opens the story. */}
+      <div className={`relative overflow-hidden rounded-2xl border border-[var(--p-border)] bg-[var(--p-surface-sunken)] ${box}`}>
+        {/* The outlet's own picture, shown from its own address. An official source's picture is often a flyer with
+            words on it, so the whole picture shows, over a soft blur of itself. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img key={`${item.url}-back`} src={item.url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" decoding="async" referrerPolicy="no-referrer" {...load} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          key={item.url}
+          ref={seen}
+          src={item.url}
+          alt={item.alt}
+          className="relative h-full w-full object-contain"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => drop(item.url)}
+          {...load}
+        />
+        {/* A click on the reader's photo opens the article it came from, outside, as a source link does; the credit
+            line below is the same link for the keyboard and screen readers, so this one stays out of their way. */}
+        {!compact && item.link ? (
+          <a
+            href={item.link}
+            target="_blank"
+            rel="noopener noreferrer"
+            tabIndex={-1}
+            aria-hidden="true"
+            className="absolute inset-0 z-[1]"
+            data-testid="storyHeroMediaLink"
+          />
+        ) : null}
+        {/* A card shows the first picture only, with its credit: the card itself opens the story. */}
+        {compact && item.credit ? (
+          <span className="absolute bottom-2 left-2 max-w-[calc(100%-1rem)] truncate rounded-md bg-slate-900/75 px-1.5 py-0.5 text-[10px] font-semibold text-white" data-testid="storyHeroMediaChip">
+            {item.credit}
+          </span>
+        ) : null}
         {items.length > 1 && !compact ? (
           <>
             <button
               type="button"
-              onClick={() => setIndex((at) => (at - 1 + items.length) % items.length)}
-              className="absolute left-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/60 text-white hover:bg-slate-900/80"
+              onClick={() => setIndex((was) => (Math.min(was, items.length - 1) - 1 + items.length) % items.length)}
+              className="absolute left-2 top-1/2 z-[2] flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/60 text-white hover:bg-slate-900/80"
               aria-label="Previous photo"
             >
               <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </button>
             <button
               type="button"
-              onClick={() => setIndex((at) => (at + 1) % items.length)}
-              className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/60 text-white hover:bg-slate-900/80"
+              onClick={() => setIndex((was) => (Math.min(was, items.length - 1) + 1) % items.length)}
+              className="absolute right-2 top-1/2 z-[2] flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/60 text-white hover:bg-slate-900/80"
               aria-label="Next photo"
             >
               <ChevronRight className="h-5 w-5" aria-hidden="true" />
             </button>
-            <span className="absolute bottom-2 right-2 rounded-full bg-slate-900/70 px-2 py-0.5 text-[10px] font-semibold text-white" aria-live="polite">
-              {index + 1} / {items.length}
+            <span className="pointer-events-none absolute bottom-2 right-2 z-[2] rounded-full bg-slate-900/70 px-2 py-0.5 text-[10px] font-semibold text-white" aria-live="polite">
+              {at + 1} / {items.length}
             </span>
           </>
         ) : null}
       </div>
-      <figcaption className="mt-1.5 text-[11px] text-[var(--p-ink-muted)]">
-        {item.credit}{item.license ? ` · ${item.license}` : ''}
-      </figcaption>
+      {!compact ? (
+        <figcaption className="mt-1.5 text-[11px] text-[var(--p-ink-muted)]" data-testid="storyHeroMediaCredit">
+          {item.link ? (
+            <a
+              href={item.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-sm underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--p-primary)]"
+            >
+              {credit}
+              <ExternalLink className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
+              <span className="sr-only">, opens the article in a new tab</span>
+            </a>
+          ) : credit}
+        </figcaption>
+      ) : null}
     </figure>
   );
 }
@@ -262,13 +304,20 @@ function sameWords(a: string, b: string): boolean {
   return Boolean(x) && (x === y || (x.length > 24 && y.startsWith(x)));
 }
 
-function TypographyHero({ hero, headline }: { hero: Masthead; headline?: string }) {
+function TypographyHero({ hero, headline, fill = false }: {
+  hero: Masthead;
+  headline?: string;
+  /** Fill a photo's box (in place of a photo that couldn't load), so nothing below moves. */
+  fill?: boolean;
+}) {
   // A callout that only repeats the headline leaves a slim masthead: the eyebrow and the caption.
   const callout = headline && sameWords(hero.callout, headline) ? null : hero.callout;
   const size = !callout ? '' : callout.length > 60 ? 'text-xl' : callout.length > 28 ? 'text-2xl' : 'text-3xl';
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl border border-white/10 text-white ${callout ? 'p-5' : 'px-5 py-4'}`}
+      className={`relative overflow-hidden rounded-2xl border border-white/10 text-white ${callout ? 'p-5' : 'px-5 py-4'} ${
+        fill ? 'flex h-full flex-col justify-center' : ''
+      }`}
       style={{ background: 'linear-gradient(135deg, #0C4A6E 0%, #0F2942 60%, #172554 100%)' }}
       data-testid="storyHeroTypography"
     >
@@ -280,13 +329,14 @@ function TypographyHero({ hero, headline }: { hero: Masthead; headline?: string 
 }
 
 /**
- * The typographic masthead a public page shows on a phone in place of a story's photo (coordinator, 2026-12-03): the
- * photo is the outlet's own file, never copied or resized (founder, 2026-11-15), so on a phone's connection it would be
- * the page's slowest part. Worded as the server words a story's own masthead: topic and place, and who reported it.
+ * The typographic masthead that stands in for a story's photos when none of them can load (the box keeps its size).
+ * Worded as the server words a story's own masthead: topic and place, and who reported it (its sources when the page
+ * has them, else the card's first three).
  */
-export function photoMasthead(story: StoryCard, sources: StorySource[]): Masthead {
+export function storyMasthead(story: StoryCard, sources?: StorySource[] | null): Masthead {
   const place = (story.place_label || '').split(',')[0].trim();
-  const outlets = [...new Set(sources.map((source) => source.outlet_name).filter(Boolean))].slice(0, 3);
+  const names = sources?.length ? sources.map((source) => source.outlet_name) : story.sources_preview.map((source) => source.outlet_name);
+  const outlets = [...new Set(names.filter(Boolean))].slice(0, 3);
   const reported = outlets.length > 1 ? `${outlets.slice(0, -1).join(', ')} & ${outlets[outlets.length - 1]}` : outlets[0];
   return {
     kind: 'typography',
@@ -297,7 +347,7 @@ export function photoMasthead(story: StoryCard, sources: StorySource[]): Masthea
 }
 
 /** The story's hero. `compact` is the magazine's lead card (no buttons; the card opens the story). */
-export default function StoryHero({ hero, compact = false, paper, distanceLabel = null, headline, phoneMasthead = null }: {
+export default function StoryHero({ hero, compact = false, paper, distanceLabel = null, headline, masthead = null }: {
   hero: Hero;
   compact?: boolean;
   paper: Paper;
@@ -305,33 +355,22 @@ export default function StoryHero({ hero, compact = false, paper, distanceLabel 
   distanceLabel?: string | null;
   /** The story's headline, so a masthead doesn't say it twice. */
   headline?: string;
-  /** A public page: below 768 px this masthead stands in for a photo hero, and the photo shows from 768 px. */
-  phoneMasthead?: Masthead | null;
+  /** What a photo hero shows, in the same box, when none of its pictures can load (`storyMasthead`). */
+  masthead?: Masthead | null;
 }) {
   switch (hero.kind) {
     case 'map': return <MapHero hero={hero} compact={compact} paper={paper} distanceLabel={distanceLabel} />;
     case 'stat': return <StatHero hero={hero} />;
     case 'licensed_media':
-      if (phoneMasthead && !compact) {
-        return (
-          <div>
-            <div className="md:hidden" data-testid="storyHeroPhoneMasthead">
-              <TypographyHero hero={phoneMasthead} headline={headline} />
-            </div>
-            <div className="hidden md:block">
-              <MediaHero hero={hero} compact={compact} fromTablet />
-            </div>
-          </div>
-        );
-      }
-      return <MediaHero hero={hero} compact={compact} />;
+      // Another story's photos start again at the first (the reader keeps this component from story to story).
+      return <MediaHero key={hero.items.map((item) => item.url).join(' ')} hero={hero} compact={compact} masthead={masthead} headline={headline} />;
     case 'typography': return <TypographyHero hero={hero} headline={headline} />;
     default: return null;
   }
 }
 
-/** The 64 px tile beside a magazine row: how far (a map story), the figure (a stat story) or the licensed photo. */
-export function StoryTile({ hero, distanceLabel }: { hero: Hero; distanceLabel?: string | null }) {
+/** A row's tile without a picture: how far (a map story) or the figure (a stat story); other stories have none. */
+function PlainTile({ hero, distanceLabel }: { hero: Hero; distanceLabel?: string | null }) {
   const base = 'flex h-16 w-16 flex-shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-app bg-surface-muted p-1.5 text-center';
   if (hero.kind === 'map') {
     const label = (distanceLabel ?? hero.distance_label ?? '').replace(/\s*from your area$/i, '');
@@ -352,14 +391,22 @@ export function StoryTile({ hero, distanceLabel }: { hero: Hero; distanceLabel?:
       </div>
     );
   }
-  const photo = hero.kind === 'licensed_media' ? safeHttpUrl(hero.items[0]?.url) : null;
-  if (photo) {
-    return (
-      <div className={`${base} p-0`} aria-hidden="true">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={photo} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
-      </div>
-    );
-  }
   return null;
+}
+
+/**
+ * The 64 px tile beside a magazine row: the story's picture (CONTRACT §7b), else how far (a map story) or the figure (a
+ * stat story). A picture that can't load gives way to that tile, or to the topic's tile for a photo story.
+ */
+export function StoryTile({ card, distanceLabel }: {
+  card: Pick<StoryCard, 'hero' | 'thumbnail' | 'topic' | 'topic_label'>;
+  distanceLabel?: string | null;
+}) {
+  const plain = <PlainTile hero={card.hero} distanceLabel={distanceLabel} />;
+  const picture = storyPicture(card);
+  if (!picture) return plain;
+  const fallback = card.hero.kind === 'map' || card.hero.kind === 'stat'
+    ? plain
+    : <GlyphTile glyph={topicGlyph(card.topic, card.topic_label)} box={TILE} />;
+  return <PictureBox src={picture.url} credit={picture.credit} box={TILE} fallback={fallback} />;
 }

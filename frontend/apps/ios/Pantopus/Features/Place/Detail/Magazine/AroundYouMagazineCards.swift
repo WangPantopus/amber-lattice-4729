@@ -27,8 +27,8 @@ struct MagazineLeadCard: View {
             )
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let hero = story.hero {
-                        StoryHeroView(hero: hero, compact: true, headline: story.headline)
+                    if let hero = story.cardHero {
+                        StoryHeroView(hero: hero, compact: true, headline: story.headline, fallback: story.pictureFallback)
                             .padding([.horizontal, .top], Spacing.s3)
                             // The card's tap opens the story; the hero's own controls are the reader's.
                             .allowsHitTesting(false)
@@ -205,20 +205,32 @@ struct MagazineStoryRow: View {
     }
 }
 
-/// The 64 pt tile beside a row: a pin and the distance to a mapped story, a civic stat's value, a picture, or the
-/// story's topic.
+/// The 64 pt tile beside a row: the story's picture when it has one (AYM contract §7b), else a pin and the distance to
+/// a mapped story, a civic stat's value, a short callout, or the story's topic. A picture that can't load leaves the
+/// tile the story would have had without one.
 struct MagazineStoryTile: View {
     let story: AroundYouStoryCardDTO
     @ScaledMetric(relativeTo: .body) private var side: CGFloat = 64
 
     var body: some View {
+        Group {
+            if let url = story.picture?.webURL {
+                MagazinePictureTile(url: url, side: side) { standard }
+                    .accessibilityIdentifier("aroundYouThumb_\(story.id)")
+            } else {
+                standard
+            }
+        }
+        .magazineTile(side: side)
+        // The row reads the picture's credit with the story.
+        .accessibilityHidden(true)
+    }
+
+    /// The tile without a picture.
+    private var standard: some View {
         content
-            .padding(isPicture ? 0 : Spacing.s1 + 2)
+            .padding(Spacing.s1 + 2)
             .frame(width: side, height: side)
-            .background(Theme.Color.appSurfaceRaised)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
-            .accessibilityHidden(true)
     }
 
     @ViewBuilder private var content: some View {
@@ -251,16 +263,6 @@ struct MagazineStoryTile: View {
                         .lineLimit(1)
                 }
             }
-        case let .media(items):
-            CachedAsyncImage(url: ExternalLink.webURL(items[0].url), maxPixelSize: 256) { phase in
-                if case let .success(image) = phase {
-                    image.resizable().scaledToFill()
-                } else {
-                    Theme.Color.appSurfaceSunken
-                }
-            }
-            .frame(width: side, height: side)
-            .clipped()
         case let .typography(masthead):
             // A short callout ("1% → 3%") fits the tile; a long one is the story's topic glyph.
             if let callout = masthead.callout(besides: story.headline), callout.count <= 16 {
@@ -273,25 +275,14 @@ struct MagazineStoryTile: View {
             } else {
                 topicGlyph
             }
-        case nil:
+        case .media, nil:
+            // A story whose hero is its picture shows its topic when the picture can't load.
             topicGlyph
         }
     }
 
     private var topicGlyph: some View {
-        VStack(spacing: 3) {
-            Icon(story.topicIcon, size: 20, color: story.isSensitive ? Theme.Color.warning : Theme.Color.primaryInk)
-            Text(story.topicText.components(separatedBy: " ").first ?? story.topicText)
-                .scaledFont(10, weight: .semibold, relativeTo: .caption2)
-                .foregroundStyle(Theme.Color.appTextMuted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-    }
-
-    private var isPicture: Bool {
-        if case .media = story.hero { return true }
-        return false
+        MagazineTopicGlyph(icon: story.topicIcon, word: MagazineTopicIcon.word(story.topicText), sensitive: story.isSensitive)
     }
 
     /// "2.1 mi" from "2.1 mi from your area".
@@ -306,33 +297,124 @@ struct MagazineStoryTile: View {
     }
 }
 
-/// A story from across the state: the first source and its access, the headline and the dek.
+/// An outlet's picture filling a tile, from the outlet's own address (AYM contract §7b). While it loads the tile shows
+/// its plain surface; a picture that can't load shows `fallback` (the tile it would have had without a picture), so
+/// the slot never shows a broken picture and never moves.
+struct MagazinePictureTile<Fallback: View>: View {
+    let url: URL
+    let side: CGFloat
+    @ViewBuilder let fallback: () -> Fallback
+
+    var body: some View {
+        CachedAsyncImage(url: url, maxPixelSize: Int((side * 3).rounded(.up))) { phase in
+            switch phase {
+            case let .success(image):
+                image.resizable().scaledToFill()
+            case .failure:
+                fallback()
+            default:
+                Color.clear
+            }
+        }
+        .frame(width: side, height: side)
+        .clipped()
+    }
+}
+
+/// A shelf card's or a briefing row's tile, drawn only for a story with a picture: the picture, or where it can't
+/// load the story's topic glyph (the calendar for an event), so the card keeps its shape.
+struct MagazineThumbTile: View {
+    let picture: URL
+    let side: CGFloat
+    let icon: PantopusIcon
+    var word: String?
+    var sensitive = false
+    let identifier: String
+
+    var body: some View {
+        MagazinePictureTile(url: picture, side: side) {
+            MagazineTopicGlyph(icon: icon, word: word, sensitive: sensitive)
+                .frame(width: side, height: side)
+        }
+        .magazineTile(side: side)
+        .accessibilityHidden(true)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// A topic's glyph and the first word of its name ("Politics"): the tile of a story with no map, number or picture.
+struct MagazineTopicGlyph: View {
+    let icon: PantopusIcon
+    let word: String?
+    var sensitive = false
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Icon(icon, size: 20, color: sensitive ? Theme.Color.warning : Theme.Color.primaryInk)
+            if let word {
+                Text(word)
+                    .scaledFont(10, weight: .semibold, relativeTo: .caption2)
+                    .foregroundStyle(Theme.Color.appTextMuted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
+        .padding(Spacing.s1 + 2)
+    }
+}
+
+extension View {
+    /// A tile's frame: its size on the raised surface, rounded and outlined like the row's tile.
+    func magazineTile(side: CGFloat) -> some View {
+        frame(width: side, height: side)
+            .background(Theme.Color.appSurfaceRaised)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+    }
+}
+
+/// A story from across the state: the first source and its access, the headline and the dek, and the story's picture
+/// in a 64 pt tile at the top right when it has one.
 struct MagazineStateCard: View {
     let story: AroundYouStoryCardDTO
     let onOpen: @MainActor () -> Void
     @Environment(\.selectedMagazineStoryId) private var selectedId
+    @ScaledMetric(relativeTo: .body) private var tileSide: CGFloat = 64
 
     var body: some View {
         let selected = selectedId == story.id
         Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: Spacing.s1) {
-                if let eyebrow {
-                    Text(eyebrow)
-                        .scaledFont(11, weight: .bold, relativeTo: .caption2)
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .lineLimit(1)
-                }
-                Text(story.headline)
-                    .scaledFont(16, weight: .bold, design: .serif, relativeTo: .callout)
-                    .foregroundStyle(Theme.Color.appText)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let dek = story.dek, !dek.isEmpty {
-                    Text(dek)
-                        .scaledFont(12, relativeTo: .caption)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+            HStack(alignment: .top, spacing: Spacing.s3) {
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    if let eyebrow {
+                        Text(eyebrow)
+                            .scaledFont(11, weight: .bold, relativeTo: .caption2)
+                            .foregroundStyle(Theme.Color.primaryInk)
+                            .lineLimit(1)
+                    }
+                    Text(story.headline)
+                        .scaledFont(16, weight: .bold, design: .serif, relativeTo: .callout)
+                        .foregroundStyle(Theme.Color.appText)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let dek = story.dek, !dek.isEmpty {
+                        Text(dek)
+                            .scaledFont(12, relativeTo: .caption)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(3)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let picture = story.picture?.webURL {
+                    MagazineThumbTile(
+                        picture: picture,
+                        side: tileSide,
+                        icon: story.topicIcon,
+                        word: MagazineTopicIcon.word(story.topicText),
+                        sensitive: story.isSensitive,
+                        identifier: "aroundYouThumb_\(story.id)"
+                    )
                 }
             }
             .padding(Spacing.s4)
@@ -393,6 +475,8 @@ enum MagazineAccessibility {
         // Counts read as they show: none when there are none.
         if counts.reactions > 0 { parts.append(counts.reactions == 1 ? "1 reaction" : "\(counts.reactions) reactions") }
         if counts.replies > 0 { parts.append(counts.replies == 1 ? "1 reply" : "\(counts.replies) replies") }
+        // The picture's credit, as the card shows it ("Photo: The Columbian").
+        parts.append(story.pictureCredit)
         return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }

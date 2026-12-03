@@ -4,10 +4,11 @@
 //
 //  The top of a story (Around you Magazine): a map of where it is with the
 //  distance from the person's area, a number that sums it up (a civic stat),
-//  licensed pictures with their credit, or a typographic masthead. Never an
-//  outlet's own picture: those stay on the source cards. The lead card draws
-//  it compact; the Story Reader draws it full, where the map can be opened
-//  wide and asked for directions.
+//  the outlets' pictures with their credit (AYM contract §7b: shown from the
+//  outlet's own address, credited and linked; a picture wins the hero), or a
+//  typographic masthead. The lead card draws it compact; the Story Reader
+//  draws it full, where the map can be opened wide and asked for directions
+//  and a picture opens the story it is from.
 //
 
 import MapKit
@@ -89,6 +90,11 @@ struct StoryHeroView: View {
     var ink = StoryHeroInk.app
     /// The story's headline: a masthead that only repeats it leaves it out.
     var headline: String?
+    /// What shows in the pictures' place where none can load: the story's masthead without them.
+    var fallback: AroundYouHeroDTO.Masthead?
+    /// Opens the story a picture is from, outside the app (the reader's browser sheet); nil on a card, whose tap opens
+    /// the story.
+    var onOpenLink: (@MainActor (URL) -> Void)?
     /// The map opened wide (the reader's Expand).
     @State private var expandedMap: AroundYouHeroDTO.Map?
 
@@ -102,9 +108,9 @@ struct StoryHeroView: View {
         case let .stat(stat):
             statHero(stat)
         case let .media(items):
-            StoryMediaHero(items: items, compact: compact, ink: ink)
+            StoryMediaHero(items: items, compact: compact, ink: ink, fallback: fallback, onOpenLink: onOpenLink)
         case let .typography(masthead):
-            mastheadHero(masthead)
+            StoryMastheadHero(masthead: masthead, compact: compact, headline: headline)
         }
     }
 
@@ -157,8 +163,17 @@ struct StoryHeroView: View {
         )
         .accessibilityElement(children: .combine)
     }
+}
 
-    private func mastheadHero(_ masthead: AroundYouHeroDTO.Masthead) -> some View {
+/// The typographic masthead: the story's topic and town, a line that sums it up, who reported it. It also stands in,
+/// at the pictures' height (`minHeight`), for pictures that can't load: its words at the foot, as on a cover.
+struct StoryMastheadHero: View {
+    let masthead: AroundYouHeroDTO.Masthead
+    var compact = false
+    var headline: String?
+    var minHeight: CGFloat?
+
+    var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if !masthead.eyebrow.isEmpty {
                 Text(masthead.eyebrow.uppercased())
@@ -181,7 +196,7 @@ struct StoryHeroView: View {
             }
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: minHeight == nil ? .topLeading : .bottomLeading)
         .background(ReaderMasthead.gradient, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .accessibilityElement(children: .combine)
     }
@@ -434,51 +449,5 @@ enum StoryDirections {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: point))
         item.name = map.label.isEmpty ? nil : map.label
         item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDefault])
-    }
-}
-
-/// Licensed pictures: one at a time with its credit and license, swiped through.
-private struct StoryMediaHero: View {
-    let items: [AroundYouMediaDTO]
-    let compact: Bool
-    let ink: StoryHeroInk
-    @State private var page = 0
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s1 + 2) {
-            TabView(selection: $page) {
-                ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    CachedAsyncImage(url: ExternalLink.webURL(item.url), maxPixelSize: 1600) { phase in
-                        switch phase {
-                        case let .success(image):
-                            image.resizable().scaledToFill()
-                        default:
-                            Rectangle().fill(ink.border.opacity(0.4))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                    .accessibilityLabel(item.alt ?? "Photo")
-                    .tag(index)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: items.count > 1 ? .automatic : .never))
-            .frame(height: compact ? 160 : 220)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-            if let credit = creditLine {
-                Text(credit)
-                    .scaledFont(11, relativeTo: .caption2)
-                    .foregroundStyle(ink.textSecondary)
-                    .lineLimit(2)
-            }
-        }
-    }
-
-    /// "Photo: Port of Vancouver · CC BY 4.0".
-    private var creditLine: String? {
-        guard items.indices.contains(page) else { return nil }
-        let item = items[page]
-        let parts = [item.credit.map { "Photo: \($0)" }, item.license].compactMap { $0 }.filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
