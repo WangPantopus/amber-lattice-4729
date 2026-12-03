@@ -212,13 +212,43 @@ function SourceMenu({ source, onFeedback }: {
   );
 }
 
-function Sources({ storyId, sources, now, onFeedback, photosFromTablet = null }: {
+/**
+ * A source card's thumbnail on a public page: asked for only when the card comes near the screen, so a phone doesn't
+ * spend its data on an outlet's full-size picture for a 44 px box nobody scrolled to (2026-12-03). Always the outlet's
+ * own address, never a copy; until then the box keeps its place.
+ */
+function NearScreenThumb({ src }: { src: string }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const element = box.current;
+    if (near || !element) return undefined;
+    if (typeof IntersectionObserver === 'undefined') {
+      setNear(true);
+      return undefined;
+    }
+    const watch = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      setNear(true);
+      watch.disconnect();
+    }, { rootMargin: '200px 0px' });
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, [near]);
+  if (!near) return <span ref={box} className="block h-11 w-11 flex-shrink-0 rounded-lg" aria-hidden="true" />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="" className="h-11 w-11 flex-shrink-0 rounded-lg object-cover" decoding="async" referrerPolicy="no-referrer" />;
+}
+
+function Sources({ storyId, sources, now, onFeedback, photosFromTablet = null, thumbnailsNearScreen = false }: {
   storyId: string;
   sources: StorySource[];
   now: number | null;
   onFeedback?: (source: StorySource, reason: SourceFeedbackReason) => Promise<boolean>;
   /** A public page's photo hero, which a phone doesn't load: a source card showing the same picture waits for 768 px too. */
   photosFromTablet?: Set<string> | null;
+  /** A public page: thumbnails load only when their card nears the screen. */
+  thumbnailsNearScreen?: boolean;
 }) {
   return (
     <section className="border-t border-[var(--p-border)] pt-4" aria-labelledby={`aym-sources-${storyId}`}>
@@ -264,6 +294,8 @@ function Sources({ storyId, sources, now, onFeedback, photosFromTablet = null }:
                       <img src={source.thumbnail_url} alt="" className="h-11 w-11 rounded-lg object-cover" loading="lazy" referrerPolicy="no-referrer" />
                     </FromTablet>
                   </span>
+                ) : source.thumbnail_url && thumbnailsNearScreen ? (
+                  <NearScreenThumb src={source.thumbnail_url} />
                 ) : source.thumbnail_url ? (
                   // The outlet's own preview, linked from the outlet and shown only on its source card.
                   // eslint-disable-next-line @next/next/no-img-element
@@ -314,11 +346,13 @@ export interface StoryArticleProps {
   headingLevel?: 1 | 2;
   /** A public page: a photo hero shows from 768 px, with a typographic masthead on phones (CONTRACT §7a). */
   photoFromTablet?: boolean;
+  /** A public page: source thumbnails load only when their card nears the screen. */
+  thumbnailsNearScreen?: boolean;
 }
 
 export default function StoryArticle({
   story, brief, timeline, sources, writing, failed, paper, size, now, distanceLabel = null, badgeAction,
-  onSourceFeedback, onRetryBrief, headingLevel = 1, photoFromTablet = false,
+  onSourceFeedback, onRetryBrief, headingLevel = 1, photoFromTablet = false, thumbnailsNearScreen = false,
 }: StoryArticleProps) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const readTime = readTimeLabel(story, brief?.read_minutes ?? null);
@@ -464,7 +498,14 @@ export default function StoryArticle({
       {action ? <ActionCard item={action} uid={`${story.id}-action`} /> : null}
 
       {sources.length ? (
-        <Sources storyId={story.id} sources={sources} now={now} onFeedback={onSourceFeedback} photosFromTablet={phonePhotos} />
+        <Sources
+          storyId={story.id}
+          sources={sources}
+          now={now}
+          onFeedback={onSourceFeedback}
+          photosFromTablet={phonePhotos}
+          thumbnailsNearScreen={thumbnailsNearScreen}
+        />
       ) : null}
     </div>
   );

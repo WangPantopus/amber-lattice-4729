@@ -32,20 +32,23 @@ export function directionsUrl(lat: number, lng: number): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(5)},${lng.toFixed(5)}`;
 }
 
-/** A plain drawn map for when the tiles can't load (or there is no map key): land, a few streets, the pin. */
+/**
+ * A plain drawn map under the tiles, and in their place when they can't load (or there is no map key): a schematic
+ * street grid with blocks and parks (never a real place's features), and the pin. The drawing is a picture, one per
+ * paper (`--p-map-drawn` in aroundYou.css), so the hero is painted with the page: a phone's largest paint is then the
+ * page's own rather than a map tile that arrives seconds later (2026-12-03). The pin sits on it in the same frame.
+ */
 function DrawnMap({ tone }: { tone: keyof typeof TONE }) {
   const pin = TONE[tone] ?? TONE.primary;
   return (
-    <svg viewBox="0 0 400 190" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full" aria-hidden="true">
-      <rect width="400" height="190" fill="var(--p-map-land)" />
-      <path d="M30 24 L118 18 L124 70 L34 76 Z" fill="var(--p-map-park)" />
-      <path d="M280 120 L372 114 L378 168 L284 172 Z" fill="var(--p-map-park)" />
-      <path d="M0 52 L400 46 M0 136 L400 130 M88 0 L94 190 M300 0 L306 190" stroke="var(--p-map-road)" strokeWidth="4" fill="none" />
-      <path d="M0 96 L400 90 M196 0 L206 190" stroke="var(--p-map-road)" strokeWidth="9" fill="none" />
-      <circle cx="201" cy="93" r="30" fill={pin} opacity="0.12" />
-      <circle cx="201" cy="93" r="30" fill="none" stroke={pin} strokeWidth="1.5" strokeDasharray="4 3" opacity="0.5" />
-      <circle cx="201" cy="93" r="7" fill={pin} stroke="#FFFFFF" strokeWidth="2.5" />
-    </svg>
+    <>
+      <div className="aym-drawn-map absolute inset-0" aria-hidden="true" />
+      <svg viewBox="0 0 400 190" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full" aria-hidden="true">
+        <circle cx="201" cy="93" r="30" fill={pin} opacity="0.12" />
+        <circle cx="201" cy="93" r="30" fill="none" stroke={pin} strokeWidth="1.5" strokeDasharray="4 3" opacity="0.5" />
+        <circle cx="201" cy="93" r="7" fill={pin} stroke="#FFFFFF" strokeWidth="2.5" />
+      </svg>
+    </>
   );
 }
 
