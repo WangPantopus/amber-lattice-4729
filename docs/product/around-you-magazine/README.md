@@ -228,6 +228,11 @@ how many name the place, and does a story page ask for a subscription.
   - a listing carries an Add to Calendar action;
   - a listing keeps its event's own picture when the calendar gives one as a secure link (an `IMAGE`, or an `ATTACH`
     marked as an image; at most one; never on a `TERMS_FORBID` site), as the row's `media_urls`;
+  - a calendar lists the events starting in the next 7 days, then up to 2 events under way (begun, running over more
+    than one day, ending within 30 days), ending soonest first. A listing under way keeps the event's own start and
+    says its last day: "<event> · Through Monday, Jan 4", and its row's text ends "Through Monday, January 4, 2027."
+    (a whole-day DTEND is exclusive, so the last day is the day before), which the server reads as its end. Coming up
+    shows at most 2 of them, after the week's new events;
   - a road project carries a closure action only when its record gives dates;
   - a forecast discussion is one story a day per forecast office (its county and metro share it), in the office's
     own sentences, following the office's newest discussion.
