@@ -36,9 +36,16 @@ struct StoryReaderPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     if let hero = reader.hero {
-                        StoryHeroView(hero: hero, compact: false, ink: StoryHeroInk.paper(style.paper), headline: story.headline)
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { heroFrame.rect = $0 }
-                            .id("hero")
+                        StoryHeroView(
+                            hero: hero,
+                            compact: false,
+                            ink: StoryHeroInk.paper(style.paper),
+                            headline: story.headline,
+                            fallback: story.pictureFallback,
+                            onOpenLink: onOpenLink
+                        )
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { heroFrame.rect = $0 }
+                        .id("hero")
                     }
                     StoryHeadlineBlock(
                         story: story,
