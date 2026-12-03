@@ -493,6 +493,10 @@ async function handleAccountUpdated(account) {
     })
     .eq('stripe_account_id', account.id), 'Connect account record failed', { accountId: account.id });
 
+  // A claimed business whose verified legal name differs from its own goes to a reviewer (fast business onboarding).
+  await require('../services/businessClaim/kyb').checkConnectLegalName(account, prior?.user_id || null)
+    .catch((err) => logger.warn('business_claim.kyb_check_failed', { accountId: account.id, error: err.message }));
+
   const becameReady = !prior?.charges_enabled && !!account.charges_enabled
                       && !!account.details_submitted;
   if (becameReady && prior?.user_id) {
