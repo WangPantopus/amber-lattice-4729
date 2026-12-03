@@ -6,13 +6,17 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
+import app.pantopus.android.data.api.models.businesses.InvoicePayQuoteDto
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
+import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -68,6 +72,15 @@ class InvoiceDetailViewModel
         /** The last invoice read from the server — the source of truth. */
         private var invoice: BusinessInvoiceDto? = null
 
+        /** The server's quote that came with [invoice] (Wave A); null on a plan's check. */
+        private var quote: InvoicePayQuoteDto? = null
+
+        /** The tip selector, for a payable invoice that offers a tip; null otherwise. */
+        private val _tip = MutableStateFlow<InvoiceTipState?>(null)
+        val tip: StateFlow<InvoiceTipState?> = _tip.asStateFlow()
+
+        private var customQuote: Job? = null
+
         fun load() {
             fetch(showLoading = true)
         }
@@ -92,6 +105,56 @@ class InvoiceDetailViewModel
             }
         }
 
+        // ─── Tips (Wave A) ────────────────────────────────────────────
+
+        /** A preset, no tip or Custom. A preset or no tip has its server total at once; Custom waits for [quoteCustomTip]. */
+        fun selectTip(selection: InvoiceTipSelection) {
+            val current = _tip.value ?: return
+            customQuote?.cancel()
+            _tip.value =
+                current.copy(
+                    selection = selection,
+                    customQuote = if (selection == InvoiceTipSelection.Custom) current.customQuote else null,
+                    quoting = false,
+                    error = null,
+                )
+            publish()
+        }
+
+        fun setCustomTip(text: String) {
+            val current = _tip.value ?: return
+            customQuote?.cancel()
+            _tip.value = current.copy(customText = text, customQuote = null, quoting = false, error = null)
+            publish()
+        }
+
+        /** Prices the typed tip on the server (`POST …/quote`); its total is what Pay then sends. */
+        fun quoteCustomTip() {
+            val current = _tip.value ?: return
+            val cents = MoneyText.centsFromDollars(current.customText)
+            if (cents == null) {
+                _tip.value = current.copy(error = "Enter a tip in dollars, like 12.50.")
+                return
+            }
+            customQuote?.cancel()
+            _tip.value = current.copy(quoting = true, error = null)
+            customQuote =
+                viewModelScope.launch {
+                    val result = invoicesRepository.quoteInvoice(invoiceId, cents)
+                    val latest = _tip.value ?: return@launch
+                    _tip.value =
+                        when (result) {
+                            is NetworkResult.Success -> latest.copy(customQuote = result.data.pay, quoting = false)
+                            is NetworkResult.Failure ->
+                                latest.copy(
+                                    quoting = false,
+                                    error = result.error.moneyMessage("Couldn't price that tip. Please try again."),
+                                )
+                        }
+                    publish()
+                }
+        }
+
         /** Tapped "Pay" — create the PaymentIntent, then ask the screen to present the sheet. */
         fun pay() {
             val current = invoice
@@ -99,9 +162,15 @@ class InvoiceDetailViewModel
                 _paymentStatus.value = InvoicePaymentStatus.Declined(unpayableMessage(current?.status))
                 return
             }
+            val tip = _tip.value
+            // With tips on, Pay sends the choice and the total the payer saw; it stays off until there is one.
+            val chosen = tip?.chosen
+            if (tip != null && chosen == null) return
+            // The total the payer saw goes with every payment the server quoted, tips or not.
+            val expectedTotal = chosen?.second ?: quote?.totalCents
             _paymentStatus.value = InvoicePaymentStatus.Paying
             viewModelScope.launch {
-                when (val result = invoicesRepository.payInvoice(invoiceId)) {
+                when (val result = invoicesRepository.payInvoice(invoiceId, chosen?.first, expectedTotal)) {
                     is NetworkResult.Success ->
                         _events.emit(
                             InvoiceDetailEvent.PresentCheckout(
@@ -115,6 +184,12 @@ class InvoiceDetailViewModel
                             ),
                         )
                     is NetworkResult.Failure -> {
+                        val fresh = if (expectedTotal != null) invoicesRepository.changedQuote(result.error) else null
+                        if (fresh != null) {
+                            // The total moved: show the server's new quote, with its words, and ask again.
+                            showChangedQuote(fresh, tip, result.error.moneyMessage("The total changed. Check it and pay again."))
+                            return@launch
+                        }
                         _paymentStatus.value =
                             InvoicePaymentStatus.Declined(
                                 result.error.displayMessage("Couldn't start this payment. Please try again."),
@@ -127,6 +202,31 @@ class InvoiceDetailViewModel
                 }
             }
         }
+
+        /**
+         * After 409 `QUOTE_CHANGED`: the server's fresh quote replaces the old one. The payer's choice stays (a preset
+         * takes the fresh quote's own amounts for it, no tip its no-tip total) and a custom tip is priced again, so the
+         * lines and the total always agree. Pay waits for the payer to press it again.
+         */
+        private fun showChangedQuote(
+            fresh: InvoicePayQuoteDto,
+            tip: InvoiceTipState?,
+            message: String,
+        ) {
+            quote = fresh
+            if (fresh.tipsOn && tip != null) {
+                val selection = tip.selection?.takeIf { it !is InvoiceTipSelection.Preset || fresh.hasChoice(it.key) }
+                _tip.value = InvoiceTipState(fresh, selection = selection, customText = tip.customText, error = message)
+                _paymentStatus.value = InvoicePaymentStatus.Idle
+                if (selection == InvoiceTipSelection.Custom) quoteCustomTip()
+            } else {
+                _tip.value = if (fresh.tipsOn) InvoiceTipState(fresh, error = message) else null
+                _paymentStatus.value = if (fresh.tipsOn) InvoicePaymentStatus.Idle else InvoicePaymentStatus.Declined(message)
+            }
+            publish()
+        }
+
+        private fun InvoicePayQuoteDto.hasChoice(key: String): Boolean = tipChoices.any { it.key == key }
 
         /** Result of presenting PaymentSheet, mapped from Stripe in the screen. */
         fun onCheckoutOutcome(outcome: CheckoutOutcome) {
@@ -161,7 +261,16 @@ class InvoiceDetailViewModel
                 when (val result = invoicesRepository.invoice(invoiceId)) {
                     is NetworkResult.Success -> {
                         invoice = result.data.invoice
-                        _state.value = ContentDetailUiState.Loaded(Projection.from(result.data.invoice))
+                        quote = result.data.pay
+                        val pay = result.data.pay
+                        _tip.value =
+                            if (pay != null && pay.tipsOn && Projection.isPayable(result.data.invoice.status)) {
+                                // A re-read keeps the payer's choice while the server's choices are the same.
+                                _tip.value?.takeIf { it.quote == pay }?.copy(quoting = false) ?: InvoiceTipState(pay)
+                            } else {
+                                null
+                            }
+                        publish()
                     }
                     is NetworkResult.Failure ->
                         _state.value =
@@ -170,6 +279,11 @@ class InvoiceDetailViewModel
                             )
                 }
             }
+        }
+
+        private fun publish() {
+            val current = invoice ?: return
+            _state.value = ContentDetailUiState.Loaded(Projection.from(current, quote, _tip.value))
         }
 
         private fun unpayableMessage(status: String?): String =
@@ -188,10 +302,19 @@ class InvoiceDetailViewModel
             /** Payable statuses, mirroring `backend/routes/businesses.js:4661`. */
             fun isPayable(status: String): Boolean = status in setOf("sent", "viewed", "overdue")
 
-            fun from(invoice: BusinessInvoiceDto): ContentDetailContent {
+            /**
+             * [pay] is the server's quote (Wave A) and [tip] the payer's tip choice; with neither, the invoice shows
+             * exactly as it did before tips. The total, the lines and the Pay label then come from the quote.
+             */
+            fun from(
+                invoice: BusinessInvoiceDto,
+                pay: InvoicePayQuoteDto? = null,
+                tip: InvoiceTipState? = null,
+            ): ContentDetailContent {
                 val isPaid = invoice.status == "paid"
                 val isVoid = invoice.status == "void"
-                val total = money(invoice.totalCents)
+                // The server's quote is the total whenever there is one (a fresh one after QUOTE_CHANGED included).
+                val total = tip?.totalText ?: pay?.totalText?.takeIf { it.isNotBlank() } ?: money(invoice.totalCents)
                 val businessName = invoice.business?.displayName ?: "Business"
 
                 val modules = mutableListOf<ContentDetailModule>()
@@ -235,7 +358,7 @@ class InvoiceDetailViewModel
                             title = "This invoice has been voided",
                         )
                 }
-                modules += lineItems(invoice, isPaid)
+                modules += lineItems(invoice, isPaid, pay, tip)
                 invoice.memo?.trim()?.takeIf { it.isNotEmpty() }?.let { memo ->
                     modules +=
                         ContentDetailModule.Description(
@@ -265,7 +388,7 @@ class InvoiceDetailViewModel
                             priceCheckDisc = isPaid,
                         ),
                     modules = modules,
-                    dock = dock(invoice, total, isPaid, isVoid),
+                    dock = dock(invoice, total, isPaid, isVoid, tip),
                 )
             }
 
@@ -336,7 +459,10 @@ class InvoiceDetailViewModel
             private fun lineItems(
                 invoice: BusinessInvoiceDto,
                 isPaid: Boolean,
+                pay: InvoicePayQuoteDto?,
+                tip: InvoiceTipState?,
             ): ContentDetailModule.LineItems {
+                if (pay != null && pay.hasQuotedLines()) return quotedLineItems(invoice, isPaid, pay, tip)
                 val rows =
                     invoice.lineItems.mapIndexed { index, item ->
                         ContentDetailLineItem(
@@ -364,7 +490,54 @@ class InvoiceDetailViewModel
                     rows = rows,
                     fees = fees,
                     totalLabel = if (isPaid) "Paid" else "Total",
-                    totalValue = money(invoice.totalCents),
+                    totalValue = pay?.totalText?.takeIf { it.isNotBlank() } ?: money(invoice.totalCents),
+                    totalTone =
+                        if (isPaid) {
+                            ContentDetailModule.LineItems.TotalTone.Success
+                        } else {
+                            ContentDetailModule.LineItems.TotalTone.Primary
+                        },
+                )
+            }
+
+            /** A quote with a tax line, a tip offered or a tip paid draws its own lines; otherwise the table is as before. */
+            private fun InvoicePayQuoteDto.hasQuotedLines(): Boolean = tipsOn || taxCents > 0 || tipCents > 0
+
+            /** The line table with the server's quote lines (subtotal, tax, the chosen tip) and its total. */
+            private fun quotedLineItems(
+                invoice: BusinessInvoiceDto,
+                isPaid: Boolean,
+                pay: InvoicePayQuoteDto,
+                tip: InvoiceTipState?,
+            ): ContentDetailModule.LineItems {
+                val rows =
+                    invoice.lineItems.mapIndexed { index, item ->
+                        ContentDetailLineItem(
+                            id = "line-$index",
+                            item = item.description,
+                            qty = "${item.quantity}",
+                            unit = money(item.amountCents),
+                            total = money(item.amountCents * maxOf(item.quantity, 1)),
+                        )
+                    }
+                val shown = tip?.customQuote?.takeIf { tip.selection == InvoiceTipSelection.Custom } ?: pay
+                val fees =
+                    shown.lines
+                        // While the payer chooses, the tip line is the chosen one, drawn once below.
+                        .filter { it.key != "total" && (tip == null || it.key != "tip") }
+                        .map { ContentDetailSummaryRow(it.key, it.label, it.text) }
+                        .toMutableList()
+                // The chosen tip in the server's words: a preset's label and amount, or the custom quote's own tip line.
+                tip?.tipText?.let { fees += ContentDetailSummaryRow("tip", "Tip", it) }
+                val totalLine = shown.lines.firstOrNull { it.key == "total" }
+                return ContentDetailModule.LineItems(
+                    id = "items",
+                    title = "Line items",
+                    icon = PantopusIcon.File,
+                    rows = rows,
+                    fees = fees,
+                    totalLabel = totalLine?.label ?: if (isPaid) "Paid" else "Total",
+                    totalValue = tip?.totalText ?: shown.totalText,
                     totalTone =
                         if (isPaid) {
                             ContentDetailModule.LineItems.TotalTone.Success
@@ -379,8 +552,16 @@ class InvoiceDetailViewModel
                 total: String,
                 isPaid: Boolean,
                 isVoid: Boolean,
+                tip: InvoiceTipState?,
             ): ContentDetailDock =
                 when {
+                    // With tips on, Pay waits for a choice and then says the server's total for it.
+                    tip != null && isPayable(invoice.status) && tip.chosen == null ->
+                        ContentDetailDock(
+                            secondary = null,
+                            primary =
+                                ContentDetailDockButton(label = "Choose a tip to pay", icon = PantopusIcon.CreditCard, enabled = false),
+                        )
                     isPaid ->
                         ContentDetailDock(
                             secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),

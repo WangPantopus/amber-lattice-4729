@@ -37,6 +37,7 @@ fun InvoiceDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val paymentStatus by viewModel.paymentStatus.collectAsStateWithLifecycle()
+    val tip by viewModel.tip.collectAsStateWithLifecycle()
     val toastController = remember { ToastController() }
     val context = LocalContext.current
 
@@ -86,6 +87,17 @@ fun InvoiceDetailScreen(
             onSecondaryAction = { context.shareText(viewModel.shareSummary(), "Share invoice") },
             onRetry = { viewModel.refresh() },
             onMessageCounterparty = null,
+            scrollFooter = {
+                // Wave A: an invoice that offers a tip asks for a choice before Pay (none chosen at first).
+                tip?.let { state ->
+                    InvoiceTipSelector(
+                        state = state,
+                        onSelect = viewModel::selectTip,
+                        onCustomText = viewModel::setCustomTip,
+                        onQuoteCustom = viewModel::quoteCustomTip,
+                    )
+                }
+            },
         )
         PaymentResultMarker(paymentStatus)
         ToastHost(controller = toastController)

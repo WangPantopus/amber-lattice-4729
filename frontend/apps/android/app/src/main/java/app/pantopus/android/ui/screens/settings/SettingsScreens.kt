@@ -212,6 +212,8 @@ fun PrivacySettingsScreen(
     onOpenPrivacyPolicy: () -> Unit = {},
     /** "How neighbors see you": the name and photo neighbors see are edited in Edit profile (PRF: one editor). */
     onOpenEditProfile: () -> Unit = {},
+    /** "Businesses that know me" (Wave A, board U1); the row shows only while the server offers the list. */
+    onOpenBusinessesThatKnowMe: () -> Unit = {},
     viewModel: PrivacySettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -276,6 +278,7 @@ fun PrivacySettingsScreen(
                             "appLockOpenSettings" -> context.openAppDetailsSettings()
                             "downloadData" -> onOpenDataExport()
                             "whatWeCollect" -> onOpenPrivacyPolicy()
+                            ROW_BUSINESSES_THAT_KNOW_ME -> onOpenBusinessesThatKnowMe()
                             else -> viewModel.onTapRow(rowId)
                         }
                     },

@@ -20,6 +20,11 @@ import com.squareup.moshi.JsonClass
 @JsonClass(generateAdapter = true)
 data class BusinessInvoiceResponse(
     val invoice: BusinessInvoiceDto,
+    /**
+     * The payer's quote (Wave A): the server's lines and total, and the tip choices when [InvoicePayQuoteDto.tipsOn].
+     * Only the payer's `GET api/businesses/invoices/{id}` carries it; null on a plan's check.
+     */
+    val pay: InvoicePayQuoteDto? = null,
 )
 
 /** `GET /api/businesses/invoices/received` — backend/routes/businesses.js:4747. */
@@ -59,9 +64,27 @@ data class BusinessInvoiceDto(
     /**
      * Joined only on the biller-side list/detail reads
      * (`recipient:recipient_user_id(…)`, `businesses.js:4863`). Null on the
-     * recipient-side routes, which join [business] instead.
+     * recipient-side routes, which join [business] instead. Someone who paid a
+     * pay-link or the counter is a first name and last initial ("Dana L.").
      */
     val recipient: BusinessInvoicePartyDto? = null,
+    // ─── Wave A (business money) ─────────────────────────────────────
+    /** Pass-through sales tax, in cents. */
+    @Json(name = "tax_cents") val taxCents: Int = 0,
+    /** The tip the payer added, in cents (0 until paid). */
+    @Json(name = "tip_cents") val tipCents: Int = 0,
+    @Json(name = "refunded_cents") val refundedCents: Int = 0,
+    /** Whether the payer is offered a tip. */
+    @Json(name = "tips_on") val tipsOn: Boolean = false,
+    @Json(name = "payment_id") val paymentId: String? = null,
+    /** The staff's own note of who a pay-link is for (business side only). */
+    @Json(name = "customer_label") val customerLabel: String? = null,
+    /** The address a pay-link was emailed to (business side only). */
+    @Json(name = "recipient_email") val recipientEmail: String? = null,
+    /** Business side: `invoice` · `pay_link` · `counter_qr`. */
+    val kind: String? = null,
+    /** Business side: the link to copy, for an open pay-link only. */
+    @Json(name = "pay_link_url") val payLinkUrl: String? = null,
 )
 
 /**
@@ -106,6 +129,66 @@ data class BusinessInvoicePartyDto(
 @JsonClass(generateAdapter = true)
 data class PayInvoiceRequest(
     @Json(name = "payment_method_id") val paymentMethodId: String? = null,
+    /** The tip the payer chose (Wave A). Left out when the invoice offers no tip, exactly as before. */
+    @Json(name = "tip_cents") val tipCents: Int? = null,
+    /** The total the payer saw; the server answers 409 `QUOTE_CHANGED` with a fresh quote when it differs. */
+    @Json(name = "expected_total_cents") val expectedTotalCents: Int? = null,
+)
+
+/** Body for `POST /api/businesses/invoices/{id}/quote`: price a tip, nothing saved. */
+@JsonClass(generateAdapter = true)
+data class InvoiceQuoteRequest(
+    @Json(name = "tip_cents") val tipCents: Int,
+)
+
+/** `POST /api/businesses/invoices/{id}/quote` → `{ pay }`. */
+@JsonClass(generateAdapter = true)
+data class InvoiceQuoteResponse(
+    val pay: InvoicePayQuoteDto,
+)
+
+/**
+ * The server's quote for paying a named invoice. Every figure is the server's; with [tipsOn] the payer picks one of
+ * [tipChoices], [noTip] or a custom tip within [customTip] before Pay is allowed.
+ */
+@JsonClass(generateAdapter = true)
+data class InvoicePayQuoteDto(
+    val lines: List<MoneyLineDto> = emptyList(),
+    @Json(name = "subtotal_cents") val subtotalCents: Int = 0,
+    @Json(name = "tax_cents") val taxCents: Int = 0,
+    @Json(name = "tip_cents") val tipCents: Int = 0,
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    @Json(name = "total_text") val totalText: String = "",
+    @Json(name = "tips_on") val tipsOn: Boolean = false,
+    @Json(name = "tip_choices") val tipChoices: List<InvoiceTipChoiceDto> = emptyList(),
+    @Json(name = "no_tip") val noTip: InvoiceNoTipDto? = null,
+    @Json(name = "custom_tip") val customTip: InvoiceCustomTipDto? = null,
+    @Json(name = "tip_note") val tipNote: String? = null,
+)
+
+/** One preset tip ("18%") with the total it makes. */
+@JsonClass(generateAdapter = true)
+data class InvoiceTipChoiceDto(
+    val key: String,
+    val label: String,
+    @Json(name = "tip_cents") val tipCents: Int,
+    @Json(name = "tip_text") val tipText: String = "",
+    @Json(name = "total_cents") val totalCents: Int,
+    @Json(name = "total_text") val totalText: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class InvoiceNoTipDto(
+    @Json(name = "tip_cents") val tipCents: Int = 0,
+    @Json(name = "total_cents") val totalCents: Int,
+    @Json(name = "total_text") val totalText: String = "",
+)
+
+/** The range a custom tip may take, in cents. */
+@JsonClass(generateAdapter = true)
+data class InvoiceCustomTipDto(
+    @Json(name = "min_cents") val minCents: Int = 0,
+    @Json(name = "max_cents") val maxCents: Int = 0,
 )
 
 /**
@@ -120,4 +203,9 @@ data class PayInvoiceResponse(
     @Json(name = "payment_id") val paymentId: String? = null,
     @Json(name = "amount_cents") val amountCents: Int? = null,
     @Json(name = "fee_cents") val feeCents: Int? = null,
+    @Json(name = "customer_id") val customerId: String? = null,
+    @Json(name = "ephemeral_key") val ephemeralKey: String? = null,
+    @Json(name = "publishable_key") val publishableKey: String? = null,
+    /** The quote this payment was started for. */
+    val quote: InvoicePayQuoteDto? = null,
 )
