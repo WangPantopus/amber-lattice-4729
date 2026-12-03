@@ -267,4 +267,15 @@ async function foldBlocks({ blocksFile, linksFile, outFile }) {
   return { ...counts, rows_joined: joined };
 }
 
-module.exports = { foldBlocks, tieReason, mayAgree };
+/** The rule as this build applied it, written into report.json for the person who reads the ties. */
+const RULE = {
+  tied: 'the names read as the same (businessTieRule.namesAgree) AND (the same phone OR the same street and ZIP)',
+  also_tied: ['an Overture row naming the same AllThePlaces record', 'the same brand (Wikidata id) at the same street and ZIP'],
+  phone_tie_max_m: NEAR_M,
+  phone_guard: 'a phone tie also needs the two points within 1 km when both have one: a chain\'s stores share one '
+    + 'central number but are different locations',
+  never: 'a name alone never ties; nothing is dropped',
+  big_group_rows: MAX_GROUP,
+};
+
+module.exports = { foldBlocks, tieReason, mayAgree, RULE };
