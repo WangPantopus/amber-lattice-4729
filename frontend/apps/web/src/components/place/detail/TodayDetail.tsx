@@ -526,3 +526,137 @@ export default function TodayDetail({
     </>
   );
 }
+
+// ── The place's day on Today's At home ──────────────────────
+// One Today on the web (founder, 2026-12-03): Today's At home shows everything this page shows, beside the briefing
+// and without what the two said twice, as the apps' At home does. These are this page's parts, drawn as here.
+
+type AnySection = { status: string; data?: unknown } | undefined;
+const isShown = (section: AnySection): boolean =>
+  !!section && (section.status === 'ready' || section.status === 'stale' || section.status === 'partial') && !!section.data;
+
+/** Whether the place has this part to show (so Today leaves the briefing's own copy of it out). */
+export function placeShows(intelligence: PlaceIntelligence, id: 'air_quality' | 'alerts'): boolean {
+  // Alerts count once the section is there at all: its "unavailable" card says so in place of the briefing's list.
+  return id === 'alerts' ? !!findPlaceSection(intelligence, 'alerts') : isShown(findPlaceSection(intelligence, id));
+}
+
+/** What the place adds to the briefing's sky: its wind, the hours ahead, the air, the home's outline, the block's lights. */
+export function placeSkyExtras(intelligence: PlaceIntelligence): Partial<TodaySkyInput> {
+  const weather = findPlaceSection(intelligence, 'weather');
+  const aqi = findPlaceSection(intelligence, 'air_quality');
+  const data = isShown(weather) ? weather!.data as PlaceWeatherData : null;
+  const air = isShown(aqi) ? aqi!.data as PlaceAirQualityData : null;
+  const yourHome = findPlaceSection(intelligence, 'your_home')?.data as PlaceYourHomeData | null | undefined;
+  const density = findPlaceSection(intelligence, 'block_density')?.data as PlaceBlockDensityData | null | undefined;
+  return {
+    ...(data ? { windMph: data.wind_mph, windFrom: data.wind_direction, hourly: data.hourly } : {}),
+    ...(air ? { air: { index: air.index, pollutant: air.dominant_pollutant } } : {}),
+    ...(yourHome?.house ? { house: yourHome.house } : {}),
+    ...(yourHome?.home_type ? { homeType: yourHome.home_type } : {}),
+    ...(density?.bucket ? { density: density.bucket } : {}),
+  };
+}
+
+/** The sky's chips the place adds after the briefing's high and low: feels like, and the wind from 15 mph. */
+export function placeWeatherChips(intelligence: PlaceIntelligence): string[] {
+  const weather = findPlaceSection(intelligence, 'weather');
+  if (!isShown(weather)) return [];
+  const data = weather!.data as PlaceWeatherData;
+  const chips: string[] = [];
+  if (data.feels_like_f != null) chips.push(`Feels like ${Math.round(data.feels_like_f)}°`);
+  if (data.wind_mph != null && Math.round(data.wind_mph) >= 15) chips.push(`Wind ${Math.round(data.wind_mph)} mph`);
+  return chips;
+}
+
+/** The hours ahead, under Today's sky. */
+export function PlaceDayHours({ intelligence }: { intelligence: PlaceIntelligence }) {
+  const weather = findPlaceSection(intelligence, 'weather');
+  return isShown(weather) ? <HourlyStrip data={weather!.data as PlaceWeatherData} /> : null;
+}
+
+/** Alerts: each active one (with Share), or "No active alerts", and where they come from. */
+export function PlaceDayAlerts({ intelligence }: { intelligence: PlaceIntelligence }) {
+  const alerts = findPlaceSection(intelligence, 'alerts');
+  if (!alerts) return null;
+  return (
+    <section aria-label="Alerts">
+      <DetailSectionLabel flush>Alerts</DetailSectionLabel>
+      {isShown(alerts) ? (
+        <AlertsCard data={alerts.data as PlaceAlertsData} town={alertTown(intelligence.place)} />
+      ) : (
+        <SectionCard icon={Check} title="Alerts" state={statusToState(alerts.status)} caption={alerts.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+      )}
+      {alerts.source ? <SourceNote name={alerts.source} asOf="live" /> : null}
+    </section>
+  );
+}
+
+/** Where "Coming up at home" comes from. */
+export function PlaceDayCalendarSource({ intelligence }: { intelligence: PlaceIntelligence }) {
+  const calendar = findPlaceSection(intelligence, 'address_calendar');
+  return calendar?.source ? <SourceNote name={calendar.source} asOf="next two weeks" /> : null;
+}
+
+/** The rest of the day outside: the next five days, "Good day to…", the air and the sun, each with its source. */
+export function PlaceDayConditions({ intelligence }: { intelligence: PlaceIntelligence }) {
+  const weather = findPlaceSection(intelligence, 'weather');
+  const goodDay = findPlaceSection(intelligence, 'good_day_to');
+  const aqi = findPlaceSection(intelligence, 'air_quality');
+  const sun = findPlaceSection(intelligence, 'sunrise_sunset');
+  const weatherData = isShown(weather) ? weather!.data as PlaceWeatherData : null;
+  const goodDayData = isShown(goodDay) ? goodDay!.data as PlaceGoodDayData : null;
+  return (
+    <>
+      {/* The sky and the hours ahead are at the top of At home; an unavailable reading shows there as the briefing's. */}
+      {weatherData && weatherData.daily.length > 0 ? (
+        <section aria-label="Forecast">
+          <DetailSectionLabel flush>Forecast</DetailSectionLabel>
+          <ForecastList data={weatherData} />
+          {weather?.source ? <SourceNote name={weather.source} asOf={fmtTime(weather.as_of) ? `as of ${fmtTime(weather.as_of)}` : undefined} /> : null}
+        </section>
+      ) : null}
+
+      {goodDayData && goodDayData.tiles.length > 0 ? (
+        <section aria-label="Good day to…">
+          <DetailSectionLabel flush>Good day to…</DetailSectionLabel>
+          <GoodDayRow data={goodDayData} />
+          {goodDay?.source ? <SourceNote name={goodDay.source} asOf={fmtTime(goodDay.as_of) ? `as of ${fmtTime(goodDay.as_of)}` : undefined} /> : null}
+        </section>
+      ) : null}
+
+      <section aria-label="Air quality">
+        <DetailSectionLabel flush>Air quality</DetailSectionLabel>
+        {isShown(aqi) ? (
+          <AqiCard data={aqi!.data as PlaceAirQualityData} />
+        ) : (
+          <SectionCard icon={Wind} title="Air quality" state={aqi ? statusToState(aqi.status) : 'unavailable'} caption={aqi?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+        )}
+        {aqi?.source ? <SourceNote name={aqi.source} asOf={fmtTime(aqi.as_of) ? `as of ${fmtTime(aqi.as_of)}` : undefined} /> : null}
+      </section>
+
+      <section aria-label="Sun">
+        <DetailSectionLabel flush>Sun</DetailSectionLabel>
+        {isShown(sun) ? (
+          <SunCard data={sun!.data as PlaceSunriseSunsetData} />
+        ) : (
+          <SectionCard icon={Sunrise} title="Sunrise & sunset" state={sun ? statusToState(sun.status) : 'unavailable'} caption={sun?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+        )}
+        {sun?.source ? <SourceNote name={sun.source} asOf={isShown(sun) ? fmtSunDay((sun!.data as PlaceSunriseSunsetData).sunrise) : undefined} /> : null}
+      </section>
+    </>
+  );
+}
+
+/** What is coming to this page next. */
+export function PlaceDayComingSoon() {
+  return (
+    <section aria-label="Coming soon">
+      <DetailSectionLabel flush>Coming soon</DetailSectionLabel>
+      <div className="flex flex-col gap-2">
+        <ComingSoonRow icon={Flower2} title="Allergen & pollen" sub="Tree, grass, and weed pollen counts" />
+        <ComingSoonRow icon={ZapOff} title="Power outages" sub="Live outage map for your block" />
+      </div>
+    </section>
+  );
+}

@@ -357,6 +357,9 @@ const createNextConfig = (phase) => ({
       // addresses do the same in the middleware, after its launch cuts and sign-in redirect.
       { source: '/app/hub', destination: '/app/place', permanent: false },
       { source: '/app/control-center', destination: '/app/place', permanent: false },
+      // One Today (founder, 2026-12-03): Place's Today page is Today's At home. A link that names one of your homes
+      // (?home=) still opens Place's page, which sends your main home's on to Today and keeps another home's.
+      { source: '/app/place/today', missing: [{ type: 'query', key: 'home' }], destination: '/app/today', permanent: false },
       { source: '/app/neighborhood', destination: '/app/nearby', permanent: false },
       { source: '/app/businesses/new', destination: '/app/business/new', permanent: false },
       { source: '/app/chat/new', destination: '/app/chat', permanent: false },

@@ -32,9 +32,13 @@ import { withoutLaunchCutTodayRows } from '@/lib/featureFlags';
 import { resolveWebNotificationPath } from '@/lib/notificationRoutes';
 import type { HubToday } from '@pantopus/types';
 import BallotTodaySection, { useBallotToday } from '@/components/ballot/BallotTodaySection';
-import { claimInReviewNote, claimsInReview, myClaimsQuery } from '@/lib/myHomes';
+import { claimInReviewNote, claimsInReview, myClaimsQuery, myHomesQuery } from '@/lib/myHomes';
 import { VerifyBanner } from '@/components/archetypes/place';
-import TodayDetail, { shareAlert } from '@/components/place/detail/TodayDetail';
+import TodayDetail, {
+  PlaceDayAlerts, PlaceDayCalendarSource, PlaceDayComingSoon, PlaceDayConditions, PlaceDayHours, placeShows, placeSkyExtras,
+  placeWeatherChips, shareAlert,
+} from '@/components/place/detail/TodayDetail';
+import { detailAddress } from '@/components/place/detail/sections';
 import AddressCalendarCard, { type PickupCardAsk } from '@/components/place/detail/AddressCalendarCard';
 import { TodayNeedsYouCard, TodayPickupQuestion, generalGarbageDate, generalSchedule, pickupKindsLine, webPathForNeed, type NeedsYouRow } from '@/components/hub/TodayHouse';
 import { useTodayHouse } from '@/lib/todayHouse';
@@ -47,7 +51,7 @@ import SkyCard from '@/components/sky/SkyCard';
 import type { TodaySkyInput } from '@/components/sky/todaySky';
 import { claimWaitingLabel } from '@/components/homes/ClaimApprovalChecklist';
 import { usePrimaryHome } from '@/lib/primaryHome';
-import { PLACE_FRESH_MS, gatedStaleTime, useAfterRecheck } from '@/lib/householdCopy';
+import { PLACE_FRESH_MS, gatedStaleTime, placeCopyGate, useAfterRecheck } from '@/lib/householdCopy';
 import { useHydrated } from '@/hooks/useHydrated';
 import ChristmasCountdown from '@/components/mailbox/cards/ChristmasCountdown';
 import SunCard from '@/components/sky/SunCard';
@@ -143,6 +147,13 @@ export default function HubTodayPage() {
   // The briefing's routes are the apps' (e.g. '/place/today', '/app/pulse'): open the web's page for each.
   const openRoute = (route: string) => {
     const to = resolveWebNotificationPath(route);
+    // Place's Today ('/place/today', e.g. "See your calendar") is this page now (one Today, 2026-12-03): go to its
+    // "Coming up at home" instead of opening the page again.
+    if (to === '/app/today') {
+      const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      document.getElementById(TODAY_COMING_UP_ID)?.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+      return;
+    }
     if (to) router.push(to);
   };
   // /app/today is a tab (bottom bar, sidebar): nothing to go back to. The Back
@@ -294,9 +305,25 @@ export default function HubTodayPage() {
   // The Weather box's sky: the briefing's own weather, sun times and clock. The kind of home comes from your primary
   // home, which the page already holds (first content, or the shell's read), when the briefing is about that home.
   // Guests and service providers get the scene's first house, as on the apps, where the Your Home section isn't theirs.
-  const primaryHome = usePrimaryHome({ enabled: false }).data?.home;
+  const primaryHome = usePrimaryHome({ enabled: hasToken && !!today && today.display_mode !== 'hidden' }).data?.home;
   const weather = briefing?.weather ?? null;
   const location = briefing?.location;
+  // One Today (founder, 2026-12-03): At home is also Place's Today page for your main home, as on the apps: the hours
+  // ahead, the forecast, "Good day to…", the air, the alerts and the sun, from the home's PlaceIntelligence (the same
+  // read and copy rule as Place, so going between the two is instant), with what both said only once.
+  const placeHomeId = briefing && !areaView && location?.source === 'primary_home' ? primaryHome?.id ?? null : null;
+  const homesList = useQuery({ ...myHomesQuery(), enabled: hasToken && !!placeHomeId });
+  const placeShowsCopy = placeCopyGate(homesList.data?.homes.find((home) => home.id === placeHomeId));
+  const placeQuery = useQuery({
+    queryKey: placeHomeId ? queryKeys.placeIntelligence(placeHomeId) : ['place', 'intelligence', 'none'],
+    queryFn: () => api.place.getPlaceIntelligence(placeHomeId as string),
+    enabled: hasToken && !!placeHomeId,
+    staleTime: gatedStaleTime(PLACE_FRESH_MS, placeShowsCopy),
+  });
+  const placeRead = useAfterRecheck(placeQuery, placeShowsCopy).data;
+  const placeIntel = placeHomeId ? placeRead ?? null : null;
+  // Its parts carry this browser's clock (the hours, "as of" times, the sun): drawn once hydrated, like the page's times.
+  const placeDay = hydrated ? placeIntel : null;
   const homeType = location?.source === 'primary_home' && primaryHome?.role_base !== 'guest' && primaryHome?.role_base !== 'service_provider'
     ? primaryHome?.home_type
     : null;
@@ -384,11 +411,12 @@ export default function HubTodayPage() {
     sunset: weather.sunset_utc,
     timeZone: location?.timezone,
     homeType,
+    ...(placeDay ? placeSkyExtras(placeDay) : {}),
     ...(houseOn ? {
       pickups: upcoming,
       objects: { mailbox: launchFeatures.mailbox, flagUp: mailWaiting > 0, note: needsRows.length > 0 },
     } : {}),
-  } : null), [weather, location?.timezone, homeType, houseOn, upcoming, mailWaiting, needsRows.length]);
+  } : null), [weather, location?.timezone, homeType, placeDay, houseOn, upcoming, mailWaiting, needsRows.length]);
   // The claimed address's public Today (the server's view for an open claim) under the claim's status;
   // the Place page reads the same copy. A refusal (an older server, a closed Home) keeps the claim's note.
   const claimTodayQuery = useQuery({
@@ -473,7 +501,7 @@ export default function HubTodayPage() {
     // Two panes fill the window under the app's header exactly (the shell's main already sits below it), so the page
     // itself never scrolls; the panes do.
     <div className={`bg-app ${split ? 'min-h-[calc(100dvh-3.5rem)]' : 'min-h-screen pb-16'}`}>
-      <div className={split ? 'mx-auto max-w-[1480px] lg:px-6' : reading ? 'max-w-3xl mx-auto sm:px-4 sm:py-6' : 'max-w-3xl mx-auto px-4 py-6'}>
+      <div className={split ? 'mx-auto max-w-[1480px] lg:px-6' : reading ? 'max-w-3xl mx-auto sm:px-4 sm:py-6' : `max-w-3xl mx-auto px-4 py-6${placeDay && !showAround && !loneStory ? ' xl:max-w-[1200px]' : ''}`}>
         {split ? null : todayTop}
         {loneStory && routeStory ? (
           <div className="sm:border sm:border-app">
@@ -599,8 +627,10 @@ export default function HubTodayPage() {
           </div>
         )}
 
-        {/* Content */}
+        {/* Content. With the home's day (one Today, 2026-12-03), two columns on a wide window, as the apps lay out the
+            open iPhone Duo and iPad: the day at home beside the day outside; one column in that order below. */}
         {!loading && !error && briefing && (
+          <div className={placeDay ? 'space-y-4 xl:grid xl:grid-cols-[minmax(0,7fr)_minmax(0,6fr)] xl:items-start xl:gap-6 xl:space-y-0' : 'space-y-4'}>
           <div className="space-y-4">
             {/* Main card */}
             <div className="rounded-2xl border border-app bg-surface dark:bg-surface-dark overflow-hidden">
@@ -608,7 +638,7 @@ export default function HubTodayPage() {
               <div className="flex items-center justify-between px-5 pt-4">
                 <div className="flex items-center gap-1.5 text-xs text-app-text-muted">
                   <MapPin className="w-3.5 h-3.5" />
-                  <span className="truncate">{briefing.location.label}</span>
+                  <span className="truncate">{placeIntel ? detailAddress(placeIntel.place) : briefing.location.label}</span>
                 </div>
                 <span className="text-[11px] text-app-text-muted">
                   {hydrated ? `Updated ${freshnessLabel(briefing.fetched_at)}` : null}
@@ -622,7 +652,10 @@ export default function HubTodayPage() {
                   at={Date.parse(briefing.fetched_at)}
                   temp={briefing.weather.current_temp_f}
                   label={briefing.weather.condition_label}
-                  chips={briefing.weather.high_f != null && briefing.weather.low_f != null ? [`H ${briefing.weather.high_f}° · L ${briefing.weather.low_f}°`] : []}
+                  chips={[
+                    ...(briefing.weather.high_f != null && briefing.weather.low_f != null ? [`H ${briefing.weather.high_f}° · L ${briefing.weather.low_f}°`] : []),
+                    ...(placeDay ? placeWeatherChips(placeDay) : []),
+                  ]}
                   className="mt-3 mb-4"
                   presses={presses}
                 />
@@ -650,7 +683,7 @@ export default function HubTodayPage() {
               )}
 
               {/* AQI */}
-              {briefing.aqi?.is_noteworthy && (
+              {briefing.aqi?.is_noteworthy && !(placeIntel && placeShows(placeIntel, 'air_quality')) && (
                 <div className="mx-5 mb-4 flex items-center gap-2 px-3 py-2 rounded-lg bg-orange-50 dark:bg-orange-900/20">
                   <Wind className="w-4 h-4 text-orange-500 dark:text-orange-400" />
                   <span className="text-sm font-semibold text-orange-700 dark:text-orange-400">
@@ -689,6 +722,9 @@ export default function HubTodayPage() {
               )}
             </div>
 
+            {/* The hours ahead, under the sky (Place's Today page) */}
+            {placeDay ? <PlaceDayHours intelligence={placeDay} /> : null}
+
             {/* The house on Today: the question that is already answered, then what needs you, in words */}
             {question ? (
               <TodayPickupQuestion event={question} saving={savingQuestion} error={questionError}
@@ -711,7 +747,9 @@ export default function HubTodayPage() {
                 </button>
               </div>
             )}
-            {!alertsUnavailable && briefing.alerts.length > 0 && (
+            {/* The home's alerts with "No active alerts" (Place's Today page), else the briefing's */}
+            {!alertsUnavailable && placeDay ? <PlaceDayAlerts intelligence={placeDay} /> : null}
+            {!alertsUnavailable && !(placeIntel && placeShows(placeIntel, 'alerts')) && briefing.alerts.length > 0 && (
               <div className="space-y-2">
                 {briefing.alerts.map((alert) => (
                   <div
@@ -760,8 +798,14 @@ export default function HubTodayPage() {
               <section id={TODAY_COMING_UP_ID} aria-labelledby="today-coming-up" className="scroll-mt-24">
                 <h2 id="today-coming-up" className="mb-2 px-1 text-base font-bold text-app-text">Coming up at home</h2>
                 <AddressCalendarCard homeId={calendarHomeId} data={homeCalendar.data.calendar} onToday ask={pickupAsk} />
+                {placeDay ? <PlaceDayCalendarSource intelligence={placeDay} /> : null}
               </section>
             ) : null}
+          </div>
+
+          <div className="space-y-4">
+            {/* The day outside (Place's Today page): the next five days, "Good day to…", the air and the sun */}
+            {placeDay ? <PlaceDayConditions intelligence={placeDay} /> : null}
 
             {/* Seasonal tip — only when the ranked signals did not already
                 surface it as a card (they usually do; showing both read as
@@ -826,11 +870,13 @@ export default function HubTodayPage() {
               </div>
             )}
 
+            {placeDay ? <PlaceDayComingSoon /> : null}
+
             {/* Your area's city ends with the way to the rest of Today */}
             {areaView ? <TodayAreaAddAddress onAdd={() => router.push(ADDRESS_FIRST_PATH)} /> : null}
 
-            {/* Meta footer */}
-            {briefing.meta.providers_used.length > 0 && (
+            {/* Meta footer; with the home's day each part names its own source instead */}
+            {!placeDay && briefing.meta.providers_used.length > 0 && (
               <div className="text-[11px] text-app-text-muted px-1">
                 Sources: {briefing.meta.providers_used.map((p) => PROVIDER_NAMES[p] ?? p).join(', ')}
                 {briefing.meta.partial_failures.length > 0 && (
@@ -838,6 +884,7 @@ export default function HubTodayPage() {
                 )}
               </div>
             )}
+          </div>
           </div>
         )}
         </div>
