@@ -25,10 +25,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,6 +56,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -657,7 +663,21 @@ private fun MediaHero(
         val item = items[pager.currentPage.coerceIn(items.indices)]
         val opens = ExternalLinks.isWeb(item.link)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            Row(
+            // "Photo: KGW News · Shown from kgw.com ↗": the arrow follows the last word, also when the credit wraps.
+            val credit = listOfNotNull(photoCredit(item.credit), item.license.takeIf { it.isNotBlank() }).joinToString(" · ")
+            Text(
+                text =
+                    buildAnnotatedString {
+                        append(credit)
+                        if (opens) {
+                            append(" ")
+                            appendInlineContent(CREDIT_ARROW, "↗")
+                        }
+                    },
+                inlineContent = if (opens) creditArrow(colors.primary) else emptyMap(),
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = if (opens) colors.inkSecondary else colors.inkMuted,
                 modifier =
                     Modifier
                         .weight(1f)
@@ -667,33 +687,27 @@ private fun MediaHero(
                                     .heightIn(min = 32.dp)
                                     .clickable(role = Role.Button, onClickLabel = "Open the photo's article") {
                                         openOutside(context, item.link)
-                                    }
+                                    }.wrapContentHeight(Alignment.CenterVertically)
                             } else {
                                 Modifier
                             },
                         ).testTag("storyReader.photoCredit"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-            ) {
-                Text(
-                    text = listOfNotNull(photoCredit(item.credit), item.license.takeIf { it.isNotBlank() }).joinToString(" · "),
-                    fontSize = 12.sp,
-                    color = if (opens) colors.inkSecondary else colors.inkMuted,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (opens) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.ArrowUpRight,
-                        contentDescription = null,
-                        size = 14.dp,
-                        tint = colors.primary,
-                    )
-                }
-            }
+            )
             if (items.size > 1) PageDots(count = items.size, current = pager.currentPage)
         }
     }
 }
+
+private const val CREDIT_ARROW = "creditArrow"
+
+/** The ↗ after a photo credit that opens the photo's article (an icon placed in the text, so it follows the last word). */
+private fun creditArrow(tint: Color): Map<String, InlineTextContent> =
+    mapOf(
+        CREDIT_ARROW to
+            InlineTextContent(Placeholder(14.sp, 14.sp, PlaceholderVerticalAlign.TextCenter)) {
+                PantopusIconImage(icon = PantopusIcon.ArrowUpRight, contentDescription = null, size = 14.dp, tint = tint)
+            },
+    )
 
 @Composable
 private fun PageDots(
