@@ -6208,7 +6208,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     // Unfolding a foldable (or widening the window) while reading pushed: the same story moves to the right
                     // of Today's 2-pane split, when Today is underneath.
                     var showing by rememberSaveable { mutableStateOf<String?>(null) }
-                    val todayEntry = remember(entry) { runCatching { navController.getBackStackEntry(PantopusRoute.Today.path) }.getOrNull() }
+                    val todayEntry =
+                        remember(entry) { runCatching { navController.getBackStackEntry(PantopusRoute.Today.path) }.getOrNull() }
                     val today: TodayTabViewModel? = todayEntry?.let { hiltViewModel(it) }
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val wide = maxWidth >= TWO_PANE_MIN_WIDTH && maxHeight >= TWO_PANE_MIN_HEIGHT

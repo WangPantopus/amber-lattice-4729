@@ -19,6 +19,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/** The briefing lists at most this many local briefs (`CONTRACT.md` §3.5). */
+private const val MAX_LOCAL_BRIEFS = 2
+
 /**
  * P1-F — projects the orchestrated `/api/hub/today` payload onto
  * [TodayDetailContent] (mirrors the iOS `TodayDetailViewModel` mapping). The
@@ -28,9 +31,6 @@ import kotlin.math.roundToInt
  * (the list itself stays empty).
  */
 @Suppress("TooManyFunctions")
-/** The briefing lists at most this many local briefs (`CONTRACT.md` §3.5). */
-private const val MAX_LOCAL_BRIEFS = 2
-
 object TodayDetailMapper {
     /**
      * When [briefing] is present (a push tap carrying

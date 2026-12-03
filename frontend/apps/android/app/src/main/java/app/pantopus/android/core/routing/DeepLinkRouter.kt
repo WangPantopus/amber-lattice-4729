@@ -61,6 +61,9 @@ object DeepLinkRouter {
     private val PLACE_DETAIL_SLUGS =
         setOf("today", "your-home", "risk", "block", "money", "civic", "identity")
 
+    /** `/news/<state>/<city>/<slug>`: a public story page's path has four parts. */
+    private const val NEWS_STORY_SEGMENTS = 4
+
     /** A mail or message id in a notification link (a UUID). */
     private val MAIL_UUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
@@ -994,7 +997,7 @@ object DeepLinkRouter {
                     else -> Destination.Unknown(raw)
                 }
             // A public story page, `/news/<state>/<city>/<slug>` (`statewide` is a state's own city slug).
-            "news" -> if (segments.size == 4) Destination.AroundStory(segments[3]) else Destination.Unknown(raw)
+            "news" -> if (segments.size == NEWS_STORY_SEGMENTS) Destination.AroundStory(segments.last()) else Destination.Unknown(raw)
             "assistant" ->
                 if (segments.size == 1) {
                     Destination.Assistant(

@@ -92,7 +92,8 @@ class TodayDetailViewModel
                                 if (!payload.isRenderable && !hasStoredSummary) {
                                     TodayDetailUiState.Error("Today's briefing isn't available right now.")
                                 } else {
-                                    val content = TodayDetailMapper.fromPayload(payload, briefing, storedLocalBriefs = delivery?.localBriefs)
+                                    val content =
+                                        TodayDetailMapper.fromPayload(payload, briefing, storedLocalBriefs = delivery?.localBriefs)
                                     if (content.isAlert) {
                                         TodayDetailUiState.Alert(content)
                                     } else {

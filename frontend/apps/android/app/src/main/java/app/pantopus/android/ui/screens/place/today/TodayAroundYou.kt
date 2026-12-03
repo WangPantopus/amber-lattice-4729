@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.place.today
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.aroundyou.AroundYouMagazineDto
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.saved_places.AroundYouDto
 import app.pantopus.android.data.api.models.saved_places.AroundYouItemDto
@@ -211,44 +213,17 @@ internal fun TodayAroundYouHost(
                 selectedStoryId = magazineUi.selectedStoryId,
                 listState = magazineListState,
                 actions =
-                    MagazineActions(
-                        onOpenStory = { story, order -> magazineUi.onOpenStory(story.id, story, order) },
-                        onOpenAlert = { alert ->
-                            val id = alert.storyId
-                            if (id != null) {
-                                magazineUi.onOpenStory(id, magazine.allStories.firstOrNull { it.id == id }, emptyList())
-                            } else {
-                                openOutside(context, alert.url)
-                            }
+                    magazineActions(
+                        magazine = magazine,
+                        ui = magazineUi,
+                        controller = controller,
+                        context = context,
+                        shareLink = { link, onCompleted ->
+                            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && shareText(link, onCompleted)
                         },
-                        onOpenUpcoming = { item ->
-                            val id = item.storyId
-                            if (id != null) {
-                                magazineUi.onOpenStory(id, magazine.allStories.firstOrNull { it.id == id }, emptyList())
-                            } else {
-                                openOutside(context, item.url)
-                            }
-                        },
-                        onAddToCalendar = { item -> if (!addToCalendar(context, item)) onToast("No calendar app on this phone.") },
-                        menu =
-                            StoryMenuActions(
-                                onToggleSave = { story -> story.postKey?.let { controller?.toggleSave(it) } },
-                                onRepost = { story -> story.postKey?.let { controller?.openRepostChooser(it) } },
-                                onShare = { story ->
-                                    val url = story.shareUrl
-                                    val postId = story.postKey
-                                    when {
-                                        url != null -> context.shareText("${story.headline}\n$url")
-                                        postId != null && controller != null ->
-                                            controller.shareExternally(postId) { link, onCompleted ->
-                                                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && shareText(link, onCompleted)
-                                            }
-                                        else -> onToast("This story can’t be shared yet.")
-                                    }
-                                },
-                                onMute = { story -> magazineUi.onSetMutedTopics(muted + story.topic) },
-                                canMute = { story -> story.topic in mutable },
-                            ),
+                        onToast = onToast,
+                        muted = muted,
+                        mutable = mutable,
                     ),
             )
         } else {
@@ -312,6 +287,60 @@ internal fun TodayAroundYouHost(
     AroundYouRepostChooser(controller, cards, onQuotePost)
     reportingId?.let { id ->
         ProfilePostReportDialog(onReport = { reason -> controller.report(id, reason) }, onDismiss = { controller.cancelReport() })
+    }
+}
+
+/** What the magazine's taps do: open stories and alerts, add events to the calendar, and a story's long-press menu. */
+@Suppress("LongParameterList")
+private fun magazineActions(
+    magazine: AroundYouMagazineDto,
+    ui: MagazineHostUi,
+    controller: ProfilePostCards?,
+    context: Context,
+    /** Opens the share sheet with a post's link; false when it couldn't. */
+    shareLink: (String, () -> Unit) -> Boolean,
+    onToast: (String) -> Unit,
+    muted: Set<String>,
+    mutable: Set<String>,
+): MagazineActions {
+    // An alert or a calendar card opens its story when it has one, else its page outside the app.
+    val openStoryOr: (String?, String?) -> Unit = { storyId, url ->
+        if (storyId != null) {
+            ui.onOpenStory(storyId, magazine.allStories.firstOrNull { it.id == storyId }, emptyList())
+        } else {
+            openOutside(context, url)
+        }
+    }
+    return MagazineActions(
+        onOpenStory = { story, order -> ui.onOpenStory(story.id, story, order) },
+        onOpenAlert = { alert -> openStoryOr(alert.storyId, alert.url) },
+        onOpenUpcoming = { item -> openStoryOr(item.storyId, item.url) },
+        onAddToCalendar = { item -> if (!addToCalendar(context, item)) onToast("No calendar app on this phone.") },
+        menu =
+            StoryMenuActions(
+                onToggleSave = { story -> story.postKey?.let { controller?.toggleSave(it) } },
+                onRepost = { story -> story.postKey?.let { controller?.openRepostChooser(it) } },
+                onShare = { story -> shareStory(story, context, controller, shareLink, onToast) },
+                onMute = { story -> ui.onSetMutedTopics(muted + story.topic) },
+                canMute = { story -> story.topic in mutable },
+            ),
+    )
+}
+
+/** Share: the story's public page when it has one, else its post's link (checked by the server first). */
+private fun shareStory(
+    story: StoryCardDto,
+    context: Context,
+    controller: ProfilePostCards?,
+    shareLink: (String, () -> Unit) -> Boolean,
+    onToast: (String) -> Unit,
+) {
+    val url = story.shareUrl
+    val postId = story.postKey
+    when {
+        url != null -> context.shareText("${story.headline}\n$url")
+        postId != null && controller != null -> controller.shareExternally(postId, shareLink)
+        else -> onToast("This story can’t be shared yet.")
     }
 }
 

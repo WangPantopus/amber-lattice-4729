@@ -187,7 +187,11 @@ internal class AroundYouLists(
         _state.value =
             now.copy(
                 posts = now.posts.map { if (it.id == post.id) it.after(post) else it },
-                stories = now.stories.map { story -> story.post?.takeIf { it.id == post.id }?.let { story.copy(post = it.after(post)) } ?: story },
+                stories =
+                    now.stories.map {
+                            story ->
+                        story.post?.takeIf { it.id == post.id }?.let { story.copy(post = it.after(post)) } ?: story
+                    },
             )
         showCards(revision())
     }

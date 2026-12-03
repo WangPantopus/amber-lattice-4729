@@ -92,8 +92,18 @@ internal fun MagazineTopicsSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
                 ) {
-                    Text(topic.label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appText, modifier = Modifier.weight(1f))
-                    Text(if (on) "On" else "Muted", fontSize = 14.sp, color = if (on) PantopusColors.success else PantopusColors.appTextMuted)
+                    Text(
+                        topic.label,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = PantopusColors.appText,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        if (on) "On" else "Muted",
+                        fontSize = 14.sp,
+                        color = if (on) PantopusColors.success else PantopusColors.appTextMuted,
+                    )
                     // The row is the control (one TalkBack node); the switch only draws its state.
                     Switch(
                         checked = on,

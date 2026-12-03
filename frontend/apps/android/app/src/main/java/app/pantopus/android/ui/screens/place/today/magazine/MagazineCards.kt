@@ -259,7 +259,14 @@ internal fun MagazineLeadCard(
             StoryMetaLine(story, extra = story.timelineCount.takeIf { it > 1 }?.let { "$it updates" })
             Text(story.headline, style = MagazineLeadHeadline, color = PantopusColors.appText)
             story.dek?.takeIf { it.isNotBlank() }?.let {
-                Text(it, fontSize = 15.sp, lineHeight = 22.sp, color = PantopusColors.appTextSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(
+                    it,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    color = PantopusColors.appTextSecondary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
@@ -267,14 +274,24 @@ internal fun MagazineLeadCard(
                 if (counts.replies > 0) CountText("💬 ${counts.replies} ${if (counts.replies == 1) "local" else "locals"}")
                 if (counts.reposts > 0) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        PantopusIconImage(icon = PantopusIcon.ArrowsRepeat, contentDescription = null, size = 14.dp, tint = PantopusColors.appTextSecondary)
+                        PantopusIconImage(
+                            icon = PantopusIcon.ArrowsRepeat,
+                            contentDescription = null,
+                            size = 14.dp,
+                            tint = PantopusColors.appTextSecondary,
+                        )
                         CountText("${counts.reposts}")
                     }
                 }
                 Spacer(Modifier.weight(1f))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Read brief", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = PantopusColors.primary600)
-                    PantopusIconImage(icon = PantopusIcon.ArrowRight, contentDescription = null, size = 15.dp, tint = PantopusColors.primary600)
+                    PantopusIconImage(
+                        icon = PantopusIcon.ArrowRight,
+                        contentDescription = null,
+                        size = 15.dp,
+                        tint = PantopusColors.primary600,
+                    )
                 }
             }
         }
@@ -317,7 +334,14 @@ internal fun MagazineStoryRow(
                 StoryMetaLine(story, extra = story.updatedLabel(nowMs))
                 Text(story.headline, style = MagazineRowHeadline, color = PantopusColors.appText)
                 story.dek?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        it,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = PantopusColors.appTextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 // Counts only once there are some: a row of zeros is noise.
                 if (counts.reactions > 0 || counts.replies > 0 || story.isOfficial) {
@@ -325,7 +349,13 @@ internal fun MagazineStoryRow(
                         if (counts.reactions > 0) CountText("${counts.reactionEmoji} ${counts.reactions}")
                         if (counts.replies > 0) CountText("💬 ${counts.replies} ${if (counts.replies == 1) "reply" else "replies"}")
                         if (story.isOfficial) {
-                            Text("Official brief", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.success, maxLines = 1)
+                            Text(
+                                "Official brief",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PantopusColors.success,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
@@ -400,7 +430,14 @@ internal fun MagazineTile(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(top, fontSize = if (hero.kind == StoryHeroDto.KIND_MAP) 18.sp else 16.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, textAlign = TextAlign.Center)
+        Text(
+            top,
+            fontSize = if (hero.kind == StoryHeroDto.KIND_MAP) 18.sp else 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+        )
         if (bottom.isNotBlank()) {
             Text(bottom, fontSize = 12.sp, color = PantopusColors.appTextSecondary, maxLines = 1, textAlign = TextAlign.Center)
         }
@@ -443,12 +480,35 @@ private fun MagazineHeroPreview(
                 LiteMap(lat, lng, pinColor(hero.tone))
                 Column(
                     // The place sits above the map's own logo (bottom left), which must stay in view.
-                    modifier = Modifier.fillMaxSize().padding(start = Spacing.s3, end = Spacing.s3, top = Spacing.s3, bottom = MAP_LOGO_CLEARANCE),
+                    modifier =
+                        Modifier.fillMaxSize().padding(
+                            start = Spacing.s3,
+                            end = Spacing.s3,
+                            top = Spacing.s3,
+                            bottom = MAP_LOGO_CLEARANCE,
+                        ),
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
                     hero.distanceLabel?.takeIf { it.isNotBlank() }?.let { MapPill(it, dot = pinColor(hero.tone), dark = false) }
                         ?: Spacer(Modifier.height(1.dp))
                     hero.label?.takeIf { it.isNotBlank() }?.let { MapPill(it, dot = null, dark = true) }
+                }
+                // An OpenStreetMap landmark's credit, bottom right (the map's own logo is bottom left).
+                hero.attribution?.takeIf { it.isNotBlank() }?.let { credit ->
+                    Text(
+                        text = credit,
+                        fontSize = 10.sp,
+                        color = PantopusColors.appTextSecondary,
+                        maxLines = 1,
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(Spacing.s2)
+                                .clip(RoundedCornerShape(Radii.sm))
+                                .background(PantopusColors.appSurface.copy(alpha = 0.85f))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                .testTag("aroundYouLeadMapAttribution"),
+                    )
                 }
             }
         }
@@ -465,9 +525,24 @@ private fun MagazineHeroPreview(
                 verticalArrangement = Arrangement.spacedBy(Spacing.s1),
             ) {
                 hero.eyebrow?.takeIf { it.isNotBlank() }?.let {
-                    Text(it.uppercase(Locale.getDefault()), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = accent)
+                    Text(
+                        it.uppercase(Locale.getDefault()),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        color = accent,
+                    )
                 }
-                hero.value?.let { Text(it, fontFamily = EditorialSerif, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appText) }
+                hero.value?.let {
+                    Text(
+                        it,
+                        fontFamily = EditorialSerif,
+                        fontSize = 30.sp,
+                        lineHeight = 36.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = PantopusColors.appText,
+                    )
+                }
                 hero.subValue?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 14.sp, color = PantopusColors.appTextSecondary) }
             }
         }
@@ -478,19 +553,36 @@ private fun MagazineHeroPreview(
                 return
             }
             Box(modifier = Modifier.fillMaxWidth().height(176.dp).clip(shape)) {
-                AsyncImage(model = item.url, contentDescription = item.alt.ifBlank { null }, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(
+                    model = item.url,
+                    contentDescription =
+                        item.alt.ifBlank {
+                            null
+                        },
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 if (item.credit.isNotBlank()) {
                     Text(
                         item.credit,
                         fontSize = 11.sp,
                         color = PantopusColors.appTextInverse,
-                        modifier = Modifier.align(Alignment.BottomStart).background(PantopusColors.appText.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                        modifier =
+                            Modifier.align(
+                                Alignment.BottomStart,
+                            ).background(PantopusColors.appText.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
             }
         }
         // The card's own headline follows, so a callout that only repeats it is left out (as on the web).
-        else -> MastheadPreview(hero.eyebrow ?: story.topicWords, hero.callout?.takeUnless { it.repeats(story.headline) }, hero.caption, shape)
+        else ->
+            MastheadPreview(
+                hero.eyebrow ?: story.topicWords,
+                hero.callout?.takeUnless { it.repeats(story.headline) },
+                hero.caption,
+                shape,
+            )
     }
 }
 
@@ -519,13 +611,34 @@ private fun MastheadPreview(
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         eyebrow?.takeIf { it.isNotBlank() }?.let {
-            Text(it.uppercase(Locale.getDefault()), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = paper.mastheadEyebrow)
+            Text(
+                it.uppercase(Locale.getDefault()),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.4.sp,
+                color = paper.mastheadEyebrow,
+            )
         }
         callout?.takeIf { it.isNotBlank() }?.let {
-            Text(it, fontFamily = EditorialSerif, fontSize = 26.sp, lineHeight = 32.sp, color = paper.mastheadInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                it,
+                fontFamily = EditorialSerif,
+                fontSize = 26.sp,
+                lineHeight = 32.sp,
+                color = paper.mastheadInk,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         caption?.takeIf { it.isNotBlank() }?.let {
-            Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = paper.mastheadInk.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                it,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = paper.mastheadInk.copy(alpha = 0.85f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -538,16 +651,24 @@ private fun LiteMap(
     pin: Color,
 ) {
     val context = LocalContext.current
-    val camera = rememberCameraPositionState(key = "$lat,$lng") { position = CameraPosition.fromLatLngZoom(LatLng(lat, lng), LEAD_MAP_ZOOM) }
+    val camera =
+        rememberCameraPositionState(key = "$lat,$lng") { position = CameraPosition.fromLatLngZoom(LatLng(lat, lng), LEAD_MAP_ZOOM) }
     val options = remember { GoogleMapOptions().liteMode(true) }
-    val properties = remember(context) { MapProperties(mapStyleOptions = MapStyleOptions.loadRawResourceStyle(context, R.raw.nearby_map_style)) }
+    val properties =
+        remember(context) { MapProperties(mapStyleOptions = MapStyleOptions.loadRawResourceStyle(context, R.raw.nearby_map_style)) }
     Box(modifier = Modifier.fillMaxSize().clearAndSetSemantics {}) {
         GoogleMap(
             modifier = Modifier.fillMaxSize(),
             cameraPositionState = camera,
             googleMapOptionsFactory = { options },
             properties = properties,
-            uiSettings = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false, scrollGesturesEnabled = false, zoomGesturesEnabled = false),
+            uiSettings =
+                MapUiSettings(
+                    zoomControlsEnabled = false,
+                    mapToolbarEnabled = false,
+                    scrollGesturesEnabled = false,
+                    zoomGesturesEnabled = false,
+                ),
             onMapClick = null,
         )
         Box(
@@ -586,7 +707,13 @@ internal fun MapPill(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         dot?.let { Box(Modifier.size(8.dp).clip(RoundedCornerShape(Radii.pill)).background(it)) }
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (dark) PantopusColors.appTextInverse else PantopusColors.appText, maxLines = 1)
+        Text(
+            text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (dark) PantopusColors.appTextInverse else PantopusColors.appText,
+            maxLines = 1,
+        )
     }
 }
 
@@ -635,17 +762,35 @@ internal fun MagazineUpcomingCard(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = PantopusColors.primary700,
-                modifier = Modifier.clip(RoundedCornerShape(Radii.md)).background(PantopusColors.primary50).padding(horizontal = 8.dp, vertical = 3.dp),
+                modifier =
+                    Modifier.clip(
+                        RoundedCornerShape(Radii.md),
+                    ).background(PantopusColors.primary50).padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
-        Text(item.title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            item.title,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = PantopusColors.appText,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         item.placeLabel?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.weight(1f, fill = false))
         Box(Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            Text(item.sourceName, fontSize = 12.sp, color = PantopusColors.appTextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(
+                item.sourceName,
+                fontSize = 12.sp,
+                color = PantopusColors.appTextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             Text(
                 "+ Cal",
                 fontSize = 13.sp,
@@ -655,7 +800,11 @@ internal fun MagazineUpcomingCard(
                     Modifier
                         .clip(RoundedCornerShape(Radii.md))
                         .background(PantopusColors.primary50)
-                        .combinedClickable(role = Role.Button, onClickLabel = "Add ${item.title} to your calendar", onClick = onAddToCalendar)
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClickLabel = "Add ${item.title} to your calendar",
+                            onClick = onAddToCalendar,
+                        )
                         .heightIn(min = 36.dp)
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                         .testTag("aroundYouAddToCalendar_${item.id}")
@@ -691,10 +840,24 @@ internal fun MagazineStateCard(
                 .semantics(mergeDescendants = true) { this.selected = selected },
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        Text(outletLine, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary600, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            outletLine,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.primary600,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text(story.headline, style = MagazineShelfHeadline, color = PantopusColors.appText, maxLines = 4, overflow = TextOverflow.Ellipsis)
         story.dek?.takeIf { it.isNotBlank() }?.let {
-            Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(
+                it,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = PantopusColors.appTextSecondary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -738,6 +901,16 @@ internal fun MagazineCoverageFooter(
                 .testTag("aroundYouCoverage"),
     )
 }
+
+/** What the magazine's taps do. */
+internal data class MagazineActions(
+    /** A story, and the list it was opened from (the reader moves through it in this order). */
+    val onOpenStory: (StoryCardDto, List<StoryCardDto>) -> Unit,
+    val onOpenAlert: (MagazineAlertDto) -> Unit,
+    val onOpenUpcoming: (MagazineUpcomingDto) -> Unit,
+    val onAddToCalendar: (MagazineUpcomingDto) -> Unit,
+    val menu: StoryMenuActions,
+)
 
 /** What a long press (or TalkBack's actions) offers on a story: Save, Repost, Share and Mute <topic>. */
 internal data class StoryMenuActions(
@@ -794,12 +967,20 @@ private fun Modifier.storySemantics(
         val actions =
             buildList {
                 if (story.post != null) {
-                    add(CustomAccessibilityAction(if (counts.saved) "Remove from saved" else "Save") { menu.onToggleSave(story).let { true } })
+                    add(
+                        CustomAccessibilityAction(
+                            if (counts.saved) "Remove from saved" else "Save",
+                        ) { menu.onToggleSave(story).let { true } },
+                    )
                     add(CustomAccessibilityAction(if (counts.reposted) "Undo repost" else "Repost") { menu.onRepost(story).let { true } })
                 }
                 add(CustomAccessibilityAction("Share") { menu.onShare(story).let { true } })
                 val mute = menu.onMute
-                if (mute != null && menu.canMute(story)) add(CustomAccessibilityAction("Mute ${story.topicWords}") { mute(story).let { true } })
+                if (mute != null && menu.canMute(story)) {
+                    add(
+                        CustomAccessibilityAction("Mute ${story.topicWords}") { mute(story).let { true } },
+                    )
+                }
             }
         customActions = actions
     }

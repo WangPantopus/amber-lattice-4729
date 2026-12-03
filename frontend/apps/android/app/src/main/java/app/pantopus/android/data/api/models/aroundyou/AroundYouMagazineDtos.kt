@@ -201,6 +201,10 @@ data class StoryHeroDto(
     @Json(name = "distance_miles") val distanceMiles: Double? = null,
     /** "2.1 mi from your area". */
     @Json(name = "distance_label") val distanceLabel: String? = null,
+    /** Where the pin came from: `osm` (a landmark) or `mapbox` (an address, intersection or part of town). */
+    val source: String? = null,
+    /** "© OpenStreetMap contributors": shown in the map's footer whenever it is sent (the tiles don't credit it). */
+    val attribution: String? = null,
     val eyebrow: String? = null,
     val value: String? = null,
     @Json(name = "sub_value") val subValue: String? = null,

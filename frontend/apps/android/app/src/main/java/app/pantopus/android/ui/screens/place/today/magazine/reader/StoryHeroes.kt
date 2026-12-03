@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -53,6 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -142,6 +144,7 @@ internal fun mergedHero(
     return base.copy(
         distanceMiles = base.distanceMiles ?: cardHero.distanceMiles,
         distanceLabel = base.distanceLabel ?: cardHero.distanceLabel,
+        attribution = base.attribution ?: cardHero.attribution,
     )
 }
 
@@ -193,74 +196,86 @@ private fun MapHero(
     val spoken =
         listOfNotNull(hero.label?.let { "Map of $it" } ?: "Map", hero.distanceLabel, hero.corridorLabel)
             .joinToString(". ")
-    Box(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .height(height)
-                .clip(shape)
-                .border(1.dp, colors.border, shape)
-                .background(colors.surfaceSunken)
-                .testTag("storyMap"),
-    ) {
-        StaticStoryMap(lat, lng, zoom, colors.isDark)
-        val ring = hero.radiusM?.let { (it / metersPerDp(lat, zoom)).toFloat() }
-        PinOverlay(tone = tone, ringDp = ring, modifier = Modifier.matchParentSize())
-        // The whole map is one control: directions to the spot.
+    // The map, then the pin's credit when the server sends one (an OpenStreetMap landmark: the tiles don't credit it).
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
         Box(
             modifier =
                 Modifier
-                    .matchParentSize()
-                    .clickable(role = Role.Button, onClickLabel = "Get directions") { openDirections(context, lat, lng, hero.label) }
-                    .semantics { contentDescription = spoken },
-        )
-        Row(
-            modifier = Modifier.align(Alignment.TopStart).padding(Spacing.s3),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-        ) {
-            hero.distanceLabel?.takeIf { it.isNotBlank() }?.let { MapPill(it, dot = tone) }
-        }
-        // The place and Expand sit above the map's Google logo, which must stay visible (Maps terms).
-        Row(
-            modifier =
-                Modifier
-                    .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = Spacing.s3, end = Spacing.s3, bottom = MAP_LOGO_CLEARANCE),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                    .height(height)
+                    .clip(shape)
+                    .border(1.dp, colors.border, shape)
+                    .background(colors.surfaceSunken)
+                    .testTag("storyMap"),
         ) {
-            Box(modifier = Modifier.weight(1f)) {
-                hero.label?.takeIf { it.isNotBlank() }?.let { label ->
-                    Text(
-                        text = label,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (colors.isDark) colors.ink else colors.surface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(Radii.md))
-                                .background(if (colors.isDark) colors.surfaceRaised else colors.ink.copy(alpha = 0.86f))
-                                .padding(horizontal = Spacing.s3, vertical = 6.dp)
-                                .clearAndSetSemantics { },
-                    )
-                }
-            }
-            Text(
-                text = "Expand",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.primary,
+            StaticStoryMap(lat, lng, zoom, colors.isDark)
+            val ring = hero.radiusM?.let { (it / metersPerDp(lat, zoom)).toFloat() }
+            PinOverlay(tone = tone, ringDp = ring, modifier = Modifier.matchParentSize())
+            // The whole map is one control: directions to the spot.
+            Box(
                 modifier =
                     Modifier
-                        .shadow(2.dp, RoundedCornerShape(Radii.md))
-                        .clip(RoundedCornerShape(Radii.md))
-                        .background(colors.surface)
-                        .clickable(role = Role.Button, onClickLabel = "Expand the map") { expanded = true }
-                        .padding(horizontal = Spacing.s3, vertical = 6.dp)
-                        .testTag("storyReader.mapExpand"),
+                        .matchParentSize()
+                        .clickable(role = Role.Button, onClickLabel = "Get directions") { openDirections(context, lat, lng, hero.label) }
+                        .semantics { contentDescription = spoken },
+            )
+            Row(
+                modifier = Modifier.align(Alignment.TopStart).padding(Spacing.s3),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            ) {
+                hero.distanceLabel?.takeIf { it.isNotBlank() }?.let { MapPill(it, dot = tone) }
+            }
+            // The place and Expand sit above the map's Google logo, which must stay visible (Maps terms).
+            Row(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = Spacing.s3, end = Spacing.s3, bottom = MAP_LOGO_CLEARANCE),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    hero.label?.takeIf { it.isNotBlank() }?.let { label ->
+                        Text(
+                            text = label,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (colors.isDark) colors.ink else colors.surface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(Radii.md))
+                                    .background(if (colors.isDark) colors.surfaceRaised else colors.ink.copy(alpha = 0.86f))
+                                    .padding(horizontal = Spacing.s3, vertical = 6.dp)
+                                    .clearAndSetSemantics { },
+                        )
+                    }
+                }
+                Text(
+                    text = "Expand",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary,
+                    modifier =
+                        Modifier
+                            .shadow(2.dp, RoundedCornerShape(Radii.md))
+                            .clip(RoundedCornerShape(Radii.md))
+                            .background(colors.surface)
+                            .clickable(role = Role.Button, onClickLabel = "Expand the map") { expanded = true }
+                            .padding(horizontal = Spacing.s3, vertical = 6.dp)
+                            .testTag("storyReader.mapExpand"),
+                )
+            }
+        }
+        hero.attribution?.takeIf { it.isNotBlank() }?.let { credit ->
+            Text(
+                text = credit,
+                fontSize = 11.sp,
+                color = colors.inkMuted,
+                textAlign = TextAlign.End,
+                modifier = Modifier.fillMaxWidth().testTag("storyMapAttribution"),
             )
         }
     }
@@ -392,6 +407,21 @@ private fun ExpandedMap(
                 hero.radiusM?.takeIf { it > 0 }?.let { radius ->
                     Circle(center = point, radius = radius, fillColor = tone.copy(alpha = 0.16f), strokeColor = tone, strokeWidth = 3f)
                 }
+            }
+            hero.attribution?.takeIf { it.isNotBlank() }?.let { credit ->
+                Text(
+                    text = credit,
+                    fontSize = 11.sp,
+                    color = colors.inkSecondary,
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(Spacing.s3)
+                            .clip(RoundedCornerShape(Radii.sm))
+                            .background(colors.surface.copy(alpha = 0.85f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
             }
             Row(
                 modifier =

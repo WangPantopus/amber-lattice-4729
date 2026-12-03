@@ -466,7 +466,10 @@ fun TodayTabScreen(
                                         onAsk = onAsk?.let { ask -> { ask(AIScreenContext.today(viewModel.shownHomeId)) } },
                                         radonRequested = homeId != null && radonHomeId == homeId,
                                         onRadonShown = onRadonShown,
-                                        needsYou = { agendaTaskIds -> NeedsYouCard(needsYouItems, onOpenLink, agendaTaskIds = agendaTaskIds) },
+                                        needsYou = {
+                                                agendaTaskIds ->
+                                            NeedsYouCard(needsYouItems, onOpenLink, agendaTaskIds = agendaTaskIds)
+                                        },
                                         skyShare = skyShare,
                                         christmas = christmasCountdown(cardsOpen, onSendChristmasCard),
                                         // The city's day before an address: the rest needs the street, last on the page.
@@ -482,7 +485,12 @@ fun TodayTabScreen(
                                                     TodayLocalBriefsCard(
                                                         briefs = briefs,
                                                         onOpen = { brief ->
-                                                            if (DeepLinkRouter.canRoute(brief.readerLink)) DeepLinkRouter.handle(brief.readerLink)
+                                                            if (DeepLinkRouter.canRoute(
+                                                                    brief.readerLink,
+                                                                )
+                                                            ) {
+                                                                DeepLinkRouter.handle(brief.readerLink)
+                                                            }
                                                         },
                                                         modifier = Modifier.padding(top = 12.dp),
                                                     )
@@ -525,15 +533,15 @@ fun TodayTabScreen(
                     }
                 }
             }
-        if (twoPane && paneStory != null && storyPane != null) {
-            Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(PantopusColors.appBorder))
-            storyPane(
-                paneStory,
-                { id -> viewModel.selectStory(id) },
-                { viewModel.readAround(aroundPlace) },
-                Modifier.weight(1f).fillMaxHeight().testTag("todayStoryPane"),
-            )
-        }
+            if (twoPane && paneStory != null && storyPane != null) {
+                Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(PantopusColors.appBorder))
+                storyPane(
+                    paneStory,
+                    { id -> viewModel.selectStory(id) },
+                    { viewModel.readAround(aroundPlace) },
+                    Modifier.weight(1f).fillMaxHeight().testTag("todayStoryPane"),
+                )
+            }
         }
     }
 }
@@ -630,7 +638,7 @@ private fun TodayTitleRow(
                 }
             }
         }
-        edition?.let { TopicsButton(it, Modifier.offset(y = (-2).dp)) }
+        edition?.let { TopicsButton(it, Modifier.offset(y = TOPICS_BUTTON_LIFT)) }
         if (onOpenMenu != null) MessagesButton(testTag = "today.chat", modifier = Modifier.offset(y = (-10).dp))
     }
 }
@@ -669,6 +677,9 @@ private fun TopicsButton(
         }
     }
 }
+
+/** The Topics button sits a touch above the title's baseline, level with the chat button. */
+private val TOPICS_BUTTON_LIFT = (-2).dp
 
 /** The 2-pane split starts at this width (tablets, unfolded foldables, a wide window); narrower, stories open pushed. */
 internal val TWO_PANE_MIN_WIDTH = 640.dp

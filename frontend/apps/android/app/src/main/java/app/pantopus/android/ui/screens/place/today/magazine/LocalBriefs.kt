@@ -126,7 +126,12 @@ fun LocalBriefRows(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Open", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = PantopusColors.primary600)
-                    PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 16.dp, tint = PantopusColors.primary600)
+                    PantopusIconImage(
+                        icon = PantopusIcon.ChevronRight,
+                        contentDescription = null,
+                        size = 16.dp,
+                        tint = PantopusColors.primary600,
+                    )
                 }
             }
         }

@@ -84,7 +84,7 @@ internal const val TODAY_ALERTS_MAX_SHOWN_AGE_MS = 30 * 60 * 1000L
  * iOS `TodayTabRoot`.
  */
 // Today owns the existing calendar/preferences actions as well as its copy lifecycle.
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LargeClass")
 @HiltViewModel
 class TodayTabViewModel
     @Inject
@@ -293,18 +293,18 @@ class TodayTabViewModel
             if (::aroundYou.isInitialized) aroundYou.aroundHalfShown()
         }
 
-        private val _mutedTopics = MutableStateFlow<Set<String>?>(null)
+        private val _pendingMutedTopics = MutableStateFlow<Set<String>?>(null)
 
         /**
          * The topics just muted or unmuted in Topics, shown at once while the server saves them and Around you is read
          * again; null once a read carries them.
          */
-        val pendingMutedTopics: StateFlow<Set<String>?> = _mutedTopics.asStateFlow()
+        val pendingMutedTopics: StateFlow<Set<String>?> = _pendingMutedTopics.asStateFlow()
 
         /** Topics' On / Muted: mutes exactly [topics] (Around you and the Morning and Evening Briefings), then reads again. */
         fun setMutedTopics(topics: Set<String>) {
             if (!::aroundYou.isInitialized) return
-            _mutedTopics.value = topics
+            _pendingMutedTopics.value = topics
             viewModelScope.launch {
                 when (aroundYou.setMutedTopics(topics.toList())) {
                     is NetworkResult.Success -> {
@@ -317,12 +317,12 @@ class TodayTabViewModel
                                 aroundLists?.showCards(aroundCards?.actionRevision ?: 0)
                             }
                         }
-                        if (_mutedTopics.value == topics) _mutedTopics.value = null
+                        if (_pendingMutedTopics.value == topics) _pendingMutedTopics.value = null
                         // The At home briefs leave muted topics out too.
                         readLocalBriefs()
                     }
                     is NetworkResult.Failure -> {
-                        if (_mutedTopics.value == topics) _mutedTopics.value = null
+                        if (_pendingMutedTopics.value == topics) _pendingMutedTopics.value = null
                         _aroundToast.value = "Couldn’t change your topics. Try again."
                     }
                 }
