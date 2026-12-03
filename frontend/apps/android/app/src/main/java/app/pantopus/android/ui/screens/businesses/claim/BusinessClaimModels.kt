@@ -91,8 +91,6 @@ data class ClaimForm(
     val addHours: Boolean = false,
     /** A day's second and later openings (lunch and dinner), kept when the whole week fits the route's 7 rows. */
     val extraHours: List<BusinessHoursDay> = emptyList(),
-    /** Some day had more than one opening and the week didn't fit 7 rows: one opening a day is kept, and K4 says so. */
-    val hoursTrimmed: Boolean = false,
     val items: List<ClaimStarterItem> = emptyList(),
     val official: List<BusinessTrustLineDto> = emptyList(),
     val websiteNote: String? = null,
@@ -158,6 +156,21 @@ data class ClaimUiState(
 
     val codeComplete: Boolean get() = code.length == CODE_LENGTH
 
+    /** The same page with no proof begun: what picking a different business starts from. */
+    fun withoutProof(): ClaimUiState =
+        copy(
+            proof = null,
+            start = null,
+            code = "",
+            sending = false,
+            verifying = false,
+            resendAtMillis = 0L,
+            refusal = null,
+            sendsExhausted = false,
+            otherChoice = null,
+            cameFrom = null,
+        )
+
     /**
      * Claim mode: the picked record's name doesn't read as the business's own (a licence's legal name often differs
      * from the trade name), so K2 asks "Is that this business?" first. The server stays permissive.
@@ -191,8 +204,16 @@ internal object ClaimNames {
     ): Boolean {
         val x = fold(a)
         val y = fold(b)
-        return x.isNotEmpty() && y.isNotEmpty() && (x == y || x.contains(y) || y.contains(x))
+        if (x.isEmpty() || y.isEmpty()) return false
+        if (x == y || x.contains(y) || y.contains(x)) return true
+        // Or most of the words are the same ones: at least 60% of the shorter name's words (as on the web).
+        val xs = x.split(' ').toSet()
+        val ys = y.split(' ').toSet()
+        return xs.intersect(ys).size * SHARE_DENOMINATOR >= minOf(xs.size, ys.size) * SHARE_NUMERATOR
     }
+
+    private const val SHARE_NUMERATOR = 3
+    private const val SHARE_DENOMINATOR = 5
 }
 
 /** One-shot navigation the screen acts on. */

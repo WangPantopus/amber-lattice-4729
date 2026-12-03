@@ -48,22 +48,35 @@ open class BusinessClaimPublisher
             return (businesses.business(businessId) as? NetworkResult.Success)?.data?.also { detail = it }
         }
 
-        /** The page as the sources and the business now say it; the first source per field is pre-selected. */
+        /**
+         * The page as the sources and the business now say it; the first source per field is pre-selected. In claim mode
+         * (an existing business) the owner's own values stay and lines hidden in the business file stay hidden, with the
+         * record's or listing's values offered beside them (as on the web).
+         */
         open suspend fun formFor(
             businessId: String,
             picked: BusinessFindResult?,
             enrich: BusinessEnrichPreviewResponse?,
+            claimMode: Boolean = false,
         ): ClaimForm {
             val profile = loadDetail(businessId)?.profile
             val fields = enrich?.fields.orEmpty().groupBy { it.key }
+            val hidden = if (claimMode) hiddenLines(profile?.attributes) else emptySet()
+
+            fun field(
+                key: String,
+                own: String?,
+                fallback: String?,
+                sources: List<BusinessPrefillField>? = fields[key],
+            ) = prefill(sources, fallback = own ?: fallback, ownFirst = claimMode, hidden = key in hidden)
             val options = categoryOptions(profile?.categories.orEmpty(), picked, fields, enrich)
             val listingPhone = picked?.takeIf { !it.phoneMasked }?.phoneDisplay
             return ClaimForm(
-                name = prefill(fields["name"], fallback = detail?.business?.name ?: picked?.name),
-                description = prefill(fields["description"] ?: fields["tagline"], fallback = profile?.description),
-                phone = prefill(fields["public_phone"], fallback = profile?.publicPhone ?: listingPhone),
-                email = prefill(fields["public_email"], fallback = profile?.publicEmail),
-                website = prefill(fields["website"], fallback = profile?.website ?: picked?.websiteDomain),
+                name = field("name", detail?.business?.name, picked?.name),
+                description = field("description", profile?.description, null, fields["description"] ?: fields["tagline"]),
+                phone = field("public_phone", profile?.publicPhone, listingPhone),
+                email = field("public_email", profile?.publicEmail, null),
+                website = field("website", profile?.website, picked?.websiteDomain),
                 categoryOptions = options,
                 categories = profile?.categories?.takeIf { it.isNotEmpty() } ?: options.take(1),
                 categoriesSource = fields["categories"]?.firstOrNull()?.sourceLabel ?: picked?.sourceLabel,
@@ -120,15 +133,12 @@ open class BusinessClaimPublisher
                 this
             } else {
                 intervalsFrom(hours).let { intervals ->
-                    val split = intervals.groupBy { it.dayOfWeek }.any { it.value.size > 1 }
-                    // Every opening fits the hours route's 7 rows: keep them all; else one a day, and say so.
-                    val keepAll = split && intervals.size <= MAX_HOURS_ROWS
+                    // Every opening is kept; how they fit the week's 7 rows is decided when saving (hoursPlan).
                     copy(
                         hours = weekFrom(intervals),
-                        extraHours = if (keepAll) extrasFrom(intervals) else emptyList(),
+                        extraHours = extrasFrom(intervals),
                         hoursSource = hours.first().sourceLabel,
                         addHours = true,
-                        hoursTrimmed = split && !keepAll,
                     )
                 }
             }
@@ -157,11 +167,25 @@ open class BusinessClaimPublisher
         private fun prefill(
             fields: List<BusinessPrefillField>?,
             fallback: String?,
+            ownFirst: Boolean = false,
+            hidden: Boolean = false,
         ): ClaimPrefill {
             val values =
                 fields.orEmpty()
                     .mapNotNull { field -> displayValue(field.value)?.let { it to field } }
                     .distinctBy { it.first.lowercase(Locale.US) }
+            val own = fallback?.trim().orEmpty()
+            if (hidden || (ownFirst && own.isNotEmpty())) {
+                // The owner's word (or a line they hid) stands; the sources are offered, not filled in.
+                val kept = if (hidden) "" else own
+                return ClaimPrefill(
+                    value = kept,
+                    alternatives =
+                        values.filter { !it.first.equals(kept, ignoreCase = true) }
+                            .map { ClaimPrefillAlternative(it.first, it.second.sourceLabel) },
+                    filled = kept,
+                )
+            }
             val first = values.firstOrNull()
             if (first == null) {
                 val text = fallback?.trim().orEmpty()
@@ -175,6 +199,15 @@ open class BusinessClaimPublisher
                 filled = first.first,
             )
         }
+
+        /** The business file's lines the owner hid (`attributes.file_overrides[key].state == "hidden"`). */
+        private fun hiddenLines(attributes: Map<String, Any?>?): Set<String> =
+            (attributes?.get("file_overrides") as? Map<*, *>)
+                ?.filter { (_, v) -> (v as? Map<*, *>)?.get("state") == "hidden" }
+                ?.keys
+                ?.mapNotNull { it as? String }
+                ?.toSet()
+                .orEmpty()
 
         private fun listValues(value: Any?): List<String> =
             when (value) {
@@ -365,34 +398,66 @@ open class BusinessClaimPublisher
             fun extrasFrom(intervals: List<BusinessHoursDay>): List<BusinessHoursDay> =
                 intervals.groupBy { it.dayOfWeek }.values.flatMap { it.drop(1) }
 
+            /** What `PUT …/hours` saves, and what K4 says about it. */
+            data class HoursPlan(
+                val rows: List<SetBusinessHoursDayRequest>,
+                /** Over 7 rows even without closed days: each split day is one span, its ranges in the row's note. */
+                val folded: Boolean,
+                /** Closed days are left unset so the open times fit the week's 7 rows. */
+                val closedLeftOut: Boolean,
+            )
+
             /**
-             * The rows `PUT …/hours` saves: every opening (several a day) when the owner kept a split week, which fits its
-             * 7 rows; otherwise one row a day, closed days included.
+             * One row per range (lunch and dinner are two rows), at most 7 a week, as on the web: over 7, closed days are
+             * left unset; still over, each day with several ranges is saved as one span from its first opening to its
+             * last closing with both ranges in the row's `notes`.
              */
-            fun hoursRows(form: ClaimForm): List<SetBusinessHoursDayRequest> {
-                val open = form.hours.filter { !it.isClosed && it.openTime.isNotEmpty() && it.closeTime.isNotEmpty() }
-                val extras = form.extraHours.filter { extra -> open.any { it.dayOfWeek == extra.dayOfWeek } }
-                if (extras.isNotEmpty() && open.size + extras.size <= MAX_HOURS_ROWS) {
-                    return (open + extras)
-                        .sortedWith(compareBy({ it.dayOfWeek }, { it.openTime }))
-                        .map {
-                            SetBusinessHoursDayRequest(
-                                dayOfWeek = it.dayOfWeek,
-                                openTime = it.openTime,
-                                closeTime = it.closeTime,
-                                isClosed = false,
-                            )
-                        }
-                }
-                return form.hours.map {
+            fun hoursPlan(form: ClaimForm): HoursPlan {
+                val days =
+                    (0..6).map { day ->
+                        val first = form.hours.firstOrNull { it.dayOfWeek == day }?.takeIf { it.isOpen() }
+                        val open =
+                            first?.let { listOf(it) + form.extraHours.filter { e -> e.dayOfWeek == day && e.isOpen() } }.orEmpty()
+                        day to open.sortedBy { it.openTime }
+                    }
+                val full = days.flatMap { (day, open) -> if (open.isEmpty()) listOf(closedRow(day)) else open.map(::openRow) }
+                if (full.size <= MAX_HOURS_ROWS) return HoursPlan(full, folded = false, closedLeftOut = false)
+                val openOnly = full.filter { !it.isClosed }
+                if (openOnly.size <= MAX_HOURS_ROWS) return HoursPlan(openOnly, folded = false, closedLeftOut = true)
+                val spans = days.filter { it.second.isNotEmpty() }.map { (day, open) -> spanRow(day, open) }
+                return HoursPlan(spans, folded = true, closedLeftOut = true)
+            }
+
+            fun hoursRows(form: ClaimForm): List<SetBusinessHoursDayRequest> = hoursPlan(form).rows
+
+            private fun BusinessHoursDay.isOpen(): Boolean = !isClosed && openTime.isNotEmpty() && closeTime.isNotEmpty()
+
+            private fun openRow(day: BusinessHoursDay) =
+                SetBusinessHoursDayRequest(dayOfWeek = day.dayOfWeek, openTime = day.openTime, closeTime = day.closeTime, isClosed = false)
+
+            private fun closedRow(day: Int) =
+                SetBusinessHoursDayRequest(
+                    dayOfWeek = day,
+                    openTime = null,
+                    closeTime = null,
+                    isClosed = true,
+                )
+
+            private fun spanRow(
+                day: Int,
+                open: List<BusinessHoursDay>,
+            ): SetBusinessHoursDayRequest =
+                if (open.size == 1) {
+                    openRow(open.single())
+                } else {
                     SetBusinessHoursDayRequest(
-                        dayOfWeek = it.dayOfWeek,
-                        openTime = if (it.isClosed) null else it.openTime.ifEmpty { null },
-                        closeTime = if (it.isClosed) null else it.closeTime.ifEmpty { null },
-                        isClosed = it.isClosed,
+                        dayOfWeek = day,
+                        openTime = open.first().openTime,
+                        closeTime = open.last().closeTime,
+                        isClosed = false,
+                        notes = "Open " + open.joinToString(" and ") { "${it.openTime}–${it.closeTime}" },
                     )
                 }
-            }
 
             private const val MAX_HOURS_ROWS = 7
             private const val HH_MM = 5

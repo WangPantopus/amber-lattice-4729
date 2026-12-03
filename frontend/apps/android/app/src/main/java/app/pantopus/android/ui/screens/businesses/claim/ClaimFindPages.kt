@@ -193,7 +193,7 @@ internal fun ClaimIsThisYouPage(
     val refusal = state.pickedRefusal
     if (state.asksNameFirst && !claimed) {
         ClaimNote(
-            text = "The record says ${picked.name}. Is that this business?",
+            text = "The ${if (picked.source == "public_record") "record" else "listing"} says ${picked.name}. Is that this business?",
             tone = ClaimNoteTone.Warning,
             icon = PantopusIcon.HelpCircle,
             testTag = "businessClaim.nameCheck",

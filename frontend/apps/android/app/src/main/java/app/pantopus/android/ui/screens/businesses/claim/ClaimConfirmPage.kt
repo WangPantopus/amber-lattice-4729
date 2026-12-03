@@ -107,7 +107,7 @@ internal fun ClaimConfirmPage(
             KeyboardType.Phone,
         ) { v -> onForm { it.copy(phone = it.phone.copy(value = v)) } }
         PrefillField(
-            "Email",
+            "Email on your page",
             form.email,
             "businessClaim.email",
             KeyboardType.Email,
@@ -393,10 +393,16 @@ private fun HoursCard(
         )
         ClaimSourceLine(form.hoursSource?.let { "From $it" })
         ExtraHours(form, onForm)
-        if (form.hoursTrimmed) {
+        val plan = BusinessClaimPublisher.hoursPlan(form)
+        if (plan.folded || plan.closedLeftOut) {
             Text(
-                "Your website lists more than one opening on some days. Pantopus keeps up to 7 a week; adjust them in " +
-                    "Locations & Hours.",
+                if (plan.folded) {
+                    "That's more than seven time ranges, the most a week holds. Each day with two ranges is saved as one span " +
+                        "from its first opening to its last closing, with both ranges in that day's note, and closed days are " +
+                        "left unset. You can change them later in Locations & Hours."
+                } else {
+                    "Closed days are left unset so the open times fit in a week's seven rows."
+                },
                 style = PantopusTextStyle.caption,
                 color = PantopusColors.appTextSecondary,
                 modifier = Modifier.testTag("businessClaim.hoursTrimmed"),
