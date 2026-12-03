@@ -264,7 +264,7 @@ open class BusinessClaimViewModel
         }
 
         fun writeToSupport() {
-            val url = _state.value.pickedRefusal?.supportUrl ?: SUPPORT_URL
+            val url = _state.value.pickedRefusal?.supportUrl ?: _state.value.refusal?.supportUrl ?: SUPPORT_URL
             events.value = ClaimEvent.WriteToSupport(url)
         }
 
@@ -475,10 +475,12 @@ open class BusinessClaimViewModel
                     is NetworkResult.Failure -> {
                         val refusal = ClaimRefusal.from(result.error)
                         val limited = refusal.code == CODE_TOO_MANY_CODES
+                        // A day's limit (no wait given, or an hour or more) ends sending; a resend cooldown only counts down.
+                        val dayLimit = limited && (refusal.retryAfterS ?: Int.MAX_VALUE) >= DAY_LIMIT_S
                         it.copy(
                             sending = false,
                             refusal = refusal,
-                            sendsExhausted = it.sendsExhausted || limited,
+                            sendsExhausted = it.sendsExhausted || dayLimit,
                             // The server's own wait: a resend cooldown counts down, a day's limit reads "tomorrow".
                             resendAtMillis =
                                 refusal.retryAfterS?.takeIf { limited }?.let { s -> SystemClock.elapsedRealtime() + s * MS }
@@ -784,7 +786,9 @@ open class BusinessClaimViewModel
             const val SUPPORT_URL = "mailto:support@pantopus.com"
             private const val COULD_NOT_SAVE = "We couldn't save your business just now. Please try again."
 
-            private val DEAD_CODE = setOf(CODE_EXPIRED, CODE_TOO_MANY_TRIES)
+            // A code the server no longer knows (404 not_found) is as dead as an expired one: a new one is asked for.
+            private val DEAD_CODE = setOf(CODE_EXPIRED, CODE_TOO_MANY_TRIES, "not_found")
+            private const val DAY_LIMIT_S = 60 * 60
             private const val TOTAL_STEPS = 2
             private const val GATE_TIMEOUT_MS = 2_000L
             private const val SEARCH_DEBOUNCE_MS = 300L

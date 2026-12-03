@@ -127,22 +127,34 @@ open class BusinessClaimRepository
         open suspend fun startPhone(
             businessId: String,
             body: ClaimPhoneStartRequest,
-        ): NetworkResult<ClaimStartResponse> = safeApiCall(surfaceForbiddenBody = true) { api.startPhone(businessId, body) }
+        ): NetworkResult<ClaimStartResponse> =
+            safeApiCall(surfaceForbiddenBody = true, surfaceNotFoundBody = true) {
+                api.startPhone(businessId, body)
+            }
 
         open suspend fun startDomain(
             businessId: String,
             body: ClaimDomainStartRequest,
-        ): NetworkResult<ClaimStartResponse> = safeApiCall(surfaceForbiddenBody = true) { api.startDomain(businessId, body) }
+        ): NetworkResult<ClaimStartResponse> =
+            safeApiCall(surfaceForbiddenBody = true, surfaceNotFoundBody = true) {
+                api.startDomain(businessId, body)
+            }
 
         open suspend fun startDns(
             businessId: String,
             body: ClaimRecordRequest,
-        ): NetworkResult<ClaimStartResponse> = safeApiCall(surfaceForbiddenBody = true) { api.startDns(businessId, body) }
+        ): NetworkResult<ClaimStartResponse> =
+            safeApiCall(surfaceForbiddenBody = true, surfaceNotFoundBody = true) {
+                api.startDns(businessId, body)
+            }
 
         open suspend fun startMail(
             businessId: String,
             body: ClaimRecordRequest,
-        ): NetworkResult<ClaimStartResponse> = safeApiCall(surfaceForbiddenBody = true) { api.startMail(businessId, body) }
+        ): NetworkResult<ClaimStartResponse> =
+            safeApiCall(surfaceForbiddenBody = true, surfaceNotFoundBody = true) {
+                api.startMail(businessId, body)
+            }
 
         /** Confirms a code (or, for DNS, checks the record) by the proof's method. */
         open suspend fun confirm(
@@ -150,7 +162,7 @@ open class BusinessClaimRepository
             proof: ClaimProof,
             body: ClaimConfirmRequest,
         ): NetworkResult<ClaimResult> =
-            safeApiCall(surfaceForbiddenBody = true) {
+            safeApiCall(surfaceForbiddenBody = true, surfaceNotFoundBody = true) {
                 when (proof) {
                     ClaimProof.RegistryPhone, ClaimProof.CatalogPhone -> api.confirmPhone(businessId, body)
                     ClaimProof.DomainEmail -> api.confirmDomain(businessId, body)
