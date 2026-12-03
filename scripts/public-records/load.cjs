@@ -19,6 +19,7 @@
 //   --all-rows            keep inactive rows too (national sources; default active only)
 //   --file <role>=<path>  read an already-downloaded file instead of fetching it (repeatable; --list shows roles)
 //   --allow-drop          load a read the 90% guard would quarantine (after a person checked why it shrank)
+//   --allow-unverified-terms  load a source whose terms aren't verified yet (local measuring only; the nightly job never can)
 //   --env <path>          the env file with DATABASE_URL (default backend/.env)
 //
 // Downloads go to a temporary folder and are deleted after the load. Owner names never print: the report is counts.
@@ -46,7 +47,7 @@ function parse(argv) {
       const [role, ...rest] = next().split('=');
       if (!role || !rest.length) throw new Error('--file takes <role>=<path>');
       options.files[role] = path.resolve(rest.join('='));
-    } else if (['--dry-run', '--allow-drop', '--all-rows', '--list', '--help'].includes(arg)) options.flags.add(arg);
+    } else if (['--dry-run', '--allow-drop', '--allow-unverified-terms', '--all-rows', '--list', '--help'].includes(arg)) options.flags.add(arg);
     else throw new Error(`unknown option ${arg}`);
   }
   return options;
@@ -100,6 +101,7 @@ async function main() {
     dryRun: options.flags.has('--dry-run'),
     limit: options.limit,
     allowDrop: options.flags.has('--allow-drop'),
+    allowUnverifiedTerms: options.flags.has('--allow-unverified-terms'),
     scope: Object.keys(scope).length ? scope : undefined,
   });
   const { changes, raw, ...counts } = report;
