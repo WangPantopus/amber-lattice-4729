@@ -228,6 +228,18 @@ export default function StoryReader({
     else window.scrollTo({ top: 0 });
   }, [storyId, layout]);
 
+  // When the reader changes story (a row in two panes, Prev / Next), the focus goes to the new headline, so keyboard
+  // and screen reader users land on what they asked for; the first story shown needs no move.
+  const shownStory = useRef<string | null>(null);
+  const headlineReady = Boolean(data?.story ?? card);
+  useEffect(() => {
+    if (!headlineReady) return;
+    const previous = shownStory.current;
+    shownStory.current = storyId;
+    if (previous === null || previous === storyId) return;
+    document.getElementById(`aym-headline-${storyId}`)?.focus({ preventScroll: true });
+  }, [storyId, headlineReady]);
+
   // A phone's sideways swipe moves to the next or previous story.
   const touch = useRef<{ x: number; y: number; t: number } | null>(null);
   const onTouchStart = (event: React.TouchEvent) => {

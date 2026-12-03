@@ -95,14 +95,19 @@ export default function AroundYouView({
 
   const back = useCallback(() => leaveStory(basePath), [basePath]);
 
-  // Back on a phone: the list comes back where it was.
-  const hadStory = useRef(Boolean(storyId));
+  // Back on a phone: the list comes back where it was, with the focus on the story that was open.
+  const lastStory = useRef<string | null>(storyId);
   useEffect(() => {
-    if (!wide && hadStory.current && !storyId) {
+    const closed = lastStory.current;
+    if (!wide && closed && !storyId) {
       const y = listScroll.current;
-      requestAnimationFrame(() => window.scrollTo({ top: y }));
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: y });
+        document.querySelector<HTMLElement>(`[data-testid="aroundYouLead_${closed}"], [data-testid="aroundYouStory_${closed}"], [data-testid="aroundYouState_${closed}"]`)
+          ?.focus({ preventScroll: true });
+      });
     }
-    hadStory.current = Boolean(storyId);
+    lastStory.current = storyId;
   }, [storyId, wide]);
 
   // Muting from the reader: the story's topic leaves the magazine, so the edition shows again.

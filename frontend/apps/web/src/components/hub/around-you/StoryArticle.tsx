@@ -375,7 +375,12 @@ export default function StoryArticle({
             </>
           ) : null}
         </div>
-        <Heading className={`aym-serif m-0 mb-2.5 font-bold leading-tight text-[var(--p-ink)] ${headlineSize(story.headline)}`}>
+        {/* tabIndex -1: the reader moves the focus here when it changes story, so a screen reader reads the new one. */}
+        <Heading
+          id={`aym-headline-${story.id}`}
+          tabIndex={-1}
+          className={`aym-serif m-0 mb-2.5 font-bold leading-tight text-[var(--p-ink)] outline-none ${headlineSize(story.headline)}`}
+        >
           {story.headline}
         </Heading>
         {story.dek ? <p className="m-0 mb-3 text-[15px] leading-relaxed text-[var(--p-ink-sec)]">{story.dek}</p> : null}
