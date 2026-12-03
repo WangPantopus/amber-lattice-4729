@@ -390,8 +390,9 @@ enum MagazineAccessibility {
         parts.append(MagazineTime.updated(story))
         if story.isOfficial { parts.append("Official brief") }
         if case let .map(map)? = story.hero, let distance = map.distanceLabel { parts.append(distance) }
-        parts.append(counts.reactions == 1 ? "1 reaction" : "\(counts.reactions) reactions")
-        parts.append(counts.replies == 1 ? "1 reply" : "\(counts.replies) replies")
+        // Counts read as they show: none when there are none.
+        if counts.reactions > 0 { parts.append(counts.reactions == 1 ? "1 reaction" : "\(counts.reactions) reactions") }
+        if counts.replies > 0 { parts.append(counts.replies == 1 ? "1 reply" : "\(counts.replies) replies") }
         return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }

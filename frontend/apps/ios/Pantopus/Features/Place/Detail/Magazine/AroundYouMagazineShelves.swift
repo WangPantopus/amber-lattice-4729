@@ -262,6 +262,70 @@ struct MagazineEmptyCard: View {
     }
 }
 
+/// A thin edition, whose place has nothing of its own yet, says so over its area's and state's stories:
+/// "Nothing new around Corning yet. Here's what's happening across Iowa."
+struct MagazineThinNote: View {
+    let town: String
+    let wider: String
+
+    var body: some View {
+        (Text("Nothing new around \(town) yet. ").bold().foregroundStyle(Theme.Color.appText) + Text(wider))
+            .scaledFont(12, relativeTo: .caption)
+            .lineSpacing(2)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, Spacing.s3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("aroundYouNothingLocal")
+    }
+}
+
+/// The edition's words over its stories, one rule with the web (`aroundHeading`, `widerPhrase`) and Android
+/// (coordinator, 2026-12-03): rows from the town or its county are "Around <Town> & <County>", the county named by the
+/// edition's coverage; a thin edition's rows, all from the wider area or the state, are titled by what they are.
+enum MagazineWording {
+    /// A story from the town or its county (not the wider metro area or the state).
+    static func isLocal(_ story: AroundYouStoryCardDTO) -> Bool {
+        story.geoTier == "place" || story.geoTier == "county"
+    }
+
+    /// "Vancouver" from "Vancouver, WA".
+    static func town(of label: String?) -> String {
+        (label ?? "").components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces) ?? ""
+    }
+
+    /// "Around Camas & Clark County", "Around Clark County" (the edition is the county), or for a thin edition
+    /// "Top stories across Iowa", "Nearby & across Iowa" or "Nearby".
+    static func storiesHeading(
+        town: String,
+        stories: [AroundYouStoryCardDTO],
+        coverage: [AroundYouCoverageDTO],
+        state: String
+    ) -> String {
+        guard stories.contains(where: isLocal) else {
+            if stories.allSatisfy({ $0.geoTier == "state" }) { return "Top stories across \(state)" }
+            return stories.contains { $0.geoTier == "state" } ? "Nearby & across \(state)" : "Nearby"
+        }
+        let county = self.town(of: coverage.first { $0.tier == "county" }?.label)
+        guard !county.isEmpty, county.lowercased() != town.lowercased() else { return "Around \(town)" }
+        return "Around \(town) & \(county)"
+    }
+
+    /// Where a thin edition's stories come from instead: "Here's what's happening across Iowa."
+    static func widerPhrase(cards: [AroundYouStoryCardDTO], hasStateShelf: Bool, state: String) -> String {
+        let metro = cards.contains { $0.geoTier == "metro" }
+        let wide = hasStateShelf || cards.contains { $0.geoTier == "state" }
+        if metro, wide { return "Here’s what’s happening nearby and across \(state)." }
+        if metro { return "Here’s what’s happening nearby." }
+        if wide { return "Here’s what’s happening across \(state)." }
+        return "Here’s what’s coming up."
+    }
+}
+
 /// Rows in one rounded group with hairlines between them, as the design's "Around <Town> & <County>".
 struct MagazineRowGroup: View {
     let stories: [AroundYouStoryCardDTO]

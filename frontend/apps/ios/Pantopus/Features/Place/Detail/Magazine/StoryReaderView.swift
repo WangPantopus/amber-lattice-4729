@@ -12,6 +12,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 /// Which story the reader shows: the magazine's open one. Pushed on a phone; beside the magazine where two pages fit.
 struct StoryReaderScreen: View {
@@ -82,6 +83,7 @@ struct StoryReaderView: View {
     @Environment(\.colorScheme) private var appScheme
     @ScaledMetric(relativeTo: .body) private var typeScale: CGFloat = 100
     @State private var showsAa = false
+    @State private var sharing = false
     @State private var openedLink: MagazineLink?
     @State private var calendarDenied: MagazineCalendarEvent?
     @State private var width: CGFloat = 0
@@ -154,7 +156,9 @@ struct StoryReaderView: View {
                 }
             }
             if let share = shareURL {
-                ShareLink(item: share) {
+                chromeButton(ink: ink, named: "Share this story", identifier: "storyReaderShare") {
+                    sharing = true
+                } label: {
                     Group {
                         if compact {
                             Icon(.share, size: 14, color: ink.textSecondary)
@@ -162,13 +166,10 @@ struct StoryReaderView: View {
                             Text("Share").scaledFont(12, weight: .semibold, relativeTo: .caption)
                         }
                     }
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(ink.textSecondary)
-                    .modifier(StoryChromeButtonShape(ink: ink, selected: false))
                 }
-                .accessibilityLabel("Share this story")
-                .accessibilityIdentifier("storyReaderShare")
+                // The share sheet comes from the button itself: on an iPad its popover points at Share.
+                .background(StoryShareAnchor(url: share, isPresented: $sharing))
             }
         }
         .padding(.horizontal, Spacing.s4)
@@ -367,6 +368,39 @@ private struct StoryReaderMessage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storyReaderMessage")
+    }
+}
+
+/// The system share sheet for a story, shown from the Share button's own place: on an iPad its popover points at the
+/// button (SwiftUI's `ShareLink` pointed it at the whole page beside the magazine); on a phone it is the usual sheet.
+private struct StoryShareAnchor: UIViewRepresentable {
+    let url: URL
+    @Binding var isPresented: Bool
+
+    func makeUIView(context _: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context _: Context) {
+        guard isPresented else { return }
+        let url = url
+        let presented = $isPresented
+        Task { @MainActor in
+            // Once, however many updates asked before this ran.
+            guard presented.wrappedValue else { return }
+            presented.wrappedValue = false
+            guard var presenter = view.window?.rootViewController else { return }
+            while let shown = presenter.presentedViewController, !shown.isBeingDismissed {
+                presenter = shown
+            }
+            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = view
+            sheet.popoverPresentationController?.sourceRect = view.bounds
+            presenter.present(sheet, animated: true)
+        }
     }
 }
 

@@ -73,7 +73,9 @@ struct StoryKeyFacts: View {
 
     var body: some View {
         let ink = style.ink
-        let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.s2, alignment: .top), count: style.wide ? 4 : 2)
+        // As many columns as facts, up to 4 on a wide reader and 2 on a narrow one (as the web), so 3 facts fill the row.
+        let count = max(1, min(style.wide ? 4 : 2, facts.count))
+        let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.s2, alignment: .top), count: count)
         LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.s2) {
             ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
                 VStack(alignment: .leading, spacing: 2) {

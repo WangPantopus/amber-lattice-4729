@@ -35,8 +35,8 @@ public struct HubTodayPayload: Decodable, Sendable, Hashable {
     /// Present only on the failure path (`CONTEXT_UNAVAILABLE`).
     public let error: String?
     /// "Top local briefs around you" (Around you Magazine, 2026-12-02): up to two of the place's briefs, muted topics
-    /// left out; nil from a server before them.
-    public let localBriefs: AroundYouLocalBriefs?
+    /// left out; nil from a server before them. A `var`, so a payload made in code needn’t name it.
+    public var localBriefs: AroundYouLocalBriefs?
 
     /// True when the payload carries a renderable briefing (not the error
     /// or hidden-location path).
@@ -159,7 +159,7 @@ public struct HubTodayPayload: Decodable, Sendable, Hashable {
 public struct BriefingDeliveryResponse: Decodable, Sendable, Hashable {
     public let briefing: BriefingDeliveryDTO
     /// The briefing's "Top local briefs around you" (Around you Magazine); nil from a server before them.
-    public let localBriefs: AroundYouLocalBriefs?
+    public var localBriefs: AroundYouLocalBriefs?
 
     private enum CodingKeys: String, CodingKey {
         case briefing

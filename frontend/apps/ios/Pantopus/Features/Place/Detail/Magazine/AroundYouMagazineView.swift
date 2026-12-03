@@ -134,12 +134,16 @@ struct AroundYouMagazineView: View {
         }
         if model.isEmpty, model.magazine?.upcoming.isEmpty != false {
             MagazineEmptyCard(
-                title: model.mutedCount > 0 ? "No stories in this filter" : "No local stories yet",
+                title: model.mutedCount > 0 ? "No stories in this filter" : "Nothing new around \(town) yet",
                 message: model.mutedCount > 0
                     ? "Try another topic chip or adjust your muted topics."
-                    : "Stories from local outlets and official sources show here as they come in."
+                    : "New stories from local sources arrive through the day."
             )
             .padding(.horizontal, Spacing.s4)
+        }
+        if let wider = thinEditionPhrase {
+            MagazineThinNote(town: town, wider: wider)
+                .padding(.horizontal, Spacing.s4)
         }
         if let lead = model.lead {
             MagazineLeadCard(story: lead) { open(lead.id) }
@@ -225,12 +229,27 @@ struct AroundYouMagazineView: View {
         .id(model.listFoot)
     }
 
-    /// "Around Vancouver & Clark County": the edition's town (and its county, where a story is the county's).
+    /// "Around Vancouver & Clark County" (the county from the edition's coverage), or a thin edition's "Nearby",
+    /// "Nearby & across Iowa" or "Top stories across Iowa".
     private var storiesTitle: String {
-        let county = model.stories.first { $0.geoTier == "county" }?.placeLabel
-        guard let county, !county.hasPrefix(town) else { return "Around \(town)" }
-        let countyName = county.components(separatedBy: ",").first ?? county
-        return "Around \(town) & \(countyName)"
+        MagazineWording.storiesHeading(
+            town: town,
+            stories: model.stories,
+            coverage: model.magazine?.coverage ?? [],
+            state: stateName
+        )
+    }
+
+    /// A thin edition, with stories but none from the town or its county, says so before showing the wider ones.
+    private var thinEditionPhrase: String? {
+        let cards = (model.lead.map { [$0] } ?? []) + model.stories
+        let front = !cards.isEmpty || !model.acrossState.isEmpty || model.magazine?.upcoming.isEmpty == false
+        guard front, !cards.contains(where: MagazineWording.isLocal) else { return nil }
+        return MagazineWording.widerPhrase(cards: cards, hasStateShelf: !model.acrossState.isEmpty, state: stateName)
+    }
+
+    private var stateName: String {
+        model.magazine?.stateLabel ?? "the state"
     }
 
     /// "Vancouver" from "Vancouver, WA".
