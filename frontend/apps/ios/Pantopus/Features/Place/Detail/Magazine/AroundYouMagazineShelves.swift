@@ -17,14 +17,22 @@ struct MagazineEditionBar: View {
     let mutedCount: Int
     let onTopics: @MainActor () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        HStack(alignment: .center, spacing: Spacing.s3) {
+        // At the accessibility text sizes Topics goes under the edition, which then shows whole.
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.s3))
+        layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text(edition)
                     .scaledFont(15, weight: .bold, design: .serif, relativeTo: .subheadline)
                     .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .lineLimit(stacked ? 3 : 1)
+                    .minimumScaleFactor(stacked ? 1 : 0.85)
+                    .fixedSize(horizontal: false, vertical: stacked)
                 if let date, !date.isEmpty {
                     Text(date)
                         .scaledFont(11, weight: .medium, relativeTo: .caption2)
@@ -32,7 +40,7 @@ struct MagazineEditionBar: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            Spacer(minLength: Spacing.s2)
+            if !stacked { Spacer(minLength: Spacing.s2) }
             Button(action: onTopics) {
                 HStack(spacing: Spacing.s1 + 2) {
                     Text("Topics")
@@ -69,6 +77,7 @@ struct MagazineEditionBar: View {
 struct MagazineAlertStrip: View {
     let alert: AroundYouAlertDTO
     let onOpen: @MainActor () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let ink = StoryHeroInk.app
@@ -78,20 +87,25 @@ struct MagazineAlertStrip: View {
         case "primary": Theme.Color.primary50
         default: Theme.Color.warningBg
         }
+        // At the accessibility text sizes the words take the strip's width, "Details ↗" under them.
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
+            : AnyLayout(HStackLayout(spacing: Spacing.s3))
         Button(action: onOpen) {
-            HStack(spacing: Spacing.s3) {
+            layout {
                 VStack(alignment: .leading, spacing: 2) {
                     if !alert.eyebrow.isEmpty {
                         Text(alert.eyebrow.uppercased())
                             .scaledFont(11, weight: .bold, relativeTo: .caption2)
                             .kerning(0.5)
                             .foregroundStyle(tone)
-                            .lineLimit(1)
+                            .lineLimit(stacked ? 3 : 1)
                     }
                     Text(alert.title)
                         .scaledFont(12, weight: .semibold, relativeTo: .caption)
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(2)
+                        .lineLimit(stacked ? 5 : 2)
                         .multilineTextAlignment(.leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
