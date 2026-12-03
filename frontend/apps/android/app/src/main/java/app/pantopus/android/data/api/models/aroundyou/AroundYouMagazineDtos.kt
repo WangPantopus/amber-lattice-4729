@@ -97,6 +97,8 @@ data class MagazineUpcomingDto(
     val timezone: String? = null,
     @Json(name = "source_name") val sourceName: String = "",
     val url: String? = null,
+    /** The whole location ("Overlook Park, 1 Main Ave, Ridgefield"), for the calendar; [placeLabel] is the card's short venue. */
+    val location: String? = null,
 )
 
 /** One line of the coverage footer. */

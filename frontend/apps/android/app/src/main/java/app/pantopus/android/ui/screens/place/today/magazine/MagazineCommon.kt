@@ -250,11 +250,14 @@ fun addToCalendar(
     }
 }
 
-/** A Coming up card's "+ Cal". */
+/** A Coming up card's "+ Cal": the whole location when the server sends it, else the card's venue. */
 fun addToCalendar(
     context: Context,
     item: MagazineUpcomingDto,
-): Boolean = addToCalendar(context, item.title, item.startsAt, item.endsAt, item.allDay, item.timezone, item.placeLabel, null, item.url)
+): Boolean {
+    val where = item.location?.takeIf { it.isNotBlank() } ?: item.placeLabel
+    return addToCalendar(context, item.title, item.startsAt, item.endsAt, item.allDay, item.timezone, where, null, item.url)
+}
 
 /** An action card's "Add to Calendar". */
 fun addToCalendar(
