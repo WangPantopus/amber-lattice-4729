@@ -590,6 +590,12 @@ private fun PhotoPreview(
     }
 }
 
+/** True when this callout is the headline again (whole, or cut short with "…"). */
+private fun String.repeats(headline: String): Boolean {
+    val callout = trim().removeSuffix("…").trim()
+    return callout.isNotEmpty() && headline.trim().startsWith(callout, ignoreCase = true)
+}
+
 /** The typographic masthead: a calm navy wash with the topic, the callout and a caption. Never a gray box. */
 @Composable
 private fun MastheadPreview(
