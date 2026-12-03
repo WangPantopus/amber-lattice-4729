@@ -144,12 +144,13 @@ internal fun MagazineSectionHeading(
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.1.sp,
             color = PantopusColors.appTextSecondary,
-            maxLines = 2,
+            // One line, whatever the pane's width: a long place ellipsizes before the note at the end does.
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
         trailing?.let {
-            Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = trailingColor, maxLines = 1)
+            Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = trailingColor, maxLines = 1, softWrap = false)
         }
     }
 }

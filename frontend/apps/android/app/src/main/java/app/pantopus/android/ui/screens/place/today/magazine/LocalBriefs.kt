@@ -66,15 +66,15 @@ fun TodayLocalBriefsCard(
     }
 }
 
-/** "TOP LOCAL BRIEFS AROUND YOU" with "Leaves out your muted topics" at its end. */
+/** "TOP LOCAL BRIEFS AROUND YOU", with "Leaves out your muted topics" under it. */
 @Composable
 fun LocalBriefsHeading(modifier: Modifier = Modifier) {
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             "Top local briefs around you".uppercase(Locale.getDefault()),
             style = PantopusTextStyle.overline,
             color = PantopusColors.appTextSecondary,
-            modifier = Modifier.weight(1f).semantics { heading() },
+            modifier = Modifier.semantics { heading() },
         )
         Text("Leaves out your muted topics", style = PantopusTextStyle.caption, color = PantopusColors.appTextMuted)
     }

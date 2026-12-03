@@ -484,7 +484,7 @@ fun TodayTabScreen(
                                                         onOpen = { brief ->
                                                             if (DeepLinkRouter.canRoute(brief.readerLink)) DeepLinkRouter.handle(brief.readerLink)
                                                         },
-                                                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp),
+                                                        modifier = Modifier.padding(top = 12.dp),
                                                     )
                                                 }
                                             },
