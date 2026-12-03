@@ -10,6 +10,7 @@ import type { Metadata } from 'next';
 import type { PublicNewsHub, PublicNewsSitemap, PublicNewsStory, StoryActionItem, StoryCard } from '@pantopus/api';
 import { API_BASE_URL, US_STATES, buildPostAppUrl } from '@pantopus/utils';
 import { buildShareMetadata, summarizeText, type PublicFetchResult } from '@/lib/publicShare';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from './jsonLd';
 
 const API = API_BASE_URL.replace(/\/+$/, '');
@@ -389,10 +390,10 @@ function eventNode(item: StoryActionItem, story: StoryCard, url: string, image: 
     eventAttendanceMode: online ? 'https://schema.org/OnlineEventAttendanceMode' : 'https://schema.org/OfflineEventAttendanceMode',
     // A public place by its name, in its town: never a home.
     location: online
-      ? { '@type': 'VirtualLocation', url: item.url ?? url }
+      ? { '@type': 'VirtualLocation', url: safeHttpUrl(item.url) ?? url }
       : { '@type': 'Place', name: item.place_label?.trim() || story.place_label, address: story.place_label },
     ...(item.detail ? { description: item.detail } : {}),
-    ...(item.url ? { url: item.url } : {}),
+    ...(safeHttpUrl(item.url) ? { url: safeHttpUrl(item.url) } : {}),
     image: [image],
     subjectOf: { '@id': `${url}#article` },
   };

@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Navigation, ZoomIn, ZoomOut } from 'lucide-react';
 import type { StoryHero as Hero, StoryCard, StorySource } from '@pantopus/api';
 import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import type { Paper } from './readerSettings';
 
 const StoryMap = dynamic(() => import('./StoryMap'), { ssr: false, loading: () => null });
@@ -197,7 +198,11 @@ function MediaHero({ hero, compact, fromTablet = false }: {
   fromTablet?: boolean;
 }) {
   const [index, setIndex] = useState(0);
-  const items = hero.items.filter((item) => item.url);
+  // Pictures load only from http(s) addresses (the server already strips others; this is the page's own check).
+  const items = hero.items.flatMap((item) => {
+    const url = safeHttpUrl(item.url);
+    return url ? [{ ...item, url }] : [];
+  });
   if (!items.length) return null;
   const item = items[Math.min(index, items.length - 1)];
   // The first picture is the page's largest thing: asked for at once and first (the public page also preloads it);
@@ -347,11 +352,12 @@ export function StoryTile({ hero, distanceLabel }: { hero: Hero; distanceLabel?:
       </div>
     );
   }
-  if (hero.kind === 'licensed_media' && hero.items[0]?.url) {
+  const photo = hero.kind === 'licensed_media' ? safeHttpUrl(hero.items[0]?.url) : null;
+  if (photo) {
     return (
       <div className={`${base} p-0`} aria-hidden="true">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={hero.items[0].url} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+        <img src={photo} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
       </div>
     );
   }

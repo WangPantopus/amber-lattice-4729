@@ -12,6 +12,7 @@ import type {
 } from '@pantopus/api';
 import { dayLabel, publishedLabel, readTimeLabel, shortAgo, whenLabel } from '@/lib/aroundYou';
 import ProfileMenu from '@/components/profile/public/ProfileMenu';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import StoryHero, { FromTablet, photoMasthead } from './StoryHero';
 import { addedToCalendar, downloadIcs, rememberAdded } from './calendar';
 import type { Paper } from './readerSettings';
@@ -134,6 +135,8 @@ function Timeline({ entries, now, storyId, sources }: {
 
 function ActionCard({ item, uid }: { item: StoryActionItem; uid: string }) {
   const [added, setAdded] = useState(false);
+  // Links open only as http(s) web addresses (the server already strips others; this is the page's own check).
+  const official = safeHttpUrl(item.url);
   useEffect(() => { setAdded(addedToCalendar().has(uid)); }, [uid]);
   const eyebrow = item.kind === 'hearing' ? 'Public hearing' : item.kind === 'deadline' ? 'Deadline' : item.kind === 'closure' ? 'Closure' : 'Upcoming event';
   return (
@@ -160,9 +163,9 @@ function ActionCard({ item, uid }: { item: StoryActionItem; uid: string }) {
           {added ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />}
           {added ? 'Added to Calendar' : 'Add to Calendar'}
         </button>
-        {item.url ? (
+        {official ? (
           <a
-            href={item.url}
+            href={official}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--p-border)] bg-[var(--p-surface)] px-3 text-xs font-bold text-[var(--p-ink)] hover:bg-[var(--p-surface-raised)]"
@@ -260,6 +263,9 @@ function Sources({ storyId, sources, now, onFeedback, photosFromTablet = null, t
       </div>
       <ul className="space-y-2">
         {sources.map((source) => {
+          // Only an http(s) address opens or loads; without one the card stays, as text, with no picture.
+          const href = safeHttpUrl(source.original_url);
+          const thumb = safeHttpUrl(source.thumbnail_url);
           const time = source.published_at
             ? (now !== null ? shortAgo(source.published_at, now) : fixedDay(new Date(source.published_at)))
             : null;
@@ -270,7 +276,7 @@ function Sources({ storyId, sources, now, onFeedback, photosFromTablet = null, t
               className="flex items-center gap-2 rounded-xl border border-[var(--p-border)] bg-[var(--p-surface-raised)] p-3 transition"
             >
               <a
-                href={source.original_url}
+                href={href ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--p-primary)]"
@@ -287,19 +293,19 @@ function Sources({ storyId, sources, now, onFeedback, photosFromTablet = null, t
                   </span>
                   <span className="block truncate text-xs text-[var(--p-ink-sec)]">{source.original_title}</span>
                 </span>
-                {source.thumbnail_url && photosFromTablet?.has(source.thumbnail_url) ? (
+                {thumb && photosFromTablet?.has(thumb) ? (
                   <span className="hidden flex-shrink-0 md:block">
                     <FromTablet on>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={source.thumbnail_url} alt="" className="h-11 w-11 rounded-lg object-cover" loading="lazy" referrerPolicy="no-referrer" />
+                      <img src={thumb} alt="" className="h-11 w-11 rounded-lg object-cover" loading="lazy" referrerPolicy="no-referrer" />
                     </FromTablet>
                   </span>
-                ) : source.thumbnail_url && thumbnailsNearScreen ? (
-                  <NearScreenThumb src={source.thumbnail_url} />
-                ) : source.thumbnail_url ? (
+                ) : thumb && thumbnailsNearScreen ? (
+                  <NearScreenThumb src={thumb} />
+                ) : thumb ? (
                   // The outlet's own preview, linked from the outlet and shown only on its source card.
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={source.thumbnail_url} alt="" className="h-11 w-11 flex-shrink-0 rounded-lg object-cover" loading="lazy" referrerPolicy="no-referrer" />
+                  <img src={thumb} alt="" className="h-11 w-11 flex-shrink-0 rounded-lg object-cover" loading="lazy" referrerPolicy="no-referrer" />
                 ) : null}
                 <ExternalLink className="h-3.5 w-3.5 flex-shrink-0 text-[var(--p-primary)]" aria-hidden="true" />
               </a>
@@ -370,7 +376,7 @@ export default function StoryArticle({
   const action = brief?.action_item ?? story.action_item;
   // A public page's photo hero shows from 768 px (a masthead on phones), and so does a source card's copy of it.
   const phonePhotos = photoFromTablet && story.hero.kind === 'licensed_media'
-    ? new Set(story.hero.items.map((item) => item.url).filter(Boolean))
+    ? new Set(story.hero.items.map((item) => safeHttpUrl(item.url)).filter((url): url is string => Boolean(url)))
     : null;
   return (
     // The article lays out by its own width (CSS container queries in aroundYou.css), so a page drawn on the server is

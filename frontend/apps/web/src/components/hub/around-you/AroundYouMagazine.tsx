@@ -13,6 +13,7 @@ import { AROUND_ALL, aroundYouListQuery, dayLabel, listStories, shortAgo, shelfD
 import StoryHero, { StoryTile } from './StoryHero';
 import { addedToCalendar, downloadIcs, rememberAdded } from './calendar';
 import { useAppPaper } from './readerSettings';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import './aroundYou.css';
 
 const SECTION = 'mb-2 px-0.5 text-[11px] font-bold uppercase tracking-wider text-app-text-secondary';
@@ -234,7 +235,8 @@ function AlertStrip({ alert, onOpenStory }: { alert: NonNullable<Magazine['alert
       </a>
     );
   }
-  if (alert.url) return <a href={alert.url} target="_blank" rel="noopener noreferrer" className={className} data-testid="aroundYouAlert">{content}</a>;
+  const details = safeHttpUrl(alert.url);
+  if (details) return <a href={details} target="_blank" rel="noopener noreferrer" className={className} data-testid="aroundYouAlert">{content}</a>;
   return <div className={className} role="status" data-testid="aroundYouAlert">{content}</div>;
 }
 
@@ -259,7 +261,9 @@ function UpcomingShelf({ items, town, onOpenStory }: { items: MagazineUpcoming[]
             >
               {item.title}
             </a>
-          ) : item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{item.title}</a> : item.title;
+          ) : safeHttpUrl(item.url) ? (
+            <a href={safeHttpUrl(item.url) ?? undefined} target="_blank" rel="noopener noreferrer" className="hover:underline">{item.title}</a>
+          ) : item.title;
           return (
             <li key={item.id} className="flex w-56 flex-shrink-0 snap-start flex-col justify-between rounded-2xl border border-app bg-surface p-3">
               <div>

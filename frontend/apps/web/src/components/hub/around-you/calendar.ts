@@ -1,6 +1,7 @@
 // Add to Calendar on the web: a one-event .ics file the browser hands to the person's calendar (Calendar on a Mac or
 // an iPhone opens its add sheet; other systems ask which app). Nothing is sent anywhere.
 import type { StoryActionItem } from '@pantopus/api';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 
 /** What the calendar needs: an action item, or a "Coming up" entry (which has the same times). */
 export type CalendarItem = Pick<StoryActionItem, 'title' | 'starts_at' | 'ends_at' | 'all_day' | 'timezone'> & {
@@ -51,7 +52,8 @@ function nextDay(yyyymmdd: string): string {
 export function icsFor(item: CalendarItem, uid: string): string {
   const start = new Date(item.starts_at);
   const end = item.ends_at ? new Date(item.ends_at) : null;
-  const description = [item.detail, item.url].filter(Boolean).join('\n\n');
+  const link = safeHttpUrl(item.url);
+  const description = [item.detail, link].filter(Boolean).join('\n\n');
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -73,7 +75,7 @@ export function icsFor(item: CalendarItem, uid: string): string {
   lines.push(`SUMMARY:${escape(item.title)}`);
   if (item.place_label) lines.push(`LOCATION:${escape(item.place_label)}`);
   if (description) lines.push(`DESCRIPTION:${escape(description)}`);
-  if (item.url) lines.push(`URL:${item.url}`);
+  if (link) lines.push(`URL:${link}`);
   lines.push('END:VEVENT', 'END:VCALENDAR');
   return `${lines.map(fold).join('\r\n')}\r\n`;
 }
