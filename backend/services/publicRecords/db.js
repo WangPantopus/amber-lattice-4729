@@ -85,6 +85,28 @@ async function read(name, text, values) {
   }
 }
 
+/**
+ * Runs `fn(client)` inside one read-only transaction on the read pool (for SET LOCAL limits), counted like read().
+ * A database error rolls back and is rethrown.
+ */
+async function readTransaction(name, fn) {
+  const call = dbTiming.startCall(new URL(`sql://public-records/${name}`), 'SQL');
+  const client = await getReadPool().connect();
+  try {
+    await client.query('BEGIN READ ONLY');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    dbTiming.endCall(call, { status: 200 });
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    dbTiming.endCall(call, null);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function close() {
   const pools = [loadPool, readPool].filter(Boolean);
   loadPool = null;
@@ -92,4 +114,4 @@ async function close() {
   await Promise.allSettled(pools.map((pool) => pool.end()));
 }
 
-module.exports = { available, withLoadClient, read, close };
+module.exports = { available, withLoadClient, read, readTransaction, close };

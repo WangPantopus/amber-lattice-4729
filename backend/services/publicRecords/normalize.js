@@ -79,8 +79,13 @@ function nameFolded(name) {
   return folded || String(name || '').trim().toLowerCase();
 }
 
+// A private mailbox written after a street ("1234 Main St Ste 106 Box 150"), which businessAddressService's check (a
+// "PO Box", or "Box" first) doesn't catch: 13 nonprofit records on 2026-12-02.
+const BOX_NUMBER = /\bbox\s*#?\s*\d+/i;
+
 function isPoBox(address) {
   if (!address) return false;
+  if (BOX_NUMBER.test(address)) return true;
   const verdict = detectCMRA_POBox({ address });
   return verdict.is_po_box || verdict.is_cmra;
 }

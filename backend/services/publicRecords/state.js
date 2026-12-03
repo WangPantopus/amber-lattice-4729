@@ -7,7 +7,8 @@
  *   changes           the latest changes to linked businesses' records, newest last (capped), which the business file
  *                     alerts read from their own cursor
  *
- * A record's "checked on" date is its source's last good load: every live row was in that read.
+ * A record's "checked on" date is its source's last good load (every live row was in that read), as a day in the
+ * record's own state's time zone (services/publicRecords/index.js).
  */
 
 const logger = require('../../utils/logger');
@@ -55,18 +56,18 @@ async function recordRun(report, { limited = false } = {}) {
   }
 }
 
-/** { <source>: 'YYYY-MM-DD' } of each source's last good load (cached for ten minutes). */
-async function lastGoodDays() {
+/** { <source>: ISO time } of each source's last good load (cached for ten minutes). */
+async function lastGoodTimes() {
   if (cached && Date.now() - cachedAt < CACHE_MS) return cached;
   try {
     const kept = await read();
-    const days = {};
+    const times = {};
     for (const [source, entry] of Object.entries(kept.sources || {})) {
-      if (entry && entry.last_good_at) days[source] = String(entry.last_good_at).slice(0, 10);
+      if (entry && entry.last_good_at) times[source] = String(entry.last_good_at);
     }
-    cached = days;
+    cached = times;
     cachedAt = Date.now();
-    return days;
+    return times;
   } catch {
     return {};
   }
@@ -79,4 +80,4 @@ async function changesSince(cursor) {
   return cursor ? changes.filter((change) => change.at > cursor) : changes;
 }
 
-module.exports = { JOB, recordRun, lastGoodDays, changesSince };
+module.exports = { JOB, recordRun, lastGoodTimes, changesSince };
