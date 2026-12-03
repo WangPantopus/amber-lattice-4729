@@ -425,8 +425,9 @@ open class BusinessClaimViewModel
             val businessId = current.businessId
             val proof = current.proof
             val evidenceId = current.start?.evidenceId
-            val ready = (proof == ClaimProof.DnsTxt || current.codeComplete) && !current.verifying
-            if (businessId == null || proof == null || evidenceId.isNullOrBlank() || !ready) return
+            val ready = (proof == ClaimProof.DnsTxt || current.codeComplete) && !current.verifying && !evidenceId.isNullOrBlank()
+            if (!ready) return
+            if (businessId == null || proof == null || evidenceId == null) return
             viewModelScope.launch {
                 _state.update { it.copy(verifying = true, refusal = null) }
                 val body = ClaimConfirmRequest(evidenceId = evidenceId, code = current.code.takeIf { proof != ClaimProof.DnsTxt })

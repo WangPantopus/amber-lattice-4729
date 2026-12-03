@@ -17,6 +17,10 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -127,28 +131,35 @@ internal fun ClaimConfirmPage(
                 modifier = Modifier.padding(vertical = Spacing.s2),
             )
             ClaimSourceLine(form.categoriesSource?.let { "From $it" })
-        } else {
-            Text(
-                "Add what you do on your page after you publish.",
-                style = PantopusTextStyle.small,
-                color = PantopusColors.appTextSecondary,
-            )
         }
+        AddLine(
+            label = if (form.categoryOptions.isEmpty()) "What you do" else "Something else you do",
+            placeholder = "e.g. Gutter cleaning, Coffee shop",
+            testTag = "businessClaim.addCategory",
+            onAdd = { typed ->
+                onForm { f ->
+                    val name = typed.take(MAX_CATEGORY_LENGTH)
+                    f.copy(
+                        categoryOptions = (f.categoryOptions + name).distinct(),
+                        categories = (f.categories + name).distinct().takeLast(MAX_CATEGORIES),
+                    )
+                }
+            },
+        )
         Column(Modifier.padding(top = Spacing.s3, bottom = Spacing.s2)) {
-            BusinessTypePicker(selected = form.entityType, onSelect = {
-                    t ->
-                onForm { it.copy(entityType = t) }
-            }, testTag = "businessClaim.businessType")
+            BusinessTypePicker(
+                selected = form.entityType,
+                onSelect = { type -> onForm { it.copy(entityType = type) } },
+                testTag = "businessClaim.businessType",
+            )
         }
     }
     ClaimOverline("Where")
     WhereCard(form, onForm)
     ClaimOverline("Hours")
     HoursCard(form, onForm)
-    if (form.items.isNotEmpty()) {
-        ClaimOverline("Starter services")
-        StarterItems(form, onForm)
-    }
+    ClaimOverline("Starter services")
+    StarterItems(form, onForm)
     if (form.official.isNotEmpty()) {
         ClaimOverline("Shown on your page")
         ClaimTrustLines(lines = form.official, testTag = "businessClaim.official")
@@ -167,6 +178,46 @@ internal fun ClaimConfirmPage(
 }
 
 private const val MAX_CATEGORIES = 3
+private const val MAX_CATEGORY_LENGTH = 50
+
+/** A text box with an Add action: K4's own category, or a service of the owner's own. */
+@Composable
+private fun AddLine(
+    label: String,
+    placeholder: String,
+    testTag: String,
+    onAdd: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s2),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        PantopusTextField(
+            label = label,
+            value = text,
+            onValueChange = { text = it },
+            placeholder = placeholder,
+            fieldTestTag = testTag,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "Add",
+            style = PantopusTextStyle.body.copy(fontWeight = FontWeight.SemiBold),
+            color = if (text.isBlank()) PantopusColors.appTextMuted else PantopusColors.primary600,
+            modifier =
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(enabled = text.isNotBlank(), role = Role.Button) {
+                        onAdd(text.trim())
+                        text = ""
+                    }
+                    .padding(Spacing.s3)
+                    .testTag("$testTag.add"),
+        )
+    }
+}
 
 @Composable
 private fun PrefillField(
@@ -400,6 +451,14 @@ private fun StarterItems(
     onForm: ((ClaimForm) -> ClaimForm) -> Unit,
 ) {
     ClaimCard(modifier = Modifier.testTag("businessClaim.items")) {
+        if (form.items.isEmpty()) {
+            Text(
+                "Add what you sell or the services you offer. Your page needs at least one before it goes live.",
+                style = PantopusTextStyle.small,
+                color = PantopusColors.appTextSecondary,
+                modifier = Modifier.padding(vertical = Spacing.s2),
+            )
+        }
         form.items.forEachIndexed { index, item ->
             if (index > 0) ClaimDivider()
             Column(modifier = Modifier.padding(vertical = Spacing.s2)) {
@@ -445,14 +504,28 @@ private fun StarterItems(
                         fieldTestTag = "businessClaim.itemPrice.$index",
                     )
                 }
-                ClaimSourceLine(item.sourceLabel ?: "Suggested from your website", icon = PantopusIcon.Sparkles)
+                item.sourceLabel?.let { ClaimSourceLine(it, icon = PantopusIcon.Sparkles) }
             }
         }
-        Text(
-            "Suggested from your website — review before saving. Prices show only where your site printed one.",
-            style = PantopusTextStyle.caption,
-            color = PantopusColors.appTextMuted,
-            modifier = Modifier.padding(vertical = Spacing.s2),
+        if (form.items.any { it.sourceLabel != null }) {
+            Text(
+                "Suggested from your website — review before saving. Prices show only where your site printed one.",
+                style = PantopusTextStyle.caption,
+                color = PantopusColors.appTextMuted,
+                modifier = Modifier.padding(vertical = Spacing.s2),
+            )
+        }
+        AddLine(
+            label = "Add a service",
+            placeholder = "e.g. Gutter cleaning",
+            testTag = "businessClaim.addItem",
+            onAdd = { name ->
+                onForm { f ->
+                    f.copy(
+                        items = f.items + ClaimStarterItem(name, kind = "service", price = "", description = null, sourceLabel = null),
+                    )
+                }
+            },
         )
     }
 }

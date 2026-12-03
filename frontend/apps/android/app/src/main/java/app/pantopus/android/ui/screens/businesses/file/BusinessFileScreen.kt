@@ -107,12 +107,15 @@ fun BusinessFileScreen(
                     FileLoaded(
                         state = current,
                         busyKey = busyKey,
-                        onConfirm = viewModel::confirm,
-                        onFix = { fixing = it },
-                        onHide = viewModel::hide,
-                        onUnhide = viewModel::unhide,
-                        onRespond = { responding = it },
-                        onUnrespond = viewModel::unrespond,
+                        actions =
+                            FileActions(
+                                onConfirm = viewModel::confirm,
+                                onFix = { fixing = it },
+                                onHide = viewModel::hide,
+                                onUnhide = viewModel::unhide,
+                                onRespond = { responding = it },
+                                onUnrespond = viewModel::unrespond,
+                            ),
                     )
             }
         }
@@ -163,16 +166,21 @@ private fun FileLoading() {
     }
 }
 
+/** What a file line's buttons do. */
+private data class FileActions(
+    val onConfirm: (String) -> Unit,
+    val onFix: (BusinessFileLine) -> Unit,
+    val onHide: (String) -> Unit,
+    val onUnhide: (String) -> Unit,
+    val onRespond: (BusinessFileLine) -> Unit,
+    val onUnrespond: (String) -> Unit,
+)
+
 @Composable
 private fun FileLoaded(
     state: BusinessFileUiState.Loaded,
     busyKey: String?,
-    onConfirm: (String) -> Unit,
-    onFix: (BusinessFileLine) -> Unit,
-    onHide: (String) -> Unit,
-    onUnhide: (String) -> Unit,
-    onRespond: (BusinessFileLine) -> Unit,
-    onUnrespond: (String) -> Unit,
+    actions: FileActions,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4),
@@ -190,8 +198,12 @@ private fun FileLoaded(
             style = PantopusTextStyle.body,
             color = PantopusColors.appTextSecondary,
         )
-        if (state.official.isNotEmpty()) OfficialGroup(state.official, busyKey, onConfirm, onRespond, onUnrespond)
-        state.others.forEach { line -> LineCard(line, busy = busyKey == line.key, onConfirm, onFix, onHide, onUnhide) }
+        if (state.official.isNotEmpty()) {
+            OfficialGroup(state.official, busyKey, actions.onConfirm, actions.onRespond, actions.onUnrespond)
+        }
+        state.others.forEach { line ->
+            LineCard(line, busy = busyKey == line.key, actions.onConfirm, actions.onFix, actions.onHide, actions.onUnhide)
+        }
         ClaimNote(
             text =
                 "Fixing a line changes what your page says, and it's shown as your answer. It doesn't change the state's " +
@@ -271,7 +283,11 @@ private fun OwnerReply(
             Text(if (reply != null) "Edit your reply" else "Reply to this line", color = PantopusColors.primary600)
         }
         if (reply != null) {
-            TextButton(onClick = { onUnrespond(line.key) }, enabled = !busy, modifier = Modifier.testTag("businessFile.unrespond.${line.key}")) {
+            TextButton(
+                onClick = { onUnrespond(line.key) },
+                enabled = !busy,
+                modifier = Modifier.testTag("businessFile.unrespond.${line.key}"),
+            ) {
                 Text("Remove reply", color = PantopusColors.appTextSecondary)
             }
         }

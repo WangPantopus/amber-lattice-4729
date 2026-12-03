@@ -255,7 +255,12 @@ private fun DnsProof(
 @Composable
 private fun AnotherWayCard(actions: ClaimProveActions) {
     ClaimCard {
-        ClaimActionRow(title = "Try another way", icon = PantopusIcon.ArrowRightLeft, onClick = actions.onAnotherWay, testTag = "businessClaim.anotherWay")
+        ClaimActionRow(
+            title = "Try another way",
+            icon = PantopusIcon.ArrowRightLeft,
+            onClick = actions.onAnotherWay,
+            testTag = "businessClaim.anotherWay",
+        )
     }
 }
 

@@ -80,8 +80,10 @@ open class BusinessClaimPublisher
             fields: Map<String, List<BusinessPrefillField>>,
             enrich: BusinessEnrichPreviewResponse?,
         ): List<String> =
-            (saved + listOfNotNull(picked?.category) + fields["categories"].orEmpty().flatMap { listValues(it.value) } +
-                enrich?.suggestedCategories.orEmpty())
+            (
+                saved + listOfNotNull(picked?.category) + fields["categories"].orEmpty().flatMap { listValues(it.value) } +
+                    enrich?.suggestedCategories.orEmpty()
+            )
                 .map { it.trim().take(MAX_CATEGORY) }
                 .filter { it.isNotEmpty() }
                 .distinctBy { it.lowercase(Locale.US) }
@@ -315,7 +317,14 @@ open class BusinessClaimPublisher
                 if (extras.isNotEmpty() && open.size + extras.size <= MAX_HOURS_ROWS) {
                     return (open + extras)
                         .sortedWith(compareBy({ it.dayOfWeek }, { it.openTime }))
-                        .map { SetBusinessHoursDayRequest(dayOfWeek = it.dayOfWeek, openTime = it.openTime, closeTime = it.closeTime, isClosed = false) }
+                        .map {
+                            SetBusinessHoursDayRequest(
+                                dayOfWeek = it.dayOfWeek,
+                                openTime = it.openTime,
+                                closeTime = it.closeTime,
+                                isClosed = false,
+                            )
+                        }
                 }
                 return form.hours.map {
                     SetBusinessHoursDayRequest(
