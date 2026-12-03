@@ -71,8 +71,21 @@ function partsOf(value: string | null, count: 2 | 3): string[] | null {
 
 const notFound = () => new Response('Not found', { status: 404 });
 
+/** The picture's shape: the share card (1.91:1), or the 16:9, 4:3 and 1:1 that Google asks for with an article. */
+const RATIOS: Record<string, { width: number; height: number }> = {
+  card: { width: 1200, height: 630 },
+  '16x9': { width: 1200, height: 675 },
+  '4x3': { width: 1200, height: 900 },
+  '1x1': { width: 1200, height: 1200 },
+};
+const KNOWN = new Set(['story', 'hub', 'ratio']);
+
 export async function GET(request: NextRequest) {
   const query = request.nextUrl.searchParams;
+  // Anything but the known questions is no picture of ours (and never cached as one).
+  if ([...query.keys()].some((key) => !KNOWN.has(key))) return notFound();
+  const shape = RATIOS[query.get('ratio') ?? 'card'];
+  if (!shape) return notFound();
   const storyKey = query.get('story');
   const hubKey = query.get('hub');
   let card: Card;
@@ -189,8 +202,8 @@ export async function GET(request: NextRequest) {
       </div>
     ),
     {
-      width: 1200,
-      height: 630,
+      width: shape.width,
+      height: shape.height,
       ...(fonts ? { fonts } : {}),
       headers: { 'Cache-Control': cache },
     },

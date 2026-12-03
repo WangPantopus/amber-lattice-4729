@@ -238,13 +238,27 @@ function storyEntry(): boolean {
   return Boolean((window.history.state as { aymStory?: boolean } | null)?.aymStory);
 }
 
+// The story a person just asked for (a row, a brief, Prev / Next): its reader takes the focus to the headline once it
+// shows it, so keyboard and screen reader users land on what they opened. A story reached by its address alone (a
+// link, a reload) leaves the focus where the browser puts it.
+let askedStory: string | null = null;
+
+/** Whether `storyId` is the story just asked for; the answer is used once. */
+export function takeAskedStory(storyId: string): boolean {
+  if (askedStory !== storyId) return false;
+  askedStory = null;
+  return true;
+}
+
 /** Opens a story as a new history entry (Back closes it). */
 export function pushStoryPath(storyId: string): void {
+  askedStory = storyId;
   window.history.pushState({ aymStory: true }, '', storyPath(storyId));
 }
 
 /** Moves to another story in the same history entry (Prev / Next, another row in two panes). */
 export function replaceStoryPath(storyId: string): void {
+  askedStory = storyId;
   window.history.replaceState(storyEntry() ? { aymStory: true } : null, '', storyPath(storyId));
 }
 
