@@ -53,7 +53,7 @@
  *   GET    /public/:username                          — Public business profile (no auth)
  */
 
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -85,7 +85,7 @@ const {
   writeAuditLog,
   BUSINESS_ROLE_RANK,
 } = require('../utils/businessPermissions');
-const { RESERVED_USERNAMES, ENTITY_TYPES, VERIFICATION_STATUSES, getPublishRequirements } = require('../utils/businessConstants');
+const { RESERVED_USERNAMES, ENTITY_TYPES, VERIFICATION_STATUSES } = require('../utils/businessConstants');
 const { applyEntityTypeSideEffects } = require('../services/businessEntityService');
 const stripeService = require('../stripe/stripeService');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
@@ -95,6 +95,9 @@ const { generateNewBusinessSignal } = require('../services/businessSignalService
 const membershipService = require('../services/businessMembershipService');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
+const {
+  internalBusinessEmail, isInternalBusinessEmail, businessContactEmail,
+} = require('../services/businessClaim/internalEmail');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
 
 
@@ -545,6 +548,7 @@ function wizardAddressRefusal(verdict) {
 // person and not yet published. The create then answers as the first one did, so the app goes on to its logo and
 // publish steps instead of being told its own username is taken.
 const REPEAT_CREATE_WINDOW_MS = 30 * 60 * 1000;
+const foldEmail = (value) => String(value ?? '').trim().toLowerCase();
 async function findOwnRepeatCreate(actorId, { username, name, email }) {
   const { data: account } = await supabaseAdmin
     .from('User')
@@ -552,10 +556,12 @@ async function findOwnRepeatCreate(actorId, { username, name, email }) {
     .eq('username', username)
     .eq('account_type', 'business')
     .maybeSingle();
-  // The create stores both as sent; a retyped retry may differ in outer spaces or the email's case.
+  // The create stores both as sent; a retyped retry may differ in outer spaces or the email's case. A business made
+  // with the owner's own email has an internal account email; its typed email is the profile's public email.
   const sameName = String(account?.name ?? '').trim() === String(name).trim();
-  const sameEmail = String(account?.email ?? '').trim().toLowerCase() === String(email).trim().toLowerCase();
-  if (!account || !sameName || !sameEmail
+  const sameEmail = foldEmail(account?.email) === foldEmail(email);
+  const internal = isInternalBusinessEmail(account?.email);
+  if (!account || !sameName || (!sameEmail && !internal)
     || Date.now() - new Date(account.created_at).getTime() > REPEAT_CREATE_WINDOW_MS) return null;
   const { data: owner } = await supabaseAdmin
     .from('BusinessTeam')
@@ -569,11 +575,47 @@ async function findOwnRepeatCreate(actorId, { username, name, email }) {
   if (!owner) return null;
   const { data: profile } = await supabaseAdmin
     .from('BusinessProfile')
-    .select('is_published, primary_location_id')
+    .select('is_published, primary_location_id, public_email')
     .eq('business_user_id', account.id)
     .maybeSingle();
   if (!profile || profile.is_published) return null;
+  // (The public email is still internal for a moment while the first create finishes writing it.)
+  if (!sameEmail && foldEmail(profile.public_email) !== foldEmail(email)
+    && !isInternalBusinessEmail(profile.public_email)) return null;
   return { id: account.id, locationId: profile.primary_location_id || null };
+}
+
+// The create's email step. The owner's own account email is theirs (User.email is unique), so a business made with it
+// gets an internal, non-login account email and keeps the typed email as its public contact; until December 2026 this
+// answered 409 EMAIL_IS_PERSONAL. Another account's email is still refused. Answers { accountEmail } or { refusal }.
+async function businessAccountEmail(actorId, email) {
+  const { data: existingEmail } = await supabaseAdmin
+    .from('User').select('id').eq('email', email).maybeSingle();
+  if (!existingEmail) return { accountEmail: email, personal: false };
+  if (existingEmail.id === actorId) {
+    // A placeholder until the business has its id; adoptPublicEmail renames it to biz+<business id>.
+    return { accountEmail: internalBusinessEmail(randomUUID()), personal: true };
+  }
+  return { refusal: { status: 409, error: 'Email already in use by another account', code: 'EMAIL_TAKEN' } };
+}
+
+// After a create with the owner's own email: the typed email becomes the public contact (the RPC wrote the internal
+// one there), and the account email becomes biz+<business id>. The public email goes first, tried twice: it is what
+// the business page shows.
+async function adoptPublicEmail(businessUserId, email) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { error } = await supabaseAdmin
+      .from('BusinessProfile')
+      .update({ public_email: email })
+      .eq('business_user_id', businessUserId);
+    if (!error) break;
+    logger.error('Business public email not saved after create', { businessUserId, attempt, error: error.message });
+  }
+  const { error } = await supabaseAdmin
+    .from('User')
+    .update({ email: internalBusinessEmail(businessUserId) })
+    .eq('id', businessUserId);
+  if (error) logger.warn('Business internal email not renamed after create', { businessUserId, error: error.message });
 }
 
 // An identical create that started at the same moment can win the username (23505 from the RPC); its rows are
@@ -651,28 +693,17 @@ router.post('/', verifyToken, validate(createBusinessSchema), async (req, res) =
       return res.status(409).json({ error: 'Username already taken', code: 'USERNAME_TAKEN' });
     }
 
-    // 4) Check email uniqueness with better UX
-    const { data: existingEmail } = await supabaseAdmin
-      .from('User')
-      .select('id')
-      .eq('email', email)
-      .maybeSingle();
-
-    if (existingEmail) {
-      if (existingEmail.id === actorId) {
-        return res.status(409).json({
-          error: 'This email is already used by your personal account. Try a business-specific email like hello@yourbusiness.com',
-          code: 'EMAIL_IS_PERSONAL',
-        });
-      }
-      return res.status(409).json({ error: 'Email already in use by another account', code: 'EMAIL_TAKEN' });
+    // 4) The account email: the typed one, or an internal one when it is the owner's own account email
+    const emailStep = await businessAccountEmail(actorId, email);
+    if (emailStep.refusal) {
+      return res.status(emailStep.refusal.status).json({ error: emailStep.refusal.error, code: emailStep.refusal.code });
     }
 
     // 5) Atomic creation via RPC
     const { data, error: rpcErr } = await supabaseAdmin.rpc('create_business_transaction', {
       p_username: username,
       p_name: name,
-      p_email: email,
+      p_email: emailStep.accountEmail,
       p_business_type: business_type || 'for_profit',
       p_categories: categories || [],
       p_description: description || null,
@@ -692,6 +723,7 @@ router.post('/', verifyToken, validate(createBusinessSchema), async (req, res) =
     }
 
     const businessUserId = data.business_user_id;
+    if (emailStep.personal) await adoptPublicEmail(businessUserId, email);
     await bootstrapOwnerSeat(businessUserId, actorId);
 
     // 6a) Apply entity-type side effects (fee override, nonprofit flags)
@@ -799,14 +831,10 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
       return res.status(409).json({ error: 'Username already taken', code: 'USERNAME_TAKEN' });
     }
 
-    // 4) Email uniqueness
-    const { data: existingEmail } = await supabaseAdmin
-      .from('User').select('id').eq('email', email).maybeSingle();
-    if (existingEmail) {
-      if (existingEmail.id === actorId) {
-        return res.status(409).json({ error: 'This email is already used by your personal account. Try a business-specific email.', code: 'EMAIL_IS_PERSONAL' });
-      }
-      return res.status(409).json({ error: 'Email already in use by another account', code: 'EMAIL_TAKEN' });
+    // 4) The account email: the typed one, or an internal one when it is the owner's own account email
+    const emailStep = await businessAccountEmail(actorId, email);
+    if (emailStep.refusal) {
+      return res.status(emailStep.refusal.status).json({ error: emailStep.refusal.error, code: emailStep.refusal.code });
     }
 
     // 5) Build hours JSON for RPC (pass as plain array — Supabase serialises to jsonb)
@@ -843,7 +871,7 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
     const { data, error: rpcErr } = await supabaseAdmin.rpc('create_business_full', {
       p_username: username,
       p_name: name,
-      p_email: email,
+      p_email: emailStep.accountEmail,
       p_business_type: business_type || 'for_profit',
       p_categories: categories || [],
       p_description: description || null,
@@ -870,6 +898,7 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
     }
 
     const businessUserId = data.business_user_id;
+    if (emailStep.personal) await adoptPublicEmail(businessUserId, email);
     await bootstrapOwnerSeat(businessUserId, actorId);
 
     // 7) Post-creation side effects (fire-and-forget)
@@ -983,7 +1012,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
       // mark reads it too. The identity tier stays for older app builds, which read only that.
       const { data: profileData } = await supabaseAdmin
         .from('BusinessProfile')
-        .select('business_user_id, business_type, categories, is_published, logo_file_id, banner_file_id, description, identity_verification_tier, verification_status')
+        .select('business_user_id, business_type, categories, is_published, logo_file_id, banner_file_id, description, identity_verification_tier, verification_status, public_email')
         .in('business_user_id', businessIds);
       profiles = profileData || [];
     }
@@ -1071,6 +1100,12 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
       }
     }
 
+    // A business made with its owner's own email shows that email, not its internal account address.
+    for (const m of (memberships || [])) {
+      if (m.business && isInternalBusinessEmail(m.business.email)) {
+        m.business = { ...m.business, email: businessContactEmail(m.business.email, profileMap[m.business_user_id]?.public_email) };
+      }
+    }
     const businesses = (memberships || []).map(m => ({
       ...m,
       profile: profileMap[m.business_user_id] || null,
@@ -1245,7 +1280,7 @@ const PRIVATE_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_o
 function publicBusinessUser(user) {
   const out = {};
   for (const field of PUBLIC_BUSINESS_USER_FIELDS) if (user[field] !== undefined) out[field] = user[field];
-  if (user.show_email) out.email = user.email;
+  if (user.show_email && !isInternalBusinessEmail(user.email)) out.email = user.email;
   if (user.show_phone) out.phone_number = user.phone_number;
   return out;
 }
@@ -1324,6 +1359,9 @@ router.get('/:businessId', verifyToken, async (req, res) => {
     if (profile) {
       profile.primary_location = (locations || []).find(l => l.is_primary) || (locations || [])[0] || null;
     }
+
+    // A business made with its owner's own email shows that email, not its internal account address.
+    if (isInternalBusinessEmail(bizUser.email)) bizUser.email = businessContactEmail(bizUser.email, profile?.public_email);
 
     res.json({
       business: bizUser,
@@ -1413,6 +1451,11 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     ];
 
     const completedCount = checklist.filter((c) => c.done).length;
+
+    // A business made with its owner's own email shows that email, not its internal account address.
+    if (bizUser && isInternalBusinessEmail(bizUser.email)) {
+      bizUser.email = businessContactEmail(bizUser.email, profile?.public_email);
+    }
 
     res.json({
       business: bizUser,
@@ -1506,114 +1549,12 @@ router.patch('/:businessId', verifyToken, validate(updateBusinessSchema), async 
       }
     }
 
-    // Handle publish timestamp + validation
+    // Publishing through this route follows POST /:businessId/publish, the door every app's Publish button uses: no
+    // hard requirements. This route used to refuse until the profile met getPublishRequirements, which asks for a
+    // map-pinned location that the create wizard's location never has and this route can't set, so the web
+    // dashboard's Publish button stopped a business the wizard published fine. The requirements stay as guidance
+    // (the draft reminder, profile completeness).
     if (profileFields.is_published === true) {
-      // Check if business is not currently published — validate requirements
-      const { data: currentProfile } = await supabaseAdmin
-        .from('BusinessProfile')
-        .select('is_published, description, categories, business_type, service_area')
-        .eq('business_user_id', businessId)
-        .single();
-
-      if (currentProfile && !currentProfile.is_published) {
-        const entityType = currentProfile.business_type || 'for_profit';
-        const requirements = getPublishRequirements(entityType);
-
-        const { data: geoLocations } = await supabaseAdmin
-          .from('BusinessLocation')
-          .select('id, location')
-          .eq('business_user_id', businessId)
-          .eq('is_active', true);
-
-        const missing = [];
-
-        for (const req of requirements) {
-          switch (req.check) {
-            case 'description_length':
-              if (!currentProfile.description || currentProfile.description.length < 50) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-
-            case 'categories_non_empty':
-              if (!Array.isArray(currentProfile.categories) || currentProfile.categories.length === 0) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-
-            case 'geocoded_location':
-              if (!(geoLocations || []).some((l) => l.location !== null)) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-
-            case 'geocoded_location_or_service_area': {
-              const hasGeo = (geoLocations || []).some((l) => l.location !== null);
-              const sa = currentProfile.service_area;
-              const hasServiceArea = sa && typeof sa === 'object' &&
-                ((Array.isArray(sa) && sa.length > 0) ||
-                 (!Array.isArray(sa) && Object.keys(sa).length > 0));
-              if (!hasGeo && !hasServiceArea) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-            }
-
-            case 'catalog_item': {
-              const { count: catCount } = await supabaseAdmin
-                .from('BusinessCatalogItem')
-                .select('id', { count: 'exact', head: true })
-                .eq('business_user_id', businessId)
-                .eq('status', 'active');
-              if ((catCount || 0) === 0) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-            }
-
-            case 'catalog_or_donation_item': {
-              const { count: anyCount } = await supabaseAdmin
-                .from('BusinessCatalogItem')
-                .select('id', { count: 'exact', head: true })
-                .eq('business_user_id', businessId)
-                .eq('status', 'active');
-              if ((anyCount || 0) === 0) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-            }
-
-            case 'future_special_hours': {
-              const today = new Date().toISOString().slice(0, 10);
-              const locationIds = (geoLocations || []).map(l => l.id);
-              let hasFuture = false;
-              if (locationIds.length > 0) {
-                const { count: shCount } = await supabaseAdmin
-                  .from('BusinessSpecialHours')
-                  .select('id', { count: 'exact', head: true })
-                  .in('location_id', locationIds)
-                  .gte('date', today);
-                hasFuture = (shCount || 0) > 0;
-              }
-              if (!hasFuture) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-            }
-          }
-        }
-
-        if (missing.length > 0) {
-          return res.status(400).json({
-            error: 'Profile is not ready to publish',
-            code: 'PUBLISH_REQUIREMENTS_NOT_MET',
-            missing: missing.map(m => m.key),
-            missing_details: missing,
-            message: 'Please complete: ' + missing.map(m => m.label).join(', '),
-          });
-        }
-      }
-
       profileFields.published_at = new Date().toISOString();
     }
 
@@ -3846,7 +3787,7 @@ router.get('/public/:username', async (req, res) => {
       return res.status(404).json({ error: 'Business not found' });
     }
     // The account email is public only when the business says so; public_email is the contact address.
-    if (!bizUser.show_email) delete bizUser.email;
+    if (!bizUser.show_email || isInternalBusinessEmail(bizUser.email)) delete bizUser.email;
     delete bizUser.show_email;
 
     // Get published profile

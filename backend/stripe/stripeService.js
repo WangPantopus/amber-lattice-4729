@@ -19,7 +19,18 @@ const { REDUCED_FEE_BELOW_PCT, FOUNDING_FEE_CAP_PCT } = require('../utils/busine
 const { hasFoundingCap, reducedFeeVerified } = require('../services/businessEntityService');
 
 // Default platform fee: 15%
+const { isInternalBusinessEmail, businessContactEmail } = require('../services/businessClaim/internalEmail');
+
 const DEFAULT_PLATFORM_FEE_PCT = 15;
+
+// The email Stripe gets for an account: a business made with its owner's own email has an internal account address
+// that nothing is mailed to, so Stripe gets the business's public email instead (or none).
+async function stripeContactEmail(userId, email) {
+  if (!isInternalBusinessEmail(email)) return email;
+  const { data: profile } = await supabaseAdmin.from('BusinessProfile')
+    .select('public_email').eq('business_user_id', userId).maybeSingle();
+  return businessContactEmail(email, profile?.public_email) || undefined;
+}
 // Cooling-off period before transfer (48 hours in ms)
 const COOLING_OFF_MS = 48 * 60 * 60 * 1000;
 // Authorization hold window (7 days in ms)
@@ -342,14 +353,15 @@ class StripeService {
           .select('email')
           .eq('id', userId)
           .single();
-        if (!user?.email) {
+        const accountEmail = await stripeContactEmail(userId, user?.email);
+        if (!accountEmail) {
           throw new Error('User email not found; cannot create new Connect account');
         }
 
         const newAccount = await stripe.accounts.create({
           type: 'express',
           country: 'US',
-          email: user.email,
+          email: accountEmail,
           capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
           business_type: 'individual',
           metadata: { user_id: userId, platform: 'pantopus' }
@@ -678,7 +690,7 @@ class StripeService {
       // the durable winner; a lost provider response may leave an unused
       // Customer object, but never an intent bound to an uncommitted customer.
       const customer = await stripe.customers.create({
-        email: user.email, name: user.name || user.username, metadata: { user_id: userId },
+        email: await stripeContactEmail(userId, user.email), name: user.name || user.username, metadata: { user_id: userId },
       });
       candidate = customer?.id;
     }
