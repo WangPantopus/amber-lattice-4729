@@ -279,10 +279,12 @@ async function materialOf(story, sources, { paced = false } = {}) {
   for (const source of ordered) {
     const feed = feedOf.get(source.source_id) || null;
     const rights = rightsOfSource(feed, source.original_url);
-    const summary = plainText(bodyOf.get(source.queue_row_id) || '')
+    const told = plainText(bodyOf.get(source.queue_row_id) || '')
       .replace(/\s*The post .{1,300}? appeared first on .{1,120}?\.?\s*$/i, '')
       .replace(/\s*(continue reading|read more)\b.*$/i, '')
-      .slice(0, SUMMARY_CHARS) || null;
+      .slice(0, SUMMARY_CHARS);
+    // A feed "summary" that is only a link's label ("Source", gov.ca.gov's; "Read more") or a word or two says nothing.
+    const summary = told.split(/\s+/).filter(Boolean).length >= 4 ? told : null;
     const entry = {
       n: Number(source.citation_index),
       outlet: source.outlet_name,
@@ -682,8 +684,10 @@ function guard(reply, story, material, { limit, trim = false }) {
       if (trim) heroStat = null;
     }
   }
+  // An office's label on a title ("News Release: …") is not a headline's (sections.js strips it from titles too).
   const finalHeadline = headlineOk && headline && headlineWords <= 16 && !/(…|\.\.\.)\s*$/.test(headline) && !headlineDangles
-    && !headlinePraises ? withoutNeighbor(headline) : null;
+    && !headlinePraises
+    ? withoutNeighbor(headline.replace(/^\s*((news|press|media) release|for immediate release)\s*[:–—-]\s*/i, '').trim() || headline) : null;
   const brief = {
     in_15_seconds: bullets.slice(0, MAX_BULLETS).map(withoutNeighbor),
     sections: sections.map((section) => ({
