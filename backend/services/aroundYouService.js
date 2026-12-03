@@ -54,7 +54,7 @@ const { recordFunnelEvent } = require('./funnelEvents');
 const { clusterSections } = require('./aroundYou/clusterer');
 const {
   editionFor, magazineFor, editionPostIds, frontIds, mutedFrom, listStories, readStory, topLocal, eagerCandidates,
-  quakeMagnitude, quakeId, QUAKE_PLACED_FROM,
+  quakeMagnitude, quakeId, epicenterIn, QUAKE_PLACED_FROM,
 } = require('./aroundYou/magazine');
 const { pacedFetch } = require('./aroundYou/guardedFetch');
 const { ensureBrief, onBriefSaved, writerReady, budget } = require('./aroundYou/briefGenerator');
@@ -510,12 +510,13 @@ async function readPage(regions, geo = null) {
       return new Map(rows.filter((row) => row.story_id).map((row) => [row.id, row.story_id]));
     })
     : new Map(rows.filter((row) => row.story_id).map((row) => [row.id, row.story_id]));
-  // The quakes' epicenters the hourly job stored on their posts (placeQuakes): the alert strip weighs a quake by them,
-  // and never waits for one.
+  // The quakes' epicenters: the one the seeder wrote into the row from USGS's feed, else the one the hourly job stored
+  // on the post (placeQuakes). The alert strip weighs a quake by them and never waits for one.
   const epicenters = new Map(sections.filter((section) => section.id === 'alerts').flatMap((section) => section.items)
     .flatMap((item) => {
-      const epicenter = made.get(item.post_id)?.post_metadata?.epicenter;
-      return epicenter && typeof epicenter === 'object' ? [[item.id, epicenter]] : [];
+      const stored = made.get(item.post_id)?.post_metadata?.epicenter;
+      const epicenter = epicenterIn(rowsById.get(item.id)?.raw_body) || (stored && typeof stored === 'object' ? stored : null);
+      return epicenter ? [[item.id, epicenter]] : [];
     }));
   const edition = await editionFor({
     regions, geo, sections: all, alertSections: sections, storyOfItem, sourceRows, talked: facts.talked, epicenters, now,
@@ -925,20 +926,23 @@ async function archivePass({ sinceHours = 3 } = {}) {
 }
 
 /**
- * Where each recent quake that could take the alert strip was (M3.5 or more, the last two days): USGS's own record of
- * it (public domain), read here in the hourly job through the fetch guard's pacing and kept on the quake's post as
- * post_metadata.epicenter ({ lat, lng }, or { unplaced: true } when USGS has no place for it) for the strip (magazine's
- * quakeOnStrip). A quake whose post no page has made yet waits for the next run, as does one whose read failed. A page
- * never reads USGS. Answers how many quakes it placed.
+ * Where each recent quake that could take the alert strip was (M3.5 or more, the last two days), for a row the seeder
+ * wrote without its epicenter (a seeder from before it wrote one): USGS's own record of it (public domain), read here in
+ * the hourly job through the fetch guard's pacing and kept on the quake's post as post_metadata.epicenter ({ lat, lng },
+ * or { unplaced: true } when USGS has no place for it) for the strip (magazine's quakeOnStrip). A quake whose post no
+ * page has made yet waits for the next run, as does one whose read failed. A page never reads USGS. Answers how many
+ * quakes it placed.
  */
 async function placeQuakes({ now = Date.now(), from = QUAKE_PLACED_FROM } = {}) {
-  const { data, error } = await supabaseAdmin.from('seeder_content_queue').select('id, raw_title, source_url')
+  const { data, error } = await supabaseAdmin.from('seeder_content_queue').select('id, raw_title, raw_body, source_url')
     .like('source', 'usgs_earthquakes:%')
     .or(SHOWN_STATUSES)
     .gte('fetched_at', new Date(now - QUAKE_KEPT_HOURS * HOUR_MS).toISOString())
     .limit(1000);
   if (error) throw error;
-  const quakes = (data || []).filter((row) => quakeMagnitude(row.raw_title) >= from && quakeId(row.source_url));
+  // A row the seeder wrote with its epicenter (from USGS's own feed) needs no read.
+  const quakes = (data || []).filter((row) => quakeMagnitude(row.raw_title) >= from && quakeId(row.source_url)
+    && !epicenterIn(row.raw_body));
   if (!quakes.length) return 0;
   const posts = await madePosts(quakes.map((row) => postIdFor(row.id)));
   const read = new Map();

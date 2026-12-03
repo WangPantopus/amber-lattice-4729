@@ -271,6 +271,61 @@ function briefIsWritten(story) {
   return story?.brief_status === 'ready' && story?.brief_json && !UNWRITTEN_MODELS.has(story.brief_json.model);
 }
 
+// The [n] citations a brief's own text makes (In 15 Seconds and its sections).
+function citationsIn(brief) {
+  const found = new Set();
+  const texts = [...(Array.isArray(brief?.in_15_seconds) ? brief.in_15_seconds : []),
+    ...(Array.isArray(brief?.sections) ? brief.sections : []).flatMap((section) => (Array.isArray(section?.paragraphs) ? section.paragraphs : []))];
+  for (const text of texts) for (const match of String(text).matchAll(/\[(\d{1,3})\]/g)) found.add(Number(match[1]));
+  return found;
+}
+
+/**
+ * A brief as the sources still listed under it stand behind it (`sources`: the story's sources once the left-out
+ * ones are gone: quarantined, paused by their site's terms, on a site whose terms forbid our use): a [n] whose source
+ * is gone is taken out, and so is an In 15 Seconds line only such sources stood behind. Until the brief is written
+ * again (briefGenerator's rewrite on the next open), no reader sees a citation that leads nowhere.
+ */
+function briefWithSources(brief, sources) {
+  if (!brief || typeof brief !== 'object') return brief;
+  const kept = new Set((sources || []).map((source) => Number(source.citation_index)));
+  const gone = [...citationsIn(brief)].filter((n) => !kept.has(n));
+  if (!gone.length) return brief;
+  // The space before a gone citation goes with it: "… in its report [1]." → "… in its report."
+  const without = (text) => String(text).replace(/\s*\[(\d{1,3})\]/g, (all, n) => (kept.has(Number(n)) ? all : ''));
+  const onlyGone = (text) => {
+    const cited = [...String(text).matchAll(/\[(\d{1,3})\]/g)].map((match) => Number(match[1]));
+    return cited.length > 0 && cited.every((n) => !kept.has(n));
+  };
+  return {
+    ...brief,
+    in_15_seconds: (Array.isArray(brief.in_15_seconds) ? brief.in_15_seconds : []).filter((line) => !onlyGone(line)).map(without),
+    sections: (Array.isArray(brief.sections) ? brief.sections : []).map((section) => ({
+      ...section, paragraphs: (Array.isArray(section?.paragraphs) ? section.paragraphs : []).map(without),
+    })),
+  };
+}
+
+// A story's living timeline as the sources still listed under it stand behind it, where it is read (it stays whole in
+// the table, so a source approved again brings its entries back): an entry only left-out sources reported goes; the
+// others keep only the citations that still lead somewhere, and the first one left is where the story was first
+// reported.
+function timelineWithSources(timeline, sources) {
+  const kept = new Set((sources || []).map((source) => Number(source.citation_index)));
+  const shown = [];
+  let firstAt = -1;
+  (Array.isArray(timeline) ? timeline : []).forEach((entry, index) => {
+    const cited = Array.isArray(entry?.citation_indexes) ? entry.citation_indexes.map(Number) : [];
+    const still = cited.filter((n) => kept.has(n));
+    if (cited.length && !still.length) return;
+    if (firstAt < 0) firstAt = index;
+    shown.push({ ...entry, citation_indexes: still });
+  });
+  // The story's first report was a left-out source's: the first entry shown is where the listed sources first reported.
+  if (firstAt > 0 && shown[0]?.label === 'Update') shown[0] = { ...shown[0], label: 'First reported' };
+  return shown;
+}
+
 /** The public page's path, "/news/wa/clark-county/<slug>", once there is a written brief to show there. */
 function publicPath(story) {
   if (!briefIsWritten(story) || !story.slug || !story.city_slug || !story.state_code) return null;
@@ -610,6 +665,9 @@ function calendarTownOf(name) {
 }
 
 module.exports = {
+  citationsIn,
+  briefWithSources,
+  timelineWithSources,
   REACTIONS,
   shortPlace,
   calendarTownOf,
