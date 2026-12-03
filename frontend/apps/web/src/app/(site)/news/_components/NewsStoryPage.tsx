@@ -31,7 +31,10 @@ export default async function NewsStoryPage({ data, where }: {
     ? hero.items.map((item) => safeHttpUrl(item.url)).find((url): url is string => Boolean(url)) ?? null
     : null;
   if (heroPhoto) preload(heroPhoto, { as: 'image', fetchPriority: 'high', referrerPolicy: 'no-referrer' });
-  const crumbs = storyCrumbs(where, data.story, hubPathsOf(await fetchNewsSitemap()));
+  const hubs = hubPathsOf(await fetchNewsSitemap());
+  const crumbs = storyCrumbs(where, data.story, hubs);
+  const lastLinkedCrumb = [...crumbs].reverse().find((crumb) => crumb.path && crumb.path.startsWith('/news/'));
+  const hubPath = lastLinkedCrumb?.path ?? null;
   const appPath = storyAppPath(data.story.id);
   // On a phone, "Open in Pantopus" opens the story's post by the link every store app already claims (/posts/<id>):
   // an app from before the Story Reader shows the post, a newer one opens the Story Reader for it (CONTRACT §3.6).
@@ -48,8 +51,14 @@ export default async function NewsStoryPage({ data, where }: {
         brief={data.brief}
         timeline={Array.isArray(data.timeline) ? data.timeline : []}
         sources={data.sources}
+        comments={Array.isArray(data.comments) ? data.comments : []}
+        relatedStories={Array.isArray(data.related_stories) ? data.related_stories : []}
+        conversationStarters={Array.isArray(data.conversation_starters) ? data.conversation_starters : []}
         crumbs={crumbs}
         canonicalUrl={where.canonical}
+        canonicalPath={where.path}
+        stateCode={where.state.code.toUpperCase()}
+        hubPath={hubPath}
         appPath={appPath}
         postPath={postPath}
         postAppUrl={buildPostAppUrl(data.story.post_id)}

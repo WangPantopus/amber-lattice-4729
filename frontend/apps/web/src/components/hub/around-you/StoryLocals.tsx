@@ -30,7 +30,7 @@ export function usePatchStoryPost() {
   };
 }
 
-export default function StoryLocals({ story, post, comments, commentsFailed, setComments, refresh, currentUserId, focusReply }: {
+export default function StoryLocals({ story, post, comments, commentsFailed, setComments, refresh, currentUserId, focusReply, allowQuote = true, onEngaged }: {
   story: StoryCard;
   /** The post as kept (usePostDetail), with the card's copy until it's read. */
   post: Post;
@@ -41,6 +41,10 @@ export default function StoryLocals({ story, post, comments, commentsFailed, set
   refresh: () => Promise<number | null>;
   currentUserId?: string;
   focusReply?: boolean;
+  /** Hide the in-app quote composer button on public pages where AppShell is not mounted. */
+  allowQuote?: boolean;
+  /** Called once the viewer reacts or posts a reply (used by public story pages to offer + Follow town). */
+  onEngaged?: () => void;
 }) {
   const patch = usePatchStoryPost();
   const postId = post.id;
@@ -62,7 +66,10 @@ export default function StoryLocals({ story, post, comments, commentsFailed, set
       patch(postId, reactedPostPatch(post, reaction));
       return { previous };
     },
-    onSuccess: (res) => patch(postId, serverReactionPatch(res, post.reactions)),
+    onSuccess: (res) => {
+      patch(postId, serverReactionPatch(res, post.reactions));
+      if (res.liked) onEngaged?.();
+    },
     onError: (_err, _vars, context) => {
       if (context) patch(postId, context.previous);
       toast.error('Couldn’t update your reaction. Please try again.');
@@ -127,6 +134,7 @@ export default function StoryLocals({ story, post, comments, commentsFailed, set
       });
       void refresh().then((fresh) => { if (typeof fresh === 'number') patch(postId, { comment_count: fresh }); });
       toast.success(uploadFailed ? 'Reply posted; the photo didn’t upload.' : 'Reply posted');
+      onEngaged?.();
       return !uploadFailed;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Couldn’t post your reply. Please try again.');
@@ -193,14 +201,16 @@ export default function StoryLocals({ story, post, comments, commentsFailed, set
               {reposted ? 'Reposted' : 'Repost'}
               {post.share_count > 0 ? <span className="font-bold">{post.share_count}</span> : null}
             </button>
-            <button
-              type="button"
-              onClick={() => openQuoteComposer(post)}
-              data-testid="storyQuote"
-              className="inline-flex h-9 items-center rounded-xl bg-[var(--p-primary-fill)] px-3 text-xs font-bold text-white hover:opacity-90"
-            >
-              Repost with your words
-            </button>
+            {allowQuote ? (
+              <button
+                type="button"
+                onClick={() => openQuoteComposer(post)}
+                data-testid="storyQuote"
+                className="inline-flex h-9 items-center rounded-xl bg-[var(--p-primary-fill)] px-3 text-xs font-bold text-white hover:opacity-90"
+              >
+                Repost with your words
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>

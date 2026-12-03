@@ -5,18 +5,22 @@
 // with its [n] citations, the action card) and always the sources. A brief still being written shows a shimmer while
 // the sources can already be opened; one that failed says so and leaves the original reporting. Shared by the app's
 // reader and the public /news page.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CalendarPlus, Check, ExternalLink, MoreHorizontal } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CalendarPlus, Check, ExternalLink, MapPin, Maximize2, MoreHorizontal, Navigation } from 'lucide-react';
 import type {
   SourceFeedbackReason, StoryActionItem, StoryBrief, StoryCard, StorySource, StoryTimelineEntry,
 } from '@pantopus/api';
 import { dayLabel, publishedLabel, readTimeLabel, shortAgo, whenLabel } from '@/lib/aroundYou';
 import ProfileMenu from '@/components/profile/public/ProfileMenu';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
-import StoryHero, { storyMasthead } from './StoryHero';
+import StoryHero, { directionsUrl, storyMasthead, type HeroView } from './StoryHero';
+import type { LightboxPhoto } from './StoryLightbox';
 import { usePictureFailed } from './StoryPicture';
 import { addedToCalendar, downloadIcs, rememberAdded } from './calendar';
 import type { Paper } from './readerSettings';
+
+const StoryLightbox = dynamic(() => import('./StoryLightbox'), { ssr: false, loading: () => null });
 
 const ACCESS: Record<string, { label: string; className: string }> = {
   official: { label: 'Official · Free', className: 'bg-[var(--p-emerald-tint)] text-[var(--p-emerald)] font-bold' },
@@ -362,11 +366,156 @@ export interface StoryArticleProps {
   thumbnailsNearScreen?: boolean;
 }
 
+/** Mid-article editorial photo figure (photo #2 when a story carries multiple outlet photos). */
+function InlinePhotoFigure({
+  item,
+  onOpen,
+}: {
+  item: LightboxPhoto;
+  onOpen: () => void;
+}) {
+  const { failed, onError, ref } = usePictureFailed(item.url);
+  if (failed) return null;
+  const href = safeHttpUrl(item.link);
+  const credit = `${item.credit}${item.license ? ` · ${item.license}` : ''}`;
+  return (
+    <figure className="m-0 overflow-hidden rounded-2xl border border-[var(--p-border)] bg-[var(--p-surface-raised)]" data-testid="storyInlineFigure">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label="Expand story photo"
+        className="group relative block h-52 w-full cursor-zoom-in overflow-hidden bg-[var(--p-surface-sunken)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--p-primary)] sm:h-64"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={item.url}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-2xl"
+        />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          ref={ref}
+          src={item.url}
+          alt={item.alt}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={onError}
+          className="relative h-full w-full object-contain"
+        />
+        <span className="pointer-events-none absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-slate-900/70 px-2.5 py-1 text-[10px] font-semibold text-white opacity-85 backdrop-blur-sm transition group-hover:opacity-100">
+          <Maximize2 className="h-3 w-3" aria-hidden="true" />
+          <span className="hidden sm:inline">Expand</span>
+        </span>
+      </button>
+      <figcaption className="border-t border-[var(--p-border-subtle)] px-3.5 py-2.5 text-[11px] leading-relaxed text-[var(--p-ink-sec)]">
+        {item.alt ? <div className="font-medium text-[var(--p-ink)]">{item.alt}</div> : null}
+        <div className="mt-0.5 text-[var(--p-ink-muted)]">
+          {href ? (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 underline-offset-2 hover:underline"
+            >
+              {credit}
+              <ExternalLink className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
+            </a>
+          ) : credit}
+        </div>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** Compact inline location strip when a mapped story leads with outlet photography. */
+function InlineLocationStrip({
+  mapHero,
+  distanceLabel,
+  onShowMap,
+}: {
+  mapHero: Extract<StoryCard['hero'], { kind: 'map' }>;
+  distanceLabel: string | null;
+  onShowMap: () => void;
+}) {
+  const distance = distanceLabel ?? mapHero.distance_label ?? null;
+  const sub = [mapHero.corridor_label, distance].filter(Boolean).join(' · ');
+  const directions = directionsUrl(mapHero.lat, mapHero.lng);
+  return (
+    <div
+      className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--p-border)] bg-[var(--p-surface-raised)] px-3.5 py-2.5"
+      data-testid="storyInlineLocation"
+    >
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-[var(--p-primary-tint)] text-[var(--p-primary)]" aria-hidden="true">
+          <MapPin className="h-4 w-4" />
+        </span>
+        <div className="min-w-0">
+          <div className="truncate text-xs font-bold text-[var(--p-ink)]">{mapHero.label}</div>
+          {sub ? <div className="truncate text-[11px] text-[var(--p-ink-muted)]">{sub}</div> : null}
+        </div>
+      </div>
+      <div className="flex flex-shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onShowMap}
+          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--p-border)] bg-[var(--p-surface)] px-2.5 text-[11px] font-bold text-[var(--p-primary)] transition hover:bg-[var(--p-primary-tint)]"
+        >
+          View map
+        </button>
+        <a
+          href={directions}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Directions to ${mapHero.label}, opens in a new tab`}
+          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--p-border)] bg-[var(--p-surface)] px-2.5 text-[11px] font-semibold text-[var(--p-ink-sec)] transition hover:bg-[var(--p-surface-sunken)]"
+        >
+          <Navigation className="h-3 w-3" aria-hidden="true" /> Directions
+        </a>
+      </div>
+    </div>
+  );
+}
+
 export default function StoryArticle({
   story, brief, timeline, sources, writing, failed, paper, size, now, distanceLabel = null, badgeAction,
   onSourceFeedback, onRetryBrief, headingLevel = 1, thumbnailsNearScreen = false,
 }: StoryArticleProps) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
+  const heroWrapRef = useRef<HTMLDivElement>(null);
+  const [heroView, setHeroView] = useState<HeroView>(story.hero.kind === 'licensed_media' ? 'photos' : 'context');
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    setHeroView(story.hero.kind === 'licensed_media' ? 'photos' : 'context');
+    setLightboxIndex(null);
+  }, [story.id, story.hero.kind]);
+
+  const galleryPhotos = useMemo<LightboxPhoto[]>(() => {
+    if (story.hero.kind !== 'licensed_media') return [];
+    return story.hero.items.flatMap((item) => {
+      const url = safeHttpUrl(item.url);
+      return url ? [{ url, alt: item.alt, credit: item.credit, license: item.license, link: safeHttpUrl(item.link) }] : [];
+    });
+  }, [story.hero]);
+
+  // The hero counts its photos in the story's own list; the gallery leaves out any whose address isn't a web address.
+  // The tapped photo is found by its address, so the gallery opens on that photo, not on its neighbour.
+  const openHeroPhoto = (heroIndex: number) => {
+    const tapped = story.hero.kind === 'licensed_media' ? safeHttpUrl(story.hero.items[heroIndex]?.url) : null;
+    const at = tapped ? galleryPhotos.findIndex((photo) => photo.url === tapped) : -1;
+    setLightboxIndex(at >= 0 ? at : 0);
+  };
+
+  const inlinePhoto = galleryPhotos.length >= 2 ? galleryPhotos[1] : null;
+  const mapContext = story.hero.kind === 'licensed_media' && story.context_hero?.kind === 'map'
+    ? story.context_hero
+    : null;
+
   const readTime = readTimeLabel(story, brief?.read_minutes ?? null);
   // Before the page knows its clock (a page drawn on the server), the days are fixed ("Dec 2", UTC), so the server's
   // HTML carries the dates and hydrates as drawn; then they read in the reader's own time ("3:48 PM", "18m ago").
@@ -380,6 +529,13 @@ export default function StoryArticle({
     : null;
   const sensitive = story.is_sensitive;
   const action = brief?.action_item ?? story.action_item;
+
+  const jumpToMap = () => {
+    setHeroView('context');
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    heroWrapRef.current?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'nearest' });
+  };
+
   return (
     // The article lays out by its own width (CSS container queries in aroundYou.css), so a page drawn on the server is
     // already laid out as the browser will keep it.
@@ -388,13 +544,20 @@ export default function StoryArticle({
       style={size ? ({ '--aym-size': `${size}px` } as React.CSSProperties) : undefined}
       data-testid="storyArticle"
     >
-      <StoryHero
-        hero={story.hero}
-        paper={paper}
-        distanceLabel={distanceLabel}
-        headline={story.headline}
-        masthead={story.hero.kind === 'licensed_media' ? storyMasthead(story, sources) : null}
-      />
+      <div ref={heroWrapRef}>
+        <StoryHero
+          hero={story.hero}
+          contextHero={story.context_hero ?? null}
+          videos={story.videos ?? []}
+          paper={paper}
+          distanceLabel={distanceLabel}
+          headline={story.headline}
+          masthead={story.hero.kind === 'licensed_media' ? storyMasthead(story, sources) : null}
+          activeView={heroView}
+          onActiveViewChange={setHeroView}
+          onOpenLightbox={galleryPhotos.length ? openHeroPhoto : undefined}
+        />
+      </div>
 
       <header>
         <div className="mb-2 flex flex-wrap items-center gap-2 text-xs font-semibold">
@@ -431,6 +594,10 @@ export default function StoryArticle({
           {badgeAction}
         </div>
       </header>
+
+      {mapContext && heroView !== 'context' ? (
+        <InlineLocationStrip mapHero={mapContext} distanceLabel={distanceLabel} onShowMap={jumpToMap} />
+      ) : null}
 
       {writing ? (
         <section className="space-y-3 rounded-2xl border border-[var(--p-brief-border)] bg-[var(--p-brief-box)] p-4" role="status" aria-live="polite" data-testid="storyBriefPending">
@@ -490,14 +657,19 @@ export default function StoryArticle({
 
           <div className="space-y-5">
             {brief.sections.map((section, index) => (
-              <section key={`${section.heading}-${index}`} className="space-y-3">
-                <h2 className="aym-serif m-0 text-lg font-bold text-[var(--p-ink)]">{section.heading}</h2>
-                {section.paragraphs.map((paragraph, at) => (
-                  <p key={at} className="aym-body-text m-0 leading-[1.7] text-[var(--p-ink-strong)]">
-                    <Cited text={paragraph} storyId={story.id} sources={sources} />
-                  </p>
-                ))}
-              </section>
+              <Fragment key={`${section.heading}-${index}`}>
+                <section className="space-y-3">
+                  <h2 className="aym-serif m-0 text-lg font-bold text-[var(--p-ink)]">{section.heading}</h2>
+                  {section.paragraphs.map((paragraph, at) => (
+                    <p key={at} className="aym-body-text m-0 leading-[1.7] text-[var(--p-ink-strong)]">
+                      <Cited text={paragraph} storyId={story.id} sources={sources} />
+                    </p>
+                  ))}
+                </section>
+                {index === 0 && inlinePhoto && brief.sections.length >= 2 ? (
+                  <InlinePhotoFigure item={inlinePhoto} onOpen={() => setLightboxIndex(1)} />
+                ) : null}
+              </Fragment>
             ))}
           </div>
         </>
@@ -512,6 +684,14 @@ export default function StoryArticle({
           now={now}
           onFeedback={onSourceFeedback}
           thumbnailsNearScreen={thumbnailsNearScreen}
+        />
+      ) : null}
+
+      {lightboxIndex !== null && galleryPhotos.length > 0 ? (
+        <StoryLightbox
+          items={galleryPhotos}
+          initialIndex={lightboxIndex}
+          onClose={() => setLightboxIndex(null)}
         />
       ) : null}
     </div>

@@ -10,6 +10,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const {
   storyCard, sourceDto, publicPath, briefIsWritten, httpUrl, safeAction, briefWithSources, timelineWithSources,
   storyPictures,
@@ -19,12 +20,19 @@ const { STORY_COLUMNS, SOURCE_COLUMNS } = require('./clusterer');
 const { leftOutSources } = require('./magazine');
 const { TERMS_FORBID } = require('./stateOutlets');
 const { forbiddenLink } = require('./sections');
+const { reactionRows } = require('../pulse/reactionRows');
+const { reactionSummary } = require('../../utils/postReaction');
+const { chatPeopleFrom } = require('../chatPeople');
+const penName = require('../penName');
 
 const PUBLIC_SITE = () => String(process.env.PUBLIC_WEB_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
 const HUB_MINIMUM = 3;
 const HUB_PAGE = 20;
 const INDEXABLE_DAYS = 30;
 const SITEMAP_STORIES = 5000;
+const PUBLIC_COMMENTS_LIMIT = 40;
+const RELATED_STORIES_LIMIT = 4;
+const GENERATED_USERNAME = /^user_[a-z0-9_-]+$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATE = /^[a-z]{2}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{1,140}$/;
@@ -57,24 +65,259 @@ async function sourcesOf(ids) {
   return byStory;
 }
 
-// The anchor posts' public counts (no viewer's reaction, save or hide).
-async function countsOf(postIds) {
+// The anchor posts' public counts (no viewer's reaction, save or hide). When `withReactions` is true (single story
+// page), also attaches per-emoji public counts from `post_reaction_counts`.
+async function countsOf(postIds, { withReactions = false } = {}) {
   const ids = [...new Set(postIds.filter(Boolean))];
   if (!ids.length) return new Map();
-  const { data, error } = await supabaseAdmin.from('Post').select('id, like_count, comment_count, share_count, moderation_state, archived_at')
+  const { data, error } = await supabaseAdmin.from('Post')
+    .select('id, origin, like_count, comment_count, share_count, moderation_state, archived_at')
     .in('id', ids);
   if (error) throw error;
-  return new Map((data || []).filter((row) => (row.moderation_state || 'live') === 'live' && !row.archived_at)
-    .map((row) => [row.id, {
-      id: row.id,
-      like_count: Number(row.like_count) || 0,
-      comment_count: Number(row.comment_count) || 0,
-      share_count: Number(row.share_count) || 0,
-    }]));
+  const liveRows = (data || []).filter((row) => (row.moderation_state || 'live') === 'live' && !row.archived_at);
+  const reactionsByPost = new Map();
+  if (withReactions && liveRows.length) {
+    try {
+      const { data: rxRows, error: rxErr } = await reactionRows(liveRows.map((row) => row.id));
+      if (rxErr) {
+        logger.warn('Public news reaction counts unavailable', { error: rxErr.message });
+      } else {
+        const grouped = new Map();
+        for (const row of rxRows || []) {
+          if (!grouped.has(row.post_id)) grouped.set(row.post_id, []);
+          grouped.get(row.post_id).push(row);
+        }
+        for (const [postId, list] of grouped) reactionsByPost.set(postId, reactionSummary(list));
+      }
+    } catch (err) {
+      logger.warn('Public news reaction counts failed', { error: err.message });
+    }
+  }
+  return new Map(liveRows.map((row) => [row.id, {
+    id: row.id,
+    like_count: Number(row.like_count) || 0,
+    comment_count: Number(row.comment_count) || 0,
+    share_count: Number(row.share_count) || 0,
+    ...(withReactions ? { reactions: reactionsByPost.get(row.id) || [] } : {}),
+    _origin: row.origin || null,
+  }]));
+}
+
+function publicPostOf(entry) {
+  if (!entry) return null;
+  const { _origin, ...clean } = entry;
+  return clean;
 }
 
 function publicCard(story, sources, counts) {
-  return storyCard(story, sources, { post: counts.get(story.post_id) || null });
+  return storyCard(story, sources, { post: publicPostOf(counts.get(story.post_id)) });
+}
+
+function safePublicAuthorName(rawName) {
+  const name = String(rawName || '').replace(/\s+/g, ' ').trim();
+  if (!name || name.includes('@') || GENERATED_USERNAME.test(name)) return 'Local member';
+  return name;
+}
+
+/**
+ * The name a reply's writer has on this page, which anyone can read and a search engine keeps. A business goes by its
+ * name. A person goes by the name they chose to show others (their Local Profile's); someone who chose none goes by
+ * their first name and the first letter of their last, never the account's whole name, which is private.
+ */
+function publicWriterName(user, profile, shown) {
+  if (!user) return 'Local member';
+  if (user.account_type === 'business') return safePublicAuthorName(shown);
+  const chosen = safePublicAuthorName(profile?.display_name);
+  if (chosen !== 'Local member') return chosen;
+  const words = String(user.name || '').trim().split(/\s+/).filter(Boolean);
+  const parts = user.first_name
+    ? [user.first_name, user.last_name]
+    : [words[0], words.length > 1 ? words[words.length - 1] : null];
+  const first = safePublicAuthorName(parts[0]);
+  if (first === 'Local member') return first;
+  const initial = String(parts[1] || '').trim().charAt(0).toUpperCase();
+  return initial && /\p{L}/u.test(initial) ? `${first} ${initial}.` : first;
+}
+
+/**
+ * Public-safe local comments for an Around You curator story (strictly `Post.origin === 'curator'`, live-moderated,
+ * non-deleted). Exposes only public display name (or made-up pen name), optional public avatar, comment body,
+ * timestamp and upvote count — never email, phone, private address, raw user_id, or non-curator posts.
+ */
+async function publicCommentsOf(postId, postOrigin) {
+  if (!postId || postOrigin !== 'curator') return [];
+  try {
+    const { data, error } = await supabaseAdmin.from('PostComment')
+      .select(`id, parent_comment_id, user_id, comment, like_count, created_at, moderation_state,
+        identity_context_type, identity_context_id,
+        writer:user_id (id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type,
+          profile:LocalProfile (user_id, handle, display_name, avatar_url))`)
+      .eq('post_id', postId)
+      .eq('is_deleted', false)
+      // Only replies moderation left up (as the app's own read of them, pulse/readAccess.onlyShownReplies): filtered
+      // here, so a removed reply takes none of the page's room.
+      .eq('moderation_state', 'live')
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(60);
+    if (error) {
+      logger.warn('Public news comments unavailable', { postId, error: error.message });
+      return [];
+    }
+    const rows = data || [];
+    if (!rows.length) return [];
+    const penRows = rows.filter(penName.isPenNameRow);
+    const [penNames, allPenNamesHidden] = await Promise.all([
+      penRows.length ? penName.names.rowsById(penRows.map((row) => row.identity_context_id)) : Promise.resolve(new Map()),
+      penRows.length ? penName.gate.isHidden() : Promise.resolve(false),
+    ]);
+    const live = [];
+    const users = new Map();
+    const profiles = new Map();
+    for (const stored of rows) {
+      if ((stored.moderation_state || 'live') !== 'live') continue;
+      const text = String(stored.comment || '').trim();
+      if (!text) continue;
+      const underPen = penName.isPenNameRow(stored);
+      if (underPen && allPenNamesHidden) continue;
+      live.push({ row: stored, text, underPen });
+      if (!underPen && stored.writer && !users.has(stored.user_id)) {
+        const { profile, ...user } = stored.writer;
+        users.set(stored.user_id, user);
+        const own = Array.isArray(profile) ? profile[0] : profile;
+        if (own) profiles.set(stored.user_id, own);
+      }
+    }
+    const people = chatPeopleFrom([...users.values()], [...profiles.values()]);
+    const visibleIds = new Set(live.slice(0, PUBLIC_COMMENTS_LIMIT).map((entry) => entry.row.id));
+    const parentLookup = new Map(rows.map((row) => [row.id, row.parent_comment_id || null]));
+    const resolveParent = (startParent, selfId) => {
+      let current = startParent || null;
+      const visited = new Set([selfId]);
+      while (current && !visibleIds.has(current)) {
+        if (visited.has(current)) return null;
+        visited.add(current);
+        current = parentLookup.get(current) || null;
+      }
+      return current && visibleIds.has(current) ? current : null;
+    };
+    return live.slice(0, PUBLIC_COMMENTS_LIMIT).map(({ row, text, underPen }) => {
+      const pen = underPen ? penNames.get(String(row.identity_context_id)) : null;
+      const known = underPen ? null : people.get(String(row.user_id));
+      return {
+        id: row.id,
+        parent_comment_id: resolveParent(row.parent_comment_id, row.id),
+        comment: text,
+        created_at: new Date(row.created_at).toISOString(),
+        like_count: Math.max(0, Number(row.like_count) || 0),
+        author_name: underPen
+          ? safePublicAuthorName(pen?.display_name)
+          : publicWriterName(users.get(row.user_id), profiles.get(row.user_id), known?.displayName),
+        author_avatar_url: underPen ? (pen?.avatar_url || null) : (known?.avatarUrl || null),
+        is_pen_name: underPen,
+      };
+    });
+  } catch (err) {
+    logger.warn('Public news comments failed', { postId, error: err.message });
+    return [];
+  }
+}
+
+/** Up to 4 sibling written stories from the same town (backfilled from the same state) for the public right rail. */
+async function relatedStoriesOf(story) {
+  try {
+    const stateCode = String(story.state_code || '').toUpperCase();
+    if (!stateCode) return [];
+    const seen = new Set([story.id]);
+    const candidates = [];
+    const samePlace = await written(supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS))
+      .eq('state_code', stateCode).eq('city_slug', story.city_slug).neq('id', story.id)
+      .order('published_at', { ascending: false }).limit(8);
+    if (!samePlace.error) {
+      for (const row of samePlace.data || []) {
+        if (!seen.has(row.id) && publicPath(row)) { seen.add(row.id); candidates.push(row); }
+      }
+    }
+    if (candidates.length < RELATED_STORIES_LIMIT) {
+      const sameState = await written(supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS))
+        .eq('state_code', stateCode).neq('id', story.id)
+        .order('published_at', { ascending: false }).limit(12);
+      if (!sameState.error) {
+        for (const row of sameState.data || []) {
+          if (!seen.has(row.id) && publicPath(row)) { seen.add(row.id); candidates.push(row); }
+          if (candidates.length >= 10) break;
+        }
+      }
+    }
+    if (!candidates.length) return [];
+    const [sources, counts] = await Promise.all([
+      sourcesOf(candidates.map((row) => row.id)),
+      countsOf(candidates.map((row) => row.post_id)),
+    ]);
+    return candidates
+      .filter((row) => (!row.post_id || counts.has(row.post_id)) && (sources.get(row.id) || []).length)
+      .slice(0, RELATED_STORIES_LIMIT)
+      .map((row) => publicCard(row, sources.get(row.id) || [], counts));
+  } catch (err) {
+    logger.warn('Public news related stories failed', { storyId: story.id, error: err.message });
+    return [];
+  }
+}
+
+/** Deterministic topic-aware conversation starter chips for the public Draft-First reply composer. */
+function conversationStartersOf(story) {
+  if (story.is_sensitive) {
+    return [
+      'Is the area clear right now?',
+      'Any helpful safety updates nearby?',
+      'Thinking of everyone affected',
+    ];
+  }
+  const topic = primaryTopic(story.topics || [], story.headline);
+  switch (topic) {
+    case 'roads':
+      return [
+        'How are detours looking near you?',
+        'Any alternate routes working well?',
+        'How long are delays right now?',
+      ];
+    case 'events':
+      return [
+        'Planning to go?',
+        'Any parking or timing tips?',
+        'Good pick for families?',
+      ];
+    case 'business':
+      return [
+        'How will this affect downtown?',
+        'What would you like to see here?',
+        'Good news for the area?',
+      ];
+    case 'politics':
+      return [
+        'Planning to attend or submit a comment?',
+        'What feels like the biggest local impact?',
+        'Any details worth noting?',
+      ];
+    case 'kids':
+      return [
+        'How does this affect your school?',
+        'Any helpful tips for local parents?',
+        'Good change for students?',
+      ];
+    case 'sports':
+      return [
+        'Anyone heading to the game?',
+        'Great momentum for the team',
+        'Who stood out this season?',
+      ];
+    default:
+      return [
+        'How does this affect your part of town?',
+        'Any local context to add?',
+        'Helpful update — thanks for sharing',
+      ];
+  }
 }
 
 function canonicalOf(story) {
@@ -120,7 +363,7 @@ function jsonLdOf(story, sources, canonical) {
   };
 }
 
-function storyPayload(story, sources, counts) {
+function storyPayload(story, sources, counts, { comments = [], relatedStories = [] } = {}) {
   // Without citations, or timeline entries, whose source was left out (the in-app reader's open writes it again).
   const brief = briefWithSources(story.brief_json, sources);
   const canonical = canonicalOf(story);
@@ -137,6 +380,9 @@ function storyPayload(story, sources, counts) {
       at: entry.at, label: entry.label, summary: entry.summary, citation_indexes: entry.citation_indexes || [],
     })),
     sources: sources.map(sourceDto).filter(Boolean),
+    comments,
+    related_stories: relatedStories,
+    conversation_starters: conversationStartersOf(story),
     canonical_url: canonical,
     json_ld: jsonLdOf(story, sources, canonical),
   };
@@ -144,11 +390,19 @@ function storyPayload(story, sources, counts) {
 
 async function publicStory(story) {
   if (!story || !briefIsWritten(story) || !publicPath(story)) return null;
-  const [sources, counts] = await Promise.all([sourcesOf([story.id]), countsOf([story.post_id])]);
+  const [sources, counts] = await Promise.all([
+    sourcesOf([story.id]),
+    countsOf([story.post_id], { withReactions: true }),
+  ]);
   // A story whose post moderation removed is not public either; nor one whose every source was quarantined.
   if (story.post_id && !counts.has(story.post_id)) return null;
   if (!(sources.get(story.id) || []).length) return null;
-  return storyPayload(story, sources.get(story.id) || [], counts);
+  const postEntry = story.post_id ? counts.get(story.post_id) : null;
+  const [comments, relatedStories] = await Promise.all([
+    publicCommentsOf(story.post_id, postEntry?._origin || null),
+    relatedStoriesOf(story),
+  ]);
+  return storyPayload(story, sources.get(story.id) || [], counts, { comments, relatedStories });
 }
 
 /** GET /api/public/news/story/:state/:city/:slug — the story page's answer, or null (404). */

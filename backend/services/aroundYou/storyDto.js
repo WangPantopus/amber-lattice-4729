@@ -581,6 +581,86 @@ function defaultHero(story, sources = [], timeZone = null) {
 }
 
 /**
+ * Future-ready validated video clips attached to a story (from `hero_json.videos` or a source carrying a `video_url`),
+ * never from a site whose terms forbid our use. Each is `{ url, poster_url, duration_sec, captions_url, title, credit,
+ * license, link }`. Empty until sources/feeds populate video clips.
+ */
+const MAX_STORY_VIDEOS = 2;
+
+function storyVideos(story, sources = []) {
+  const seen = new Set();
+  const out = [];
+  const push = (raw, fallbackSource = null) => {
+    if (!raw || typeof raw !== 'object' || out.length >= MAX_STORY_VIDEOS) return;
+    const url = securePicture(raw.url);
+    if (!url || seen.has(url)) return;
+    const link = httpUrl(raw.link || fallbackSource?.original_url);
+    if (link && forbiddenPicture(link)) return;
+    const site = fallbackSource?.outlet_domain || (link ? hostOf(link) : hostOf(url));
+    const outlet = String(raw.credit || fallbackSource?.outlet_name || '').replace(/^Video:\s*/i, '').replace(/\s+/g, ' ').trim() || site;
+    const duration = Number(raw.duration_sec);
+    seen.add(url);
+    out.push({
+      url,
+      poster_url: securePicture(raw.poster_url) || securePicture(fallbackSource?.thumbnail_url) || null,
+      duration_sec: Number.isFinite(duration) && duration > 0 && duration <= 7200 ? Math.round(duration) : null,
+      captions_url: securePicture(raw.captions_url) || null,
+      title: shortLine(raw.title || fallbackSource?.original_title || story?.headline, 160) || 'Story video',
+      credit: outlet ? `Video: ${outlet}` : 'Video',
+      license: (typeof raw.license === 'string' && shortLine(raw.license, 80))
+        || (site ? `Shown from ${String(site).replace(/^www\./, '')}` : ''),
+      link: link || null,
+    });
+  };
+  if (Array.isArray(story?.hero_json?.videos)) {
+    // A stored clip is credited to the source it came from (its link's or its own site), never to whichever source
+    // the story happens to list first.
+    for (const item of story.hero_json.videos) {
+      const site = hostOf(httpUrl(item?.link) || '') || hostOf(securePicture(item?.url) || '');
+      const plain = (host) => String(host || '').replace(/^www\./, '').toLowerCase();
+      push(item, (site && sources.find((source) => plain(source?.outlet_domain) === plain(site))) || null);
+    }
+  }
+  for (const source of sources) {
+    if (source?.video_url) push({ url: source.video_url, poster_url: source.thumbnail_url, duration_sec: source.video_duration_sec }, source);
+  }
+  return out;
+}
+
+/** Add viewer distance metadata to a map hero when the read knows where the viewer is. */
+function withMapDistance(storedHero, viewerPoint = null) {
+  const hero = { ...storedHero };
+  if (hero.kind !== 'map') return hero;
+  delete hero.distance_miles;
+  delete hero.distance_label;
+  const lat = Number(hero.lat);
+  const lng = Number(hero.lng);
+  if (viewerPoint && Number.isFinite(lat) && Number.isFinite(lng)) {
+    const meters = haversineM(Number(viewerPoint.latitude), Number(viewerPoint.longitude), lat, lng);
+    if (Number.isFinite(meters)) {
+      const miles = Math.round((meters / MILE_M) * 10) / 10;
+      hero.distance_miles = miles;
+      hero.distance_label = miles < 0.2 ? 'In your area' : `${miles} mi from your area`;
+    }
+  }
+  return hero;
+}
+
+/**
+ * The story's non-photo context hero (map pin or civic stat figure) kept alongside a photo hero so the Story Reader
+ * can offer a `Photos | Map` (or `Photos | Key figure`) switcher and inline location strip without losing the map when
+ * outlet photos exist. Returns null when the story has no map or stat context.
+ */
+function contextHeroOf(story, sources = [], { viewerPoint = null, timeZone = null } = {}) {
+  const stored = story?.hero_json && typeof story.hero_json === 'object' ? story.hero_json : null;
+  if (stored && (stored.kind === 'map' || stored.kind === 'stat')) {
+    return withMapDistance(stored, viewerPoint);
+  }
+  const fallback = defaultHero(story, sources, timeZone);
+  return fallback?.kind === 'stat' ? fallback : null;
+}
+
+/**
  * The story's hero: its pictures when its sources gave any (CONTRACT §7b: a picture wins over a stored map or figure,
  * which stay on the row for when no picture is left), else the hero as stored (a map pin, a stat the brief found) or its
  * default; a map gets the viewer's distance when the read knows where they are. `pictures` are storyPictures(sources)
@@ -595,22 +675,7 @@ function heroOf(story, sources, { viewerPoint = null, timeZone = null, pictures 
   if (!stored || !['map', 'stat', 'typography'].includes(stored.kind)) {
     return defaultHero(story, sources, timeZone);
   }
-  const hero = { ...stored };
-  if (hero.kind === 'map') {
-    delete hero.distance_miles;
-    delete hero.distance_label;
-    const lat = Number(hero.lat);
-    const lng = Number(hero.lng);
-    if (viewerPoint && Number.isFinite(lat) && Number.isFinite(lng)) {
-      const meters = haversineM(Number(viewerPoint.latitude), Number(viewerPoint.longitude), lat, lng);
-      if (Number.isFinite(meters)) {
-        const miles = Math.round((meters / MILE_M) * 10) / 10;
-        hero.distance_miles = miles;
-        hero.distance_label = miles < 0.2 ? 'In your area' : `${miles} mi from your area`;
-      }
-    }
-  }
-  return hero;
+  return withMapDistance(stored, viewerPoint);
 }
 
 /** A source as the reader lists it, or null when its link is not a web address (the reader leaves it out). */
@@ -662,6 +727,11 @@ function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZ
   const updated = latestOf([story.published_at, ...ordered.map((source) => source.published_at || source.added_at)]);
   const timeline = Array.isArray(story.timeline_json) ? story.timeline_json : [];
   const pictures = storyPictures(ordered);
+  const hero = heroOf(story, ordered, { viewerPoint, timeZone, pictures });
+  const contextHero = hero.kind === 'licensed_media'
+    ? contextHeroOf(story, ordered, { viewerPoint, timeZone })
+    : null;
+  const videos = storyVideos(story, ordered);
   return {
     id: story.id,
     post_id: story.post_id || null,
@@ -685,7 +755,9 @@ function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZ
     timeline_count: timeline.length,
     published_at: new Date(story.published_at).toISOString(),
     updated_at: new Date(updated || Date.parse(story.updated_at) || Date.now()).toISOString(),
-    hero: heroOf(story, ordered, { viewerPoint, timeZone, pictures }),
+    hero,
+    context_hero: contextHero,
+    videos,
     // The story's first picture for a row's tile, a shelf card and the lead (CONTRACT §7b), or null.
     thumbnail: pictures.length ? { url: pictures[0].url, credit: pictures[0].credit } : null,
     action_item: ready ? safeAction(story.brief_json.action_item) : null,
@@ -801,9 +873,11 @@ module.exports = {
   defaultHero,
   storyPictures,
   storyThumbnail,
+  storyVideos,
   rowPictures,
   securePicture,
   forbiddenPicture,
+  contextHeroOf,
   heroOf,
   sourceDto,
   httpUrl,
