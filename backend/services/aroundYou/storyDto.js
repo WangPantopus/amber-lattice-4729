@@ -152,6 +152,93 @@ function isEventStory(story) {
   return String(story?.cluster_key || '').startsWith('event:');
 }
 
+// A state road project as a story (the clusterer's 'road:' stories, from the feeds job's work-zone rows).
+function isRoadStory(story) {
+  return String(story?.cluster_key || '').startsWith('road:');
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+// A road project's dates as the strip says them, short enough for one line: "Roadwork · Nov 30 – Dec 2", "Roadwork ·
+// ends today", "Roadwork tonight · 9 PM – 5 AM" when the feed gives the hours. No year unless it isn't this year's.
+function roadworkWhen(summary, timeZone, now = Date.now()) {
+  const text = String(summary || '');
+  const zone = timeZone || 'America/Los_Angeles';
+  const hours = /\b(\d{1,2}(?::\d{2})?\s?[AP]M)\s*(?:-|–|to)\s*(\d{1,2}(?::\d{2})?\s?[AP]M)\b/i.exec(text);
+  const nowParts = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric' })
+    .formatToParts(new Date(now)).reduce((acc, part) => ({ ...acc, [part.type]: Number(part.value) }), {});
+  const day = (month, date, year) => {
+    const index = MONTHS.indexOf(String(month).slice(0, 3).toLowerCase());
+    return index < 0 ? null : { month: index + 1, date: Number(date), year: Number(year) || null };
+  };
+  const startMatch = /\bstart(?:s|ed)?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i.exec(text);
+  const endMatch = /\bends?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i.exec(text);
+  const start = startMatch ? day(startMatch[1], startMatch[2], startMatch[3]) : null;
+  const end = endMatch ? day(endMatch[1], endMatch[2], endMatch[3]) : null;
+  const isToday = (d) => d && d.month === nowParts.month && d.date === nowParts.day && (!d.year || d.year === nowParts.year);
+  const label = (d) => `${MONTHS[d.month - 1][0].toUpperCase()}${MONTHS[d.month - 1].slice(1)} ${d.date}${d.year && d.year !== nowParts.year ? `, ${d.year}` : ''}`;
+  if (hours) {
+    const tonight = /PM$/i.test(hours[1].trim()) && /AM$/i.test(hours[2].trim());
+    return `Roadwork ${tonight ? 'tonight' : 'today'} · ${hours[1].toUpperCase()} – ${hours[2].toUpperCase()}`;
+  }
+  if (end && isToday(end)) return 'Roadwork · ends today';
+  if (start && isToday(start) && !end) return 'Roadwork · starts today';
+  if (start && end) return `Roadwork · ${label(start)} – ${label(end)}`;
+  if (end) return `Roadwork · until ${label(end)}`;
+  if (start) return `Roadwork · from ${label(start)}`;
+  return 'Roadwork';
+}
+
+// How far a time zone is ahead of UTC at an instant, in ms (Los Angeles in December: -8 h).
+function zoneOffsetMs(at, timeZone) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(new Date(at));
+    const get = (type) => Number(parts.find((part) => part.type === type)?.value);
+    return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')) - at;
+  } catch {
+    return 0;
+  }
+}
+
+// A road project's start and end days from its row ("Started Nov 29; ends Dec 2, 2026."): { start, end } as ISO
+// instants at the start of each day in the region's time, either one null when the row doesn't say it.
+function roadDates(summary, timeZone = 'America/Los_Angeles', now = Date.now()) {
+  const text = String(summary || '');
+  const year = Number(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric' }).format(new Date(now)));
+  const pick = (pattern) => {
+    const match = pattern.exec(text);
+    if (!match) return null;
+    const month = MONTHS.indexOf(match[1].slice(0, 3).toLowerCase());
+    if (month < 0) return null;
+    const y = Number(match[3]) || year;
+    // Midnight in the region's time: that day's 00:00 there, as a UTC instant.
+    return new Date(Date.UTC(y, month, Number(match[2])) - zoneOffsetMs(Date.UTC(y, month, Number(match[2]), 12), timeZone)).toISOString();
+  };
+  return {
+    start: pick(/\bstart(?:s|ed)?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i),
+    end: pick(/\bends?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i),
+  };
+}
+
+// A state road project's route as people say it: interstates as I-5, US highways as US 101, the rest as the state's own
+// (SR 14 in Washington, OR 217 in Oregon, Route 9 elsewhere).
+const INTERSTATES = new Set(['5', '8', '10', '15', '25', '29', '35', '40', '44', '55', '64', '65', '70', '75', '80', '81',
+  '82', '84', '85', '90', '94', '95', '182', '205', '405', '705', '105', '215', '235', '270', '275', '285', '295', '435',
+  '465', '494', '635', '680', '694', '805', '880']);
+const US_ROUTES = { WA: new Set(['2', '12', '97', '101', '195', '395', '730']), OR: new Set(['20', '26', '30', '95', '97', '101', '197', '199', '395', '730']) };
+function routeName(number, state) {
+  const code = String(state || '').toUpperCase();
+  const bare = String(number).replace(/^0+/, '');
+  if (INTERSTATES.has(bare)) return `I-${bare}`;
+  if (US_ROUTES[code]?.has(bare)) return `US ${bare}`;
+  if (code === 'WA') return `SR ${bare}`;
+  if (code === 'OR') return `OR ${bare}`;
+  return `Route ${bare}`;
+}
+
+
 function reactionPalette(isSensitive) {
   return (isSensitive ? SENSITIVE_REACTIONS : REACTIONS).map((reaction) => ({ ...reaction }));
 }
@@ -213,10 +300,41 @@ function dateParts(at, timeZone) {
   }
 }
 
+// The same site: an official source's own picture ("www.cityofx.gov" and "cityofx.gov" are one site).
+function sameSite(a, b) {
+  const x = String(a || '').replace(/^www\./, '');
+  const y = String(b || '').replace(/^www\./, '');
+  return Boolean(x && y) && (x === y || x.endsWith(`.${y}`) || y.endsWith(`.${x}`));
+}
+
+/**
+ * Licensed media for a story: an official source's own picture, from its own site (a city's or an agency's photo of
+ * its own work), credited to it. A commercial outlet's photo never leads a story; it shows only on its source card.
+ */
+function officialMedia(sources = []) {
+  const items = [];
+  for (const source of sources) {
+    if (source.access !== 'official' || !source.thumbnail_url) continue;
+    let host;
+    try {
+      const url = new URL(source.thumbnail_url);
+      if (url.protocol !== 'https:') continue;
+      host = url.hostname.toLowerCase();
+    } catch {
+      continue;
+    }
+    if (!sameSite(host, source.outlet_domain || hostOf(source.original_url))) continue;
+    items.push({ url: source.thumbnail_url, alt: source.original_title, credit: source.outlet_name, license: 'Official source' });
+    if (items.length >= 3) break;
+  }
+  return items.length ? { kind: 'licensed_media', items } : null;
+}
+
 /**
  * A story's hero when it has none of its own (hero_json is written by the brief, which may find a place to map): a
- * stat card when its headline carries a figure (a dollar amount, a road, a vote, a share), a calendar card for an
- * event, otherwise the typographic masthead. Never a picture: an outlet's photo is shown only on its own source card.
+ * calendar card for an event, an official source's own picture (licensed media), a stat card when its headline
+ * carries a figure (a dollar amount, a road, a vote, a share), otherwise the typographic masthead. A commercial
+ * outlet's photo is shown only on its own source card.
  */
 function defaultHero(story, sources = [], timeZone = null) {
   const topic = primaryTopic(story.topics || []);
@@ -239,6 +357,8 @@ function defaultHero(story, sources = [], timeZone = null) {
       tile_caption: action.all_day ? 'All day' : when.time,
     };
   }
+  const media = officialMedia(sources);
+  if (media) return media;
   const text = `${story.headline || ''}`;
   const money = shortMoney(text);
   const road = roadLabel(text);
@@ -366,11 +486,16 @@ module.exports = {
   storyRights,
   rightsBadge,
   isEventStory,
+  isRoadStory,
+  roadworkWhen,
+  roadDates,
+  routeName,
   reactionPalette,
   briefIsWritten,
   publicPath,
   shareUrl,
   defaultHero,
+  officialMedia,
   heroOf,
   sourceDto,
   storyCard,
