@@ -294,6 +294,13 @@ function Sources({ storyId, sources, now, onFeedback, wide }: {
   );
 }
 
+/** The headline's size: the design's 24–30 px, smaller for the long headlines some sources write. */
+function headlineSize(headline: string): string {
+  if (headline.length > 110) return 'text-xl sm:text-2xl';
+  if (headline.length > 70) return 'text-2xl sm:text-[26px]';
+  return 'text-2xl sm:text-[30px]';
+}
+
 export interface StoryArticleProps {
   story: StoryCard;
   brief: StoryBrief | null;
@@ -355,7 +362,7 @@ export default function StoryArticle({
             </>
           ) : null}
         </div>
-        <Heading className="aym-serif m-0 mb-2.5 text-2xl font-bold leading-tight text-[var(--p-ink)] sm:text-[30px]">
+        <Heading className={`aym-serif m-0 mb-2.5 font-bold leading-tight text-[var(--p-ink)] ${headlineSize(story.headline)}`}>
           {story.headline}
         </Heading>
         {story.dek ? <p className="m-0 mb-3 text-[15px] leading-relaxed text-[var(--p-ink-sec)]">{story.dek}</p> : null}

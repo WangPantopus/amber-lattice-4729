@@ -108,7 +108,7 @@ function StoryRow({ card, now, selected, onOpen }: {
       {selected ? <span className="absolute inset-y-2 left-0 w-1 rounded-r bg-primary-600" aria-hidden="true" /> : null}
       <div className="min-w-0 flex-1">
         <RowMeta card={card} now={now} />
-        <h3 className="aym-serif m-0 mb-1 text-base font-bold leading-snug text-app-text">{card.headline}</h3>
+        <h3 className="aym-serif m-0 mb-1 line-clamp-3 text-base font-bold leading-snug text-app-text">{card.headline}</h3>
         {card.dek ? <p className="m-0 line-clamp-2 text-xs leading-relaxed text-app-text-secondary">{card.dek}</p> : null}
         <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] font-semibold text-app-text-muted">
           <Counts card={card} />
@@ -168,7 +168,7 @@ function LeadCard({ card, now, selected, onOpen }: {
               </>
             ) : null}
           </div>
-          <h2 className="aym-serif m-0 mb-1.5 text-xl font-bold leading-snug text-app-text">{card.headline}</h2>
+          <h2 className="aym-serif m-0 mb-1.5 line-clamp-4 text-xl font-bold leading-snug text-app-text">{card.headline}</h2>
           {card.dek ? <p className="m-0 mb-3 text-xs leading-relaxed text-app-text-secondary">{card.dek}</p> : null}
           <div className="flex items-center justify-between gap-3 border-t border-app pt-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-3 font-semibold text-app-text-secondary"><Counts card={card} lead /></div>
@@ -296,7 +296,7 @@ function StateShelf({ label, cards, selectedId, onOpen }: {
                 <div className="mb-1 text-[11px] font-bold text-primary-600">
                   {source ? `${source.outlet_name}${access ? ` · ${access}` : ''}` : card.topic_label}
                 </div>
-                <h3 className="aym-serif m-0 mb-1 text-base font-bold leading-snug text-app-text">{card.headline}</h3>
+                <h3 className="aym-serif m-0 mb-1 line-clamp-4 text-base font-bold leading-snug text-app-text">{card.headline}</h3>
                 {card.dek ? <p className="m-0 line-clamp-3 text-xs text-app-text-secondary">{card.dek}</p> : null}
               </a>
             </li>
@@ -461,6 +461,13 @@ export default function AroundYouMagazine({
           <p className="m-0 text-sm font-bold text-app-text">Nothing new around {town} yet</p>
           <p className="m-0 mt-1 text-xs text-app-text-secondary">New stories from local sources arrive through the day.</p>
         </div>
+      ) : null}
+      {!empty && !magazine.lead && !magazine.stories.length ? (
+        // A place whose own sources have nothing yet still has its area's and state's: say so, then show them.
+        <p className="m-0 rounded-2xl border border-app bg-surface px-4 py-3 text-xs leading-relaxed text-app-text-secondary" data-testid="aroundYouNothingLocal">
+          <strong className="font-semibold text-app-text">Nothing new around {town} yet.</strong>{' '}
+          {magazine.across_state.length ? `Here’s what’s happening across ${magazine.state_label ?? 'the state'}.` : 'Here’s what’s coming up.'}
+        </p>
       ) : null}
       {magazine.lead ? <LeadCard card={magazine.lead} now={now} selected={selectedId === magazine.lead.id} onOpen={open} /> : null}
       {magazine.stories.length ? (

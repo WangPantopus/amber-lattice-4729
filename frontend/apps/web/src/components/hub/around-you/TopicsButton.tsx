@@ -5,7 +5,7 @@
 // the chips, the lead, the stories, the shelves and the Briefings (the server filters; this page reads again).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Settings2, X } from 'lucide-react';
+import { Settings2 } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { AroundYouMagazine, StoryTopicId } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
@@ -120,10 +120,10 @@ export default function TopicsButton({ magazine }: { magazine: AroundYouMagazine
             <button
               type="button"
               onClick={() => { setOpen(false); buttonRef.current?.focus(); }}
-              className="-mr-1 -mt-1 rounded-lg p-1.5 text-app-text-muted hover-bg-app"
-              aria-label="Close topics"
+              className="-mr-1 -mt-1 flex-shrink-0 rounded-lg px-2 py-1 text-xs font-bold text-primary-600 hover-bg-app"
+              data-testid="aroundYouTopicsDone"
             >
-              <X className="h-4 w-4" aria-hidden="true" />
+              Done
             </button>
           </div>
           <ul className="space-y-2">
