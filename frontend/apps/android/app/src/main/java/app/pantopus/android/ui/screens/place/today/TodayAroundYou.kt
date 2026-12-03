@@ -166,7 +166,7 @@ internal data class MagazineHostUi(
  * words" opens the Pulse composer with the headline quoted ([onQuotePost]; null leaves that row out).
  */
 @Composable
-@Suppress("LongParameterList", "LongMethod")
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 internal fun TodayAroundYouHost(
     page: AroundYouDto,
     top: Dp,

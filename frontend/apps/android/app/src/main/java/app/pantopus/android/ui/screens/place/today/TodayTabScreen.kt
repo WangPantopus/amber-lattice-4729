@@ -102,6 +102,7 @@ import app.pantopus.android.ui.screens.root.ScrollAwayHeaderPage
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.Radii
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.time.ZoneId
@@ -650,7 +651,7 @@ private fun TopicsButton(
     modifier: Modifier = Modifier,
 ) {
     val label = if (edition.mutedCount > 0) "${edition.mutedCount} muted" else "Topics"
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(Radii.pill)
     Row(
         modifier =
             modifier

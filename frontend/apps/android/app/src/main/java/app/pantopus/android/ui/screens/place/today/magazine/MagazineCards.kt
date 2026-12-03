@@ -62,6 +62,7 @@ import app.pantopus.android.data.api.models.aroundyou.MagazineCoverageDto
 import app.pantopus.android.data.api.models.aroundyou.MagazineUpcomingDto
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.aroundyou.StoryHeroDto
+import app.pantopus.android.data.api.models.aroundyou.StoryMediaItemDto
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -468,113 +469,15 @@ private fun MagazineHeroPreview(
     story: StoryCardDto,
 ) {
     val shape = RoundedCornerShape(Radii.xl)
-    when (hero.kind) {
-        StoryHeroDto.KIND_MAP -> {
-            val lat = hero.lat
-            val lng = hero.lng
-            if (lat == null || lng == null) {
-                MastheadPreview(story.topicWords, story.placeLabel, null, shape)
-                return
-            }
-            Box(modifier = Modifier.fillMaxWidth().height(176.dp).clip(shape).border(1.dp, PantopusColors.appBorder, shape)) {
-                LiteMap(lat, lng, pinColor(hero.tone))
-                Column(
-                    // The place sits above the map's own logo (bottom left), which must stay in view.
-                    modifier =
-                        Modifier.fillMaxSize().padding(
-                            start = Spacing.s3,
-                            end = Spacing.s3,
-                            top = Spacing.s3,
-                            bottom = MAP_LOGO_CLEARANCE,
-                        ),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    hero.distanceLabel?.takeIf { it.isNotBlank() }?.let { MapPill(it, dot = pinColor(hero.tone), dark = false) }
-                        ?: Spacer(Modifier.height(1.dp))
-                    hero.label?.takeIf { it.isNotBlank() }?.let { MapPill(it, dot = null, dark = true) }
-                }
-                // An OpenStreetMap landmark's credit, bottom right (the map's own logo is bottom left).
-                hero.attribution?.takeIf { it.isNotBlank() }?.let { credit ->
-                    Text(
-                        text = credit,
-                        fontSize = 10.sp,
-                        color = PantopusColors.appTextSecondary,
-                        maxLines = 1,
-                        modifier =
-                            Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(Spacing.s2)
-                                .clip(RoundedCornerShape(Radii.sm))
-                                .background(PantopusColors.appSurface.copy(alpha = 0.85f))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                                .testTag("aroundYouLeadMapAttribution"),
-                    )
-                }
-            }
-        }
-        StoryHeroDto.KIND_STAT -> {
-            val accent = accentColor(hero.accent)
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(accentFill(hero.accent))
-                        .border(1.dp, accent.copy(alpha = 0.35f), shape)
-                        .padding(Spacing.s4),
-                verticalArrangement = Arrangement.spacedBy(Spacing.s1),
-            ) {
-                hero.eyebrow?.takeIf { it.isNotBlank() }?.let {
-                    Text(
-                        it.uppercase(Locale.getDefault()),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        color = accent,
-                    )
-                }
-                hero.value?.let {
-                    Text(
-                        it,
-                        fontFamily = EditorialSerif,
-                        fontSize = 30.sp,
-                        lineHeight = 36.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = PantopusColors.appText,
-                    )
-                }
-                hero.subValue?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 14.sp, color = PantopusColors.appTextSecondary) }
-            }
-        }
-        StoryHeroDto.KIND_MEDIA -> {
-            val item = hero.items.firstOrNull()
-            if (item == null) {
-                MastheadPreview(story.topicWords, story.placeLabel, null, shape)
-                return
-            }
-            Box(modifier = Modifier.fillMaxWidth().height(176.dp).clip(shape)) {
-                AsyncImage(
-                    model = item.url,
-                    contentDescription =
-                        item.alt.ifBlank {
-                            null
-                        },
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (item.credit.isNotBlank()) {
-                    Text(
-                        item.credit,
-                        fontSize = 11.sp,
-                        color = PantopusColors.appTextInverse,
-                        modifier =
-                            Modifier.align(
-                                Alignment.BottomStart,
-                            ).background(PantopusColors.appText.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-            }
-        }
+    val lat = hero.lat
+    val lng = hero.lng
+    val photo = hero.items.firstOrNull()
+    when {
+        hero.kind == StoryHeroDto.KIND_MAP && lat != null && lng != null -> MapPreview(hero, lat, lng, shape)
+        hero.kind == StoryHeroDto.KIND_STAT -> StatPreview(hero, shape)
+        hero.kind == StoryHeroDto.KIND_MEDIA && photo != null -> PhotoPreview(photo, shape)
+        hero.kind == StoryHeroDto.KIND_MAP || hero.kind == StoryHeroDto.KIND_MEDIA ->
+            MastheadPreview(story.topicWords, story.placeLabel, null, shape)
         // The card's own headline follows, so a callout that only repeats it is left out (as on the web).
         else ->
             MastheadPreview(
@@ -586,10 +489,105 @@ private fun MagazineHeroPreview(
     }
 }
 
-/** True when this callout is the headline again (whole, or cut short with "…"). */
-private fun String.repeats(headline: String): Boolean {
-    val callout = trim().removeSuffix("…").trim()
-    return callout.isNotEmpty() && headline.trim().startsWith(callout, ignoreCase = true)
+/** A quiet map with the distance and the place, and an OpenStreetMap landmark's credit when there is one. */
+@Composable
+private fun MapPreview(
+    hero: StoryHeroDto,
+    lat: Double,
+    lng: Double,
+    shape: RoundedCornerShape,
+) {
+    Box(modifier = Modifier.fillMaxWidth().height(176.dp).clip(shape).border(1.dp, PantopusColors.appBorder, shape)) {
+        LiteMap(lat, lng, pinColor(hero.tone))
+        Column(
+            // The place sits above the map's own logo (bottom left), which must stay in view.
+            modifier = Modifier.fillMaxSize().padding(start = Spacing.s3, end = Spacing.s3, top = Spacing.s3, bottom = MAP_LOGO_CLEARANCE),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            hero.distanceLabel?.takeIf { it.isNotBlank() }?.let { MapPill(it, dot = pinColor(hero.tone), dark = false) }
+                ?: Spacer(Modifier.height(1.dp))
+            hero.label?.takeIf { it.isNotBlank() }?.let { MapPill(it, dot = null, dark = true) }
+        }
+        // An OpenStreetMap landmark's credit, bottom right (the map's own logo is bottom left).
+        hero.attribution?.takeIf { it.isNotBlank() }?.let { credit ->
+            Text(
+                text = credit,
+                fontSize = 10.sp,
+                color = PantopusColors.appTextSecondary,
+                maxLines = 1,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(Spacing.s2)
+                        .clip(RoundedCornerShape(Radii.sm))
+                        .background(PantopusColors.appSurface.copy(alpha = 0.85f))
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                        .testTag("aroundYouLeadMapAttribution"),
+            )
+        }
+    }
+}
+
+/** A stat: the eyebrow in its accent, the figure in the serif, and the line under it. */
+@Composable
+private fun StatPreview(
+    hero: StoryHeroDto,
+    shape: RoundedCornerShape,
+) {
+    val accent = accentColor(hero.accent)
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(accentFill(hero.accent))
+                .border(1.dp, accent.copy(alpha = 0.35f), shape)
+                .padding(Spacing.s4),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+    ) {
+        hero.eyebrow?.takeIf { it.isNotBlank() }?.let {
+            Text(it.uppercase(Locale.getDefault()), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = accent)
+        }
+        hero.value?.let {
+            Text(
+                it,
+                fontFamily = EditorialSerif,
+                fontSize = 30.sp,
+                lineHeight = 36.sp,
+                fontWeight = FontWeight.Medium,
+                color = PantopusColors.appText,
+            )
+        }
+        hero.subValue?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 14.sp, color = PantopusColors.appTextSecondary) }
+    }
+}
+
+/** A licensed or public-domain photo, with its credit over its corner. */
+@Composable
+private fun PhotoPreview(
+    item: StoryMediaItemDto,
+    shape: RoundedCornerShape,
+) {
+    Box(modifier = Modifier.fillMaxWidth().height(176.dp).clip(shape)) {
+        AsyncImage(
+            model = item.url,
+            contentDescription = item.alt.ifBlank { null },
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (item.credit.isNotBlank()) {
+            Text(
+                item.credit,
+                fontSize = 11.sp,
+                color = PantopusColors.appTextInverse,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .background(PantopusColors.appText.copy(alpha = 0.55f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+    }
 }
 
 /** The typographic masthead: a calm navy wash with the topic, the callout and a caption. Never a gray box. */

@@ -6215,9 +6215,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         val wide = maxWidth >= TWO_PANE_MIN_WIDTH && maxHeight >= TWO_PANE_MIN_HEIGHT
                         LaunchedEffect(wide, showing, today) {
                             val id = showing
-                            if (wide && today != null && id != null && navController.currentBackStackEntry == entry) {
-                                today.handOverStory(id)
-                                navController.popBackStack()
+                            // Only while this reader is on top (not a page opened over it) and Today is underneath.
+                            val onTop = navController.currentBackStackEntry == entry
+                            if (wide && onTop && id != null) {
+                                today?.let {
+                                    it.handOverStory(id)
+                                    navController.popBackStack()
+                                }
                             }
                         }
                         StoryReaderScreen(
