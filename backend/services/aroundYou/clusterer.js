@@ -37,7 +37,7 @@ const { kindOf, webLink, plainText, forecastCredit } = require('./sections');
 const { STATE_CODES } = require('../../utils/usState');
 const {
   uuidFrom, slugify, bucketOfRegion, stateBucket, hostOf, rightsOfSource, accessOf, storyRights, isEventStory,
-  isRoadStory, isWeatherStory, dateParts, roadDates, routeName,
+  isRoadStory, isWeatherStory, dateParts, roadDates, routeName, laneImpact,
 } = require('./storyDto');
 
 const HOUR_MS = 3_600_000;
@@ -165,34 +165,79 @@ function eventAction(item, row, region) {
 }
 
 // A road project's name, dates and closure action, from its row: "014: Contract - XE3708 Cape Horn area" with
-// "Started Nov 29; ends Dec 2, 2026." → "SR 14: Cape Horn area", Nov 29 – Dec 2.
+// "Started Nov 29; ends Dec 2, 2026." → "SR 14: Cape Horn area", Nov 29 – Dec 2. A project the feeds job lists as
+// several days comes as one row with its whole window (aroundYouService's joinRoadDays).
 function roadOf(item, row, region) {
   const title = String(item._title || item.title || '').replace(/\s+/g, ' ').trim();
   const match = /^0*(\d{1,3}[A-Z]?):\s*(?:contract\s*-\s*\S+\s*)?(.*)$/i.exec(title);
   const route = match ? routeName(match[1], region?.state) : routeIn(title);
   const where = match ? match[2].trim() : (firstSentence(title.replace(/^[^:]{1,40}:\s*/, '')) || null);
   const short = route && match ? `${route}${where ? `: ${where}` : ' roadwork'}` : title.replace(/\s+:\s+/g, ': ');
-  const name = readableRoadTitle(short) ? short : roadHeadline(title, route);
   const zone = region?.timezone || 'America/Los_Angeles';
-  const { start, end } = roadDates(item.summary || row.raw_body, zone);
+  const told = item.summary || row.raw_body || '';
+  // What the record says the lanes do (the feeds job's words for WZDx vehicle_impact): a title that speaks of lane
+  // closures while every lane stays open is road work, so the headline never says "lane closures" then.
+  const said = laneImpact(told);
+  const titleWork = workOf(title);
+  const work = workWith(title, said);
+  // A ramp's record says "All lanes closed" of the ramp, not of the road it leaves.
+  const impact = work === 'ramp closure' && said === 'All lanes closed' ? 'Ramp closed' : said;
+  const name = readableRoadTitle(short) && work === titleWork ? short : roadHeadline(title, route, work);
+  const { start, end } = roadDates(told, zone);
+  const window = roadWindow(start, end, zone);
   return {
     name,
     route,
     where: where || null,
-    work: workOf(title),
-    when: item.summary || null,
+    work,
+    impact,
+    window,
+    // What a card and the brief say of it: "Thu, Dec 10 · All lanes open", else the record's own words.
+    when: [window, impact].filter(Boolean).join(' · ') || item.summary || null,
     action: start || end ? {
       kind: 'closure',
-      title: /roadwork|closure|construction|work zone|closed/i.test(name) ? name : `${name} roadwork`,
+      title: /roadwork|road work|closure|construction|work zone|closed|night work/i.test(name) ? name : `${name} roadwork`,
       starts_at: start || end,
       ends_at: start && end && end > start ? end : null,
       all_day: true,
       timezone: zone,
       place_label: where || null,
-      detail: item.summary || null,
+      // The dates are the item's own; the line under them says what the lanes do.
+      detail: impact,
       url: item.url || null,
     } : null,
   };
+}
+
+// The words that say lanes close, which a record whose lanes all stay open doesn't mean ("Intermittent lane closure").
+const CLOSING_WORDS = /\b(?:intermittent(?:ly)?\s+)?(?:(?:a|one|two|\d+|right|left|center|outside|inside)\s+)?lanes?\s+(?:is\s+|are\s+)?closed(?:\s+intermittently)?|\b(?:alternating\s+)?lane\s+closures?|\breduced\s+to\s+one\s+lane|\blane\s+restrictions?|\b(?:bridge\s+)?closed\b|\b(?:bridge\s+)?closures?\b/gi;
+const CLOSING_WORK = new Set(['lane closures', 'closure', 'bridge closure', 'ramp closure']);
+
+// The kind of work a headline names, as the record's title says it and its lanes allow: "lane closures" only where
+// lanes close (a title's "Intermittent lane closure" with all lanes open is its other words' work: "night work"), a
+// "closure" that closes only some lanes is "lane closures", and lane closures that close every lane are a closure.
+function workWith(title, impact) {
+  const said = workOf(title);
+  if (impact === 'All lanes open' && CLOSING_WORK.has(said)) return workOf(String(title).replace(CLOSING_WORDS, ' '));
+  if ((impact === 'Some lanes closed' || impact === 'One lane, taking turns') && (said === 'closure' || said === 'bridge closure')) {
+    return 'lane closures';
+  }
+  if (impact === 'All lanes closed' && said === 'lane closures') return 'closure';
+  return said;
+}
+
+// A road project's days as people say them: "Thu, Dec 10" for one day, "Fri, Dec 4 – Thu, Dec 10" for a few; a window
+// reaching another year says the years and leaves the weekdays out ("Dec 2, 2026 – Dec 2, 2027"); "Until Thu, Dec 10" or
+// "From Fri, Dec 4" when the record gives one end only; null when it gives no day.
+function roadWindow(start, end, zone, now = Date.now()) {
+  const yearOf = (at) => Number(new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric' }).format(new Date(at)));
+  const thisYear = yearOf(now);
+  const near = [start, end].filter(Boolean).every((at) => yearOf(at) === thisYear);
+  const day = (at) => (near ? dateParts(at, zone).day : `${dateParts(at, zone).short}, ${yearOf(at)}`);
+  if (start && end) return day(start) === day(end) ? day(start) : `${day(start)} – ${day(end)}`;
+  if (end) return `Until ${day(end)}`;
+  if (start) return `From ${day(start)}`;
+  return null;
 }
 
 // The longest road project headline: a work zone registry's record can run to 500 characters (Maine's), Iowa's to 350.
@@ -207,6 +252,16 @@ function routeIn(text) {
     if (prefix === 'US' || prefix === 'SR' || prefix === 'SH' || STATE_CODES.has(prefix)) return `${prefix} ${number}`;
   }
   return null;
+}
+
+// Where on its road a record puts the work: the cross street, route or exit after "at" ("going Eastbound on I-4 at MM
+// 60/SR-429 with Right lane blocked" → SR 429, "at MM 62/World Dr" → World Dr, "at Exit 296 - C.R. 470" → Exit 296);
+// a mile marker alone is no place.
+function spotOf(title) {
+  const found = /\b(?:at|ramp to)\s+(?:MM\s*[\d.]+[A-Z]?\s*\/\s*)?(?!MM\b)((?:Exit|Ramp)\s+\d{1,4}[A-Z]?\b|[A-Z]{1,3}[- ]?\d{1,4}[A-Z]?\b|[A-Z][a-z][\w.'’]*(?:\s+[A-Z][\w.'’]*){0,3})/
+    .exec(String(title || ''));
+  if (!found) return null;
+  return routeIn(found[1]) || found[1].replace(/[.,]+$/, '').replace(/\s+(?:NB|SB|EB|WB)$/, '');
 }
 
 function firstSentence(text) {
@@ -225,10 +280,11 @@ function readableRoadTitle(title) {
     && !(letters > 8 && capitals / letters > 0.6);
 }
 
-// What the crews are doing, as a record says it.
+// What the crews are doing, as a record says it. A closed shoulder is shoulder work, not a closed road.
 function workOf(text) {
-  const t = String(text).toLowerCase();
+  const t = String(text).toLowerCase().replace(/\bshoulders? (is |are )?closed|\bshoulder closures?/g, 'shoulder work');
   if (/bridge (is )?closed|bridge closure/.test(t)) return 'bridge closure';
+  if (/\b(off-|on-|exit )?ramps? (is |are )?closed|\bramp closures?/.test(t)) return 'ramp closure';
   if (/lanes? (is |are )?closed|lane closures?|alternating|reduced to one lane|lane restriction|one lane/.test(t)) return 'lane closures';
   if (/\bclosed\b|\bclosures?\b/.test(t)) return 'closure';
   if (/night ?time (construction|work)|night (construction|work)/.test(t)) return 'night work';
@@ -239,42 +295,65 @@ function workOf(text) {
 }
 
 /**
- * A long record's headline, at most 60 characters and never cut: its route (or road), the kind of work and the town it
- * names ("US 34 lane closures near Creston" for Iowa's 338-character "US-34: Between IA 25 (Creston) and US 169 (1 mile
- * west of the Thayer area). Road construction work is in progress. A lane is closed intermittently. …").
+ * A long record's headline, at most 60 characters and never cut: its route (or road), the kind of work and the place
+ * it names: its town, else the spot on the road, else its county ("US 34 construction near Creston" for Iowa's
+ * 338-character "US-34: Between IA 25 (Creston) and US 169 (1 mile west of the Thayer area). Road construction work is
+ * in progress. …", "I-4 construction at World Dr" for Florida's "I4: Planned construction in Osceola county going
+ * Westbound on I-4 at MM 62/World Dr with Right lane blocked").
  */
-function roadHeadline(title, route) {
+function roadHeadline(title, route, work = workOf(title)) {
   // The road by its name when no route is given: the record's first road ("BROADWAY ST / D / …" → Broadway St).
   const named = /^([A-Za-z0-9 .'’-]{3,30}?)\s*(?:\/|:)/.exec(title)?.[1].trim();
   // A name in capitals reads in title case; a route code (TH-1) stays as the record wrote it.
   const road = route || (named && /[a-z]/i.test(named)
     ? (/\d/.test(named) ? named : named.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase())) : null);
-  const work = workOf(title);
   const town = /\((?:near\s+)?([A-Z][A-Za-z.'’ -]{1,28}[a-z])\)/.exec(title)?.[1];
-  const county = /\bin ([A-Z][A-Za-z.'’ -]{1,24} County)\b/.exec(title)?.[1];
-  const place = town ? ` near ${town}` : county ? ` in ${county}` : '';
+  const spot = town ? null : spotOf(title);
+  const county = /\bin ([A-Z][A-Za-z.'’ -]{1,24}?) [Cc]ounty\b/.exec(title)?.[1];
+  const place = town ? ` near ${town}` : spot && spot !== road ? ` at ${spot}` : county ? ` in ${county} County` : '';
   const what = road ? `${road} ${work}` : (work === 'roadwork' ? 'Road work' : work.charAt(0).toUpperCase() + work.slice(1));
   return [`${what}${place}`, what].find((option) => option.length <= ROAD_HEADLINE) || what;
 }
 
+/** A road project's headline from its page item alone (the alert strip's line): the same name its story has. */
+function roadName(item, region) {
+  return roadOf(item, { raw_body: item.summary || '' }, region).name || null;
+}
+
+// What the lanes do, as a sentence says it.
+const LANES_SAID = {
+  'All lanes open': 'all lanes stay open',
+  'Some lanes closed': 'some lanes are closed',
+  'All lanes closed': 'all lanes are closed',
+  'Ramp closed': 'the ramp is closed',
+  'One lane, taking turns': 'traffic takes turns on one lane',
+  'Flaggers on the road': 'flaggers direct traffic',
+  'A temporary traffic signal': 'a temporary signal directs traffic',
+};
+
 /** The facts of a road project as a brief: where, when, who reports it. Ready at once; no model writes it. */
 function roadBrief(road, outlet, now) {
   const host = outlet || 'The state transportation department';
+  // In 15 Seconds says when and what the lanes do, never the headline again: "Thu, Dec 10: all lanes stay open [1]."
+  const lanes = LANES_SAID[road.impact] || 'crews are at work';
+  const told = road.window ? `${road.window}: ${lanes}` : `${lanes.charAt(0).toUpperCase()}${lanes.slice(1)}`;
+  const work = road.work === 'roadwork' ? 'road work' : road.work;
+  const on = `${road.route || road.name}${road.where && road.route ? `: ${road.where}` : ''}`.replace(/[\s.]+$/, '');
   return {
     in_15_seconds: [
-      `${road.name}: ${road.when || 'road work is listed'} [1]`.replace(/\.\s*\[1\]$/, ' [1]'),
+      `${told} [1].`,
       `${host} lists this work zone in the national work zone registry [1].`,
       'Check the department\'s traffic map before you drive.',
     ],
     sections: [{
       heading: 'The work zone',
-      paragraphs: [`${host} lists ${road.work === 'roadwork' ? 'road work' : road.work} on ${road.route || road.name}${road.where && road.route ? `: ${road.where}` : ''}. ${road.when || ''} [1]`
-        .replace(/\.\.\s/, '. ').replace(/\s+\[1\]$/, ' [1]')],
+      paragraphs: [`${host} lists ${work} on ${on}. ${told} [1].`],
     }],
     key_facts: [
       ...(road.route ? [{ label: 'Road', value: road.route }] : []),
+      ...(road.window ? [{ label: 'When', value: road.window }] : (road.when ? [{ label: 'When', value: road.when.replace(/\.$/, '') }] : [])),
+      ...(road.impact ? [{ label: 'Lanes', value: road.impact }] : []),
       ...(road.where ? [{ label: 'Where', value: road.where }] : []),
-      ...(road.when ? [{ label: 'When', value: road.when.replace(/\.$/, '') }] : []),
       { label: 'Listed by', value: host },
     ].slice(0, 4),
     action_item: road.action,
@@ -1137,5 +1216,5 @@ async function clusterSections({ sections, rowsById, regionOfItem, regions, tier
 module.exports = {
   cleanPlace,
   clusterSections, eventTitle, eventBrief, normalLink, publishedAt, addToTimeline, STORY_COLUMNS, SOURCE_COLUMNS,
-  NOT_A_STORY,
+  NOT_A_STORY, roadName,
 };

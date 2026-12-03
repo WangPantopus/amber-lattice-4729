@@ -188,6 +188,8 @@ function roadworkWhen(summary, timeZone, now = Date.now()) {
   }
   if (end && isToday(end)) return 'Roadwork · ends today';
   if (start && isToday(start) && !end) return 'Roadwork · starts today';
+  // One day says it once ("Roadwork · Dec 10"), never "Dec 10 – Dec 10".
+  if (start && end && label(start) === label(end)) return `Roadwork · ${label(start)}`;
   if (start && end) return `Roadwork · ${label(start)} – ${label(end)}`;
   if (end) return `Roadwork · until ${label(end)}`;
   if (start) return `Roadwork · from ${label(start)}`;
@@ -208,23 +210,40 @@ function zoneOffsetMs(at, timeZone) {
 }
 
 // A road project's start and end days from its row ("Started Nov 29; ends Dec 2, 2026."): { start, end } as ISO
-// instants at the start of each day in the region's time, either one null when the row doesn't say it.
+// instants at the start of each day in the region's time, either one null when the row doesn't say it. A day the feeds
+// job writes without its year is this year's, unless that would put a start it calls past ("Started Dec 29", read in
+// January) after today or one it calls coming ("Starts Jan 4", read in December) before today.
 function roadDates(summary, timeZone = 'America/Los_Angeles', now = Date.now()) {
   const text = String(summary || '');
   const year = Number(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric' }).format(new Date(now)));
+  // Midnight in the region's time: that day's 00:00 there, as a UTC instant.
+  const midnight = (y, month, date) => Date.UTC(y, month, date) - zoneOffsetMs(Date.UTC(y, month, date, 12), timeZone);
   const pick = (pattern) => {
     const match = pattern.exec(text);
     if (!match) return null;
     const month = MONTHS.indexOf(match[1].slice(0, 3).toLowerCase());
     if (month < 0) return null;
-    const y = Number(match[3]) || year;
-    // Midnight in the region's time: that day's 00:00 there, as a UTC instant.
-    return new Date(Date.UTC(y, month, Number(match[2])) - zoneOffsetMs(Date.UTC(y, month, Number(match[2]), 12), timeZone)).toISOString();
+    const date = Number(match[2]);
+    let at = midnight(Number(match[3]) || year, month, date);
+    if (!match[3] && /^started\b/i.test(match[0]) && at > now + 2 * 86_400_000) at = midnight(year - 1, month, date);
+    if (!match[3] && /^starts?\b/i.test(match[0]) && !/^started/i.test(match[0]) && at < now - 2 * 86_400_000) {
+      at = midnight(year + 1, month, date);
+    }
+    return new Date(at).toISOString();
   };
   return {
     start: pick(/\bstart(?:s|ed)?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i),
     end: pick(/\bends?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i),
   };
+}
+
+// What a road project's row says its lanes do: the feeds job's words for WZDx's vehicle_impact after the dates
+// ("Starts Dec 10; ends Dec 10, 2026. All lanes open."), the most closed first; null when the row doesn't say.
+const LANE_WORDS = Object.freeze(['All lanes closed', 'Some lanes closed', 'One lane, taking turns',
+  'A temporary traffic signal', 'Flaggers on the road', 'All lanes open']);
+function laneImpact(text) {
+  const said = String(text || '');
+  return LANE_WORDS.find((words) => said.includes(`${words}.`)) || null;
 }
 
 // A state road project's route as people say it: interstates as I-5, US highways as US 101, the rest as the state's own
@@ -611,6 +630,8 @@ module.exports = {
   isWeatherStory,
   roadworkWhen,
   roadDates,
+  laneImpact,
+  LANE_WORDS,
   routeName,
   reactionPalette,
   briefIsWritten,

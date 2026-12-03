@@ -12,6 +12,7 @@
 
 const { stateName } = require('../../utils/usState');
 const { roadAgency } = require('./feeds/roadwork');
+const { termsForbid } = require('./stateOutlets');
 const { topicsOf, leftOutByTags, STORY_SECTIONS } = require('./topics');
 
 const HOUR_MS = 3_600_000;
@@ -170,6 +171,29 @@ function hostName(link) {
   return new URL(link).hostname.replace(/^www\./, '') || null;
 }
 
+/**
+ * A source whose items leave the page, every list and every story until a person approves it again: one readers'
+ * reports quarantined (AYM-SOURCES' sourceHealth: active false, review_state 'quarantined'), or one paused because its
+ * site's own terms forbid what Pantopus does with a feed (active false, review_state 'paused', health.paused_by
+ * 'terms' in its check note; any paused row on a site stateOutlets' TERMS_FORBID names). A source paused for going
+ * quiet or failing keeps what it fetched before.
+ */
+function leftOutSource(source) {
+  if (!source || source.active !== false) return false;
+  if (source.review_state === 'quarantined') return true;
+  return source.review_state === 'paused' && (pausedByTerms(source.check_note) || Boolean(termsForbid(source.url)));
+}
+
+// Whether a source row's check note (JSON text) says its site's own terms paused it.
+function pausedByTerms(note) {
+  if (!note) return false;
+  try {
+    return (typeof note === 'string' ? JSON.parse(note) : note)?.health?.paused_by === 'terms';
+  } catch {
+    return false;
+  }
+}
+
 // The kind of source a row came from: 'rss', 'google_news', 'wildfire', 'roadwork', 'ical', …
 function kindOf(row) {
   return String(row.source || '').split(':')[0];
@@ -271,8 +295,8 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
       const kind = kindOf(row);
       const source = sources.get(row.source);
       if (kind === 'google_news' && !GOOGLE_NEWS_ON_PAGE) continue;
-      // Readers' reports quarantined the source (AYM-SOURCES' sourceHealth): its items wait for a person's review.
-      if (source && source.active === false && source.review_state === 'quarantined') continue;
+      // Readers' reports quarantined the source, or its site's own terms paused it: its items wait for a person's review.
+      if (leftOutSource(source)) continue;
       const facts = {
         category: row.category,
         kind,
@@ -445,6 +469,8 @@ function publicItem(item) {
 }
 
 module.exports = {
+  leftOutSource,
+  pausedByTerms,
   SECTIONS,
   CATEGORIES,
   LONGEST_HOURS,

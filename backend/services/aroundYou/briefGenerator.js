@@ -31,6 +31,7 @@ const { complete, parseJsonObject } = require('../ai/llm');
 // a reader's open never waits in that queue (guardedFetch).
 const { guardedFetch, pacedFetch } = require('./guardedFetch');
 const { robotsRules, robotsAllows } = require('./sourceFinder');
+const { termsForbid } = require('./stateOutlets');
 const { plainText } = require('./sections');
 const {
   STORY_TOPIC_IDS, storyTopicLabel, primaryTopic, capTopics,
@@ -188,10 +189,12 @@ async function saveFactsOnly(story, sources, timeZone) {
 // ---------------------------------------------------------------------------------------------------------------
 
 // robots.txt for Pantopus's reader, kept six hours per site. A robots.txt that answers 404 lets everyone in; one that
-// can't be read at all (an error, a 5xx, a refusal) keeps us out, as RFC 9309 asks.
+// can't be read at all (an error, a 5xx, a refusal) keeps us out, as RFC 9309 asks. A site whose own terms forbid
+// what Pantopus does (stateOutlets' TERMS_FORBID) is never read at all, its robots.txt included.
 // A site's robots.txt read in flight, so two briefs on one site at once read it once.
 const robotsReads = new Map();
 async function robotsLets(link, { paced = false } = {}) {
+  if (termsForbid(link)) return false;
   let url;
   try { url = new URL(link); } catch { return false; }
   const key = url.host.toLowerCase();
@@ -245,7 +248,8 @@ function pageText(html) {
 }
 
 async function fullTextOf(link, { paced = false } = {}) {
-  if (!(await robotsLets(link, { paced }))) return null;
+  // A site whose own terms forbid it is never read in full, however old the story that cites it.
+  if (termsForbid(link) || !(await robotsLets(link, { paced }))) return null;
   try {
     const answer = await (paced ? pacedFetch : guardedFetch)(link, { accept: 'text/html', maxBytes: 2 * 1024 * 1024, timeoutMs: 12_000 });
     if (answer.status !== 200) return null;
