@@ -3,6 +3,7 @@ import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL, buildPostAppUrl, buildPostPa
 import PublicStoryReader from '@/components/hub/around-you/PublicStoryReader';
 import SiteFooter from '@/components/site/SiteFooter';
 import { playStoreUrlCarrying } from '@/lib/publicShare';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { jsonLd } from '@/lib/site/jsonLd';
 import {
   fetchNewsSitemap, hubPathsOf, newsStoryLd, newsStoryModified, storyAppPath, storyCrumbs, type NewsStoryWhere,
@@ -23,7 +24,10 @@ export default async function NewsStoryPage({ data, where }: {
   // A phone draws the story's masthead instead and never loads the photo (CONTRACT §7a): the preload carries the same
   // width rule, which react-dom's preload() can't, so it is a <link> (React puts it in <head>).
   const hero = data.story.hero;
-  const heroPhoto = hero.kind === 'licensed_media' ? hero.items.find((item) => item.url)?.url ?? null : null;
+  // The same address the hero's <img> loads (safeHttpUrl in StoryHero), so the browser uses the preloaded copy.
+  const heroPhoto = hero.kind === 'licensed_media'
+    ? hero.items.map((item) => safeHttpUrl(item.url)).find((url): url is string => Boolean(url)) ?? null
+    : null;
   const crumbs = storyCrumbs(where, data.story, hubPathsOf(await fetchNewsSitemap()));
   const appPath = storyAppPath(data.story.id);
   // On a phone, "Open in Pantopus" opens the story's post by the link every store app already claims (/posts/<id>):

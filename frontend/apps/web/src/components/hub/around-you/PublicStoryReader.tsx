@@ -200,6 +200,7 @@ export default function PublicStoryReader({
           now={now}
           headingLevel={1}
           photoFromTablet
+          thumbnailsNearScreen
         />
 
         <section

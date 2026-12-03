@@ -19,6 +19,7 @@ import { PostCard, PostDetailPanel } from '@/components/feed';
 import { reactedPostPatch, reactionFieldsOf, serverReactionPatch } from '@/components/feed/PostReactions';
 import { useRepostToggle } from '@/components/feed/repost';
 import ReportModal from '@/components/ui/ReportModal';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { toast } from '@/components/ui/toast-store';
 import { patchPostInFeedCaches } from '@/hooks/useFeedData';
 import {
@@ -62,6 +63,8 @@ export function TodayHalfSwitch({ half, onChange, compact = false }: {
 }
 
 function ItemRow({ item, now }: { item: AroundYouItem; now: number | null }) {
+  // A headline opens at its outlet only by an http(s) address; anything else stays as text.
+  const href = safeHttpUrl(item.url);
   // A story says when it was first seen; a tip (no link) is not news and carries no time.
   const meta = [item.source, now === null || !item.url ? null : seenAgo(item.seen_at, now)].filter(Boolean).join(' · ');
   const body = (
@@ -70,12 +73,12 @@ function ItemRow({ item, now }: { item: AroundYouItem; now: number | null }) {
       {meta ? <span className="mt-1 block text-xs text-app-text-secondary">{meta}</span> : null}
     </>
   );
-  if (!item.url) {
+  if (!href) {
     return <div className="px-4 py-3" data-testid="aroundYouItem">{body}</div>;
   }
   return (
     <a
-      href={item.url}
+      href={href}
       target="_blank"
       rel="noopener noreferrer"
       data-testid="aroundYouItem"

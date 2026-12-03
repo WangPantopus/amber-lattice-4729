@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Navigation, ZoomIn, ZoomOut } from 'lucide-react';
 import type { StoryHero as Hero, StoryCard, StorySource } from '@pantopus/api';
 import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import type { Paper } from './readerSettings';
 
 const StoryMap = dynamic(() => import('./StoryMap'), { ssr: false, loading: () => null });
@@ -32,20 +33,23 @@ export function directionsUrl(lat: number, lng: number): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(5)},${lng.toFixed(5)}`;
 }
 
-/** A plain drawn map for when the tiles can't load (or there is no map key): land, a few streets, the pin. */
+/**
+ * A plain drawn map under the tiles, and in their place when they can't load (or there is no map key): a schematic
+ * street grid with blocks and parks (never a real place's features), and the pin. The drawing is a picture, one per
+ * paper (`--p-map-drawn` in aroundYou.css), so the hero is painted with the page: a phone's largest paint is then the
+ * page's own rather than a map tile that arrives seconds later (2026-12-03). The pin sits on it in the same frame.
+ */
 function DrawnMap({ tone }: { tone: keyof typeof TONE }) {
   const pin = TONE[tone] ?? TONE.primary;
   return (
-    <svg viewBox="0 0 400 190" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full" aria-hidden="true">
-      <rect width="400" height="190" fill="var(--p-map-land)" />
-      <path d="M30 24 L118 18 L124 70 L34 76 Z" fill="var(--p-map-park)" />
-      <path d="M280 120 L372 114 L378 168 L284 172 Z" fill="var(--p-map-park)" />
-      <path d="M0 52 L400 46 M0 136 L400 130 M88 0 L94 190 M300 0 L306 190" stroke="var(--p-map-road)" strokeWidth="4" fill="none" />
-      <path d="M0 96 L400 90 M196 0 L206 190" stroke="var(--p-map-road)" strokeWidth="9" fill="none" />
-      <circle cx="201" cy="93" r="30" fill={pin} opacity="0.12" />
-      <circle cx="201" cy="93" r="30" fill="none" stroke={pin} strokeWidth="1.5" strokeDasharray="4 3" opacity="0.5" />
-      <circle cx="201" cy="93" r="7" fill={pin} stroke="#FFFFFF" strokeWidth="2.5" />
-    </svg>
+    <>
+      <div className="aym-drawn-map absolute inset-0" aria-hidden="true" />
+      <svg viewBox="0 0 400 190" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full" aria-hidden="true">
+        <circle cx="201" cy="93" r="30" fill={pin} opacity="0.12" />
+        <circle cx="201" cy="93" r="30" fill="none" stroke={pin} strokeWidth="1.5" strokeDasharray="4 3" opacity="0.5" />
+        <circle cx="201" cy="93" r="7" fill={pin} stroke="#FFFFFF" strokeWidth="2.5" />
+      </svg>
+    </>
   );
 }
 
@@ -194,7 +198,11 @@ function MediaHero({ hero, compact, fromTablet = false }: {
   fromTablet?: boolean;
 }) {
   const [index, setIndex] = useState(0);
-  const items = hero.items.filter((item) => item.url);
+  // Pictures load only from http(s) addresses (the server already strips others; this is the page's own check).
+  const items = hero.items.flatMap((item) => {
+    const url = safeHttpUrl(item.url);
+    return url ? [{ ...item, url }] : [];
+  });
   if (!items.length) return null;
   const item = items[Math.min(index, items.length - 1)];
   // The first picture is the page's largest thing: asked for at once and first (the public page also preloads it);
@@ -344,11 +352,12 @@ export function StoryTile({ hero, distanceLabel }: { hero: Hero; distanceLabel?:
       </div>
     );
   }
-  if (hero.kind === 'licensed_media' && hero.items[0]?.url) {
+  const photo = hero.kind === 'licensed_media' ? safeHttpUrl(hero.items[0]?.url) : null;
+  if (photo) {
     return (
       <div className={`${base} p-0`} aria-hidden="true">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={hero.items[0].url} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+        <img src={photo} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
       </div>
     );
   }
