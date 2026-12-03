@@ -162,13 +162,16 @@ private fun PhoneProof(
                     else -> "Send it again"
                 },
         )
-        ClaimDivider()
-        ClaimActionRow(
-            title = if (called) "Text me instead" else "Call me instead",
-            icon = if (called) PantopusIcon.Smartphone else PantopusIcon.Phone,
-            onClick = (if (called) actions.onTextMe else actions.onCallMe).takeIf { !state.sending && !state.sendsExhausted },
-            testTag = "businessClaim.callMe",
-        )
+        // With no sends left today another channel can't be tried either, so the row goes (as on the web).
+        if (!state.sendsExhausted) {
+            ClaimDivider()
+            ClaimActionRow(
+                title = if (called) "Text me instead" else "Call me instead",
+                icon = if (called) PantopusIcon.Smartphone else PantopusIcon.Phone,
+                onClick = (if (called) actions.onTextMe else actions.onCallMe).takeIf { !state.sending },
+                testTag = "businessClaim.callMe",
+            )
+        }
         ClaimDivider()
         ClaimActionRow(
             title = "Try another way",

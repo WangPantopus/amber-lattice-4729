@@ -261,10 +261,9 @@ fun EditBusinessPageScreen(
         }
         if (showsUnpublishConfirm) {
             // The words iOS and the web use (fast business onboarding, Phase 0).
-            val pageName = (state as? EditBusinessPageUiState.Loaded)?.content?.name?.original?.takeIf { it.isNotBlank() }
             AlertDialog(
                 onDismissRequest = { showsUnpublishConfirm = false },
-                title = { Text(pageName?.let { "Unpublish $it?" } ?: "Unpublish your page?") },
+                title = { Text("Unpublish this page?") },
                 text = { Text(UNPUBLISH_BODY) },
                 confirmButton = {
                     TextButton(
@@ -278,7 +277,7 @@ fun EditBusinessPageScreen(
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showsUnpublishConfirm = false }) { Text("Keep it public") }
+                    TextButton(onClick = { showsUnpublishConfirm = false }) { Text("Cancel") }
                 },
             )
         }
@@ -653,7 +652,7 @@ private fun NameAndTaglineSection(
     }
 }
 
-private const val UNPUBLISH_BODY = "Unpublish hides your page from search and Pulse until you publish it again."
+private const val UNPUBLISH_BODY = "Your page goes offline right away. People can't find or view it until you publish it again."
 
 /**
  * The legal kind of business (`business_type`), the eight the server takes,

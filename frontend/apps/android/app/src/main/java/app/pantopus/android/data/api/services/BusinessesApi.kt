@@ -210,16 +210,17 @@ interface BusinessVisitorApi {
  * hierarchy, so there is still a single `BusinessesApi` binding in DI.
  */
 interface BusinessLocationsApi {
-    /**
-     * `GET /api/businesses/:businessId/locations` — owner/staff list of
-     * active locations. Route `backend/routes/businesses.js:1742`.
-     */
+    /** `POST /api/businesses/:businessId/locations` — adds a location after the server's address checks. */
     @POST("api/businesses/{businessId}/locations")
     suspend fun createLocation(
         @Path("businessId") businessId: String,
         @Body body: CreateBusinessLocationRequest,
     ): BusinessLocationUpdateResponse
 
+    /**
+     * `GET /api/businesses/:businessId/locations` — owner/staff list of
+     * active locations. Route `backend/routes/businesses.js:1742`.
+     */
     @GET("api/businesses/{businessId}/locations")
     suspend fun locations(
         @Path("businessId") businessId: String,

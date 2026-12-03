@@ -340,9 +340,10 @@ internal fun ClaimResendRow(
     val left = ((resendAtMillis - now + 999) / 1000).coerceAtLeast(0)
     val trailing =
         when {
-            exhausted -> "tomorrow"
             sending -> "sending…"
-            left > 0 -> "in ${left / 60}:${(left % 60).toString().padStart(2, '0')}"
+            // A day's limit (or a wait longer than six hours) reads "tomorrow", as on the web.
+            exhausted && (left == 0L || left > LIMIT_AS_TOMORROW_S) -> "tomorrow"
+            left > 0 -> waitText(left)
             else -> null
         }
     ClaimActionRow(
@@ -368,3 +369,15 @@ internal fun RevealOnChange(
     LaunchedEffect(key) { requester.bringIntoView() }
     Box(Modifier.fillMaxWidth().bringIntoViewRequester(requester)) { content() }
 }
+
+private const val LIMIT_AS_TOMORROW_S = 6 * 60 * 60L
+private const val HOUR_S = 60 * 60L
+private const val DAY_S = 24 * HOUR_S
+
+/** "in 0:45" under an hour, "in 5 hours" under two days, else "in 5 days" (a postcard's resend wait). */
+internal fun waitText(seconds: Long): String =
+    when {
+        seconds < HOUR_S -> "in ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+        seconds < 2 * DAY_S -> "in ${(seconds + HOUR_S - 1) / HOUR_S} hours"
+        else -> "in ${(seconds + DAY_S - 1) / DAY_S} days"
+    }

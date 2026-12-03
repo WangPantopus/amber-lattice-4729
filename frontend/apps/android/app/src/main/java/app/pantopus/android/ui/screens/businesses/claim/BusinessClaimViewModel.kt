@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Instant
 import java.util.Locale
 import javax.inject.Inject
 
@@ -87,6 +88,10 @@ open class BusinessClaimViewModel
         private var searchJob: Job? = null
         private var enrichJob: Deferred<BusinessEnrichPreviewResponse?>? = null
         private var enrichFor: String? = null
+
+        /** The last code sent by text, call or email, and the pick it was for: Back and a re-tap reuse it, never resend. */
+        private var codeStart: ClaimStartResponse? = null
+        private var codeStartFor: String? = null
 
         /** The pick the create-mode draft was made for, and the name it carries. */
         private var draftFor: String? = null
@@ -187,13 +192,21 @@ open class BusinessClaimViewModel
         }
 
         fun pick(result: BusinessFindResult) {
+            val changed = _state.value.picked?.candidateId != result.candidateId
+            if (changed) {
+                codeStart = null
+                codeStartFor = null
+            }
             _state.update {
-                it.copy(
-                    page = ClaimPage.IsThisYou,
-                    picked = result,
-                    pickedRefusal = if (result.alreadyClaimed && !result.claimedByThisBusiness) recordLinked(null) else null,
-                    refusal = null,
-                )
+                val picked =
+                    it.copy(
+                        page = ClaimPage.IsThisYou,
+                        picked = result,
+                        pickedRefusal = if (result.alreadyClaimed && !result.claimedByThisBusiness) recordLinked(null) else null,
+                        refusal = null,
+                    )
+                // Another business: nothing of the last one's proof carries over (the way tried, its code, the choice).
+                if (changed) picked.withoutProof() else picked
             }
         }
 
@@ -216,6 +229,9 @@ open class BusinessClaimViewModel
                 val first = current.proofs.firstOrNull { it != ClaimProof.Document }
                 when {
                     first == null -> _state.update { it.copy(page = ClaimPage.OtherWays, otherChoice = ClaimProof.Document) }
+                    first.isPhone && liveCode(first, picked) != null ->
+                        // A code already sent for this pick stays good: back on its page, not sent again.
+                        _state.update { it.copy(page = ClaimPage.Prove, proof = first, start = liveCode(first, picked), refusal = null) }
                     first.isPhone -> {
                         _state.update { it.copy(page = ClaimPage.Prove, proof = first, start = null, code = "", refusal = null) }
                         sendPhone(CHANNEL_SMS)
@@ -355,8 +371,12 @@ open class BusinessClaimViewModel
         // MARK: - K3 Prove it
 
         fun setCode(value: String) {
+            val before = _state.value.code
             val digits = value.filter { it.isDigit() }.take(ClaimUiState.CODE_LENGTH)
             _state.update { it.copy(code = digits, refusal = it.refusal?.takeUnless { r -> r.code == CODE_WRONG }) }
+            // The last empty box filled (or a whole code pasted or suggested): check it at once. Typing over a code that
+            // was already whole never sends it, so a wrong code stays in the boxes until the owner taps Confirm.
+            if (before.length < ClaimUiState.CODE_LENGTH && digits.length == ClaimUiState.CODE_LENGTH) verify()
         }
 
         fun setEmail(value: String) {
@@ -437,19 +457,32 @@ open class BusinessClaimViewModel
         private fun applyStart(result: NetworkResult<ClaimStartResponse>) {
             _state.update {
                 when (result) {
-                    is NetworkResult.Success ->
+                    is NetworkResult.Success -> {
+                        if (ClaimProof.from(result.data.method)?.let { p -> p.isPhone || p == ClaimProof.DomainEmail } == true) {
+                            codeStart = result.data
+                            codeStartFor = it.picked?.candidateId
+                        }
+                        val last = result.data.sendsLeftToday == 0
                         it.copy(
                             sending = false,
                             start = result.data,
-                            resendAtMillis = SystemClock.elapsedRealtime() + (result.data.resendAfterS ?: DEFAULT_RESEND_S) * MS,
-                            sendsExhausted = result.data.sendsLeftToday == 0,
+                            // No sends left today: the row reads "tomorrow" rather than counting down to a refusal.
+                            resendAtMillis =
+                                if (last) 0L else SystemClock.elapsedRealtime() + (result.data.resendAfterS ?: DEFAULT_RESEND_S) * MS,
+                            sendsExhausted = last,
                         )
+                    }
                     is NetworkResult.Failure -> {
                         val refusal = ClaimRefusal.from(result.error)
+                        val limited = refusal.code == CODE_TOO_MANY_CODES
                         it.copy(
                             sending = false,
                             refusal = refusal,
-                            sendsExhausted = it.sendsExhausted || refusal.code == CODE_TOO_MANY_CODES,
+                            sendsExhausted = it.sendsExhausted || limited,
+                            // The server's own wait: a resend cooldown counts down, a day's limit reads "tomorrow".
+                            resendAtMillis =
+                                refusal.retryAfterS?.takeIf { limited }?.let { s -> SystemClock.elapsedRealtime() + s * MS }
+                                    ?: it.resendAtMillis,
                         )
                     }
                 }
@@ -464,6 +497,8 @@ open class BusinessClaimViewModel
             val ready = (proof == ClaimProof.DnsTxt || current.codeComplete) && !current.verifying && !evidenceId.isNullOrBlank()
             if (!ready) return
             if (businessId == null || proof == null || evidenceId == null) return
+            // The code on screen must belong to this proof's evidence (a failed start of another way leaves none).
+            if (ClaimProof.from(current.start?.method)?.let { it != proof } == true) return
             viewModelScope.launch {
                 _state.update { it.copy(verifying = true, refusal = null) }
                 val body = ClaimConfirmRequest(evidenceId = evidenceId, code = current.code.takeIf { proof != ClaimProof.DnsTxt })
@@ -528,7 +563,7 @@ open class BusinessClaimViewModel
         private fun backToCode() {
             val current = _state.value
             val back = current.cameFrom ?: return
-            val sent = current.start?.takeIf { ClaimProof.from(it.method) == back && it.evidenceId.isNotBlank() }
+            val sent = current.picked?.let { liveCode(back, it) }
             _state.update {
                 it.copy(page = ClaimPage.Prove, proof = back, otherChoice = null, start = sent, code = "", refusal = null)
             }
@@ -568,7 +603,7 @@ open class BusinessClaimViewModel
 
         private suspend fun loadForm(businessId: String) {
             val enrich = enrichJob?.let { withTimeoutOrNull(ENRICH_WAIT_MS) { it.await() } }
-            val form = publisher.formFor(businessId, _state.value.picked, enrich)
+            val form = publisher.formFor(businessId, _state.value.picked, enrich, claimMode = existingBusinessId != null)
             val published = publisher.isPublished(businessId)
             _state.update { it.copy(loadingForm = false, form = form, alreadyPublished = it.alreadyPublished || published) }
         }
@@ -719,6 +754,16 @@ open class BusinessClaimViewModel
                 ClaimProof.MailCode -> if (started) state.codeComplete && !state.verifying else !state.sending
                 ClaimProof.Document, null -> true
             }
+        }
+
+        /** The code sent for [picked] by [proof], if it is still good. */
+        private fun liveCode(
+            proof: ClaimProof,
+            picked: BusinessFindResult,
+        ): ClaimStartResponse? {
+            val sent = codeStart?.takeIf { codeStartFor == picked.candidateId && ClaimProof.from(it.method) == proof } ?: return null
+            val expired = sent.expiresAt?.let { runCatching { Instant.parse(it).isBefore(Instant.now()) }.getOrNull() } == true
+            return sent.takeIf { it.evidenceId.isNotBlank() && !expired }
         }
 
         companion object {

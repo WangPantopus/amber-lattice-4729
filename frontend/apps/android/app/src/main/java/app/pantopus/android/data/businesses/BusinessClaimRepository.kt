@@ -103,13 +103,12 @@ open class BusinessClaimRepository
         /** The last answer for [switch] this session, or null before the first read. */
         open fun peek(switch: BusinessSwitch): Boolean? = switchKey(switch)?.let { switches[it] }
 
-        /** Reads [switch] from the server. Off when signed out; a failed read keeps the last answer (or off). */
+        /** Reads [switch] from the server. Off when signed out, and off when the read fails (never a cached "on"). */
         open suspend fun isOn(switch: BusinessSwitch): Boolean {
             val key = switchKey(switch) ?: return false
-            return when (val result = safeApiCall { api.flag(switch.flagName) }) {
-                is NetworkResult.Success -> result.data.enabled.also { switches[key] = it }
-                is NetworkResult.Failure -> switches[key] ?: false
-            }
+            val on = (safeApiCall { api.flag(switch.flagName) } as? NetworkResult.Success)?.data?.enabled == true
+            switches[key] = on
+            return on
         }
 
         /** The signed-in person's own email: create-full takes it for a business since the December 2026 fix. */

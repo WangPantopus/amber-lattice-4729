@@ -99,14 +99,13 @@ open class BusinessesRepository
             subject: String? = null,
         ): NetworkResult<StartBusinessInquiryResponse> = safeApiCall { api.startInquiry(businessId, StartBusinessInquiryRequest(subject)) }
 
-        /** Owner/staff list of active business locations. */
-
         /** Adds the business's primary location (`POST /:businessId/locations`). */
         open suspend fun createLocation(
             businessId: String,
             body: CreateBusinessLocationRequest,
         ): NetworkResult<BusinessLocationUpdateResponse> = safeApiCall { api.createLocation(businessId, body) }
 
+        /** Owner/staff list of active business locations. */
         open suspend fun locations(businessId: String): NetworkResult<BusinessLocationsResponse> = safeApiCall { api.locations(businessId) }
 
         /** A13.10 — PATCH profile fields for the edit-business page. */

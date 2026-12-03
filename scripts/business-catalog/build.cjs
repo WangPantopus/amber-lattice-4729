@@ -1,0 +1,547 @@
+#!/usr/bin/env node
+// Builds the national business catalog (plan Layer A; docs/product/business-graph/07-data-design.md sections 5-9):
+// every United States place from Overture, AllThePlaces' chain stores with their opening hours, and Foursquare's open
+// places when a Places Portal token is set; listings that are one business folded by the tie rule; each business given
+// its Pantopus id from last month's ids; and the search file the API reads (backend/services/businessCatalog).
+//
+//   node scripts/business-catalog/build.cjs --out <dir> [--states WA,OR] [--work <dir>] [--raw <dir>]
+//     [--previous <dir>] [--month YYYY-MM] [--atp-zip <output.zip>] [--no-atp] [--accept-changes]
+//
+//   --states          a regional build (a slice for local work and pull-request checks); default the whole country
+//   --raw             where the sources' raw copies go (default <out>/raw), as raw/<source>/<YYYY-MM-DD>/ in S3
+//   --work            scratch space (default <out>/work), deleted at the end
+//   --previous        a folder holding the last good build's ids.parquet and report.json; default the build that
+//                     <out>/search/current.json names
+//   --atp-zip         an AllThePlaces output.zip already downloaded
+//   --accept-changes  publish a build the checks refuse, after a person has read its report
+//
+// Writes, under <out>, the plan's layout (plan 3.C), which scripts/business-catalog/publish.cjs copies to S3:
+//   build/<YYYY-MM>/businesses.parquet, ids.parquet, report.json
+//   search/<YYYY-MM>/catalog.sqlite.gz and search/current.json (only when the checks pass)
+//   catalog.sqlite, the same file uncompressed, for BUSINESS_CATALOG_PATH on a laptop (only when the checks pass)
+// A refused build goes to quarantine/<YYYY-MM>/ instead and the run exits 2.
+//
+// Needs the DuckDB command-line tool (DUCKDB names it; it fetches its httpfs and sqlite extensions), unzip and curl,
+// and Node 22.13 or newer. The whole country needs about 20 GB of free disk and 16 GB of memory.
+// This repository is public, and so are its workflow logs: the build prints counts, never a business.
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const crypto = require('node:crypto');
+const { pipeline } = require('node:stream/promises');
+
+const { duck, rowsOf, literal } = require('./lib/duck.cjs');
+const { parseStates } = require('./lib/states.cjs');
+const { foldSql } = require('./lib/fold.cjs');
+const { homeLikeSql, notBusinessSql, categoryLabelSql } = require('./lib/categories.cjs');
+const { foldBlocks, RULE: TIE_RULE } = require('./lib/tie.cjs');
+const { checkBuild } = require('./lib/checks.cjs');
+const { createSearchFile, finishSearchFile } = require('./lib/sqlite.cjs');
+const overture = require('./sources/overture.cjs');
+const alltheplaces = require('./sources/alltheplaces.cjs');
+const foursquare = require('./sources/foursquare.cjs');
+
+const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
+
+// Domains many unrelated businesses share (social pages, booking and website builders, directories). A website on
+// one of these says nothing about who owns a domain, so it gets no website_domain: the domain email proof can't use it.
+const SHARED_DOMAINS = [
+  'facebook.com', 'fb.com', 'fb.me', 'm.facebook.com', 'instagram.com', 'twitter.com', 'x.com', 'tiktok.com',
+  'linkedin.com', 'youtube.com', 'pinterest.com', 'yelp.com', 'google.com', 'goo.gl', 'g.page', 'business.site',
+  'sites.google.com', 'linktr.ee', 'nextdoor.com', 'tripadvisor.com', 'doordash.com', 'ubereats.com', 'grubhub.com',
+  'toasttab.com', 'square.site', 'squareup.com', 'wixsite.com', 'weebly.com', 'wordpress.com', 'blogspot.com',
+  'godaddysites.com', 'carrd.co', 'etsy.com', 'amazon.com', 'mapquest.com', 'yellowpages.com', 'bbb.org', 'angi.com',
+  'homeadvisor.com', 'thumbtack.com', 'houzz.com', 'porch.com', 'vagaro.com', 'booksy.com', 'styleseat.com',
+  'mindbodyonline.com', 'schedulicity.com', 'opentable.com', 'resy.com', 'business.google.com', 'myshopify.com',
+  'shopify.com', 'square.com', 'gloriafood.com', 'menufy.com', 'clover.com', 'wix.com', 'squarespace.com',
+];
+
+function parseArgs(argv) {
+  const opts = { atp: true, acceptChanges: false };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--out') opts.out = argv[++i];
+    else if (arg === '--states') opts.states = parseStates(argv[++i]);
+    else if (arg === '--work') opts.work = argv[++i];
+    else if (arg === '--raw') opts.raw = argv[++i];
+    else if (arg === '--previous') opts.previous = argv[++i];
+    else if (arg === '--month') opts.month = argv[++i];
+    else if (arg === '--atp-zip') opts.atpZip = argv[++i];
+    else if (arg === '--no-atp') opts.atp = false;
+    else if (arg === '--accept-changes') opts.acceptChanges = true;
+    else throw new Error(`Unknown argument ${arg}`);
+  }
+  if (!opts.out) throw new Error('--out is required');
+  opts.out = path.resolve(opts.out);
+  opts.work = path.resolve(opts.work || path.join(opts.out, 'work'));
+  opts.raw = path.resolve(opts.raw || path.join(opts.out, 'raw'));
+  opts.month = opts.month || new Date().toISOString().slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(opts.month)) throw new Error('--month is YYYY-MM');
+  return opts;
+}
+
+/** The last good build: --previous, or the one <out>/search/current.json names. */
+function findPrevious(opts) {
+  let dir = opts.previous ? path.resolve(opts.previous) : null;
+  if (!dir) {
+    const current = path.join(opts.out, 'search', 'current.json');
+    if (fs.existsSync(current)) {
+      const { release } = JSON.parse(fs.readFileSync(current, 'utf8'));
+      if (/^\d{4}-\d{2}$/.test(release || '')) dir = path.join(opts.out, 'build', release);
+    }
+  }
+  if (!dir || !fs.existsSync(path.join(dir, 'report.json'))) return null;
+  const report = JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8'));
+  const ids = path.join(dir, 'ids.parquet');
+  // A refused build never becomes "the last good one".
+  if (report.checks && !report.checks.passed && !report.checks.accepted) return null;
+  return { dir, report, ids: fs.existsSync(ids) ? ids : null };
+}
+
+async function sha256(file) {
+  const hash = crypto.createHash('sha256');
+  await pipeline(fs.createReadStream(file), hash);
+  return hash.digest('hex');
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const started = Date.now();
+  for (const dir of [opts.out, opts.work, opts.raw]) fs.mkdirSync(dir, { recursive: true });
+  const db = path.join(opts.work, 'build.duckdb');
+  fs.rmSync(db, { force: true });
+  fs.rmSync(`${db}.wal`, { force: true });
+  const run = (sql) => duck(sql, { db, settings: { temp_directory: path.join(opts.work, 'duck-tmp') } });
+  const scope = opts.states || 'US';
+  const today = new Date().toISOString().slice(0, 10);
+  log(`business catalog ${opts.month}, scope ${JSON.stringify(scope)}`);
+
+  // 1. The sources' raw copies.
+  const release = await overture.latestRelease();
+  const ovt = await overture.fetchPlaces({ release, states: opts.states, rawDir: opts.raw, log });
+  let atp = null;
+  if (opts.atp) {
+    const atpRun = await alltheplaces.latestRun();
+    atp = await alltheplaces.fetchPlaces({ run: atpRun, zip: opts.atpZip, states: opts.states, rawDir: opts.raw,
+      workDir: opts.work, log });
+  }
+  let fsq = null;
+  if (foursquare.configured()) {
+    fsq = await foursquare.fetchPlaces({ states: opts.states, rawDir: opts.raw, today, log });
+  } else {
+    log('foursquare: FSQ_PORTAL_TOKEN is not set; building without Foursquare');
+  }
+
+  // 2. One table of every source row, in one shape.
+  const parts = [`SELECT 'overture' AS source, id AS source_id, 'ovt:' || id AS skey,
+      names."primary" AS name, brand.names."primary" AS brand, brand.wikidata AS brand_wikidata,
+      taxonomy."primary" AS category, basic_category, taxonomy.hierarchy[1] AS category_root,
+      list_distinct(list_filter(list_concat([taxonomy."primary"], coalesce(taxonomy.alternates, [])), c -> c IS NOT NULL)) AS categories,
+      addresses[1].freeform AS street, addresses[1].locality AS city, addresses[1].region AS region,
+      addresses[1].postcode AS postcode, bbox.ymin AS lat, bbox.xmin AS lng,
+      phones[1] AS phone, websites[1] AS website, coalesce(socials, []) AS socials, coalesce(emails, []) AS emails,
+      NULL::VARCHAR AS hours_json, NULL::VARCHAR AS store_url,
+      CASE operating_status WHEN 'open' THEN 'open' WHEN 'permanently_closed' THEN 'closed' END AS open_status,
+      confidence, try_cast(substr(sources[1].update_time, 1, 10) AS DATE) AS source_date,
+      list_filter(sources, s -> s.dataset = 'AllThePlaces')[1].record_id AS atp_link
+    FROM read_parquet(${literal(ovt.file)})`];
+  if (atp) {
+    parts.push(`SELECT 'alltheplaces' AS source, atp_id AS source_id, 'atp:' || atp_id AS skey,
+      name, brand, brand_wikidata, category, NULL::VARCHAR AS basic_category, NULL::VARCHAR AS category_root,
+      CASE WHEN category IS NULL THEN []::VARCHAR[] ELSE [category] END AS categories,
+      street, city, state AS region, postcode, lat, lng, phone, website, []::VARCHAR[] AS socials,
+      CASE WHEN email IS NULL THEN []::VARCHAR[] ELSE [email] END AS emails, hours_json, website AS store_url,
+      NULL::VARCHAR AS open_status, NULL::DOUBLE AS confidence, DATE ${literal(atp.date)} AS source_date,
+      atp_id AS atp_link
+    FROM read_parquet(${literal(atp.file)}) WHERE name IS NOT NULL
+    -- A store finder now and then lists one store twice: one row per AllThePlaces id.
+    QUALIFY row_number() OVER (PARTITION BY atp_id ORDER BY spider, street) = 1`);
+  }
+  if (fsq) {
+    parts.push(`SELECT 'foursquare' AS source, fsq_place_id AS source_id, 'fsq:' || fsq_place_id AS skey,
+      name, NULL::VARCHAR AS brand, NULL::VARCHAR AS brand_wikidata,
+      lower(replace(fsq_category_labels[1], ' ', '_')) AS category, NULL::VARCHAR AS basic_category,
+      NULL::VARCHAR AS category_root, coalesce(fsq_category_labels, []::VARCHAR[]) AS categories,
+      address AS street, locality AS city, region, postcode, latitude AS lat, longitude AS lng,
+      tel AS phone, website,
+      list_filter([CASE WHEN facebook_id IS NOT NULL THEN 'https://www.facebook.com/' || facebook_id::VARCHAR END,
+        CASE WHEN instagram IS NOT NULL THEN 'https://www.instagram.com/' || instagram END,
+        CASE WHEN twitter IS NOT NULL THEN 'https://x.com/' || twitter END], s -> s IS NOT NULL) AS socials,
+      CASE WHEN email IS NULL THEN []::VARCHAR[] ELSE [email] END AS emails, NULL::VARCHAR AS hours_json,
+      NULL::VARCHAR AS store_url, CASE WHEN date_closed IS NOT NULL THEN 'closed' END AS open_status,
+      NULL::DOUBLE AS confidence, try_cast(coalesce(date_refreshed, date_created) AS DATE) AS source_date,
+      NULL::VARCHAR AS atp_link
+    FROM read_parquet(${literal(fsq.file)}) WHERE name IS NOT NULL`);
+  }
+  const { stateCodeSql } = require('./lib/states.cjs');
+  const inScope = opts.states ? `WHERE state IN (${opts.states.map((s) => literal(s)).join(', ')})` : '';
+  const domain = "nullif(regexp_extract(lower(trim(website)), '^(?:[a-z]+://)?(?:www\\.)?([^/:?#\\s]+)', 1), '')";
+  await run(`
+    -- Row numbers in source-id order, so a rebuild from the same files numbers and ties every row the same way.
+    CREATE TABLE src AS SELECT row_number() OVER (ORDER BY skey) AS rid, * FROM (${parts.join('\nUNION ALL BY NAME\n')});
+    CREATE VIEW src2 AS SELECT * EXCLUDE (region), ${stateCodeSql('region')} AS state,
+      nullif(regexp_extract(postcode, '^\\s*(\\d{5})', 1), '') AS zip5,
+      regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') AS phone_digits
+      FROM src;
+    -- A row naming no state takes the one most rows with its ZIP's first three digits name.
+    CREATE TABLE zip3_state AS SELECT zip3, first(state ORDER BY n DESC, state) AS state FROM (
+        SELECT substr(zip5, 1, 3) AS zip3, state, count(*) AS n FROM src2
+        WHERE state IS NOT NULL AND zip5 IS NOT NULL GROUP BY 1, 2) GROUP BY zip3;
+    CREATE VIEW all_rows AS SELECT s.* EXCLUDE (state, phone_digits),
+      coalesce(s.state, z.state) AS state,
+      -- backend/utils/businessTieRule.js normalizePhone, in SQL.
+      CASE WHEN regexp_full_match(CASE WHEN length(phone_digits) = 11 AND phone_digits[1] = '1' THEN phone_digits[2:] ELSE phone_digits END,
+                                  '[2-9][0-9]{2}[2-9][0-9]{6}')
+           THEN '+1' || CASE WHEN length(phone_digits) = 11 AND phone_digits[1] = '1' THEN phone_digits[2:] ELSE phone_digits END
+      END AS phone_e164,
+      ${domain} AS domain_raw,
+      ${notBusinessSql()} AS not_business
+      FROM src2 s LEFT JOIN zip3_state z ON z.zip3 = substr(s.zip5, 1, 3);
+    CREATE TABLE rows AS SELECT * EXCLUDE (domain_raw, not_business),
+      CASE WHEN domain_raw IS NULL OR list_contains([${SHARED_DOMAINS.map(literal).join(', ')}], domain_raw)
+             OR len(list_filter([${SHARED_DOMAINS.map(literal).join(', ')}], d -> ends_with(domain_raw, '.' || d))) > 0
+           THEN NULL ELSE domain_raw END AS website_domain,
+      ${homeLikeSql()} AS home_like_kind
+      FROM all_rows WHERE NOT not_business ${inScope ? `AND ${inScope.slice(6)}` : ''};
+    CREATE TABLE loaded_counts AS SELECT source, count(*) AS n, count(*) FILTER (WHERE not_business) AS not_business
+      FROM all_rows GROUP BY 1;
+    -- Working tables are dropped as soon as they are used: the whole country's would fill the runner's disk.
+    DROP VIEW all_rows; DROP VIEW src2; DROP TABLE src;
+  `);
+  const loaded = rowsOf(await run('SELECT source, n FROM loaded_counts'));
+  const kept = rowsOf(await run('SELECT source, count(*) AS n FROM rows GROUP BY 1'));
+  const notBusiness = rowsOf(await run('SELECT sum(not_business)::BIGINT AS n FROM loaded_counts'))[0].n;
+  log(`rows loaded: ${loaded.map((r) => `${r.source} ${r.n}`).join(', ')}; kept in scope: ${kept.map((r) => `${r.source} ${r.n}`).join(', ')}; ${notBusiness} not businesses`);
+
+  // 3. Fold listings that are one business (lib/tie.cjs).
+  const blocksFile = path.join(opts.work, 'blocks.ndjson');
+  const linksFile = path.join(opts.work, 'links.ndjson');
+  const tiesFile = path.join(opts.work, 'ties.ndjson');
+  await run(`
+    CREATE VIEW keyed AS SELECT rid, name, street, postcode, brand_wikidata, lat, lng, phone_e164,
+      CASE WHEN zip5 IS NOT NULL AND regexp_matches(coalesce(street, ''), '^\\s*\\d')
+           THEN regexp_extract(street, '^\\s*(\\d+)', 1) || '|' || zip5 END AS house_zip
+      FROM rows;
+    COPY (
+      SELECT block, rid, name, street, postcode, brand_wikidata, lat, lng FROM (
+        SELECT 'p:' || phone_e164 AS block, * FROM keyed WHERE phone_e164 IN (
+          SELECT phone_e164 FROM keyed WHERE phone_e164 IS NOT NULL GROUP BY 1 HAVING count(*) > 1)
+        UNION ALL
+        SELECT 'a:' || house_zip AS block, * FROM keyed WHERE house_zip IN (
+          SELECT house_zip FROM keyed WHERE house_zip IS NOT NULL GROUP BY 1 HAVING count(*) > 1)
+      ) ORDER BY block
+    ) TO ${literal(blocksFile)} (FORMAT JSON);
+    COPY (
+      SELECT o.rid AS a, t.rid AS b FROM rows o JOIN rows t ON t.source = 'alltheplaces' AND t.source_id = o.atp_link
+      WHERE o.source <> 'alltheplaces' AND o.atp_link IS NOT NULL
+    ) TO ${literal(linksFile)} (FORMAT JSON);
+  `);
+  let foldStarted = Date.now();
+  const tieCounts = await foldBlocks({ blocksFile, linksFile, outFile: tiesFile });
+  log(`tie: ${JSON.stringify(tieCounts)} in ${Math.round((Date.now() - foldStarted) / 1000)} s`);
+  fs.rmSync(blocksFile, { force: true });
+  fs.rmSync(linksFile, { force: true });
+
+  // 4. One row per business. Its main row is Overture's (then Foursquare's, then AllThePlaces'), the surest first;
+  //    each blank is filled from its other rows, and the hours come from AllThePlaces.
+  foldStarted = Date.now();
+  await run(`
+    CREATE TABLE ties AS SELECT * FROM read_json(${literal(tiesFile)}, format='newline_delimited',
+      columns={rid: 'BIGINT', g: 'BIGINT', reason: 'VARCHAR'});
+    -- Most businesses are one listing: those pass straight through, and only folded groups are aggregated (the
+    -- whole country at once doesn't fit a 16 GB runner). Within a group every pick is by (prio, source id), so a
+    -- rebuild picks the same row.
+    CREATE VIEW ranked AS SELECT r.*, {p: (CASE r.source WHEN 'overture' THEN 30 WHEN 'foursquare' THEN 20 ELSE 10 END)
+        + coalesce(r.confidence, 0.8) + CASE WHEN r.street IS NOT NULL THEN 0.01 ELSE 0 END, k: r.skey} AS prio
+      FROM rows r;
+    CREATE TABLE grouped AS
+      SELECT r.rid AS g, 1 AS members, r.skey AS min_skey, [r.skey] AS skeys, r.source, r.name, r.brand,
+        r.category AS category_code, r.categories,
+        {street: r.street, city: r.city, state: r.state, zip5: r.zip5, postcode: r.postcode, lat: r.lat, lng: r.lng} AS addr,
+        r.phone_e164, CASE WHEN r.website_domain IS NOT NULL THEN r.website END AS owned_website, r.website AS any_website,
+        r.website_domain, r.socials, r.emails, r.hours_json, r.store_url, r.open_status, r.confidence, r.source_date,
+        r.home_like_kind, NULL::VARCHAR AS tie,
+        CASE WHEN r.source = 'overture' THEN r.source_id END AS overture_id,
+        CASE WHEN r.source = 'foursquare' THEN r.source_id END AS fsq_id,
+        CASE WHEN r.source = 'alltheplaces' THEN r.source_id END AS atp_id
+      FROM rows r ANTI JOIN ties t USING (rid)
+      UNION ALL BY NAME
+      SELECT t.g,
+        count(*) AS members,
+        min(r.skey) AS min_skey,
+        list(r.skey ORDER BY r.prio DESC) AS skeys,
+        arg_max(r.source, r.prio) AS source,
+        arg_max(r.name, r.prio) AS name,
+        arg_max(r.brand, r.prio) AS brand,
+        arg_max(r.category, r.prio) AS category_code,
+        list_distinct(flatten(list(r.categories ORDER BY r.prio DESC))) AS categories,
+        arg_max({street: r.street, city: r.city, state: r.state, zip5: r.zip5, postcode: r.postcode, lat: r.lat, lng: r.lng},
+                {s: r.street IS NOT NULL, l: r.lat IS NOT NULL, p: r.prio}) AS addr,
+        arg_max(r.phone_e164, r.prio) AS phone_e164,
+        arg_max(r.website, r.prio) FILTER (WHERE r.website_domain IS NOT NULL) AS owned_website,
+        arg_max(r.website, r.prio) AS any_website,
+        arg_max(r.website_domain, r.prio) AS website_domain,
+        list_distinct(flatten(list(r.socials))) AS socials,
+        list_distinct(flatten(list(r.emails))) AS emails,
+        arg_max(r.hours_json, r.prio) AS hours_json,
+        arg_max(r.store_url, r.prio) AS store_url,
+        arg_max(r.open_status, r.prio) AS open_status,
+        max(r.confidence) AS confidence,
+        max(r.source_date) AS source_date,
+        bool_or(r.home_like_kind) AS home_like_kind,
+        min(t.reason) AS tie,
+        arg_max(r.source_id, r.prio) FILTER (WHERE r.source = 'overture') AS overture_id,
+        arg_max(r.source_id, r.prio) FILTER (WHERE r.source = 'foursquare') AS fsq_id,
+        arg_max(r.source_id, r.prio) FILTER (WHERE r.source = 'alltheplaces') AS atp_id
+      FROM ranked r JOIN ties t USING (rid) GROUP BY t.g;
+    DROP VIEW ranked; DROP VIEW keyed; DROP TABLE ties; DROP TABLE rows;
+  `);
+  log(`businesses grouped in ${Math.round((Date.now() - foldStarted) / 1000)} s`);
+
+  // 5. Privacy (07-data-design.md section 8): a home-like business, a PO box or a listing with no house number shows
+  //    no street, and its point moves to the middle of its ZIP's storefronts. Emails stay
+  //    in businesses.parquet, never in the search file.
+  await run(`
+    CREATE VIEW shaped AS SELECT g.*,
+      addr.street AS street_raw, addr.city AS city, addr.state AS state, addr.zip5 AS zipcode,
+      addr.lat AS lat_raw, addr.lng AS lng_raw,
+      (home_like_kind
+        OR addr.street IS NULL
+        OR NOT regexp_matches(addr.street, '^\\s*\\d')
+        OR regexp_matches(lower(addr.street), '\\b(p\\.?\\s*o\\.?\\s*box|post office box)\\b')) AS home_like
+      FROM grouped g;
+    -- The middle is taken from storefronts only (points already public), never from a home-like point: in a ZIP with
+    -- one listing that would be the home itself. A ZIP with no storefront uses its three-digit area's; else no point.
+    CREATE TABLE zip_middle AS SELECT zipcode, median(lat_raw) AS lat, median(lng_raw) AS lng
+      FROM shaped WHERE zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1;
+    CREATE TABLE zip3_middle AS SELECT substr(zipcode, 1, 3) AS zip3, median(lat_raw) AS lat, median(lng_raw) AS lng
+      FROM shaped WHERE zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1;
+    CREATE TABLE shown AS SELECT s.*,
+      CASE WHEN s.home_like THEN NULL ELSE s.street_raw END AS street,
+      CASE WHEN s.home_like THEN coalesce(z.lat, z3.lat) ELSE s.lat_raw END AS lat,
+      CASE WHEN s.home_like THEN coalesce(z.lng, z3.lng) ELSE s.lng_raw END AS lng
+      FROM shaped s LEFT JOIN zip_middle z USING (zipcode) LEFT JOIN zip3_middle z3 ON z3.zip3 = substr(s.zipcode, 1, 3);
+    DROP VIEW shaped; DROP TABLE grouped;
+  `);
+
+  // 6. Pantopus ids (07-data-design.md 9.2). A known source id keeps its business's id; when one business now holds
+  //    several old ids the oldest wins and the others become aliases; when an old business split, its id stays with
+  //    the part holding most of its source ids. A new business gets biz_ and 20 hex digits of a hash of its first
+  //    source id and the month, never an old id. Every source id ever seen stays in ids.parquet with its last month.
+  const previous = findPrevious(opts);
+  if (previous) log(`comparing with the build in ${path.relative(opts.out, previous.dir) || previous.dir}`);
+  const prevIds = previous && previous.ids ? `read_parquet(${literal(previous.ids)})`
+    : '(SELECT NULL::VARCHAR AS source_key, NULL::VARCHAR AS pantopus_id, NULL::VARCHAR AS first_seen, NULL::VARCHAR AS last_seen, NULL::VARCHAR AS was_pantopus_id WHERE false)';
+  const prevMonth = previous ? previous.report.month : null;
+  await run(`
+    CREATE TABLE prev_ids AS SELECT source_key, pantopus_id, first_seen, last_seen, was_pantopus_id FROM ${prevIds};
+    CREATE TABLE keys AS SELECT g, unnest(skeys) AS skey FROM shown;
+    CREATE TABLE cand AS SELECT k.g, any_value(s.min_skey) AS min_skey, p.pantopus_id AS pid, count(*) AS n,
+        min(p.first_seen) AS fs
+      FROM keys k JOIN prev_ids p ON p.source_key = k.skey JOIN shown s USING (g) GROUP BY k.g, p.pantopus_id;
+    CREATE TABLE won AS SELECT g, pid, n, fs FROM (
+      SELECT *, row_number() OVER (PARTITION BY pid ORDER BY n DESC, min_skey) AS r FROM cand) WHERE r = 1;
+    CREATE TABLE kept_pid AS SELECT g, first(pid ORDER BY fs, pid) AS pid FROM won GROUP BY g;
+    -- A new id never repeats one already given out: a business that lost its old id to the larger part of a split
+    -- would otherwise mint that same id again from the same source id and month.
+    CREATE TABLE taken AS SELECT DISTINCT pantopus_id AS pid FROM prev_ids;
+    CREATE TABLE gid AS SELECT s.g, coalesce(k.pid, CASE WHEN t.pid IS NULL THEN m.mint
+        ELSE 'biz_' || substr(md5(s.min_skey || '|' || ${literal(opts.month)} || '|split'), 1, 20) END) AS pantopus_id
+      FROM shown s
+      LEFT JOIN kept_pid k USING (g)
+      CROSS JOIN LATERAL (SELECT 'biz_' || substr(md5(s.min_skey || '|' || ${literal(opts.month)}), 1, 20) AS mint) m
+      LEFT JOIN taken t ON t.pid = m.mint;
+    -- Old ids a business now holds besides its own, and old aliases carried forward to where their business lives now.
+    CREATE TABLE new_alias AS SELECT w.pid AS old_id, gid.pantopus_id FROM won w JOIN gid USING (g)
+      WHERE w.pid <> gid.pantopus_id;
+    CREATE TABLE alias AS
+      SELECT old_id, pantopus_id FROM new_alias
+      UNION
+      SELECT substr(p.source_key, 5) AS old_id, coalesce(a.pantopus_id, p.pantopus_id) AS pantopus_id
+        FROM prev_ids p LEFT JOIN new_alias a ON a.old_id = p.pantopus_id
+        WHERE p.source_key LIKE 'biz:%';
+    CREATE TABLE ids AS
+      SELECT k.skey AS source_key, gid.pantopus_id,
+        coalesce(p.first_seen, ${literal(opts.month)}) AS first_seen, ${literal(opts.month)} AS last_seen,
+        CASE WHEN p.pantopus_id IS DISTINCT FROM gid.pantopus_id THEN p.pantopus_id END AS was_pantopus_id
+        FROM keys k JOIN gid USING (g) LEFT JOIN prev_ids p ON p.source_key = k.skey
+      UNION ALL
+      SELECT p.source_key, p.pantopus_id, p.first_seen, p.last_seen, p.was_pantopus_id
+        FROM prev_ids p WHERE p.source_key NOT LIKE 'biz:%' AND p.source_key NOT IN (SELECT skey FROM keys)
+      UNION ALL
+      SELECT 'biz:' || old_id, pantopus_id, ${literal(opts.month)}, ${literal(opts.month)}, NULL FROM alias;
+  `);
+  const idCounts = rowsOf(await run(`
+    SELECT
+      (SELECT count(DISTINCT pantopus_id) FROM prev_ids WHERE last_seen = ${literal(prevMonth || '')} AND source_key NOT LIKE 'biz:%') AS previous_live,
+      (SELECT count(*) FROM (
+        SELECT DISTINCT pantopus_id FROM prev_ids WHERE last_seen = ${literal(prevMonth || '')} AND source_key NOT LIKE 'biz:%'
+        EXCEPT SELECT pantopus_id FROM gid
+        EXCEPT SELECT old_id FROM alias)) AS vanished,
+      (SELECT count(*) FROM gid WHERE pantopus_id NOT IN (SELECT pantopus_id FROM prev_ids)) AS new_ids,
+      (SELECT count(*) FROM new_alias) AS folded_ids,
+      (SELECT count(*) - count(DISTINCT pantopus_id) FROM gid) AS duplicate_ids
+  `))[0];
+  if (idCounts.duplicate_ids > 0) throw new Error(`${idCounts.duplicate_ids} businesses were given an id twice`);
+
+  // 7. The build's files.
+  const buildDir = path.join(opts.work, 'build');
+  fs.mkdirSync(buildDir, { recursive: true });
+  const label = categoryLabelSql('category_code');
+  await run(`
+    CREATE TABLE final AS SELECT gid.pantopus_id, s.source, s.name, s.brand, ${label} AS category,
+      s.category_code, s.categories, s.street, s.city, s.state, s.zipcode, s.lat, s.lng,
+      s.phone_e164, coalesce(s.owned_website, s.any_website) AS website, s.website_domain, s.socials,
+      s.hours_json, s.store_url, s.open_status, s.confidence, s.source_date, s.home_like,
+      s.overture_id, s.fsq_id, s.atp_id, s.skeys AS source_keys, s.members, s.tie,
+      {street: s.street_raw, lat: s.lat_raw, lng: s.lng_raw, emails: s.emails} AS private
+      FROM shown s JOIN gid USING (g);
+    COPY (SELECT * FROM final ORDER BY state, zipcode, pantopus_id) TO ${literal(path.join(buildDir, 'businesses.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
+    COPY (SELECT * FROM ids ORDER BY source_key) TO ${literal(path.join(buildDir, 'ids.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
+    DROP TABLE shown; DROP TABLE keys; DROP TABLE ids; DROP TABLE prev_ids; DROP TABLE cand;
+  `);
+  const counts = rowsOf(await run(`
+    SELECT count(*) AS businesses, count(*) FILTER (WHERE home_like) AS home_like,
+      count(*) FILTER (WHERE hours_json IS NOT NULL) AS with_hours, count(*) FILTER (WHERE phone_e164 IS NOT NULL) AS with_phone,
+      count(*) FILTER (WHERE website_domain IS NOT NULL) AS with_domain, count(*) FILTER (WHERE open_status = 'closed') AS closed,
+      count(*) FILTER (WHERE members > 1) AS folded, sum(members) AS source_rows,
+      count(*) FILTER (WHERE confidence < 0.5) AS low_confidence, count(*) FILTER (WHERE lat IS NULL) AS no_point,
+      count(*) FILTER (WHERE home_like AND lat = private.lat AND lng = private.lng) AS home_like_on_own_point
+    FROM final`))[0];
+  const byState = Object.fromEntries(rowsOf(await run('SELECT coalesce(state, \'none\') AS state, count(*) AS n FROM final GROUP BY 1 ORDER BY 1'))
+    .map((r) => [r.state, r.n]));
+  const report = {
+    month: opts.month,
+    built_at: new Date().toISOString(),
+    scope,
+    sources: {
+      overture: { release: ovt.release, file: `raw/overture/${ovt.date}/${path.basename(ovt.file)}` },
+      alltheplaces: atp ? { run: atp.run, file: `raw/alltheplaces/${atp.date}/${path.basename(atp.file)}`, ...(atp.counts ? { read: atp.counts } : {}) } : null,
+      foursquare: fsq ? { date: fsq.date, file: `raw/foursquare/${fsq.date}/${path.basename(fsq.file)}` } : null,
+    },
+    counts: {
+      ...counts,
+      by_state: byState,
+      by_source: Object.fromEntries(kept.map((r) => [r.source, r.n])),
+      loaded_by_source: Object.fromEntries(loaded.map((r) => [r.source, r.n])),
+      not_business: notBusiness,
+    },
+    ties: { rule: TIE_RULE, ...tieCounts },
+    ids: idCounts,
+  };
+
+  // 8. The checks (lib/checks.cjs).
+  const checks = checkBuild(report, previous ? previous.report : null);
+  report.checks = { ...checks, accepted: !checks.passed && opts.acceptChanges };
+  const publishable = checks.passed || opts.acceptChanges;
+  if (!checks.passed) {
+    for (const reason of checks.refused) log(`REFUSED: ${reason}`);
+    if (opts.acceptChanges) log('Publishing anyway: --accept-changes');
+  }
+
+  // 9. The search file.
+  const sqliteFile = path.join(opts.work, 'catalog.sqlite');
+  const stageFile = path.join(opts.work, 'stage.sqlite');
+  createSearchFile(sqliteFile, stageFile);
+  const fill = Date.now();
+  const nameFold = `' ' || ${foldSql("name || ' ' || coalesce(brand, '') || ' ' || coalesce(category, '')")} || ' '`;
+  const gh = geohash6Sql('lat', 'lng');
+  await run(`INSTALL sqlite; LOAD sqlite;
+    ATTACH ${literal(sqliteFile)} AS cat (TYPE sqlite);
+    ATTACH ${literal(stageFile)} AS stage (TYPE sqlite);
+    CREATE TABLE numbered AS SELECT row_number() OVER (ORDER BY geohash6, pantopus_id) AS rid, * FROM (
+      SELECT *, ${gh} AS geohash6 FROM final);
+    DROP TABLE final;
+    INSERT INTO cat.places SELECT rid, pantopus_id, overture_id, fsq_id, atp_id, source, name, ${nameFold},
+      brand, category, to_json(categories)::VARCHAR, street, city, state, zipcode, round(lat, 6), round(lng, 6), geohash6,
+      phone_e164, website, website_domain, CASE WHEN len(socials) > 0 THEN to_json(socials)::VARCHAR END, hours_json,
+      CASE WHEN store_url IS DISTINCT FROM website THEN store_url END, open_status, round(confidence, 3), CAST(source_date AS VARCHAR), CASE WHEN home_like THEN 1 ELSE 0 END
+      FROM numbered ORDER BY rid;
+    INSERT INTO cat.other_ids SELECT skey, rid FROM (SELECT rid, unnest(source_keys) AS skey, overture_id, fsq_id, atp_id FROM numbered)
+      WHERE skey NOT IN ('ovt:' || coalesce(overture_id, ''), 'fsq:' || coalesce(fsq_id, ''), 'atp:' || coalesce(atp_id, ''));
+    INSERT INTO cat.aliases SELECT old_id, min(pantopus_id) FROM alias GROUP BY old_id;
+    -- The city column also holds the state as one word ('us' and its code: "portland usor"), so a search within a
+    -- state or a town is one word-index lookup (backend/services/businessCatalog/format.js).
+    INSERT INTO stage.words SELECT rid, ${foldSql('name')},
+      trim(${foldSql('city')} || CASE WHEN state IS NULL THEN '' ELSE ' us' || lower(state) END),
+      ${foldSql('brand')}, ${foldSql('category')} FROM numbered;
+  `);
+  log(`search file: rows written in ${((Date.now() - fill) / 1000).toFixed(1)} s`);
+  log(`working database: ${(fs.statSync(db).size / 1e9).toFixed(2)} GB, deleted`);
+  fs.rmSync(db, { force: true });
+  fs.rmSync(path.join(opts.work, 'duck-tmp'), { recursive: true, force: true });
+  finishSearchFile(sqliteFile, stageFile, {
+    release: opts.month, built_at: report.built_at, rows: report.counts.businesses, scope: JSON.stringify(scope),
+    sources: JSON.stringify({ overture: ovt.release, alltheplaces: atp ? atp.run : null, foursquare: fsq ? fsq.date : null }),
+  }, log);
+  const gzFile = path.join(opts.work, 'catalog.sqlite.gz');
+  const gzStarted = Date.now();
+  await pipeline(fs.createReadStream(sqliteFile), zlib.createGzip({ level: 6 }), fs.createWriteStream(gzFile));
+  report.search_file = {
+    bytes: fs.statSync(sqliteFile).size,
+    gz_bytes: fs.statSync(gzFile).size,
+    sha256: await sha256(gzFile),
+  };
+  log(`search file: ${(report.search_file.bytes / 1e6).toFixed(1)} MB, ${(report.search_file.gz_bytes / 1e6).toFixed(1)} MB compressed in ${Math.round((Date.now() - gzStarted) / 1000)} s`);
+  report.seconds = Math.round((Date.now() - started) / 1000);
+  fs.writeFileSync(path.join(buildDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
+
+  // 10. Into place: the plan's layout when publishable, quarantine when not.
+  const place = (from, to) => {
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.rmSync(to, { force: true });
+    fs.renameSync(from, to);
+  };
+  const home = publishable ? opts.out : path.join(opts.out, 'quarantine');
+  for (const name of ['businesses.parquet', 'ids.parquet', 'report.json']) {
+    place(path.join(buildDir, name), path.join(home, 'build', opts.month, name));
+  }
+  place(gzFile, path.join(home, 'search', opts.month, 'catalog.sqlite.gz'));
+  if (!publishable) {
+    fs.rmSync(sqliteFile, { force: true });
+    log(`Refused: kept in ${path.join(home, 'build', opts.month)}; the last good build stays current.`);
+    fs.rmSync(opts.work, { recursive: true, force: true });
+    process.exitCode = 2;
+    return;
+  }
+  place(sqliteFile, path.join(opts.out, 'catalog.sqlite'));
+  const current = {
+    release: opts.month,
+    key: `search/${opts.month}/catalog.sqlite.gz`,
+    sha256: report.search_file.sha256,
+    gz_bytes: report.search_file.gz_bytes,
+    bytes: report.search_file.bytes,
+    rows: report.counts.businesses,
+    built_at: report.built_at,
+    scope,
+    schema: require('../../backend/services/businessCatalog/format.js').SCHEMA_VERSION,
+    sources: { overture: ovt.release, alltheplaces: atp ? atp.run : null, foursquare: fsq ? fsq.date : null },
+  };
+  // Written beside and renamed into place, like everything else: a reader never sees half a file.
+  const currentFile = path.join(opts.out, 'search', 'current.json');
+  fs.writeFileSync(`${currentFile}.part`, `${JSON.stringify(current, null, 2)}\n`);
+  fs.renameSync(`${currentFile}.part`, currentFile);
+  fs.rmSync(opts.work, { recursive: true, force: true });
+  log(`done in ${report.seconds} s: ${report.counts.businesses} businesses; ${path.join(opts.out, 'catalog.sqlite')}`);
+}
+
+/** DuckDB SQL for a point's 6-letter geohash (backend/utils/geohash.js encodes the same cells). */
+function geohash6Sql(lat, lng) {
+  const x = `least(32767, greatest(0, CAST(floor((${lng} + 180) / 360 * 32768) AS INTEGER)))`;
+  const y = `least(32767, greatest(0, CAST(floor((${lat} + 90) / 180 * 32768) AS INTEGER)))`;
+  const bit = (p) => (p % 2 === 0 ? `((${x} >> ${14 - p / 2}) & 1)` : `((${y} >> ${14 - (p - 1) / 2}) & 1)`);
+  const chars = [];
+  for (let k = 0; k < 6; k += 1) {
+    const value = [0, 1, 2, 3, 4].map((j) => `(${bit(5 * k + j)} << ${4 - j})`).join(' | ');
+    chars.push(`substr('0123456789bcdefghjkmnpqrstuvwxyz', (${value}) + 1, 1)`);
+  }
+  return `CASE WHEN ${lat} IS NULL OR ${lng} IS NULL THEN NULL ELSE ${chars.join(' || ')} END`;
+}
+
+main().catch((error) => {
+  // The error's kind and DuckDB's first lines; never a row.
+  console.error(`${new Date().toISOString()} business catalog build failed: ${error.message}`);
+  process.exitCode = 1;
+});

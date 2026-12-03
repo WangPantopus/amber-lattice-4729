@@ -859,6 +859,8 @@ public struct UpdateBusinessRequest: Encodable, Sendable {
     public var socialLinks: [String: String]?
     public var attributes: [String: JSONValue]?
     public var isPublished: Bool?
+    /// The legal kind of business, one of `ENTITY_TYPES`.
+    public var businessType: String?
 
     public init(
         name: String? = nil,
@@ -870,7 +872,8 @@ public struct UpdateBusinessRequest: Encodable, Sendable {
         website: String? = nil,
         socialLinks: [String: String]? = nil,
         attributes: [String: JSONValue]? = nil,
-        isPublished: Bool? = nil
+        isPublished: Bool? = nil,
+        businessType: String? = nil
     ) {
         self.name = name
         self.tagline = tagline
@@ -882,10 +885,12 @@ public struct UpdateBusinessRequest: Encodable, Sendable {
         self.socialLinks = socialLinks
         self.attributes = attributes
         self.isPublished = isPublished
+        self.businessType = businessType
     }
 
     private enum CodingKeys: String, CodingKey {
         case name, tagline, description, categories, website, attributes
+        case businessType = "business_type"
         case publicEmail = "public_email"
         case publicPhone = "public_phone"
         case socialLinks = "social_links"
@@ -904,6 +909,7 @@ public struct UpdateBusinessRequest: Encodable, Sendable {
         try container.encodeIfPresent(socialLinks, forKey: .socialLinks)
         try container.encodeIfPresent(attributes, forKey: .attributes)
         try container.encodeIfPresent(isPublished, forKey: .isPublished)
+        try container.encodeIfPresent(businessType, forKey: .businessType)
     }
 }
 

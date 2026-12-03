@@ -328,6 +328,9 @@ public struct EditBusinessPageContent: Sendable, Hashable {
     /// Location
     public let location: EditBusinessPageLocation
 
+    /// The legal kind of business (`business_type` key); an empty or unknown key shows "Choose a type".
+    public let businessType: EditBusinessPageField
+
     /// Match the creation flow: location, hours, media and services can be
     /// added later. Keep required identity fields separate from completeness.
     public var publishRequirementsRemaining: Int {
@@ -355,7 +358,8 @@ public struct EditBusinessPageContent: Sendable, Hashable {
         email: EditBusinessPageField,
         website: EditBusinessPageField,
         bookingLink: EditBusinessPageField?,
-        location: EditBusinessPageLocation
+        location: EditBusinessPageLocation,
+        businessType: EditBusinessPageField = EditBusinessPageField(original: "", current: "")
     ) {
         self.businessId = businessId
         self.mode = mode
@@ -375,6 +379,7 @@ public struct EditBusinessPageContent: Sendable, Hashable {
         self.website = website
         self.bookingLink = bookingLink
         self.location = location
+        self.businessType = businessType
     }
 }
 

@@ -221,6 +221,13 @@ export async function removeReportedPost(reportId: string): Promise<{
 
 // ── Business verification documents (platform admins) ───────
 
+/** Stripe's verified legal name where it differs from the business's legal name on Pantopus. Read-only. */
+export interface StripeNameNote {
+  stripe_legal_name: string;
+  legal_name: string | null;
+  at: string | null;
+}
+
 export interface VerificationQueueItem {
   id: string;
   business_user_id: string;
@@ -241,8 +248,21 @@ export interface VerificationQueueItem {
   fee_on_approval_pct?: number | null;
   /** Unverified pages with this business's name at one of its addresses; approving settles who keeps the name there. */
   same_name_pages?: { business_user_id: string; name: string; username: string | null }[];
+  /** Set when the business's Stripe-verified legal name differs from its own (for the reviewer to look into). */
+  kyb_note?: StripeNameNote | null;
   metadata: Record<string, unknown> | null;
   created_at: string;
+}
+
+/** A business whose Stripe-verified legal name differs from its legal name on Pantopus. Nothing to approve. */
+export interface StripeNameCheck extends StripeNameNote {
+  business_user_id: string;
+  business: { id: string; name: string | null; username: string | null } | null;
+}
+
+/** Businesses whose Stripe-verified legal name differs from their own, newest first. */
+export async function getStripeNameChecks(): Promise<{ items: StripeNameCheck[] }> {
+  return get('/api/admin/verification/stripe-name-checks');
 }
 
 /** Documents businesses submitted for verification, oldest first. */
