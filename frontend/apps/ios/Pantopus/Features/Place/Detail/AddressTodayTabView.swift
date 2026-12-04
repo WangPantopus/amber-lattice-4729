@@ -36,6 +36,8 @@ struct AddressTodayTabView: View {
     @State private var needsYou = TodayNeedsYouModel()
     /// Around you (2026-11-14): Today's second half for the place shown, and which half shows.
     @State private var aroundYou = TodayAroundYouModel()
+    /// Today's long brief (2026-12-04), read with Today's payload, in the briefs card under the sky.
+    @State private var dayBrief = TodayDayBriefModel()
     @State private var half: TodayHalf = .home
     /// Around you's two pages (the open iPhone Duo held sideways): the room the tab's screens have, and only at
     /// the text sizes that leave a page room.
@@ -67,6 +69,9 @@ struct AddressTodayTabView: View {
             // Needs you reads again each time Today shows, beside the place.
             .task(id: resolveKey) {
                 if rootTabs.selected == .today { await needsYou.load() }
+            }
+            .task(id: resolveKey) {
+                if rootTabs.selected == .today { await dayBrief.load(viewerId: currentUserID) }
             }
             // Around you reads once the place is known, and again each time Today
             // shows; its kept copy shows (with the switch) while the read is out.
@@ -237,11 +242,17 @@ struct AddressTodayTabView: View {
                 claim: claimInReview,
                 needsYou: needsYou,
                 localBriefs: aroundYou.magazine,
+                // The server's brief is for the person's home or saved address, not a city kept on the phone.
+                dayBrief: detail.area == nil && claimInReview == nil ? dayBrief : nil,
                 onAddHome: onAddHome,
                 onAddAddress: detail.area == nil ? nil : { rootTabs.openAddressFirst() },
                 onResolvePlace: resolveHome,
-                // A pull on At home reads Around you again too: its briefs sit under the sky.
-                onRefreshAround: { await aroundYou.load(for: detail, viewerId: currentUserID) },
+                // A pull on At home reads Around you and the brief again too: they sit under the sky.
+                onRefreshAround: {
+                    async let around: Void = aroundYou.load(for: detail, viewerId: currentUserID)
+                    async let brief: Void = dayBrief.load(viewerId: currentUserID, force: true)
+                    _ = await (around, brief)
+                },
                 onOpenPlace: { openBallot() }
             )
             .id(detail.identity)
@@ -541,6 +552,7 @@ private struct AddressTodayLoaded: View {
     let needsYou: TodayNeedsYouModel
     /// The place's Around you magazine: its first two stories are "Top local briefs around you".
     let localBriefs: AroundYouMagazineModel
+    let dayBrief: TodayDayBriefModel?
     let onAddHome: () -> Void
     /// An area's "Add your address" (TABCARD 4a): Place's address-first screen.
     let onAddAddress: (() -> Void)?
@@ -626,7 +638,8 @@ private struct AddressTodayLoaded: View {
                         needsYou: needsYou,
                         lead: claim != nil || savedAnchorMatches ? AnyView(lead) : nil,
                         onAddAddress: onAddAddress,
-                        localBriefs: localBriefs
+                        localBriefs: localBriefs,
+                        dayBrief: dayBrief
                     )
                 )
             }

@@ -44,6 +44,8 @@ struct TodayTabExtras {
     /// "Top local briefs around you" (Around you Magazine): under the sky, as the web shows them under the weather; the
     /// place's own magazine holds them.
     var localBriefs: AroundYouMagazineModel?
+    /// Today's long brief ("Your day", 2026-12-04): first in the briefs card, for a home or a saved address.
+    var dayBrief: TodayDayBriefModel?
 }
 
 struct PlaceTodayDetailContent: View {
@@ -153,7 +155,7 @@ struct PlaceTodayDetailContent: View {
                 sunCard
                 skyShare
                 if let localBriefs = tab?.localBriefs {
-                    TodayLocalBriefsCard(magazine: localBriefs)
+                    TodayLocalBriefsCard(magazine: localBriefs, dayBrief: tab?.dayBrief)
                 }
             }
             .placeColumn(.leading, order: 1)

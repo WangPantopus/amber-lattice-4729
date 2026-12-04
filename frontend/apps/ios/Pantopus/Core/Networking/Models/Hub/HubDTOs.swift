@@ -37,6 +37,9 @@ public struct HubTodayPayload: Decodable, Sendable, Hashable {
     /// "Top local briefs around you" (Around you Magazine, 2026-12-02): up to two of the place's briefs, muted topics
     /// left out; nil from a server before them. A `var`, so a payload made in code needn’t name it.
     public var localBriefs: AroundYouLocalBriefs?
+    /// Today's long brief (2026-12-04): the day in groups, each line with its source, and the once-only question; nil
+    /// from a server before it, or when it has none for the place. A `var`, so a payload made in code needn't name it.
+    public var morningBrief: HubMorningBrief?
 
     /// True when the payload carries a renderable briefing (not the error
     /// or hidden-location path).
@@ -49,6 +52,7 @@ public struct HubTodayPayload: Decodable, Sendable, Hashable {
         case displayMode = "display_mode"
         case weather, aqi, alerts, signals, seasonal, error
         case localBriefs = "local_briefs"
+        case morningBrief = "morning_brief"
     }
 
     public struct TodayLocation: Decodable, Sendable, Hashable {
@@ -151,6 +155,103 @@ public struct HubTodayPayload: Decodable, Sendable, Hashable {
         public let season: String?
         public let tip: String?
     }
+}
+
+// MARK: - Today's long brief (GET /api/hub/today `morning_brief`, 2026-12-04)
+
+/// "Your day" in At home's top card: groups of one-fact lines, each with its source, and the once-only question of what
+/// the brief watches for. Read leniently: a part this build can't read is left out, and a brief that isn't an object
+/// reads as empty, so Today's payload always decodes.
+public struct HubMorningBrief: Decodable, Sendable, Hashable {
+    public let title: String
+    /// The brief's day in the place's zone, `YYYY-MM-DD`.
+    public let date: String?
+    public let groups: [Group]
+    /// Nil where the server doesn't ask (no home, say).
+    public let question: Question?
+
+    public struct Group: Decodable, Sendable, Hashable, Identifiable {
+        public let id: String
+        public let title: String
+        public let lines: [Line]
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            title = c.lenient(String.self, forKey: .title) ?? ""
+            lines = c.lossyList(Line.self, forKey: .lines)
+        }
+
+        private enum CodingKeys: String, CodingKey { case id, title, lines }
+    }
+
+    public struct Line: Decodable, Sendable, Hashable, Identifiable {
+        public let id: String
+        public let text: String
+        public let source: Source?
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            text = try c.decode(String.self, forKey: .text)
+            source = c.lenient(Source.self, forKey: .source)
+        }
+
+        private enum CodingKeys: String, CodingKey { case id, text, source }
+    }
+
+    /// Where a line comes from: `feed` | `around_you` | `home`; `url` is the page an Around you line links to.
+    public struct Source: Decodable, Sendable, Hashable {
+        public let kind: String?
+        public let label: String?
+        public let url: String?
+    }
+
+    public struct Question: Decodable, Sendable, Hashable {
+        /// True until the person answers (or says "Not now").
+        public let ask: Bool
+        public let choices: [Choice]
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            ask = c.lenient(Bool.self, forKey: .ask) ?? false
+            choices = c.lossyList(Choice.self, forKey: .choices)
+        }
+
+        private enum CodingKeys: String, CodingKey { case ask, choices }
+    }
+
+    /// `kids:under_5` | `kids:school_age` | `kids:teens` | `roads:<road>` | `outdoors` | `pets` | `government`.
+    public struct Choice: Decodable, Sendable, Hashable, Identifiable {
+        public let id: String
+        public let label: String
+        public let selected: Bool
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            label = try c.decode(String.self, forKey: .label)
+            selected = c.lenient(Bool.self, forKey: .selected) ?? false
+        }
+
+        private enum CodingKeys: String, CodingKey { case id, label, selected }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            title = ""
+            date = nil
+            groups = []
+            question = nil
+            return
+        }
+        title = c.lenient(String.self, forKey: .title) ?? ""
+        date = c.lenient(String.self, forKey: .date)
+        groups = c.lossyList(Group.self, forKey: .groups).filter { !$0.lines.isEmpty }
+        question = c.lenient(Question.self, forKey: .question)
+    }
+
+    private enum CodingKeys: String, CodingKey { case title, date, groups, question }
 }
 
 // MARK: - Briefing delivery (GET /api/hub/briefings/:id — backend/routes/hub.js:612)
