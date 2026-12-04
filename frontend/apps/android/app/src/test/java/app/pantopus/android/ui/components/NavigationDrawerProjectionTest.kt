@@ -49,12 +49,13 @@ class NavigationDrawerProjectionTest {
         assertEquals("Personal", context.headerTitle())
         assertEquals("Maria Lopez · Your profile", context.headerSubtitle())
         assertEquals(
-            listOf("Manage", "Discover", "Your Stuff", "Settings"),
+            listOf(null, "Manage", "Discover", "Your Stuff", "Settings"),
             context.sections().map { it.overline },
         )
         val slugs = context.sections().flatMap { section -> section.items.map { it.slug } }
         assertEquals(
             listOf(
+                "to-pay",
                 "my-homes", "my-businesses", "connections", "mailbox", "profile-and-privacy",
                 "beacon-updates", "search", "discover-people",
                 "my-beacon", "my-listings", "my-pulse", "support-trains", "my-tasks", "my-bids",

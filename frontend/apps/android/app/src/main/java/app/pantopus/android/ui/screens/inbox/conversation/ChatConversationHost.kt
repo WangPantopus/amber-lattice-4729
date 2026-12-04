@@ -58,6 +58,10 @@ fun ChatConversationHost(
     sharedFile: File? = null,
     /** The person chat's "Send a Christmas card": the card flow with them chosen (user id, name); null leaves it out. */
     onSendCard: ((userId: String, name: String) -> Unit)? = null,
+    /** "Set up payouts" in a business chat's send sheet: the business's Payments screen (business id). */
+    onOpenBusinessPayouts: (String) -> Unit = {},
+    /** A money card's Pay, or the card itself for the payer: the invoice's pay screen (invoice id). */
+    onOpenInvoice: (String) -> Unit = {},
     authViewModel: ChatConversationHostViewModel = hiltViewModel(),
 ) {
     val state by authViewModel.authState.collectAsStateWithLifecycle()
@@ -94,5 +98,7 @@ fun ChatConversationHost(
         onOpenProfile = onOpenProfile,
         onOpenPlan = onOpenPlan,
         onSendCard = onSendCard,
+        onOpenBusinessPayouts = onOpenBusinessPayouts,
+        onOpenInvoice = onOpenInvoice,
     )
 }

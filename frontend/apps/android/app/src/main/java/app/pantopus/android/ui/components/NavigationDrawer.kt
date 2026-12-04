@@ -73,6 +73,8 @@ enum class NavigationDrawerPillar { Personal, Home, Business }
  */
 enum class NavigationDrawerDestination {
     // Personal
+    /** What the person owes: invoices from businesses and requests from people, unpaid first (money loop, Dec 3). */
+    ToPay,
     MyHomes,
     MyBusinesses,
     Connections,
@@ -146,13 +148,17 @@ enum class NavigationDrawerDestination {
             }
 }
 
-/** A full-width menu row. [slug] drives the `navDrawer.item.<slug>` test tag. */
+/**
+ * A full-width menu row. [slug] drives the `navDrawer.item.<slug>` test tag; [count], when above zero, is drawn beside
+ * the label (`navDrawer.item.<slug>.count`).
+ */
 data class NavigationDrawerItem(
     val slug: String,
     val icon: PantopusIcon,
     val label: String,
     val isActive: Boolean,
     val destination: NavigationDrawerDestination,
+    val count: Int = 0,
 )
 
 /** A labelled group of rows. `overline == null` renders the leading group. */
@@ -221,7 +227,8 @@ private fun item(
         destination = destination,
     )
 
-fun NavigationDrawerContext.sections(): List<NavigationDrawerSection> =
+/** [toPayCount]: how many requests the person has not paid yet, drawn beside "To pay" when above zero. */
+fun NavigationDrawerContext.sections(toPayCount: Int = 0): List<NavigationDrawerSection> =
     when (this) {
         is NavigationDrawerContext.Personal -> personalSections
         is NavigationDrawerContext.Home -> homeSections
@@ -230,12 +237,19 @@ fun NavigationDrawerContext.sections(): List<NavigationDrawerSection> =
         // Launch cut (2026-09-27): rows into hidden features are dropped, and a section left without rows goes too.
         section.items
             .filter { it.destination.isAvailableAtLaunch }
+            .map { if (it.destination == NavigationDrawerDestination.ToPay) it.copy(count = toPayCount.coerceAtLeast(0)) else it }
             .takeIf { it.isNotEmpty() }
             ?.let { items -> section.copy(items = items) }
     }
 
 private val personalSections: List<NavigationDrawerSection> =
     listOf(
+        // The founder (Dec 3): "To pay" in the side menu, first, so a person can always find what they owe.
+        NavigationDrawerSection(
+            id = "to-pay",
+            overline = null,
+            items = listOf(item(PantopusIcon.ReceiptText, "To pay", NavigationDrawerDestination.ToPay)),
+        ),
         NavigationDrawerSection(
             id = "manage",
             overline = "Manage",
@@ -393,6 +407,8 @@ fun NavigationDrawer(
     onOpenProfile: (() -> Unit)? = null,
     /** A row above the first section, in the personal menu only (TABCARD §2d: Send a Christmas card); null: none. */
     personalLeadingRow: (@Composable () -> Unit)? = null,
+    /** Unpaid requests, beside the personal menu's "To pay" row (none drawn at zero). */
+    toPayCount: Int = 0,
 ) {
     Column(
         modifier =
@@ -419,7 +435,7 @@ fun NavigationDrawer(
                 Spacer(Modifier.height(Spacing.s1))
                 personalLeadingRow()
             }
-            context.sections().forEach { section ->
+            context.sections(toPayCount).forEach { section ->
                 DrawerSection(section = section, onSelect = onSelect)
             }
             if (context.showsBackToHub()) {
@@ -605,9 +621,37 @@ private fun DrawerRow(
             color = labelColor,
             modifier = Modifier.weight(1f),
         )
+        if (item.count > 0) {
+            DrawerCount(count = item.count, tag = "navDrawer.item.${item.slug}.count")
+        }
         if (item.isActive) {
             Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(PantopusColors.primary600))
         }
+    }
+}
+
+/** The number beside a row: a filled pill, "99+" past 99. */
+@Composable
+private fun DrawerCount(
+    count: Int,
+    tag: String,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier
+                .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                .clip(RoundedCornerShape(Radii.pill))
+                .background(PantopusColors.primary600)
+                .padding(horizontal = 7.dp)
+                .testTag(tag),
+    ) {
+        Text(
+            text = if (count > 99) "99+" else count.toString(),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = PantopusColors.appTextInverse,
+        )
     }
 }
 

@@ -125,8 +125,8 @@ class ReceivedInvoicesViewModel
                 _state.value =
                     ListOfRowsUiState.Empty(
                         icon = PantopusIcon.ReceiptText,
-                        headline = "No invoices yet",
-                        subcopy = "When a business you hire on Pantopus sends you an invoice, it shows up here so you can pay it.",
+                        headline = "Nothing to pay",
+                        subcopy = "When a business sends you an invoice, it shows up here so you can pay it.",
                     )
                 return
             }

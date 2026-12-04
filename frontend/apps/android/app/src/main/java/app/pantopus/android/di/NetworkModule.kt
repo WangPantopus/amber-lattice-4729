@@ -125,6 +125,7 @@ import app.pantopus.android.data.api.services.MailboxVaultApi
 import app.pantopus.android.data.api.services.MatchedBusinessesApi
 import app.pantopus.android.data.api.services.MembershipApi
 import app.pantopus.android.data.api.services.MomentsApi
+import app.pantopus.android.data.api.services.MoneyApi
 import app.pantopus.android.data.api.services.NeighborMessagesApi
 import app.pantopus.android.data.api.services.NeighborhoodApi
 import app.pantopus.android.data.api.services.NotificationPreferencesApi
@@ -560,6 +561,9 @@ object NetworkModule {
     /** Wave A business money: the Money hub, pay-links, refunds, statement, people you know, businesses that know me. */
     @Provides @Singleton
     fun provideBusinessMoneyApi(retrofit: Retrofit): BusinessMoneyApi = retrofit.create(BusinessMoneyApi::class.java)
+
+    @Provides @Singleton
+    fun provideMoneyApi(retrofit: Retrofit): MoneyApi = retrofit.create(MoneyApi::class.java)
 
     @Provides @Singleton
     fun provideBusinessTeamApi(retrofit: Retrofit): BusinessTeamApi = retrofit.create(BusinessTeamApi::class.java)

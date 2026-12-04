@@ -209,6 +209,13 @@ sealed interface ChatCounterparty {
     ) : ChatCounterparty
 }
 
+/** The customer a business's chat can send an invoice to: the person on the other side of that one-to-one room. */
+@Immutable
+data class ChatInvoiceCustomer(
+    val userId: String,
+    val name: String,
+)
+
 /** Source-of-truth identifier for the thread. */
 sealed interface ChatThreadMode {
     data class Room(val id: String, val asBusinessUserId: String? = null) : ChatThreadMode
@@ -583,6 +590,11 @@ sealed interface ChatTimelineRow {
      */
     data class SystemNote(val id: String, val text: String) : ChatTimelineRow {
         override val rowId: String = "system_$id"
+    }
+
+    /** An invoice, a person's request or a person's payment, drawn as its live card (money loop, Dec 3). */
+    data class MoneyCard(val model: ChatMoneyCard) : ChatTimelineRow {
+        override val rowId: String = "system_${model.messageId}"
     }
 }
 
