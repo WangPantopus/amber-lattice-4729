@@ -106,7 +106,9 @@ final class ReceivedInvoicesViewModel: ListOfRowsDataSource {
             let response: BusinessInvoiceListResponse = try await api.request(
                 BusinessInvoicesEndpoints.receivedInvoices(page: page, pageSize: pageSize)
             )
-            for invoice in response.invoices where seen.insert(invoice.id).inserted {
+            // A person's "Pay" was paid at once by this person: never something to pay (CONTRACT 1b).
+            for invoice in response.invoices where invoice.kind != "payment" && invoice.wayIn != "person_pay"
+                && seen.insert(invoice.id).inserted {
                 all.append(invoice)
             }
             if response.invoices.count < pageSize || all.count >= (response.pagination?.total ?? 0) { break }

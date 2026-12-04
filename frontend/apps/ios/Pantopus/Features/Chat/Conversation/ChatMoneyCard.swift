@@ -51,13 +51,16 @@ struct ChatMoneyCardView: View {
 
     private var cardBody: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            Button { if card.isPayer { onOpen(card.invoiceId) } } label: {
-                summary.contentShape(Rectangle())
+            // The payer opens it (the invoice pay screen); the sender's card is only read.
+            if card.isPayer {
+                Button { onOpen(card.invoiceId) } label: {
+                    summary.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chatMoneyCard.open")
+            } else {
+                summary
             }
-            .buttonStyle(.plain)
-            .disabled(!card.isPayer)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("chatMoneyCard.open")
             if card.actions.pay {
                 Button { onOpen(card.invoiceId) } label: {
                     HStack(spacing: Spacing.s2) {
