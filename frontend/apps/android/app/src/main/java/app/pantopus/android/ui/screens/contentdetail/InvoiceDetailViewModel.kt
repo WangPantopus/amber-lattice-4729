@@ -315,7 +315,8 @@ class InvoiceDetailViewModel
                 val isVoid = invoice.status == "void"
                 // The server's quote is the total whenever there is one (a fresh one after QUOTE_CHANGED included).
                 val total = tip?.totalText ?: pay?.totalText?.takeIf { it.isNotBlank() } ?: money(invoice.totalCents)
-                val businessName = invoice.business?.displayName ?: "Business"
+                val businessName = invoice.askerName
+                val fromPerson = invoice.isPersonRequest
 
                 val modules = mutableListOf<ContentDetailModule>()
                 modules +=
@@ -325,8 +326,8 @@ class InvoiceDetailViewModel
                             ContentDetailParty(
                                 label = "From",
                                 name = businessName,
-                                sub = "Business",
-                                accent = ContentDetailParty.Accent.Business,
+                                sub = if (fromPerson) "Person" else "Business",
+                                accent = if (fromPerson) ContentDetailParty.Accent.Personal else ContentDetailParty.Accent.Business,
                             ),
                         to =
                             ContentDetailParty(
@@ -355,7 +356,12 @@ class InvoiceDetailViewModel
                             tone = ContentDetailModule.Callout.Tone.Neutral,
                             icon = PantopusIcon.XCircle,
                             iconTone = ContentDetailModule.Callout.IconTone.Primary,
-                            title = "This invoice has been voided",
+                            title =
+                                when {
+                                    !fromPerson -> "This invoice has been voided"
+                                    invoice.state == "declined" -> "You declined this request"
+                                    else -> "This request was cancelled"
+                                },
                         )
                 }
                 // Money loop (Dec 3): the payer is told, in the server's words, that nothing is added to what they pay.
@@ -434,7 +440,11 @@ class InvoiceDetailViewModel
                 businessName: String,
             ): String {
                 val named = invoice.lineItems.map { it.description.trim() }.filter { it.isNotEmpty() }
-                return if (named.size == 1) named.first() else "Invoice from $businessName"
+                return when {
+                    named.size == 1 -> named.first()
+                    invoice.isPersonRequest -> "Request from $businessName"
+                    else -> "Invoice from $businessName"
+                }
             }
 
             private fun monoId(invoice: BusinessInvoiceDto): String {

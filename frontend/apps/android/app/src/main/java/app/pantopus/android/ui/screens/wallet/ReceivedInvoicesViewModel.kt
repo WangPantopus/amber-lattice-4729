@@ -128,7 +128,7 @@ class ReceivedInvoicesViewModel
                     ListOfRowsUiState.Empty(
                         icon = PantopusIcon.ReceiptText,
                         headline = "Nothing to pay",
-                        subcopy = "When a business sends you an invoice, it shows up here so you can pay it.",
+                        subcopy = "When a business sends you an invoice or someone asks you for money, it shows up here so you can pay it.",
                     )
                 return
             }
@@ -157,7 +157,14 @@ class ReceivedInvoicesViewModel
             if (unpaid.isEmpty()) return null
             val owed = unpaid.sumOf { it.totalCents }
             val overdue = unpaid.count { isOverdue(it, today) }
-            val count = if (unpaid.size == 1) "1 invoice" else "${unpaid.size} invoices"
+            val requests = unpaid.count { it.isPersonRequest }
+            val noun =
+                when (requests) {
+                    0 -> if (unpaid.size == 1) "invoice" else "invoices"
+                    unpaid.size -> if (unpaid.size == 1) "request" else "requests"
+                    else -> "to pay"
+                }
+            val count = "${unpaid.size} $noun"
             val overdueNote = if (overdue > 0) " · $overdue overdue" else ""
             return BannerConfig(
                 icon = PantopusIcon.ReceiptText,
@@ -172,17 +179,27 @@ class ReceivedInvoicesViewModel
             today: LocalDate,
         ): RowModel {
             val projection = project(invoice, today)
+            // A person's request names what it is for, as its card in the chat does (money loop, Dec 3).
+            val whatFor = invoice.lineItems.firstOrNull()?.description?.trim()?.takeIf { invoice.isPersonRequest && it.isNotEmpty() }
             return RowModel(
                 id = invoice.id,
-                title = invoice.business?.displayName ?: "Business",
-                subtitle = projection.subtitle,
+                title = invoice.askerName,
+                subtitle = whatFor?.let { "$it · ${projection.subtitle}" } ?: projection.subtitle,
                 template = RowTemplate.StatusChip,
                 leading =
-                    RowLeading.TypeIcon(
-                        icon = PantopusIcon.ReceiptText,
-                        background = PantopusColors.businessBg,
-                        foreground = PantopusColors.business,
-                    ),
+                    if (invoice.isPersonRequest) {
+                        RowLeading.TypeIcon(
+                            icon = PantopusIcon.User,
+                            background = PantopusColors.personalBg,
+                            foreground = PantopusColors.personal,
+                        )
+                    } else {
+                        RowLeading.TypeIcon(
+                            icon = PantopusIcon.ReceiptText,
+                            background = PantopusColors.businessBg,
+                            foreground = PantopusColors.business,
+                        )
+                    },
                 trailing =
                     RowTrailing.AmountWithChip(
                         amount = InvoiceDetailViewModel.Projection.money(invoice.totalCents),

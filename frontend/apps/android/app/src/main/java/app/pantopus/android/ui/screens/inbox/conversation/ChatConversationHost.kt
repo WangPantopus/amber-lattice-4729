@@ -62,6 +62,8 @@ fun ChatConversationHost(
     onOpenBusinessPayouts: (String) -> Unit = {},
     /** A money card's Pay, or the card itself for the payer: the invoice's pay screen (invoice id). */
     onOpenInvoice: (String) -> Unit = {},
+    /** "Set up payouts" before a person's first request: Settings → Payments & Payouts. */
+    onOpenPersonalPayouts: () -> Unit = {},
     authViewModel: ChatConversationHostViewModel = hiltViewModel(),
 ) {
     val state by authViewModel.authState.collectAsStateWithLifecycle()
@@ -100,5 +102,6 @@ fun ChatConversationHost(
         onSendCard = onSendCard,
         onOpenBusinessPayouts = onOpenBusinessPayouts,
         onOpenInvoice = onOpenInvoice,
+        onOpenPersonalPayouts = onOpenPersonalPayouts,
     )
 }

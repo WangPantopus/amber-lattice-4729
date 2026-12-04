@@ -6619,6 +6619,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onSendCard = sendCardTo.takeIf { kind == "person" && args.getString(ChildRoutes.CHAT_IDENTITY_KEY) != "business" },
                         onOpenBusinessPayouts = { businessId -> navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
                         onOpenInvoice = { invoiceId -> navController.navigate(ChildRoutes.invoiceDetail(invoiceId)) },
+                        onOpenPersonalPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
                     )
                 }
                 composable(ChildRoutes.CHAT_SEARCH) {
