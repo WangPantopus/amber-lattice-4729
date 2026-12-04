@@ -375,7 +375,7 @@ class InvoiceDetailViewModel
                             tone = ContentDetailModule.Callout.Tone.Success,
                             icon = PantopusIcon.CheckCircle,
                             iconTone = ContentDetailModule.Callout.IconTone.SuccessOutline,
-                            title = "Invoice paid",
+                            title = if (fromPerson) "Request paid" else "Invoice paid",
                             subtitle = shortDate(invoice.paidAt)?.let { "Paid on $it" },
                         )
                 } else if (isVoid) {
