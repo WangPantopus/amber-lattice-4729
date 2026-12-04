@@ -1136,9 +1136,10 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
       {shared && (can('access.view_wifi') || can('access.view_codes')) && <SidebarItem icon={HomeIcons.accessCodes} label="Access Codes" active={onPage('access')} onClick={() => goPage('access')} showLabel={showLabels} />}
       {/* The dashboard's Share tab: the Home's guest passes. */}
       {shared && can('members.manage') && <SidebarItem icon={HomeIcons.guestPasses} label="Guest Passes" active={isTabActive('share') || onPage('share')} onClick={() => goTab('share')} showLabel={showLabels} />}
-      {/* Launch cut #7 (Household extras): pets, the home calendar and polls are hidden. */}
+      {/* Launch cut #7 (Household extras): pets, the home calendar and polls are hidden; the calendar carries the
+          scheduling tools ("Who's free"), so it waits for #5 (Public scheduling) too. */}
       {shared && can('home.view') && launchFeatures.householdExtras ? <SidebarItem icon={HomeIcons.pets} label="Pets" active={onPage('pets')} onClick={() => goPage('pets')} showLabel={showLabels} /> : null}
-      {shared && can('calendar.view') && launchFeatures.householdExtras ? <SidebarItem icon={HomeIcons.calendar} label="Calendar" active={onPage('calendar')} onClick={() => goPage('calendar')} showLabel={showLabels} /> : null}
+      {shared && can('calendar.view') && launchFeatures.householdExtras && launchFeatures.publicScheduling ? <SidebarItem icon={HomeIcons.calendar} label="Calendar" active={onPage('calendar')} onClick={() => goPage('calendar')} showLabel={showLabels} /> : null}
       {shared && can('home.view') && launchFeatures.householdExtras ? <SidebarItem icon={HomeIcons.polls} label="Polls" active={onPage('polls')} onClick={() => goPage('polls')} showLabel={showLabels} /> : null}
 
       {shared && <SidebarDivider showLabel={showLabels} />}

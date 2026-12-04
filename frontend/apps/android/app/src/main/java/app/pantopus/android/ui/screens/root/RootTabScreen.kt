@@ -9460,6 +9460,7 @@ private fun routeForDrawer(
     }
 
 /** A Home row's screen for [home], the Home the menu is on (My homes without one). */
+@Suppress("CyclomaticComplexMethod")
 private fun homeRouteForDrawer(
     destination: NavigationDrawerDestination,
     home: NavigationDrawerContext.Home?,

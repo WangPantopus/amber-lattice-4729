@@ -165,8 +165,10 @@ enum class NavigationDrawerDestination {
                 MyTasks, MyBids, OffersAndBids, PostTask, BusinessPostTask -> LaunchFeatures.openGigs
                 // Launch cuts #6/#4/#3: the Discover hub browses businesses, open tasks and listings.
                 DiscoverNeighbors -> LaunchFeatures.businessDirectory && LaunchFeatures.openGigs && LaunchFeatures.marketplace
-                // Launch cut #7 (Household extras): bills, package tracking, pets, polls and the home calendar.
-                HomeBills, HomePackages, HomePets, HomePolls, HomeCalendar -> LaunchFeatures.householdExtras
+                // Launch cut #7 (Household extras): bills, package tracking, pets and polls.
+                HomeBills, HomePackages, HomePets, HomePolls -> LaunchFeatures.householdExtras
+                // Launch cuts #7 + #5: the home calendar carries scheduling tools (its route needs both).
+                HomeCalendar -> LaunchFeatures.householdExtras && LaunchFeatures.publicScheduling
                 // Launch cut #10 (Mailbox): the personal and home mailbox rows.
                 Mailbox, HomeMailbox -> LaunchFeatures.mailbox
                 else -> true

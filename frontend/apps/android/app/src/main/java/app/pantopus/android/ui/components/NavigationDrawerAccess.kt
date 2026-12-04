@@ -33,8 +33,7 @@ data class NavigationDrawerAccess(
     val businessFileOn: Boolean = false,
 ) {
     /** A Home section the web sidebar shows: a verified member who may see the Home (`home.view`) and holds [permission]. */
-    fun home(permission: String): Boolean =
-        hasAccess && isVerified && "home.view" in permissions && permission in permissions
+    fun home(permission: String): Boolean = hasAccess && isVerified && "home.view" in permissions && permission in permissions
 
     /** A business permission as the web reads it: the owner holds every one. */
     fun business(permission: String): Boolean = hasAccess && (isOwner || permission in permissions)
