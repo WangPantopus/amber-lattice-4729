@@ -1274,7 +1274,7 @@ export interface BusinessInvoice {
   recipient?: { id: string; name: string; username: string; profile_picture_url?: string };
   business?: { id: string; name: string; username: string; profile_picture_url?: string };
   /** Money loop (absent from older servers): a business's invoice or a person's request, who asked, and its state. */
-  kind?: 'invoice' | 'request';
+  kind?: 'invoice' | 'request' | 'payment';
   from?: { id: string; name: string; username?: string | null; profile_picture_url?: string | null; is_business: boolean };
   state?: 'to_pay' | 'paid' | 'cancelled' | 'declined' | 'refunded' | 'partly_refunded';
   label?: string;

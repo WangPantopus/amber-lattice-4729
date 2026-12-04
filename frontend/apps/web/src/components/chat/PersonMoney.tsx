@@ -76,9 +76,11 @@ export default function PersonMoney({ otherUserId, otherName, onDone }: {
         )}
       </div>
       <div className="relative shrink-0 sm:hidden" ref={menuRef}>
+        {/* Round, like the header's other buttons, so the person's name keeps its room; the menu names both actions. */}
         <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-haspopup="menu" aria-expanded={menuOpen} data-testid="chat-money-menu"
-          className="flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800">
-          <HandCoins className="h-4 w-4" aria-hidden /> Money
+          aria-label="Request money or pay" title="Request money or pay"
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 text-emerald-800">
+          <HandCoins className="h-5 w-5" aria-hidden />
         </button>
         {menuOpen && (
           <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-48 overflow-hidden rounded-xl border border-app-border bg-app-surface shadow-lg">
@@ -142,8 +144,9 @@ function PersonMoneyDialog({ mode, people, otherUserId, otherName, onClose, onDo
   }, [mode, amountCents, limits.min_cents, limits.max_cents]);
 
   const blocked = mode === 'request' ? people.request_blocked : people.pay_blocked;
-  const payoutsFirst = mode === 'request' && !people.can_request && blocked?.code === 'PAYOUTS_NOT_READY';
-  const cannotReceive = mode === 'pay' && !people.can_pay && blocked?.code === 'THEY_CANNOT_RECEIVE';
+  // The two refusals said in words with the action still shown (the server may also answer can_* true with them).
+  const payoutsFirst = mode === 'request' && blocked?.code === 'PAYOUTS_NOT_READY';
+  const cannotReceive = mode === 'pay' && blocked?.code === 'THEY_CANNOT_RECEIVE';
 
   const submit = async (afterAdultConfirm = false) => {
     setProblem(null);

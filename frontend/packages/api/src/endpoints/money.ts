@@ -22,7 +22,8 @@ export interface MoneyCard {
   invoice_id: string;
   /** "invoice" (a business sent it) | "request" (a person asked) | "payment" (a person paid). */
   kind: 'invoice' | 'request' | 'payment';
-  viewer_role: 'payer' | 'sender' | 'other';
+  /** The receiving side is "sender" in the contract and "payee" from the server; read both the same. */
+  viewer_role: 'payer' | 'sender' | 'payee' | 'other';
   from: MoneyParty;
   to: MoneyParty;
   what_for: string;
