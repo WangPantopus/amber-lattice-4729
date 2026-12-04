@@ -6340,7 +6340,7 @@ private fun ChatSendInvoiceSheet(
             prefill = InvoiceRecipientDto(id = customer.userId, name = customer.name, username = "", relation = "messaged"),
         )
     }
-    LaunchedEffect(send) { send.sent.collect(onNotice) }
+    LaunchedEffect(send) { send.sent.collect { onNotice(it) } }
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
         onDismissRequest = onDismiss,
