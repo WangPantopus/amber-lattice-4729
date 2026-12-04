@@ -109,7 +109,8 @@ extension ReinventedEndpoints {
                 "south": String(format: "%.5f", south),
                 "west": String(format: "%.5f", west),
                 "north": String(format: "%.5f", north),
-                "east": String(format: "%.5f", east)
+                "east": String(format: "%.5f", east),
+                "far": "1" // as the map's own read: this build takes beams far out too
             ],
             cachePolicy: .reloadIgnoringLocalCacheData
         )

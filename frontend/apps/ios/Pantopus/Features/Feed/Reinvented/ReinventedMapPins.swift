@@ -145,7 +145,7 @@ extension ReinventedMapModel.Item {
 }
 
 /// Pins that overlap at this zoom, drawn as one: `lead` is the newest unseen picture among them.
-struct ReinventedPinGroup: Identifiable {
+struct ReinventedPinGroup: Identifiable, Equatable {
     let lead: ReinventedMapModel.Item
     let members: [ReinventedMapModel.Item]
     /// True when the map is zoomed close enough to show local low-elevation tags on single pins.

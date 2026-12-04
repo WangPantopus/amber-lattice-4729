@@ -34,7 +34,7 @@ public struct ReinventedMapResponse: Decodable, Sendable {
 }
 
 /// A post that stays, at the point everyone sees.
-public struct ReinventedMarkDTO: Decodable, Sendable, Identifiable {
+public struct ReinventedMarkDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let latitude: Double
     public let longitude: Double
@@ -57,7 +57,7 @@ public struct ReinventedMarkDTO: Decodable, Sendable, Identifiable {
 }
 
 /// A Moment its author kept as a post that stays, drawn as a mark with its picture.
-public struct ReinventedKeptDTO: Decodable, Sendable, Identifiable {
+public struct ReinventedKeptDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let latitude: Double
     public let longitude: Double
