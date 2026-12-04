@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import kotlin.math.abs
 
@@ -190,7 +191,17 @@ class ReinventedMapViewModel
         private fun findStart() {
             viewModelScope.launch {
                 val home = async { places.home() }
-                val fix = if (places.hasLocationPermission()) location.requestCurrent(START_FIX_MS) else null
+                val fix =
+                    if (places.hasLocationPermission()) {
+                        // With a Home to fall back on (the phone's own copy answers at once) the fix gets a short wait:
+                        // nothing is read or listed for the far view meanwhile, and a slow GPS must not hold the map and
+                        // the list that follows it for three seconds where it used to open on the Home at once. With no
+                        // Home there is nothing else to show, so the fix gets its whole wait.
+                        val known = withTimeoutOrNull(HOME_PEEK_MS) { home.await() } != null
+                        location.requestCurrent(if (known) START_FIX_WITH_HOME_MS else START_FIX_MS)
+                    } else {
+                        null
+                    }
                 if (fix != null) home.cancel()
                 val point = fix?.asPoint() ?: home.await()?.let { ReinventedPoint(it.latitude, it.longitude) }
                 _state.update {
@@ -382,8 +393,14 @@ class ReinventedMapViewModel
         private companion object {
             const val SETTLE_MS = 350L
 
-            /** How long the map waits for the phone's fix before it settles for the Home (the iPhone's 3 seconds). */
+            /** How long the map waits for the phone's fix when it has no Home to open on (the iPhone's 3 seconds). */
             const val START_FIX_MS = 3_000L
+
+            /** The same wait when a Home is known: then the Home, at once (a fix the phone held is still taken first). */
+            const val START_FIX_WITH_HOME_MS = 1_200L
+
+            /** How long the Home's own lookup is given before the fix's wait is chosen. */
+            const val HOME_PEEK_MS = 300L
         }
     }
 
