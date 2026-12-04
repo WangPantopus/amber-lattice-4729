@@ -145,7 +145,9 @@ router.get('/invoices/received', verifyToken, async (req, res) => {
       .in('status', state === 'owed' ? ['sent', 'viewed', 'overdue'] : state === 'paid' ? ['paid', 'void'] : ['sent', 'viewed', 'overdue', 'paid'])
       // A check at a plan (Plans for the holidays B5) is paid on the plan, never listed as an invoice.
       .is('plan_post_id', null)
-      .or(NOT_AN_UNPAID_COUNTER_ROW);
+      .or(NOT_AN_UNPAID_COUNTER_ROW)
+      // A person's Pay (money loop) is never owed and never listed here: its card in the chat is its record.
+      .or('way_in.is.null,way_in.neq.person_pay');
     if (state === 'paid') query = query.not('paid_at', 'is', null);
     if (state === 'owed') {
       query = query.order('due_date', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
