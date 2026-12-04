@@ -82,6 +82,10 @@ PRs, screenshots and chat. Preserve unrelated local work.
   of screens ship in every build and the switch picks, so switching back is immediate. The side menu button stays on
   the top screen of every tab. The switch is on for staging and off in production until the founder turns it on, and
   only the founder removes today's screens.
+  On December 3 the founder put a Profile button after Plans in the bottom bar on iOS, Android and phone-width web:
+  it is the bar's last item (after Pulse while Plans is off), with the switch on or off, and opens the person's own
+  profile, the page the side menu's name opens, with the side menu button on top. The desktop web sidebar keeps its
+  order.
   The founder doesn't want "Neighborhood" as a name in the app. The side menu
   (☰) is on the top screen of every tab on iOS and Android; web keeps its
   sidebar and menu. New tabs and redesigned tab screens keep the menu button,

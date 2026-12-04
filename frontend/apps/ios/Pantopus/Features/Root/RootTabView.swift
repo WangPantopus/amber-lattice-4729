@@ -62,6 +62,10 @@
 //  once, when the tabs are made, from what the phone kept (`RootTabOrder`), so
 //  the bar never moves while the app is in use.
 //
+//  Founder decision 2026-12-03: Profile is the bar's last tab, right after
+//  Plans (after Pulse while Plans is off). It is the person's own profile,
+//  the page the side menu's name opens, with ☰ where the cover has ✕.
+//
 
 // swiftlint:disable file_length
 
@@ -71,7 +75,7 @@ import SwiftUI
 /// A tab in the primary bottom bar. Encoded as an enum so call sites never
 /// reach for stringly-typed paths.
 public enum RootTab: Hashable, CaseIterable {
-    case place, today, nearby, pulse, moments, plans, mail, messages
+    case place, today, nearby, pulse, moments, plans, mail, messages, profile
 
     /// Human-readable label rendered under each tab icon. `.nearby` is the
     /// bar's Pulse tab while the Pulse redesign is off (named Nearby until the
@@ -86,6 +90,7 @@ public enum RootTab: Hashable, CaseIterable {
         case .plans: "Plans"
         case .mail: "Mail"
         case .messages: "Messages"
+        case .profile: "Profile"
         }
     }
 
@@ -100,6 +105,7 @@ public enum RootTab: Hashable, CaseIterable {
         case .plans: "plans"
         case .mail: "mail"
         case .messages: "messages"
+        case .profile: "profile"
         }
     }
 
@@ -114,6 +120,7 @@ public enum RootTab: Hashable, CaseIterable {
         case .plans: .calendar
         case .mail: .mail
         case .messages: .messageCircle
+        case .profile: .user
         }
     }
 
@@ -133,7 +140,8 @@ public enum RootTab: Hashable, CaseIterable {
     /// while the Mailbox is on (launch cut #10; founder decision 2026-11-13),
     /// then Pulse, and Moments and Plans while their switches are on. Pulse
     /// goes first instead for a person with no Home while "Pulse, reinvented"
-    /// is on for them (`pulseFirst`; founder decision 2026-11-30). Messages
+    /// is on for them (`pulseFirst`; founder decision 2026-11-30). Profile,
+    /// the person's own, is always last (founder decision 2026-12-03). Messages
     /// isn't on the bar: the chat button opens it (founder, 2026-11-08).
     static func barTabs(plans: Bool, moments: Bool = false, todayFirst: Bool = false, pulseFirst: Bool = false) -> [RootTab] {
         var tabs: [RootTab] = pulseFirst ? [pulseHome] : []
@@ -142,6 +150,7 @@ public enum RootTab: Hashable, CaseIterable {
         if !pulseFirst { tabs.append(pulseHome) }
         if moments { tabs.append(.moments) }
         if plans { tabs.append(.plans) }
+        tabs.append(.profile)
         return tabs
     }
 
@@ -204,6 +213,8 @@ public final class RootTabModel {
     public var todayReselected: UUID?
     /// Changes each time the tab with the feed (Nearby, or Pulse) is tapped again.
     public var pulseHomeReselected: UUID?
+    /// Changes each time the Profile tab is tapped again: your own page scrolls back to the top.
+    public var profileReselected: UUID?
     /// "Open your ballot" (Today, or Place's Today page): this Home's Your
     /// Place scrolls to its ballot card once, then clears it (as on Android).
     public var placeBallotHomeId: String?
@@ -646,7 +657,8 @@ public struct RootTabView: View {
                 if LaunchFeatures.personas { openFromMenu(.identityCenter) }
             },
             onBackToHub: { openFromMenu(.backToPlace) },
-            onOpenProfile: { showProfile = true },
+            // The name opens the Profile tab, on its top (founder, 2026-12-03).
+            onOpenProfile: openProfileTab,
             onSendChristmasCard: sendCard
         )
     }
@@ -814,6 +826,9 @@ extension RootTabView {
             })
         case .messages:
             AnyView(InboxTabRoot())
+        case .profile:
+            // Your own profile, the page the side menu's name opens, at the root of its own stack (founder, 2026-12-03).
+            AnyView(YouTabRoot(isTab: true))
         }
     }
 
@@ -829,7 +844,20 @@ extension RootTabView {
         if tab == .place, model.placeAtRoot { model.placeReselectedAtRoot = UUID() }
         if tab == .today { model.todayReselected = UUID() }
         if tab == RootTab.pulseHome { model.pulseHomeReselected = UUID() }
+        if tab == .profile { model.profileReselected = UUID() }
         model.reselection = RootTabReselection(tab: tab)
+    }
+
+    /// The Profile tab on your own page: from another tab it opens where you left it; from the Profile tab, back to
+    /// its top, as a second tap on the bar does.
+    func openProfileTab() {
+        model.showsNavigationMenu = false
+        if model.selected == .profile {
+            model.reselection = RootTabReselection(tab: .profile)
+            model.profileReselected = UUID()
+        } else {
+            model.selected = .profile
+        }
     }
 
     /// Where a selection that isn't on the bar lands. Mail (without the

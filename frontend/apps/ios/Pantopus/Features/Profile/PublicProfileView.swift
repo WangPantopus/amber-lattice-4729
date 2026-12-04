@@ -75,6 +75,8 @@ public struct PublicProfileView: View {
     let onOpenPost: @MainActor (String) -> Void
     /// The profile cover's ✕ (☰ → Your profile); nil when pushed (Back).
     let onClose: (@MainActor () -> Void)?
+    /// Your own profile as the bar's Profile tab (founder, 2026-12-03): ☰ leads the top bar.
+    let opensMenu: Bool
     /// Where your own profile's "Your account" rows go; nil asks the root to
     /// open the profile cover on that screen.
     let onOwnerDestination: (@MainActor (ProfileOwnerDestination) -> Void)?
@@ -97,6 +99,7 @@ public struct PublicProfileView: View {
         onOpenPost: @escaping @MainActor (String) -> Void = { _ in },
         previewAudience: ProfileAudience? = nil,
         onClose: (@MainActor () -> Void)? = nil,
+        opensMenu: Bool = false,
         onOwnerDestination: (@MainActor (ProfileOwnerDestination) -> Void)? = nil,
         expandMonthlyReceipt: Bool = false
     ) {
@@ -109,6 +112,7 @@ public struct PublicProfileView: View {
                 ?? PublicProfileViewModel(userId: userId, currentUserId: viewer, previewAudience: previewAudience)
         )
         self.onClose = onClose
+        self.opensMenu = opensMenu
         self.onOwnerDestination = onOwnerDestination
         self.expandMonthlyReceipt = expandMonthlyReceipt
         self.onBack = onBack
@@ -457,16 +461,21 @@ public struct PublicProfileView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            LoadingLayout(onBack: onBack)
+            LoadingLayout(leading: stateLeading, onBack: onBack)
         case let .loaded(payload):
             loadedLayout(payload)
         case let .error(message):
-            ErrorLayout(message: message, onBack: onBack) {
+            ErrorLayout(message: message, leading: stateLeading, onBack: onBack) {
                 Task { await viewModel.refresh() }
             }
         case .refused:
-            RefusedLayout(onBack: onBack)
+            RefusedLayout(leading: stateLeading, onBack: onBack)
         }
+    }
+
+    /// The top bar's lead while the page loads or can't: ☰ on the Profile tab, Back elsewhere.
+    private var stateLeading: ProfileTopBar.Leading {
+        opensMenu ? .menu : .back
     }
 
     @ViewBuilder
@@ -476,7 +485,7 @@ public struct PublicProfileView: View {
             // other answer draws today's page.
             switch page.state {
             case .loading:
-                LoadingLayout(onBack: onBack)
+                LoadingLayout(leading: stateLeading, onBack: onBack)
             case let .loaded(content):
                 sourcesLayout(payload, page: page, content: content)
             case .unavailable:
@@ -928,11 +937,12 @@ public struct PublicProfileView: View {
 /// The profile's shape while it loads: photo, name, trust line, bio, the two
 /// buttons, then the tabs.
 private struct LoadingLayout: View {
+    var leading: ProfileTopBar.Leading = .back
     let onBack: @MainActor () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            ProfileTopBar(onBack: onBack, moreLabel: "More", onMore: nil)
+            ProfileTopBar(leading: leading, onBack: onBack, moreLabel: "More", onMore: nil)
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 HStack(spacing: Spacing.s4) {
                     Shimmer(width: 84, height: 84, cornerRadius: 42)
@@ -968,12 +978,13 @@ private struct LoadingLayout: View {
 
 private struct ErrorLayout: View {
     let message: String
+    var leading: ProfileTopBar.Leading = .back
     let onBack: @MainActor () -> Void
     let onRetry: @MainActor () -> Void
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ProfileTopBar(onBack: onBack, moreLabel: "More", onMore: nil)
+            ProfileTopBar(leading: leading, onBack: onBack, moreLabel: "More", onMore: nil)
             EmptyState(
                 icon: .alertCircle,
                 headline: "Couldn't load this profile",
@@ -989,11 +1000,12 @@ private struct ErrorLayout: View {
 /// A profile its owner keeps to themselves ("Only you"), or one a block hides: said plainly, with no Try again,
 /// since reading it again can't open it. The top bar's back chevron leaves.
 private struct RefusedLayout: View {
+    var leading: ProfileTopBar.Leading = .back
     let onBack: @MainActor () -> Void
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ProfileTopBar(onBack: onBack, moreLabel: "More", onMore: nil)
+            ProfileTopBar(leading: leading, onBack: onBack, moreLabel: "More", onMore: nil)
             EmptyState(
                 icon: .lock,
                 headline: "This profile is private",
