@@ -112,6 +112,7 @@ extension ReinventedMapModel {
                 // Allowed, but no fix yet: the map follows the phone once it has one and stays where it is until then
                 // (never `.automatic`, which frames the map's own pins: `ReinventedMapStart`).
                 let stays = shownRegion.map { MapCameraPosition.region($0) } ?? position
+                start.onGlobe = false
                 withAnimation(.easeInOut(duration: 0.5)) { position = .userLocation(fallback: stays) }
             }
         }

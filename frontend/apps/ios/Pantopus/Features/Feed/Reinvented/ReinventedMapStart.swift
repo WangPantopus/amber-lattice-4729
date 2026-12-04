@@ -29,6 +29,9 @@ struct ReinventedMapOpening {
     /// It opened on the globe and may yet be taken to the person or their Home: the globe's own area is not read
     /// meanwhile, and the wider first look waits.
     var locating = false
+    /// It opened on the globe and no position has been set since: by the map itself (`left()`), or by the person's hand
+    /// (the position then says so). Kept as a fact of its own, never read back from the camera's numbers.
+    var onGlobe = false
     /// The lookup is out (one at a time).
     var looking = false
     /// The globe's rest, held back while `locating`.
@@ -94,6 +97,7 @@ extension ReinventedMapModel {
         let location = DeviceLocationProvider.shared
         start.withoutLocation = !location.isAuthorized
         guard position == Self.globeStart else { return }
+        start.onGlobe = true
         globe.startOnGlobe()
         start.locating = location.isAuthorized || !RootTabOrder.knownNoHome()
     }
@@ -105,7 +109,7 @@ extension ReinventedMapModel {
 
     /// Still on the globe it opened on: not moved by the person, nor taken anywhere by the map itself.
     var restsOnOpeningGlobe: Bool {
-        position == Self.globeStart
+        start.onGlobe && !position.positionedByUser
     }
 
     /// True while the opening globe waits to know where the map starts: its rest is kept for then. The lookup is started
@@ -135,6 +139,7 @@ extension ReinventedMapModel {
         start.held = nil
         let town = Self.townRegion(around: found.point)
         if UIAccessibility.isReduceMotionEnabled {
+            start.onGlobe = false
             position = .region(town)
         } else {
             fly(town, seconds: fromGlobe ? Self.flyInSeconds : 0.6)

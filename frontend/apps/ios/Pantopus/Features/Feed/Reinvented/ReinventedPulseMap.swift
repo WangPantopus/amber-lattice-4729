@@ -191,6 +191,7 @@ final class ReinventedMapModel {
     /// changes under it, and the map came to rest part of the way.
     func fly(_ target: MKCoordinateRegion, seconds: Double = 0.6) {
         landsBy = Date().addingTimeInterval(seconds + 0.25)
+        start.onGlobe = false
         withAnimation(.easeInOut(duration: seconds)) { position = .region(target) }
         if MapGlobe.widest(target.span) <= MapGlobe.leaveSpan { globe.coverLanding(in: seconds) }
     }
