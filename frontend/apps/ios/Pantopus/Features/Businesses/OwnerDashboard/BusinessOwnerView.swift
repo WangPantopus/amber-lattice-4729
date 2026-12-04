@@ -148,6 +148,7 @@ public struct BusinessOwnerView: View {
                         onOpenInvoices: onOpenInvoices,
                         onOpenLegal: onOpenLegal,
                         canViewMoney: viewModel.canViewMoney,
+                        foundingMoneyText: viewModel.foundingMoneyText,
                         onOpenMoney: onOpenMoney,
                         onOpenClaim: claimFlags.claim && !payload.isVerified && payload.allows("profile.edit")
                             ? onOpenClaim : nil,
@@ -257,6 +258,7 @@ struct OwnerEditFrame: View {
     var onOpenLegal: @MainActor () -> Void = {}
     /// Wave A — the Money hub row, when `GET …/money` says `can_view`.
     var canViewMoney = false
+    var foundingMoneyText: String?
     var onOpenMoney: @MainActor () -> Void = {}
     /// The claim banner, for an unverified page while `business_claim` is on; nil hides it.
     var onOpenClaim: (@MainActor () -> Void)?
@@ -331,6 +333,7 @@ struct OwnerEditFrame: View {
             if let offer = content.foundingOffer, content.access.isOwner == true {
                 FoundingOfferBanner(
                     offer: offer,
+                    moneyText: foundingMoneyText,
                     onClaim: onClaimFounding,
                     onDismiss: onDismissFounding
                 )

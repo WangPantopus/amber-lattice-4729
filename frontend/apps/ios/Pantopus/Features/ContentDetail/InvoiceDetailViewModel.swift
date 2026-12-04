@@ -170,11 +170,18 @@ public final class InvoiceDetailViewModel {
         let isPaid = invoice.status == "paid"
         let isVoid = invoice.status == "void"
         let total = quote.flatMap { $0.totalText.isEmpty ? nil : $0.totalText } ?? money(invoice.totalCents)
-        let businessName = invoice.business?.displayName ?? "Business"
+        let businessName = invoice.askerName
+        // A person's request (money loop) comes from a person, not a business.
+        let isRequest = invoice.isPersonRequest
 
         var modules: [ContentDetailModule] = [
             .fromTo(ContentDetailFromTo(
-                from: ContentDetailParty(label: "From", name: businessName, sub: "Business", accent: .business),
+                from: ContentDetailParty(
+                    label: "From",
+                    name: businessName,
+                    sub: isRequest ? "Request" : "Business",
+                    accent: isRequest ? .personal : .business
+                ),
                 to: ContentDetailParty(label: "To", name: "You", sub: "Personal", accent: .personal)
             ))
         ]
@@ -185,7 +192,7 @@ public final class InvoiceDetailViewModel {
                 tone: .success,
                 icon: .checkCircle,
                 iconTone: .successOutline,
-                title: "Invoice paid",
+                title: isRequest ? "Paid" : "Invoice paid",
                 subtitle: paidSubtitle(invoice),
                 subtitleMono: false
             )))
@@ -196,11 +203,12 @@ public final class InvoiceDetailViewModel {
                 tone: .neutral,
                 icon: .xCircle,
                 iconTone: .primary,
-                title: "This invoice has been voided",
+                title: voidTitle(invoice),
                 subtitle: nil
             )))
         }
         modules.append(lineItemsModule(invoice, isPaid: isPaid, quote: quote, total: total))
+        if !isPaid, !isVoid, let noFee = noFeeModule(quote) { modules.append(noFee) }
         if let memo = invoice.memo?.trimmingCharacters(in: .whitespacesAndNewlines), !memo.isEmpty {
             modules.append(.description(ContentDetailDescription(
                 title: "Note from sender",
@@ -231,7 +239,7 @@ public final class InvoiceDetailViewModel {
             .map { $0.description.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         if named.count == 1, let only = named.first { return only }
-        return "Invoice from \(businessName)"
+        return invoice.isPersonRequest ? "Request from \(businessName)" : "Invoice from \(businessName)"
     }
 
     private static func monoId(_ invoice: BusinessInvoiceDTO) -> String {
@@ -307,34 +315,6 @@ public final class InvoiceDetailViewModel {
             totalValue: total,
             totalTone: isPaid ? .success : .primary
         ))
-    }
-
-    private static func dock(
-        _ invoice: BusinessInvoiceDTO,
-        total: String,
-        isPaid: Bool,
-        isVoid: Bool,
-        asksForTip: Bool = false
-    ) -> ContentDetailDock {
-        if isPaid {
-            return ContentDetailDock(
-                secondary: ContentDetailDockButton(label: "Share", icon: .share),
-                primary: ContentDetailDockButton(label: "Paid in full", icon: .checkCircle, enabled: false)
-            )
-        }
-        if isVoid {
-            return ContentDetailDock(
-                primary: ContentDetailDockButton(label: "Invoice voided", icon: .xCircle, enabled: false)
-            )
-        }
-        if isPayable(invoice.status) {
-            return ContentDetailDock(
-                primary: ContentDetailDockButton(label: asksForTip ? "Add a tip and pay" : "Pay \(total)", icon: .creditCard)
-            )
-        }
-        return ContentDetailDock(
-            primary: ContentDetailDockButton(label: "Not payable yet", icon: .clock, enabled: false)
-        )
     }
 
     private static func paidSubtitle(_ invoice: BusinessInvoiceDTO) -> String? {

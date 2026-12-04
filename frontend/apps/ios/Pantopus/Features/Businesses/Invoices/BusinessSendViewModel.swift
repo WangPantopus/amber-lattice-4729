@@ -88,7 +88,16 @@ public final class BusinessSendViewModel {
     public private(set) var isSending = false
     public private(set) var sendError: String?
 
-    private let api: APIClient
+    // MARK: What the money is (money loop, step 2)
+
+    /// The server's quote for the draft as typed: what the customer pays, what
+    /// Pantopus keeps and why, the card fee, what you get, when it is paid
+    /// out. Nil until the draft has an amount; never computed here.
+    public internal(set) var quote: MoneySendQuoteDTO?
+    public internal(set) var quoteError: String?
+    var quoteTask: Task<Void, Never>?
+
+    let api: APIClient
     private var recipientSearchTask: Task<Void, Never>?
     private var recipientSearchSequence = 0
     /// A retry of the same draft (a lost reply, a second tap) keeps its
@@ -247,10 +256,12 @@ public final class BusinessSendViewModel {
     // MARK: - Parsing the draft
 
     /// The typed lines as integer cents, or an error sentence.
-    private func parsedLineItems() -> Result<[CreateBusinessInvoiceLineItem], DraftError> {
+    /// The quote reads the amounts before a description is typed.
+    func parsedLineItems(allowingBlankDescriptions: Bool = false) -> Result<[CreateBusinessInvoiceLineItem], DraftError> {
         var parsed: [CreateBusinessInvoiceLineItem] = []
         for (index, item) in lineItems.enumerated() {
-            let description = item.description.trimmingCharacters(in: .whitespacesAndNewlines)
+            var description = item.description.trimmingCharacters(in: .whitespacesAndNewlines)
+            if allowingBlankDescriptions, description.isEmpty { description = "Line \(index + 1)" }
             let amount = item.amount.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !description.isEmpty, !amount.isEmpty else {
                 return .failure(DraftError("Complete the description and amount for line \(index + 1), or remove it."))
@@ -269,7 +280,7 @@ public final class BusinessSendViewModel {
     }
 
     /// The tax line in cents; nil when blank. Fails on an unreadable amount.
-    private func parsedTax() -> Result<Int?, DraftError> {
+    func parsedTax() -> Result<Int?, DraftError> {
         guard offersTipsAndTax else { return .success(nil) }
         let text = taxText.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return .success(nil) }

@@ -202,14 +202,15 @@ public final class BusinessMoneyViewModel {
     /// For the owner screen's "Money" row: the web's `moneyHubOn` (can view,
     /// and a money switch is on), false on a refusal, nil when the read failed
     /// otherwise (keep what's shown).
-    nonisolated static func canView(businessId: String, client: APIClient) async -> Bool? {
+    /// Also the founding banner's words from the server's fee rule (`founding_text`).
+    nonisolated static func canView(businessId: String, client: APIClient) async -> (canView: Bool?, foundingText: String?) {
         do {
             let access: BusinessMoneyAccessDTO = try await client.request(BusinessMoneyEndpoints.money(businessId: businessId))
-            return access.hubIsOn
+            return (access.hubIsOn, access.feeRule?.foundingText)
         } catch {
             switch error as? APIError {
-            case .forbidden, .notFound: return false
-            default: return nil
+            case .forbidden, .notFound: return (false, nil)
+            default: return (nil, nil)
             }
         }
     }
