@@ -61,7 +61,14 @@ struct ReinventedPulseList: View {
             )
             .padding(.top, Spacing.s5)
         case .loaded:
-            list.modifier(ReinventedCardSurfaces(cards: model.cards))
+            VStack(spacing: 0) {
+                // "Back to where I am" (2026-12-04) stays over the list: as a row at its top it was added above the
+                // first row on screen and stayed scrolled out of sight.
+                if model.reach == "around", let onBackToOwnPlace {
+                    ReinventedOwnPlaceChip(action: onBackToOwnPlace).padding(.bottom, Spacing.s2)
+                }
+                list.modifier(ReinventedCardSurfaces(cards: model.cards))
+            }
         }
     }
 
@@ -109,9 +116,6 @@ struct ReinventedPulseList: View {
                 // "See what's near me" (2026-11-30): no Home and no location shared yet; the location is asked on a tap.
                 if let nearMeMap, ReinventedNearMeChip.offered(reach: model.reach) {
                     ReinventedNearMeChip(map: nearMeMap).padding(.horizontal, Spacing.s3)
-                }
-                if model.reach == "around", let onBackToOwnPlace {
-                    ReinventedOwnPlaceChip(action: onBackToOwnPlace).padding(.horizontal, Spacing.s3)
                 }
                 // The place searched in the lens, at the top of its list (2026-11-29).
                 if model.reach == "around", let place = ReinventedSearchedPlace.shared.place {

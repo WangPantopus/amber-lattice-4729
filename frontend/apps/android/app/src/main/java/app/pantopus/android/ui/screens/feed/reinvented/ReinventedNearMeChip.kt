@@ -112,12 +112,14 @@ internal fun ReinventedNearMeChip(onFound: (ReinventedPoint) -> Unit) {
 
 /**
  * "Back to where I am" (founder, 2026-12-04). The list at full height keeps the part of the map the person left it on;
- * when that is away from their own place, this chip at the list's top takes the map and the list back there. As on
+ * when that is away from their own place, this chip over the list takes the map and the list back there. As on
  * iPhone (`ReinventedOwnPlaceChip`).
  */
 @Composable
 internal fun ReinventedOwnPlaceChip(onClick: () -> Unit) {
-    LocateChip("Back to where I am", "reinventedPulse.ownPlace", enabled = true, onClick = onClick)
+    Box(Modifier.padding(bottom = Spacing.s2)) {
+        LocateChip("Back to where I am", "reinventedPulse.ownPlace", enabled = true, onClick = onClick)
+    }
 }
 
 /** The chip's look: the locate mark and its words on a tinted pill, in the middle of its row. */

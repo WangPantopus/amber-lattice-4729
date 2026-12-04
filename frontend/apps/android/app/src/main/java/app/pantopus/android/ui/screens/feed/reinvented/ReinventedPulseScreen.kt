@@ -504,20 +504,16 @@ private fun rememberSearchedPlace(
     return searched
 }
 
-/**
- * The following list's top: the place searched (2026-11-29) over Alive right now. With none, and the map covered
- * ([back]: the full list kept a part of the map away from the person's own place, 2026-12-04), "Back to where I am".
- */
+/** The following list's top: the place searched (2026-11-29) over Alive right now. */
 private fun followTop(
     searched: ReinventedSearchedPlace?,
     onClearPlace: () -> Unit,
-    back: Boolean,
     strip: (@Composable () -> Unit)?,
 ): (@Composable () -> Unit)? {
-    if (searched == null && !back) return strip
+    if (searched == null) return strip
     return {
         Column {
-            if (searched != null) ReinventedPlaceRow(searched, onClearPlace) else ReinventedOwnPlaceChip(onClearPlace)
+            ReinventedPlaceRow(searched, onClearPlace)
             strip?.invoke()
         }
     }
@@ -593,22 +589,26 @@ private fun ReinventedFollowPane(
     // The plans' tickets on the part of the map the list follows: its empty note names them (the list holds none).
     val followNow by pane.follow.state.collectAsStateWithLifecycle()
     val plansHere = reinventedPlansIn(mapNow.items, followNow.box)
-    Box(modifier.pullRefresh(pull)) {
-        ReinventedFollowList(
-            pane.follow,
-            nowMs,
-            listState,
-            listActions,
-            plansHere = plansHere,
-            top =
-                followTop(
-                    searched,
-                    pane.onClearPlace,
-                    back = !mapVisible,
-                    strip?.takeIf { !it.isEmpty }?.let { alive -> { ReinventedAliveStrip(alive, stripActions) } },
-                ),
-        )
-        PullRefreshIndicator(false, pull, Modifier.align(Alignment.TopCenter))
+    Column(modifier) {
+        // "Back to where I am" (2026-12-04) stays over the list: the map is covered and no place is searched, so the full
+        // list is here only because the map was left away from the person's own place.
+        if (!mapVisible && searched == null) ReinventedOwnPlaceChip(pane.onClearPlace)
+        Box(Modifier.weight(1f).pullRefresh(pull)) {
+            ReinventedFollowList(
+                pane.follow,
+                nowMs,
+                listState,
+                listActions,
+                plansHere = plansHere,
+                top =
+                    followTop(
+                        searched,
+                        pane.onClearPlace,
+                        strip?.takeIf { !it.isEmpty }?.let { alive -> { ReinventedAliveStrip(alive, stripActions) } },
+                    ),
+            )
+            PullRefreshIndicator(false, pull, Modifier.align(Alignment.TopCenter))
+        }
     }
 }
 

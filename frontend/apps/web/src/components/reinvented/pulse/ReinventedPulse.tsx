@@ -2006,6 +2006,16 @@ export default function ReinventedPulse() {
         scrollerRef={scroller}
         busy={list.isFetching}
       >
+          {/* "Back to where I am" (2026-12-04): the full list kept a part of the map away from the person's own place. It
+              stays at the top of the list as the rows scroll under it. */}
+          {view === 'pulse' && reach === 'around' && !mapOpen && away && !searched && (
+            <div className="rp-near-me rp-own-place">
+              <button type="button" className="rp-button" data-testid="reinvented-own-place" onClick={() => clearSearched(true)}>
+                <LocateFixed size={16} aria-hidden />
+                Back to where I am
+              </button>
+            </div>
+          )}
           {view === 'atlas' && account ? (
             <AtlasView
               account={account}
@@ -2144,15 +2154,6 @@ export default function ReinventedPulse() {
                     {locating === 'busy' ? 'Finding where you are…' : 'See what’s near me'}
                   </button>
                   {locating === 'refused' && <p className="rp-muted">Your browser didn’t share your location. You can allow it in its settings.</p>}
-                </div>
-              )}
-              {/* "Back to where I am" (2026-12-04): the full list kept a part of the map away from the person's own place. */}
-              {reach === 'around' && !mapOpen && away && !searched && (
-                <div className="rp-near-me">
-                  <button type="button" className="rp-button" data-testid="reinvented-own-place" onClick={() => clearSearched(true)}>
-                    <LocateFixed size={16} aria-hidden />
-                    Back to where I am
-                  </button>
                 </div>
               )}
               {placePill('rp-place-pill rp-place-row')}
