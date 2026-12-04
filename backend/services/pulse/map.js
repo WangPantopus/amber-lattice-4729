@@ -240,6 +240,18 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
   return filters ? filtered(answer, userId, filters) : answer;
 }
 
+/**
+ * The map's answer with nothing on it, in the shape `mapFor` gives (routes/reinvented.js: an iPhone build that frames its
+ * own pins is given none far out).
+ */
+async function emptyFor(user, { time = 'live', filters = null } = {}) {
+  const [heights, float] = await Promise.all([store.heightsOn(user), store.floatOn(user)]);
+  return {
+    time, rings: [], marks: [], tickets: [], kept: [], guess_spots: [], heights_on: heights, float_on: float,
+    ...(filters ? filtersOf.echo(filters) : {}),
+  };
+}
+
 /** GET /api/reinvented/strip for `user` (CONTRACT 6c): Live from here, plans starting soon, people you know. */
 async function stripFor(user, { latitude = null, longitude = null } = {}) {
   const userId = user.id;
@@ -286,4 +298,4 @@ async function stripFor(user, { latitude = null, longitude = null } = {}) {
   return { live_here: liveHere, plans_soon: plansSoon, people };
 }
 
-module.exports = { mapFor, stripFor, TIMES, BACK, FORWARD, ruleFor, zoneOf, keptThumbs, keptPreview };
+module.exports = { mapFor, emptyFor, stripFor, TIMES, BACK, FORWARD, ruleFor, zoneOf, keptThumbs, keptPreview };

@@ -100,6 +100,18 @@ router.get('/list', async (req, res) => {
   }
 });
 
+// The App Store's iPhone 2.2.0 freezes when its map, opened without a fix from the phone, is given pins for the far-out
+// view it opens on: there it frames its own pins, which are groups worked out from the zoom, and for some sets of pins
+// that never settles (2026-12-03). A build with the repair says `far=1`. An iPhone build that doesn't is given no pins
+// and no beams while its map is the globe (wider than FAR_OUT_DEGREES either way, the app's own `MapGlobe.enterSpan`),
+// which is the only view it frames by itself. Closer in, and for every other app, nothing changes.
+const FAR_OUT_DEGREES = 6;
+
+function framesItsOwnPins(req, box, far) {
+  if (far || !/^ios-/i.test(String(req.get('x-client-platform') || ''))) return false;
+  return Math.max(box.north - box.south, box.east - box.west) > FAR_OUT_DEGREES;
+}
+
 // The map's box, as GET /api/moments/map takes it.
 const mapSchema = Joi.object({
   south: Joi.number().min(-90).max(90).required(),
@@ -107,6 +119,7 @@ const mapSchema = Joi.object({
   north: Joi.number().min(-90).max(90).required(),
   east: Joi.number().min(-180).max(180).required(),
   zoom: Joi.number().min(0).max(25),
+  far: Joi.boolean().truthy('1').falsy('0'),
   time: Joi.string().valid(...pulseMap.TIMES).default('live'),
   // Filters (CONTRACT 10a); the map's `time` is its When.
   kinds: Joi.string().max(80),
@@ -122,11 +135,12 @@ router.get('/map', async (req, res) => {
   try {
     const { error, value } = mapSchema.validate(req.query || {}, { abortEarly: true, stripUnknown: true });
     if (error) return res.status(400).json({ error: error.details[0].message.replace(/"/g, ''), code: 'MAP_INVALID' });
-    const { time, zoom: _zoom, kinds: _k, when: _w, from: _f, shared: _sh, state: _s, since: _si, ...box } = value;
+    const { time, zoom: _zoom, far, kinds: _k, when: _w, from: _f, shared: _sh, state: _s, since: _si, ...box } = value;
     if (box.south >= box.north || box.west >= box.east) {
       return res.status(400).json({ error: 'Send a map area with south < north and west < east.', code: 'MAP_INVALID' });
     }
     const filters = pulseFilters.parse(req.query, { forMap: true, code: 'MAP_INVALID' });
+    if (framesItsOwnPins(req, box, far)) return res.json(await pulseMap.emptyFor(req.user, { time, filters }));
     res.json(await pulseMap.mapFor(req.user, box, { time, ...(filters ? { filters } : {}) }));
   } catch (error) {
     sendError(res, error, 'map');
@@ -1092,6 +1106,7 @@ const beamsSchema = Joi.object({
   north: Joi.number().min(-90).max(90).required(),
   east: Joi.number().min(-180).max(180).required(),
   zoom: Joi.number().min(0).max(25),
+  far: Joi.boolean().truthy('1').falsy('0'),
 });
 
 /** GET /beams — the map's box: where three or more live photos by three or more people all point. */
@@ -1099,10 +1114,11 @@ router.get('/beams', async (req, res) => {
   try {
     const { error, value } = beamsSchema.validate(req.query || {}, { abortEarly: true, stripUnknown: true });
     if (error) return res.status(400).json({ error: error.details[0].message.replace(/"/g, ''), code: 'BEAMS_INVALID' });
-    const { zoom: _zoom, ...box } = value;
+    const { zoom: _zoom, far, ...box } = value;
     if (box.south >= box.north || box.west >= box.east) {
       return res.status(400).json({ error: 'Send a map area with south < north and west < east.', code: 'BEAMS_INVALID' });
     }
+    if (framesItsOwnPins(req, box, far)) return res.json({ beams: [] });
     return res.json(await liveBeams.beamsIn(req.user, box));
   } catch (error) {
     return sendError(res, error, 'beams');
