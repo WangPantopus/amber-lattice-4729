@@ -646,44 +646,6 @@ public struct RootTabView: View {
         model.selected = destination == .pulse ? .place : .nearby
     }
 
-    /// The side menu over every tab (founder decision 2026-10-20). Its pill
-    /// drops down the switcher (founder, 2026-12-03): Personal, each Home and
-    /// each Business. A Home or Business opens its overview in the Place
-    /// stack and the menu's rows become that Home's or Business's; Personal
-    /// returns to Place. The person's own profile is the Profile tab's.
-    private var navigationMenu: some View {
-        // "Send a Christmas card" above Manage while cards are open (TABCARD).
-        let sendCard: (@MainActor () -> Void)? = cardDoors.isOpen ? sendChristmasCardFromMenu : nil
-        return NavigationDrawerView(
-            viewModel: drawerModel,
-            isPresented: Binding(
-                get: { model.showsNavigationMenu },
-                set: { model.showsNavigationMenu = $0 }
-            ),
-            onSelect: { destination in openFromMenu(.open(destination, context: drawerModel.context)) },
-            onSwitch: switchFromMenu,
-            onBackToHub: {
-                drawerModel.pick(.personal)
-                openFromMenu(.backToPlace)
-            },
-            onSwitcherOpened: { Task { await drawerModel.loadSwitchTargets() } },
-            onSendChristmasCard: sendCard
-        )
-    }
-
-    /// A pick in the menu's switcher.
-    private func switchFromMenu(_ choice: NavigationDrawerSwitchChoice) {
-        switch choice {
-        case .personal: openFromMenu(.backToPlace)
-        case .home: openFromMenu(.open(.homeOverview, context: drawerModel.context))
-        case .business: openFromMenu(.open(.businessOverview, context: drawerModel.context))
-        case .addHome:
-            model.showsNavigationMenu = false
-            startAddingHome()
-        case .addBusiness: openFromMenu(.open(.createBusiness))
-        }
-    }
-
     /// The side menu's "Send a Christmas card": the send flow, in the Mail tab.
     private func sendChristmasCardFromMenu() {
         model.showsNavigationMenu = false
@@ -748,6 +710,48 @@ public struct RootTabView: View {
         case .place: model.placeAtRoot && !model.placeVerifySheetUp && addHomeRequest == nil
         case .today: true
         default: false
+        }
+    }
+}
+
+// MARK: - The side menu
+
+extension RootTabView {
+    /// The side menu over every tab (founder decision 2026-10-20). Its pill
+    /// drops down the switcher (founder, 2026-12-03): Personal, each Home and
+    /// each Business. A Home or Business opens its overview in the Place
+    /// stack and the menu's rows become that Home's or Business's; Personal
+    /// returns to Place. The person's own profile is the Profile tab's.
+    private var navigationMenu: some View {
+        // "Send a Christmas card" above Manage while cards are open (TABCARD).
+        let sendCard: (@MainActor () -> Void)? = cardDoors.isOpen ? sendChristmasCardFromMenu : nil
+        return NavigationDrawerView(
+            viewModel: drawerModel,
+            isPresented: Binding(
+                get: { model.showsNavigationMenu },
+                set: { model.showsNavigationMenu = $0 }
+            ),
+            onSelect: { destination in openFromMenu(.open(destination, context: drawerModel.context)) },
+            onSwitch: switchFromMenu,
+            onBackToHub: {
+                drawerModel.pick(.personal)
+                openFromMenu(.backToPlace)
+            },
+            onSwitcherOpened: { Task { await drawerModel.loadSwitchTargets() } },
+            onSendChristmasCard: sendCard
+        )
+    }
+
+    /// A pick in the menu's switcher.
+    private func switchFromMenu(_ choice: NavigationDrawerSwitchChoice) {
+        switch choice {
+        case .personal: openFromMenu(.backToPlace)
+        case .home: openFromMenu(.open(.homeOverview, context: drawerModel.context))
+        case .business: openFromMenu(.open(.businessOverview, context: drawerModel.context))
+        case .addHome:
+            model.showsNavigationMenu = false
+            startAddingHome()
+        case .addBusiness: openFromMenu(.open(.createBusiness))
         }
     }
 }

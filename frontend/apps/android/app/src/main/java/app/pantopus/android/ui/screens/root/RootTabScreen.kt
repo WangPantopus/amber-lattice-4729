@@ -3658,6 +3658,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             drawerSwitcherOpen = open
                             if (open) switcher.refresh()
                         },
+                        personalName = currentHandle,
                         homes = switcherState.homes,
                         businesses = switcherState.businesses,
                         homesLoaded = switcherState.homesLoaded,

@@ -49,6 +49,8 @@ data class NavigationDrawerSwitcher(
     /** Dropped down (it replaces the rows); the host folds it when the menu closes. */
     val open: Boolean = false,
     val onOpenChange: (Boolean) -> Unit = {},
+    /** The person's name, under the Personal row whichever context the menu is on. */
+    val personalName: String = "",
     val homes: List<NavigationDrawerSwitchTarget> = emptyList(),
     val businesses: List<NavigationDrawerSwitchTarget> = emptyList(),
     /** Each list was read once: until then no "Add" row shows for it. */
@@ -64,12 +66,11 @@ internal fun SwitcherList(
     onSwitch: (NavigationDrawerSwitchChoice) -> Unit,
 ) {
     Column(modifier = Modifier.testTag("navDrawer.switcher")) {
-        val personalName = (context as? NavigationDrawerContext.Personal)?.name
         SwitchRow(
             choice = NavigationDrawerSwitchChoice.Personal,
             pillar = NavigationDrawerPillar.Personal,
             title = "Personal",
-            subtitle = personalName?.ifBlank { null } ?: "You",
+            subtitle = switcher.personalName.ifBlank { "You" },
             picked = context.isPicked(NavigationDrawerSwitchChoice.Personal),
             onSwitch = onSwitch,
         )
