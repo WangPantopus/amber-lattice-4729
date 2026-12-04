@@ -154,7 +154,9 @@ function normalize(params) {
   // Phase 3 §7.4: the person asked for it (a follow-up). Suggestions, a mute and the day's cap don't stop it.
   const requested = params.requested === true;
   if (requested && target.kind !== 'follow_up') throw new TypeError('sendNudge: only follow-ups are requested');
-  return { ...target, title, body, message, expiresAt, cards, pickup, requested };
+  // Where the notification opens: the assistant's conversation, unless the caller names one of the apps' screens.
+  const link = typeof params.link === 'string' && params.link.startsWith('pantopus://') ? params.link : null;
+  return { ...target, title, body, message, expiresAt, cards, pickup, requested, link };
 }
 
 // ─── Checks ────────────────────────────────────────────────────────────────
@@ -489,7 +491,7 @@ async function deliver(nudge, { window }) {
     title: nudge.title,
     body: nudge.body,
     icon: ICON,
-    link: `${linkFor('assistant')}?nudge=${notificationId}`,
+    link: nudge.link || `${linkFor('assistant')}?nudge=${notificationId}`,
     metadata: {
       kind,
       conversation_id: conversation.id,
@@ -599,6 +601,9 @@ async function sendBrief({ userId, date, lines, pushLines = lines, cards = [], e
     message: lines.join('\n'),
     card: cards,
     expiresAt,
+    // Today's At home, where the long brief is (founder, December 4): a brief with an action card opens the
+    // conversation instead, where its cards are.
+    ...(cards.length ? {} : { link: linkFor('today') }),
   });
 }
 
