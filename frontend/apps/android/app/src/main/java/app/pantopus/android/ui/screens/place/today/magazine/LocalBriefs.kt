@@ -47,15 +47,16 @@ val LocalBriefDto.readerLink: String get() = link?.takeIf { it.isNotBlank() } ?:
  * At home's "Top local briefs around you" from the shown place's own edition (coordinator's parity decision, 2026-12-03,
  * as iOS): its lead and its top row, never a muted topic ([pendingMuted]: those muted a moment ago, before the server's
  * next read says so). A saved place or an area shows its own top two, not the hub's. The Morning and Evening Briefing
- * rows keep the briefing's own `local_briefs`.
+ * rows keep the briefing's own `local_briefs`. A story Today's long brief already lists ([leaveOut]) isn't listed again.
  */
 fun localBriefsOf(
     magazine: AroundYouMagazineDto,
     pendingMuted: Set<String>?,
+    leaveOut: Set<String> = emptySet(),
 ): List<LocalBriefDto> {
     val muted = pendingMuted ?: magazine.mutedTopics.toSet()
     return (listOfNotNull(magazine.lead) + magazine.stories)
-        .filter { it.topic !in muted && it.headline.isNotBlank() }
+        .filter { it.topic !in muted && it.headline.isNotBlank() && it.id !in leaveOut }
         .distinctBy { it.id }
         .take(TOP_LOCAL_BRIEFS)
         .map { story ->

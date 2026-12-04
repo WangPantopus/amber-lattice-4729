@@ -228,7 +228,16 @@ fun TodayTabScreen(
     // At home's "Top local briefs around you": the shown place's own edition, its lead and top row (muted topics left out,
     // those muted a moment ago too), so a saved place or an area shows its own, and they follow the pull and the mutes.
     val shownEdition = aroundPage?.magazine
-    val localBriefs = remember(shownEdition, pendingMuted) { shownEdition?.let { localBriefsOf(it, pendingMuted) }.orEmpty() }
+    // Today's long brief (2026-12-04): in place of the summary, with its once-only question. The stories it lists aren't
+    // listed again under it.
+    val dayBrief by viewModel.dayBrief.collectAsStateWithLifecycle()
+    val briefQuestion by viewModel.briefQuestion.collectAsStateWithLifecycle()
+    val briefStoryIds by viewModel.briefStoryIds.collectAsStateWithLifecycle()
+    val listedInBrief = briefStoryIds.takeIf { dayBrief?.shows == true }.orEmpty()
+    val localBriefs =
+        remember(shownEdition, pendingMuted, listedInBrief) {
+            shownEdition?.let { localBriefsOf(it, pendingMuted, listedInBrief) }.orEmpty()
+        }
     val magazineList = rememberLazyListState()
     // A reader handed its story back to the split (see TodayTabViewModel.handOverStory): Around you shows it.
     val showAround by viewModel.showAround.collectAsStateWithLifecycle()
@@ -498,6 +507,18 @@ fun TodayTabScreen(
                                                                 DeepLinkRouter.handle(brief.readerLink)
                                                             }
                                                         },
+                                                        modifier = Modifier.padding(top = 12.dp),
+                                                    )
+                                                }
+                                            },
+                                        dayBrief =
+                                            dayBrief?.takeIf { it.shows }?.let { brief ->
+                                                {
+                                                    TodayDayBriefCard(
+                                                        brief = brief,
+                                                        questionUi = briefQuestion,
+                                                        onReopen = viewModel::reopenBriefQuestion,
+                                                        onAnswer = viewModel::answerBriefQuestion,
                                                         modifier = Modifier.padding(top = 12.dp),
                                                     )
                                                 }

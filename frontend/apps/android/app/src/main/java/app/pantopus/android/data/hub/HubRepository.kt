@@ -2,6 +2,7 @@ package app.pantopus.android.data.hub
 
 import app.pantopus.android.data.api.models.hub.BriefingDeliveryResponse
 import app.pantopus.android.data.api.models.hub.HubDiscoveryResponse
+import app.pantopus.android.data.api.models.hub.HubTodayBriefResponse
 import app.pantopus.android.data.api.models.hub.HubTodayPayload
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
@@ -18,6 +19,12 @@ class HubRepository
     ) {
         /** `GET /api/hub/today` (typed) — backs the full-screen Today briefing. */
         suspend fun todayDetail(): NetworkResult<HubTodayPayload> = safeApiCall { api.todayDetail() }
+
+        /** `GET /api/hub/today/brief` — Today's long brief about a home or a saved place, and the stories it lists. */
+        suspend fun todayBrief(
+            homeId: String?,
+            savedPlaceId: String?,
+        ): NetworkResult<HubTodayBriefResponse> = safeApiCall { api.todayBrief(homeId, savedPlaceId) }
 
         /** `GET /api/hub/briefings/:id` — a stored Morning/Evening Briefing. */
         suspend fun briefingDelivery(id: String): NetworkResult<BriefingDeliveryResponse> = safeApiCall { api.briefingDelivery(id) }
