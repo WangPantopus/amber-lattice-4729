@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.connect.ConnectRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.wallet.WalletRepository
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -334,7 +335,6 @@ class WalletViewModel
             const val WITHDRAWAL_REVIEW_MESSAGE =
                 "This withdrawal needs support review. Do not start a new withdrawal for this money."
 
-            private const val CENTS_PER_DOLLAR = 100.0
 
             /**
              * Parse the decimal-pad string into integer cents, mirroring RN's
@@ -346,12 +346,13 @@ class WalletViewModel
                 raw: String,
                 availableCents: Long,
             ): WithdrawAmount {
-                val cleaned = raw.replace("$", "").replace(",", "").trim()
-                val dollars = cleaned.toDoubleOrNull()
-                if (dollars == null || dollars <= 0.0) {
+                // Read as text into whole cents, by the rule every money screen uses: "1,234.50" is thousands,
+                // "12,50" (a comma-decimal keypad) is $12.50, and a third decimal is not an amount. Deleting every
+                // comma and reading a float turned "12,50" into $1,250.00.
+                val cents = MoneyText.centsFromDollars(raw)?.toLong()
+                if (cents == null || cents <= 0L) {
                     return WithdrawAmount.Invalid("Please enter a valid amount to withdraw.")
                 }
-                val cents = Math.round(dollars * CENTS_PER_DOLLAR)
                 if (cents < MIN_WITHDRAW_CENTS) {
                     return WithdrawAmount.Invalid("The minimum withdrawal is \$1.00.")
                 }

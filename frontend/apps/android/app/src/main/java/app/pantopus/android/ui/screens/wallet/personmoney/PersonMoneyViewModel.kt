@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.money.PersonPayDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
+import app.pantopus.android.data.businesses.confirmRefusal
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.money.MoneyRepository
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
@@ -280,8 +281,15 @@ class PersonMoneyViewModel
                 CheckoutOutcome.Paid -> {
                     payingInvoiceId = null
                     viewModelScope.launch {
-                        // A failed confirm is not a failed payment: Stripe's webhook settles it too.
-                        invoices.confirmInvoicePayment(invoiceId)
+                        // The server may refuse at this moment (a total would be passed): nothing was taken
+                        // then, and its sentence says so. Any other failed confirm is not a failed payment:
+                        // Stripe's webhook settles it too.
+                        val confirmed = invoices.confirmInvoicePayment(invoiceId)
+                        val refusal = (confirmed as? NetworkResult.Failure)?.error?.confirmRefusal()
+                        if (refusal != null) {
+                            _error.value = refusal
+                            return@launch
+                        }
                         reset()
                         _events.emit(PersonMoneyEvent.Done("Paid."))
                     }
