@@ -79,7 +79,7 @@ struct ChatMoneySheets: ViewModifier {
                     onSetUpPayouts: {
                         presenter.personMoney = nil
                         onLeave()
-                        open("pantopus://settings/payments")
+                        open("pantopus://wallet")
                     }
                 )
                 .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)

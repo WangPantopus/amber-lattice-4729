@@ -79,12 +79,13 @@ public final class PersonMoneyViewModel: Identifiable {
 
     /// My payouts aren't set up: a request can't go out yet ("Set up payouts first").
     public var needsPayouts: Bool {
-        mode == .request && !people.canRequest && people.requestBlocked?.code == "PAYOUTS_NOT_READY"
+        // The server may answer `can_request: true` beside this refusal: the refusal wins.
+        mode == .request && people.requestBlocked?.code == "PAYOUTS_NOT_READY"
     }
 
     /// They can't take payments yet: the server's "Sam can't take payments yet."
     public var cannotReceiveText: String? {
-        guard mode == .pay, !people.canPay, people.payBlocked?.code == "THEY_CANNOT_RECEIVE" else { return nil }
+        guard mode == .pay, people.payBlocked?.code == "THEY_CANNOT_RECEIVE" else { return nil }
         return people.payBlocked?.error ?? "\(otherName) can't take payments yet."
     }
 

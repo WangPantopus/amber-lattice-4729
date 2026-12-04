@@ -17,7 +17,7 @@ struct PersonMoneySheet: View {
     @Bindable var viewModel: PersonMoneyViewModel
     let onDone: @MainActor (MoneyCardDTO?, String) -> Void
     let onClose: @MainActor () -> Void
-    /// "Set up payouts": Settings → Payments & Payouts.
+    /// "Set up payouts": the Wallet, whose "Set up payouts" starts the personal Stripe sign-up.
     let onSetUpPayouts: @MainActor () -> Void
 
     var body: some View {
