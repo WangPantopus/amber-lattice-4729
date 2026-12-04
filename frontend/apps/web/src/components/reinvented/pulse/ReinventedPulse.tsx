@@ -23,6 +23,7 @@ import { reactedPostPatch, serverReactionPatch } from '@/components/feed/PostRea
 import { studioViewer } from '../viewer/studioViewer';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
+import { useAllowedPlace } from './useAllowedPlace';
 import { MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
 import MomentRow from './MomentRow';
 import { momentLooks, stackFadingBursts } from './tileLooks';
@@ -151,6 +152,11 @@ export default function ReinventedPulse() {
   const homesRead = useQuery({ ...myHomesQuery() }).isSuccess;
   // What Back to the new Pulse finds kept (saveBack): read once when it opens.
   const [back] = useState(() => readBack(account));
+  // Where the person is, when their browser already shares it with this site (never asked for here). On a fresh open,
+  // nothing to come Back to, the first view and the first read wait for it, 1.5 s at most (`placing`).
+  const fresh = !back;
+  const allowed = useAllowedPlace(fresh);
+  const placing = fresh && allowed.waiting;
   const [reach, setReach] = useState<Reach>(back?.reach === 'close' ? 'close' : 'around');
   // Leaving Explore for Around me or Close circle brings the map back to where it was before Explore (home if that is not
   // known), so Around me lists where the person is, not where Explore flew (the last walk: it listed Kyoto). The view is kept
@@ -409,7 +415,7 @@ export default function ReinventedPulse() {
       readList({ reach, miles, chip: 'all', cursor: pageParam, point, circle: circleId, filters: listFilters, box: listBox, noPlace }, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
-    enabled: !!account && filtersRead && reach !== 'explore',
+    enabled: !!account && filtersRead && reach !== 'explore' && !placing,
     // The old rows stay, dimmed, until the new area's are there: no spinner and no empty flash between two areas. Each
     // area's answer is kept for the visit (the cache, by the rounded box; well over the last 20 areas): an area seen
     // before shows its kept rows at once and refreshes quietly behind them (PHASE-6 H).
@@ -1315,14 +1321,28 @@ export default function ReinventedPulse() {
   // searched. Sharing it changes what the map fits, and a fit to the list read before it (a newcomer's far-away items) undid
   // the fly. Given again as that change is seen, as pickPlace does; a second answer for the same place changes nothing.
   const heldPlace = useRef<Point | null>(null);
-  const holdPlace = (p: Point) => {
+  // `opening`: where Pulse opens (below), at a town's size as home is shown, not the close view a tap on the button asks for.
+  const holdPlace = (p: Point, opening = false) => {
     const was = heldPlace.current;
     if (was && was.latitude === p.latitude && was.longitude === p.longitude) return;
     heldPlace.current = p;
-    const there: MapView = { center: p, zoom: 15, open: true, glide: true };
+    const there: MapView = opening ? { center: p, zoom: 12, open: true, glide: true, opening: true } : { center: p, zoom: 15, open: true, glide: true };
     leaveExplore.current = there;
     setRestoreView(there);
   };
+  // The browser already shares where the person is (useAllowedPlace; nothing is asked): a fresh open of Around me opens
+  // there instead of on their home. The map glides in from the far view to that place and the list is of it, as after "See
+  // what's near me". Never over a view come Back to (that is no fresh open), a place searched, another reach or My Atlas,
+  // nor once the person has moved the map or shared a place themselves: then only "Eyes on" and "Relics" use it, as before.
+  const openedHere = useRef(false);
+  useEffect(() => {
+    const p = allowed.here;
+    if (!p || openedHere.current) return;
+    openedHere.current = true;
+    if (!fresh || moved.current > 0 || reach !== 'around' || view !== 'pulse' || searched || point) return;
+    setPoint(p);
+    holdPlace(p, true);
+  }, [allowed.here]); // eslint-disable-line react-hooks/exhaustive-deps
   // My place (the rail): back to where the person shared they are, else their home, else ask the browser where.
   const myPlace = () => {
     moved.current += 1;
@@ -2041,10 +2061,10 @@ export default function ReinventedPulse() {
                 />
               )}
               {reach === 'around' && account && shows('ask') && (
-                <EyesOnNear account={account} point={point} offer={chip === 'ask'} now={now} onAnswer={setAnswering} />
+                <EyesOnNear account={account} point={point ?? allowed.here} ownRead={false} offer={chip === 'ask'} now={now} onAnswer={setAnswering} />
               )}
               {reach === 'around' && account && shows('spots') && (
-                <RelicsNear account={account} point={point} offer={chip === 'spots'} />
+                <RelicsNear account={account} point={point ?? allowed.here} ownRead={false} offer={chip === 'spots'} />
               )}
               {/* "See what's near me" (2026-11-30): no home and no place shared yet; the browser is asked on a click. */}
               {reach === 'around' && homesRead && !point && !home && !searched && (
@@ -2258,7 +2278,8 @@ export default function ReinventedPulse() {
           pins={pins}
           listItems={reach === 'explore' ? exploreListItems : first?.items ?? []}
           fitKey={fitKey}
-          answered={fitFor === fitBase}
+          answered={fitFor === fitBase || (reach === 'explore' ? explore.isError : failed)}
+          hold={placing}
           movedBefore={fitFor === fitBase && fitMoved}
           fallback={fallback}
           layoutKey={`${wide}|${floating}|${wide ? folded : rest}|${topInset}`}
