@@ -185,9 +185,15 @@ import app.pantopus.android.ui.screens.moments.components.rememberMomentImage
 import app.pantopus.android.ui.screens.plans.chat.PlanChatClosedBar
 import app.pantopus.android.ui.screens.plans.chat.PlanChatStrip
 import app.pantopus.android.ui.screens.plans.chat.rememberPlanChat
+import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.shared.media.MediaViewerDialog
 import app.pantopus.android.ui.screens.shared.media.PostMediaItem
 import app.pantopus.android.ui.screens.shared.media.PostMediaKind
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyEvent
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyMode
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyOffer
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneySheet
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyViewModel
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -198,6 +204,7 @@ import coil.imageLoader
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Scale
+import com.stripe.android.paymentsheet.rememberPaymentSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -238,6 +245,8 @@ fun ChatConversationScreen(
     onOpenBusinessPayouts: (String) -> Unit = {},
     /** A money card's Pay, or the card itself for the payer: the invoice's pay screen (invoice id). */
     onOpenInvoice: (String) -> Unit = {},
+    /** "Set up payouts" before a person's first request: Settings → Payments & Payouts. */
+    onOpenPersonalPayouts: () -> Unit = {},
     viewModel: ChatConversationViewModel = hiltViewModel(),
     christmasCards: ChristmasCardDoorsViewModel = hiltViewModel(),
 ) {
@@ -305,6 +314,18 @@ fun ChatConversationScreen(
     val invoiceCustomer by viewModel.invoiceCustomer.collectAsStateWithLifecycle()
     val invoiceBusinessId = (args.mode as? ChatThreadMode.Room)?.asBusinessUserId
     var showSendInvoice by remember { mutableStateOf(false) }
+    // Money between two people (money loop, Dec 3): a one-to-one chat with a person offers "Request money" and "Pay"
+    // as the server allows; never a group, plan, business or assistant chat.
+    val personMoneyUserId =
+        (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf {
+            it.isNotBlank() && chrome.mode == ChatConversationMode.Dm && activeCounterparty is ChatCounterparty.Person
+        }
+    val personMoney: PersonMoneyViewModel = hiltViewModel(key = "personMoney")
+    val personMoneyOffer by personMoney.offer.collectAsStateWithLifecycle()
+    var showPersonMoney by remember { mutableStateOf(false) }
+    LaunchedEffect(personMoneyUserId) { personMoneyUserId?.let(personMoney::load) }
+    val personPaymentSheet =
+        rememberPaymentSheet { result -> personMoney.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
     // A card's Decline, Cancel or Refund asks first: none can be undone.
     var moneyConfirm by remember { mutableStateOf<MoneyConfirm?>(null) }
     // Coming back (from paying, or after the other person acted) reads the cards in this chat again.
@@ -886,7 +907,62 @@ fun ChatConversationScreen(
                 onGig = { showGigPicker = true },
                 onListing = { showListingPicker = true },
                 onSendInvoice = invoiceCustomer?.takeIf { invoiceBusinessId != null }?.let { { showSendInvoice = true } },
+                onRequestMoney =
+                    (personMoneyOffer as? PersonMoneyOffer.Known)?.takeIf { personMoneyUserId != null && it.showsRequest }?.let {
+                        {
+                            personMoney.open(PersonMoneyMode.Request)
+                            showPersonMoney = true
+                        }
+                    },
+                onPayPerson =
+                    (personMoneyOffer as? PersonMoneyOffer.Known)?.takeIf { personMoneyUserId != null && it.showsPay }?.let {
+                        {
+                            personMoney.open(PersonMoneyMode.Pay)
+                            showPersonMoney = true
+                        }
+                    },
             )
+        }
+        LaunchedEffect(personMoney) {
+            personMoney.events.collect { event ->
+                when (event) {
+                    is PersonMoneyEvent.Done -> {
+                        showPersonMoney = false
+                        snackbarHostState.showSnackbar(event.message)
+                        // The server wrote the card into this chat: read it in now rather than wait for the socket.
+                        viewModel.refresh()
+                    }
+                    is PersonMoneyEvent.PresentCheckout ->
+                        personPaymentSheet.presentWithPaymentIntent(
+                            paymentIntentClientSecret = event.payment.clientSecret.orEmpty(),
+                            configuration =
+                                StripePaymentSheets.paymentConfiguration(
+                                    context = context,
+                                    customerId = event.payment.customerId,
+                                    ephemeralKey = event.payment.ephemeralKey,
+                                    publishableKey = event.payment.publishableKey,
+                                ),
+                        )
+                    is PersonMoneyEvent.Notice -> snackbarHostState.showSnackbar(event.message)
+                }
+            }
+        }
+        if (showPersonMoney && personMoneyUserId != null) {
+            ModalBottomSheet(
+                modifier = Modifier.sheetKeyboardRules(),
+                onDismissRequest = { showPersonMoney = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = PantopusColors.appBg,
+            ) {
+                PersonMoneySheet(
+                    viewModel = personMoney,
+                    otherName = activeCounterparty.displayName,
+                    onOpenPayouts = {
+                        showPersonMoney = false
+                        onOpenPersonalPayouts()
+                    },
+                )
+            }
         }
         moneyConfirm?.let { confirm ->
             MoneyConfirmDialog(

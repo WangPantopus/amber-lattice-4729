@@ -12,6 +12,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.money.MoneyRepository
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -51,6 +52,8 @@ class InvoiceDetailViewModel
     constructor(
         savedStateHandle: SavedStateHandle,
         private val invoicesRepository: BusinessInvoicesRepository,
+        /** A person's request (money loop, Dec 3): Decline, and the side menu's To pay number after a payment. */
+        private val money: MoneyRepository? = null,
     ) : ViewModel() {
         companion object {
             const val INVOICE_ID_KEY = "invoiceId"
@@ -83,6 +86,32 @@ class InvoiceDetailViewModel
 
         fun load() {
             fetch(showLoading = true)
+        }
+
+        /** "Couldn't decline…" and the like, once, for the screen's toast. */
+        private val _notice = MutableSharedFlow<String>(extraBufferCapacity = 2)
+        val notice: SharedFlow<String> = _notice.asSharedFlow()
+
+        private val _declining = MutableStateFlow(false)
+        val declining: StateFlow<Boolean> = _declining.asStateFlow()
+
+        /** Decline shows for an unpaid request from a person; a business's invoice is never declined here. */
+        fun canDecline(): Boolean = invoice?.let { it.isPersonRequest && Projection.isPayable(it.status) } == true
+
+        /** Declines a person's request (`POST /api/money/requests/{id}/decline`), then reads it again. */
+        fun decline() {
+            val repo = money ?: return
+            if (_declining.value || !canDecline()) return
+            _declining.value = true
+            viewModelScope.launch {
+                when (val result = repo.decline(invoiceId)) {
+                    is NetworkResult.Success -> _notice.emit("Request declined.")
+                    is NetworkResult.Failure -> _notice.emit(result.error.moneyMessage("Couldn't decline. Try again."))
+                }
+                _declining.value = false
+                repo.refreshToPayCount()
+                fetch(showLoading = false)
+            }
         }
 
         fun refresh() {
@@ -241,6 +270,7 @@ class InvoiceDetailViewModel
                         // the screen shows.
                         invoicesRepository.confirmInvoicePayment(invoiceId)
                         fetch(showLoading = false)
+                        money?.refreshToPayCount()
                     }
                 }
                 CheckoutOutcome.Canceled -> _paymentStatus.value = InvoicePaymentStatus.Canceled
@@ -315,7 +345,8 @@ class InvoiceDetailViewModel
                 val isVoid = invoice.status == "void"
                 // The server's quote is the total whenever there is one (a fresh one after QUOTE_CHANGED included).
                 val total = tip?.totalText ?: pay?.totalText?.takeIf { it.isNotBlank() } ?: money(invoice.totalCents)
-                val businessName = invoice.business?.displayName ?: "Business"
+                val businessName = invoice.askerName
+                val fromPerson = invoice.isPersonRequest
 
                 val modules = mutableListOf<ContentDetailModule>()
                 modules +=
@@ -325,8 +356,8 @@ class InvoiceDetailViewModel
                             ContentDetailParty(
                                 label = "From",
                                 name = businessName,
-                                sub = "Business",
-                                accent = ContentDetailParty.Accent.Business,
+                                sub = fromSub(fromPerson),
+                                accent = fromAccent(fromPerson),
                             ),
                         to =
                             ContentDetailParty(
@@ -344,7 +375,7 @@ class InvoiceDetailViewModel
                             tone = ContentDetailModule.Callout.Tone.Success,
                             icon = PantopusIcon.CheckCircle,
                             iconTone = ContentDetailModule.Callout.IconTone.SuccessOutline,
-                            title = "Invoice paid",
+                            title = if (fromPerson) "Request paid" else "Invoice paid",
                             subtitle = shortDate(invoice.paidAt)?.let { "Paid on $it" },
                         )
                 } else if (isVoid) {
@@ -355,7 +386,7 @@ class InvoiceDetailViewModel
                             tone = ContentDetailModule.Callout.Tone.Neutral,
                             icon = PantopusIcon.XCircle,
                             iconTone = ContentDetailModule.Callout.IconTone.Primary,
-                            title = "This invoice has been voided",
+                            title = voidTitle(invoice),
                         )
                 }
                 // Money loop (Dec 3): the payer is told, in the server's words, that nothing is added to what they pay.
@@ -393,6 +424,27 @@ class InvoiceDetailViewModel
                     dock = dock(invoice, total, isPaid, isVoid, tip),
                 )
             }
+
+            /** A person's request can be declined beside Pay; a business's invoice cannot. */
+            private fun declineButton(invoice: BusinessInvoiceDto): ContentDetailDockButton? =
+                ContentDetailDockButton(label = "Decline", icon = PantopusIcon.X).takeIf { invoice.isPersonRequest }
+
+            private fun fromSub(person: Boolean): String = if (person) "Person" else "Business"
+
+            private fun fromAccent(person: Boolean): ContentDetailParty.Accent =
+                if (person) ContentDetailParty.Accent.Personal else ContentDetailParty.Accent.Business
+
+            /** A closed invoice's banner: voided, or a person's request the payer declined or the asker cancelled. */
+            private fun voidTitle(invoice: BusinessInvoiceDto): String =
+                when {
+                    !invoice.isPersonRequest -> "This invoice has been voided"
+                    invoice.state == "declined" -> "You declined this request"
+                    else -> "This request was cancelled"
+                }
+
+            /** The closed dock's words: "Invoice voided", or the server's word for a closed request. */
+            private fun closedLabel(invoice: BusinessInvoiceDto): String =
+                if (invoice.isPersonRequest) invoice.label?.takeIf { it.isNotBlank() } ?: "Closed" else "Invoice voided"
 
             /** The "No fee is added" callout while the invoice can still be paid; null otherwise or from an older server. */
             private fun noFeeCallout(
@@ -434,7 +486,11 @@ class InvoiceDetailViewModel
                 businessName: String,
             ): String {
                 val named = invoice.lineItems.map { it.description.trim() }.filter { it.isNotEmpty() }
-                return if (named.size == 1) named.first() else "Invoice from $businessName"
+                return when {
+                    named.size == 1 -> named.first()
+                    invoice.isPersonRequest -> "Request from $businessName"
+                    else -> "Invoice from $businessName"
+                }
             }
 
             private fun monoId(invoice: BusinessInvoiceDto): String {
@@ -614,14 +670,15 @@ class InvoiceDetailViewModel
                             secondary = null,
                             primary =
                                 ContentDetailDockButton(
-                                    label = "Invoice voided",
+                                    label = closedLabel(invoice),
                                     icon = PantopusIcon.XCircle,
                                     enabled = false,
                                 ),
                         )
                     isPayable(invoice.status) ->
                         ContentDetailDock(
-                            secondary = null,
+                            // A person's request can be declined beside Pay (money loop, Dec 3).
+                            secondary = declineButton(invoice),
                             primary = ContentDetailDockButton(label = "Pay $total", icon = PantopusIcon.CreditCard),
                         )
                     else ->

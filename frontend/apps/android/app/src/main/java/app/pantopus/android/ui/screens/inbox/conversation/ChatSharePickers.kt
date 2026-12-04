@@ -61,6 +61,10 @@ internal fun ChatAttachSheet(
     onListing: () -> Unit,
     /** A business's chat with a customer: "Send invoice" (money loop, Dec 3); null leaves it out. */
     onSendInvoice: (() -> Unit)? = null,
+    /** A one-to-one chat between two people: "Request money" (I ask you); null leaves it out. */
+    onRequestMoney: (() -> Unit)? = null,
+    /** The same chats: "Pay" (I pay you); null leaves it out. */
+    onPayPerson: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -96,6 +100,30 @@ internal fun ChatAttachSheet(
                     onDismiss()
                     onListing()
                 }.takeIf { LaunchFeatures.marketplace },
+                onRequestMoney?.let { request ->
+                    AttachGridItem(
+                        "Request money",
+                        PantopusIcon.ReceiptText,
+                        PantopusColors.primary50,
+                        PantopusColors.primary600,
+                        tag = "chatAttach.requestMoney",
+                    ) {
+                        onDismiss()
+                        request()
+                    }
+                },
+                onPayPerson?.let { pay ->
+                    AttachGridItem(
+                        "Pay",
+                        PantopusIcon.CreditCard,
+                        PantopusColors.successBg,
+                        PantopusColors.success,
+                        tag = "chatAttach.pay",
+                    ) {
+                        onDismiss()
+                        pay()
+                    }
+                },
                 onSendInvoice?.let { send ->
                     AttachGridItem(
                         "Send invoice",

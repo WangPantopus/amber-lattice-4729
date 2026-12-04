@@ -103,11 +103,29 @@ class ReceivedInvoicesViewModel
                 }
         }
 
-        /** The server answers at most 50 a page. A household has a handful, so every page is read before the split. */
+        /**
+         * What is owed, then what was paid (refunded ones included, which the old mixed list leaves out), as the money
+         * loop's list reads them (`state=owed`, `state=paid`).
+         */
         private suspend fun fetchAll(): NetworkResult<List<BusinessInvoiceDto>> {
+            val owed =
+                when (val result = fetchAll(STATE_OWED)) {
+                    is NetworkResult.Failure -> return result
+                    is NetworkResult.Success -> result.data
+                }
+            val paid =
+                when (val result = fetchAll(STATE_PAID)) {
+                    is NetworkResult.Failure -> return result
+                    is NetworkResult.Success -> result.data
+                }
+            return NetworkResult.Success((owed + paid).distinctBy { it.id })
+        }
+
+        /** The server answers at most 50 a page. A household has a handful, so every page is read before the split. */
+        private suspend fun fetchAll(state: String): NetworkResult<List<BusinessInvoiceDto>> {
             val all = LinkedHashMap<String, BusinessInvoiceDto>()
             for (page in 1..MAX_PAGES) {
-                when (val result = repository.receivedInvoices(page = page, pageSize = PAGE_SIZE)) {
+                when (val result = repository.receivedInvoices(page = page, pageSize = PAGE_SIZE, state = state)) {
                     is NetworkResult.Failure -> return result
                     is NetworkResult.Success -> {
                         result.data.invoices.forEach { all.putIfAbsent(it.id, it) }
@@ -128,7 +146,7 @@ class ReceivedInvoicesViewModel
                     ListOfRowsUiState.Empty(
                         icon = PantopusIcon.ReceiptText,
                         headline = "Nothing to pay",
-                        subcopy = "When a business sends you an invoice, it shows up here so you can pay it.",
+                        subcopy = "When a business sends you an invoice or someone asks you for money, it shows up here so you can pay it.",
                     )
                 return
             }
@@ -157,7 +175,14 @@ class ReceivedInvoicesViewModel
             if (unpaid.isEmpty()) return null
             val owed = unpaid.sumOf { it.totalCents }
             val overdue = unpaid.count { isOverdue(it, today) }
-            val count = if (unpaid.size == 1) "1 invoice" else "${unpaid.size} invoices"
+            val requests = unpaid.count { it.isPersonRequest }
+            val noun =
+                when (requests) {
+                    0 -> if (unpaid.size == 1) "invoice" else "invoices"
+                    unpaid.size -> if (unpaid.size == 1) "request" else "requests"
+                    else -> "to pay"
+                }
+            val count = "${unpaid.size} $noun"
             val overdueNote = if (overdue > 0) " · $overdue overdue" else ""
             return BannerConfig(
                 icon = PantopusIcon.ReceiptText,
@@ -172,17 +197,27 @@ class ReceivedInvoicesViewModel
             today: LocalDate,
         ): RowModel {
             val projection = project(invoice, today)
+            // A person's request names what it is for, as its card in the chat does (money loop, Dec 3).
+            val whatFor = invoice.lineItems.firstOrNull()?.description?.trim()?.takeIf { invoice.isPersonRequest && it.isNotEmpty() }
             return RowModel(
                 id = invoice.id,
-                title = invoice.business?.displayName ?: "Business",
-                subtitle = projection.subtitle,
+                title = invoice.askerName,
+                subtitle = whatFor?.let { "$it · ${projection.subtitle}" } ?: projection.subtitle,
                 template = RowTemplate.StatusChip,
                 leading =
-                    RowLeading.TypeIcon(
-                        icon = PantopusIcon.ReceiptText,
-                        background = PantopusColors.businessBg,
-                        foreground = PantopusColors.business,
-                    ),
+                    if (invoice.isPersonRequest) {
+                        RowLeading.TypeIcon(
+                            icon = PantopusIcon.User,
+                            background = PantopusColors.personalBg,
+                            foreground = PantopusColors.personal,
+                        )
+                    } else {
+                        RowLeading.TypeIcon(
+                            icon = PantopusIcon.ReceiptText,
+                            background = PantopusColors.businessBg,
+                            foreground = PantopusColors.business,
+                        )
+                    },
                 trailing =
                     RowTrailing.AmountWithChip(
                         amount = InvoiceDetailViewModel.Projection.money(invoice.totalCents),
@@ -207,12 +242,18 @@ class ReceivedInvoicesViewModel
         companion object {
             private const val PAGE_SIZE = 50
             private const val MAX_PAGES = 10
+            private const val STATE_OWED = "owed"
+            private const val STATE_PAID = "paid"
 
             fun project(
                 invoice: BusinessInvoiceDto,
                 today: LocalDate,
             ): RowProjection {
                 val due = InvoiceDetailViewModel.Projection.shortDate(invoice.dueDate, preservingDay = true)
+                if (invoice.state == "refunded" || invoice.state == "partly_refunded") {
+                    val label = invoice.label?.takeIf { it.isNotBlank() } ?: "Refunded"
+                    return RowProjection(label, label, StatusChipVariant.Info, PantopusIcon.Undo2)
+                }
                 if (!isUnpaid(invoice)) {
                     val paid = InvoiceDetailViewModel.Projection.shortDate(invoice.paidAt)
                     return RowProjection(paid?.let { "Paid $it" } ?: "Paid", "Paid", StatusChipVariant.Success, PantopusIcon.Check)

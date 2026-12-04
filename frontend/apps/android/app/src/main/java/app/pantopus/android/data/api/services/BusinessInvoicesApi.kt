@@ -40,6 +40,8 @@ interface BusinessInvoicesApi {
     suspend fun receivedInvoices(
         @Query("page") page: Int,
         @Query("page_size") pageSize: Int,
+        /** `owed` (unpaid, oldest due first) or `paid` (paid and refunded, newest first); null: the old mixed list. */
+        @Query("state") state: String? = null,
     ): BusinessInvoicesResponse
 
     /**

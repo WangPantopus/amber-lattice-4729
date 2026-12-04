@@ -1,6 +1,7 @@
 package app.pantopus.android.data.api.models.businesses
 
 import app.pantopus.android.core.identity.MadeUpUsername
+import app.pantopus.android.data.api.models.money.MoneyPartyDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -85,7 +86,24 @@ data class BusinessInvoiceDto(
     val kind: String? = null,
     /** Business side: the link to copy, for an open pay-link only. */
     @Json(name = "pay_link_url") val payLinkUrl: String? = null,
-)
+    // ─── Money loop (Dec 3) ──────────────────────────────────────────
+    /** `person_request` for a person's request, `person_pay` for a person's payment; null for a business's invoice. */
+    @Json(name = "way_in") val wayIn: String? = null,
+    /** Who asked: a business, or a person by their chat name. */
+    val from: MoneyPartyDto? = null,
+    /** The payer's view of the state (`to_pay`, `paid`, `cancelled`, `declined`, `refunded`, `partly_refunded`). */
+    val state: String? = null,
+    /** [state] in words for the payer ("To pay", "Declined", …). */
+    val label: String? = null,
+) {
+    /** A person's request (not a business's invoice): the received list's `kind`, or the invoice's `way_in`. */
+    val isPersonRequest: Boolean
+        get() = kind == "request" || wayIn == "person_request"
+
+    /** Who asked, by name: the person or the business. */
+    val askerName: String
+        get() = from?.name?.trim()?.takeIf { it.isNotEmpty() } ?: business?.displayName ?: "Business"
+}
 
 /**
  * One entry of the invoice's `line_items` jsonb array (`createInvoiceSchema`,
