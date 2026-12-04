@@ -107,7 +107,7 @@ async function payerRows(invoices) {
     const out = payerView(inv);
     const from = moneyCards.partyOf(inv.business_user_id, people, accounts);
     const state = moneyCards.stateOf(inv);
-    out.kind = moneyCards.isPersonRow(inv) ? 'request' : 'invoice';
+    out.kind = moneyCards.kindOf(inv);
     out.from = from;
     out.state = state;
     out.label = moneyCards.LABELS[state].payer;
@@ -141,10 +141,14 @@ router.get('/invoices/received', verifyToken, async (req, res) => {
       .from('BusinessInvoice')
       .select('*, business:business_user_id(id, name, username, profile_picture_url)', { count: 'exact' })
       .eq('recipient_user_id', userId)
-      .in('status', state === 'owed' ? ['sent', 'viewed', 'overdue'] : state === 'paid' ? ['paid'] : ['sent', 'viewed', 'overdue', 'paid'])
+      // Paid ones include those refunded in full since (void, with when they were paid kept).
+      .in('status', state === 'owed' ? ['sent', 'viewed', 'overdue'] : state === 'paid' ? ['paid', 'void'] : ['sent', 'viewed', 'overdue', 'paid'])
       // A check at a plan (Plans for the holidays B5) is paid on the plan, never listed as an invoice.
       .is('plan_post_id', null)
-      .or(NOT_AN_UNPAID_COUNTER_ROW);
+      .or(NOT_AN_UNPAID_COUNTER_ROW)
+      // A person's Pay (money loop) is never owed and never listed here: its card in the chat is its record.
+      .or('way_in.is.null,way_in.neq.person_pay');
+    if (state === 'paid') query = query.not('paid_at', 'is', null);
     if (state === 'owed') {
       query = query.order('due_date', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
     } else if (state === 'paid') {
@@ -282,7 +286,7 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
     if (result.outcome === 'void') return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
     if (result.outcome !== 'paid') return res.status(409).json({ error: "This payment hasn't gone through yet.", code: 'PAYMENT_NOT_COMPLETE' });
     // A counter payment answers its green paid screen too (C2), to show the staff.
-    const paidScreen = invoicePayments.wayOf(result.invoice) === 'invoice' ? null : await payLinks.paidScreen(result.invoice);
+    const paidScreen = ['pay_link', 'counter_qr'].includes(invoicePayments.wayOf(result.invoice)) ? await payLinks.paidScreen(result.invoice) : null;
     res.json({ invoice: payerView(result.invoice), ...(paidScreen ? { paid_screen: paidScreen } : {}) });
   } catch (err) {
     sendError(res, err, 'Failed to confirm payment', 'Confirm invoice payment error');

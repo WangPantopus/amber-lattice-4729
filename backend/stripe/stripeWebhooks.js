@@ -1217,7 +1217,9 @@ async function handleChargeRefunded(charge) {
  */
 async function payeeNoticeTarget(payment) {
   const businessId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.business_user_id : null;
-  if (!businessId || payment.payee_id !== businessId) return { userId: payment.payee_id, walletLink: undefined };
+  // A person paid by a person (money loop) reads their own notices, in their wallet.
+  const personWay = ['person_request', 'person_pay'].includes(payment.metadata?.way_in);
+  if (!businessId || payment.payee_id !== businessId || personWay) return { userId: payment.payee_id, walletLink: undefined };
   const { getBusinessPrimaryOwnerId } = require('../utils/businessPermissions');
   const ownerId = await getBusinessPrimaryOwnerId(businessId).catch(() => null);
   return { userId: ownerId || payment.payee_id, walletLink: `/app/businesses/${businessId}/dashboard?tab=payments` };
