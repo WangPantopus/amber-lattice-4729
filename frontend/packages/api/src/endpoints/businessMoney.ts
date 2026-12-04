@@ -5,6 +5,7 @@
 // ============================================================
 
 import { get, patch, post } from '../client';
+import type { SendQuote } from './money';
 
 export interface MoneyLine {
   key: string;
@@ -35,6 +36,8 @@ export interface Quote {
   no_tip?: { tip_cents: number; total_cents: number; total_text: string };
   custom_tip?: { min_cents: number; max_cents: number };
   tip_note?: string;
+  /** "No fee is added. You pay $160.00." (money loop; absent from older servers). */
+  no_fee_text?: string;
 }
 
 /** The payment sheet for a quote: Stripe's client secret and the server's total. */
@@ -79,6 +82,8 @@ export interface MoneyHub {
   payouts_ready: boolean;
   verified_published: boolean;
   counter_qr_url: string | null;
+  /** What Pantopus keeps, in words (money loop; absent from older servers). */
+  fee_rule?: { own_pct: number; pantopus_pct: number; founding_year: boolean; text: string };
 }
 
 export const getMoneyHub = (businessId: string) => get<MoneyHub>(`/api/businesses/${businessId}/money`);
@@ -126,6 +131,14 @@ export const sendInvoice = (businessId: string, data: {
   tips_on?: boolean;
   tax_cents?: number;
 }) => post<{ invoice: MoneyInvoiceRow }>(`/api/businesses/${businessId}/invoices`, data);
+
+/** The fee lines for a draft invoice, before it is sent (money loop, step 2). */
+export const quoteSend = (businessId: string, data: {
+  recipient_user_id: string | null;
+  line_items: LineItem[];
+  tax_cents?: number;
+  gig_id?: string | null;
+}) => post<{ quote: SendQuote }>(`/api/businesses/${businessId}/invoices/quote`, data);
 
 export const createPayLink = (businessId: string, data: {
   line_items: LineItem[];

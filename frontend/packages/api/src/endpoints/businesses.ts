@@ -1273,6 +1273,11 @@ export interface BusinessInvoice {
   payment_id: string | null;
   recipient?: { id: string; name: string; username: string; profile_picture_url?: string };
   business?: { id: string; name: string; username: string; profile_picture_url?: string };
+  /** Money loop (absent from older servers): a business's invoice or a person's request, who asked, and its state. */
+  kind?: 'invoice' | 'request';
+  from?: { id: string; name: string; username?: string | null; profile_picture_url?: string | null; is_business: boolean };
+  state?: 'to_pay' | 'paid' | 'cancelled' | 'declined' | 'refunded' | 'partly_refunded';
+  label?: string;
 }
 
 /** Someone a crew can pick when sending an invoice, and how the crew knows them. */
@@ -1316,7 +1321,7 @@ export const payInvoice = (invoiceId: string, data?: { payment_method_id?: strin
     `/api/businesses/invoices/${invoiceId}/pay`, data || {}
   );
 
-export const getReceivedInvoices = (params?: { page?: number; page_size?: number }) =>
+export const getReceivedInvoices = (params?: { page?: number; page_size?: number; state?: 'owed' | 'paid' }) =>
   get<{ invoices: BusinessInvoice[]; pagination: { page: number; page_size: number; total: number } }>('/api/businesses/invoices/received', params);
 
 export const getReceivedInvoice = (invoiceId: string) =>
