@@ -25,8 +25,11 @@ public struct BusinessMoneyAccessDTO: Decodable, Sendable, Hashable {
     public let verifiedPublished: Bool
     /// The business's counter QR link; nil while pay-links are off.
     public let counterQrUrl: String?
+    /// The fee rule in words (money loop): `founding_text` says what founding gives.
+    public let feeRule: BusinessFeeRuleDTO?
 
     private enum CodingKeys: String, CodingKey {
+        case feeRule = "fee_rule"
         case canView = "can_view"
         case canManage = "can_manage"
         case canSeeCustomers = "can_see_customers"
@@ -46,6 +49,7 @@ public struct BusinessMoneyAccessDTO: Decodable, Sendable, Hashable {
         payoutsReady = (try? container.decodeIfPresent(Bool.self, forKey: .payoutsReady)) ?? false
         verifiedPublished = (try? container.decodeIfPresent(Bool.self, forKey: .verifiedPublished)) ?? false
         counterQrUrl = try? container.decodeIfPresent(String.self, forKey: .counterQrUrl)
+        feeRule = try? container.decodeIfPresent(BusinessFeeRuleDTO.self, forKey: .feeRule)
     }
 
     public init(
@@ -64,6 +68,7 @@ public struct BusinessMoneyAccessDTO: Decodable, Sendable, Hashable {
         self.payoutsReady = payoutsReady
         self.verifiedPublished = verifiedPublished
         self.counterQrUrl = counterQrUrl
+        feeRule = nil
     }
 }
 

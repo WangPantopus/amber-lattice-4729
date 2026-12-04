@@ -19,6 +19,7 @@ public struct InvoiceDetailView: View {
     @State private var toast: ToastMessage?
     @State private var isPaying = false
     @State private var shareItem: ShareTextItem?
+    @State private var confirmsDecline = false
     private let onBack: @MainActor () -> Void
 
     public init(
@@ -34,9 +35,15 @@ public struct InvoiceDetailView: View {
             state: viewModel.state,
             onBack: onBack,
             onPrimaryAction: { pay() },
-            // Only the paid dock carries a secondary button ("Share") —
-            // the due dock's secondary slot is nil.
-            onSecondaryAction: { shareItem = ShareTextItem(text: viewModel.shareSummary) },
+            // The paid dock's secondary button is "Share"; a person's unpaid
+            // request has "Decline" there; an invoice's due dock has none.
+            onSecondaryAction: {
+                if viewModel.offersDecline {
+                    confirmsDecline = true
+                } else {
+                    shareItem = ShareTextItem(text: viewModel.shareSummary)
+                }
+            },
             onRetry: { Task { await viewModel.refresh() } },
             onMessageCounterparty: nil
         )
@@ -50,6 +57,19 @@ public struct InvoiceDetailView: View {
         }
         .sheet(item: $shareItem) { item in
             SystemShareSheet(items: [item.text])
+        }
+        .confirmationDialog("Decline this request?", isPresented: $confirmsDecline, titleVisibility: .visible) {
+            Button("Decline", role: .destructive) {
+                Task {
+                    if let message = await viewModel.decline() {
+                        toast = ToastMessage(text: message, kind: .error)
+                    } else {
+                        toast = ToastMessage(text: "Request declined.", kind: .neutral)
+                    }
+                }
+            }
+            .accessibilityIdentifier("invoiceDetail.decline")
+            Button("Keep it", role: .cancel) {}
         }
         // An invoice that takes a tip: the server's tip choices before the PaymentSheet.
         .sheet(isPresented: $viewModel.isTipSheetPresented) {

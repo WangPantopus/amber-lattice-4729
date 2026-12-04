@@ -36,7 +36,17 @@ struct SendDraftFields: View {
                 placeholder: "Note to recipient…",
                 identifier: "createInvoice.memo"
             )
+            if let quote = viewModel.quote {
+                SendQuoteBlock(quote: quote)
+            } else if let error = viewModel.quoteError {
+                Text(error)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .accessibilityIdentifier("createInvoice.feesError")
+            }
         }
+        .onChange(of: viewModel.quoteInput, initial: true) { _, _ in viewModel.scheduleQuote() }
+        .onChange(of: viewModel.tab) { _, _ in viewModel.scheduleQuote() }
     }
 
     // MARK: - Line items
@@ -168,5 +178,65 @@ struct SendDraftFields: View {
             .tracking(0.8)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The money, said before it moves (money loop, step 2): the server's quote
+/// line by line ("Customer pays", "Pantopus keeps (your own customer, 2%)",
+/// "Card fee, estimated", "You get"), then when it is paid out.
+@MainActor
+struct SendQuoteBlock: View {
+    let quote: MoneySendQuoteDTO
+    var identifier = "createInvoice"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            ForEach(quote.lines) { line in
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                    Text(line.label)
+                        .font(.system(size: 13, weight: isTotal(line) ? .semibold : .regular))
+                        .foregroundStyle(isTotal(line) ? Theme.Color.appText : Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: Spacing.s2)
+                    Text(line.text)
+                        .font(.system(size: isTotal(line) ? 15 : 13, weight: isTotal(line) ? .bold : .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Color.appText)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("\(identifier).fee.\(Self.tag(line.key))")
+                if line.key == "card_fee" || (line.key == "pantopus_fee" && !quote.lines.contains { $0.key == "card_fee" }) {
+                    Divider()
+                }
+            }
+            if let payout = quote.payoutText, !payout.isEmpty {
+                Text(payout)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("\(identifier).fee.payout")
+            }
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurfaceSunken)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("\(identifier).fees")
+    }
+
+    private func isTotal(_ line: MoneyLineDTO) -> Bool {
+        line.key == "you_get"
+    }
+
+    /// The row tags Android mirrors (`createInvoice.fee.customerPays` …).
+    static func tag(_ key: String) -> String {
+        switch key {
+        case "customer_pays": "customerPays"
+        case "pantopus_fee": "pantopusKeeps"
+        case "card_fee": "cardFee"
+        case "you_get": "youGet"
+        default: key
+        }
     }
 }
