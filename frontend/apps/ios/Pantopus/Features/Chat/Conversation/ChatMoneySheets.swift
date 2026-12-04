@@ -17,6 +17,8 @@ import SwiftUI
 final class ChatMoneyPresenter {
     /// A business's "Send invoice": the send sheet, the customer chosen.
     var invoiceSend: BusinessSendViewModel?
+    /// "Request money" or "Pay" between two people.
+    var personMoney: PersonMoneyViewModel?
     var toast: ToastMessage?
     /// The thread has been on screen before: coming back (from paying) reads the cards again.
     var hasAppeared = false
@@ -63,6 +65,27 @@ struct ChatMoneySheets: ViewModifier {
                     }
                 )
             }
+            .sheet(item: $presenter.personMoney) { model in
+                PersonMoneySheet(
+                    viewModel: model,
+                    onDone: { card, message in
+                        presenter.personMoney = nil
+                        presenter.toast = ToastMessage(text: message, kind: .success)
+                        if let card { chat.noteMoneyCard(card) }
+                        ToPayCountStore.shared.refresh()
+                        Task { await chat.refresh() }
+                    },
+                    onClose: { presenter.personMoney = nil },
+                    onSetUpPayouts: {
+                        presenter.personMoney = nil
+                        onLeave()
+                        open("pantopus://settings/payments")
+                    }
+                )
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+            }
+            // A one-to-one chat between two people: may it offer "Request money" and "Pay"?
+            .task { await chat.loadMoneyPeople() }
             .overlay(alignment: .bottom) {
                 if let toast = presenter.toast {
                     ToastView(message: toast)
@@ -88,6 +111,18 @@ struct ChatMoneySheets: ViewModifier {
 }
 
 extension ChatMoneyPresenter {
+    /// "Request money" or "Pay" in a one-to-one chat between two people.
+    func startPersonMoney(_ mode: PersonMoneyMode, chat: ChatConversationViewModel) {
+        guard let people = chat.moneyPeople, let otherUserId = chat.profileUserId else { return }
+        let name = people.them?.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        personMoney = PersonMoneyViewModel(
+            mode: mode,
+            otherUserId: otherUserId,
+            otherName: name?.isEmpty == false ? name ?? "" : chat.counterparty.displayName,
+            people: people
+        )
+    }
+
     /// "Send invoice" in a business's chat with a customer.
     func startInvoice(businessId: String, customer: InvoiceRecipientDTO) {
         invoiceSend = BusinessSendViewModel(businessId: businessId, tab: .named, recipient: customer)

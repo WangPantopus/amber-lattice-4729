@@ -751,6 +751,9 @@ public final class ChatConversationViewModel {
     /// invoice" opens the send sheet with them chosen. Read with the room.
     public private(set) var businessCustomer: InvoiceRecipientDTO?
 
+    /// In a one-to-one chat between two people: may "Request money" and "Pay"
+    /// show (`GET /api/money/people/:userId`). Nil until read, and elsewhere.
+    public private(set) var moneyPeople: MoneyPeopleDTO?
     /// A card's Decline, Cancel or Refund is going through.
     public private(set) var moneyActionInFlight: String?
 
@@ -3919,6 +3922,16 @@ public final class ChatConversationViewModel {
         let id = UUID().uuidString
         refundRequestIds[invoiceId] = id
         return id
+    }
+
+    /// A one-to-one chat between two people: what money it may offer.
+    public func loadMoneyPeople() async {
+        guard let otherUserId = profileUserId, !isBusinessReply else { return }
+        do {
+            moneyPeople = try await api.request(MoneyEndpoints.people(userId: otherUserId))
+        } catch {
+            logger.warning("money people read failed: \(error)")
+        }
     }
 
     /// A request or a payment went out from this chat: its card shows at once.

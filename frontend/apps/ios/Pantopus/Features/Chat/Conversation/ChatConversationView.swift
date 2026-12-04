@@ -2443,6 +2443,17 @@ extension ChatConversationView {
             Button("Send invoice") { money.startInvoice(businessId: businessId, customer: customer) }
                 .accessibilityIdentifier("chatAttach.sendInvoice")
         }
+        // A one-to-one chat between two people: ask for money, or pay, for a named thing.
+        if mode == .dm, planContext == nil, let people = viewModel.moneyPeople {
+            if people.offersRequest {
+                Button("Request money") { money.startPersonMoney(.request, chat: viewModel) }
+                    .accessibilityIdentifier("chatAttach.requestMoney")
+            }
+            if people.offersPay {
+                Button("Pay") { money.startPersonMoney(.pay, chat: viewModel) }
+                    .accessibilityIdentifier("chatAttach.pay")
+            }
+        }
         // Launch cuts #4 (Open gigs) / #3 (Marketplace): no task or listing shares.
         if LaunchFeatures.openGigs {
             Button("Task") { gigPickerPresented = true }
