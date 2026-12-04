@@ -25,7 +25,7 @@ import { isSwitchedOff, retryOnce, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { useAllowedPlace } from './useAllowedPlace';
-import { MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
+import { DEFAULT_TIME, MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
 import MomentRow from './MomentRow';
 import { momentLooks, stackFadingBursts } from './tileLooks';
 import PostRow from './PostRow';
@@ -215,7 +215,7 @@ export default function ReinventedPulse() {
   const [locating, setLocating] = useState<'idle' | 'busy' | 'refused'>('idle');
   const [viewing, setViewing] = useState<{ id: string; ids: string[] } | null>(null);
   // Back from a post the first look's widened When comes back with the map (saveBack), and the kept When doesn't replace it.
-  const [time, setTimeRaw] = useState<MapTime>(back?.visitTime ?? 'live');
+  const [time, setTimeRaw] = useState<MapTime>(back?.visitTime ?? DEFAULT_TIME);
   const [persistTime, setPersistTime] = useState(!back?.visitTime);
   const setTime = useCallback((next: MapTime) => {
     setPersistTime(true);
@@ -535,12 +535,14 @@ export default function ReinventedPulse() {
     staleTime: 60_000,
     retry: false,
   });
-  // Live beams in the box (CONTRACT 9h), on the live map only. A server without the route draws none.
+  // Live beams in the box (CONTRACT 9h), where the map holds every Moment still live: Live and All time (the default since
+  // 2026-12-03; it was Live, so the beams went dark on the opening map without this). A server without the route draws none.
+  const beamTime = time === 'live' || time === 'all';
   const beams = useQuery({
     queryKey: ['reinvented', 'beams', account, box],
     queryFn: ({ signal }) => readBeams(box!, signal),
     // Only after the list's first page has come, so nothing competes with what opens the tab (LEAD-3 11:05).
-    enabled: !!account && !!box && view === 'pulse' && reach !== 'explore' && time === 'live' && !!list.data,
+    enabled: !!account && !!box && view === 'pulse' && reach !== 'explore' && beamTime && !!list.data,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     refetchInterval: 2 * 60_000,
@@ -1572,14 +1574,15 @@ export default function ReinventedPulse() {
                 ? `Quiet right now. Showing earlier posts, ${away}.`
                 : `Nothing nearby yet. Showing the closest posts, ${away}.`;
           setLookNote({ text: line, ms: 4000 });
-        } else if (!filtered) {
-          // With filters on, the filters' own empty words stay and say it.
+        } else if (!mapFilters && (time === 'live' || time === 'all')) {
+          // Nothing within 100 miles at all (All time, or Live that widened to All time): true to say. With filters on, or a
+          // narrower When, the filters' own empty words stay and say it.
           setLookNote({ text: 'No posts here yet. Be the first.', ms: 3000 });
         }
       })
       // An older server (404) or a failed read: the map stays where it opened, as before.
       .catch(() => {});
-  }, [account, reach, view, searched, first?.needs_place, firstShown, fitFor, fitBase, followsMap, listBox, map.data, map.isPlaceholderData, map.isFetching, localCount, point, time, mapFilters, filtered]);
+  }, [account, reach, view, searched, first?.needs_place, firstShown, fitFor, fitBase, followsMap, listBox, map.data, map.isPlaceholderData, map.isFetching, localCount, point, time, mapFilters]);
   useEffect(() => {
     if (!lookNote) return undefined;
     const t = window.setTimeout(() => setLookNote(null), lookNote.ms);
@@ -1654,7 +1657,7 @@ export default function ReinventedPulse() {
   const topInset = TOP_LINE_PX + (words ? PILL_PX : 0);
   const clearFilters = () => {
     setFilters(NO_FILTERS);
-    setTime('live');
+    setTime(DEFAULT_TIME);
   };
 
   // The place searched, as a pill with ✕: in the top line by the scope pill, and at the top of the list.
@@ -2179,7 +2182,7 @@ export default function ReinventedPulse() {
                             className="rp-button rp-button-quiet"
                             onClick={() => {
                               setFilters(NO_FILTERS);
-                              setTime('live');
+                              setTime(DEFAULT_TIME);
                             }}
                           >
                             Clear filters
@@ -2343,7 +2346,7 @@ export default function ReinventedPulse() {
           float={view === 'pulse' && reach !== 'explore' && !!map.data?.heights_on && !!map.data?.float_on}
           lit={view === 'pulse' && reach !== 'explore' ? litHere : null}
           sounds={listening && view === 'pulse' && reach !== 'explore' ? sounds.data?.sounds ?? null : null}
-          beams={view === 'pulse' && reach !== 'explore' && time === 'live' ? beams.data?.beams : undefined}
+          beams={view === 'pulse' && reach !== 'explore' && beamTime ? beams.data?.beams : undefined}
         />
         </ErrorBoundary>
       </div>

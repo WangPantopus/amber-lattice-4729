@@ -482,7 +482,7 @@ extension ReinventedPulseView {
 
     private func clearFilters() {
         filterStore.clear()
-        map.pick(time: "live")
+        map.pick(time: ReinventedMapModel.defaultTime)
     }
 
     /// Map from the switch. On a phone the sheet lowers to its peek to show the map; on a big screen the panel folds

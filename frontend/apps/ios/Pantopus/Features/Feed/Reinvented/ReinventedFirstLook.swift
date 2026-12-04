@@ -110,8 +110,9 @@ final class ReinventedFirstLook {
             }
             map.flyFit(box, into: ReinventedSearchedPlace.shared.lastOpen)
             show(Note(text: Self.foundLine(time: found.time, miles: found.miles ?? 0), seconds: 4))
-        } else if map.filters == nil, map.time == "live" {
-            // With filters on, the filters' own empty words stay and say it.
+        } else if map.filters == nil, ["live", "all"].contains(map.time) {
+            // Nothing within 100 miles at all (All time, or Live that widened to All time): true to say. With filters on, or a
+            // narrower When, the filters' own empty words stay and say it.
             show(Note(text: "No posts here yet. Be the first.", seconds: 3))
         }
     }

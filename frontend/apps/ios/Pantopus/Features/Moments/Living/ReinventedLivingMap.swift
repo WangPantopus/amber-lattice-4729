@@ -110,12 +110,12 @@ final class ReinventedLivingMap {
     private(set) var floats = false
     /// The sun over the middle of the map, moved only when it moves enough to change a shadow.
     private(set) var sun: MomentSunDTO?
-    /// Live beams in the box, on the Live map only.
+    /// Live beams in the box, where the map holds every Moment still live: Live and All time (the default since 2026-12-03).
     private(set) var beams: [ReinventedBeamDTO] = []
 
     /// The box and the time of the map's last answer (Ask the map asks for that box).
     @ObservationIgnored private(set) var region: MKCoordinateRegion?
-    @ObservationIgnored private(set) var time = "live"
+    @ObservationIgnored private(set) var time = ReinventedMapModel.defaultTime
     @ObservationIgnored private var beamsRead: Task<Void, Never>?
     @ObservationIgnored private var beamsMissing = false
     @ObservationIgnored private let api: APIClient
@@ -136,7 +136,7 @@ final class ReinventedLivingMap {
         sun = nil
         beams = []
         region = nil
-        time = "live"
+        time = ReinventedMapModel.defaultTime
         beamsMissing = false
     }
 
@@ -153,7 +153,7 @@ final class ReinventedLivingMap {
         } else {
             sun = next
         }
-        readBeams(region: region, live: time == "live")
+        readBeams(region: region, live: ["live", "all"].contains(time))
         ReinventedTownSound.shared.moved(region: region, time: time)
     }
 
