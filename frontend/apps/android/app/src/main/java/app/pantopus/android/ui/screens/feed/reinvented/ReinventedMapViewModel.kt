@@ -157,6 +157,9 @@ class ReinventedMapViewModel
         private var withoutLocation = !places.hasLocationPermission()
         private var locating: Job? = null
 
+        /** The one "Show my place" under way ([flyHere]): a second tap starts over. */
+        private var showingHere: Job? = null
+
         /** The kept time already given to the map ([takeKept]). */
         private var keptTaken: String? = null
 
@@ -316,23 +319,26 @@ class ReinventedMapViewModel
 
         /**
          * "Show my place" and the searched place's ✕: the map glides to where the person is. The fix the phone holds,
-         * else the place the map opened on, at once; with location allowed and no fix held a new one is asked for (never
-         * the permission) and the map goes on to it when it is somewhere else. It used to go to where the phone was when
-         * the tab was made, and did nothing for a map that never had a place.
+         * else the place the map opened on, at once; then, with location allowed, a new fix is always asked for (never
+         * the permission) and the map goes on to it when it is somewhere else. A held fix may be two minutes old: taken
+         * alone, the button put the map back on the town the phone had just left. It used to go to where the phone was
+         * when the tab was made, and did nothing for a map that never had a place.
          */
         fun flyHere(zoomIn: Boolean) {
-            viewModelScope.launch {
-                // A map that never had a place is still far out: it comes in to the zoom it opens at.
-                val close = zoomIn || _state.value.center == null
-                val held = location.cachedCoordinate()?.asPoint()
-                val first = held ?: _state.value.center
-                if (held != null) took(held)
-                if (first != null) flyTo(first, close)
-                if (held != null || !places.hasLocationPermission()) return@launch
-                val fresh = location.requestCurrent(START_FIX_MS)?.asPoint() ?: return@launch
-                took(fresh)
-                if (first == null || !first.near(fresh)) flyTo(fresh, close)
-            }
+            showingHere?.cancel()
+            showingHere =
+                viewModelScope.launch {
+                    // A map that never had a place is still far out: it comes in to the zoom it opens at.
+                    val close = zoomIn || _state.value.center == null
+                    val held = location.cachedCoordinate()?.asPoint()
+                    val first = held ?: _state.value.center
+                    if (held != null) took(held)
+                    if (first != null) flyTo(first, close)
+                    if (!places.hasLocationPermission()) return@launch
+                    val fresh = location.requestCurrent(START_FIX_MS)?.asPoint() ?: return@launch
+                    took(fresh)
+                    if (first == null || !first.near(fresh)) flyTo(fresh, close)
+                }
         }
 
         /**
