@@ -57,9 +57,8 @@ import Windows from '../circles/Windows';
 import ReachDial from './ReachDial';
 import { FilterSheet, NO_FILTERS, filterCount, filterParams, filterWords, useKeptFilters, type Kind } from './filters';
 import { DeckNav, deckOf } from '../deck/StepDeck';
-import { retakeOf } from '../retake/RetakeView';
-import { convergenceOf, convergenceTitle } from '../sky/Convergence';
-import { pinboardOf } from '../pinboard/Pinboard';
+// From a file of their own: read from the three views' files, those views (loaded on demand below) were in this script too.
+import { convergenceOf, convergenceTitle, pinboardOf, retakeOf } from '../together';
 import '@/components/moments/moments.css';
 import './pulse.css';
 
