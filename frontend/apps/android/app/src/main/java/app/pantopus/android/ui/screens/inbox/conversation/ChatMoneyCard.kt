@@ -147,7 +147,7 @@ internal fun ChatMoneyCardRow(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = PantopusColors.appTextSecondary,
-                        maxLines = 1,
+                        maxLines = 2,
                         modifier = Modifier.weight(1f),
                     )
                 }
