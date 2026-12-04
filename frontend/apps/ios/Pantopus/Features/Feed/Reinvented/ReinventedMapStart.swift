@@ -36,6 +36,8 @@ struct ReinventedMapOpening {
     var looking = false
     /// The globe's rest, held back while `locating`.
     var held: MKCoordinateRegion?
+    /// When the globe first came to rest on screen: it is left there a moment before the map flies in (`showGlobeFirst`).
+    var restedAt: Date?
     /// The map has been taken somewhere from the globe it opened on (the person, their Home, its first pins).
     var flown = false
     /// Location was not allowed when it opened, and the map has not been taken to the person since.
@@ -60,6 +62,8 @@ extension ReinventedMapModel {
     private static let farOut = 2.0
     /// The opening flight, from the globe down to a town: long enough to see the world turn into the place.
     private static let flyInSeconds = 1.4
+    /// How long the globe is on screen before that flight, at least: time for its picture to be drawn and seen.
+    private static let globeSeconds = 1.6
 
     /// The wider first look hearing this map's answers (2026-11-29, `ReinventedFirstLook`).
     private static let looks = NSMapTable<ReinventedMapModel, ReinventedFirstLook>.weakToWeakObjects()
@@ -145,6 +149,9 @@ extension ReinventedMapModel {
         guard wantsStart(location), location.isAuthorized || !RootTabOrder.knownNoHome() else { return settleStart() }
         start.looking = true
         let found = await Self.startPoint(location)
+        // A place known at once (a fix the phone holds) sent the map off before the globe had been drawn: the first
+        // thing on screen was the town. The globe is given its moment first.
+        if found != nil, restsOnOpeningGlobe, !UIAccessibility.isReduceMotionEnabled { await showGlobeFirst() }
         start.looking = false
         guard let found, wantsStart(location) else { return settleStart() }
         let fromGlobe = restsOnOpeningGlobe
@@ -159,6 +166,19 @@ extension ReinventedMapModel {
     /// How long an opening move from the globe takes: none with Reduce Motion on (the map is shown there at once).
     private static var openingSeconds: Double {
         UIAccessibility.isReduceMotionEnabled ? 0 : flyInSeconds
+    }
+
+    /// Waits until the globe has been on screen for `globeSeconds` (from its first rest; a map that never comes to rest,
+    /// off screen, is waited for three seconds at most).
+    private func showGlobeFirst() async {
+        var waits = 0
+        while start.restedAt == nil, waits < 30, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+            waits += 1
+        }
+        guard let rested = start.restedAt else { return }
+        let left = Self.globeSeconds - Date().timeIntervalSince(rested)
+        if left > 0 { try? await Task.sleep(for: .seconds(left)) }
     }
 
     /// The map may still be taken to the person or their Home: it rests on the globe it opened on, or location was

@@ -130,6 +130,7 @@ final class ReinventedMapModel {
         // No area (the globe turned to open sky, a screen with no size yet): nothing rests there.
         guard Self.isArea(region) else { return }
         Self.noteSeen()
+        if start.restedAt == nil { start.restedAt = Date() }
         // The opening globe is not read while the map still finds where it starts (`ReinventedMapStart`).
         if holdsRest(region) { return }
         // A rest where the map already rests is not a new one: not counted (the list follows the count) and not grouped
