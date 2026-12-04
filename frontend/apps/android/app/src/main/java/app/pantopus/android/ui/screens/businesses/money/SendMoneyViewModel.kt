@@ -244,7 +244,9 @@ class SendMoneyViewModel
                         when (result) {
                             is NetworkResult.Success -> SendQuoteUi(quote = result.data)
                             is NetworkResult.Failure ->
-                                SendQuoteUi(error = result.error.moneyMessage("Couldn't work out the fees. They'll show again in a moment."))
+                                SendQuoteUi(
+                                    error = result.error.moneyMessage("Couldn't work out the fees. They'll show again in a moment."),
+                                )
                         }
                 }
         }

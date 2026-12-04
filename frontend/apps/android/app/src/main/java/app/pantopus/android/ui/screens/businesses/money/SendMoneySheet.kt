@@ -818,7 +818,12 @@ internal fun SenderFeeLines(
     val shown = quote.quote
     if (shown == null) {
         if (quote.error != null) {
-            Text(quote.error, color = PantopusColors.appTextSecondary, fontSize = 13.sp, modifier = Modifier.testTag("$tagPrefix.feesError"))
+            Text(
+                text = quote.error,
+                color = PantopusColors.appTextSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.testTag("$tagPrefix.feesError"),
+            )
         }
         return
     }
