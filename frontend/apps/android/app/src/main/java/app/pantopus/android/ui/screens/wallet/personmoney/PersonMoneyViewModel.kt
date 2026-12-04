@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.wallet.personmoney
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.money.MoneyPeopleDto
@@ -10,6 +11,7 @@ import app.pantopus.android.data.api.models.money.PersonPayDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
+import app.pantopus.android.data.businesses.confirmRefusal
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.money.MoneyRepository
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
@@ -68,6 +70,7 @@ class PersonMoneyViewModel
     constructor(
         private val money: MoneyRepository,
         private val invoices: BusinessInvoicesRepository,
+        private val savedState: SavedStateHandle,
     ) : ViewModel() {
         private var otherUserId: String = ""
 
@@ -104,8 +107,15 @@ class PersonMoneyViewModel
         private var pendingRequest: Pair<PersonMoneyRequest, String>? = null
         private var quoteJob: Job? = null
 
-        /** The Pay that is on the card sheet now, confirmed once Stripe says it went through. */
-        private var payingInvoiceId: String? = null
+        /**
+         * The Pay that is on the card sheet now, confirmed once Stripe says it went through. Kept in the screen's saved state, so a result that arrives after the
+         * system restarted the app is still confirmed with the server and answered on screen.
+         */
+        private var payingInvoiceId: String?
+            get() = savedState[PAYING_INVOICE_KEY]
+            set(value) {
+                savedState[PAYING_INVOICE_KEY] = value
+            }
 
         init {
             watchQuote()
@@ -280,8 +290,15 @@ class PersonMoneyViewModel
                 CheckoutOutcome.Paid -> {
                     payingInvoiceId = null
                     viewModelScope.launch {
-                        // A failed confirm is not a failed payment: Stripe's webhook settles it too.
-                        invoices.confirmInvoicePayment(invoiceId)
+                        // The server may refuse at this moment (a total would be passed): nothing was taken
+                        // then, and its sentence says so. Any other failed confirm is not a failed payment:
+                        // Stripe's webhook settles it too.
+                        val confirmed = invoices.confirmInvoicePayment(invoiceId)
+                        val refusal = (confirmed as? NetworkResult.Failure)?.error?.confirmRefusal()
+                        if (refusal != null) {
+                            _error.value = refusal
+                            return@launch
+                        }
                         reset()
                         _events.emit(PersonMoneyEvent.Done("Paid."))
                     }
@@ -306,6 +323,7 @@ class PersonMoneyViewModel
             const val PAYOUTS_NOT_READY = "PAYOUTS_NOT_READY"
             const val THEY_CANNOT_RECEIVE = "THEY_CANNOT_RECEIVE"
             private const val ADULT_CONFIRM_NEEDED = "ADULT_CONFIRM_NEEDED"
+            private const val PAYING_INVOICE_KEY = "person_money_paying_invoice_id"
             private const val QUOTE_DEBOUNCE_MILLIS = 300L
             private const val DEFAULT_MIN_CENTS = 100
             private const val DEFAULT_MAX_CENTS = 200_000
