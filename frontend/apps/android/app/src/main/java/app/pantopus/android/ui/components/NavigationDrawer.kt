@@ -72,8 +72,7 @@ enum class NavigationDrawerPillar { Personal, Home, Business }
  * destinations read the active id from [NavigationDrawerContext].
  */
 enum class NavigationDrawerDestination {
-    // Personal
-    /** What the person owes: invoices from businesses and requests from people, unpaid first (money loop, Dec 3). */
+    // Personal. ToPay: what the person owes, invoices from businesses and requests from people (money loop, Dec 3).
     ToPay,
     MyHomes,
     MyBusinesses,
