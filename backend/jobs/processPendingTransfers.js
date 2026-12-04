@@ -63,6 +63,15 @@ async function sendBusinessWalletToPayoutAccount(businessId) {
     ]);
     const amount = Number(wallet?.balance || 0) - hold.cents - owed;
     if (amount < 100) return 0;
+    // A transfer comes out of the platform's available balance at Stripe. While a payment's funds are still clearing
+    // there the transfer is refused, and every refused try wrote a withdrawal and its reversal into the wallet's
+    // history, each hour. So it waits until Stripe can send it; the next run looks again. An unread balance tries
+    // as before.
+    const available = await walletService.platformAvailableCents();
+    if (available !== null && available !== undefined && available < amount) {
+      logger.info('processPendingTransfers: business payout waits for funds to clear at Stripe', { businessId, amount, available });
+      return 0;
+    }
     await walletService.withdraw(businessId, amount);
     return amount;
   } catch (err) {
@@ -259,6 +268,14 @@ async function captureMissedHolds() {
   } catch (err) {
     logger.warn('processPendingTransfers: invoice hold sweep failed', { error: err.message });
   }
+  // A paid invoice whose follow-ups never finished (its card in the chat, its receipt, the customer record, the
+  // notices: the request died after 'paid' was saved, or a step failed) has them done now.
+  try {
+    const finished = await invoicePayments.sweepAfterPaid();
+    if (finished > 0) logger.info('processPendingTransfers: finished paid invoices left half done', { count: finished });
+  } catch (err) {
+    logger.warn('processPendingTransfers: paid-invoice follow-up sweep failed', { error: err.message });
+  }
   // Counter payments a customer started and left a day ago are closed, and their unfinished payment let go.
   try {
     const closed = await invoicePayments.sweepAbandonedCounter();
@@ -275,8 +292,25 @@ async function captureMissedHolds() {
   }
 }
 
+/**
+ * Withdrawals that took money from a wallet and recorded no transfer (Stripe never answered): sent, found at Stripe
+ * and recorded, or given back (walletService.settleUnsettledWithdrawals). Before the business payouts below, so a
+ * business's wallet is right when what is left of it is sent on.
+ */
+async function settleUnansweredWithdrawals() {
+  try {
+    const settled = await walletService.settleUnsettledWithdrawals();
+    if (settled && (settled.sent || settled.reversed || settled.waiting)) {
+      logger.info('processPendingTransfers: unanswered withdrawals settled', settled);
+    }
+  } catch (err) {
+    logger.warn('processPendingTransfers: unanswered withdrawals not settled', { error: err.message });
+  }
+}
+
 async function processPendingTransfers() {
   await captureMissedHolds();
+  await settleUnansweredWithdrawals();
   await sendWaitingBusinessPayouts();
   const now = new Date();
   const nowIso = now.toISOString();
@@ -392,6 +426,21 @@ async function processPendingTransfers() {
             paymentId: payment.id,
             currentStatus: fresh?.payment_status,
           });
+          skipCount++;
+          continue;
+        }
+
+        // The wallet is in US dollars, and nothing converts a currency: a payment charged in any other waits for a
+        // person (the same rule stands in the database's own wallet credit).
+        if (String(payment.currency || 'usd').toLowerCase() !== 'usd') {
+          logger.error('processPendingTransfers: payment is not in US dollars; not released', { paymentId: payment.id, currency: payment.currency });
+          await sendAlert({
+            severity: SEVERITY.CRITICAL,
+            title: 'Payment in another currency is waiting',
+            message: `Payment ${payment.id} was charged in ${payment.currency}. It is not paid out; refund it or settle it by hand.`,
+            metadata: { paymentId: payment.id, currency: payment.currency },
+            dedup_key: `pantopus-non-usd-payment:${payment.id}`,
+          }).catch(() => null);
           skipCount++;
           continue;
         }

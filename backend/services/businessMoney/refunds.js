@@ -70,7 +70,8 @@ function repricedShare(payment) {
   const saleEnd = paidEnd - tip - tax;
   let platformFeeCents;
   if (payment.fee_pct !== null && payment.fee_pct !== undefined) {
-    platformFeeCents = Math.floor((saleEnd * Number(payment.fee_pct)) / 100);
+    // In whole numbers (the rate as basis points), as the sale was priced (stripeService.priceSale).
+    platformFeeCents = Math.floor((saleEnd * Math.round(Number(payment.fee_pct) * 100)) / 10000);
   } else {
     const originalFee = Number(payment.metadata?.original_platform_fee_cents ?? payment.amount_platform_fee ?? 0);
     const originalSale = charged - (payment.tip_cents || 0) - Number(payment.metadata?.tax_cents || 0);

@@ -38,6 +38,15 @@ const AUTH_HOLD_MS = 7 * 24 * 60 * 60 * 1000;
 // Maximum capture attempts before giving up (prevents infinite Stripe spam)
 const MAX_CAPTURE_ATTEMPTS = 5;
 
+/**
+ * floor(cents × percent ÷ 100), worked in whole numbers. A rate can carry decimals (a business's own rate), and a
+ * floating-point product such as cents × 4.35 can land a hair under a whole cent and lose it. The rate is read as
+ * whole basis points first, so every step is an integer; a whole percent gives exactly what it always gave.
+ */
+function percentOfCents(cents, pct) {
+  return Math.floor((cents * Math.round(Number(pct) * 100)) / 10000);
+}
+
 class StripeService {
   async _getGigInfo(gigId) {
     if (!gigId) return null;
@@ -721,7 +730,7 @@ class StripeService {
    * @returns {{ platformFee, amountToPayee, estimatedStripeFee }}
    */
   calculateFees(amountCents, platformFeePct = DEFAULT_PLATFORM_FEE_PCT) {
-    const platformFee = Math.floor(amountCents * platformFeePct / 100);
+    const platformFee = percentOfCents(amountCents, platformFeePct);
     const amountToPayee = amountCents - platformFee;
     const estimatedStripeFee = Math.floor(amountCents * 0.029) + 30; // 2.9% + 30¢ estimate
     return { platformFee, amountToPayee, estimatedStripeFee };
@@ -764,7 +773,8 @@ class StripeService {
    * cents. The fee it really took is read from the charge once captured (cardFeeOfCharge); this is shown before then.
    */
   estimateCardFeeCents(amountCents) {
-    return Math.round(amountCents * 0.029) + 30;
+    // 2.9% in whole numbers (cents × 29 ÷ 1000), so a half cent always rounds the same way.
+    return Math.round((amountCents * 29) / 1000) + 30;
   }
 
   /**
@@ -827,7 +837,7 @@ class StripeService {
     }
 
     const chargeCents = amountCents + taxCents + tipCents;
-    const platformFeeCents = Math.floor(amountCents * feePct / 100);
+    const platformFeeCents = percentOfCents(amountCents, feePct);
     const wholeCardFeeCents = this.estimateCardFeeCents(chargeCents);
     const tipCardFeeCents = tipCents > 0 && chargeCents > 0 ? Math.round((wholeCardFeeCents * tipCents) / chargeCents) : 0;
     const businessCardFeeCents = cardFeeBorneBy === 'business' ? wholeCardFeeCents : tipCardFeeCents;
@@ -1091,6 +1101,10 @@ class StripeService {
     statementDescriptorSuffix = null,
   }) {
     try {
+      // US dollars only: the wallet, every payout and every refund are in dollars, and nothing converts a currency.
+      if (String(currency || 'usd').toLowerCase() !== 'usd') {
+        throw Object.assign(new Error('Payments are in US dollars only.'), { statusCode: 422, code: 'CURRENCY_UNSUPPORTED' });
+      }
       if (existingPaymentId) {
         const existing = await this._readPayment(existingPaymentId);
         if (existing.metadata?.acceptance_attempt_id) {
@@ -1403,6 +1417,47 @@ class StripeService {
       });
     }
     return { success: true, chargeId };
+  }
+
+  /**
+   * A capture someone began and did not finish: the payment is 'capture_pending' because the capture call failed, or
+   * the process stopped between Stripe's capture and saving it. Nothing else moves such a payment on, so without this
+   * it stays there for good (never a task's payment: its own capture path and retry job keep it). Stripe says what
+   * happened:
+   *   - captured: it is recorded now (capturePayment reads Stripe first and records what it finds);
+   *   - the hold is still there and the payment has stood untouched for `takeoverAfterMs`: it is captured again, under
+   *     the same Stripe key, so two attempts are one capture. `beforeCapture`, when given, runs first; when it answers
+   *     false the hold is left as it is;
+   *   - the hold is gone (cancelled, or lapsed after seven days): the payment is marked cancelled, so what it was for
+   *     can be paid again.
+   * Answers the payment's status now. Throws when Stripe or the database can't be read, or a capture failed again.
+   */
+  async resumeStalledCapture(paymentId, { takeoverAfterMs = 2 * 60 * 1000, beforeCapture = null } = {}) {
+    const payment = await this._readPayment(paymentId);
+    if (payment.payment_status !== PAYMENT_STATES.CAPTURE_PENDING || payment.gig_id || !payment.stripe_payment_intent_id) {
+      return payment.payment_status;
+    }
+    const intent = assertIntentBinding(payment, await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id));
+    // Another caller may finish the same step first; then where the payment stands now is the answer.
+    const unlessMovedOn = async (step) => {
+      try {
+        await step();
+      } catch (err) {
+        if ((await this._readPayment(paymentId)).payment_status === PAYMENT_STATES.CAPTURE_PENDING) throw err;
+      }
+    };
+    if (intent.status === 'succeeded') {
+      await unlessMovedOn(() => this.capturePayment(paymentId));
+    } else if (intent.status === 'canceled') {
+      await unlessMovedOn(() => transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED));
+    } else if (intent.status === 'requires_capture') {
+      const quietForMs = Date.now() - Date.parse(payment.updated_at);
+      if (!(quietForMs >= takeoverAfterMs)) return payment.payment_status;
+      if (beforeCapture && (await beforeCapture()) === false) return payment.payment_status;
+      logger.warn('Capture taken up again', { paymentId, captureAttempts: payment.capture_attempts || 0 });
+      await unlessMovedOn(() => this.capturePayment(paymentId));
+    }
+    return (await this._readPayment(paymentId)).payment_status;
   }
 
   /**

@@ -86,7 +86,7 @@ function sendError(res, err, fallback, logLine) {
 // What the payer may see of an invoice: never the staff's note, the address a link was emailed to, the link's
 // secret, or who holds its checkout.
 const PAYER_HIDDEN = ['pay_link_token', 'recipient_email', 'customer_label', 'checkout_payer_id', 'checkout_hold_until',
-  'offer_redemption_id', 'fee_cents', 'fee_basis'];
+  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at'];
 function payerView(invoice) {
   const out = { ...invoice };
   for (const key of PAYER_HIDDEN) delete out[key];
@@ -284,6 +284,10 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
       return res.status(503).json({ error: "We couldn't confirm this payment yet. Please try again in a moment.", code: 'PAYMENT_CHECK_FAILED' });
     }
     if (result.outcome === 'void') return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
+    // Money between people: a total would be passed, so nothing was taken and the card hold was let go.
+    if (result.outcome === 'refused') {
+      return res.status(result.error?.statusCode || 429).json({ error: result.error?.message || "This payment can't go through right now.", code: result.error?.code || 'PAYMENT_REFUSED' });
+    }
     if (result.outcome !== 'paid') return res.status(409).json({ error: "This payment hasn't gone through yet.", code: 'PAYMENT_NOT_COMPLETE' });
     // A counter payment answers its green paid screen too (C2), to show the staff.
     const paidScreen = ['pay_link', 'counter_qr'].includes(invoicePayments.wayOf(result.invoice)) ? await payLinks.paidScreen(result.invoice) : null;
@@ -678,6 +682,7 @@ async function businessRows(invoices) {
     const way = invoicePayments.wayOf(inv);
     const out = { ...inv, kind: way };
     delete out.checkout_payer_id;
+    delete out.after_paid_at;
     if (way === 'invoice') out.recipient = inv.recipient_user_id ? chatPersonRow(accountOf.get(inv.recipient_user_id) || { id: inv.recipient_user_id }, people) : null;
     else out.recipient = inv.recipient_user_id ? { id: inv.recipient_user_id, name: short.get(String(inv.recipient_user_id))?.first || 'A customer' } : null;
     out.pay_link_url = inv.pay_link_token && ['sent', 'viewed', 'overdue'].includes(inv.status) ? payLinkUrl(inv.pay_link_token) : null;
