@@ -154,7 +154,9 @@ function normalize(params) {
   // Phase 3 §7.4: the person asked for it (a follow-up). Suggestions, a mute and the day's cap don't stop it.
   const requested = params.requested === true;
   if (requested && target.kind !== 'follow_up') throw new TypeError('sendNudge: only follow-ups are requested');
-  return { ...target, title, body, message, expiresAt, cards, pickup, requested };
+  // Where the notification opens: the assistant's conversation, unless the caller names one of the apps' screens.
+  const link = typeof params.link === 'string' && params.link.startsWith('pantopus://') ? params.link : null;
+  return { ...target, title, body, message, expiresAt, cards, pickup, requested, link };
 }
 
 // ─── Checks ────────────────────────────────────────────────────────────────
@@ -489,7 +491,7 @@ async function deliver(nudge, { window }) {
     title: nudge.title,
     body: nudge.body,
     icon: ICON,
-    link: `${linkFor('assistant')}?nudge=${notificationId}`,
+    link: nudge.link || `${linkFor('assistant')}?nudge=${notificationId}`,
     metadata: {
       kind,
       conversation_id: conversation.id,
@@ -582,21 +584,26 @@ async function sendNudge(params) {
 /**
  * Send the morning brief (§4): a nudge of kind "brief" about the person's day, at most one a
  * local day, with up to three cards. Its push is held only by quiet hours they set themselves.
- * @param {{userId: string, date: string, lines: string[], cards: object[], expiresAt: Date, title?: string}} p
- *   date: their local date (YYYY-MM-DD), the brief's checkpoint.
+ * @param {{userId: string, date: string, lines: string[], pushLines?: string[], cards: object[], expiresAt: Date, title?: string}} p
+ *   date: their local date (YYYY-MM-DD), the brief's checkpoint. pushLines: the lines the
+ *   notification may show, in order (all of them when left out).
  */
-async function sendBrief({ userId, date, lines, cards = [], expiresAt, title = 'Your Morning Briefing' }) {
+async function sendBrief({ userId, date, lines, pushLines = lines, cards = [], expiresAt, title = 'Your Morning Briefing' }) {
   return sendNudge({
     userId,
     kind: 'brief',
     subject: { type: 'person', id: userId },
     checkpoint: date,
     title,
-    // The notification shows the first line (two when they fit); the conversation keeps them all.
-    body: lines.length > 1 && `${lines[0]} ${lines[1]}`.length <= BODY_MAX ? `${lines[0]} ${lines[1]}` : lines[0],
+    // The notification shows the first line (two when they fit) of pushLines, the lines about
+    // today or tomorrow; the conversation keeps them all.
+    body: pushLines.length > 1 && `${pushLines[0]} ${pushLines[1]}`.length <= BODY_MAX ? `${pushLines[0]} ${pushLines[1]}` : pushLines[0],
     message: lines.join('\n'),
     card: cards,
     expiresAt,
+    // Today's At home, where the long brief is (founder, December 4): a brief with an action card opens the
+    // conversation instead, where its cards are.
+    ...(cards.length ? {} : { link: linkFor('today') }),
   });
 }
 
