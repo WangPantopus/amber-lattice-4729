@@ -23,6 +23,7 @@ import { reactedPostPatch, serverReactionPatch } from '@/components/feed/PostRea
 import { studioViewer } from '../viewer/studioViewer';
 import { isSwitchedOff, retryOnce, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
+import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { useAllowedPlace } from './useAllowedPlace';
 import { MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
 import MomentRow from './MomentRow';
@@ -2315,6 +2316,8 @@ export default function ReinventedPulse() {
         </button>
       )}
       <div className="rp-map-layer" aria-hidden={(!wide && rest === 'full') || undefined}>
+        {/* A fault in the map (a pin drawn from an odd answer, its script failing to load) leaves the list, not the app's error page. */}
+        <ErrorBoundary fallback={<div className="rp-map" />}>
         <PulseMap
           pins={pins}
           listItems={reach === 'explore' ? exploreListItems : first?.items ?? []}
@@ -2338,6 +2341,7 @@ export default function ReinventedPulse() {
           sounds={listening && view === 'pulse' && reach !== 'explore' ? sounds.data?.sounds ?? null : null}
           beams={view === 'pulse' && reach !== 'explore' && time === 'live' ? beams.data?.beams : undefined}
         />
+        </ErrorBoundary>
       </div>
       {skyOpen && <ConvergenceView id={skyOpen} onClose={() => setSkyOpen(null)} />}
       {boardOpen && (
