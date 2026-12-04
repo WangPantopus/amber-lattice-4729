@@ -582,18 +582,20 @@ async function sendNudge(params) {
 /**
  * Send the morning brief (§4): a nudge of kind "brief" about the person's day, at most one a
  * local day, with up to three cards. Its push is held only by quiet hours they set themselves.
- * @param {{userId: string, date: string, lines: string[], cards: object[], expiresAt: Date, title?: string}} p
- *   date: their local date (YYYY-MM-DD), the brief's checkpoint.
+ * @param {{userId: string, date: string, lines: string[], pushLines?: string[], cards: object[], expiresAt: Date, title?: string}} p
+ *   date: their local date (YYYY-MM-DD), the brief's checkpoint. pushLines: the lines the
+ *   notification may show, in order (all of them when left out).
  */
-async function sendBrief({ userId, date, lines, cards = [], expiresAt, title = 'Your Morning Briefing' }) {
+async function sendBrief({ userId, date, lines, pushLines = lines, cards = [], expiresAt, title = 'Your Morning Briefing' }) {
   return sendNudge({
     userId,
     kind: 'brief',
     subject: { type: 'person', id: userId },
     checkpoint: date,
     title,
-    // The notification shows the first line (two when they fit); the conversation keeps them all.
-    body: lines.length > 1 && `${lines[0]} ${lines[1]}`.length <= BODY_MAX ? `${lines[0]} ${lines[1]}` : lines[0],
+    // The notification shows the first line (two when they fit) of pushLines, the lines about
+    // today or tomorrow; the conversation keeps them all.
+    body: pushLines.length > 1 && `${pushLines[0]} ${pushLines[1]}`.length <= BODY_MAX ? `${pushLines[0]} ${pushLines[1]}` : pushLines[0],
     message: lines.join('\n'),
     card: cards,
     expiresAt,
