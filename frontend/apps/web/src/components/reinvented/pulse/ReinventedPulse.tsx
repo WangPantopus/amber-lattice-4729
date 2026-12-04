@@ -21,7 +21,7 @@ import { useBadges } from '@/contexts/BadgeContext';
 import { myHomesQuery, useMyHomeCenter } from '@/lib/myHomes';
 import { reactedPostPatch, serverReactionPatch } from '@/components/feed/PostReactions';
 import { studioViewer } from '../viewer/studioViewer';
-import { isSwitchedOff, useRereadSwitch } from '../switchOff';
+import { isSwitchedOff, retryOnce, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
 import { useAllowedPlace } from './useAllowedPlace';
 import { MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
@@ -428,7 +428,7 @@ export default function ReinventedPulse() {
     },
     staleTime: 30_000,
     gcTime: 30 * 60_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   // PHASE-6 H: the list is never blank because a read failed or was slow. The last rows shown stay; after 2 seconds without
   // an answer, or on a failure (offline included), they stop being dimmed and the sheet's header says "Couldn't refresh ·
@@ -473,7 +473,7 @@ export default function ReinventedPulse() {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: !!account && reach === 'explore',
     staleTime: 60_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   useEffect(() => {
     if (explore.error && isSwitchedOff(explore.error)) void reread();
@@ -518,7 +518,7 @@ export default function ReinventedPulse() {
     enabled: !!account && filtersRead && !!box && view === 'pulse' && reach !== 'explore' && opened,
     placeholderData: keepPreviousData,
     staleTime: 30_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   useEffect(() => {
     if (map.error && isSwitchedOff(map.error)) void reread();
@@ -548,7 +548,7 @@ export default function ReinventedPulse() {
     enabled: !!account && !!box && view === 'atlas',
     placeholderData: keepPreviousData,
     staleTime: 30_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   const pins = useMemo(
     () => (view === 'atlas' ? keptPins(atlasMap.data?.moments) : reach === 'explore' ? explorePins(exploreAll) : pinsOf(map.data)),
@@ -561,7 +561,7 @@ export default function ReinventedPulse() {
     enabled: !!account && opened,
     staleTime: 60_000,
     refetchInterval: 60_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   useEffect(() => {
     if (strip.error && isSwitchedOff(strip.error)) void reread();
@@ -2044,6 +2044,15 @@ export default function ReinventedPulse() {
                 )}
               />
             )
+          ) : !pages && ((!account && me.isError) || list.isPaused) ? (
+            // The account's own read failed (the list is never asked without it), or the device is offline as Pulse
+            // opens: said, with a way to ask again. Both used to be loading tiles with no end.
+            <div className="rp-empty">
+              <p>Pulse couldn’t load.</p>
+              <button type="button" className="rp-button" onClick={() => void (account ? list.refetch() : me.refetch())}>
+                Try again
+              </button>
+            </div>
           ) : !pages && (list.isPending || waiting) ? (
             <div className="rp-skeleton rp-skeleton-tiles" role="status" aria-label="Loading Pulse">
               <span />
@@ -2278,7 +2287,7 @@ export default function ReinventedPulse() {
               <div ref={setSentinel} className="rp-sentinel" />
               {isFetchingNextPage && <p className="rp-muted rp-center">Loading more…</p>}
               {/* After the last placed item: the reader's people's posts and Moments without a place, opened in place. */}
-              {items.length > 0 && !hasNextPage && noPlaceRow}
+              {localCount > 0 && !hasNextPage && noPlaceRow}
               {/* The end of the list, the reach's ("… Keep exploring?", CONTRACT 6a) or the map's ("That's everything on the map
                   here."), offers the way to Explore (round 7, g7). Hidden when the list is empty so it never repeats the empty state. */}
               {items.length > 0 && !hasNextPage && last?.end && (

@@ -12,6 +12,18 @@ export function isSwitchedOff(error: unknown): boolean {
   return (error as { code?: string } | null)?.code === 'PULSE_REINVENTED_OFF';
 }
 
+/**
+ * The new Pulse's reads ask once more after a failure. Never once the switch is off, and never after an answer that
+ * refuses the request itself (a 4xx): asked again a second later it is refused again, and the app's own reads don't
+ * (lib/query-provider.tsx).
+ */
+export function retryOnce(count: number, error: unknown): boolean {
+  const failure = error as { statusCode?: number; status?: number } | null;
+  const status = failure?.statusCode ?? failure?.status;
+  if (isSwitchedOff(error) || (typeof status === 'number' && status >= 400 && status < 500)) return false;
+  return count < 1;
+}
+
 /** Re-read the switch now (every screen that reads it follows). */
 export function useRereadSwitch() {
   const client = useQueryClient();
