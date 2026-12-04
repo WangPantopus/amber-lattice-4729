@@ -413,6 +413,8 @@ private fun OwnerSections(
     content.foundingOffer?.let { offer ->
         FoundingOfferBanner(
             offer = offer,
+            // What founding gives, in the server's words (money loop, Dec 3); nothing about money without them.
+            foundingText = content.money?.feeRule?.foundingText,
             onClaim = onClaimFounding,
             onDismiss = onDismissFounding,
             modifier = Modifier.padding(top = 14.dp),

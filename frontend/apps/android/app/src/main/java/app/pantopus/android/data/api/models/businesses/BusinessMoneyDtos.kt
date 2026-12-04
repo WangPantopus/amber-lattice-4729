@@ -25,6 +25,8 @@ data class BusinessMoneyHubDto(
     @Json(name = "payouts_ready") val payoutsReady: Boolean = false,
     @Json(name = "verified_published") val verifiedPublished: Boolean = false,
     @Json(name = "counter_qr_url") val counterQrUrl: String? = null,
+    /** What this business pays, and what founding gives (money loop, Dec 3); null from an older server. */
+    @Json(name = "fee_rule") val feeRule: BusinessFeeRuleDto? = null,
 ) {
     /**
      * The Money hub is offered (the owner screen's "Money" row) only to someone who can see the money while at least
@@ -43,6 +45,17 @@ data class BusinessMoneyHubDto(
     /** The payment detail reads need the statement or the refunds switch. */
     val showsPayments: Boolean get() = canView && (switches.statement || switches.invoiceRefunds)
 }
+
+/** The server's fee rule for a business: its own words for the rule today and for what founding gives. */
+@JsonClass(generateAdapter = true)
+data class BusinessFeeRuleDto(
+    @Json(name = "own_pct") val ownPct: Double? = null,
+    @Json(name = "pantopus_pct") val pantopusPct: Double? = null,
+    @Json(name = "founding_year") val foundingYear: Boolean = false,
+    val text: String? = null,
+    /** "For their first year, founding businesses pay 0% on their own customers and at most 10% …". */
+    @Json(name = "founding_text") val foundingText: String? = null,
+)
 
 /** The business's four Wave A switches, read for the business. */
 @JsonClass(generateAdapter = true)
