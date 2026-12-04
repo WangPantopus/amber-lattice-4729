@@ -166,8 +166,9 @@ function ChatMessageBubble({ msg, currentUserId, isMine, showSender = false, rep
   const menuActions: MessageAction[] = [
     ...(onReply ? [{ key: 'reply', label: 'Reply', icon: Reply }] : []),
     ...(showText ? [{ key: 'copy', label: 'Copy text', icon: Copy }] : []),
-    ...(isMine && showText && onEdit && !['location', 'gig_offer', 'listing_offer'].includes(msgType) ? [{ key: 'edit', label: 'Edit', icon: Pencil }] : []),
-    ...(isMine && onDelete ? [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true }] : []),
+    // A server-written line (`system`) can't be edited or deleted (the server answers 403 SYSTEM_MESSAGE).
+    ...(isMine && showText && onEdit && !['location', 'gig_offer', 'listing_offer', 'system'].includes(msgType) ? [{ key: 'edit', label: 'Edit', icon: Pencil }] : []),
+    ...(isMine && onDelete && msgType !== 'system' ? [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true }] : []),
   ];
   const openMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();

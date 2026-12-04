@@ -50,14 +50,29 @@ function fromName(invoice: BusinessInvoice): string {
     || (invoice.kind === 'request' ? 'Someone' : 'Business');
 }
 
-async function loadReceivedInvoices(): Promise<BusinessInvoice[]> {
+async function loadReceived(state: 'owed' | 'paid'): Promise<BusinessInvoice[]> {
   const byId = new Map<string, BusinessInvoice>();
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const result = await api.businesses.getReceivedInvoices({ page, page_size: PAGE_SIZE });
+    const result = await api.businesses.getReceivedInvoices({ page, page_size: PAGE_SIZE, state });
     const invoices = result.invoices || [];
     invoices.forEach((invoice) => byId.set(invoice.id, invoice));
     if (invoices.length < PAGE_SIZE || byId.size >= (result.pagination?.total ?? 0)) break;
   }
+  return [...byId.values()];
+}
+
+/**
+ * What is owed, then what was paid, each as the server lists it (`state=owed|paid`: owed oldest due first, and a
+ * person's own "Pay" never listed). An older server ignores `state` and answers everything twice; each half keeps only
+ * its own rows.
+ */
+async function loadReceivedInvoices(): Promise<BusinessInvoice[]> {
+  const [owedRows, paidRows] = await Promise.all([loadReceived('owed'), loadReceived('paid')]);
+  // A person's own "Pay" (paid at once) is never something to pay; its card in the chat is its record.
+  const [owed, paid] = [owedRows, paidRows].map((rows) => rows.filter((invoice) => invoice.kind !== 'payment'));
+  const byId = new Map<string, BusinessInvoice>();
+  owed.filter(isOwed).forEach((invoice) => byId.set(invoice.id, invoice));
+  paid.filter((invoice) => !isOwed(invoice)).forEach((invoice) => { if (!byId.has(invoice.id)) byId.set(invoice.id, invoice); });
   return [...byId.values()];
 }
 
