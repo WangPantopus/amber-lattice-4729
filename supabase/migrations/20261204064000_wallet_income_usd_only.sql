@@ -100,4 +100,12 @@ BEGIN
  RETURN jsonb_build_object('payment', to_jsonb(p), 'transaction', to_jsonb(tx), 'changed', true);
 END $function$;
 
+-- Privileges are unchanged (both stay server-only); restated here, as every migration that defines such a function does.
+REVOKE ALL ON FUNCTION public.wallet_credit(uuid, bigint, character varying, text, uuid, uuid, uuid, character varying, character varying, jsonb)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.wallet_credit(uuid, bigint, character varying, text, uuid, uuid, uuid, character varying, character varying, jsonb)
+  TO service_role;
+REVOKE ALL ON FUNCTION public.business_payment_release_after_partial_refund(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.business_payment_release_after_partial_refund(uuid) TO service_role;
+
 COMMIT;
