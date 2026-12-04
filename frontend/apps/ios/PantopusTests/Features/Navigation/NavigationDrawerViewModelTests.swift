@@ -42,7 +42,7 @@ final class NavigationDrawerViewModelTests: XCTestCase {
         XCTAssertEqual(vm.pillar, .personal)
         XCTAssertFalse(vm.showsBackToHub)
         XCTAssertEqual(vm.headerTitle, "Personal")
-        XCTAssertEqual(vm.headerSubtitle, "Maria Lopez · Your profile")
+        XCTAssertEqual(vm.headerSubtitle, "Maria Lopez")
         XCTAssertEqual(vm.sections.map(\.overline), [nil, "Manage", "Discover", "Your Stuff", "Settings"])
 
         let slugs = vm.sections.flatMap { $0.items.map(\.slug) }
@@ -79,13 +79,13 @@ final class NavigationDrawerViewModelTests: XCTestCase {
         )
         XCTAssertEqual(vm.pillar, .business)
         XCTAssertTrue(vm.showsBackToHub)
-        XCTAssertEqual(vm.sections.map(\.overline), [nil, "Manage", "Settings"])
+        // Rows whose screens aren't built (Catalog, Business Chat, Reviews, Settings) are left out.
+        XCTAssertEqual(vm.sections.map(\.overline), [nil, "Manage"])
         let slugs = vm.sections.flatMap { $0.items.map(\.slug) }
         XCTAssertEqual(slugs, [
-            "overview", "profile", "locations-and-hours", "catalog", "pages",
-            "post-task", "business-chat",
-            "team", "reviews", "payments",
-            "settings"
+            "overview", "profile", "locations-and-hours", "pages",
+            "post-task",
+            "team", "payments"
         ])
     }
 }

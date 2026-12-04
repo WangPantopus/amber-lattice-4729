@@ -381,7 +381,12 @@ public struct RootTabView: View {
             // The side menu's "To pay" number (money loop).
             .toPayCount(drawer: drawerModel, menuOpen: model.showsNavigationMenu, account: signedInUserID)
             .onChange(of: signedInUserName, initial: true) { _, name in
-                drawerModel.updateContext(.personal(name: name))
+                drawerModel.updatePersonalName(name)
+            }
+            // The side menu's switcher: this account's Homes and Businesses, and the one it was on.
+            .task(id: signedInUserID) {
+                drawerModel.signedIn(account: signedInUserID)
+                await drawerModel.loadSwitchTargets()
             }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
@@ -641,30 +646,6 @@ public struct RootTabView: View {
         model.selected = destination == .pulse ? .place : .nearby
     }
 
-    /// The side menu over every tab (founder decision 2026-10-20). It is the
-    /// personal context, as it was on Place: the pill's name opens the profile
-    /// cover, and rows open their screens in the Place tab's stack.
-    private var navigationMenu: some View {
-        // "Send a Christmas card" above Manage while cards are open (TABCARD).
-        let sendCard: (@MainActor () -> Void)? = cardDoors.isOpen ? sendChristmasCardFromMenu : nil
-        return NavigationDrawerView(
-            viewModel: drawerModel,
-            isPresented: Binding(
-                get: { model.showsNavigationMenu },
-                set: { model.showsNavigationMenu = $0 }
-            ),
-            onSelect: { destination in openFromMenu(.open(destination)) },
-            // Launch cut #2 (Personas): the drawer hides its identity Switch.
-            onOpenIdentityCenter: {
-                if LaunchFeatures.personas { openFromMenu(.identityCenter) }
-            },
-            onBackToHub: { openFromMenu(.backToPlace) },
-            // The name opens the Profile tab, on its top (founder, 2026-12-03).
-            onOpenProfile: openProfileTab,
-            onSendChristmasCard: sendCard
-        )
-    }
-
     /// The side menu's "Send a Christmas card": the send flow, in the Mail tab.
     private func sendChristmasCardFromMenu() {
         model.showsNavigationMenu = false
@@ -676,7 +657,7 @@ public struct RootTabView: View {
     /// Mailbox rows open the Mail tab, on its top.
     private func openFromMenu(_ action: NavigationMenuAction) {
         model.showsNavigationMenu = false
-        if LaunchFeatures.mailbox, case let .open(destination) = action,
+        if LaunchFeatures.mailbox, case let .open(destination, _) = action,
            destination == .mailbox || destination == .homeMailbox {
             model.pendingMailRequest = .top
             model.selected = .mail
@@ -729,6 +710,48 @@ public struct RootTabView: View {
         case .place: model.placeAtRoot && !model.placeVerifySheetUp && addHomeRequest == nil
         case .today: true
         default: false
+        }
+    }
+}
+
+// MARK: - The side menu
+
+extension RootTabView {
+    /// The side menu over every tab (founder decision 2026-10-20). Its pill
+    /// drops down the switcher (founder, 2026-12-03): Personal, each Home and
+    /// each Business. A Home or Business opens its overview in the Place
+    /// stack and the menu's rows become that Home's or Business's; Personal
+    /// returns to Place. The person's own profile is the Profile tab's.
+    private var navigationMenu: some View {
+        // "Send a Christmas card" above Manage while cards are open (TABCARD).
+        let sendCard: (@MainActor () -> Void)? = cardDoors.isOpen ? sendChristmasCardFromMenu : nil
+        return NavigationDrawerView(
+            viewModel: drawerModel,
+            isPresented: Binding(
+                get: { model.showsNavigationMenu },
+                set: { model.showsNavigationMenu = $0 }
+            ),
+            onSelect: { destination in openFromMenu(.open(destination, context: drawerModel.context)) },
+            onSwitch: switchFromMenu,
+            onBackToHub: {
+                drawerModel.pick(.personal)
+                openFromMenu(.backToPlace)
+            },
+            onSwitcherOpened: { Task { await drawerModel.loadSwitchTargets() } },
+            onSendChristmasCard: sendCard
+        )
+    }
+
+    /// A pick in the menu's switcher.
+    private func switchFromMenu(_ choice: NavigationDrawerSwitchChoice) {
+        switch choice {
+        case .personal: openFromMenu(.backToPlace)
+        case .home: openFromMenu(.open(.homeOverview, context: drawerModel.context))
+        case .business: openFromMenu(.open(.businessOverview, context: drawerModel.context))
+        case .addHome:
+            model.showsNavigationMenu = false
+            startAddingHome()
+        case .addBusiness: openFromMenu(.open(.createBusiness))
         }
     }
 }

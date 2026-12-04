@@ -89,6 +89,8 @@ import app.pantopus.android.ui.components.MessagesEntryHolder
 import app.pantopus.android.ui.components.NavigationDrawer
 import app.pantopus.android.ui.components.NavigationDrawerContext
 import app.pantopus.android.ui.components.NavigationDrawerDestination
+import app.pantopus.android.ui.components.NavigationDrawerSwitchChoice
+import app.pantopus.android.ui.components.NavigationDrawerSwitcher
 import app.pantopus.android.ui.components.OfflineBannerHost
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.composeEmail
@@ -3601,32 +3603,67 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     LaunchedEffect(navDrawerState.targetValue) {
         if (navDrawerState.targetValue == DrawerValue.Open) toPayBadge.refresh()
     }
+    // The side menu's switcher: this account's Homes and Businesses, and the one it was on.
+    val switcher: NavigationDrawerSwitcherViewModel = hiltViewModel()
+    val switcherState by switcher.state.collectAsStateWithLifecycle()
+    var drawerSwitcherOpen by remember { mutableStateOf(false) }
+    val drawerContext =
+        (switcherState.context as? NavigationDrawerContext.Personal)?.let { NavigationDrawerContext.Personal(name = currentHandle) }
+            ?: switcherState.context
+    // The switcher folds back up whenever the menu closes.
+    LaunchedEffect(navDrawerState.isClosed) { if (navDrawerState.isClosed) drawerSwitcherOpen = false }
+
     ModalNavigationDrawer(
         drawerState = navDrawerState,
         gesturesEnabled = navDrawerState.isOpen,
         drawerContent = {
             NavigationDrawer(
-                context = NavigationDrawerContext.Personal(name = currentHandle),
+                context = drawerContext,
                 onSelect = { destination ->
                     navDrawerScope.launch { navDrawerState.close() }
-                    val route = routeForDrawer(destination, NavigationDrawerContext.Personal(name = currentHandle))
+                    val route = routeForDrawer(destination, drawerContext)
                     // The Mailbox rows switch to the Mail tab, whose top screen is the Mailbox.
                     if (route == PantopusRoute.Mail.path) navController.openTabRoot(PantopusRoute.Mail) else navController.navigate(route)
                 },
-                onOpenIdentityCenter = {
+                // The pill's switcher (founder, 2026-12-03): a Home or Business opens its overview over Place and the
+                // menu's rows become its own; Personal returns to Place. The person's own profile is the Profile tab's.
+                onSwitch = { choice ->
+                    switcher.pick(choice)
+                    drawerSwitcherOpen = false
                     navDrawerScope.launch { navDrawerState.close() }
-                    navController.navigate(ChildRoutes.IDENTITY_CENTER)
+                    when (choice) {
+                        NavigationDrawerSwitchChoice.Personal -> navController.openTabRoot(PantopusRoute.Place)
+                        is NavigationDrawerSwitchChoice.Home -> {
+                            navController.openTabRoot(PantopusRoute.Place)
+                            navController.navigate(ChildRoutes.homeDashboard(choice.target.id))
+                        }
+                        is NavigationDrawerSwitchChoice.Business -> {
+                            navController.openTabRoot(PantopusRoute.Place)
+                            navController.navigate(ChildRoutes.businessOwner(choice.target.id))
+                        }
+                        NavigationDrawerSwitchChoice.AddHome -> navController.navigate(ChildRoutes.ADD_HOME)
+                        NavigationDrawerSwitchChoice.AddBusiness -> navController.navigate(ChildRoutes.CREATE_BUSINESS)
+                    }
                 },
-                // "Back to Place": Your Place, the Place tab's root.
+                // "Back to Place": Your Place, the Place tab's root, and the menu back on Personal.
                 onBackToHub = {
+                    switcher.pick(NavigationDrawerSwitchChoice.Personal)
                     navDrawerScope.launch { navDrawerState.close() }
                     navController.openTabRoot(PantopusRoute.Place)
                 },
-                // The pill's name opens the Profile tab, on its top (founder, 2026-12-03).
-                onOpenProfile = {
-                    navDrawerScope.launch { navDrawerState.close() }
-                    navController.openTabRoot(PantopusRoute.Profile)
-                },
+                switcher =
+                    NavigationDrawerSwitcher(
+                        open = drawerSwitcherOpen,
+                        onOpenChange = { open ->
+                            drawerSwitcherOpen = open
+                            if (open) switcher.refresh()
+                        },
+                        personalName = currentHandle,
+                        homes = switcherState.homes,
+                        businesses = switcherState.businesses,
+                        homesLoaded = switcherState.homesLoaded,
+                        businessesLoaded = switcherState.businessesLoaded,
+                    ),
                 // Above Manage while cards are open: the card flow on the Mail tab.
                 personalLeadingRow =
                     if (christmasCardsOpen) {
@@ -9412,6 +9449,8 @@ private fun routeForDrawer(
         NavigationDrawerDestination.BusinessReviews,
         NavigationDrawerDestination.BusinessSettings,
         -> ChildRoutes.placeholder("Coming soon")
+        // The switcher's "Add a business".
+        NavigationDrawerDestination.CreateBusiness -> ChildRoutes.CREATE_BUSINESS
     }
 }
 
