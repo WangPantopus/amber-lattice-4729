@@ -530,6 +530,12 @@ public enum HubRoute: Hashable {
     case businessFile(businessId: String)
     /// Locations & Hours list MVP. `pantopus://businesses/:id/locations`.
     case businessLocations(businessId: String)
+    /// C2 — the catalog manager, from the side menu's Catalog row (the owner
+    /// screen draws the same view in place).
+    case businessCatalog(businessId: String)
+    /// The business's inbox, from the side menu's Inbox row (the owner screen
+    /// draws the same view in place).
+    case businessInbox(businessId: String)
     /// A18.5 — "View as" identity preview. `pantopus://identity/preview`.
     case viewAs
     /// A18.4 — Persistent "waiting for approval" room.
@@ -1169,7 +1175,7 @@ public struct HubTabRoot: View {
              .supportTrainDetail, .manageTrain, .discoverHub, .chatConversation, .todayDetail,
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet,
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
-             .packageGig, .earn, .businessOwner, .viewAs, .cancelClaim, .propertyCorrection,
+             .packageGig, .earn, .businessOwner, .businessCatalog, .businessInbox, .viewAs, .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .mailSentCard:
             true
@@ -1287,16 +1293,17 @@ public struct HubTabRoot: View {
         path.append(route)
     }
 
-    /// Maps a drawer destination onto an existing `HubRoute`. Destinations with
-    /// no shipped native route fall back to the `NotYetAvailable` placeholder.
-    /// Home / Business destinations read the active id from `context`.
+    /// Maps a drawer destination onto an existing `HubRoute`. Home / Business
+    /// destinations read the active id from `context` (nil without one).
     static func route(
         forDrawer destination: NavigationDrawerDestination,
         context: NavigationDrawerContext
     ) -> HubRoute? {
         var homeId = ""
-        if case let .home(id, _, _) = context {
+        var homeName: String?
+        if case let .home(id, title, _) = context {
             homeId = id
+            homeName = title
         }
         var businessId = ""
         if case let .business(id, _, _) = context {
@@ -1324,37 +1331,65 @@ public struct HubTabRoot: View {
         case .walletAndPayments: return .wallet
         case .settings: return .menu
         case .helpSupport: return .helpCenter
-        // Home
-        case .homeProperty: return .propertyDetails(homeId: homeId)
-        case .homeOverview: return .homeDashboard(homeId: homeId)
-        case .homeTasks: return .homeTasks(homeId: homeId)
-        case .homeIssues: return .homeIssues(homeId: homeId)
-        case .homeBills: return .homeBills(homeId: homeId)
-        case .homeMembers: return .homeMembers(homeId: homeId)
-        case .homeMailbox: return .mailboxRoot
-        case .homePackages: return .homePackages(homeId: homeId)
-        case .homeDocuments: return .homeDocs(homeId: homeId)
-        case .homeVendors: return .placeholder(label: "Vendors")
-        case .homeEmergency: return .homeEmergency(homeId: homeId)
-        case .homeSettings: return .homeSettings(homeId: homeId)
-        // Business
-        case .businessOverview: return .businessOwner(businessId: businessId)
-        case .businessProfileRow: return .businessProfile(businessId: businessId)
-        case .businessLocations: return .businessLocations(businessId: businessId)
-        case .businessCatalog: return .placeholder(label: "Catalog")
-        // C4 — the drawer's "Pages" row now opens the custom-pages CMS, not
-        // the profile-field editor it used to alias.
-        case .businessPages: return .businessPages(businessId: businessId)
-        case .businessPostTask: return .quickPostGig(category: GigsCategory.all.rawValue)
-        case .businessChat: return .placeholder(label: "Business Chat")
-        case .businessTeam: return .businessTeam(businessId: businessId)
-        case .businessReviews: return .placeholder(label: "Reviews")
-        // C3 — the business drawer's Payments row belongs on the business's
-        // own Stripe Connect surface, not on the personal payout settings.
-        case .businessPayments: return .businessPaymentsOwner(businessId: businessId)
-        case .businessSettings: return .placeholder(label: "Business Settings")
         // The switcher's "Add a business".
         case .createBusiness: return .createBusiness
+        default:
+            return homeId.isEmpty ? businessRoute(forDrawer: destination, businessId: businessId)
+                : homeRoute(forDrawer: destination, homeId: homeId, homeName: homeName)
+        }
+    }
+
+    /// The Home rows: each opens its screen for the Home picked in the switcher.
+    static func homeRoute(forDrawer destination: NavigationDrawerDestination, homeId: String, homeName: String?) -> HubRoute? {
+        switch destination {
+        case .homeProperty: .propertyDetails(homeId: homeId)
+        case .homeOverview: .homeDashboard(homeId: homeId)
+        case .homeRecord: .homeRecord(homeId: homeId)
+        case .homeTasks: .homeTasks(homeId: homeId)
+        case .homeIssues: .homeIssues(homeId: homeId)
+        case .homeMaintenance: .homeMaintenance(homeId: homeId)
+        case .homeBills: .homeBills(homeId: homeId)
+        case .homeMembers: .homeMembers(homeId: homeId)
+        case .homeOwners: .homeOwners(homeId: homeId)
+        case .homeMailbox: .mailboxRoot
+        case .homePackages: .homePackages(homeId: homeId)
+        case .homeDocuments: .homeDocs(homeId: homeId)
+        case .homeEmergency: .homeEmergency(homeId: homeId)
+        case .homeAccessCodes: .accessCodes(homeId: homeId, homeName: homeName)
+        case .homeGuestPasses: .guestPasses(homeId: homeId)
+        case .homePets: .homePets(homeId: homeId)
+        case .homeCalendar: .homeCalendar(homeId: homeId)
+        case .homePolls: .homePolls(homeId: homeId)
+        case .homeSettings: .homeSettings(homeId: homeId)
+        default: nil
+        }
+    }
+
+    /// The Business rows: each opens its screen for the Business picked in the switcher.
+    static func businessRoute(forDrawer destination: NavigationDrawerDestination, businessId: String) -> HubRoute? {
+        guard !businessId.isEmpty else { return nil }
+        return switch destination {
+        case .businessOverview: .businessOwner(businessId: businessId)
+        case .businessProfileRow: .businessProfile(businessId: businessId)
+        case .businessFile: .businessFile(businessId: businessId)
+        case .businessLocations: .businessLocations(businessId: businessId)
+        case .businessCatalog: .businessCatalog(businessId: businessId)
+        // C4 — the drawer's "Pages" row opens the custom-pages CMS, not the
+        // profile-field editor it used to alias.
+        case .businessPages: .businessPages(businessId: businessId)
+        case .businessInbox: .businessInbox(businessId: businessId)
+        case .businessPostTask: .quickPostGig(category: GigsCategory.all.rawValue)
+        case .businessTeam: .businessTeam(businessId: businessId)
+        case .businessMoney: .businessMoney(businessId: businessId)
+        case .businessInvoices: .businessInvoicesOwner(businessId: businessId)
+        // C3 — the business drawer's Payments row belongs on the business's
+        // own Stripe Connect surface, not on the personal payout settings.
+        case .businessPayments: .businessPaymentsOwner(businessId: businessId)
+        case .businessLegal: .businessLegal(businessId: businessId)
+        // Business settings are the page's profile fields, publishing and
+        // closing, which the page editor holds (the owner screen's gear opens it).
+        case .businessSettings: .editBusinessPage(businessId: businessId)
+        default: nil
         }
     }
 
@@ -4108,6 +4143,24 @@ public struct HubTabRoot: View {
             BusinessFileView(businessId: businessId) { push(.editBusinessPage(businessId: businessId)) }
         case let .businessLocations(businessId):
             BusinessLocationsView(businessId: businessId)
+        case let .businessCatalog(businessId):
+            BusinessCatalogView(businessId: businessId) { pop() }
+        case let .businessInbox(businessId):
+            BusinessInboxView(
+                businessId: businessId,
+                onBack: { pop() },
+                onOpenRoom: { roomId, name, _ in
+                    push(.chatConversation(InboxConversationDestination(
+                        mode: .room(id: roomId),
+                        displayName: name,
+                        initials: Self.initials(from: name),
+                        identityKind: nil,
+                        verified: false,
+                        asBusinessUserId: businessId
+                    )))
+                },
+                onOpenPost: { postId in push(.pulsePost(postId: postId)) }
+            )
         case .viewAs:
             ViewAsView(
                 onBack: { Task { @MainActor in pop() } },

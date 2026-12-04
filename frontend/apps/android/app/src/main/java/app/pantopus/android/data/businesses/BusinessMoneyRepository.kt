@@ -125,6 +125,23 @@ fun NetworkError.moneyMessage(fallback: String): String {
     return said?.takeIf { it.isNotEmpty() && !NetworkError.ClientError.isMachineCode(it) } ?: message.ifBlank { fallback }
 }
 
+/**
+ * The server's sentence when it refused to confirm a payment the card sheet completed
+ * (`POST api/businesses/invoices/{id}/confirm`): nothing was taken, because a total for money between people would
+ * be passed or the request was cancelled meanwhile. Null for anything else: "not complete yet", a server fault and
+ * no answer at all are not refusals, and Stripe's event finishes those.
+ */
+fun NetworkError.confirmRefusal(): String? {
+    val refused = this as? NetworkError.ClientError ?: return null
+    val said = refused.body?.let { runCatching { JSONObject(it).optString("code") }.getOrNull() }.orEmpty()
+    if (refused.code != HTTP_TOO_MANY_REQUESTS && said !in CONFIRM_REFUSAL_CODES) return null
+    return moneyMessage("This payment didn't go through. Your card was not charged.")
+}
+
+private const val HTTP_TOO_MANY_REQUESTS = 429
+private val CONFIRM_REFUSAL_CODES =
+    setOf("PAYER_DAY_LIMIT", "PAYER_MONTH_LIMIT", "PAYEE_LIMIT", "PAYMENT_REFUSED", "INVOICE_VOID")
+
 /** The JSON object [key] of a refusal's body (a 409 `QUOTE_CHANGED` carries `quote`), as text for a decoder. */
 fun NetworkError.bodyObject(key: String): String? {
     val body =

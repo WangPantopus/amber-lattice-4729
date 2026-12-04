@@ -9,6 +9,8 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.homes.HomesRepository
+import app.pantopus.android.ui.components.NavigationDrawerAccess
+import app.pantopus.android.ui.components.NavigationDrawerAccessReader
 import app.pantopus.android.ui.components.NavigationDrawerContext
 import app.pantopus.android.ui.components.NavigationDrawerSwitchChoice
 import app.pantopus.android.ui.components.NavigationDrawerSwitchTarget
@@ -35,7 +37,20 @@ data class NavigationDrawerSwitcherState(
     /** Each list was read once: until then the switcher shows no "Add" row for it. */
     val homesLoaded: Boolean = false,
     val businessesLoaded: Boolean = false,
-)
+    /** What the person may open in each Home or Business, by [accessKey]; read when the menu opens. */
+    val access: Map<String, NavigationDrawerAccess> = emptyMap(),
+) {
+    /** What the person may open where the menu is (null until read). */
+    val contextAccess: NavigationDrawerAccess? get() = context.accessKey()?.let { access[it] }
+}
+
+/** The key of a Home's or Business's access: `home:<id>`, `business:<id>`; null for Personal. */
+internal fun NavigationDrawerContext.accessKey(): String? =
+    when (this) {
+        is NavigationDrawerContext.Personal -> null
+        is NavigationDrawerContext.Home -> "home:$id"
+        is NavigationDrawerContext.Business -> "business:$id"
+    }
 
 /**
  * The side menu's switcher (founder, 2026-12-03; the original design's "Switcher expanded" frame): Personal, each of
@@ -49,6 +64,7 @@ class NavigationDrawerSwitcherViewModel
         authRepository: AuthRepository,
         private val homesRepository: HomesRepository,
         private val businessesRepository: BusinessesRepository,
+        private val accessReader: NavigationDrawerAccessReader,
         @ApplicationContext context: Context,
     ) : ViewModel() {
         private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -88,6 +104,22 @@ class NavigationDrawerSwitcherViewModel
                 _state.value = _state.value.copy(businesses = businessTargets(result.data), businessesLoaded = true)
             }
             restoreOrDropContext()
+        }
+
+        /**
+         * Reads the person's access in the Home or Business the menu is on, so its rows follow what they may open there.
+         * A failed read keeps what the menu showed; a read overtaken by another pick is dropped.
+         */
+        fun loadAccess() {
+            if (account == null) return
+            val context = _state.value.context
+            val key = context.accessKey() ?: return
+            viewModelScope.launch {
+                val read = accessReader.read(context) ?: return@launch
+                if (_state.value.context.accessKey() == key) {
+                    _state.value = _state.value.copy(access = _state.value.access + (key to read))
+                }
+            }
         }
 
         /** Picks a context from the switcher and keeps it for this account. */

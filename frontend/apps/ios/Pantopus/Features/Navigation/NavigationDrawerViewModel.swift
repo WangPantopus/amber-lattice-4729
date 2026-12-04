@@ -58,101 +58,6 @@ enum NavigationDrawerPillar: Equatable {
     }
 }
 
-// MARK: - Destinations
-
-/// A semantic destination dispatched when a drawer row is tapped. The host
-/// (`HubTabRoot`) maps each onto its existing route — no new screens are
-/// introduced. Destinations with no shipped native route fall back to the
-/// `NotYetAvailable` placeholder host-side.
-enum NavigationDrawerDestination: Equatable {
-    // Personal
-    /// "To pay": the invoices and requests the person was sent (the received list).
-    case toPay
-    case myHomes
-    case myBusinesses
-    case connections
-    case mailbox
-    case profileAndPrivacy
-    case beaconUpdates
-    case search
-    case discoverNeighbors
-    case myBeacon
-    case myListings
-    case myPulse
-    /// The viewer's Support Trains (the ones they organize, are for, or help on) and Start a Support Train.
-    case supportTrains
-    case myTasks
-    case myBids
-    case offersAndBids
-    case postTask
-    case walletAndPayments
-    case settings
-    case helpSupport
-
-    // Home (the active home id is read from `NavigationDrawerContext`)
-    case homeProperty
-    case homeOverview
-    case homeTasks
-    case homeIssues
-    case homeBills
-    case homeMembers
-    case homeMailbox
-    case homePackages
-    case homeDocuments
-    case homeVendors
-    case homeEmergency
-    case homeSettings
-
-    // Business (the active business id is read from `NavigationDrawerContext`)
-    case businessOverview
-    case businessProfileRow
-    case businessLocations
-    case businessCatalog
-    case businessPages
-    case businessPostTask
-    case businessChat
-    case businessTeam
-    case businessReviews
-    case businessPayments
-    case businessSettings
-
-    /// The switcher's "Add a business": the create-a-business flow.
-    case createBusiness
-
-    /// First-launch scope: false when the row opens a feature hidden for the
-    /// first launch. A row serving two cut features needs both switched on.
-    var isAvailableAtLaunch: Bool {
-        switch self {
-        // Launch cut #1 (Beacon) — #2 (Personas) too for the owner's Beacon.
-        case .beaconUpdates: LaunchFeatures.beacon
-        case .myBeacon: LaunchFeatures.beacon && LaunchFeatures.personas
-        // Launch cut #3 (Marketplace).
-        case .myListings: LaunchFeatures.marketplace
-        // Launch cut #4 (Open gigs): bids, gig offers and open task posting.
-        // My Tasks (the gigs you posted) is off in the menu too (founder,
-        // 2026-11-17); the home's own Tasks row stays.
-        case .myTasks, .myBids, .offersAndBids, .postTask, .businessPostTask: LaunchFeatures.openGigs
-        // Launch cuts #6 + #4 + #3: "Discover Neighbors" opens the Discover
-        // hub (business, open-task and listing rails), not people search.
-        case .discoverNeighbors: LaunchFeatures.businessDirectory && LaunchFeatures.openGigs && LaunchFeatures.marketplace
-        // Launch cut #7 (Household extras): bills and package tracking.
-        case .homeBills, .homePackages: LaunchFeatures.householdExtras
-        // Launch cut #10 (Mailbox).
-        case .mailbox, .homeMailbox: LaunchFeatures.mailbox
-        default: true
-        }
-    }
-
-    /// False for a row whose screen isn't built in the app yet (it would open
-    /// "Not yet available"): the menu leaves it out.
-    var hasScreen: Bool {
-        switch self {
-        case .homeVendors, .businessCatalog, .businessChat, .businessReviews, .businessSettings: false
-        default: true
-        }
-    }
-}
-
 // MARK: - Item / Section models
 
 /// A single full-width menu row. `slug` is the kebab-cased label and drives the
@@ -198,6 +103,9 @@ final class NavigationDrawerViewModel {
     /// Both lists have been read once (until then the switcher shows no Add rows).
     private(set) var homesLoaded = false
     private(set) var businessesLoaded = false
+    /// What the person may open in the Home or Business the menu is on, by
+    /// context key (`home:<id>`, `business:<id>`); read when the menu opens.
+    var accessByContext: [String: NavigationDrawerAccess] = [:]
     /// The signed-in account, whose picked Home or Business is kept on the device.
     private var account: String?
     private let defaults: UserDefaults
@@ -257,8 +165,33 @@ final class NavigationDrawerViewModel {
         businesses = []
         homesLoaded = false
         businessesLoaded = false
+        accessByContext = [:]
         isSwitcherOpen = false
         context = .personal(name: personalName)
+    }
+
+    /// The menu is on a Home or Business: its key in `accessByContext`.
+    var accessKey: String? {
+        switch context {
+        case .personal: nil
+        case let .home(id, _, _): "home:\(id)"
+        case let .business(id, _, _): "business:\(id)"
+        }
+    }
+
+    /// What the person may open where the menu is (nil until read).
+    var access: NavigationDrawerAccess? {
+        accessKey.flatMap { accessByContext[$0] }
+    }
+
+    /// Reads the person's access in the Home or Business the menu is on, so
+    /// its rows follow what they may open there. A failed read keeps what the
+    /// menu showed; a read overtaken by another pick is dropped.
+    func loadAccess(api: APIClient = .shared) async {
+        guard let key = accessKey, account != nil else { return }
+        let read = await NavigationDrawerAccess.read(for: context, api: api)
+        guard let read, key == accessKey else { return }
+        accessByContext[key] = read
     }
 
     /// Reads the person's Homes (the shared store copy, as the Place switcher
@@ -359,9 +292,13 @@ final class NavigationDrawerViewModel {
         case .business: Self.businessSections
         }
         // Launch cuts: rows into features hidden for the first launch are
-        // dropped, and a section left without rows goes with them.
+        // dropped, and so are rows the person may not open in this Home or
+        // Business; a section left without rows goes with them.
         return sections.compactMap { section in
-            let items = section.items.filter { $0.destination.isAvailableAtLaunch && $0.destination.hasScreen }.map { item in
+            let shown = section.items.filter { item in
+                item.destination.isAvailableAtLaunch && item.destination.isAllowed(by: access)
+            }
+            let items = shown.map { item in
                 var counted = item
                 if item.destination == .toPay { counted.count = toPayCount }
                 return counted
@@ -382,7 +319,7 @@ final class NavigationDrawerViewModel {
             .joined(separator: "-")
     }
 
-    private static func item(
+    static func item(
         _ icon: PantopusIcon,
         _ label: String,
         _ destination: NavigationDrawerDestination,
@@ -431,55 +368,6 @@ final class NavigationDrawerViewModel {
             NavigationDrawerSection(id: "settings", overline: "Settings", items: [
                 item(.slidersHorizontal, "Settings", .settings),
                 item(.helpCircle, "Help & Support", .helpSupport)
-            ])
-        ]
-    }
-
-    // MARK: Home
-
-    private static var homeSections: [NavigationDrawerSection] {
-        [
-            NavigationDrawerSection(id: "home", overline: nil, items: [
-                item(.info, "Property Details", .homeProperty),
-                item(.barChart3, "Overview", .homeOverview, active: true),
-                item(.checkCircle, "Tasks", .homeTasks),
-                item(.wrench, "Issues", .homeIssues),
-                item(.creditCard, "Bills", .homeBills),
-                item(.users, "Members", .homeMembers),
-                item(.mail, "Mailbox", .homeMailbox)
-            ]),
-            NavigationDrawerSection(id: "more", overline: "More", items: [
-                item(.package, "Packages", .homePackages),
-                item(.fileText, "Documents", .homeDocuments),
-                item(.hammer, "Vendors", .homeVendors),
-                item(.alertTriangle, "Emergency", .homeEmergency)
-            ]),
-            NavigationDrawerSection(id: "settings", overline: "Settings", items: [
-                item(.slidersHorizontal, "Home Settings", .homeSettings)
-            ])
-        ]
-    }
-
-    // MARK: Business
-
-    private static var businessSections: [NavigationDrawerSection] {
-        [
-            NavigationDrawerSection(id: "business", overline: nil, items: [
-                item(.barChart3, "Overview", .businessOverview, active: true),
-                item(.userRound, "Profile", .businessProfileRow),
-                item(.mapPin, "Locations & Hours", .businessLocations),
-                item(.tag, "Catalog", .businessCatalog),
-                item(.file, "Pages", .businessPages),
-                item(.plusCircle, "Post Task", .businessPostTask),
-                item(.messageSquare, "Business Chat", .businessChat)
-            ]),
-            NavigationDrawerSection(id: "manage", overline: "Manage", items: [
-                item(.users, "Team", .businessTeam),
-                item(.star, "Reviews", .businessReviews),
-                item(.creditCard, "Payments", .businessPayments)
-            ]),
-            NavigationDrawerSection(id: "settings", overline: "Settings", items: [
-                item(.slidersHorizontal, "Settings", .businessSettings)
             ])
         ]
     }

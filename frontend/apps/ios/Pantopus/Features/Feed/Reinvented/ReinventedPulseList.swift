@@ -32,6 +32,8 @@ struct ReinventedPulseList: View {
     var nearMeMap: ReinventedMapModel?
     /// The plans' tickets on the part of the map the list follows (the list holds posts and Moments only).
     var plansHere = 0
+    /// "Back to where I am" (2026-12-04): the full list kept a part of the map away from the person's own place.
+    var onBackToOwnPlace: (() -> Void)?
 
     /// Where the phone is, for "380 ft away" beside a Moment with a row to itself.
     @State private var here: CLLocation?
@@ -59,7 +61,14 @@ struct ReinventedPulseList: View {
             )
             .padding(.top, Spacing.s5)
         case .loaded:
-            list.modifier(ReinventedCardSurfaces(cards: model.cards))
+            VStack(spacing: 0) {
+                // "Back to where I am" (2026-12-04) stays over the list: as a row at its top it was added above the
+                // first row on screen and stayed scrolled out of sight.
+                if model.reach == "around", let onBackToOwnPlace {
+                    ReinventedOwnPlaceChip(action: onBackToOwnPlace).padding(.bottom, Spacing.s2)
+                }
+                list.modifier(ReinventedCardSurfaces(cards: model.cards))
+            }
         }
     }
 

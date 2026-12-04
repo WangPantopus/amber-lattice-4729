@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.connect.ConnectAccountDto
 import app.pantopus.android.data.api.models.wallet.WalletTransactionDto
 import app.pantopus.android.data.api.models.wallet.WalletWithdrawRequest
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.connect.ConnectRepository
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
@@ -97,6 +98,9 @@ class PayoutsEarningsViewModel
         val events: SharedFlow<OpenStripeUrl> = _events.asSharedFlow()
 
         private var availableCents = 0L
+
+        /** The withdrawal being tried: its amount and the request key it keeps. */
+        private var withdrawAttempt: Pair<Long, String>? = null
         private var payoutState = PayoutState.NotEnabled
 
         fun load() {
@@ -173,18 +177,29 @@ class PayoutsEarningsViewModel
                 return
             }
             _withdrawing.value = true
+            // One attempt keeps one key: tapping again after an answer that never came is the same withdrawal to
+            // the server, never a second one.
+            val amount = availableCents
+            val key = withdrawAttempt?.takeIf { it.first == amount }?.second ?: UUID.randomUUID().toString()
+            withdrawAttempt = amount to key
             viewModelScope.launch {
-                val result =
-                    wallet.withdraw(
-                        WalletWithdrawRequest(amount = availableCents, idempotencyKey = UUID.randomUUID().toString()),
-                    )
+                val result = wallet.withdraw(WalletWithdrawRequest(amount = amount, idempotencyKey = key))
                 _withdrawing.value = false
                 when (result) {
                     is NetworkResult.Success -> {
+                        withdrawAttempt = null
                         _toast.value = result.data.message ?: "Withdrawal initiated."
                         fetch()
                     }
-                    is NetworkResult.Failure -> _toast.value = result.error.message
+                    is NetworkResult.Failure -> {
+                        // The server answered: the attempt is over. No answer (offline, a server fault): the key
+                        // stays for the retry.
+                        val unanswered =
+                            result.error is NetworkError.Transport || result.error is NetworkError.Server ||
+                                result.error is NetworkError.RetriesExhausted
+                        if (!unanswered) withdrawAttempt = null
+                        _toast.value = result.error.message
+                    }
                 }
             }
         }

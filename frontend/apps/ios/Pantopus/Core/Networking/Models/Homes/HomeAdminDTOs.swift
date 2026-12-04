@@ -47,6 +47,9 @@ public struct HomeAccessDTO: Decodable, Sendable, Hashable {
     public let canManageFinance: Bool
     public let canManageTasks: Bool
     public let canViewSensitive: Bool
+    /// The membership's verification (`verified` once proven); the web's
+    /// Home sidebar offers a Home's sections only to a verified member.
+    public let verificationStatus: String?
 
     public init(
         hasAccess: Bool,
@@ -57,7 +60,8 @@ public struct HomeAccessDTO: Decodable, Sendable, Hashable {
         canManageAccess: Bool = false,
         canManageFinance: Bool = false,
         canManageTasks: Bool = false,
-        canViewSensitive: Bool = false
+        canViewSensitive: Bool = false,
+        verificationStatus: String? = nil
     ) {
         self.hasAccess = hasAccess
         self.isOwner = isOwner
@@ -68,6 +72,7 @@ public struct HomeAccessDTO: Decodable, Sendable, Hashable {
         self.canManageFinance = canManageFinance
         self.canManageTasks = canManageTasks
         self.canViewSensitive = canViewSensitive
+        self.verificationStatus = verificationStatus
     }
 
     public init(from decoder: any Decoder) throws {
@@ -81,6 +86,7 @@ public struct HomeAccessDTO: Decodable, Sendable, Hashable {
         canManageFinance = try container.decodeIfPresent(Bool.self, forKey: .canManageFinance) ?? false
         canManageTasks = try container.decodeIfPresent(Bool.self, forKey: .canManageTasks) ?? false
         canViewSensitive = try container.decodeIfPresent(Bool.self, forKey: .canViewSensitive) ?? false
+        verificationStatus = try container.decodeIfPresent(String.self, forKey: .verificationStatus)
     }
 
     /// The server's effective member-management permission includes current
@@ -105,6 +111,7 @@ public struct HomeAccessDTO: Decodable, Sendable, Hashable {
         case canManageFinance = "can_manage_finance"
         case canManageTasks = "can_manage_tasks"
         case canViewSensitive = "can_view_sensitive"
+        case verificationStatus = "verification_status"
     }
 }
 

@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
+import app.pantopus.android.data.businesses.confirmRefusal
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.money.MoneyRepository
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
@@ -261,14 +262,19 @@ class InvoiceDetailViewModel
         fun onCheckoutOutcome(outcome: CheckoutOutcome) {
             when (outcome) {
                 CheckoutOutcome.Paid -> {
-                    _paymentStatus.value = InvoicePaymentStatus.Paid
                     viewModelScope.launch {
-                        // The charge succeeded — tell the server so the invoice
-                        // flips to `paid`. A failure here is not a payment
-                        // failure (the Stripe webhook also reconciles), so we
-                        // still report success and let the re-read decide what
-                        // the screen shows.
-                        invoicesRepository.confirmInvoicePayment(invoiceId)
+                        // The card was accepted — tell the server so the invoice
+                        // flips to `paid`. The server may refuse at this moment
+                        // (a total for money between people would be passed, the
+                        // request was cancelled): nothing was taken then, and its
+                        // sentence says so. Any other failure is not a payment
+                        // failure (the Stripe webhook also reconciles), so it
+                        // still reads as paid and the re-read decides what the
+                        // screen shows.
+                        val confirmed = invoicesRepository.confirmInvoicePayment(invoiceId)
+                        val refusal = (confirmed as? NetworkResult.Failure)?.error?.confirmRefusal()
+                        _paymentStatus.value =
+                            if (refusal != null) InvoicePaymentStatus.Declined(refusal) else InvoicePaymentStatus.Paid
                         fetch(showLoading = false)
                         money?.refreshToPayCount()
                     }
