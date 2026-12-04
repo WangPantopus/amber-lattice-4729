@@ -38,6 +38,7 @@ import {
   Users,
   Hammer,
   Wallet,
+  Receipt,
   CheckSquare,
   Megaphone,
   Palette,
@@ -122,6 +123,8 @@ export const NavIcons = {
   chat: MessageCircle,
   personalMailbox: Mail,
   payments: CreditCard,
+  /** "To pay": invoices and requests a person owes (money loop, December 2026). */
+  toPay: Receipt,
   settings: Settings,
   myHomes: Home,
   myBusinesses: Building2,

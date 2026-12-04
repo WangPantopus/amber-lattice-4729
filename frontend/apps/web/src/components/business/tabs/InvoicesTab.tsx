@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useRouter } from 'next/navigation';
 import { Copy, FileText, Link2, Plus, X, Trash2 } from 'lucide-react';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
@@ -11,6 +12,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
 import QRCode from '@/components/ui/QRCode';
 import { apiError, parseDollars } from '@/components/money/money';
+import { takeChatInvoicePerson } from '@/components/business/money/invoiceFromChat';
 
 const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   draft: { bg: 'bg-gray-100', text: 'text-gray-600' },
@@ -67,9 +69,12 @@ interface Props {
   /** Wave A: "Send invoice" from People you know opens the form with this person. */
   presetRecipient?: InvoiceRecipient | null;
   onPresetUsed?: () => void;
+  /** "Send invoice" from a conversation: the form opens with this person, and closing it goes back there. */
+  chatInvoice?: { personId: string; back: string | null } | null;
 }
 
-export default function InvoicesTab({ businessId, canManage, hub = null, onOpenPayment, presetRecipient = null, onPresetUsed }: Props) {
+export default function InvoicesTab({ businessId, canManage, hub = null, onOpenPayment, presetRecipient = null, onPresetUsed, chatInvoice = null }: Props) {
+  const router = useRouter();
   const [invoices, setInvoices] = useState<BusinessInvoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -114,6 +119,34 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
     if (!presetRecipient || !canManage) return;
     setMode('named'); setRecipient(presetRecipient); setShowCreate(true); onPresetUsed?.();
   }, [presetRecipient, canManage, onPresetUsed]);
+  // From a conversation: its person, kept in this tab by the conversation (or looked up among the people this business
+  // knows), is chosen once; closing or sending the form goes back to the conversation.
+  const chatPersonId = chatInvoice?.personId || null;
+  const chatBack = chatInvoice?.back || null;
+  const chatApplied = useRef<string | null>(null);
+  const chatReturn = useRef<string | null>(null);
+  useEffect(() => {
+    if (!chatPersonId || !canManage || chatApplied.current === chatPersonId) return;
+    let live = true;
+    const open = (person: InvoiceRecipient | null) => {
+      if (!live || chatApplied.current === chatPersonId) return;
+      chatApplied.current = chatPersonId;
+      chatReturn.current = chatBack;
+      setMode('named'); setRecipient(person); setShowCreate(true);
+      // The address forgets the person, so Back from the conversation later shows the list, not this form again.
+      const here = new URL(window.location.href);
+      here.searchParams.delete('invoice_to'); here.searchParams.delete('back');
+      router.replace(`${here.pathname}${here.search}`);
+    };
+    const kept = takeChatInvoicePerson(businessId, chatPersonId);
+    if (kept) open(kept);
+    else {
+      api.businesses.getInvoiceRecipients(businessId)
+        .then((res) => open((res.people || []).find((person) => person.id === chatPersonId) || null))
+        .catch(() => open(null));
+    }
+    return () => { live = false; };
+  }, [businessId, canManage, chatPersonId, chatBack, router]);
   // A retry of the same draft (a lost reply, a second tap) keeps its request id, so
   // the server answers with the invoice it already sent instead of sending another.
   const pendingCreate = useRef<{ draft: string; id: string } | null>(null);
@@ -265,6 +298,9 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
     setShowCreate(false); setMadeLink(null); setMode('named');
     setRecipient(null); setRecipientQuery(''); setMemo(''); setDueDate(''); setTipsOn(false); setTaxText(''); setLabel(''); setEmail('');
     setLineItems([{ description: '', amount: '', quantity: '1' }]);
+    const back = chatReturn.current;
+    chatReturn.current = null;
+    if (back) router.push(back);
   };
 
   const updateLineItem = (index: number, field: string, value: string) => {
@@ -317,7 +353,7 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
         <div className="space-y-3">
           {invoices.map(inv => {
             const sc = STATUS_COLORS[inv.status] || STATUS_COLORS.draft;
-            const row = inv as BusinessInvoice & Partial<api.businessMoney.MoneyInvoiceRow>;
+            const row = inv as Omit<BusinessInvoice, 'kind'> & Partial<api.businessMoney.MoneyInvoiceRow>;
             const kind = row.kind || 'invoice';
             const who = row.recipient?.name || chosenUsername((row.recipient as { username?: string } | null)?.username)
               || (kind === 'pay_link' ? (row.customer_label || 'Payment link (not paid yet)') : 'Unknown');

@@ -18,11 +18,13 @@ export type MoneySection = 'overview' | 'invoices' | 'statement' | 'customers' |
  * and payouts, shown while any of its money switches is on (otherwise the workspace keeps today's Invoices and Payments
  * tabs). Sections a role or a switch doesn't allow are not drawn; the server checks every call again.
  */
-export default function MoneyTab({ businessId, businessName, hub, isOwner }: {
+export default function MoneyTab({ businessId, businessName, hub, isOwner, chatInvoice = null }: {
   businessId: string;
   businessName: string;
   hub: businessMoney.MoneyHub;
   isOwner: boolean;
+  /** "Send invoice" from a conversation with a customer: Invoices opens its form with that person. */
+  chatInvoice?: { personId: string; back: string | null } | null;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -64,7 +66,7 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner }: {
       )}
       {section === 'invoices' && (
         <InvoicesTab key={version} businessId={businessId} canManage={hub.can_manage} hub={hub} onOpenPayment={openPayment}
-          presetRecipient={preset} onPresetUsed={presetUsed} />
+          presetRecipient={preset} onPresetUsed={presetUsed} chatInvoice={chatInvoice} />
       )}
       {section === 'statement' && <StatementView key={version} businessId={businessId} />}
       {section === 'customers' && (

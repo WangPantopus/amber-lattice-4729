@@ -2,11 +2,13 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { MessageCircle, AtSign, ChevronRight } from 'lucide-react';
+import { MessageCircle, AtSign, ChevronRight, FileText } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { formatTimeAgo } from '@pantopus/ui-utils';
 import { chosenUsername } from '@pantopus/utils';
 import { useBusinessChatRooms } from '@/hooks/useBusinessChatRooms';
+import { useMoneyHub } from '@/components/business/money/useMoneyHub';
+import { invoiceFromChatHref } from '@/components/business/money/invoiceFromChat';
 
 type Section = 'messages' | 'mentions';
 
@@ -21,6 +23,8 @@ export default function InboxTab({ businessId }: Props) {
   const [mentionsLoading, setMentionsLoading] = useState(false);
   const { rooms, totalUnread, loading: roomsLoading, failure: roomsFailure, error: roomsError, hasMore, loadingMore, refresh: loadRooms, loadMore } = useBusinessChatRooms(businessId, section === 'messages');
   const loading = section === 'messages' ? roomsLoading : mentionsLoading;
+  // "Send invoice" beside a one-to-one conversation with a customer (money loop, step 1), for a member who may send them.
+  const canInvoice = Boolean(useMoneyHub(businessId).data?.can_manage);
 
   const loadMentions = async () => {
     setMentionsLoading(true);
@@ -95,8 +99,9 @@ export default function InboxTab({ businessId }: Props) {
 
               return (
                 // The team member isn't a participant of the crew's rooms, so they open in the crew's own chat.
-                <button key={room.id} onClick={() => router.push(`/app/businesses/${businessId}/chat/${room.id}`)}
-                  className={`w-full flex items-center gap-3 p-3.5 rounded-xl border text-left transition hover:bg-app-hover ${
+                <div key={room.id} className="flex items-stretch gap-2">
+                <button onClick={() => router.push(`/app/businesses/${businessId}/chat/${room.id}`)}
+                  className={`min-w-0 flex-1 flex items-center gap-3 p-3.5 rounded-xl border text-left transition hover:bg-app-hover ${
                     unread ? 'bg-violet-50 border-violet-200' : 'bg-app-surface border-app-border'
                   }`}>
                   {/* Avatar */}
@@ -127,6 +132,18 @@ export default function InboxTab({ businessId }: Props) {
                     </span>
                   )}
                 </button>
+                {canInvoice && room.room_type === 'direct' && room.other_participant_id && (
+                  <button type="button" data-testid={`inbox-send-invoice-${room.id}`}
+                    aria-label={`Send invoice to ${title}`}
+                    onClick={() => router.push(invoiceFromChatHref(businessId, {
+                      id: String(room.other_participant_id), name: title, username: room.other_participant_username || null, avatarUrl,
+                    }, `/app/businesses/${businessId}/chat/${room.id}`))}
+                    className="flex shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-app-border bg-app-surface px-3 text-[11px] font-semibold text-violet-700 hover:bg-violet-50">
+                    <FileText className="h-4 w-4" aria-hidden />
+                    Invoice
+                  </button>
+                )}
+                </div>
               );
             })}
             {hasMore && <div className="pt-2 text-center">

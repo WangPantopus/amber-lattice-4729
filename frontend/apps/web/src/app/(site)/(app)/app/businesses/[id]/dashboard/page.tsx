@@ -27,6 +27,7 @@ import ClaimBanner from '@/components/business/claim/ClaimBanner';
 import BusinessFileTab from '@/components/business/tabs/BusinessFileTab';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import { BUSINESS_TABS, businessTabHref, businessTabsFor, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
+import { safeRedirectPath } from '@/lib/auth-utils';
 
 export default function BusinessDashboardPage() {
   const router = useRouter();
@@ -35,6 +36,11 @@ export default function BusinessDashboardPage() {
   const businessId = params.id as string;
   const requestedTab = searchParams.get('tab');
   const tab: BusinessTabKey = isBusinessTabKey(requestedTab) ? requestedTab : 'overview';
+  // "Send invoice" from a conversation (money loop, step 1): the send form opens with that person, and closing it goes
+  // back to the conversation.
+  const invoiceTo = searchParams.get('invoice_to');
+  const invoiceBack = invoiceTo ? safeRedirectPath(searchParams.get('back'), '') || null : null;
+  const chatInvoice = invoiceTo ? { personId: invoiceTo, back: invoiceBack } : null;
 
   const {
     business,
@@ -66,12 +72,16 @@ export default function BusinessDashboardPage() {
   // opens Invoices).
   useEffect(() => {
     if (moneyHub.isLoading || loading) return;
+    // A conversation's "Send invoice" keeps its person and its way back through either move.
+    const keep = new URLSearchParams();
+    for (const key of ['invoice_to', 'back']) { const value = searchParams.get(key); if (value) keep.set(key, value); }
+    const kept = keep.toString() ? `&${keep.toString()}` : '';
     if (money && (tab === 'invoices' || tab === 'payments')) {
-      router.replace(`${businessTabHref(businessId, 'money')}&section=${tab === 'invoices' ? 'invoices' : 'payouts'}`);
+      router.replace(`${businessTabHref(businessId, 'money')}&section=${tab === 'invoices' ? 'invoices' : 'payouts'}${kept}`);
     } else if (!money && tab === 'money') {
-      router.replace(businessTabHref(businessId, 'invoices'));
+      router.replace(`${businessTabHref(businessId, 'invoices')}${kept}`);
     }
-  }, [money, moneyHub.isLoading, loading, tab, businessId, router]);
+  }, [money, moneyHub.isLoading, loading, tab, businessId, router, searchParams]);
 
   // On a phone the tab bar scrolls sideways: keep the open tab in view (an Invoices link opens with Invoices shown).
   const tabBarRef = useRef<HTMLDivElement>(null);
@@ -240,9 +250,10 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'reviews' && <ReviewsTab businessId={businessId} businessName={business?.name || 'Business'} />}
         {tabAllowed && tab === 'payments' && <PaymentsTab businessId={businessId} />}
         {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} />}
-        {tabAllowed && tab === 'invoices' && <InvoicesTab businessId={businessId} canManage={can('finance.manage')} />}
+        {tabAllowed && tab === 'invoices' && <InvoicesTab businessId={businessId} canManage={can('finance.manage')} chatInvoice={chatInvoice} />}
         {tabAllowed && tab === 'money' && moneyHub.data && (
-          <MoneyTab businessId={businessId} businessName={business?.name || 'your business'} hub={moneyHub.data} isOwner={access.isOwner} />
+          <MoneyTab businessId={businessId} businessName={business?.name || 'your business'} hub={moneyHub.data} isOwner={access.isOwner}
+            chatInvoice={chatInvoice} />
         )}
         {tabAllowed && tab === 'legal' && <LegalTab businessId={businessId} businessType={profile?.business_type} />}
         {tabAllowed && tab === 'activity' && <ActivityTab businessId={businessId} />}

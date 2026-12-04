@@ -31,6 +31,7 @@ import { businessAccessQuery } from '@/components/business/useBusinessData';
 import { businessTabHref, businessTabsFor, isBusinessDashboard, type BusinessTab, type BusinessTabKey } from '@/components/business/workspaceTabs';
 import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
 import { useConversationEvents } from '@/lib/conversationEvents';
+import { useToPayCount } from '@/components/money/useToPay';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
 import { withFreshFix } from '@/lib/freshPostFix';
 import { identityCopy } from '@/lib/identityLabels';
@@ -413,6 +414,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isSettingsRoute = pathname.startsWith('/app/profile/settings') || pathname.startsWith('/app/settings');
   const isMyPostsRoute = pathname.startsWith('/app/my-pulse');
   const isConnectionsRoute = pathname.startsWith('/app/connections');
+  // "To pay" (money loop, founder 2026-12-03): what the person owes, at the top of the menu, with the number owed.
+  const isToPayRoute = pathname === '/app/invoices' || pathname.startsWith('/app/invoice/');
+  const toPayCount = useToPayCount(Boolean(user?.id));
 
   // ── Memoized inline style objects (avoid new identity per render) ──
   const topBarStyle = useMemo(() => ({ left: sidebarWidth }), [sidebarWidth]);
@@ -646,6 +650,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
           {/* ── Bottom Section ── */}
           <div className="border-t border-app flex-shrink-0">
+            <SidebarItem icon={NavIcons.toPay} label="To pay" active={isToPayRoute} onClick={() => router.push('/app/invoices')} showLabel={showLabels} count={toPayCount} countLabel="to pay" testId="sidebar-to-pay" />
             {showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={isIdentityRoute} onClick={() => router.push('/app/identity')} showLabel={showLabels} />}
 
             {/* Connections: in the menu, as in the apps' side menu (it left the Nearby page, founder decision 2026-10-20) */}
@@ -702,6 +707,19 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
             {/* Bottom */}
             <div className="border-t border-app px-2 py-1">
+              <SidebarItem
+                icon={NavIcons.toPay}
+                label="To pay"
+                active={isToPayRoute}
+                onClick={() => {
+                  router.push('/app/invoices');
+                  sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
+                }}
+                showLabel
+                count={toPayCount}
+                countLabel="to pay"
+                testId="mobile-menu-to-pay"
+              />
               {showIdentityNavigation && (
                 <SidebarItem
                   icon={NavIcons.identity}

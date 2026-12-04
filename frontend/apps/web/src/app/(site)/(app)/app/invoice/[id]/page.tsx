@@ -11,6 +11,8 @@ import StripeProvider from '@/components/payments/StripeProvider';
 import TipPicker, { type TipChoice } from '@/components/money/TipPicker';
 import QuoteLines from '@/components/money/QuoteLines';
 import { apiError } from '@/components/money/money';
+import { useQueryClient } from '@tanstack/react-query';
+import { refreshMoney } from '@/components/money/useToPay';
 
 function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
@@ -40,6 +42,8 @@ function InvoiceContent() {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const searchParams = useSearchParams();
   const finishingReturn = useRef(false);
+  // A payment changes "To pay" and the card in the conversation: both are read again.
+  const queryClient = useQueryClient();
 
   useEffect(() => { if (!getAuthToken()) router.push('/login'); }, [router]);
 
@@ -52,11 +56,12 @@ function InvoiceContent() {
         setInvoice((prev: typeof invoice) => ({ ...prev, ...res.invoice }));
         // The paid quote: what was paid, the tip included.
         api.businessMoney.getInvoiceToPay(invoiceId).then((r) => setQuote(r.pay)).catch(() => {});
+        refreshMoney(queryClient, invoiceId);
         toast.success('Payment received');
       })
       .catch((e: unknown) => toast.error(e instanceof Error && e.message ? e.message : "This payment hasn't gone through yet."))
       .finally(() => router.replace(`/app/invoice/${invoiceId}`));
-  }, [invoiceId, searchParams, router]);
+  }, [invoiceId, searchParams, router, queryClient]);
 
   useEffect(() => {
     if (!invoiceId) return;
@@ -205,6 +210,7 @@ function InvoiceContent() {
                 setInvoice((prev: typeof invoice) => ({ ...prev, ...paid }));
                 api.businessMoney.getInvoiceToPay(invoice.id).then((r) => setQuote(r.pay)).catch(() => {});
                 setClientSecret(null);
+                refreshMoney(queryClient, invoice.id);
                 toast.success(`Payment of ${formatCents(paid.total_cents)} received`);
               }}
               onCancel={() => setClientSecret(null)}
