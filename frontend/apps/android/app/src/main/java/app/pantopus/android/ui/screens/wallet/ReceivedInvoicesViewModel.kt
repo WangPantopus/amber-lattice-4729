@@ -103,11 +103,29 @@ class ReceivedInvoicesViewModel
                 }
         }
 
-        /** The server answers at most 50 a page. A household has a handful, so every page is read before the split. */
+        /**
+         * What is owed, then what was paid (refunded ones included, which the old mixed list leaves out), as the money
+         * loop's list reads them (`state=owed`, `state=paid`).
+         */
         private suspend fun fetchAll(): NetworkResult<List<BusinessInvoiceDto>> {
+            val owed =
+                when (val result = fetchAll(STATE_OWED)) {
+                    is NetworkResult.Failure -> return result
+                    is NetworkResult.Success -> result.data
+                }
+            val paid =
+                when (val result = fetchAll(STATE_PAID)) {
+                    is NetworkResult.Failure -> return result
+                    is NetworkResult.Success -> result.data
+                }
+            return NetworkResult.Success((owed + paid).distinctBy { it.id })
+        }
+
+        /** The server answers at most 50 a page. A household has a handful, so every page is read before the split. */
+        private suspend fun fetchAll(state: String): NetworkResult<List<BusinessInvoiceDto>> {
             val all = LinkedHashMap<String, BusinessInvoiceDto>()
             for (page in 1..MAX_PAGES) {
-                when (val result = repository.receivedInvoices(page = page, pageSize = PAGE_SIZE)) {
+                when (val result = repository.receivedInvoices(page = page, pageSize = PAGE_SIZE, state = state)) {
                     is NetworkResult.Failure -> return result
                     is NetworkResult.Success -> {
                         result.data.invoices.forEach { all.putIfAbsent(it.id, it) }
@@ -224,12 +242,18 @@ class ReceivedInvoicesViewModel
         companion object {
             private const val PAGE_SIZE = 50
             private const val MAX_PAGES = 10
+            private const val STATE_OWED = "owed"
+            private const val STATE_PAID = "paid"
 
             fun project(
                 invoice: BusinessInvoiceDto,
                 today: LocalDate,
             ): RowProjection {
                 val due = InvoiceDetailViewModel.Projection.shortDate(invoice.dueDate, preservingDay = true)
+                if (invoice.state == "refunded" || invoice.state == "partly_refunded") {
+                    val label = invoice.label?.takeIf { it.isNotBlank() } ?: "Refunded"
+                    return RowProjection(label, label, StatusChipVariant.Info, PantopusIcon.Undo2)
+                }
                 if (!isUnpaid(invoice)) {
                     val paid = InvoiceDetailViewModel.Projection.shortDate(invoice.paidAt)
                     return RowProjection(paid?.let { "Paid $it" } ?: "Paid", "Paid", StatusChipVariant.Success, PantopusIcon.Check)

@@ -41,7 +41,8 @@ class BusinessInvoicesRepository
         suspend fun receivedInvoices(
             page: Int = 1,
             pageSize: Int = 20,
-        ): NetworkResult<BusinessInvoicesResponse> = safeApiCall { api.receivedInvoices(page, pageSize) }
+            state: String? = null,
+        ): NetworkResult<BusinessInvoicesResponse> = safeApiCall { api.receivedInvoices(page, pageSize, state) }
 
         /**
          * `POST api/businesses/invoices/{invoiceId}/pay` — PaymentIntent client secret. Without [tipCents] the body is
