@@ -119,7 +119,9 @@ class ReceivedInvoicesViewModel
             return NetworkResult.Success(all.values.toList())
         }
 
-        private fun render(loaded: List<BusinessInvoiceDto>) {
+        private fun render(all: List<BusinessInvoiceDto>) {
+            // A person's "Pay" was paid at once, so it never lists under To pay (a refunded one too).
+            val loaded = all.filterNot { it.kind == "payment" }
             if (loaded.isEmpty()) {
                 _banner.value = null
                 _state.value =

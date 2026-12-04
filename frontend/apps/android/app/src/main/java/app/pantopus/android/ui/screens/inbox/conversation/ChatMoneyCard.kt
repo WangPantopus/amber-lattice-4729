@@ -60,14 +60,22 @@ data class ChatMoneyCardActions(
     val onRefund: (String) -> Unit = {},
 )
 
+/**
+ * The side that asked for (or is paid) the money: the server's `viewer_role` says `sender` in the contract and `payee`
+ * in its code; both are read the same.
+ */
+internal val MoneyCardDto.viewerIsSender: Boolean
+    get() = viewerRole == "sender" || viewerRole == "payee"
+
 /** What the card says above the amount, from the viewer's side. */
 internal fun ChatMoneyCard.headline(): String {
     val from = card.from?.name?.takeIf { it.isNotBlank() }
     val to = card.to?.name?.takeIf { it.isNotBlank() }
-    val sender = card.viewerRole == "sender"
+    val sender = card.viewerIsSender
     return when (card.kind) {
         "request" -> if (sender) "You asked ${to ?: "them"}" else "${from ?: "Someone"} asked you"
-        "payment" -> if (sender) "You paid ${to ?: "them"}" else "${from ?: "Someone"} paid you"
+        // A person's Pay: `from` paid `to`; the payer reads it as their own.
+        "payment" -> if (card.viewerRole == "payer") "You paid ${to ?: "them"}" else "${from ?: "Someone"} paid you"
         else -> if (sender) "Invoice to ${to ?: "your customer"}" else "Invoice from ${from ?: "a business"}"
     }
 }
@@ -86,7 +94,8 @@ internal fun ChatMoneyCardRow(
     actions: ChatMoneyCardActions,
 ) {
     val card = model.card
-    val outgoing = card.viewerRole == "sender"
+    // A person's Pay is the payer's own message: it sits on their side, as their sent bubbles do.
+    val outgoing = if (card.kind == "payment") card.viewerRole == "payer" else card.viewerIsSender
     val opens = card.viewerRole == "payer"
     Box(
         modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s1),
