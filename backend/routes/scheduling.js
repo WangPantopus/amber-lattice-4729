@@ -10,8 +10,8 @@ const express = require('express');
 const Joi = require('joi');
 
 // Prices are in US dollars only: wallets, payouts and refunds are all in dollars, and nothing converts a currency.
-const usdOnly = Joi.string().uppercase().valid('USD')
-  .messages({ 'any.only': 'Prices are in US dollars (USD) for now.' });
+// (The validation middleware words the refusal: "Currency is not a valid option. Please choose from: USD.")
+const usdOnly = Joi.string().uppercase().valid('USD');
 
 const router = express.Router({ mergeParams: true });
 const supabaseAdmin = require('../config/supabaseAdmin');
