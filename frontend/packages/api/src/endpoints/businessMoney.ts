@@ -83,7 +83,7 @@ export interface MoneyHub {
   verified_published: boolean;
   counter_qr_url: string | null;
   /** What Pantopus keeps, in words (money loop; absent from older servers). */
-  fee_rule?: { own_pct: number; pantopus_pct: number; founding_year: boolean; text: string };
+  fee_rule?: { own_pct: number; pantopus_pct: number; founding_year: boolean; text: string; founding_text?: string | null };
 }
 
 export const getMoneyHub = (businessId: string) => get<MoneyHub>(`/api/businesses/${businessId}/money`);

@@ -71,9 +71,11 @@ interface Props {
   onPresetUsed?: () => void;
   /** "Send invoice" from a conversation: the form opens with this person, and closing it goes back there. */
   chatInvoice?: { personId: string; back: string | null } | null;
+  /** Opens the business's payouts (the owner's Set up payouts), when the form finds them not set up. */
+  onSetUpPayouts?: () => void;
 }
 
-export default function InvoicesTab({ businessId, canManage, hub = null, onOpenPayment, presetRecipient = null, onPresetUsed, chatInvoice = null }: Props) {
+export default function InvoicesTab({ businessId, canManage, hub = null, onOpenPayment, presetRecipient = null, onPresetUsed, chatInvoice = null, onSetUpPayouts }: Props) {
   const router = useRouter();
   const [invoices, setInvoices] = useState<BusinessInvoice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -119,6 +121,34 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
     if (!presetRecipient || !canManage) return;
     setMode('named'); setRecipient(presetRecipient); setShowCreate(true); onPresetUsed?.();
   }, [presetRecipient, canManage, onPresetUsed]);
+  // Before anything is filled in (money loop, step 2): a business whose Stripe sign-up isn't finished can't take a
+  // payment, so the form says "Set up payouts first" and the way there instead of fields the server would refuse.
+  const payoutsMissing = Boolean(hub && !hub.payouts_ready);
+  // What the customer pays, what Pantopus keeps and why, the card fee, what the business gets and when: the server's
+  // quote for the draft, asked again as it changes (never added up here).
+  const [sendQuote, setSendQuote] = useState<api.money.SendQuote | null>(null);
+  const draftKey = JSON.stringify([mode, mode === 'named' ? recipient?.id || null : null, lineItems, taxText]);
+  useEffect(() => {
+    if (!hub || !showCreate || payoutsMissing) { setSendQuote(null); return; }
+    const [, recipientId, items, tax] = JSON.parse(draftKey) as [string, string | null, { description: string; amount: string; quantity: string }[], string];
+    const lines: InvoiceLineItem[] = [];
+    for (const item of items) {
+      const cents = parseDollars(item.amount.trim());
+      const quantity = Number(item.quantity.trim() || '1');
+      if (!cents || cents <= 0 || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000) continue;
+      lines.push({ description: item.description.trim() || 'Item', amount_cents: cents, quantity });
+    }
+    const taxCents = tax.trim() ? parseDollars(tax) : 0;
+    if (lines.length === 0 || taxCents === null) { setSendQuote(null); return; }
+    let live = true;
+    const timer = setTimeout(() => {
+      api.businessMoney.quoteSend(businessId, { recipient_user_id: recipientId, line_items: lines, ...(taxCents ? { tax_cents: taxCents } : {}) })
+        .then((res) => { if (live) setSendQuote(res.quote || null); })
+        .catch(() => { if (live) setSendQuote(null); });
+    }, 300);
+    return () => { live = false; clearTimeout(timer); };
+  }, [hub, showCreate, payoutsMissing, businessId, draftKey]);
+
   // From a conversation: its person, kept in this tab by the conversation (or looked up among the people this business
   // knows), is chosen once; closing or sending the form goes back to the conversation.
   const chatPersonId = chatInvoice?.personId || null;
@@ -459,6 +489,22 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
                 <p className="text-xs text-app-text-secondary">One person pays it, signed in. It closes once paid; cancel it from the list any time before.</p>
                 <button onClick={closeCreate} className="text-sm font-medium text-violet-600 hover:underline">Done</button>
               </div>
+            ) : payoutsMissing ? (
+              <div className="flex-1 overflow-y-auto p-6 text-center" data-testid="invoice-payouts-first">
+                <p className="text-base font-semibold text-app-text">Set up payouts first</p>
+                <p className="mt-2 text-sm text-app-text-secondary">
+                  Customers pay by card, and Stripe pays the business. Finish Stripe&apos;s sign-up before you send an invoice or a payment link.
+                </p>
+                {onSetUpPayouts ? (
+                  <button type="button" onClick={() => { chatReturn.current = null; closeCreate(); onSetUpPayouts(); }}
+                    className="mt-5 h-10 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700">
+                    Set up payouts
+                  </button>
+                ) : (
+                  <p className="mt-4 text-sm font-medium text-app-text">Ask the business owner to set up payouts.</p>
+                )}
+                <button type="button" onClick={closeCreate} className="mt-3 text-sm font-medium text-violet-600 hover:underline">Not now</button>
+              </div>
             ) : (<>
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               {linksAvailable && (
@@ -564,6 +610,18 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
                     <input type="checkbox" checked={tipsOn} onChange={(e) => setTipsOn(e.target.checked)} className="mt-0.5 h-4 w-4" />
                     <span><span className="block font-medium text-app-text">Accept tips</span><span className="text-xs text-app-text-secondary">18%, 20%, 25% or custom. Pantopus takes none of a tip.</span></span>
                   </label>
+                </div>
+              )}
+
+              {sendQuote && (
+                <div className="rounded-lg border border-app-border bg-app-surface-sunken px-3 py-3" data-testid="invoice-fee-lines" aria-live="polite">
+                  {sendQuote.lines.map((line) => (
+                    <div key={line.key} className={`flex items-baseline justify-between gap-3 py-0.5 text-sm ${line.key === 'customer_pays' || line.key === 'you_get' ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>
+                      <span>{line.label}</span>
+                      <span className="whitespace-nowrap tabular-nums">{line.text}</span>
+                    </div>
+                  ))}
+                  <p className="mt-1.5 text-xs text-app-text-muted">{sendQuote.payout_text}</p>
                 </div>
               )}
 

@@ -66,7 +66,8 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
       )}
       {section === 'invoices' && (
         <InvoicesTab key={version} businessId={businessId} canManage={hub.can_manage} hub={hub} onOpenPayment={openPayment}
-          presetRecipient={preset} onPresetUsed={presetUsed} chatInvoice={chatInvoice} />
+          presetRecipient={preset} onPresetUsed={presetUsed} chatInvoice={chatInvoice}
+          onSetUpPayouts={isOwner ? () => go('payouts') : undefined} />
       )}
       {section === 'statement' && <StatementView key={version} businessId={businessId} />}
       {section === 'customers' && (
