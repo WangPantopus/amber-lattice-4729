@@ -813,18 +813,55 @@ router.get('/today', verifyToken, async (req, res) => {
 // ============================================================
 // GET /api/hub/today/brief
 // Today's long brief alone, for the iPhone and Android Today tabs, which draw the weather, alerts and the household's
-// calendar from Place and never read GET /today: { morning_brief, listed_story_ids }. It skips Today's own reads (the
+// calendar from Place and never read GET /today: { morning_brief, listed_story_ids }, for the home (?home_id=) or saved
+// place (?saved_place_id=) the tab shows, so it is always about the place under its sky. It skips Today's own reads (the
 // brief's alerts, pickups and dues come from them, and those screens show them in their own cards), so it costs a
 // fraction of GET /today. `listed_story_ids` are the Around you stories the brief lists, which "Top local briefs around
 // you" under it leaves out. morning_brief is null when there is no place or the brief can't be read in time.
 // ============================================================
 const BRIEF_ONLY_BUDGET_MS = 1500;
+const UUID_PARAM = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The place a phone's Today tab shows, as a location for the brief: ?home_id= (with the same access check as
+ * GET /api/homes/:id/around) or ?saved_place_id= (the person's own saved place). Without either, the person's location
+ * (resolveLocation), as web's Today. { status } for a refusal; { location: null } when the place has no point.
+ */
+async function briefPlace(req) {
+  const { locationFromCoordinates, resolveLocation } = require('../services/context/locationResolver');
+  const homeId = typeof req.query.home_id === 'string' ? req.query.home_id : null;
+  const savedPlaceId = typeof req.query.saved_place_id === 'string' ? req.query.saved_place_id : null;
+  if (homeId && savedPlaceId) return { status: 400, error: 'Give one place' };
+  if (homeId) {
+    if (!UUID_PARAM.test(homeId)) return { status: 400, error: 'Invalid Home id' };
+    const placeIntelligenceService = require('../services/placeIntelligenceService');
+    const [reader, home] = await Promise.all([
+      placeIntelligenceService.readAccess(homeId, req.user.id),
+      supabaseAdmin.from('Home').select('map_center_lat, map_center_lng').eq('id', homeId).maybeSingle(),
+    ]);
+    if (!reader) return { status: 403, error: 'You do not have access to this place.' };
+    if (home.error) throw home.error;
+    if (!home.data) return { status: 404, error: 'Home not found' };
+    return { location: locationFromCoordinates({ latitude: home.data.map_center_lat, longitude: home.data.map_center_lng, homeId }) };
+  }
+  if (savedPlaceId) {
+    if (!UUID_PARAM.test(savedPlaceId)) return { status: 400, error: 'Invalid saved place id' };
+    const { data: place, error } = await supabaseAdmin.from('SavedPlace').select('latitude, longitude')
+      .eq('id', savedPlaceId).eq('user_id', req.user.id).maybeSingle();
+    if (error) throw error;
+    if (!place) return { status: 404, error: 'Saved place not found' };
+    return { location: locationFromCoordinates({ latitude: place.latitude, longitude: place.longitude, label: 'Saved place' }) };
+  }
+  const location = await resolveLocation(req.user.id).catch(() => null);
+  return { location: location && location.source !== 'none' ? location : null };
+}
+
 router.get('/today/brief', verifyToken, async (req, res) => {
   try {
-    const { resolveLocation } = require('../services/context/locationResolver');
-    const location = await resolveLocation(req.user.id).catch(() => null);
-    const brief = location && location.source !== 'none'
-      ? await dayBriefWithin({ userId: req.user.id, location, hub: null }, BRIEF_ONLY_BUDGET_MS) : null;
+    const place = await briefPlace(req);
+    if (place.status) return res.status(place.status).json({ error: place.error });
+    const brief = place.location
+      ? await dayBriefWithin({ userId: req.user.id, location: place.location, hub: null }, BRIEF_ONLY_BUDGET_MS) : null;
     const result = { morning_brief: publicBrief(brief), listed_story_ids: [...briefStoryIds(brief)] };
     res.set('Cache-Control', 'private, no-cache');
     res.set('ETag', stableEtag(result));
