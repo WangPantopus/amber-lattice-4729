@@ -811,6 +811,31 @@ router.get('/today', verifyToken, async (req, res) => {
 });
 
 // ============================================================
+// GET /api/hub/today/brief
+// Today's long brief alone, for the iPhone and Android Today tabs, which draw the weather, alerts and the household's
+// calendar from Place and never read GET /today: { morning_brief, listed_story_ids }. It skips Today's own reads (the
+// brief's alerts, pickups and dues come from them, and those screens show them in their own cards), so it costs a
+// fraction of GET /today. `listed_story_ids` are the Around you stories the brief lists, which "Top local briefs around
+// you" under it leaves out. morning_brief is null when there is no place or the brief can't be read in time.
+// ============================================================
+const BRIEF_ONLY_BUDGET_MS = 1500;
+router.get('/today/brief', verifyToken, async (req, res) => {
+  try {
+    const { resolveLocation } = require('../services/context/locationResolver');
+    const location = await resolveLocation(req.user.id).catch(() => null);
+    const brief = location && location.source !== 'none'
+      ? await dayBriefWithin({ userId: req.user.id, location, hub: null }, BRIEF_ONLY_BUDGET_MS) : null;
+    const result = { morning_brief: publicBrief(brief), listed_story_ids: [...briefStoryIds(brief)] };
+    res.set('Cache-Control', 'private, no-cache');
+    res.set('ETag', stableEtag(result));
+    return res.json(result);
+  } catch (err) {
+    logger.error('Hub today brief error', { error: err.message, userId: req.user.id });
+    return res.json({ morning_brief: null, listed_story_ids: [] });
+  }
+});
+
+// ============================================================
 // GET /api/hub/today/around
 // Around you (Today's second half) for the place GET /today resolves for the
 // viewer: local headlines that link to their outlets
