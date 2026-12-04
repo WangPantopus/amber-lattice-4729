@@ -29,13 +29,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +65,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pantopus.android.R
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedPoint
@@ -77,15 +83,19 @@ import app.pantopus.android.ui.screens.feed.reinvented.window.windowOriginFocus
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.rememberReduceMotion
 import com.google.android.gms.maps.CameraUpdate
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.compose.CameraMoveStartedReason
 import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.rememberCameraPositionState
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -93,6 +103,12 @@ import kotlin.math.roundToInt
 /** The zoom the map opens at: a town and what's around it (also where a place searched in the lens is shown). */
 internal const val OPEN_ZOOM = 12.5f
 private const val BACK_MS = 600
+
+/** The opening glide, from the far view down to the person's town: long enough to see the country turn into the place. */
+private const val OPEN_GLIDE_MS = 1_400
+
+/** How many frames the map is given to be attached and laid out before only Google's own "loaded" can say it is ready. */
+private const val LAID_OUT_FRAMES = 600
 
 /**
  * The one map (PHASE-1 §2 piece 7, flat first: board B4): a ring is a Moment (today's ring pin), a mark on the ground is
@@ -111,34 +127,26 @@ internal fun ReinventedPulseMap(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var ready by remember { mutableStateOf(false) }
     val light = rememberLivingLight(state, camera)
-    val center = state.center
-    // The map opens on the phone's place (or the home) once it is known, and never jumps there again: kept with the
-    // camera's own saved place, so coming back from a post (or a place searched in the lens) stays where the map was.
-    var centered by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(center, ready) {
-        if (center == null || centered || !ready) return@LaunchedEffect
-        centered = true
-        camera.move(CameraUpdateFactory.newLatLngZoom(LatLng(center.latitude, center.longitude), OPEN_ZOOM))
-    }
-    // No place from the phone and no home (a newcomer, 2026-11-30): the map follows from where it opened, far out,
-    // rather than wait for a place that isn't coming; the list shows what is there, then "Alive elsewhere".
-    LaunchedEffect(state.placeless, ready) { if (state.placeless && ready && !centered) centered = true }
+    var mapSize by remember { mutableStateOf(IntSize.Zero) }
+    val loaded = rememberMapReady(camera, mapSize)
+    val ready = loaded.value
+    val centered = rememberMapCentered(state, camera, ready)
     // Each box is read once the map is still: the whole map the screen shows, under the top line and the sheet too
     // (founder, 2026-11-30). The visible region stops at the map's padding, so a pin standing just under the sheet's
-    // edge, its picture above it, was never read nor drawn.
-    var mapSize by remember { mutableStateOf(IntSize.Zero) }
+    // edge, its picture above it, was never read nor drawn. Nothing is read for the far view on the way to the place.
     LaunchedEffect(camera.isMoving, ready, centered, mapSize) {
         if (camera.isMoving || !ready || !centered) return@LaunchedEffect
         val whole = mapSize.takeIf { it.width > 0 && it.height > 0 }?.let { camera.boxIn(0f, 0f, it.width.toFloat(), it.height.toFloat()) }
         val bounds = camera.projection?.visibleRegion?.latLngBounds ?: return@LaunchedEffect
         onMoved(whole ?: bounds.livingBox())
     }
+    // The blue dot comes as soon as location is allowed (from the chip, or in Settings), not the next time day turns to night.
+    val located = locationAllowed(context)
     val properties =
-        remember(context, light.dark) {
+        remember(context, light.dark, located) {
             MapProperties(
-                isMyLocationEnabled = locationAllowed(context),
+                isMyLocationEnabled = located,
                 mapStyleOptions = livingMapStyle(context, light.dark, R.raw.nearby_map_style),
             )
         }
@@ -153,17 +161,111 @@ internal fun ReinventedPulseMap(
             properties = properties,
             uiSettings = uiSettings,
             contentPadding = padding,
-            onMapLoaded = { ready = true },
+            onMapLoaded = { loaded.value = true },
         )
-        // Live beams (phase 4); never on My Atlas, the person's own private map.
-        if (ready && !state.atlas) LivingBeamsLayer(camera, state.time, light.dark)
+        // Live beams (phase 4); never on My Atlas, the person's own private map. Not for the far view the map opens on
+        // before it is taken to its place: they were read there, then again where it landed.
+        if (ready && centered && !state.atlas) LivingBeamsLayer(camera, state.time, light.dark)
         if (ready) ReinventedMapPins(state.drawOrder, focused, camera, light, onOpen)
     }
 }
 
-/** Where the map starts before it knows the place: the whole country, until the place comes. */
+/**
+ * True once the map can be moved, read and drawn on: its object is there and laid out, or Google says it has loaded.
+ * It no longer waits for Google's tiles alone: `onMapLoaded` comes only once every tile and label of the view has drawn,
+ * and never when they can't load, so a slow or blocked tile server took the pins and the list that follows the map with it.
+ */
 @Composable
-internal fun rememberReinventedCamera(): CameraPositionState = rememberCameraPositionState { position = START }
+private fun rememberMapReady(
+    camera: CameraPositionState,
+    mapSize: IntSize,
+): MutableState<Boolean> {
+    val ready = remember { mutableStateOf(false) }
+    LaunchedEffect(camera, mapSize) {
+        if (ready.value || mapSize.width <= 0 || mapSize.height <= 0) return@LaunchedEffect
+        repeat(LAID_OUT_FRAMES) {
+            if (ready.value) return@LaunchedEffect
+            if (camera.boxIn(0f, 0f, mapSize.width.toFloat(), mapSize.height.toFloat()) != null) {
+                ready.value = true
+                return@LaunchedEffect
+            }
+            withFrameNanos { }
+        }
+    }
+    return ready
+}
+
+/**
+ * True once the map is where it opens. A map made on the person's place ([rememberReinventedCamera]) is there already.
+ * One made far out is taken to the phone's place (or the home) once it is known, as a glide, and never again: kept with
+ * the camera's own saved place, so coming back from a post (or a place searched in the lens) stays where the map was.
+ */
+@Composable
+private fun rememberMapCentered(
+    state: ReinventedMapState,
+    camera: CameraPositionState,
+    ready: Boolean,
+): Boolean {
+    val center = state.center
+    var centered by rememberSaveable { mutableStateOf(camera.position != START) }
+    val still = rememberReduceMotion()
+    LaunchedEffect(center, ready, state.byHand) {
+        if (center == null || centered || !ready) return@LaunchedEffect
+        // Moved by hand before its place came: it stays where the person put it.
+        if (state.byHand) {
+            centered = true
+            return@LaunchedEffect
+        }
+        val there = CameraUpdateFactory.newLatLngZoom(LatLng(center.latitude, center.longitude), OPEN_ZOOM)
+        if (still) {
+            camera.move(there)
+            centered = true
+            return@LaunchedEffect
+        }
+        // Done when the glide ends or a hand stops it. Left unfinished (Pulse left the screen meanwhile), it goes on from
+        // where it stopped the next time.
+        try {
+            camera.animate(there, OPEN_GLIDE_MS)
+        } finally {
+            if (isActive) centered = true
+        }
+    }
+    // No place from the phone and no home (a newcomer, 2026-11-30): the map follows from where it opened, far out,
+    // rather than wait for a place that isn't coming; the list shows what is there, then "Alive elsewhere".
+    LaunchedEffect(state.placeless, ready) { if (state.placeless && ready && !centered) centered = true }
+    return centered
+}
+
+/**
+ * The map's camera. With the person's place already known when the map is made ([center]: a fix the phone holds), it
+ * opens there at once, with no far view and no jump. Without it, on the whole country, until the place comes.
+ */
+@Composable
+internal fun rememberReinventedCamera(center: ReinventedPoint?): CameraPositionState =
+    rememberCameraPositionState {
+        position = center?.let { CameraPosition.fromLatLngZoom(LatLng(it.latitude, it.longitude), OPEN_ZOOM) } ?: START
+    }
+
+/**
+ * The person's own hand on the map, and Pulse coming back to the front. A hand on the map is told to the map's
+ * view-model: it is never then taken anywhere by itself. Back at the front with location allowed since the map was made
+ * without it (asked for elsewhere, or turned on in Settings), the map is taken to the person once, unless [elsewhere] (a
+ * place is searched, or My Atlas is open).
+ */
+@Composable
+internal fun ReinventedMapGoesToPerson(
+    mapModel: ReinventedMapViewModel,
+    camera: CameraPositionState,
+    elsewhere: Boolean,
+) {
+    LaunchedEffect(mapModel, camera) {
+        snapshotFlow { camera.isMoving && camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE }
+            .filter { it }
+            .collect { mapModel.handMoved() }
+    }
+    val elsewhereNow by rememberUpdatedState(elsewhere)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mapModel.resumed { elsewhereNow } }
+}
 
 private val START = CameraPosition.fromLatLngZoom(LatLng(39.5, -98.35), 3.5f)
 

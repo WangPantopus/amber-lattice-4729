@@ -8,8 +8,10 @@ import app.pantopus.android.data.api.models.plans.PlanPinDto
 import app.pantopus.android.data.api.models.reinvented.ReinventedAppliedFiltersDto
 import app.pantopus.android.data.api.models.reinvented.ReinventedKeptDto
 import app.pantopus.android.data.api.models.reinvented.ReinventedMarkDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.location.LocationProvider
+import app.pantopus.android.data.location.UserCoordinate
 import app.pantopus.android.data.plans.PlanLocationResolver
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
@@ -17,6 +19,7 @@ import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.data.pulse.ReinventedRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.math.abs
 
 /** One thing on the one map: a ring is a Moment, a mark a post that stays (a kept Moment too), a ticket a plan. */
 sealed interface ReinventedMapItem {
@@ -97,6 +101,8 @@ data class ReinventedMapState(
     val applied: ReinventedAppliedFiltersDto? = null,
     /** The box [items] were read for (the wider first look, 2026-11-29, waits for the opening view's own answer). */
     val answered: ReinventedBox? = null,
+    /** The person has moved the map by hand in this visit: it is never then taken anywhere by itself. */
+    val byHand: Boolean = false,
 ) {
     /** Heads-ups last, so they draw over everything else. */
     val drawOrder: List<ReinventedMapItem> get() = items.filterNot { it.headsUp } + items.filter { it.headsUp }
@@ -111,6 +117,11 @@ data class ReinventedMapState(
  * screen at the Map height: `GET /api/reinvented/map` for the box in view and a time. Nothing is read before the list's
  * first page has arrived ([allow]), so the map never competes with what opens the tab; then each box is read once the
  * map has been still a moment.
+ *
+ * Where it opens (2026-12-03, as the iPhone): on the person's place at once when the phone already holds a fix; else
+ * far out, and it is taken there once ([findStart]): to the phone's fix when location is allowed (waited for up to 3
+ * seconds, never asked for), else to the Home, else it stays far out and "See what's near me" asks. Location allowed
+ * later brings it to the person once ([resumed]).
  */
 @HiltViewModel
 class ReinventedMapViewModel
@@ -132,6 +143,13 @@ class ReinventedMapViewModel
         private var allowed = false
         private var box: ReinventedBox? = null
         private var reading: Job? = null
+
+        /** Location was not allowed when the map was made, and the map has not been taken to the person since. */
+        private var withoutLocation = !places.hasLocationPermission()
+        private var locating: Job? = null
+
+        /** The kept time already given to the map ([takeKept]). */
+        private var keptTaken: String? = null
 
         /** PHASE-5 B, the filters while any is on (CONTRACT 10a, no `when`); null reads the map exactly as before. */
         private var filters: ReinventedFilterQuery? = null
@@ -155,34 +173,63 @@ class ReinventedMapViewModel
 
         init {
             // The phone's place, when it already has one, without waiting: the map opens there.
-            location.cachedCoordinate()?.let { fix -> _state.update { it.copy(center = ReinventedPoint(fix.latitude, fix.longitude)) } }
+            val fix = location.cachedCoordinate()
+            if (fix != null) {
+                _state.update { it.copy(center = ReinventedPoint(fix.latitude, fix.longitude)) }
+            } else {
+                findStart()
+            }
         }
 
-        /** The list's first page arrived: the map may read now, and finds the home to open on if it has no place yet. */
-        fun allow() {
-            if (allowed) return
-            allowed = true
-            if (_state.value.center == null) {
-                viewModelScope.launch {
-                    val home = places.home()
-                    _state.update {
-                        when {
-                            it.center != null -> it
-                            home == null -> it.copy(placeless = true)
-                            else -> it.copy(center = ReinventedPoint(home.latitude, home.longitude))
-                        }
+        /**
+         * No fix held when the map is made: it opens far out, and its place is found at once rather than after the list's
+         * first page. The phone's fix when location is allowed (it used to go to the Home even then, and stayed far out
+         * for a person with no Home though the phone knew where it was), else the Home, looked up meanwhile; with
+         * neither the map stays far out ([ReinventedMapState.placeless]).
+         */
+        private fun findStart() {
+            viewModelScope.launch {
+                val home = async { places.home() }
+                val fix = if (places.hasLocationPermission()) location.requestCurrent(START_FIX_MS) else null
+                if (fix != null) home.cancel()
+                val point = fix?.asPoint() ?: home.await()?.let { ReinventedPoint(it.latitude, it.longitude) }
+                _state.update {
+                    when {
+                        it.center != null -> it
+                        point == null -> it.copy(placeless = true)
+                        else -> it.copy(center = point)
                     }
                 }
             }
+        }
+
+        /** The list's first page arrived (or could not be read): the map may read now. */
+        fun allow() {
+            if (allowed) return
+            allowed = true
             readSoon(waitMs = 0L)
         }
 
-        /** The map settled on a box. */
+        /** The map settled on a box. The first one is read at once: nothing is on screen to settle. */
         fun moved(next: ReinventedBox) {
             if (next == box) return
+            val first = box == null
             box = next
-            readSoon(waitMs = SETTLE_MS)
+            readSoon(waitMs = if (first) 0L else SETTLE_MS)
         }
+
+        /**
+         * The time kept on this phone, given to the map once per kept value. Given again each time Pulse showed (back
+         * from a post, the viewer, another tab), it put the kept time back over the one the person had just picked.
+         */
+        fun takeKept(time: String) {
+            if (time == keptTaken) return
+            keptTaken = time
+            if (_state.value.persistTime) pickTime(time)
+        }
+
+        /** The kept [time] has been given to the map already; true when there is none. */
+        fun tookKept(time: String?): Boolean = time == null || time == keptTaken
 
         /** The time row's choice: back (Live, Today, This week, All time) or forward (Tonight, This weekend). */
         fun pickTime(
@@ -227,6 +274,73 @@ class ReinventedMapViewModel
             _flight.value = ReinventedFlight(point, flights, zoomIn)
         }
 
+        /**
+         * The screen flew the map to flight [serial]: taken once. Left as the map's flight, it was flown again each time
+         * Pulse showed (back from a post, a turn of the phone) though the person had since moved the map elsewhere.
+         */
+        fun landed(serial: Int) {
+            _flight.update { if (it?.serial == serial) null else it }
+        }
+
+        /** The person's hand moved the map. */
+        fun handMoved() {
+            if (!_state.value.byHand) _state.update { it.copy(byHand = true) }
+        }
+
+        /** "See what's near me" found the phone: the map glides there, and that is its place from now on. */
+        fun nearMe(point: ReinventedPoint) {
+            took(point)
+            flyTo(point, zoomIn = true)
+        }
+
+        /**
+         * "Show my place" and the searched place's ✕: the map glides to where the person is. The fix the phone holds,
+         * else the place the map opened on, at once; with location allowed and no fix held a new one is asked for (never
+         * the permission) and the map goes on to it when it is somewhere else. It used to go to where the phone was when
+         * the tab was made, and did nothing for a map that never had a place.
+         */
+        fun flyHere(zoomIn: Boolean) {
+            viewModelScope.launch {
+                // A map that never had a place is still far out: it comes in to the zoom it opens at.
+                val close = zoomIn || _state.value.center == null
+                val held = location.cachedCoordinate()?.asPoint()
+                val first = held ?: _state.value.center
+                if (held != null) took(held)
+                if (first != null) flyTo(first, close)
+                if (held != null || !places.hasLocationPermission()) return@launch
+                val fresh = location.requestCurrent(START_FIX_MS)?.asPoint() ?: return@launch
+                took(fresh)
+                if (first == null || !first.near(fresh)) flyTo(fresh, close)
+            }
+        }
+
+        /**
+         * Pulse is at the front again. Location was not allowed when the map was made and is now (asked for elsewhere, or
+         * turned on in Settings): the map is taken to the person, once, unless they have since moved it by hand or lit a
+         * pin, or [elsewhere] says a place is searched or My Atlas is open.
+         */
+        fun resumed(elsewhere: () -> Boolean) {
+            if (!withoutLocation || !places.hasLocationPermission() || locating?.isActive == true) return
+            val untouched = { !_state.value.byHand && _state.value.focused == null && !elsewhere() }
+            if (!untouched()) {
+                withoutLocation = false
+                return
+            }
+            locating =
+                viewModelScope.launch {
+                    val fix = location.cachedCoordinate() ?: location.requestCurrent(START_FIX_MS) ?: return@launch
+                    // The chip or "Show my place" got there meanwhile.
+                    if (!withoutLocation) return@launch
+                    if (untouched()) nearMe(fix.asPoint()) else withoutLocation = false
+                }
+        }
+
+        /** The map has been taken to the phone's place: it is the map's place now. */
+        private fun took(point: ReinventedPoint) {
+            withoutLocation = false
+            _state.update { it.copy(center = point, placeless = false) }
+        }
+
         private fun readSoon(waitMs: Long) {
             if (!allowed) return
             val area = box ?: return
@@ -235,7 +349,8 @@ class ReinventedMapViewModel
                 viewModelScope.launch {
                     if (waitMs > 0) delay(waitMs)
                     val time = _state.value.time
-                    val answer = repository.map(area, time, filters) as? NetworkResult.Success ?: return@launch
+                    // One more try (a new box cancels this read): a failed read left the map without pins until it moved.
+                    val answer = readTwice { repository.map(area, time, filters) } as? NetworkResult.Success ?: return@launch
                     val map = answer.data
                     val items =
                         map.rings.filterNot { it.noLocation }.map(ReinventedMapItem::Ring) +
@@ -266,8 +381,33 @@ class ReinventedMapViewModel
 
         private companion object {
             const val SETTLE_MS = 350L
+
+            /** How long the map waits for the phone's fix before it settles for the Home (the iPhone's 3 seconds). */
+            const val START_FIX_MS = 3_000L
         }
     }
+
+private fun UserCoordinate.asPoint() = ReinventedPoint(latitude, longitude)
+
+/** Within about a hundred metres: the map is already there. */
+private fun ReinventedPoint.near(other: ReinventedPoint): Boolean =
+    abs(latitude - other.latitude) + abs(longitude - other.longitude) < NEAR_DEGREES
+
+private const val NEAR_DEGREES = 0.001
+
+/**
+ * A read that failed for want of the server (no connection, a timeout, a 5xx) is asked once more after a short wait; a
+ * refusal is not. Cancelling the caller cancels the wait.
+ */
+internal suspend fun <T> readTwice(read: suspend () -> NetworkResult<T>): NetworkResult<T> {
+    val first = read()
+    val error = (first as? NetworkResult.Failure)?.error ?: return first
+    if (error !is NetworkError.Transport && error !is NetworkError.Server && error != NetworkError.RetriesExhausted) return first
+    delay(READ_AGAIN_MS)
+    return read()
+}
+
+private const val READ_AGAIN_MS = 2_000L
 
 /** One glide of the map; [serial] tells two glides to the same place apart. */
 data class ReinventedFlight(
