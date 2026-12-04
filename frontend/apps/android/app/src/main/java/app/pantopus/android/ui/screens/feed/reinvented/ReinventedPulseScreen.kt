@@ -85,6 +85,7 @@ import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 
 /**
  * The three rests of the list over the map (PHASE-1 §2 piece 2; on a phone the sheet's rests since PHASE-6 A3). On a
@@ -306,11 +307,12 @@ private fun ReadsFiltered(
     mapModel: ReinventedMapViewModel,
     followModel: ReinventedFollowViewModel,
 ) {
-    // The kept time goes to the map once; until the map has it, the list's first read already carries it.
-    // A time the first look widened for this visit only (not kept) stays when Pulse comes back from a post or another tab.
+    // The kept time goes to the map once ([ReinventedMapViewModel.takeKept]); until the map has it, the list's first read
+    // already carries it. A time the person picked in this visit, or one the first look widened for this visit only (not
+    // kept), stays when Pulse comes back from a post or another tab.
     val kept = filtersModel.keptTime
-    var taken by remember(kept) { mutableStateOf(kept == null || !mapModel.state.value.persistTime) }
-    LaunchedEffect(kept) { if (mapModel.state.value.persistTime) kept?.let(mapModel::pickTime) }
+    var taken by remember(kept) { mutableStateOf(!mapModel.state.value.persistTime || mapModel.tookKept(kept)) }
+    LaunchedEffect(kept) { kept?.let(mapModel::takeKept) }
     val mapState by mapModel.state.collectAsStateWithLifecycle()
     val mapTime = mapState.time
     LaunchedEffect(mapTime) { if (mapTime == kept) taken = true }
@@ -340,6 +342,8 @@ private fun rememberAtlasHook(
     onToggle: (Boolean) -> Unit,
 ): ReinventedAtlasHook {
     var lastBox by remember { mutableStateOf<ReinventedBox?>(null) }
+    // My Atlas brought back with the screen (the app was put away and its process ended): its first page is read, as on a tap.
+    LaunchedEffect(on) { if (on) model.open() }
     val pins = remember(state.onMap) { state.onMap.mapNotNull { it.asKeptPin() } }
     return ReinventedAtlasHook(
         on = on,
@@ -555,7 +559,7 @@ private fun ReinventedFollowPane(
             onLoadMore = pane.follow::loadMore,
             onShowCircle = { pane.viewModel.pickReach(ReinventedPulseViewModel.CLOSE, pane.viewModel.state.value.miles) },
             onShowOnMap = mapModel::flyTo,
-            onNearMe = { point -> mapModel.flyTo(point, zoomIn = true) },
+            onNearMe = mapModel::nearMe,
             viewer = pane.viewModel.viewer,
             onOpenNoPlace = openNoPlace,
             onOpenAuthor = pane.actions.onOpenAuthor,
@@ -577,6 +581,8 @@ private fun ReinventedFollowPane(
             pane.follow.refresh()
             mapModel.refresh()
             pane.viewModel.readStrip()
+            // The reach's own list failed at open and nothing else asks it again from here.
+            if (pane.viewModel.state.value.items.isEmpty()) pane.viewModel.refresh()
         })
     // The plans' tickets on the part of the map the list follows: its empty note names them (the list holds none).
     val followNow by pane.follow.state.collectAsStateWithLifecycle()
@@ -644,7 +650,7 @@ private fun ReinventedListPane(
                 mapModel.flyTo(point)
                 onToMiddle()
             },
-            onNearMe = { point -> mapModel.flyTo(point, zoomIn = true) },
+            onNearMe = mapModel::nearMe,
             onExplore = { viewModel.pickReach(ReinventedPulseViewModel.EXPLORE, state.miles) },
             onKeepExploring = viewModel::keepExploring,
             viewer = viewModel.viewer,
@@ -711,7 +717,7 @@ private fun ReinventedPulseLayout(
     // In My Atlas the map's pins are the person's own kept Moments.
     val mapState = if (atlas.on) pulseMap.copy(items = atlas.pins, deck = atlas.pins, atlas = true) else pulseMap
     val flight by mapModel.flight.collectAsStateWithLifecycle()
-    val camera = rememberReinventedCamera()
+    val camera = rememberReinventedCamera(pulseMap.center)
     ReinventedMapBackFromExplore(state.reach, camera, pulseMap.center)
     // PHASE-6 A1, A2 and PHASE-5 B: the lens, Ask the map and Listen, the filters and the rail.
     val tools =
@@ -741,11 +747,10 @@ private fun ReinventedPulseLayout(
     var mapRest by remember { mutableStateOf<ReinventedHeight?>(null) }
     val heightNow by rememberUpdatedState(height)
     val onHeightNow by rememberUpdatedState(onHeight)
-    val centerNow by rememberUpdatedState(mapState.center)
     LaunchedEffect(followModel) {
         followModel.flyHome.collect {
             if (heightNow == ReinventedHeight.List) onHeightNow(ReinventedHeight.Middle)
-            centerNow?.let { mapModel.flyTo(it, zoomIn = true) }
+            mapModel.flyHere(zoomIn = true)
         }
     }
     BoxWithConstraints(
@@ -758,7 +763,8 @@ private fun ReinventedPulseLayout(
         val wideNow by rememberUpdatedState(wide)
         // A card swiped to, or a place tapped in the list: the map glides there.
         LaunchedEffect(flight) {
-            val to = flight?.point ?: return@LaunchedEffect
+            val flown = flight ?: return@LaunchedEffect
+            val to = flown.point
             mapModel.firstLook.moved()
             if (!wide) {
                 // Row and pin taps can move the sheet. Google Maps must receive that rest's padding before the flight.
@@ -766,8 +772,14 @@ private fun ReinventedPulseLayout(
                 withFrameNanos { }
             }
             val at = LatLng(to.latitude, to.longitude)
-            val move = if (flight?.zoomIn == true) CameraUpdateFactory.newLatLngZoom(at, OPEN_ZOOM) else CameraUpdateFactory.newLatLng(at)
-            camera.animate(move, FLY_MS)
+            val move = if (flown.zoomIn) CameraUpdateFactory.newLatLngZoom(at, OPEN_ZOOM) else CameraUpdateFactory.newLatLng(at)
+            // Taken once it lands or a hand stops it ([ReinventedMapViewModel.landed]); left unfinished (Pulse left the
+            // screen meanwhile), it is flown the next time.
+            try {
+                camera.animate(move, FLY_MS)
+            } finally {
+                if (isActive) mapModel.landed(flown.serial)
+            }
         }
         // Empty state "Zoom out": step the camera back cleanly without jumping center.
         LaunchedEffect(mapModel, camera) {
@@ -782,6 +794,7 @@ private fun ReinventedPulseLayout(
         // At full, only while a place is searched (2026-11-29): the list keeps the area it last read for it.
         val followOn = followable && (height != (if (wide) ReinventedHeight.Map else ReinventedHeight.List) || searched != null)
         LaunchedEffect(followOn) { followModel.follow(followOn) }
+        ReinventedMapGoesToPerson(mapModel, camera, elsewhere = atlas.on || searched != null)
         val follow = rememberFollowArea(camera, followModel, followOn)
         val open = { item: ReinventedMapItem, pins: List<ReinventedMapItem> ->
             mapModel.firstLook.moved()
