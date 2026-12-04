@@ -3,7 +3,6 @@
 package app.pantopus.android.ui.screens.handshake
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.shared.wizard.WizardShell
 import app.pantopus.android.ui.theme.PantopusColors
@@ -60,10 +60,13 @@ fun PrivacyHandshakeScreen(
     }
     LaunchedEffect(checkoutUrl) {
         val url = checkoutUrl ?: return@LaunchedEffect
-        runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+        // Stripe's checkout page: it opens only as an https web page.
+        ExternalLinks.httpsUri(url)?.let { uri ->
+            runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            }
         }
         viewModel.consumeCheckoutUrl()
     }

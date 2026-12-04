@@ -2,6 +2,26 @@ package app.pantopus.android.di
 
 import app.pantopus.android.BuildConfig
 import app.pantopus.android.data.api.ApiService
+import app.pantopus.android.data.api.models.aroundyou.AroundYouMagazineDto
+import app.pantopus.android.data.api.models.aroundyou.LocalBriefDto
+import app.pantopus.android.data.api.models.aroundyou.MagazineAlertDto
+import app.pantopus.android.data.api.models.aroundyou.MagazineCoverageDto
+import app.pantopus.android.data.api.models.aroundyou.MagazineTopicDto
+import app.pantopus.android.data.api.models.aroundyou.MagazineUpcomingDto
+import app.pantopus.android.data.api.models.aroundyou.StoryActionItemDto
+import app.pantopus.android.data.api.models.aroundyou.StoryBriefDto
+import app.pantopus.android.data.api.models.aroundyou.StoryBriefSectionDto
+import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
+import app.pantopus.android.data.api.models.aroundyou.StoryDetailDto
+import app.pantopus.android.data.api.models.aroundyou.StoryHeroDto
+import app.pantopus.android.data.api.models.aroundyou.StoryKeyFactDto
+import app.pantopus.android.data.api.models.aroundyou.StoryLinkDto
+import app.pantopus.android.data.api.models.aroundyou.StoryMediaItemDto
+import app.pantopus.android.data.api.models.aroundyou.StoryReactionDto
+import app.pantopus.android.data.api.models.aroundyou.StorySourceDto
+import app.pantopus.android.data.api.models.aroundyou.StorySourcePreviewDto
+import app.pantopus.android.data.api.models.aroundyou.StoryThumbnailDto
+import app.pantopus.android.data.api.models.aroundyou.StoryTimelineEntryDto
 import app.pantopus.android.data.api.models.common.TolerantJsonAdapterFactory
 import app.pantopus.android.data.api.models.feed.AroundYouStoryFacts
 import app.pantopus.android.data.api.models.feed.FeedConversation
@@ -20,6 +40,8 @@ import app.pantopus.android.data.api.models.place.PlacePreviewNotChecked
 import app.pantopus.android.data.api.models.posts.MyPostDto
 import app.pantopus.android.data.api.models.posts.PostCommentDto
 import app.pantopus.android.data.api.models.posts.PostDetailDto
+import app.pantopus.android.data.api.net.ApiOrigin
+import app.pantopus.android.data.api.net.ApiOriginHeaderGuard
 import app.pantopus.android.data.api.net.PlansBizInterceptor
 import app.pantopus.android.data.api.net.ProfilePartsInterceptor
 import app.pantopus.android.data.api.net.RetryInterceptor
@@ -36,11 +58,13 @@ import app.pantopus.android.data.api.services.BlockFoundersApi
 import app.pantopus.android.data.api.services.BlocksApi
 import app.pantopus.android.data.api.services.BroadcastReadApi
 import app.pantopus.android.data.api.services.BusinessCatalogApi
+import app.pantopus.android.data.api.services.BusinessClaimApi
 import app.pantopus.android.data.api.services.BusinessDiscoveryApi
 import app.pantopus.android.data.api.services.BusinessFinanceApi
 import app.pantopus.android.data.api.services.BusinessFoundingApi
 import app.pantopus.android.data.api.services.BusinessInboxApi
 import app.pantopus.android.data.api.services.BusinessInvoicesApi
+import app.pantopus.android.data.api.services.BusinessMoneyApi
 import app.pantopus.android.data.api.services.BusinessPagesApi
 import app.pantopus.android.data.api.services.BusinessPostsApi
 import app.pantopus.android.data.api.services.BusinessTeamApi
@@ -101,6 +125,7 @@ import app.pantopus.android.data.api.services.MailboxVaultApi
 import app.pantopus.android.data.api.services.MatchedBusinessesApi
 import app.pantopus.android.data.api.services.MembershipApi
 import app.pantopus.android.data.api.services.MomentsApi
+import app.pantopus.android.data.api.services.MoneyApi
 import app.pantopus.android.data.api.services.NeighborMessagesApi
 import app.pantopus.android.data.api.services.NeighborhoodApi
 import app.pantopus.android.data.api.services.NotificationPreferencesApi
@@ -238,6 +263,28 @@ object NetworkModule {
                         // The lookup's glance lines and could-not-check names (LOOKUPORDER): an odd line is skipped.
                         PlacePreviewGlanceRow::class.java,
                         PlacePreviewNotChecked::class.java,
+                        // Around you's magazine and Story Reader (CONTRACT §3): one story, source, chip or line that
+                        // can't be read is left out; a field sent as null takes its default.
+                        AroundYouMagazineDto::class.java,
+                        MagazineTopicDto::class.java,
+                        MagazineUpcomingDto::class.java,
+                        MagazineCoverageDto::class.java,
+                        StoryCardDto::class.java,
+                        StorySourcePreviewDto::class.java,
+                        StoryReactionDto::class.java,
+                        StoryMediaItemDto::class.java,
+                        MagazineAlertDto::class.java,
+                        StoryHeroDto::class.java,
+                        StoryActionItemDto::class.java,
+                        StoryBriefDto::class.java,
+                        StoryLinkDto::class.java,
+                        StoryDetailDto::class.java,
+                        StoryBriefSectionDto::class.java,
+                        StoryKeyFactDto::class.java,
+                        StoryTimelineEntryDto::class.java,
+                        StorySourceDto::class.java,
+                        LocalBriefDto::class.java,
+                        StoryThumbnailDto::class.java,
                     ),
                     // A post's quoted post and its "reposted" line read as none when they can't be read (contract §9).
                     // The lookup's order and money parts likewise: the lookup still shows in the built-in order.
@@ -253,6 +300,17 @@ object NetworkModule {
                             PlaceMoneyLead::class.java,
                             FeedConversation::class.java,
                             AroundYouStoryFacts::class.java,
+                            // The magazine and its optional parts (also tolerant above): a magazine, story, alert, hero,
+                            // action, brief or prev/next link that can't be read is none, and the page still shows.
+                            AroundYouMagazineDto::class.java,
+                            StoryCardDto::class.java,
+                            MagazineAlertDto::class.java,
+                            StoryHeroDto::class.java,
+                            StoryActionItemDto::class.java,
+                            StoryBriefDto::class.java,
+                            StoryLinkDto::class.java,
+                            // A story's picture (CONTRACT §7b): one that can't be read is none; the card keeps its tile.
+                            StoryThumbnailDto::class.java,
                         ),
                 ),
             )
@@ -279,6 +337,7 @@ object NetworkModule {
         chatMediaInterceptor: ChatMediaInterceptor,
     ): OkHttpClient {
         val logging = SafeHttpLoggingInterceptor(enabled = BuildConfig.DEBUG)
+        val apiOrigin = ApiOrigin()
         // No HTTP cache: replies carry door codes, medical cards, the wallet and the profile, and OkHttp's disk
         // cache kept them while signed in. Coil keeps images in its own cache (PantopusApplication).
         return OkHttpClient
@@ -288,12 +347,14 @@ object NetworkModule {
             .addInterceptor(UtcTimestampInterceptor())
             // `biz=1` and `more=1` on the Plans routes: this build can draw a business's plan (Plans with businesses),
             // an online plan and the four newer kinds (Plans steps 3 and 4).
-            .addInterceptor(PlansBizInterceptor())
+            .addInterceptor(PlansBizInterceptor(apiOrigin))
             // X-Pantopus-Profile-Parts on the profile page: the parts this build draws (the rest come as `notice` rows).
-            .addInterceptor(ProfilePartsInterceptor())
+            .addInterceptor(ProfilePartsInterceptor(apiOrigin))
             // X-Client-Platform + X-Device-Id on every API request (both clients).
             // This client also loads Coil images; other hosts get neither header nor the bearer.
             .addInterceptor(deviceIdentityInterceptor)
+            // Per network attempt, first: a request (or redirect hop) for another host carries no API credential.
+            .addNetworkInterceptor(ApiOriginHeaderGuard(apiOrigin))
             .addNetworkInterceptor(authInterceptor.dispatchGuardInterceptor())
             // Per network attempt: OkHttp's own re-send of a DPoP call gets a fresh proof.
             .addNetworkInterceptor(dpopReplayGuard)
@@ -306,6 +367,8 @@ object NetworkModule {
             .addInterceptor(retryInterceptor)
             .addInterceptor(logging)
             .addInterceptor(SentryOkHttpInterceptor(app.pantopus.android.data.observability.scrubbedHttpSpan))
+            // Images keep following http -> https redirects. Plain http goes nowhere but local dev hosts
+            // (network_security_config), and a hop off the API's scheme, host or port carries no credential.
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -344,8 +407,11 @@ object NetworkModule {
         OkHttpClient
             .Builder()
             .addInterceptor(deviceIdentityInterceptor)
+            // Per network attempt, first: a redirect hop for another host carries no proof, bearer or device id.
+            .addNetworkInterceptor(ApiOriginHeaderGuard(ApiOrigin()))
             // Per network attempt: OkHttp's own re-send of a refresh gets a fresh proof.
             .addNetworkInterceptor(dpopReplayGuard)
+            .followSslRedirects(false)
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -470,6 +536,10 @@ object NetworkModule {
     @Provides @Singleton
     fun provideBusinessesApi(retrofit: Retrofit): BusinessesApi = retrofit.create(BusinessesApi::class.java)
 
+    /** Fast business onboarding: find, prove, business file (`business_claim` / `business_file`). */
+    @Provides @Singleton
+    fun provideBusinessClaimApi(retrofit: Retrofit): BusinessClaimApi = retrofit.create(BusinessClaimApi::class.java)
+
     /** Business-side inbox — rooms addressed to the business + matched posts. */
     @Provides @Singleton
     fun provideBusinessInboxApi(retrofit: Retrofit): BusinessInboxApi = retrofit.create(BusinessInboxApi::class.java)
@@ -487,6 +557,13 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideBusinessFinanceApi(retrofit: Retrofit): BusinessFinanceApi = retrofit.create(BusinessFinanceApi::class.java)
+
+    /** Wave A business money: the Money hub, pay-links, refunds, statement, people you know, businesses that know me. */
+    @Provides @Singleton
+    fun provideBusinessMoneyApi(retrofit: Retrofit): BusinessMoneyApi = retrofit.create(BusinessMoneyApi::class.java)
+
+    @Provides @Singleton
+    fun provideMoneyApi(retrofit: Retrofit): MoneyApi = retrofit.create(MoneyApi::class.java)
 
     @Provides @Singleton
     fun provideBusinessTeamApi(retrofit: Retrofit): BusinessTeamApi = retrofit.create(BusinessTeamApi::class.java)

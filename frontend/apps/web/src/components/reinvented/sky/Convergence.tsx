@@ -15,17 +15,8 @@ import CrowdView from '../crowd/Crowd';
 import AuthorName from '@/components/moments/AuthorName';
 import './sky.css';
 
-export interface ConvergenceInfo {
-  id: string;
-  kind: 'sunset' | 'first_snow';
-  title?: string;
-  open?: boolean;
-}
-export function convergenceOf(m: Moment | null | undefined): ConvergenceInfo | null {
-  const c = (m as (Moment & { convergence?: ConvergenceInfo | null }) | null | undefined)?.convergence;
-  return c && typeof c.id === 'string' ? c : null;
-}
-export const convergenceTitle = (c: ConvergenceInfo) => c.title || (c.kind === 'first_snow' ? 'First snow' : 'Tonight’s sky');
+// A Moment's convergence and its title: in a file of their own, so the Pulse page reads them without loading this view.
+export { convergenceOf, convergenceTitle, type ConvergenceInfo } from '../together';
 
 interface Piece {
   id: string;

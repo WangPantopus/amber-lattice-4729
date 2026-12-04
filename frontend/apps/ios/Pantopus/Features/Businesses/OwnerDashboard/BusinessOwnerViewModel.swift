@@ -31,6 +31,11 @@ public final class BusinessOwnerViewModel {
     /// review replies. RN raises an `Alert`; native surfaces the same strings
     /// in a toast.
     public var toast: String?
+    /// `GET /api/businesses/:id/money` said `can_view`: the "Money" row shows.
+    /// Kept through a failed re-read; a refusal hides it.
+    public private(set) var canViewMoney = false
+    /// What founding gives, in the server's words (`fee_rule.founding_text`); nil says nothing about money.
+    public private(set) var foundingMoneyText: String?
 
     private let businessId: String
     private let injectedContent: BusinessOwnerContent?
@@ -292,6 +297,7 @@ public final class BusinessOwnerViewModel {
         case insights(BusinessInsightsResponse?)
         case reviews([BusinessOwnerReviewDTO])
         case founding(OwnerFoundingOffer?)
+        case money(canView: Bool?, foundingText: String?)
     }
 
     private func loadAdditionalContent(generation: Int, includesFoundingOffer: Bool) async {
@@ -310,6 +316,11 @@ public final class BusinessOwnerViewModel {
                     BusinessesEndpoints.reviews(businessId: businessId)
                 )
                 return .reviews(response?.reviews ?? [])
+            }
+            // The Money hub's switches: whether this member sees the business's money at all.
+            group.addTask { [client, businessId] in
+                let read = await BusinessMoneyViewModel.canView(businessId: businessId, client: client)
+                return .money(canView: read.canView, foundingText: read.foundingText)
             }
             // Only the owner sees and can claim the banner (the claim route refuses everyone else).
             if includesFoundingOffer {
@@ -332,6 +343,9 @@ public final class BusinessOwnerViewModel {
                     state = .loaded(current.withAdditionalContent(reviews: reviews.map(ownerReview)))
                 case let .founding(offer):
                     state = .loaded(current.withFoundingOffer(defaults.bool(forKey: foundingDismissedKey) ? nil : offer))
+                case let .money(canView, foundingText):
+                    if let canView { canViewMoney = canView }
+                    if canView != nil { foundingMoneyText = foundingText }
                 }
             }
         }

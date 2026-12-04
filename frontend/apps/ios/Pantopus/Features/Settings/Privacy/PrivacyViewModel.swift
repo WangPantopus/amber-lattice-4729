@@ -110,7 +110,13 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         case dataExport
         /// "What we collect" → Legal › Privacy policy.
         case privacyPolicy
+        /// "Businesses that know me" (board U1).
+        case knownBusinesses
     }
+
+    /// `GET /api/users/me/businesses` answers (it's 404 while the feature is
+    /// off): the "Businesses that know me" row shows.
+    public private(set) var showsKnownBusinesses = false
 
     @ObservationIgnored
     private let onOpen: @MainActor (Link) -> Void
@@ -158,6 +164,19 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         }
         await fetchSearchPrivacy()
         state = .loaded(groups())
+    }
+
+    /// Whether to offer "Businesses that know me": shown once the list
+    /// answers, hidden on its 404 (feature off); any other failure keeps the
+    /// row as it was.
+    public func loadKnownBusinessesRow() async {
+        do {
+            _ = try await api.request(BusinessMoneyEndpoints.knownBusinesses, as: KnownBusinessesResponse.self)
+            showsKnownBusinesses = true
+        } catch {
+            if case .notFound = error as? APIError { showsKnownBusinesses = false } else { return }
+        }
+        if case .loaded = state { state = .loaded(groups()) }
     }
 
     /// `profile:me` while the screen is open (a change on another device, or
@@ -218,6 +237,8 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
             onOpen(.dataExport)
         case "whatWeCollect":
             onOpen(.privacyPolicy)
+        case Row.knownBusinesses:
+            onOpen(.knownBusinesses)
         case Row.searchPrivacyRetry:
             await load()
         default:
@@ -568,28 +589,35 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
     }
 
     private func dataGroup() -> GroupedListGroup {
-        GroupedListGroup(
-            id: Group.data,
-            overline: "Your data",
-            rows: [
-                GroupedListRow(
-                    id: "downloadData",
-                    label: "Download your data",
-                    // Export is by request (the Data export screen emails
-                    // the privacy team); there is no automated ZIP yet.
-                    subtext: "Request a copy by email",
-                    control: .chevron,
-                    leadingIcon: .download
-                ),
-                GroupedListRow(
-                    id: "whatWeCollect",
-                    label: "What we collect",
-                    subtext: "Full data policy & current categories",
-                    control: .chevron,
-                    leadingIcon: .fileText
-                )
-            ]
-        )
+        var rows = [
+            GroupedListRow(
+                id: "downloadData",
+                label: "Download your data",
+                // Export is by request (the Data export screen emails
+                // the privacy team); there is no automated ZIP yet.
+                subtext: "Request a copy by email",
+                control: .chevron,
+                leadingIcon: .download
+            ),
+            GroupedListRow(
+                id: "whatWeCollect",
+                label: "What we collect",
+                subtext: "Full data policy & current categories",
+                control: .chevron,
+                leadingIcon: .fileText
+            )
+        ]
+        if showsKnownBusinesses {
+            rows.append(GroupedListRow(
+                id: Row.knownBusinesses,
+                label: "Businesses that know me",
+                subtext: "The businesses you've paid, and hiding from one",
+                control: .chevron,
+                leadingIcon: .store,
+                accessibilityIdentifier: "knownBusinessesRow"
+            ))
+        }
+        return GroupedListGroup(id: Group.data, overline: "Your data", rows: rows)
     }
 
     private func deleteGroup() -> GroupedListGroup {
@@ -627,6 +655,7 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         public static let findableByName = "findableByName"
         public static let searchPrivacyRetry = "searchPrivacyRetry"
         public static let deleteAccount = "deleteAccount"
+        public static let knownBusinesses = "knownBusinesses"
     }
 
     private var signedInUserID: String? {

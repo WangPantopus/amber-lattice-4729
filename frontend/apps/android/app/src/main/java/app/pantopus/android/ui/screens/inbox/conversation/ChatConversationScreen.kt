@@ -142,14 +142,18 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.core.security.AppLockManager
 import app.pantopus.android.core.security.findFragmentActivity
 import app.pantopus.android.core.security.rememberAppLockManager
 import app.pantopus.android.data.ai.AIPdfCheck
+import app.pantopus.android.data.api.models.businesses.InvoiceRecipientDto
 import app.pantopus.android.data.links.LinkPreview
 import app.pantopus.android.sharein.ShareInShortcuts
 import app.pantopus.android.ui.components.GhostButton
@@ -159,6 +163,9 @@ import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.keepsKeyboardWhileScrolling
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.businesses.money.SendMoneySheet
+import app.pantopus.android.ui.screens.businesses.money.SendMoneyViewModel
+import app.pantopus.android.ui.screens.businesses.money.SendTab
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiActionCard
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiCapabilityChip
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiContextStrip
@@ -178,9 +185,15 @@ import app.pantopus.android.ui.screens.moments.components.rememberMomentImage
 import app.pantopus.android.ui.screens.plans.chat.PlanChatClosedBar
 import app.pantopus.android.ui.screens.plans.chat.PlanChatStrip
 import app.pantopus.android.ui.screens.plans.chat.rememberPlanChat
+import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.shared.media.MediaViewerDialog
 import app.pantopus.android.ui.screens.shared.media.PostMediaItem
 import app.pantopus.android.ui.screens.shared.media.PostMediaKind
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyEvent
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyMode
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyOffer
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneySheet
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyViewModel
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -191,6 +204,7 @@ import coil.imageLoader
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Scale
+import com.stripe.android.paymentsheet.rememberPaymentSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -227,6 +241,12 @@ fun ChatConversationScreen(
     onOpenPlan: (String) -> Unit = {},
     /** "Send a Christmas card" in a one-to-one chat's details menu: the card flow with this person chosen; null: none. */
     onSendCard: ((userId: String, name: String) -> Unit)? = null,
+    /** "Set up payouts" in a business chat's send sheet: the business's Payments screen (business id). */
+    onOpenBusinessPayouts: (String) -> Unit = {},
+    /** A money card's Pay, or the card itself for the payer: the invoice's pay screen (invoice id). */
+    onOpenInvoice: (String) -> Unit = {},
+    /** "Set up payouts" before a person's first request: Settings → Payments & Payouts. */
+    onOpenPersonalPayouts: () -> Unit = {},
     viewModel: ChatConversationViewModel = hiltViewModel(),
     christmasCards: ChristmasCardDoorsViewModel = hiltViewModel(),
 ) {
@@ -290,6 +310,26 @@ fun ChatConversationScreen(
     var upgradeCardDismissed by remember { mutableStateOf(false) }
     var actionTarget by remember { mutableStateOf<ChatBubbleContent?>(null) }
     var showAttachSheet by remember { mutableStateOf(false) }
+    // Money loop (Dec 3): a business's chat with a customer sends an invoice from here, that person chosen.
+    val invoiceCustomer by viewModel.invoiceCustomer.collectAsStateWithLifecycle()
+    val invoiceBusinessId = (args.mode as? ChatThreadMode.Room)?.asBusinessUserId
+    var showSendInvoice by remember { mutableStateOf(false) }
+    // Money between two people (money loop, Dec 3): a one-to-one chat with a person offers "Request money" and "Pay"
+    // as the server allows; never a group, plan, business or assistant chat.
+    val personMoneyUserId =
+        (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf {
+            it.isNotBlank() && chrome.mode == ChatConversationMode.Dm && activeCounterparty is ChatCounterparty.Person
+        }
+    val personMoney: PersonMoneyViewModel = hiltViewModel(key = "personMoney")
+    val personMoneyOffer by personMoney.offer.collectAsStateWithLifecycle()
+    var showPersonMoney by remember { mutableStateOf(false) }
+    LaunchedEffect(personMoneyUserId) { personMoneyUserId?.let(personMoney::load) }
+    val personPaymentSheet =
+        rememberPaymentSheet { result -> personMoney.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
+    // A card's Decline, Cancel or Refund asks first: none can be undone.
+    var moneyConfirm by remember { mutableStateOf<MoneyConfirm?>(null) }
+    // Coming back (from paying, or after the other person acted) reads the cards in this chat again.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshMoneyCards() }
     var showGigPicker by remember { mutableStateOf(false) }
     var showListingPicker by remember { mutableStateOf(false) }
     var showDetailsSheet by remember { mutableStateOf(false) }
@@ -696,9 +736,8 @@ fun ChatConversationScreen(
                                 onReact = viewModel::react,
                                 linkPreviews = linkPreviews,
                                 onResolveLink = viewModel::resolveLinkPreview,
-                                onOpenUrl = { url ->
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                                },
+                                // Links in messages and their previews are anyone's: they open only as web pages.
+                                onOpenUrl = { url -> ExternalLinks.open(context, url) },
                                 onOpenPhotos = { urls, index -> viewerPhotos = urls to index },
                                 onOpenAttachment = { attachment ->
                                     val folder = ChatMediaUrl.openedFilesFolder(context.cacheDir).apply { mkdirs() }
@@ -706,6 +745,14 @@ fun ChatConversationScreen(
                                 },
                                 onOpenSender = onOpenProfile,
                                 timelineSession = viewModel.timelineSession,
+                                moneyCardActions =
+                                    ChatMoneyCardActions(
+                                        onPay = onOpenInvoice,
+                                        onOpen = onOpenInvoice,
+                                        onDecline = { id -> moneyConfirm = MoneyConfirm.Decline(id) },
+                                        onCancel = { id -> moneyConfirm = MoneyConfirm.Cancel(id) },
+                                        onRefund = { id -> moneyConfirm = MoneyConfirm.Refund(id) },
+                                    ),
                             )
                         }
                     is ChatConversationUiState.Error -> ErrorFrame(message = s.message, onRetry = viewModel::refresh)
@@ -859,6 +906,89 @@ fun ChatConversationScreen(
                 onLocation = { viewModel.sendCurrentLocation() },
                 onGig = { showGigPicker = true },
                 onListing = { showListingPicker = true },
+                onSendInvoice = invoiceCustomer?.takeIf { invoiceBusinessId != null }?.let { { showSendInvoice = true } },
+                onRequestMoney =
+                    (personMoneyOffer as? PersonMoneyOffer.Known)?.takeIf { personMoneyUserId != null && it.showsRequest }?.let {
+                        {
+                            personMoney.open(PersonMoneyMode.Request)
+                            showPersonMoney = true
+                        }
+                    },
+                onPayPerson =
+                    (personMoneyOffer as? PersonMoneyOffer.Known)?.takeIf { personMoneyUserId != null && it.showsPay }?.let {
+                        {
+                            personMoney.open(PersonMoneyMode.Pay)
+                            showPersonMoney = true
+                        }
+                    },
+            )
+        }
+        LaunchedEffect(personMoney) {
+            personMoney.events.collect { event ->
+                when (event) {
+                    is PersonMoneyEvent.Done -> {
+                        showPersonMoney = false
+                        snackbarHostState.showSnackbar(event.message)
+                        // The server wrote the card into this chat: read it in now rather than wait for the socket.
+                        viewModel.refresh()
+                    }
+                    is PersonMoneyEvent.PresentCheckout ->
+                        personPaymentSheet.presentWithPaymentIntent(
+                            paymentIntentClientSecret = event.payment.clientSecret.orEmpty(),
+                            configuration =
+                                StripePaymentSheets.paymentConfiguration(
+                                    context = context,
+                                    customerId = event.payment.customerId,
+                                    ephemeralKey = event.payment.ephemeralKey,
+                                    publishableKey = event.payment.publishableKey,
+                                ),
+                        )
+                    is PersonMoneyEvent.Notice -> snackbarHostState.showSnackbar(event.message)
+                }
+            }
+        }
+        if (showPersonMoney && personMoneyUserId != null) {
+            ModalBottomSheet(
+                modifier = Modifier.sheetKeyboardRules(),
+                onDismissRequest = { showPersonMoney = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = PantopusColors.appBg,
+            ) {
+                PersonMoneySheet(
+                    viewModel = personMoney,
+                    otherName = activeCounterparty.displayName,
+                    onOpenPayouts = {
+                        showPersonMoney = false
+                        onOpenPersonalPayouts()
+                    },
+                )
+            }
+        }
+        moneyConfirm?.let { confirm ->
+            MoneyConfirmDialog(
+                confirm = confirm,
+                onDismiss = { moneyConfirm = null },
+                onConfirm = {
+                    moneyConfirm = null
+                    when (confirm) {
+                        is MoneyConfirm.Decline -> viewModel.declineMoney(confirm.invoiceId)
+                        is MoneyConfirm.Cancel -> viewModel.cancelMoney(confirm.invoiceId)
+                        is MoneyConfirm.Refund -> viewModel.refundMoney(confirm.invoiceId)
+                    }
+                },
+            )
+        }
+        val sendTo = invoiceCustomer
+        if (showSendInvoice && invoiceBusinessId != null && sendTo != null) {
+            ChatSendInvoiceSheet(
+                businessId = invoiceBusinessId,
+                customer = sendTo,
+                onDismiss = { showSendInvoice = false },
+                onOpenPayouts = {
+                    showSendInvoice = false
+                    onOpenBusinessPayouts(invoiceBusinessId)
+                },
+                onNotice = { notice -> scope.launch { snackbarHostState.showSnackbar(notice) } },
             )
         }
         if (showGigPicker) {
@@ -2998,6 +3128,8 @@ internal fun PopulatedFrame(
     /** Opens the profile of a room message's sender, from their name and photo; null leaves them plain. */
     onOpenSender: ((String) -> Unit)? = null,
     timelineSession: String? = null,
+    /** What a money card's buttons do (money loop, Dec 3). */
+    moneyCardActions: ChatMoneyCardActions = ChatMoneyCardActions(),
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -3181,6 +3313,7 @@ internal fun PopulatedFrame(
                     is ChatTimelineRow.TopicDivider -> TopicDividerRow(label = row.label)
                     is ChatTimelineRow.BroadcastReference -> BroadcastReferenceCard(reference = row.reference)
                     is ChatTimelineRow.SystemNote -> SystemNoteRow(text = row.text)
+                    is ChatTimelineRow.MoneyCard -> ChatMoneyCardRow(model = row.model, actions = moneyCardActions)
                     is ChatTimelineRow.Bubble ->
                         BubbleRow(
                             content = row.content,
@@ -6259,4 +6392,79 @@ private fun MomentReplyQuote(
             }
         }
     }
+}
+
+/**
+ * "Send invoice" in a business's chat with a customer (money loop, Dec 3): the business's own send sheet over the chat,
+ * on a named invoice with [customer] chosen. The card for the invoice reaches this chat from the server once it is sent.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatSendInvoiceSheet(
+    businessId: String,
+    customer: ChatInvoiceCustomer,
+    onDismiss: () -> Unit,
+    onOpenPayouts: () -> Unit,
+    onNotice: (String) -> Unit,
+    send: SendMoneyViewModel = hiltViewModel(key = "chatSendInvoice"),
+) {
+    val canOpenPayouts by send.boundCanOpenPayouts.collectAsStateWithLifecycle()
+    LaunchedEffect(businessId, customer) {
+        send.bind(businessId)
+        send.open(
+            SendTab.Named,
+            prefill = InvoiceRecipientDto(id = customer.userId, name = customer.name, username = "", relation = "messaged"),
+        )
+    }
+    LaunchedEffect(send) { send.sent.collect { onNotice(it) } }
+    ModalBottomSheet(
+        modifier = Modifier.sheetKeyboardRules(),
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PantopusColors.appBg,
+    ) {
+        SendMoneySheet(
+            viewModel = send,
+            canOpenPayouts = canOpenPayouts,
+            onOpenPayouts = onOpenPayouts,
+            onDismiss = onDismiss,
+            onCopied = { onNotice("Link copied.") },
+        )
+    }
+}
+
+/** Which of a money card's lasting actions is waiting for a yes. */
+private sealed interface MoneyConfirm {
+    val invoiceId: String
+
+    data class Decline(override val invoiceId: String) : MoneyConfirm
+
+    data class Cancel(override val invoiceId: String) : MoneyConfirm
+
+    data class Refund(override val invoiceId: String) : MoneyConfirm
+}
+
+@Composable
+private fun MoneyConfirmDialog(
+    confirm: MoneyConfirm,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val (title, body, action) =
+        when (confirm) {
+            is MoneyConfirm.Decline -> Triple("Decline this request?", "They'll see that you declined it.", "Decline")
+            is MoneyConfirm.Cancel -> Triple("Cancel this request?", "They won't be able to pay it any more.", "Cancel request")
+            is MoneyConfirm.Refund ->
+                Triple("Refund this payment?", "All of it goes back to their card. This can't be undone.", "Refund")
+        }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("chatMoneyCard.confirm"),
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag("chatMoneyCard.confirm.yes")) { Text(action) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
+    )
 }

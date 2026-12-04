@@ -9,7 +9,6 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.PowerManager
 import android.provider.Settings
-import android.util.Log
 import android.view.Choreographer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +37,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.beforeAfter
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentStandIn
+import timber.log.Timber
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -246,9 +246,9 @@ private fun rememberFrameMeter(
                         if (slow && MomentStandIn.active) {
                             // A debug build on an emulator only (as the Studio's subject stand-in): an emulator draws at about
                             // 30 ms a frame however calm the Mac is, so the rule is logged and depth kept on to be seen.
-                            Log.i(TAG, "slow (emulator stand-in: kept on to be seen)")
+                            Timber.tag(TAG).d("slow (emulator stand-in: kept on to be seen)")
                         } else if (slow) {
-                            Log.i(TAG, "slow: flat for the rest of this run")
+                            Timber.tag(TAG).d("slow: flat for the rest of this run")
                             running = false
                             onSlow()
                             return
@@ -299,8 +299,7 @@ private fun frameReport(
     val late = gaps.count { it > frameNs * 3 / 2 }.toFloat() / gaps.size
     val sorted = gaps.sorted()
     val slowest = sorted[(sorted.size * 95 / 100).coerceAtMost(sorted.size - 1)]
-    Log.i(
-        TAG,
+    Timber.tag(TAG).d(
         "frames=${gaps.size} mean=${"%.1f".format(mean / 1e6)}ms p95=${"%.1f".format(slowest / 1e6)}ms " +
             "late=${(late * 100).toInt()}% frame=${"%.1f".format(frameNs / 1e6)}ms report=$number",
     )

@@ -13,11 +13,12 @@ import SwiftUI
 
 /// What the side menu asks the Place tab's stack to open.
 enum NavigationMenuAction: Equatable {
-    /// A drawer row's screen, pushed on the Place stack.
-    case open(NavigationDrawerDestination)
+    /// A drawer row's screen, pushed on the Place stack, for the Home or
+    /// Business the menu is switched to.
+    case open(NavigationDrawerDestination, context: NavigationDrawerContext = .personal(name: ""))
     /// "Back to Place": the Place stack's root.
     case backToPlace
-    /// The context pill's Switch chip (launch cut #2, Personas).
+    /// The Identity Center (launch cut #2, Personas).
     case identityCenter
 }
 

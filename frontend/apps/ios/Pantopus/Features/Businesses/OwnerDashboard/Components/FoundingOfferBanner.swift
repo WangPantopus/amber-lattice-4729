@@ -15,6 +15,8 @@ import SwiftUI
 @MainActor
 struct FoundingOfferBanner: View {
     let offer: OwnerFoundingOffer
+    /// What founding gives, in the server's words (money loop); nil says nothing about money.
+    var moneyText: String?
     let onClaim: @MainActor () -> Void
     let onDismiss: @MainActor () -> Void
 
@@ -35,6 +37,13 @@ struct FoundingOfferBanner: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss founding offer")
                 .accessibilityIdentifier("businessOwner.foundingDismiss")
+            }
+            if let moneyText, !moneyText.isEmpty {
+                Text(moneyText)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("businessOwner.foundingMoney")
             }
             Text(spotsLabel)
                 .font(.system(size: 12.5))

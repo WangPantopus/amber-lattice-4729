@@ -214,10 +214,10 @@ describe('POST /membership/cancel', () => {
 });
 
 // ===========================================================================
-// 2. Upgrade — Stripe subscriptions.update with create_prorations.
+// 2. Upgrade — Stripe subscriptions.update with always_invoice.
 // ===========================================================================
 describe('POST /membership/upgrade', () => {
-  test('2. upgrade calls Stripe subscriptions.update with proration_behavior=create_prorations', async () => {
+  test('2. upgrade calls Stripe subscriptions.update with proration_behavior=always_invoice', async () => {
     // Start at Member rank=2, upgrade to Insider rank=3.
     seedPaidMembership({ tierId: TIER_2_ID });
     mockStripe.subscriptions.retrieve.mockResolvedValueOnce({
@@ -238,7 +238,8 @@ describe('POST /membership/upgrade', () => {
       'sub_fan',
       expect.objectContaining({
         items: [{ id: 'si_fan', price: 'price_insider' }],
-        proration_behavior: 'create_prorations',
+        proration_behavior: 'always_invoice',
+        payment_behavior: 'error_if_incomplete',
         metadata: expect.objectContaining({ persona_tier_id: TIER_3_ID }),
       }),
       expect.objectContaining({ stripeAccount: STRIPE_ACCOUNT }),
@@ -379,7 +380,7 @@ describe('POST /membership/refund-request', () => {
     // The key makes a repeated request return the first refund instead of sending the money back twice.
     expect(refundOpts).toEqual({
       stripeAccount: STRIPE_ACCOUNT,
-      idempotencyKey: 'persona-sub-refund:mem-fan:ch_fan:496:sla_missed_reply_policy',
+      idempotencyKey: 'persona-sub-refund:mem-fan:ch_fan:sla_missed_reply_policy',
     });
 
     // Cancel at period end was triggered.

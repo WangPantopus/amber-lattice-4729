@@ -461,7 +461,12 @@ struct ReinventedPostedNote: ViewModifier {
                     // or its author blocked: the list reads again, as today's feed does. One changed where it is (a
                     // reaction, a save, a reply) leaves the list and the reader's place in it alone.
                     let changed = change.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange
-                    if changed == nil || changed?.removed == true { Task { await pulse.refresh() } }
+                    // The loaded list hears this itself (`ReinventedPulseList`): read here only when it is not drawn
+                    // (its skeleton or failure, or My Atlas in its place). Both reading, one cancelled the other.
+                    let listHears = pulse.load == .loaded && !map.atlas
+                    if !listHears, changed == nil || changed?.removed == true {
+                        Task { await pulse.refresh(forgettingKept: true) }
+                    }
                     return
                 }
                 map.reread()

@@ -26,7 +26,7 @@ extension PublicProfileView {
         let name = shown?.displayName ?? payload.header.displayName
         return VStack(spacing: Spacing.s0) {
             ProfileTopBar(
-                leading: onClose == nil ? .back : .close,
+                leading: opensMenu ? .menu : onClose == nil ? .back : .close,
                 title: "Your profile",
                 trailingIcon: .share,
                 onBack: onClose ?? onBack,

@@ -29,16 +29,42 @@ public enum InvoicePaymentStatus: Sendable, Equatable {
 @Observable
 @MainActor
 public final class InvoiceDetailViewModel {
-    public private(set) var state: ContentDetailState = .loading
+    public internal(set) var state: ContentDetailState = .loading
     /// Drives the post-checkout toast in the view (`checkout.*` surfaces).
-    public private(set) var paymentStatus: InvoicePaymentStatus = .idle
+    public internal(set) var paymentStatus: InvoicePaymentStatus = .idle
 
-    private let invoiceId: String
-    private let api: APIClient
-    private let checkout: CheckoutCoordinator
+    // MARK: Tips (Wave A) — see `InvoiceDetailViewModel+Tips.swift`
+
+    /// The server's quote for this invoice (`pay` on the read). With
+    /// `tips_on`, Pay first opens the tip sheet.
+    public internal(set) var quote: InvoicePayQuoteDTO?
+    public var isTipSheetPresented = false
+    /// None until the payer picks one: Pay stays off until then.
+    public internal(set) var tipSelection: InvoiceTipSelection?
+    /// Dollars typed for a custom tip. Editing them after Apply drops the
+    /// server's price (and the Custom pick) until Apply prices them again.
+    public var customTipText: String = "" {
+        didSet {
+            guard oldValue != customTipText else { return }
+            customTipEdited()
+        }
+    }
+
+    /// The custom amount field is open (Custom was tapped).
+    public internal(set) var showsCustomTipField = false
+    /// The server's price for the custom tip.
+    public internal(set) var customQuote: InvoicePayQuoteDTO?
+    public internal(set) var isQuotingCustomTip = false
+    public internal(set) var isPayingWithTip = false
+    /// A refused custom tip, a changed total or a failed start, said in the sheet.
+    public internal(set) var tipMessage: String?
+
+    let invoiceId: String
+    let api: APIClient
+    let checkout: CheckoutCoordinator
     /// The last invoice read from the server — the single source of truth for
     /// what is payable and for what amount.
-    private var invoice: BusinessInvoiceDTO?
+    private(set) var invoice: BusinessInvoiceDTO?
 
     /// Production initializer — shared API client + real PaymentSheet.
     /// `public` and parameter-free because `APIClient` is module-internal.
@@ -74,10 +100,19 @@ public final class InvoiceDetailViewModel {
             paymentStatus = .declined(message: Self.unpayableMessage(for: invoice?.status))
             return
         }
+        // An invoice that takes a tip asks for one first (the server's choices, none picked).
+        if quote?.tipsOn == true {
+            openTipSheet()
+            return
+        }
         paymentStatus = .paying
         let payment: PayInvoiceResponse
         do {
-            payment = try await api.request(BusinessInvoicesEndpoints.payInvoice(id: invoiceId))
+            // The total the payer saw goes with every pay: a changed one answers 409 QUOTE_CHANGED.
+            payment = try await api.request(BusinessInvoicesEndpoints.payInvoice(
+                id: invoiceId,
+                body: PayInvoiceRequest(expectedTotalCents: quote?.totalCents)
+            ))
         } catch {
             paymentStatus = .declined(
                 message: (error as? APIError)?.errorDescription
@@ -89,53 +124,20 @@ public final class InvoiceDetailViewModel {
             }
             return
         }
-        let outcome = await checkout.present(payment.sheetParams)
-        switch outcome {
-        case .paid:
-            // The charge succeeded — tell the server so the invoice flips to
-            // `paid`. A failure here is not a payment failure (the Stripe
-            // webhook also reconciles), so we still report success and let the
-            // re-read decide what the screen shows.
-            _ = try? await api.request(
-                BusinessInvoicesEndpoints.confirmInvoicePayment(id: invoiceId),
-                as: BusinessInvoiceResponse.self
-            )
-            paymentStatus = .paid
-            await fetch(showLoading: false)
-        case .canceled:
-            paymentStatus = .canceled
-        case let .declined(message), let .failed(message):
-            paymentStatus = .declined(message: message)
-        }
-    }
-
-    /// Clear a result toast once the view has shown it.
-    public func clearPaymentStatus() {
-        paymentStatus = .idle
-    }
-
-    /// Short summary handed to the paid dock's Share action (system share
-    /// sheet). Mirrors the Android string exactly, and quotes the server's
-    /// own total so the shared text can never disagree with the screen.
-    public var shareSummary: String {
-        let reference = Self.reference(for: invoiceId)
-        guard let invoice else { return "Invoice \(reference) via Pantopus" }
-        let total = Self.money(invoice.totalCents)
-        return invoice.status == "paid"
-            ? "Invoice \(reference) · Paid \(total) via Pantopus"
-            : "Invoice \(reference) · \(total) due via Pantopus"
+        await finishCheckout(checkout.present(payment.sheetParams))
     }
 
     // MARK: - Backend
 
-    private func fetch(showLoading: Bool) async {
+    func fetch(showLoading: Bool) async {
         if showLoading { state = .loading }
         do {
             let response: BusinessInvoiceResponse = try await api.request(
                 BusinessInvoicesEndpoints.receivedInvoice(id: invoiceId)
             )
             invoice = response.invoice
-            state = .loaded(Self.project(response.invoice))
+            quote = response.pay
+            state = .loaded(Self.project(response.invoice, quote: response.pay))
         } catch {
             state = .error(
                 message: (error as? APIError)?.errorDescription ?? "Couldn't load this invoice."
@@ -144,7 +146,7 @@ public final class InvoiceDetailViewModel {
     }
 
     /// Payable statuses, mirroring the backend guard at
-    /// `backend/routes/businesses.js:4661`.
+    /// `backend/services/businessMoney/invoicePayments.js` (`startPayment`).
     static func isPayable(_ status: String) -> Bool {
         ["sent", "viewed", "overdue"].contains(status)
     }
@@ -162,15 +164,24 @@ public final class InvoiceDetailViewModel {
 
     /// Project the server's invoice onto the A09.4 frame. Every amount comes
     /// straight from the invoice's `*_cents` columns.
-    static func project(_ invoice: BusinessInvoiceDTO) -> ContentDetailContent {
+    /// With the server's quote, the total and the lines (sales tax, a paid
+    /// tip) are the quote's.
+    static func project(_ invoice: BusinessInvoiceDTO, quote: InvoicePayQuoteDTO? = nil) -> ContentDetailContent {
         let isPaid = invoice.status == "paid"
         let isVoid = invoice.status == "void"
-        let total = money(invoice.totalCents)
-        let businessName = invoice.business?.displayName ?? "Business"
+        let total = quote.flatMap { $0.totalText.isEmpty ? nil : $0.totalText } ?? money(invoice.totalCents)
+        let businessName = invoice.askerName
+        // A person's request (money loop) comes from a person, not a business.
+        let isRequest = invoice.isPersonRequest
 
         var modules: [ContentDetailModule] = [
             .fromTo(ContentDetailFromTo(
-                from: ContentDetailParty(label: "From", name: businessName, sub: "Business", accent: .business),
+                from: ContentDetailParty(
+                    label: "From",
+                    name: businessName,
+                    sub: isRequest ? "Request" : "Business",
+                    accent: isRequest ? .personal : .business
+                ),
                 to: ContentDetailParty(label: "To", name: "You", sub: "Personal", accent: .personal)
             ))
         ]
@@ -181,7 +192,7 @@ public final class InvoiceDetailViewModel {
                 tone: .success,
                 icon: .checkCircle,
                 iconTone: .successOutline,
-                title: "Invoice paid",
+                title: isRequest ? "Paid" : "Invoice paid",
                 subtitle: paidSubtitle(invoice),
                 subtitleMono: false
             )))
@@ -192,11 +203,12 @@ public final class InvoiceDetailViewModel {
                 tone: .neutral,
                 icon: .xCircle,
                 iconTone: .primary,
-                title: "This invoice has been voided",
+                title: voidTitle(invoice),
                 subtitle: nil
             )))
         }
-        modules.append(lineItemsModule(invoice, isPaid: isPaid))
+        modules.append(lineItemsModule(invoice, isPaid: isPaid, quote: quote, total: total))
+        if !isPaid, !isVoid, let noFee = noFeeModule(quote) { modules.append(noFee) }
         if let memo = invoice.memo?.trimmingCharacters(in: .whitespacesAndNewlines), !memo.isEmpty {
             modules.append(.description(ContentDetailDescription(
                 title: "Note from sender",
@@ -218,7 +230,7 @@ public final class InvoiceDetailViewModel {
                 priceCheckDisc: isPaid
             ),
             modules: modules,
-            dock: dock(invoice, total: total, isPaid: isPaid, isVoid: isVoid)
+            dock: dock(invoice, total: total, isPaid: isPaid, isVoid: isVoid, asksForTip: quote?.tipsOn == true)
         )
     }
 
@@ -227,7 +239,7 @@ public final class InvoiceDetailViewModel {
             .map { $0.description.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         if named.count == 1, let only = named.first { return only }
-        return "Invoice from \(businessName)"
+        return invoice.isPersonRequest ? "Request from \(businessName)" : "Invoice from \(businessName)"
     }
 
     private static func monoId(_ invoice: BusinessInvoiceDTO) -> String {
@@ -265,7 +277,12 @@ public final class InvoiceDetailViewModel {
     /// per row (no per-row total column), so the row total is the same
     /// multiplication RN does — the invoice's own subtotal / total are never
     /// recomputed here.
-    private static func lineItemsModule(_ invoice: BusinessInvoiceDTO, isPaid: Bool) -> ContentDetailModule {
+    private static func lineItemsModule(
+        _ invoice: BusinessInvoiceDTO,
+        isPaid: Bool,
+        quote: InvoicePayQuoteDTO?,
+        total: String
+    ) -> ContentDetailModule {
         let rows = invoice.lineItems.enumerated().map { index, item in
             ContentDetailLineItem(
                 id: "line-\(index)",
@@ -276,48 +293,28 @@ public final class InvoiceDetailViewModel {
             )
         }
         // The platform fee is deducted from the business's payout, not added
-        // to what the recipient owes (`businesses.js:4796`), so it is never
-        // shown as a charge here. Subtotal only appears when it differs from
-        // the total the server is billing.
-        let fees: [ContentDetailSummaryRow] = invoice.subtotalCents != invoice.totalCents
-            ? [ContentDetailSummaryRow(id: "subtotal", label: "Subtotal", value: money(invoice.subtotalCents))]
-            : []
+        // to what the recipient owes, so it is never shown as a charge here.
+        // Subtotal only appears when it differs from the total the server is
+        // billing; with the server's quote its lines (sales tax, a paid tip)
+        // come straight from it.
+        let fees: [ContentDetailSummaryRow]
+        if let quote {
+            let lines = quote.lines.filter { $0.key != "total" }
+            fees = lines.count > 1 ? lines.map { ContentDetailSummaryRow(id: $0.key, label: $0.label, value: $0.text) } : []
+        } else {
+            fees = invoice.subtotalCents != invoice.totalCents
+                ? [ContentDetailSummaryRow(id: "subtotal", label: "Subtotal", value: money(invoice.subtotalCents))]
+                : []
+        }
         return .lineItems(ContentDetailLineItems(
             title: "Line items",
             icon: .file,
             rows: rows,
             fees: fees,
             totalLabel: isPaid ? "Paid" : "Total",
-            totalValue: money(invoice.totalCents),
+            totalValue: total,
             totalTone: isPaid ? .success : .primary
         ))
-    }
-
-    private static func dock(
-        _ invoice: BusinessInvoiceDTO,
-        total: String,
-        isPaid: Bool,
-        isVoid: Bool
-    ) -> ContentDetailDock {
-        if isPaid {
-            return ContentDetailDock(
-                secondary: ContentDetailDockButton(label: "Share", icon: .share),
-                primary: ContentDetailDockButton(label: "Paid in full", icon: .checkCircle, enabled: false)
-            )
-        }
-        if isVoid {
-            return ContentDetailDock(
-                primary: ContentDetailDockButton(label: "Invoice voided", icon: .xCircle, enabled: false)
-            )
-        }
-        if isPayable(invoice.status) {
-            return ContentDetailDock(
-                primary: ContentDetailDockButton(label: "Pay \(total)", icon: .creditCard)
-            )
-        }
-        return ContentDetailDock(
-            primary: ContentDetailDockButton(label: "Not payable yet", icon: .clock, enabled: false)
-        )
     }
 
     private static func paidSubtitle(_ invoice: BusinessInvoiceDTO) -> String? {

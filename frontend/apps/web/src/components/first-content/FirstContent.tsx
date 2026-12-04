@@ -16,21 +16,28 @@ import FirstContentBoundary from './FirstContentBoundary';
 
 export type FirstContentSearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-async function WithFirstContent({ route, searchParams, children }: {
+async function WithFirstContent({ route, searchParams, skip, children }: {
   route: string;
   searchParams: FirstContentSearchParams;
+  skip: boolean;
   children: ReactNode;
 }) {
   // A tab address with a query (a deep link, a switched home, a preview) loads as before.
-  const first = Object.keys(await searchParams).length === 0 ? await tabFirstContent(route) : null;
+  const first = !skip && Object.keys(await searchParams).length === 0 ? await tabFirstContent(route) : null;
   return <FirstContentBoundary state={first?.state ?? null} tag={first?.tag ?? ''}>{children}</FirstContentBoundary>;
 }
 
-export default function FirstContent({ route, searchParams, children }: {
+/**
+ * `skip`: the page already knows its screen won't use these reads (/app/feed for a person on the new Pulse, which reads
+ * its own in the browser). Nothing is read and the document doesn't wait; the boundary still renders, so the tree keeps
+ * its shape.
+ */
+export default function FirstContent({ route, searchParams, skip = false, children }: {
   route: string;
   searchParams: FirstContentSearchParams;
+  skip?: boolean;
   children: ReactNode;
 }) {
   if (!FIRST_CONTENT_ENABLED) return children;
-  return <WithFirstContent route={route} searchParams={searchParams}>{children}</WithFirstContent>;
+  return <WithFirstContent route={route} searchParams={searchParams} skip={skip}>{children}</WithFirstContent>;
 }

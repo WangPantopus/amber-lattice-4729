@@ -454,9 +454,10 @@ export default function GuidanceHost({
         if (homeId) router.push(`/app/homes/${homeId}/members?invite=1`);
         break;
       case 'pickup_day': {
-        // The pickup editor is on Place's Today page, where “Set your pickup day” goes; a switched place stays switched.
+        // The pickup editor is in Today's "Coming up at home" (one Today, 2026-12-03), where “Set your pickup day” goes;
+        // a switched place keeps its own Today on Place.
         const switched = new URLSearchParams(window.location.search).get('home');
-        router.push(`/app/place/today${switched ? `?home=${encodeURIComponent(switched)}` : ''}${PICKUP_EDITOR_HASH}`);
+        router.push(`${switched ? `/app/place/today?home=${encodeURIComponent(switched)}` : '/app/today'}${PICKUP_EDITOR_HASH}`);
         break;
       }
       default:

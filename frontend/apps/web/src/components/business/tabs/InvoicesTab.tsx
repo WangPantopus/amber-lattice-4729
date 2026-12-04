@@ -2,13 +2,17 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, Plus, X, Trash2 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { Copy, FileText, Link2, Plus, X, Trash2 } from 'lucide-react';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
 import type { BusinessInvoice, InvoiceLineItem, InvoiceRecipient } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
+import QRCode from '@/components/ui/QRCode';
+import { apiError, parseDollars } from '@/components/money/money';
+import { takeChatInvoicePerson } from '@/components/business/money/invoiceFromChat';
 
 const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   draft: { bg: 'bg-gray-100', text: 'text-gray-600' },
@@ -23,13 +27,16 @@ function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-const RELATION_LABELS: Record<InvoiceRecipient['relation'], string> = {
+const RELATION_LABELS: Record<string, string> = {
   invoiced: 'Invoiced before',
   booked: 'Booked with you',
   hired: 'Hired you',
   messaged: 'Messaged you',
   connection: 'Your connection',
+  customer: 'Your customer',
 };
+
+const KIND_LABEL: Record<string, string> = { invoice: 'Invoice', pay_link: 'Payment link', counter_qr: 'Counter' };
 
 function RecipientAvatar({ person }: { person: InvoiceRecipient }) {
   if (person.profile_picture_url) {
@@ -55,9 +62,21 @@ const PAGE_SIZE = 50;
 interface Props {
   businessId: string;
   canManage: boolean;
+  /** Wave A: the business's money switches (payment links, tips and tax, payments), when the Money hub is on. */
+  hub?: api.businessMoney.MoneyHub | null;
+  /** Wave A: opens a paid row's payment (its lines and refund). */
+  onOpenPayment?: (paymentId: string) => void;
+  /** Wave A: "Send invoice" from People you know opens the form with this person. */
+  presetRecipient?: InvoiceRecipient | null;
+  onPresetUsed?: () => void;
+  /** "Send invoice" from a conversation: the form opens with this person, and closing it goes back there. */
+  chatInvoice?: { personId: string; back: string | null } | null;
+  /** Opens the business's payouts (the owner's Set up payouts), when the form finds them not set up. */
+  onSetUpPayouts?: () => void;
 }
 
-export default function InvoicesTab({ businessId, canManage }: Props) {
+export default function InvoicesTab({ businessId, canManage, hub = null, onOpenPayment, presetRecipient = null, onPresetUsed, chatInvoice = null, onSetUpPayouts }: Props) {
+  const router = useRouter();
   const [invoices, setInvoices] = useState<BusinessInvoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -89,6 +108,75 @@ export default function InvoicesTab({ businessId, canManage }: Props) {
   const [dueDate, setDueDate] = useState('');
   const [lineItems, setLineItems] = useState([{ description: '', amount: '', quantity: '1' }]);
   const [creating, setCreating] = useState(false);
+  // Wave A: who it is for (someone you know, or a payment link anyone signed in can pay), tips and a tax line.
+  const [mode, setMode] = useState<'named' | 'link'>('named');
+  const [tipsOn, setTipsOn] = useState(false);
+  const [taxText, setTaxText] = useState('');
+  const [label, setLabel] = useState('');
+  const [email, setEmail] = useState('');
+  const [madeLink, setMadeLink] = useState<{ url: string; emailText: string | null } | null>(null);
+  const tipsAvailable = Boolean(hub?.switches.invoice_tips);
+  const linksAvailable = Boolean(hub?.switches.pay_links);
+  useEffect(() => {
+    if (!presetRecipient || !canManage) return;
+    setMode('named'); setRecipient(presetRecipient); setShowCreate(true); onPresetUsed?.();
+  }, [presetRecipient, canManage, onPresetUsed]);
+  // Before anything is filled in (money loop, step 2): a business whose Stripe sign-up isn't finished can't take a
+  // payment, so the form says "Set up payouts first" and the way there instead of fields the server would refuse.
+  const payoutsMissing = Boolean(hub && !hub.payouts_ready);
+  // What the customer pays, what Pantopus keeps and why, the card fee, what the business gets and when: the server's
+  // quote for the draft, asked again as it changes (never added up here).
+  const [sendQuote, setSendQuote] = useState<api.money.SendQuote | null>(null);
+  const draftKey = JSON.stringify([mode, mode === 'named' ? recipient?.id || null : null, lineItems, taxText]);
+  useEffect(() => {
+    if (!hub || !showCreate || payoutsMissing) { setSendQuote(null); return; }
+    const [, recipientId, items, tax] = JSON.parse(draftKey) as [string, string | null, { description: string; amount: string; quantity: string }[], string];
+    const lines: InvoiceLineItem[] = [];
+    for (const item of items) {
+      const cents = parseDollars(item.amount.trim());
+      const quantity = Number(item.quantity.trim() || '1');
+      if (!cents || cents <= 0 || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000) continue;
+      lines.push({ description: item.description.trim() || 'Item', amount_cents: cents, quantity });
+    }
+    const taxCents = tax.trim() ? parseDollars(tax) : 0;
+    if (lines.length === 0 || taxCents === null) { setSendQuote(null); return; }
+    let live = true;
+    const timer = setTimeout(() => {
+      api.businessMoney.quoteSend(businessId, { recipient_user_id: recipientId, line_items: lines, ...(taxCents ? { tax_cents: taxCents } : {}) })
+        .then((res) => { if (live) setSendQuote(res.quote || null); })
+        .catch(() => { if (live) setSendQuote(null); });
+    }, 300);
+    return () => { live = false; clearTimeout(timer); };
+  }, [hub, showCreate, payoutsMissing, businessId, draftKey]);
+
+  // From a conversation: its person, kept in this tab by the conversation (or looked up among the people this business
+  // knows), is chosen once; closing or sending the form goes back to the conversation.
+  const chatPersonId = chatInvoice?.personId || null;
+  const chatBack = chatInvoice?.back || null;
+  const chatApplied = useRef<string | null>(null);
+  const chatReturn = useRef<string | null>(null);
+  useEffect(() => {
+    if (!chatPersonId || !canManage || chatApplied.current === chatPersonId) return;
+    let live = true;
+    const open = (person: InvoiceRecipient | null) => {
+      if (!live || chatApplied.current === chatPersonId) return;
+      chatApplied.current = chatPersonId;
+      chatReturn.current = chatBack;
+      setMode('named'); setRecipient(person); setShowCreate(true);
+      // The address forgets the person, so Back from the conversation later shows the list, not this form again.
+      const here = new URL(window.location.href);
+      here.searchParams.delete('invoice_to'); here.searchParams.delete('back');
+      router.replace(`${here.pathname}${here.search}`);
+    };
+    const kept = takeChatInvoicePerson(businessId, chatPersonId);
+    if (kept) open(kept);
+    else {
+      api.businesses.getInvoiceRecipients(businessId)
+        .then((res) => open((res.people || []).find((person) => person.id === chatPersonId) || null))
+        .catch(() => open(null));
+    }
+    return () => { live = false; };
+  }, [businessId, canManage, chatPersonId, chatBack, router]);
   // A retry of the same draft (a lost reply, a second tap) keeps its request id, so
   // the server answers with the invoice it already sent instead of sending another.
   const pendingCreate = useRef<{ draft: string; id: string } | null>(null);
@@ -175,7 +263,7 @@ export default function InvoicesTab({ businessId, canManage }: Props) {
   };
 
   const handleCreate = async () => {
-    if (!recipient) { toast.error('Choose who to invoice'); return; }
+    if (mode === 'named' && !recipient) { toast.error('Choose who to invoice'); return; }
     const parsedItems: InvoiceLineItem[] = [];
     for (const [index, item] of lineItems.entries()) {
       if (!item.description.trim() || !item.amount.trim()) {
@@ -183,7 +271,8 @@ export default function InvoicesTab({ businessId, canManage }: Props) {
         return;
       }
       const amount = item.amount.trim();
-      const amount_cents = Math.round(Number(amount) * 100);
+      // Read as text into whole cents, never through a float.
+      const amount_cents = parseDollars(amount) ?? NaN;
       if (!/^(?:\d+|\d*\.\d{1,2})$/.test(amount) || !Number.isSafeInteger(amount_cents) || amount_cents <= 0) {
         toast.error(`Line ${index + 1}: enter a positive amount with no more than two decimal places.`);
         return;
@@ -196,29 +285,52 @@ export default function InvoicesTab({ businessId, canManage }: Props) {
       parsedItems.push({ description: item.description.trim(), amount_cents, quantity });
     }
     if (parsedItems.length === 0) { toast.error('At least one line item is required'); return; }
+    const taxCents = taxText.trim() ? parseDollars(taxText) : 0;
+    if (taxCents === null) { toast.error('Enter the sales tax as a dollar amount, or leave it empty.'); return; }
 
     setCreating(true);
     try {
+      const extras = tipsAvailable ? { tips_on: tipsOn, tax_cents: taxCents } : {};
+      if (mode === 'link') {
+        const payload = { line_items: parsedItems, due_date: dueDate.trim() || null, memo: memo.trim() || null,
+          customer_label: label.trim() || null, recipient_email: email.trim() || null, ...extras };
+        const draft = JSON.stringify(payload);
+        if (pendingCreate.current?.draft !== draft) pendingCreate.current = { draft, id: crypto.randomUUID() };
+        const made = await api.businessMoney.createPayLink(businessId, { ...payload, client_request_id: pendingCreate.current.id });
+        pendingCreate.current = null;
+        setMadeLink({ url: made.invoice.pay_link_url || '', emailText: made.email.sent ? `Emailed to ${email.trim()}.` : made.email.text || null });
+        loadInvoices();
+        return;
+      }
       const payload = {
-        recipient_user_id: recipient.id,
+        recipient_user_id: recipient!.id,
         line_items: parsedItems,
         due_date: dueDate.trim() || null,
         memo: memo.trim() || null,
+        ...extras,
       };
       const draft = JSON.stringify(payload);
       if (pendingCreate.current?.draft !== draft) pendingCreate.current = { draft, id: crypto.randomUUID() };
-      await api.businesses.createBusinessInvoice(businessId, { ...payload, client_request_id: pendingCreate.current.id });
+      if (hub) await api.businessMoney.sendInvoice(businessId, { ...payload, client_request_id: pendingCreate.current.id });
+      else await api.businesses.createBusinessInvoice(businessId, { ...payload, client_request_id: pendingCreate.current.id });
       pendingCreate.current = null;
-      setShowCreate(false);
-      setRecipient(null); setRecipientQuery(''); setMemo(''); setDueDate('');
-      setLineItems([{ description: '', amount: '', quantity: '1' }]);
+      closeCreate();
       loadInvoices();
       toast.success('Invoice created');
-    } catch (e: any) {
-      toast.error(e?.message || 'Failed to create invoice');
+    } catch (e: unknown) {
+      toast.error(apiError(e).message || 'Failed to create invoice');
     } finally {
       setCreating(false);
     }
+  };
+
+  const closeCreate = () => {
+    setShowCreate(false); setMadeLink(null); setMode('named');
+    setRecipient(null); setRecipientQuery(''); setMemo(''); setDueDate(''); setTipsOn(false); setTaxText(''); setLabel(''); setEmail('');
+    setLineItems([{ description: '', amount: '', quantity: '1' }]);
+    const back = chatReturn.current;
+    chatReturn.current = null;
+    if (back) router.push(back);
   };
 
   const updateLineItem = (index: number, field: string, value: string) => {
@@ -236,10 +348,10 @@ export default function InvoicesTab({ businessId, canManage }: Props) {
     <div>
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold text-app-text">Invoices</h2>
+        <h2 className="text-lg font-semibold text-app-text">{linksAvailable ? 'Invoices & links' : 'Invoices'}</h2>
         {canManage && <button onClick={() => setShowCreate(true)}
           className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 text-white text-sm font-medium rounded-lg hover:bg-violet-700 transition">
-          <Plus className="w-4 h-4" /> New Invoice
+          <Plus className="w-4 h-4" /> {linksAvailable ? 'New' : 'New Invoice'}
         </button>}
       </div>
 
@@ -271,11 +383,18 @@ export default function InvoicesTab({ businessId, canManage }: Props) {
         <div className="space-y-3">
           {invoices.map(inv => {
             const sc = STATUS_COLORS[inv.status] || STATUS_COLORS.draft;
+            const row = inv as Omit<BusinessInvoice, 'kind'> & Partial<api.businessMoney.MoneyInvoiceRow>;
+            const kind = row.kind || 'invoice';
+            const who = row.recipient?.name || chosenUsername((row.recipient as { username?: string } | null)?.username)
+              || (kind === 'pay_link' ? (row.customer_label || 'Payment link (not paid yet)') : 'Unknown');
             return (
               <div key={inv.id} className="bg-app-surface border border-app-border rounded-xl p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-app-text truncate">{(inv as any).recipient?.name || chosenUsername((inv as any).recipient?.username) || 'Unknown'}</p>
+                    <p className="text-sm font-semibold text-app-text truncate">
+                      {who}
+                      {row.kind && kind !== 'invoice' && <span className="ml-2 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">{KIND_LABEL[kind]}</span>}
+                    </p>
                     <p className="text-xs text-app-text-secondary mt-0.5">
                       {new Date(inv.created_at).toLocaleDateString()}
                       {/* A due date is a calendar day stored as midnight UTC; local time showed the day before in the US. */}
@@ -300,17 +419,37 @@ export default function InvoicesTab({ businessId, canManage }: Props) {
                       <span className="text-app-text-secondary">{formatCents(li.amount_cents * (li.quantity || 1))}</span>
                     </div>
                   ))}
+                  {(row.tax_cents || 0) > 0 && (
+                    <div className="flex justify-between text-xs"><span className="text-app-text-secondary">Sales tax</span><span className="text-app-text-secondary">{formatCents(row.tax_cents || 0)}</span></div>
+                  )}
+                  {(row.tip_cents || 0) > 0 && (
+                    <div className="flex justify-between text-xs"><span className="text-app-text-secondary">Tip</span><span className="text-app-text-secondary">{formatCents(row.tip_cents || 0)}</span></div>
+                  )}
+                  {(row.refunded_cents || 0) > 0 && (
+                    <div className="flex justify-between text-xs"><span className="text-app-text-secondary">Refunded</span><span className="text-app-text-secondary">−{formatCents(row.refunded_cents || 0)}</span></div>
+                  )}
                   <div className="flex justify-between text-xs text-app-text-muted pt-1">
                     <span>Platform fee</span>
                     <span>{formatCents(inv.fee_cents)}</span>
                   </div>
                 </div>
 
-                {canManage && ['sent', 'viewed', 'overdue'].includes(inv.status) && (
-                  <button onClick={() => handleVoid(inv.id)} className="text-xs text-red-600 font-medium mt-3 hover:underline">
-                    Void Invoice
-                  </button>
-                )}
+                <div className="mt-3 flex flex-wrap items-center gap-4">
+                  {row.pay_link_url && (
+                    <button onClick={() => navigator.clipboard?.writeText(row.pay_link_url!).then(() => toast.success('Link copied'))}
+                      className="flex items-center gap-1 text-xs font-medium text-violet-600 hover:underline"><Copy className="h-3.5 w-3.5" /> Copy link</button>
+                  )}
+                  {onOpenPayment && inv.status === 'paid' && row.payment_id && (
+                    <button onClick={() => onOpenPayment(row.payment_id!)} className="text-xs font-medium text-violet-600 hover:underline">
+                      Payment and refunds
+                    </button>
+                  )}
+                  {canManage && ['sent', 'viewed', 'overdue'].includes(inv.status) && (
+                    <button onClick={() => handleVoid(inv.id)} className="text-xs text-red-600 font-medium hover:underline">
+                      {kind === 'pay_link' ? 'Cancel link' : 'Void Invoice'}
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -330,11 +469,69 @@ export default function InvoicesTab({ businessId, canManage }: Props) {
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40">
           <div className="w-full max-w-lg mx-4 bg-app-surface rounded-xl shadow-2xl border border-app-border max-h-[90vh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-app-border-subtle">
-              <h3 className="text-base font-semibold text-app-text">New Invoice</h3>
-              <button aria-label="Close" onClick={() => setShowCreate(false)} className="p-1 text-app-text-muted hover:text-app-text-secondary"><X className="w-5 h-5" /></button>
+              <h3 className="text-base font-semibold text-app-text">{madeLink ? 'Payment link ready' : mode === 'link' ? 'New payment link' : 'New Invoice'}</h3>
+              <button aria-label="Close" onClick={closeCreate} className="p-1 text-app-text-muted hover:text-app-text-secondary"><X className="w-5 h-5" /></button>
             </div>
 
+            {madeLink ? (
+              <div className="flex-1 overflow-y-auto p-5 space-y-4 text-center">
+                <div className="flex justify-center"><QRCode value={madeLink.url} size={180} label="Payment link QR code" /></div>
+                <p className="break-all text-sm text-app-text">{madeLink.url}</p>
+                {madeLink.emailText && <p className="text-sm text-app-text-secondary">{madeLink.emailText}</p>}
+                <div className="flex gap-2">
+                  <button onClick={() => navigator.clipboard?.writeText(madeLink.url).then(() => toast.success('Link copied'))}
+                    className="h-10 flex-1 rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700">Copy link</button>
+                  {typeof navigator !== 'undefined' && 'share' in navigator && (
+                    <button onClick={() => void navigator.share({ url: madeLink.url }).catch(() => {})}
+                      className="h-10 flex-1 rounded-lg border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Share</button>
+                  )}
+                </div>
+                <p className="text-xs text-app-text-secondary">One person pays it, signed in. It closes once paid; cancel it from the list any time before.</p>
+                <button onClick={closeCreate} className="text-sm font-medium text-violet-600 hover:underline">Done</button>
+              </div>
+            ) : payoutsMissing ? (
+              <div className="flex-1 overflow-y-auto p-6 text-center" data-testid="invoice-payouts-first">
+                <p className="text-base font-semibold text-app-text">Set up payouts first</p>
+                <p className="mt-2 text-sm text-app-text-secondary">
+                  Customers pay by card, and Stripe pays the business. Finish Stripe&apos;s sign-up before you send an invoice or a payment link.
+                </p>
+                {onSetUpPayouts ? (
+                  <button type="button" onClick={() => { chatReturn.current = null; closeCreate(); onSetUpPayouts(); }}
+                    className="mt-5 h-10 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700">
+                    Set up payouts
+                  </button>
+                ) : (
+                  <p className="mt-4 text-sm font-medium text-app-text">Ask the business owner to set up payouts.</p>
+                )}
+                <button type="button" onClick={closeCreate} className="mt-3 text-sm font-medium text-violet-600 hover:underline">Not now</button>
+              </div>
+            ) : (<>
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {linksAvailable && (
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Who it is for">
+                  {([['named', 'Someone you know'], ['link', 'Payment link']] as const).map(([key, text]) => (
+                    <button key={key} type="button" role="radio" aria-checked={mode === key} onClick={() => setMode(key)}
+                      className={`flex h-10 items-center justify-center gap-1.5 rounded-lg border text-sm font-semibold ${mode === key ? 'border-violet-600 bg-violet-50 text-violet-700' : 'border-app-border text-app-text'}`}>
+                      {key === 'link' && <Link2 className="h-4 w-4" />}{text}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {mode === 'link' ? (
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor="link-label" className="text-xs text-app-text-secondary mb-1 block">Who it&apos;s for (only your team sees this)</label>
+                    <input id="link-label" maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Table 4, Mrs. Lee's gutters…"
+                      className="w-full text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text" />
+                  </div>
+                  <div>
+                    <label htmlFor="link-email" className="text-xs text-app-text-secondary mb-1 block">Email it to (optional)</label>
+                    <input id="link-email" type="email" maxLength={320} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com"
+                      className="w-full text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text" />
+                    <p className="mt-1 text-xs text-app-text-muted">We email it once, with a link to stop payment requests. You can also copy or share the link.</p>
+                  </div>
+                </div>
+              ) : (
               <div>
                 <label htmlFor="invoice-recipient-search" className="text-xs text-app-text-secondary mb-1 block">Recipient</label>
                 {recipient ? (
@@ -378,6 +575,7 @@ export default function InvoicesTab({ businessId, canManage }: Props) {
                   </>
                 )}
               </div>
+              )}
 
               <div>
                 <label className="text-xs text-app-text-secondary mb-1 block">Line Items</label>
@@ -400,6 +598,33 @@ export default function InvoicesTab({ businessId, canManage }: Props) {
                 </button>
               </div>
 
+              {tipsAvailable && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="invoice-tax" className="text-xs text-app-text-secondary mb-1 block">Sales tax (optional)</label>
+                    <input id="invoice-tax" inputMode="decimal" value={taxText} onChange={(e) => setTaxText(e.target.value)} placeholder="$0.00"
+                      className="w-full text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text" />
+                    <p className="mt-1 text-xs text-app-text-muted">You collect it as the seller; Pantopus takes no fee on it.</p>
+                  </div>
+                  <label className="flex items-start gap-2 rounded-lg border border-app-border px-3 py-2 text-sm">
+                    <input type="checkbox" checked={tipsOn} onChange={(e) => setTipsOn(e.target.checked)} className="mt-0.5 h-4 w-4" />
+                    <span><span className="block font-medium text-app-text">Accept tips</span><span className="text-xs text-app-text-secondary">18%, 20%, 25% or custom. Pantopus takes none of a tip.</span></span>
+                  </label>
+                </div>
+              )}
+
+              {sendQuote && (
+                <div className="rounded-lg border border-app-border bg-app-surface-sunken px-3 py-3" data-testid="invoice-fee-lines" aria-live="polite">
+                  {sendQuote.lines.map((line) => (
+                    <div key={line.key} className={`flex items-baseline justify-between gap-3 py-0.5 text-sm ${line.key === 'customer_pays' || line.key === 'you_get' ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>
+                      <span>{line.label}</span>
+                      <span className="whitespace-nowrap tabular-nums">{line.text}</span>
+                    </div>
+                  ))}
+                  <p className="mt-1.5 text-xs text-app-text-muted">{sendQuote.payout_text}</p>
+                </div>
+              )}
+
               <div>
                 <label className="text-xs text-app-text-secondary mb-1 block">Due Date (optional)</label>
                 <input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)}
@@ -414,12 +639,13 @@ export default function InvoicesTab({ businessId, canManage }: Props) {
             </div>
 
             <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-app-border-subtle">
-              <button onClick={() => setShowCreate(false)} className="px-4 py-2 text-sm text-app-text-secondary hover:bg-app-hover rounded-lg transition">Cancel</button>
+              <button onClick={closeCreate} className="px-4 py-2 text-sm text-app-text-secondary hover:bg-app-hover rounded-lg transition">Cancel</button>
               <button onClick={handleCreate} disabled={creating}
                 className="px-5 py-2 text-sm font-semibold bg-violet-600 text-white rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
-                {creating ? 'Sending...' : 'Send Invoice'}
+                {creating ? (mode === 'link' ? 'Making…' : 'Sending...') : mode === 'link' ? 'Make link' : 'Send Invoice'}
               </button>
             </div>
+            </>)}
           </div>
         </div>,
         document.body,

@@ -121,14 +121,16 @@ router.get('/:id/around', verifyToken, async (req, res) => {
   try {
     const [reader, home] = await Promise.all([
       placeIntelligenceService.readAccess(id, req.user.id),
-      supabaseAdmin.from('Home').select('map_center_lat, map_center_lng').eq('id', id).maybeSingle(),
+      supabaseAdmin.from('Home').select('map_center_lat, map_center_lng, city, state').eq('id', id).maybeSingle(),
     ]);
     if (!reader) return res.status(403).json({ error: 'You do not have access to this place.' });
     if (home.error) throw home.error;
     if (!home.data) return res.status(404).json({ error: 'Home not found' });
     res.setHeader('Cache-Control', 'private, no-store');
+    // The Home's town names the Around you edition ("Camas, WA Edition"); never its street.
+    const town = home.data.city && home.data.state ? `${home.data.city}, ${home.data.state}` : null;
     return res.json(await aroundYou({
-      latitude: home.data.map_center_lat, longitude: home.data.map_center_lng, userId: req.user.id,
+      latitude: home.data.map_center_lat, longitude: home.data.map_center_lng, town, userId: req.user.id,
       ...listQuery(req.query),
     }));
   } catch (err) {

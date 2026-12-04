@@ -35,9 +35,12 @@ enum class CreateBusinessStep {
 }
 
 /**
- * Category tiles rendered in the 2×4 picker grid. Order is meaningful —
- * the grid renders row-major in this order, with [Other] always last so
- * the "Something else" tile sits in the bottom-right.
+ * Category tiles rendered in the two-column picker grid. Order is
+ * meaningful — the grid renders row-major in this order, with [Other]
+ * always last. Food & drink, Beauty & wellness, Shops & markets and Clubs
+ * & venues sit beside Home services (fast business onboarding, Phase 0,
+ * December 2, 2026), in the web's order and words
+ * (`frontend/apps/web/src/components/business/businessCategories.ts`).
  */
 enum class BusinessCategory(
     val label: String,
@@ -60,6 +63,34 @@ enum class BusinessCategory(
         icon = PantopusIcon.Wrench,
         legacySlug = "home_services",
         entityType = "home_service",
+    ),
+    Food(
+        label = "Food & drink",
+        subcopy = "Restaurants · bars · cafés",
+        icon = PantopusIcon.Utensils,
+        legacySlug = "food_drink",
+        entityType = "for_profit",
+    ),
+    Beauty(
+        label = "Beauty & wellness",
+        subcopy = "Salons · gyms · spas",
+        icon = PantopusIcon.Flower2,
+        legacySlug = "beauty_wellness",
+        entityType = "for_profit",
+    ),
+    Shops(
+        label = "Shops & markets",
+        subcopy = "Stores · markets · boutiques",
+        icon = PantopusIcon.Store,
+        legacySlug = "shops_markets",
+        entityType = "for_profit",
+    ),
+    Venues(
+        label = "Clubs & venues",
+        subcopy = "Nightlife · event spaces · clubs",
+        icon = PantopusIcon.Ticket,
+        legacySlug = "clubs_venues",
+        entityType = "for_profit",
     ),
     Personal(
         label = "Personal services",
@@ -130,6 +161,10 @@ enum class BusinessCategory(
         get() =
             when (this) {
                 Home -> PantopusColors.handyman
+                Food -> PantopusColors.childCare
+                Beauty -> PantopusColors.categoryParty
+                Shops -> PantopusColors.rentals
+                Venues -> PantopusColors.moving
                 Personal -> PantopusColors.tutoring
                 Tech -> PantopusColors.tech
                 Delivery -> PantopusColors.delivery

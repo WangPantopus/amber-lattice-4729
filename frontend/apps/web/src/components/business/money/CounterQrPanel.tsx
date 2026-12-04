@@ -1,0 +1,67 @@
+'use client';
+
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { businessMoney } from '@pantopus/api';
+import QRCode from '@/components/ui/QRCode';
+import { toast } from '@/components/ui/toast-store';
+import { apiError } from '@/components/money/money';
+import SidePanel from './SidePanel';
+
+/** The standing counter QR ("Pay <business>"): a card to print, its link, and whether it asks for a tip. */
+export default function CounterQrPanel({ businessId, businessName, open, canManage, onClose }: {
+  businessId: string;
+  businessName: string;
+  open: boolean;
+  canManage: boolean;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const qr = useQuery({ queryKey: ['business-counter-qr', businessId], queryFn: () => businessMoney.getCounterQr(businessId), enabled: open, retry: false });
+  const setTips = async (on: boolean) => {
+    try {
+      await businessMoney.setCounterQrTips(businessId, on);
+      await queryClient.invalidateQueries({ queryKey: ['business-counter-qr', businessId] });
+    } catch (e) { toast.error(apiError(e).message); }
+  };
+  const print = () => {
+    const svg = document.getElementById('counter-qr-card')?.innerHTML || '';
+    const w = window.open('', '_blank', 'width=480,height=640');
+    if (!w) return;
+    // The business's name is never written as markup: the page is written without it, and the name is set as text.
+    w.document.write(`<!doctype html><title>Pay</title><body style="font-family:system-ui;text-align:center;padding:40px">
+      <h1 id="pay-name" style="font-size:28px;margin:0 0 8px">Pay</h1><p style="color:#555;margin:0 0 24px">Scan with your phone camera</p>${svg}
+      <p style="color:#555;margin-top:24px">Apple Pay · Google Pay · Card · via Pantopus</p></body>`);
+    w.document.close();
+    w.document.title = `Pay ${businessName}`;
+    const heading = w.document.getElementById('pay-name');
+    if (heading) heading.textContent = `Pay ${businessName}`;
+    w.focus();
+    w.print();
+  };
+  return (
+    <SidePanel open={open} title="Counter QR" onClose={onClose}>
+      {qr.isLoading && <p className="text-sm text-app-text-secondary">Loading…</p>}
+      {qr.error && <p role="alert" className="text-sm text-red-600">{apiError(qr.error).message}</p>}
+      {qr.data && (
+        <div className="space-y-4 text-center">
+          <p className="text-lg font-semibold text-app-text">Pay {businessName}</p>
+          <div id="counter-qr-card" className="flex justify-center"><QRCode value={qr.data.url} size={220} label={`Pay ${businessName} QR code`} /></div>
+          <p className="break-all text-xs text-app-text-secondary">{qr.data.url}</p>
+          {!qr.data.ready && qr.data.not_ready_text && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{qr.data.not_ready_text}</p>}
+          <div className="flex gap-2">
+            <button type="button" onClick={print} className="h-10 flex-1 rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700">Print card</button>
+            <button type="button" onClick={() => navigator.clipboard?.writeText(qr.data!.url).then(() => toast.success('Link copied'))}
+              className="h-10 flex-1 rounded-lg border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Copy link</button>
+          </div>
+          {qr.data.tips_available && (
+            <label className="flex items-center justify-between rounded-lg border border-app-border px-4 py-3 text-left text-sm">
+              <span><span className="block font-medium text-app-text">Ask for a tip</span><span className="text-xs text-app-text-secondary">18%, 20%, 25% or custom; Pantopus takes none of it</span></span>
+              <input type="checkbox" checked={qr.data.tips_on} disabled={!canManage} onChange={(e) => void setTips(e.target.checked)} className="h-5 w-5" />
+            </label>
+          )}
+          <p className="text-xs text-app-text-secondary">Each customer pays the amount they type, signed in, and shows you a green paid screen. You get an alert for every payment.</p>
+        </div>
+      )}
+    </SidePanel>
+  );
+}

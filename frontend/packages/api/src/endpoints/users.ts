@@ -4,6 +4,7 @@
 // ============================================================
 
 import { get, post, put, patch, del } from '../client';
+import type { ApiRequestConfig } from '../client';
 import type { User, UserProfile, ProfileUpdateForm, ApiResponse, MonthlyReceipt, InviteProgress, GuidanceState } from '@pantopus/types';
 
 function cleanPathParam(value: string): string {
@@ -68,8 +69,8 @@ export async function getInCommon(userId: string): Promise<UserInCommon> {
 /**
  * Get current user's profile
  */
-export async function getMyProfile(): Promise<UserProfile> {
-  const response = await get<any>('/api/users/profile');
+export async function getMyProfile(config?: ApiRequestConfig): Promise<UserProfile> {
+  const response = await get<any>('/api/users/profile', undefined, config);
   // Backend wraps response in { user: {...} }, so unwrap it
   const user = response.user || response;
   // The guidance cards' state is a top-level key beside `user`: it goes to onProfileGuidance's listeners,

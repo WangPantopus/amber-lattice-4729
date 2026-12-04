@@ -494,7 +494,8 @@ internal fun LivingBeamsLayer(
     LaunchedEffect(camera.isMoving, time) {
         if (camera.isMoving) return@LaunchedEffect
         val box = camera.projection?.visibleRegion?.latLngBounds?.livingBox() ?: return@LaunchedEffect
-        viewModel.read(box, live = time == ReinventedMapState.LIVE)
+        // Where the map holds every Moment still live: Live and All time (the default since 2026-12-03).
+        viewModel.read(box, live = time == ReinventedMapState.LIVE || time == ReinventedMapState.ALL)
     }
     if (beams.isEmpty()) return
     val color = if (dark) LivingPalette.lantern else LivingPalette.beamDay

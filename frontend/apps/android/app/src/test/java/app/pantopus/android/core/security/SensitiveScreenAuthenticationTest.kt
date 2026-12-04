@@ -3,6 +3,7 @@ package app.pantopus.android.core.security
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import androidx.biometric.BiometricManager
 import androidx.fragment.app.FragmentActivity
 import io.mockk.every
@@ -34,6 +35,9 @@ class SensitiveScreenAuthenticationTest {
     fun setUp() {
         mockkStatic(BiometricManager::class)
         every { BiometricManager.from(context) } returns biometric
+        // The grace runs on the monotonic clock, which the JVM's stub android.jar doesn't provide.
+        mockkStatic(SystemClock::class)
+        every { SystemClock.elapsedRealtime() } answers { System.nanoTime() / 1_000_000 }
         every { biometric.canAuthenticate(any()) } answers { status }
         every { context.getSystemService(KeyguardManager::class.java) } returns keyguard
         every { keyguard.isDeviceSecure } returns true

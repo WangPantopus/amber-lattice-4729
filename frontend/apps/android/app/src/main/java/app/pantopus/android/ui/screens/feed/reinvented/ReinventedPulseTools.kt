@@ -103,20 +103,20 @@ internal fun rememberPhoneTools(input: ReinventedToolsInput): ReinventedPhoneToo
             filterCount = filters.count(time),
             // The rail's button opens Filters and, on a wide window where the card floats beside it, puts it away again.
             onFilters = { filtersOpen.value = !filtersOpen.value },
+            // Where the person is now (the phone's fix, else the place the map opened on), not where the phone was when the
+            // tab was made; with neither yet, a fix is asked for instead of doing nothing ([ReinventedMapViewModel.flyHere]).
             onMyPlace = {
                 input.onLocate()
-                input.mapState.center?.let { at ->
-                    scope.launch { input.camera.animate(CameraUpdateFactory.newLatLng(LatLng(at.latitude, at.longitude)), MY_PLACE_MS) }
-                }
+                input.mapModel.flyHere(zoomIn = false)
             },
         )
     return ReinventedPhoneTools(lens, lensActions, ask, filters, input.filtersModel, filtersOpen, rail, input.mapState.applied)
 }
 
-/** Clears every filter and puts the time back to Live (the pill's ✕, the sheet's Clear). */
+/** Clears every filter and puts the time back to the default, All time (the pill's ✕, the sheet's Clear). */
 internal fun ReinventedPhoneTools.clearFilters(mapModel: ReinventedMapViewModel) {
-    filtersModel.clear(ReinventedMapState.LIVE)
-    mapModel.pickTime(ReinventedMapState.LIVE)
+    filtersModel.clear(ReinventedMapState.DEFAULT_TIME)
+    mapModel.pickTime(ReinventedMapState.DEFAULT_TIME)
 }
 
 /** The Filters sheet while it is up (a phone; a wide window floats the card instead, [ReinventedFiltersCard]). */

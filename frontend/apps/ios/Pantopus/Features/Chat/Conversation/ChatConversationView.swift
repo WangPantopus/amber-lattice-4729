@@ -599,6 +599,9 @@ public struct ChatConversationView: View {
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     /// A Christmas card can go to this chat's person now.
     @State private var canSendCard = false
+    /// Invoices and requests: the send sheet, the toast, the cards' Pay.
+    @State private var money = ChatMoneyPresenter()
+    @Environment(\.openMoneyInvoice) private var openMoneyInvoice
     /// Presentation mode — drives the AI chrome (avatar, welcome card,
     /// reply bubbles). Default `.dm`.
     private let mode: ChatConversationMode
@@ -976,7 +979,18 @@ public struct ChatConversationView: View {
             viewModel.previewFileURL = nil
         }
         .refreshFailureToast($viewModel.actionFailure)
+        .modifier(ChatMoneySheets(presenter: money, chat: viewModel, onLeave: leaveWithoutKeyboard))
         .accessibilityIdentifier("chatConversation")
+    }
+
+    /// A card's Pay (or the card itself, for the payer): the existing invoice pay screen.
+    private func openMoneyCard(_ invoiceId: String) {
+        leaveWithoutKeyboard()
+        if let openMoneyInvoice {
+            openMoneyInvoice(invoiceId)
+        } else if let url = URL(string: "pantopus://invoices/\(invoiceId)") {
+            DeepLinkRouter.shared.handle(url: url)
+        }
     }
 
     /// Outside `body` because, inline in that long modifier chain, this title
@@ -2150,6 +2164,7 @@ extension ChatConversationView {
         case let .bubble(bubble): bubble.id
         case let .broadcastReference(reference): reference.id
         case let .systemLine(line): line.id
+        case let .moneyCard(card): card.id
         case .dayDivider, .topicDivider: nil
         }
         if let messageId, acceptedIds.contains(messageId) {
@@ -2280,6 +2295,14 @@ extension ChatConversationView {
                 .onAppear { viewModel.noteRowAppeared(bubble.id) }
         case let .systemLine(line):
             ChatSystemLineRow(text: line.label)
+        case let .moneyCard(card):
+            ChatMoneyCardView(
+                row: card,
+                onOpen: { openMoneyCard($0) },
+                onAction: { action, invoiceId in
+                    Task { await viewModel.moneyCardAction(action, invoiceId: invoiceId) }
+                }
+            )
         }
     }
 
@@ -2415,6 +2438,22 @@ extension ChatConversationView {
         }
         Button("Document") { documentImporterPresented = true }
         Button("Location") { Task { await viewModel.sendCurrentLocation() } }
+        // A business's chat with a customer: an invoice to them (money loop).
+        if let businessId = viewModel.actingBusinessId, let customer = viewModel.businessCustomer {
+            Button("Send invoice") { money.startInvoice(businessId: businessId, customer: customer) }
+                .accessibilityIdentifier("chatAttach.sendInvoice")
+        }
+        // A one-to-one chat between two people: ask for money, or pay, for a named thing.
+        if mode == .dm, planContext == nil, let people = viewModel.moneyPeople {
+            if people.offersRequest {
+                Button("Request money") { money.startPersonMoney(.request, chat: viewModel) }
+                    .accessibilityIdentifier("chatAttach.requestMoney")
+            }
+            if people.offersPay {
+                Button("Pay") { money.startPersonMoney(.pay, chat: viewModel) }
+                    .accessibilityIdentifier("chatAttach.pay")
+            }
+        }
         // Launch cuts #4 (Open gigs) / #3 (Marketplace): no task or listing shares.
         if LaunchFeatures.openGigs {
             Button("Task") { gigPickerPresented = true }

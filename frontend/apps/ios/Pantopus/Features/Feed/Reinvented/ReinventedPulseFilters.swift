@@ -52,15 +52,15 @@ final class ReinventedPulseFilterStore {
         account = nil
         filters = .none
         since = nil
-        time = "live"
+        time = ReinventedMapModel.defaultTime
         kindTaps = [:]
     }
 
     private(set) var filters = ReinventedPulseFilters.none
     /// The last visit before this one, or nil the first time.
     private(set) var since: String?
-    /// The kept When (the map's time row).
-    private(set) var time = "live"
+    /// The kept When (the map's time row); All time until the person picks one.
+    private(set) var time = ReinventedMapModel.defaultTime
     /// How often this person turned each kind on (PHASE-5 B's quick kinds, LEAD-8 10:2x): kept on this phone, per person.
     @ObservationIgnored private var kindTaps: [String: Int] = [:]
     @ObservationIgnored private var account: String?
@@ -89,10 +89,10 @@ final class ReinventedPulseFilterStore {
             kept.shared = saved.filters.shared == "connections" ? "connections" : nil
             kept.state = saved.filters.state.filter { $0 == "unanswered" || $0 == "room" }
             kept.fresh = saved.filters.fresh && since != nil
-            if ReinventedMapModel.times.contains(where: { $0.key == saved.time }) { keptTime = saved.time }
+            if ReinventedMapModel.times.contains(where: { $0.key == saved.when }) { keptTime = saved.when }
         }
         filters = kept
-        time = keptTime ?? "live"
+        time = keptTime ?? ReinventedMapModel.defaultTime
         kindTaps = (defaults.dictionary(forKey: Self.tapsKey(viewer)) as? [String: Int]) ?? [:]
     }
 
@@ -132,10 +132,10 @@ final class ReinventedPulseFilterStore {
         keep()
     }
 
-    /// How many are on, the When included when it isn't Now.
+    /// How many are on, the When included when it isn't the default (All time).
     func count(time: String) -> Int {
         filters.kinds.count + (filters.from == "connections" ? 1 : 0) + (filters.shared == "connections" ? 1 : 0)
-            + filters.state.count + (filters.fresh ? 1 : 0) + (time == "live" ? 0 : 1)
+            + filters.state.count + (filters.fresh ? 1 : 0) + (time == ReinventedMapModel.defaultTime ? 0 : 1)
     }
 
     /// CONTRACT 10a's fields for the list (the map's `time` too) or the map (its time row is its own `time`). Nil when
@@ -159,7 +159,7 @@ final class ReinventedPulseFilterStore {
     func words(time: String) -> String {
         var parts: [String] = []
         if !filters.kinds.isEmpty { parts.append(filters.kinds.map(Self.kindTitle).joined(separator: ", ")) }
-        if time != "live" { parts.append(ReinventedMapModel.times.first { $0.key == time }?.title ?? time) }
+        if time != ReinventedMapModel.defaultTime { parts.append(ReinventedMapModel.times.first { $0.key == time }?.title ?? time) }
         if filters.from == "connections" { parts.append("Connections only") }
         if filters.shared == "connections" { parts.append("Posted to connections") }
         if filters.state.contains("unanswered") { parts.append("Unanswered Asks") }
@@ -181,13 +181,15 @@ final class ReinventedPulseFilterStore {
         }
     }
 
+    /// The When is kept as `when` since All time became the default (2026-12-03). The `time` kept before is not read: a
+    /// "live" there was most often only the old default, and would have held the person on Live.
     private struct Kept: Codable {
         let filters: ReinventedPulseFilters
-        let time: String
+        let when: String?
     }
 
     private func keep() {
-        guard let account, let data = try? JSONEncoder().encode(Kept(filters: filters, time: time)) else { return }
+        guard let account, let data = try? JSONEncoder().encode(Kept(filters: filters, when: time)) else { return }
         UserDefaults.standard.set(data, forKey: Self.filtersKey(account))
     }
 
@@ -219,7 +221,7 @@ struct ReinventedPulseFiltersSheet: View {
     let onDone: () -> Void
     private let store = ReinventedPulseFilterStore.shared
     @State private var picked = ReinventedPulseFilters.none
-    @State private var time = "live"
+    @State private var time = ReinventedMapModel.defaultTime
     @State private var whatOrder = ReinventedPulseFilters.kinds
 
     var body: some View {
@@ -261,7 +263,7 @@ struct ReinventedPulseFiltersSheet: View {
 
     private func clear() {
         picked = .none
-        time = "live"
+        time = ReinventedMapModel.defaultTime
     }
 
     private func done() {
@@ -444,8 +446,8 @@ struct ReinventedPulseFiltersSheet: View {
 }
 
 extension ReinventedPulseModel {
-    /// Whether the list's filters narrow anything: the map's time row alone at Live does not.
+    /// Whether the list's filters narrow anything: the map's time row alone at the default (All time) does not.
     var narrowed: Bool {
-        (filters ?? [:]).contains { $0.key != "time" || $0.value != "live" }
+        (filters ?? [:]).contains { $0.key != "time" || $0.value != ReinventedMapModel.defaultTime }
     }
 }

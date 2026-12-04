@@ -24,6 +24,11 @@ import { fetchMe, peekMe } from '@/lib/me';
 import { navigateChatPath } from '@/hooks/useChatOfflineShell';
 import { readCachedChatAccountId, type ChatDraftCommit } from './chatStorage';
 import { queryKeys } from '@/lib/query-keys';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
+import { FileText } from 'lucide-react';
+import { useMoneyHub } from '@/components/business/money/useMoneyHub';
+import { invoiceFromChatHref } from '@/components/business/money/invoiceFromChat';
+import PersonMoney from './PersonMoney';
 
 // Launch cut #4 (Open Gigs): bidding is hidden, so the pre-bid chat limit does not point to it.
 const PRE_BID_LIMIT_MESSAGE = launchFeatures.openGigs
@@ -324,6 +329,22 @@ export default function ChatRoomView({
     || 'Conversation';
   const otherProfileHref = supportTrainId ? `/app/support-trains/${supportTrainId}` : isPersonRoom ? chatPersonHref(otherUser) : null;
 
+  // "Send invoice" (money loop, step 1): a business's one-to-one conversation with a customer opens the business's send
+  // form with that person chosen, for a member who may send invoices. The server checks the person again on send.
+  const moneyHub = useMoneyHub(asBusinessUserId || '', Boolean(asBusinessUserId) && isPersonRoom);
+  const invoicePersonId = otherUser?.id ? String(otherUser.id) : null;
+  const canInvoiceHere = Boolean(asBusinessUserId && isPersonRoom && moneyHub.data?.can_manage && invoicePersonId
+    && invoicePersonId !== asBusinessUserId && !isRepresented(invoicePersonId) && nonCurrentParticipants.length === 1);
+  const sendInvoice = () => {
+    if (!asBusinessUserId || !invoicePersonId) return;
+    router.push(invoiceFromChatHref(asBusinessUserId, {
+      id: invoicePersonId,
+      name: chatPersonName(otherUser) || 'Customer',
+      username: chatPersonHandle(otherUser) || null,
+      avatarUrl: chatPersonAvatar(otherUser) || null,
+    }, `${window.location.pathname}${window.location.search}`));
+  };
+
   // ── Historical messages header ────────────────────────
   const historicalHeader = historicalRoomId && historyPeerId ? (
     <div className="mb-5">
@@ -378,7 +399,7 @@ export default function ChatRoomView({
                       {attachments.length > 0 && (
                         <div className="mt-2 space-y-1">
                           {attachments.map((a: { file_url?: string; original_filename?: string }, i: number) => (
-                            <a key={`${m.id}-hist-att-${i}`} href={a.file_url || '#'} target="_blank" rel="noopener noreferrer"
+                            <a key={`${m.id}-hist-att-${i}`} href={safeHttpUrl(a.file_url, { sitePath: true }) ?? '#'} target="_blank" rel="noopener noreferrer"
                               className={`block text-xs underline ${isMine ? 'text-violet-100' : 'text-violet-700'}`}>
                               {a.original_filename || `Attachment ${i + 1}`}
                             </a>
@@ -460,6 +481,19 @@ export default function ChatRoomView({
                 )}
               </div>
             </div>
+            {/* Pay a person (money loop): a one-to-one chat between two people, as yourself; the server decides the rest. */}
+            {!asBusinessUserId && roomInfo?.type === 'direct' && invoicePersonId && currentUserId && invoicePersonId !== currentUserId
+              && nonCurrentParticipants.length === 1 && (
+              <PersonMoney otherUserId={invoicePersonId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} />
+            )}
+            {canInvoiceHere && (
+              // Phone width: a round button like the header's others, so the customer's name keeps its room.
+              <button type="button" onClick={sendInvoice} data-testid="chat-send-invoice" aria-label="Send invoice" title="Send invoice"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-violet-200 bg-violet-50 text-xs font-semibold text-violet-700 hover:bg-violet-100 sm:h-auto sm:w-auto sm:gap-1.5 sm:px-3 sm:py-1.5">
+                <FileText className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden />
+                <span className="hidden sm:inline">Send invoice</span>
+              </button>
+            )}
             <ChatSearch target={{ roomId, asBusinessUserId, currentUserId }} />
             <ChatNotificationPreference target={{ roomId, asBusinessUserId, currentUserId }} />
             <button onClick={() => chat.refresh()} className="text-sm font-semibold text-primary-700 hover:text-primary-800 p-1" aria-label="Refresh messages">

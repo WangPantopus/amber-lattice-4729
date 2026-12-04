@@ -65,7 +65,8 @@ public final class MultipartUploader: @unchecked Sendable {
             let config = URLSessionConfiguration.ephemeral
             config.timeoutIntervalForRequest = 60
             config.timeoutIntervalForResource = 120
-            self.session = URLSession(configuration: config)
+            // Redirects keep the credentials on the API's own origin (`APIRedirectGuard`).
+            self.session = URLSession(configuration: config, delegate: APIRedirectGuard.shared, delegateQueue: nil)
         }
     }
 

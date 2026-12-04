@@ -128,8 +128,16 @@ export function isLiveHere(m: Pick<Moment, 'taken_here' | 'live_until'>, now: nu
 // ── The one map (coord/CONTRACT.md §6b): rings are Moments, marks are posts that stay, tickets are plans ──
 
 export type MapTime = 'all' | 'week' | 'today' | 'live' | 'tonight' | 'weekend';
-/** The time row, back on the left and forward on the right, Live between them. */
-export const MAP_TIMES: readonly MapTime[] = ['all', 'week', 'today', 'live', 'tonight', 'weekend'];
+/**
+ * The time row and the Filters card's When, in the founder's order (2026-12-03): All time first, then Live, Today and This
+ * week, then forward to Tonight and This weekend.
+ */
+export const MAP_TIMES: readonly MapTime[] = ['all', 'live', 'today', 'week', 'tonight', 'weekend'];
+/**
+ * The When for a person who hasn't picked one (founder, 2026-12-03: with few people on Pantopus yet, posts and Moments both
+ * start on All time, not Live). Clear and "Clear filters" come back to it; filter counts and lines leave it out.
+ */
+export const DEFAULT_TIME: MapTime = 'all';
 export const MAP_TIME_WORDS: Record<MapTime, string> = {
   all: 'All time',
   week: 'This week',
@@ -214,6 +222,8 @@ export interface Nearest {
   box: Box | null;
   miles?: number;
   within?: number;
+  /** Set when the server widened time (`week` or `all`) from a quiet Live view before flying farther away. */
+  time?: MapTime;
 }
 /** The wider first look's distance: "within 1 mile", "within 5 miles" up to 25 (the list's own bands), else "about 30 miles away". */
 export function nearestDistance(miles: number): string {
@@ -224,7 +234,12 @@ export function nearestDistance(miles: number): string {
 export function readNearest(point: Point | null, time: MapTime, filters: Record<string, string> | null, signal?: AbortSignal): Promise<Nearest> {
   return get<Nearest>(
     '/api/reinvented/nearest',
-    { ...(point ? { latitude: point.latitude, longitude: point.longitude } : {}), time, ...(filters || {}) },
+    {
+      ...(point ? { latitude: point.latitude, longitude: point.longitude } : {}),
+      time,
+      ...(time === 'live' && !filters ? { widen_time: '1' } : {}),
+      ...(filters || {}),
+    },
     { signal },
   );
 }

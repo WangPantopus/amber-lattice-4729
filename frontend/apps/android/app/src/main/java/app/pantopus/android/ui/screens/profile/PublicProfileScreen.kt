@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +49,7 @@ import app.pantopus.android.data.store.StoreKeys
 import app.pantopus.android.ui.components.BeaconIdentity
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.InviteLinks
+import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.Shimmer
@@ -79,6 +81,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Public profile detail screen. ViewModel reads the user id via the
@@ -115,6 +118,10 @@ fun PublicProfileScreen(
     onOpenSupportTrain: (String) -> Unit = {},
     /** ☰ → Your profile: your page as a cover with ✕ (pushed from your own name, it keeps Back). */
     ownerCover: Boolean = false,
+    /** Your page as the bar's Profile tab (founder, 2026-12-03): ☰ opens the side menu where the cover has ✕. */
+    onOpenMenu: (() -> Unit)? = null,
+    /** The Profile tab tapped again: your page goes back to its top. */
+    scrollToTop: Flow<Unit>? = null,
     /** Where your own page's rows and buttons go (PRF step 2). */
     ownerNavigation: OwnerNavigation = OwnerNavigation(),
     /** The `monthly_receipt` push (`?tab=receipt`): last month opens in full. */
@@ -294,9 +301,10 @@ fun PublicProfileScreen(
             refreshNotice?.let { RefreshFailedLine(it, Modifier.padding(horizontal = Spacing.s4)) }
             Box(Modifier.weight(1f)) {
                 when (val s = state) {
-                    PublicProfileUiState.Loading -> LoadingLayout(onBack = onBack)
-                    is PublicProfileUiState.Error -> ErrorLayout(message = s.message, onRetry = { viewModel.refresh() }, onBack = onBack)
-                    PublicProfileUiState.Refused -> RefusedLayout(onBack = onBack)
+                    PublicProfileUiState.Loading -> LoadingLayout(onBack = onBack, onMenu = onOpenMenu)
+                    is PublicProfileUiState.Error ->
+                        ErrorLayout(message = s.message, onRetry = { viewModel.refresh() }, onBack = onBack, onMenu = onOpenMenu)
+                    PublicProfileUiState.Refused -> RefusedLayout(onBack = onBack, onMenu = onOpenMenu)
                     is PublicProfileUiState.Loaded -> {
                         val content = s.content
                         val neighbor = content.neighbor
@@ -346,6 +354,8 @@ fun PublicProfileScreen(
                                     ProfileFrameMode.Owner(
                                         extras = ownerExtras,
                                         cover = ownerCover,
+                                        onMenu = onOpenMenu,
+                                        scrollToTop = scrollToTop,
                                         navigation = ownerNavigation,
                                         actions =
                                             OwnerPageActions(
@@ -371,7 +381,7 @@ fun PublicProfileScreen(
                             val shownPage = sourcesPreview.takeIf { frameMode is ProfileFrameMode.Owner } ?: sourcesPage
                             when {
                                 // The profile with sources is read beside today's page: wait for it rather than flash today's first.
-                                sourcesState == ProfileSourcesState.Loading -> LoadingLayout(onBack = onBack)
+                                sourcesState == ProfileSourcesState.Loading -> LoadingLayout(onBack = onBack, onMenu = onOpenMenu)
                                 shownPage != null && connection != ProfileConnection.Blocked && showPersonPosts ->
                                     ProfileSourcesPostsPage(
                                         firstName = shownPage.header.firstName,
@@ -1075,6 +1085,10 @@ internal sealed interface ProfileFrameMode {
         val cover: Boolean,
         val navigation: OwnerNavigation,
         val actions: OwnerPageActions,
+        /** The bar's Profile tab: ☰ in place of ✕ or Back (founder, 2026-12-03). */
+        val onMenu: (() -> Unit)? = null,
+        /** The Profile tab tapped again: the page goes back to its top. */
+        val scrollToTop: Flow<Unit>? = null,
     ) : ProfileFrameMode
 
     data class Preview(
@@ -1254,7 +1268,7 @@ private fun ProfileFrameTopBar(
 ) {
     when (mode) {
         is ProfileFrameMode.Preview -> PreviewBanner(audience = mode.audience, onDone = mode.onDone)
-        is ProfileFrameMode.Owner -> OwnerTopBar(cover = mode.cover, onClose = onBack, onShare = mode.actions.onShare)
+        is ProfileFrameMode.Owner -> OwnerTopBar(cover = mode.cover, onClose = onBack, onShare = mode.actions.onShare, onMenu = mode.onMenu)
         ProfileFrameMode.Visitor -> ProfileTopBar(onBack = onBack, onMore = onOverflow)
     }
 }
@@ -1471,10 +1485,28 @@ private fun OverflowSheetRow(
     }
 }
 
+/** Back while a profile loads or can't; ☰ on the bar's Profile tab ([onMenu]), whose page has no Back. */
 @Composable
-internal fun LoadingLayout(onBack: () -> Unit) {
-    Column(modifier = Modifier.fillMaxSize()) {
+private fun StateTopBar(
+    onBack: () -> Unit,
+    onMenu: (() -> Unit)?,
+) {
+    if (onMenu != null) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.s1)) {
+            NavigationMenuButton(onClick = onMenu, testTag = "profile.menu")
+        }
+    } else {
         ContentDetailTopBar(title = null, onBack = onBack, action = null)
+    }
+}
+
+@Composable
+internal fun LoadingLayout(
+    onBack: () -> Unit,
+    onMenu: (() -> Unit)? = null,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        StateTopBar(onBack = onBack, onMenu = onMenu)
         Column(
             modifier = Modifier.fillMaxWidth().padding(Spacing.s4),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
@@ -1494,11 +1526,12 @@ internal fun ErrorLayout(
     message: String,
     onRetry: () -> Unit,
     onBack: () -> Unit,
+    onMenu: (() -> Unit)? = null,
 ) {
     // Mirror iOS: the error layout keeps a back chevron so a load failure
     // is escapable from in-screen chrome (LoadingLayout already does this).
     Column(modifier = Modifier.fillMaxSize()) {
-        ContentDetailTopBar(title = null, onBack = onBack, action = null)
+        StateTopBar(onBack = onBack, onMenu = onMenu)
         EmptyState(
             icon = PantopusIcon.AlertCircle,
             headline = "Couldn't load this profile",
@@ -1514,9 +1547,12 @@ internal fun ErrorLayout(
  * reading it again can't open it. The top bar's back chevron leaves. Mirrors iOS `RefusedLayout`.
  */
 @Composable
-internal fun RefusedLayout(onBack: () -> Unit) {
+internal fun RefusedLayout(
+    onBack: () -> Unit,
+    onMenu: (() -> Unit)? = null,
+) {
     Column(modifier = Modifier.fillMaxSize().testTag("publicProfilePrivate")) {
-        ContentDetailTopBar(title = null, onBack = onBack, action = null)
+        StateTopBar(onBack = onBack, onMenu = onMenu)
         EmptyState(
             icon = PantopusIcon.Lock,
             headline = "This profile is private",

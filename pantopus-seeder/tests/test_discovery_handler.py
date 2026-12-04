@@ -330,8 +330,8 @@ class TestDiscoveryHandler:
             # P1 sources
             assert any("nws_alerts:" in s for s in source_ids)
             assert any("usgs_earthquakes:" in s for s in source_ids)
-            # P2 sources
-            assert any("google_news:" in s for s in source_ids)
+            # P2 sources (no Google News search since December 2026)
+            assert not any("google_news:" in s for s in source_ids)
             assert any("seasonal:" in s for s in source_ids)
 
     def test_supabase_init_failure(self):

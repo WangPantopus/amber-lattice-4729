@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber")
+@file:Suppress("PackageNaming", "MagicNumber", "LongMethod")
 
 package app.pantopus.android.ui.screens.businesses.owner_dashboard.components
 
@@ -44,6 +44,8 @@ fun FoundingOfferBanner(
     onClaim: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** What founding gives, in the server's words; null says nothing about money. */
+    foundingText: String? = null,
 ) {
     Column(
         modifier =
@@ -92,6 +94,15 @@ fun FoundingOfferBanner(
                     tint = PantopusColors.appTextMuted,
                 )
             }
+        }
+
+        foundingText?.takeIf { it.isNotBlank() }?.let {
+            Text(
+                text = it,
+                fontSize = 13.sp,
+                color = PantopusColors.appText,
+                modifier = Modifier.testTag("businessOwner.foundingText"),
+            )
         }
 
         Text(

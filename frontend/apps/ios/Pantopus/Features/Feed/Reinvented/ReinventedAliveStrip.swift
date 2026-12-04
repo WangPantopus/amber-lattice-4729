@@ -28,7 +28,8 @@ final class ReinventedStripModel {
         let endpoint = ReinventedEndpoints.strip(at: here.map { ($0.latitude, $0.longitude) })
         guard let response = try? await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true),
               (200..<300).contains(response.response.statusCode) else { return }
-        strip = try? JSONDecoder().decode(ReinventedStripResponse.self, from: response.data)
+        // An answer that can't be read leaves the last strip where it is.
+        if let read = try? JSONDecoder().decode(ReinventedStripResponse.self, from: response.data) { strip = read }
     }
 }
 

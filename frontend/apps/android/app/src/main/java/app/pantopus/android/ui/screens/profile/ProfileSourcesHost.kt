@@ -255,7 +255,8 @@ internal fun ProfileSourcesPage(
             topBar = {
                 when (mode) {
                     is ProfileFrameMode.Preview -> PreviewBanner(audience = mode.audience, onDone = mode.onDone)
-                    is ProfileFrameMode.Owner -> OwnerTopBar(cover = mode.cover, onClose = host.onBack, onShare = host.onOpenShareSheet)
+                    is ProfileFrameMode.Owner ->
+                        OwnerTopBar(cover = mode.cover, onClose = host.onBack, onShare = host.onOpenShareSheet, onMenu = mode.onMenu)
                     ProfileFrameMode.Visitor ->
                         SourcesVisitorBar(
                             firstName = header.firstName,
@@ -357,6 +358,7 @@ internal fun ProfileSourcesPage(
                 slots = slots,
                 actions = blockActions,
                 month = month?.takeIf { it !is ProfileMonthState.Empty }?.at,
+                scrollToTop = owner?.scrollToTop,
             )
         }
         if (knownForList != null) {

@@ -110,7 +110,7 @@ data class InvoiceRecipientDto(
     val name: String,
     val username: String,
     @Json(name = "profile_picture_url") val profilePictureUrl: String? = null,
-    /** `invoiced` · `booked` · `hired` · `messaged` · `connection`. */
+    /** `invoiced` · `customer` · `booked` · `hired` · `messaged` · `connection`. */
     val relation: String,
 )
 
@@ -135,6 +135,10 @@ data class CreateBusinessInvoiceRequest(
     val memo: String? = null,
     /** Kept across retries of one draft: a retry answers with the invoice already sent. */
     @Json(name = "client_request_id") val clientRequestId: String? = null,
+    /** Offer the payer a tip (Wave A, behind the business's tips switch). Left out when off. */
+    @Json(name = "tips_on") val tipsOn: Boolean? = null,
+    /** A pass-through sales tax line, in cents (behind the tips switch). Left out when none. */
+    @Json(name = "tax_cents") val taxCents: Int? = null,
 )
 
 /**

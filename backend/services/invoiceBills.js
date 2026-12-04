@@ -60,7 +60,10 @@ async function deliverBill(invoice) {
   const content = [
     `Invoice from ${sender.name}`, '',
     ...lines, '',
+    // Wave A: a pass-through sales tax line, and a tip the payer may add when they pay.
+    ...(invoice.tax_cents ? [`Sales tax: ${money(invoice.tax_cents, invoice.currency)}`] : []),
     `Total due: ${total}`,
+    ...(invoice.tips_on ? ['You can add a tip when you pay; all of it goes to the business.'] : []),
     due ? `Due ${dayLabel(due)}` : 'No due date',
     ...(invoice.memo ? ['', String(invoice.memo).slice(0, 1000)] : []),
     '', 'Pay it from this bill in your Mail, or from the invoice.',
@@ -120,12 +123,43 @@ async function deliverBillSafe(invoice) {
   }
 }
 
+/**
+ * What the bill's key facts say once it is paid (and after any refund): the amount paid, its tip and tax, when, and
+ * what the business refunded. The bill is the payer's receipt in their Vault.
+ */
+async function paidFacts(invoiceId) {
+  const { data: invoice } = await supabaseAdmin.from('BusinessInvoice')
+    .select('id, total_cents, tip_cents, tax_cents, refunded_cents, paid_at, currency, business_user_id').eq('id', invoiceId).maybeSingle();
+  if (!invoice) return null;
+  const sender = await businessSender(invoice.business_user_id);
+  const facts = [{ label: 'Paid', value: money(invoice.total_cents, invoice.currency) }];
+  if (invoice.tip_cents) facts.push({ label: 'Tip', value: money(invoice.tip_cents, invoice.currency) });
+  if (invoice.tax_cents) facts.push({ label: 'Sales tax', value: money(invoice.tax_cents, invoice.currency) });
+  if (invoice.paid_at) facts.push({ label: 'Paid on', value: dayLabel(invoice.paid_at) });
+  if (invoice.refunded_cents) facts.push({ label: 'Refunded', value: money(invoice.refunded_cents, invoice.currency) });
+  facts.push({ label: 'From', value: sender.name });
+  return facts;
+}
+
+/** A refund changed what was paid: the filed bill's key facts say so. Never throws. */
+async function onInvoiceRefunded(invoiceId) {
+  try {
+    const facts = await paidFacts(invoiceId);
+    if (!facts) return;
+    const { error } = await supabaseAdmin.from('Mail').update({ key_facts: facts }).eq('invoice_id', invoiceId).is('deleted_at', null);
+    if (error) throw new Error(error.message);
+  } catch (error) {
+    logger.warn('Refunded invoice bill not updated', { invoiceId, error: error.message });
+  }
+}
+
 /** The invoice was paid: its bill shows Paid (read live) and is filed in the payer's Receipts. Never throws. */
 async function onInvoicePaid(invoiceId) {
   try {
     const { data: bill } = await supabaseAdmin.from('Mail').select('id, recipient_user_id, lifecycle')
       .eq('invoice_id', invoiceId).is('deleted_at', null).maybeSingle();
     if (!bill?.recipient_user_id) return null;
+    const facts = await paidFacts(invoiceId).catch(() => null);
     // eslint-disable-next-line global-require
     const { ensureSystemFolders } = require('./mailVault');
     // eslint-disable-next-line global-require
@@ -134,7 +168,7 @@ async function onInvoicePaid(invoiceId) {
     const { data: receipts } = await supabaseAdmin.from('VaultFolder').select('id').eq('user_id', bill.recipient_user_id)
       .eq('drawer', 'personal').eq('label', 'Receipts').eq('system', true).order('created_at').limit(1);
     const { error } = await supabaseAdmin.from('Mail').update({
-      lifecycle: 'filed', vault_folder_id: receipts?.[0]?.id || null, action_required: false,
+      lifecycle: 'filed', vault_folder_id: receipts?.[0]?.id || null, action_required: false, ...(facts ? { key_facts: facts } : {}),
     }).eq('id', bill.id);
     if (error) throw new Error(error.message);
     return bill.id;
@@ -200,4 +234,4 @@ async function attachInvoices(pieces) {
   return Array.isArray(pieces) ? out : out[0];
 }
 
-module.exports = { billId, deliverBill, deliverBillSafe, onInvoicePaid, onInvoiceVoid, attachInvoices };
+module.exports = { billId, deliverBill, deliverBillSafe, onInvoicePaid, onInvoiceRefunded, onInvoiceVoid, attachInvoices };

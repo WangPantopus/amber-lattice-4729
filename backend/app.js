@@ -132,8 +132,11 @@ function parseAllowedOrigins() {
     .split(',')
     .map(normalizeOrigin)
     .filter(Boolean);
+  const isProduction = process.env.NODE_ENV === 'production';
+  // A local web app's other dev ports on APP_URL's host; hosted servers (NODE_ENV=production, staging included)
+  // serve the web on its own origin only.
   const fromAppUrlSiblingPorts = [];
-  if (fromAppUrl) {
+  if (fromAppUrl && !isProduction) {
     try {
       const parsed = new URL(fromAppUrl);
       const baseHost = `${parsed.protocol}//${parsed.hostname}`;
@@ -142,7 +145,6 @@ function parseAllowedOrigins() {
       // ignore invalid APP_URL format
     }
   }
-  const isProduction = process.env.NODE_ENV === 'production';
   const merged = [
     ...(isProduction ? [] : DEFAULT_DEV_ORIGINS), // localhost only in non-production
     ...(fromAppUrl ? [fromAppUrl] : []),
@@ -458,6 +460,8 @@ app.use('/api/public', require('./routes/schedulingPublic'));
 
 // County pages' answers (public, the same for everyone; their own limiter), before the generic public router.
 app.use('/api/public/county-guide', require('./routes/countyGuide'));
+// Around you's public news pages (public, the same for everyone; their own limiter), before the generic public router.
+app.use('/api/public/news', require('./routes/publicNews'));
 
 // Public preview endpoints (no auth, rate-limited by IP)
 app.use('/api/public', previewLimiter, require('./routes/public'));
@@ -465,6 +469,7 @@ app.use('/api/public', previewLimiter, require('./routes/public'));
 // Calendarly host APIs — personal/business via owner_type (home alias under /api/homes/:id/scheduling).
 app.use('/api/scheduling', require('./routes/scheduling'));
 
+app.use('/api/users/me/businesses', require('./routes/myBusinesses')); // Businesses that know me (Wave A, U1)
 app.use('/api/users', blockRoutes);    // Block routes (must be before userRoutes for /blocked static path)
 app.use('/api/users', userRoutes);
 app.use('/api/auth', require('./routes/authDevices')); // Persistent login: trusted devices, sessions, resume, step-up
@@ -535,10 +540,14 @@ app.use('/api/businesses', businessDiscoveryRoutes); // Neighbor trust + discove
 app.use('/api/businesses', businessFoundingRoutes); // Founding business offer (static: /founding-offer/status)
 app.use('/api/businesses', businessSeatRoutes); // Business Seats — MUST be before businessRoutes (static: /my-seats, /seats/*)
 app.use('/api/businesses', businessVerificationRoutes); // Business verification (param: /:businessId/verify/*)
+app.use('/api/businesses', require('./routes/businessClaim')); // Find your business, proofs, business file (switches business_claim, business_file)
+app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)
+app.use('/api/pay-links', require('./routes/payLinks')); // Public pay-link and counter QR pages (Wave A; noindex)
 app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:businessId catch-all)
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)
 app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-friendly)
 app.use('/api/wallet', walletRoutes);          // Wallet/balance
+app.use('/api/money', require('./routes/money')); // Money loop: To pay count, money cards in chats, request emails
 app.use('/api/relationships', relationshipRoutes); // Trust graph (connections)
 app.use('/api/privacy', privacyRoutes);            // Privacy settings & blocks (Identity Firewall)
 app.use('/api/support', supportFeedbackRoutes);    // In-app feedback (Settings → Help)
@@ -583,6 +592,7 @@ app.use('/api', listingTradeRoutes);                    // Listing Trades (stand
 app.use('/api/marketplace', marketplaceRoutes);          // Marketplace (price intel, reputation)
 app.use('/api/link-preview', linkPreviewRoutes);         // Link preview (OG metadata extraction)
 app.use('/api/saved-places', require('./routes/savedPlaces')); // Saved Places
+app.use('/api/around-you', require('./routes/aroundYou'));     // Around you Magazine: Story Reader, topic mutes
 app.use('/api/neighbor-messages', require('./routes/neighborMessages')); // Place — verified-only neighbor messaging (W2.6)
 app.use('/api/v1/address', require('./routes/addressValidation')); // Address validation pipeline
 app.use('/api/v1', require('./routes/landlordTenant'));            // Landlord portal + tenant flows
@@ -727,6 +737,10 @@ server.listen(PORT, HOST, async () => {
   }
 
   require('./services/chatPushDelivery').start();
+
+  // The national business catalog's search file (services/businessCatalog/watcher.js): opened from this host's disk
+  // and kept current from its bucket, hourly. Without BUSINESS_CATALOG_PATH or BUSINESS_CATALOG_BUCKET it stays off.
+  if (process.env.NODE_ENV !== 'test') require('./services/businessCatalog/watcher').start();
 
   // Start pg-boss queue workers (Tier 2 jobs)
   // Set PGBOSS_ENABLED=false when running a separate worker container.

@@ -1,7 +1,7 @@
 const { timezoneFromCoordinates, validTimezone } = require('../utils/timezone');
 const { homeTimezone, resolveTrainTimezone, todayIn, trainToday } = require('../services/supportTrainZone');
 const express = require('express');
-const { createHash } = require('node:crypto');
+const { createHash, createHmac, randomBytes } = require('node:crypto');
 const Joi = require('joi');
 const router = express.Router();
 
@@ -178,6 +178,32 @@ function normalizeEmail(email) {
   return typeof email === 'string' ? email.trim().toLowerCase() : '';
 }
 
+// A guest's email address goes only to the people who run the train. Anyone else who is sent a guest's signup (the
+// person the train is for, their delegate) gets this stand-in in its place: the same for every signup by that address
+// on this train, so a guest with several dates still counts and groups once, different on every other train, and keyed
+// with a server secret so it can't be turned back into the address.
+const GUEST_STAND_IN_KEY =
+  process.env.SUPPORT_TRAIN_LINK_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || randomBytes(32).toString('hex');
+function guestEmailStandIn(supportTrainId, guestEmail) {
+  const email = normalizeEmail(guestEmail);
+  if (!email) return null;
+  const ref = createHmac('sha256', `pantopus:st-guest-stand-in:v1:${GUEST_STAND_IN_KEY}`)
+    .update(`${String(supportTrainId).toLowerCase()}:${email}`)
+    .digest('hex')
+    .slice(0, 10);
+  return `Email kept private (${ref})`;
+}
+
+/** A signup as sent to someone who doesn't run the train: no organizer-only details, and a guest's stand-in email. */
+function signupForNonOrganizer(supportTrainId, row) {
+  const shown = { ...row, guest_email: guestEmailStandIn(supportTrainId, row.guest_email) };
+  delete shown.private_note_to_organizer;
+  delete shown.guest_address_shared_by;
+  delete shown.guest_email_confirmed_at;
+  delete shown.guest_confirm_token_hash;
+  return shown;
+}
+
 function formatSupportTrainSlotDate(raw) {
   if (!raw) return 'an upcoming date';
   return new Date(`${raw}T00:00:00Z`).toLocaleDateString('en-US', {
@@ -211,7 +237,7 @@ async function notifyDeliveryChanged(train, actorUserId) {
   const [{ data: reservations, error }, { data: grants, error: grantErr }] = await Promise.all([
     supabaseAdmin
       .from('SupportTrainReservation')
-      .select('id, user_id, guest_name, guest_email, guest_address_shared_at, SupportTrainSlot:slot_id ( slot_date, slot_label, start_time, end_time )')
+      .select('id, user_id, guest_name, guest_email, guest_email_confirmed_at, guest_address_shared_at, SupportTrainSlot:slot_id ( slot_date, slot_label, start_time, end_time )')
       .eq('support_train_id', supportTrainId)
       .eq('status', 'reserved'),
     supabaseAdmin.from('SupportTrainAddressGrant').select('grantee_user_id').eq('support_train_id', supportTrainId),
@@ -229,11 +255,12 @@ async function notifyDeliveryChanged(train, actorUserId) {
       payload: { helper_user_ids: helperIds },
     });
   }
-  // One email per guest address for one change, dated with their earliest coming date.
+  // One email per guest address for one change, dated with their earliest coming date. Only an address its helper
+  // confirmed is sent the exact address.
   const slotKey = (r) => `${r.SupportTrainSlot?.slot_date || ''} ${r.SupportTrainSlot?.start_time || ''}`;
   const earliestByEmail = new Map();
   for (const r of upcoming) {
-    if (r.user_id || !r.guest_email || !r.guest_address_shared_at) continue;
+    if (r.user_id || !r.guest_email || !r.guest_address_shared_at || !r.guest_email_confirmed_at) continue;
     const email = r.guest_email.trim().toLowerCase();
     const seen = earliestByEmail.get(email);
     if (!seen || slotKey(r) < slotKey(seen)) earliestByEmail.set(email, r);
@@ -1714,6 +1741,29 @@ async function leaveTrainChatUnlessInvolved(req, userId, { exceptOrganizer = fal
   return true;
 }
 
+/**
+ * When an organizer takes a helper off the train, the exact address shared with them is withdrawn too, unless
+ * another of their signups is still on it (not canceled). Throws when it can't be done, so the removal is answered
+ * as unfinished and the organizer's retry finishes it.
+ */
+async function withdrawAddressUnlessSignedUp(st, userId) {
+  if (!userId) return;
+  const { count, error } = await supabaseAdmin
+    .from('SupportTrainReservation')
+    .select('id', { count: 'exact', head: true })
+    .eq('support_train_id', st.id)
+    .eq('user_id', userId)
+    .neq('status', 'canceled');
+  if (error) throw new Error(`Could not check their other signups: ${error.message}`);
+  if ((count || 0) > 0) return;
+  const { error: deleteError } = await supabaseAdmin
+    .from('SupportTrainAddressGrant')
+    .delete()
+    .eq('support_train_id', st.id)
+    .eq('grantee_user_id', userId);
+  if (deleteError) throw new Error(`Could not withdraw the address: ${deleteError.message}`);
+}
+
 // Remove a co-organizer
 router.delete(
   '/:id/organizers/:userId',
@@ -2408,6 +2458,10 @@ const enableFundSchema = Joi.object({
   goal_amount: Joi.number().integer().min(1).max(100000).optional(), // cents, $0.01–$1000
 });
 
+// How long a gift's payment can still complete: the card hold window the payments code uses (AUTH_HOLD_MS in
+// stripe/stripeService.js). A gift is captured as soon as its hold is placed, so one still pending after this never will.
+const GIFT_PAYMENT_HOLD_MS = 7 * 24 * 60 * 60 * 1000;
+
 // Launch cut #9: until contributions can be taken, a fund can't be opened or paid into.
 function requireGiftFunds(req, res, next) {
   if (isLaunchFeatureEnabled('gift_funds')) return next();
@@ -2575,12 +2629,30 @@ router.post(
       });
     }
 
-    // Load fund and verify it's enabled
-    const { data: fund } = await supabaseAdmin
-      .from('SupportTrainFund')
-      .select('*')
-      .eq('support_train_id', st.id)
-      .single();
+    // Load fund and verify it's enabled. Only someone who could sign up for the train (the same rule as reserving a
+    // date: anyone with a link train's link, or for "My connections" its people, and never across a block with the
+    // organizer) gives to its fund; the checks run beside the fund read.
+    const [{ data: fund }, access] = await Promise.all([
+      supabaseAdmin
+        .from('SupportTrainFund')
+        .select('*')
+        .eq('support_train_id', st.id)
+        .single(),
+      Promise.all([canJoinSupportTrain(st, userId), blockedFromTrain(st, userId)]).then(
+        ([canJoin, blocked]) => ({ allowed: canJoin && !blocked }),
+        (error) => ({ error })
+      ),
+    ]);
+
+    if (access.error) {
+      logger.error('Gift fund contribution access check failed', { supportTrainId: st.id, error: access.error.message });
+      return supportTrainUnavailable(res, 'Could not check this gift right now. Please try again.');
+    }
+    if (!access.allowed) {
+      return res
+        .status(403)
+        .json({ error: 'FORBIDDEN', message: 'You can’t give to this Support Train.' });
+    }
 
     if (!fund || fund.status !== 'enabled') {
       return res.status(409).json({
@@ -2736,11 +2808,8 @@ router.get(
       return res.json({ contributions: [], total: 0, limit, offset });
     }
 
-    const {
-      data: contributions,
-      count,
-      error,
-    } = await supabaseAdmin
+    const isOrganizer = viewerRole === 'primary' || viewerRole === 'co_organizer';
+    let contributionQuery = supabaseAdmin
       .from('SupportTrainFundContribution')
       .select(
         `
@@ -2750,7 +2819,14 @@ router.get(
     `,
         { count: 'exact' }
       )
-      .eq('support_train_fund_id', fund.id)
+      .eq('support_train_fund_id', fund.id);
+    // Organizers see every attempt; everyone else sees only gifts that went through.
+    if (!isOrganizer) contributionQuery = contributionQuery.eq('payment_status', 'succeeded');
+    const {
+      data: contributions,
+      count,
+      error,
+    } = await contributionQuery
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1);
 
@@ -2759,7 +2835,6 @@ router.get(
       return res.status(500).json({ error: 'INTERNAL', message: 'Failed to list contributions.' });
     }
 
-    const isOrganizer = viewerRole === 'primary' || viewerRole === 'co_organizer';
     const people = await loadChatPeople((contributions || [])
       .filter((c) => !c.is_anonymous || isOrganizer)
       .map((c) => c.User?.id));
@@ -3116,6 +3191,30 @@ async function blockedFromTrain(st, userId) {
   return (data || []).length > 0;
 }
 
+/**
+ * Whether a signup by email is barred by a block with the organizer (blockedFromTrain): for the signed-in caller,
+ * whichever email they give, and for the account that holds the email, if there is one. `emailIsCaller` skips the
+ * account lookup when the email is the caller's own. Throws when it can't be told.
+ */
+async function guestSignupBlocked(st, callerId, guestEmail, emailIsCaller) {
+  const emailAccountId = emailIsCaller
+    ? Promise.resolve(null)
+    : supabaseAdmin
+        .from('User')
+        .select('id')
+        .eq('email', guestEmail)
+        .maybeSingle()
+        .then(({ data, error }) => {
+          if (error) throw Object.assign(new Error('Could not check this signup. Please try again.'), { status: 503 });
+          return data?.id || null;
+        });
+  const [callerBlocked, accountBlocked] = await Promise.all([
+    blockedFromTrain(st, callerId),
+    emailAccountId.then((accountId) => (accountId && accountId !== callerId ? blockedFromTrain(st, accountId) : false)),
+  ]);
+  return callerBlocked || accountBlocked;
+}
+
 const reserveSchema = Joi.object({
   contribution_mode: Joi.string().valid('cook', 'takeout', 'groceries').required(),
   dish_title: Joi.string().max(200).allow(null).optional(),
@@ -3390,6 +3489,12 @@ router.post(
     const trainRefusal = contributionRefusal(st, null, body.contribution_mode);
     if (trainRefusal) return res.status(409).json(trainRefusal);
 
+    // Read beside the slot checks below and answered where the signed-in block check always was.
+    const blockCheck = guestSignupBlocked(st, req.user?.id || null, guestEmail, Boolean(authenticatedUserId)).then(
+      (blocked) => ({ blocked }),
+      (error) => ({ error })
+    );
+
     // Load the slot
     const { data: slot, error: slotErr } = await supabaseAdmin
       .from('SupportTrainSlot')
@@ -3427,7 +3532,12 @@ router.post(
       return res.status(409).json({ error: 'SLOT_FULL', message: 'This slot is already full.' });
     }
 
-    if (authenticatedUserId && (await blockedFromTrain(st, authenticatedUserId))) {
+    const { blocked, error: blockError } = await blockCheck;
+    if (blockError) {
+      logger.error('Guest reserve block check failed', { supportTrainId: st.id, error: blockError.message });
+      return supportTrainUnavailable(res, 'Could not check this signup. Please try again.');
+    }
+    if (blocked) {
       return res.status(403).json({ error: 'FORBIDDEN', message: 'You can’t sign up for this Support Train.' });
     }
 
@@ -3725,7 +3835,7 @@ router.post(
     const { data: reservation, error: resErr } = await supabaseAdmin
       .from('SupportTrainReservation')
       .select(
-        'id, user_id, guest_name, guest_email, guest_address_shared_at, guest_address_share_count, status, slot_id'
+        'id, user_id, guest_name, guest_email, guest_email_confirmed_at, guest_address_shared_at, guest_address_share_count, status, slot_id'
       )
       .eq('id', reservationId)
       .eq('support_train_id', st.id)
@@ -3754,6 +3864,14 @@ router.post(
       return res.status(409).json({
         error: 'NO_HELPER',
         message: 'This reservation is not linked to a helper account or guest email.',
+      });
+    }
+
+    // The exact address is emailed only to an address its helper has confirmed (the link in their signup email).
+    if (!reservation.user_id && !reservation.guest_email_confirmed_at) {
+      return res.status(409).json({
+        error: 'GUEST_EMAIL_UNCONFIRMED',
+        message: 'This helper hasn’t confirmed their email yet. You can send the address once they open the link in their signup email.',
       });
     }
 
@@ -3990,6 +4108,13 @@ router.post(
       return supportTrainUnavailable(res, "Couldn't finish cancelling this signup. Please try again.");
     };
 
+    // An organizer's removal also withdraws the exact address from a helper left with no signup on the train.
+    const removedByOrganizer = isOrganizer && !isOwner;
+    const addressUnavailable = (grantErr) => {
+      logger.error('Withdraw removed helper address failed', { supportTrainId: st.id, reservationId, error: grantErr.message });
+      return supportTrainUnavailable(res, "Couldn't finish cancelling this signup. Please try again.");
+    };
+
     if (reservation.status === 'canceled') {
       // The prior cancellation may have committed before its reply was lost, or before its chat
       // removal failed: finish that, but keep its original timestamp and avoid repeating notifications.
@@ -3997,6 +4122,13 @@ router.post(
         await leaveTrainChatUnlessInvolved(req, reservation.user_id);
       } catch (chatErr) {
         return chatUnavailable(chatErr);
+      }
+      if (removedByOrganizer) {
+        try {
+          await withdrawAddressUnlessSignedUp(st, reservation.user_id);
+        } catch (grantErr) {
+          return addressUnavailable(grantErr);
+        }
       }
       return res.json(reservation);
     }
@@ -4030,7 +4162,12 @@ router.post(
 
     // Recalculate filled_count from active reservations after cancellation. This
     // avoids carrying forward stale denormalized slot counters.
-    const slot = await resyncSlotAfterCancel(reservation.slot_id);
+    const [slot, withdrawError] = await Promise.all([
+      resyncSlotAfterCancel(reservation.slot_id),
+      removedByOrganizer
+        ? withdrawAddressUnlessSignedUp(st, reservation.user_id).then(() => null, (grantErr) => grantErr)
+        : null,
+    ]);
 
     if (isOwner && !isOrganizer) {
       emitSupportTrainEvent({
@@ -4071,6 +4208,8 @@ router.post(
         return chatUnavailable(chatErr);
       }
     }
+    // Cancelling again finishes a withdrawal that failed (above).
+    if (withdrawError) return addressUnavailable(withdrawError);
 
     res.json(updated);
   })
@@ -4283,6 +4422,8 @@ router.post(
     // Only recipient or organizer can confirm
     const isRecipient = st.recipient_user_id === userId;
     let isOrganizer = st.organizer_user_id === userId;
+    // The recipient and their delegate confirm too, and are sent the signup as their list shows it.
+    let runsTrain = isOrganizer;
     if (!isOrganizer) {
       const { data: orgRow } = await supabaseAdmin
         .from('SupportTrainOrganizer')
@@ -4291,7 +4432,9 @@ router.post(
         .eq('user_id', userId)
         .single();
       if (orgRow) isOrganizer = true;
+      runsTrain = orgRow?.role === 'primary' || orgRow?.role === 'co_organizer';
     }
+    const shown = (row) => (runsTrain ? row : signupForNonOrganizer(st.id, row));
 
     if (!isRecipient && !isOrganizer) {
       return res.status(403).json({
@@ -4302,7 +4445,7 @@ router.post(
 
     // A lost success reply must remain recoverable through the same command.
     if (reservation.status === 'confirmed') {
-      return res.json(reservation);
+      return res.json(shown(reservation));
     }
 
     if (reservation.status !== 'delivered') {
@@ -4351,7 +4494,7 @@ router.post(
     // TODO: Background job to auto-complete SupportTrain when all slots are
     //       confirmed/canceled AND end_date has passed.
 
-    res.json(updated);
+    res.json(shown(updated));
   })
 );
 
@@ -4384,7 +4527,9 @@ router.get(
         });
         return supportTrainUnavailable(res);
       }
-      if (orgRow) role = 'organizer';
+      // Organizers run the train; a recipient's delegate sees what the person the train is for sees.
+      if (orgRow?.role === 'primary' || orgRow?.role === 'co_organizer') role = 'organizer';
+      else if (orgRow?.role === 'recipient_delegate') role = 'recipient';
     }
 
     if (role === 'none' && st.recipient_user_id === userId) {
@@ -4424,7 +4569,7 @@ router.get(
       id, slot_id, user_id, guest_name, guest_email, status, contribution_mode,
       dish_title, restaurant_name, estimated_arrival_at,
       note_to_recipient, private_note_to_organizer,
-      guest_address_shared_at, guest_address_shared_by, guest_address_share_count,
+      guest_address_shared_at, guest_address_shared_by, guest_address_share_count, guest_email_confirmed_at,
       created_at, updated_at, canceled_at,
       Slot:slot_id ( slot_date ),
       User:user_id ( id, username, name, profile_picture_url )
@@ -4481,9 +4626,9 @@ router.get(
         updated_at: r.updated_at,
         canceled_at: r.canceled_at,
         guest_name: r.guest_name,
-        guest_email: r.guest_email || null,
+        // Organizers email the exact address to it; everyone else gets the guest's stand-in.
+        guest_email: role === 'organizer' ? r.guest_email || null : guestEmailStandIn(st.id, r.guest_email),
         guest_address_shared_at: r.guest_address_shared_at || null,
-        guest_address_shared_by: r.guest_address_shared_by || null,
         guest_address_share_count: r.guest_address_share_count || 0,
         exact_address_shared: r.user_id
           ? sharedUserIds.has(r.user_id)
@@ -4491,9 +4636,12 @@ router.get(
         user: trainPerson(r.User, people),
       };
 
-      // Only organizers see private_note_to_organizer
+      // Only organizers (primary and co-organizers) see the helper's note to them, who shared the address, and
+      // whether an email-only helper has confirmed their address (the exact address is emailed only once they have).
       if (role === 'organizer') {
         item.private_note_to_organizer = r.private_note_to_organizer;
+        item.guest_address_shared_by = r.guest_address_shared_by || null;
+        item.guest_email_confirmed_at = r.user_id ? null : r.guest_email_confirmed_at || null;
       }
 
       return item;
@@ -4611,8 +4759,10 @@ router.get(
       } else if (userId && st.sharing_mode === 'invited_only') {
         // My connections ("Only people you're connected to can find this"): the
         // organizer's accepted connections, and anyone the organizer invited. No route
-        // ever accepts an invite, so any invite row for the viewer counts.
-        const [{ count: invCount, error: invErr }, { count: connCount, error: connErr }] = await Promise.all([
+        // ever accepts an invite, so any invite row for the viewer counts. Never across a
+        // block between the viewer and the organizer (either way), as blockedFromTrain
+        // checks for a signup; the block reads run beside the access reads.
+        const [{ count: invCount, error: invErr }, { data: relRows, error: connErr }, userBlock] = await Promise.all([
           supabaseAdmin
             .from('SupportTrainInvite')
             .select('id', { count: 'exact', head: true })
@@ -4620,14 +4770,27 @@ router.get(
             .eq('invitee_user_id', userId),
           supabaseAdmin
             .from('Relationship')
-            .select('id', { count: 'exact', head: true })
-            .eq('status', 'accepted')
+            .select('status')
+            .in('status', ['accepted', 'blocked'])
             .or(`and(requester_id.eq.${st.organizer_user_id},addressee_id.eq.${userId}),and(requester_id.eq.${userId},addressee_id.eq.${st.organizer_user_id})`),
+          blockService.isBlocked(st.organizer_user_id, userId).then((blocked) => ({ blocked }), (error) => ({ error })),
         ]);
-        if ((invCount || 0) > 0 || (connCount || 0) > 0) {
+        const connected = (relRows || []).some((row) => row.status === 'accepted');
+        const blocked = userBlock.blocked === true || (relRows || []).some((row) => row.status === 'blocked');
+        const mayView = !blocked && ((invCount || 0) > 0 || connected);
+        if (mayView && (connErr || userBlock.error)) {
+          // Invited, but whether a block stands between them couldn't be read: that is not an answer either way.
+          logger.error('Support Train block check failed', {
+            supportTrainId,
+            userId,
+            error: (connErr || userBlock.error).message,
+          });
+          return supportTrainUnavailable(res);
+        }
+        if (mayView) {
           viewerLevel = 'viewer';
           viewerSupportTrainRole = 'viewer';
-        } else if (invErr || connErr) {
+        } else if (!blocked && (invErr || connErr)) {
           // Neither read found access, and one failed: that is not a refusal.
           logger.error('Support Train connection check failed', {
             supportTrainId,
@@ -5160,11 +5323,14 @@ router.delete(
     const fundIds = (fundRows || []).map((row) => row.id).filter(Boolean);
     let contributionCount = 0;
     if (fundIds.length > 0) {
+      // A gift still waiting on its payment counts until that payment's card hold would have lapsed; one older than
+      // that was never completed and no longer keeps the train.
+      const pendingSince = new Date(Date.now() - GIFT_PAYMENT_HOLD_MS).toISOString();
       const { count, error: contributionError } = await supabaseAdmin
         .from('SupportTrainFundContribution')
         .select('id', { count: 'exact', head: true })
         .in('support_train_fund_id', fundIds)
-        .in('payment_status', ['pending', 'succeeded']);
+        .or(`payment_status.eq.succeeded,and(payment_status.eq.pending,created_at.gte.${pendingSince})`);
 
       if (contributionError) {
         logger.error('Delete SupportTrain contribution check failed', {

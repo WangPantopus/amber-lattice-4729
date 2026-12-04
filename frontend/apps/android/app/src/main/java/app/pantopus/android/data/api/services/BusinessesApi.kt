@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.businesses.BusinessReviewRespondRequest
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullRequest
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullResponse
+import app.pantopus.android.data.api.models.businesses.CreateBusinessLocationRequest
 import app.pantopus.android.data.api.models.businesses.MyBusinessesResponse
 import app.pantopus.android.data.api.models.businesses.SetBusinessHoursRequest
 import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryRequest
@@ -129,6 +130,15 @@ interface BusinessesApi :
         @Path("businessId") businessId: String,
     ): BusinessMutationMessageResponse
 
+    /**
+     * `POST /api/businesses/:businessId/unpublish` — take the page offline;
+     * Publish brings it back. Route `backend/routes/businesses.js:1736`.
+     */
+    @POST("api/businesses/{businessId}/unpublish")
+    suspend fun unpublishBusiness(
+        @Path("businessId") businessId: String,
+    ): BusinessMutationMessageResponse
+
     /** Owner-only closure: unpublish the business and deactivate team access. */
     @DELETE("api/businesses/{businessId}")
     suspend fun closeBusiness(
@@ -200,6 +210,13 @@ interface BusinessVisitorApi {
  * hierarchy, so there is still a single `BusinessesApi` binding in DI.
  */
 interface BusinessLocationsApi {
+    /** `POST /api/businesses/:businessId/locations` — adds a location after the server's address checks. */
+    @POST("api/businesses/{businessId}/locations")
+    suspend fun createLocation(
+        @Path("businessId") businessId: String,
+        @Body body: CreateBusinessLocationRequest,
+    ): BusinessLocationUpdateResponse
+
     /**
      * `GET /api/businesses/:businessId/locations` — owner/staff list of
      * active locations. Route `backend/routes/businesses.js:1742`.

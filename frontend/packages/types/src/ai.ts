@@ -597,6 +597,35 @@ export interface HubToday {
   fetched_at: string;
   expires_at: string;
   meta: HubTodayMeta;
+  /**
+   * The top one or two local Pantopus Briefs for the place (Around you Magazine, 2026-12-02), the person's muted
+   * topics left out; drawn in the At home card as "Top local briefs around you". Absent from servers before them.
+   */
+  local_briefs?: HubTodayLocalBrief[];
+}
+
+/**
+ * A story's picture (Around you Magazine, CONTRACT §7b, 2026-12-03): an outlet's or official site's own photo, shown
+ * from its own https address, never copied, resized or re-hosted, always credited. Servers before it leave it out.
+ */
+export interface StoryThumbnail {
+  /** The outlet's own https address. */
+  url: string;
+  /** "Photo: <Outlet>" */
+  credit: string;
+}
+
+/** One "Top local briefs around you" row: opens the story in Today → Around you's Story Reader. */
+export interface HubTodayLocalBrief {
+  story_id: string;
+  post_id: string;
+  headline: string;
+  topic_label: string;
+  source_count: number;
+  /** "/app/today/around/<story_id>" */
+  link: string;
+  /** The story's picture, for the row's tile (CONTRACT §7b); absent from servers before it. */
+  thumbnail?: StoryThumbnail | null;
 }
 
 // ─── Notification Preferences ───────────────────────────────

@@ -249,7 +249,7 @@ export default function ProfileMenu({
                     <div className="text-xs text-app-muted truncate capitalize">
                       {b.seatDisplayName
                         ? `${b.seatDisplayName} · ${b.seatRole || b.role}`
-                        : `${b.type} · ${b.role}`}
+                        : `${(b.type || 'business').replace(/_/g, ' ')} · ${b.role}`}
                     </div>
                   </div>
                   {activeBusinessId === b.id && (
@@ -259,7 +259,7 @@ export default function ProfileMenu({
               ))
             )}
 
-            {/* Create business */}
+            {/* Add a business */}
             <button
               onClick={() => { onClose(); router.push('/app/businesses/new'); }}
               className="w-full flex items-center gap-3 px-3 py-2.5 text-left border-t border-app hover-bg-app transition"
@@ -267,7 +267,7 @@ export default function ProfileMenu({
               <div className="w-8 h-8 rounded-lg bg-app-surface-sunken flex items-center justify-center">
                 <IdentityIcons.add className="w-4 h-4 text-app-text-muted" />
               </div>
-              <div className="text-sm font-medium text-app-muted">Create a business</div>
+              <div className="text-sm font-medium text-app-muted">Add a business</div>
             </button>
           </div>
         </>,

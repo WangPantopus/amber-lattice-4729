@@ -31,6 +31,41 @@ permissions:
   deployments: read
 
 jobs:
+  # Which environment the run releases to: master → production, dev → staging, compared exactly, and
+  # nothing for any other branch. It reads only GitHub's record of the branch the run is for and runs
+  # no code from the commit being released. An automatic run executes in master's context, so the
+  # environments' own branch rules pass whichever branch CI ran on; this job is what tells them apart.
+  route:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')) ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      target: ${{ steps.branch.outputs.target }}
+    steps:
+      - name: Choose the environment from the branch
+        id: branch
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          REF: ${{ github.ref }}
+        run: |
+          case "$EVENT" in
+            workflow_run) ref="refs/heads/$RUN_BRANCH" ;;
+            workflow_dispatch) ref="$REF" ;;
+            *) ref= ;;
+          esac
+          case "$ref" in
+            refs/heads/master) target=production ;;
+            refs/heads/dev) target=staging ;;
+            *) echo "::error::Only master and dev release the backend; this run is for ${ref:-no branch}"; exit 1 ;;
+          esac
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+
   preflight:
     if: >-
       (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')) ||
@@ -41,7 +76,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.ci.outputs.sha }}
-      target: ${{ steps.ci.outputs.target }}
       deploy: ${{ steps.ci.outputs.deploy }}
     steps:
       - uses: actions/checkout@v5
@@ -56,11 +90,13 @@ jobs:
 
   release:
     name: Release backend
-    needs: preflight
-    if: needs.preflight.outputs.deploy == 'true'
+    needs: [route, preflight]
+    if: >-
+      needs.preflight.outputs.deploy == 'true' &&
+      (needs.route.outputs.target == 'production' || needs.route.outputs.target == 'staging')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    environment: ${{ needs.preflight.outputs.target }}
+    environment: ${{ needs.route.outputs.target }}
     outputs:
       signin: ${{ steps.signin.outputs.result }}
       signin_message: ${{ steps.signin.outputs.message }}
@@ -196,7 +232,7 @@ jobs:
           EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          DEPLOY_TARGET: ${{ needs.preflight.outputs.target }}
+          DEPLOY_TARGET: ${{ needs.route.outputs.target }}
           DEPLOY_API_BIND: ${{ vars.BACKEND_API_BIND }}
           DEPLOY_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/pantopus-backend@${{ steps.image.outputs.digest }}
         run: bash scripts/deploy/remote.sh
@@ -212,7 +248,7 @@ jobs:
   # itself is the job above; this one only says what to change in Supabase.
   signin-settings:
     name: Sign-in settings match the apps
-    needs: [preflight, release]
+    needs: [route, release]
     if: always() && needs.release.outputs.signin != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -221,7 +257,7 @@ jobs:
         env:
           RESULT: ${{ needs.release.outputs.signin }}
           MESSAGE: ${{ needs.release.outputs.signin_message }}
-          TARGET: ${{ needs.preflight.outputs.target }}
+          TARGET: ${{ needs.route.outputs.target }}
         run: |
           printf '%s sign-in settings: %s\n' "$TARGET" "$MESSAGE" >> "$GITHUB_STEP_SUMMARY"
           case "$RESULT" in

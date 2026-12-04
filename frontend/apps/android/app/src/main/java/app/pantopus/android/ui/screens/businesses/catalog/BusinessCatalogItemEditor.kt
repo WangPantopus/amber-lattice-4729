@@ -111,21 +111,21 @@ internal fun BusinessCatalogItemEditor(
             if (draft.kind != BusinessCatalogKind.Donation) {
                 FormFieldGroup(title = "Pricing") {
                     PantopusTextField(
-                        label = "Price (cents)",
-                        value = draft.priceCents,
+                        label = "Price",
+                        value = draft.price,
                         state = draft.priceError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
-                        onValueChange = { draft = draft.copy(priceCents = it) },
-                        placeholder = "1500 = $15.00",
-                        keyboardType = KeyboardType.Number,
+                        onValueChange = { draft = draft.copy(price = it) },
+                        placeholder = "15.00",
+                        keyboardType = KeyboardType.Decimal,
                         fieldTestTag = "businessCatalog.editor.price",
                     )
                     PantopusTextField(
-                        label = "Max price (cents)",
-                        value = draft.priceMaxCents,
+                        label = "Max price",
+                        value = draft.priceMax,
                         state = draft.maxPriceError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
-                        onValueChange = { draft = draft.copy(priceMaxCents = it) },
+                        onValueChange = { draft = draft.copy(priceMax = it) },
                         placeholder = "For a price range",
-                        keyboardType = KeyboardType.Number,
+                        keyboardType = KeyboardType.Decimal,
                         fieldTestTag = "businessCatalog.editor.priceMax",
                     )
                     PantopusTextField(

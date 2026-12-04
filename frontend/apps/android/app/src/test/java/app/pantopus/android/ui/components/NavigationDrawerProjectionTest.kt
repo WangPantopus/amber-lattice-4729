@@ -47,14 +47,15 @@ class NavigationDrawerProjectionTest {
         assertEquals(NavigationDrawerPillar.Personal, context.pillar())
         assertFalse(context.showsBackToHub())
         assertEquals("Personal", context.headerTitle())
-        assertEquals("Maria Lopez · Your profile", context.headerSubtitle())
+        assertEquals("Maria Lopez", context.headerSubtitle())
         assertEquals(
-            listOf("Manage", "Discover", "Your Stuff", "Settings"),
+            listOf(null, "Manage", "Discover", "Your Stuff", "Settings"),
             context.sections().map { it.overline },
         )
         val slugs = context.sections().flatMap { section -> section.items.map { it.slug } }
         assertEquals(
             listOf(
+                "to-pay",
                 "my-homes", "my-businesses", "connections", "mailbox", "profile-and-privacy",
                 "beacon-updates", "search", "discover-people",
                 "my-beacon", "my-listings", "my-pulse", "support-trains", "my-tasks", "my-bids",
@@ -87,14 +88,18 @@ class NavigationDrawerProjectionTest {
             NavigationDrawerContext.Business(id = "b1", title = "Cortado Coffee", subtitle = "Coffee shop · Downtown")
         assertEquals(NavigationDrawerPillar.Business, context.pillar())
         assertTrue(context.showsBackToHub())
-        assertEquals(listOf(null, "Manage", "Settings"), context.sections().map { it.overline })
+        // Rows whose screens aren't built (Catalog, Business Chat, Reviews, Settings) are left out.
+        assertEquals(listOf(null, "Manage"), context.sections().map { it.overline })
         val slugs = context.sections().flatMap { section -> section.items.map { it.slug } }
         assertEquals(
             listOf(
-                "overview", "profile", "locations-and-hours", "catalog", "pages",
-                "post-task", "business-chat",
-                "team", "reviews", "payments",
-                "settings",
+                "overview",
+                "profile",
+                "locations-and-hours",
+                "pages",
+                "post-task",
+                "team",
+                "payments",
             ),
             slugs,
         )

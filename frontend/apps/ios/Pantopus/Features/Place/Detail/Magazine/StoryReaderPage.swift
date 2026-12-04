@@ -1,0 +1,367 @@
+//
+//  StoryReaderPage.swift
+//  Pantopus
+//
+//  The Story Reader's scrolling page: hero, headline block, the brief (or
+//  its shimmer, or the sources-only note), the sources, "Locals talking"
+//  and Prev / Next, in a column of 60–68 characters. The page keeps where it
+//  was read to for a screen made anew by a fold or a turn, and a `[n]`
+//  scrolls to its source.
+//
+
+import SwiftUI
+
+struct StoryReaderPage: View {
+    let reader: StoryReaderModel
+    let magazine: AroundYouMagazineModel
+    let story: AroundYouStoryCardDTO
+    let style: StoryReaderStyle
+    /// A sideways swipe steps to the next or previous story (the reader pushed on a phone).
+    let swipes: Bool
+    let onStep: @MainActor (String, Bool) -> Void
+    let onOpenLink: @MainActor (URL) -> Void
+    let onAddToCalendar: @MainActor (AroundYouActionItemDTO, AroundYouStoryCardDTO) -> Void
+    let onMuted: @MainActor () -> Void
+    @State private var topPart: String?
+    /// Where the hero is on screen: a sideways drag that starts on it (the photos' own swipe, a map) doesn't turn the
+    /// story. Kept out of the view's state, so scrolling doesn't redraw the page.
+    @State private var heroFrame = StoryHeroFrame()
+
+    /// The reading measure: about 65 characters of the body at the default size.
+    private static let measure: CGFloat = 680
+
+    var body: some View {
+        let ink = style.ink
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s5) {
+                    if let hero = reader.hero {
+                        StoryHeroView(
+                            hero: hero,
+                            compact: false,
+                            ink: StoryHeroInk.paper(style.paper),
+                            headline: story.headline,
+                            fallback: story.pictureFallback,
+                            onOpenLink: onOpenLink
+                        )
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { heroFrame.rect = $0 }
+                        .id("hero")
+                    }
+                    StoryHeadlineBlock(
+                        story: story,
+                        brief: reader.brief,
+                        style: style,
+                        canMute: magazine.canMute(story.topic),
+                        onMute: onMuted
+                    )
+                    .id("headline")
+                    briefParts
+                    if let sources = reader.detail?.sources, !sources.isEmpty {
+                        StorySourcesSection(
+                            sources: sources,
+                            style: style,
+                            reported: reader.reportedSources,
+                            cited: reader.citedSource,
+                            citeCount: reader.citeCount,
+                            onOpen: onOpenLink
+                        ) { reader.report(source: $0, reason: $1) }
+                            .id("sources")
+                    }
+                    if let talk = reader.talk {
+                        StoryTalkSection(talk: talk, story: story, style: style) { userId in
+                            DeepLinkRouter.shared.handle(path: "/u/\(userId)")
+                        }
+                        .id("talk")
+                    }
+                    footer
+                        .id("footer")
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, Spacing.s5)
+                .padding(.top, Spacing.s5)
+                .padding(.bottom, Spacing.s10)
+                .frame(maxWidth: Self.measure)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollPosition(id: $topPart, anchor: .top)
+            .refreshable { await reader.refresh() }
+            .onAppear { if let place = reader.scrollPlace { topPart = place } }
+            .onChange(of: topPart) { _, part in
+                reader.scrollPlace = part
+                if let part, part != "hero", part != "headline" { magazine.readerEngaged() }
+            }
+            .onChange(of: reader.citeCount) { _, _ in
+                guard let index = reader.citedSource else { return }
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    proxy.scrollTo(StorySourcesSection.anchor(index), anchor: .center)
+                }
+            }
+        }
+        .background(ink.surface)
+        .simultaneousGesture(swipe, including: swipes ? .all : .subviews)
+        .overlay(alignment: .bottom) { toast }
+    }
+
+    // MARK: - The brief
+
+    @ViewBuilder private var briefParts: some View {
+        let ink = style.ink
+        if let brief = reader.brief {
+            if !brief.inFifteenSeconds.isEmpty {
+                StoryInFifteen(lines: brief.inFifteenSeconds, style: style, onCite: reader.cite).id("in15")
+            }
+            if !brief.keyFacts.isEmpty {
+                StoryKeyFacts(facts: brief.keyFacts, style: style).id("facts")
+            }
+            timeline
+            ForEach(Array(brief.sections.enumerated()), id: \.offset) { index, section in
+                StoryBody(sections: [section], style: style, onCite: reader.cite)
+                    .id("section-\(index)")
+            }
+            if let action = brief.actionItem ?? story.actionItem {
+                actionCard(action)
+            }
+        } else if reader.detail == nil, reader.couldNotRead {
+            // Opened from its card, then the read failed: no brief and no sources to show. Never a wait without end.
+            StorySourcesOnlyNote(
+                style: style,
+                message: "This story couldn't load. Check your connection and try again.",
+                canRetry: true
+            ) { reader.retryBrief() }
+                .id("couldNotRead")
+            if let action = story.actionItem {
+                actionCard(action)
+            }
+        } else if reader.detail == nil || reader.briefWait == .waiting {
+            if reader.detail == nil, !story.briefPending {
+                // Opened from its card: the brief is a moment away.
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    Shimmer(height: 14, cornerRadius: Radii.xs)
+                    Shimmer(height: 14, cornerRadius: Radii.xs).padding(.trailing, Spacing.s10)
+                    Shimmer(height: 14, cornerRadius: Radii.xs).padding(.trailing, Spacing.s16)
+                }
+                .padding(.vertical, Spacing.s2)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Loading the brief")
+                .id("loading")
+            } else {
+                StoryPendingBrief(sourceCount: max(story.sourceCount, reader.detail?.sources.count ?? 0), style: style)
+                    .id("pending")
+            }
+            timeline
+        } else {
+            StorySourcesOnlyNote(style: style, canRetry: reader.briefWait == .slow) { reader.retryBrief() }
+                .id("sourcesOnly")
+            timeline
+            if let action = story.actionItem {
+                actionCard(action)
+            }
+        }
+        // The brief's own words end above the sources.
+        Color.clear.frame(height: 0).background(ink.surface)
+    }
+
+    @ViewBuilder private var timeline: some View {
+        if let entries = reader.detail?.timeline, entries.count >= 2 {
+            StoryTimeline(
+                entries: entries,
+                style: style,
+                open: Binding(get: { reader.timelineOpen }, set: { reader.timelineOpen = $0 }),
+                onCite: reader.cite
+            )
+            .id("timeline")
+        }
+    }
+
+    private func actionCard(_ action: AroundYouActionItemDTO) -> some View {
+        StoryActionCard(
+            action: action,
+            style: style,
+            added: magazine.addedToCalendar.contains("story_\(story.id)"),
+            onAdd: { onAddToCalendar(action, story) },
+            onOpenSite: onOpenLink
+        )
+        .id("action")
+    }
+
+    // MARK: - Prev / Next
+
+    private var neighbours: (previous: StoryLink?, next: StoryLink?) {
+        let fromList = magazine.neighbours(of: story.id)
+        if fromList.previous != nil || fromList.next != nil { return fromList }
+        // Opened from a link: the server's own neighbours.
+        return (
+            reader.detail?.prevStory.map { StoryLink(id: $0.id, headline: $0.headline) },
+            reader.detail?.nextStory.map { StoryLink(id: $0.id, headline: $0.headline) }
+        )
+    }
+
+    @ViewBuilder private var footer: some View {
+        let ink = style.ink
+        let (previous, next) = neighbours
+        if previous != nil || next != nil {
+            VStack(spacing: Spacing.s4) {
+                Rectangle().fill(ink.border).frame(height: 1)
+                HStack(spacing: Spacing.s2) {
+                    if let previous {
+                        Button {
+                            onStep(previous.id, false)
+                        } label: {
+                            Text("← Prev")
+                                .scaledFont(12, weight: .semibold, relativeTo: .caption)
+                                .foregroundStyle(ink.textSecondary)
+                                .padding(.horizontal, Spacing.s3)
+                                .frame(minHeight: 44)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                                        .strokeBorder(ink.border, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Previous story: \(previous.headline)")
+                        .accessibilityIdentifier("storyPrev")
+                    }
+                    Spacer(minLength: Spacing.s2)
+                    if let next {
+                        Button {
+                            onStep(next.id, true)
+                        } label: {
+                            Text("Next: \(Self.short(next.headline)) →")
+                                .scaledFont(12, weight: .bold, relativeTo: .caption)
+                                .foregroundStyle(ink.primary)
+                                .lineLimit(1)
+                                .padding(.horizontal, Spacing.s3)
+                                .frame(minHeight: 44)
+                                .background(ink.surfaceRaised, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                                        .strokeBorder(ink.border, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Next story: \(next.headline)")
+                        .accessibilityIdentifier("storyNext")
+                    }
+                }
+            }
+        }
+    }
+
+    /// The first 38 characters of a headline, then "…".
+    static func short(_ headline: String) -> String {
+        headline.count > 38 ? String(headline.prefix(38)).trimmingCharacters(in: .whitespaces) + "…" : headline
+    }
+
+    /// A sideways swipe: left for the next story, right for the previous one (not from the screen's edge, which is
+    /// the system's Back).
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 24, coordinateSpace: .global)
+            .onEnded { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard abs(dx) > 90, abs(dx) > abs(dy) * 1.8, !heroFrame.rect.contains(value.startLocation) else { return }
+                let (previous, next) = neighbours
+                if dx < 0, let next {
+                    onStep(next.id, true)
+                } else if dx > 0, value.startLocation.x > 40, let previous {
+                    onStep(previous.id, false)
+                }
+            }
+    }
+
+    @ViewBuilder private var toast: some View {
+        if let message = reader.toast ?? reader.talk?.toastMessage {
+            ToastView(message: ToastMessage(text: message, kind: .neutral))
+                .padding(.bottom, Spacing.s6)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .dismissToast(after: message, minimum: 2) {
+                    reader.toast = nil
+                    reader.talk?.toastMessage = nil
+                }
+        }
+    }
+}
+
+/// The topic pill with the read time and times, the serif headline, the dek, the rights badge and, on a sensitive
+/// story, "Mute <topic>".
+struct StoryHeadlineBlock: View {
+    let story: AroundYouStoryCardDTO
+    let brief: AroundYouBriefDTO?
+    let style: StoryReaderStyle
+    /// The story's topic can be muted (politics, crime, sports): a sensitive story about another topic offers no mute.
+    let canMute: Bool
+    let onMute: @MainActor () -> Void
+
+    var body: some View {
+        let ink = style.ink
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            MagazineFlow(spacing: Spacing.s2) {
+                Text(story.topicText)
+                    .scaledFont(12, weight: .semibold, relativeTo: .caption)
+                    .foregroundStyle(story.isSensitive ? ink.amber : ink.primary)
+                    .padding(.horizontal, Spacing.s2 + 2)
+                    .padding(.vertical, 2)
+                    .background(story.isSensitive ? ink.amberTint : ink.primaryTint, in: Capsule())
+                ForEach(Array(metaParts.enumerated()), id: \.offset) { index, part in
+                    // "2 min brief · Published 8:15 AM · Updated 18m ago", each part wrapping as a whole.
+                    (Text(index == 0 ? "" : "· ").foregroundStyle(ink.textMuted)
+                        + Text(part).foregroundStyle(part.hasPrefix("Updated") ? ink.primary : ink.textMuted))
+                        .scaledFont(12, weight: .semibold, relativeTo: .caption)
+                        .padding(.vertical, 2)
+                }
+            }
+            Text(story.headline)
+                .scaledFont(style.wide ? 30 : 26, weight: .bold, design: .serif, relativeTo: .title)
+                .foregroundStyle(ink.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("storyHeadline")
+            if let dek = story.dek, !dek.isEmpty {
+                Text(dek)
+                    .scaledFont(15, relativeTo: .subheadline)
+                    .lineSpacing(4)
+                    .foregroundStyle(ink.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Rectangle().fill(ink.borderSubtle).frame(height: 1)
+                HStack(alignment: .firstTextBaseline) {
+                    if let badge = story.rightsBadge, !badge.isEmpty {
+                        Text(badge)
+                            .scaledFont(12, relativeTo: .caption)
+                            .foregroundStyle(ink.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: Spacing.s2)
+                    if story.isSensitive, canMute {
+                        Button("Mute \(story.topicText)", action: onMute)
+                            .scaledFont(12, weight: .semibold, relativeTo: .caption)
+                            .underline()
+                            .foregroundStyle(ink.textSecondary)
+                            .frame(minHeight: 44)
+                            .accessibilityHint("Hides \(story.topicText) stories in Around you and your briefings.")
+                            .accessibilityIdentifier("storyMuteTopic")
+                    }
+                }
+            }
+        }
+    }
+
+    /// "2 min brief", "Published 8:15 AM", "Updated 18m ago".
+    private var metaParts: [String] {
+        var parts: [String] = []
+        if let minutes = brief?.readMinutes ?? story.readMinutes, minutes > 0 { parts.append("\(minutes) min brief") }
+        if let published = MagazineTime.published(story.publishedAt) { parts.append(published) }
+        if let updatedAt = story.updatedAt, updatedAt != story.publishedAt,
+           let updated = MagazineTime.updated(story), !updated.hasSuffix("just now") || parts.isEmpty {
+            parts.append(updated)
+        }
+        return parts
+    }
+}
+
+/// Where the reader's hero is on screen, read by the page's sideways swipe; a plain box, so updating it as the page
+/// scrolls doesn't redraw anything.
+final class StoryHeroFrame {
+    var rect: CGRect = .null
+}

@@ -131,14 +131,14 @@ struct ReinventedPulseList: View {
                 // Places you follow (CONTRACT 9c, phase 4): at the top of Explore.
                 if model.reach == "explore" { ReinventedFollowedPlacesSection(pulse: model, moment: onOpenMoment, post: onOpenPost) }
                 if model.reach == "close" { ReinventedWindowsRow() } // phase 4: homes talk to homes (CONTRACT 9f)
-                if model.isEmpty {
+                if model.isLocallyEmpty {
                     emptyNote
                 }
                 ForEach(lines) { line in
                     lineView(line).id(line.id)
                 }
                 // After the last placed item: the reader's people's posts and Moments without a place (2026-11-29).
-                if !model.isEmpty, !model.hasMore { ReinventedNoPlaceRow(model: model).padding(.horizontal, Spacing.s3) }
+                if !model.isLocallyEmpty, !model.hasMore { ReinventedNoPlaceRow(model: model).padding(.horizontal, Spacing.s3) }
                 more
             }
             // An older area's rows while the new one's read is out (PHASE-6 B): dimmed, never emptied.
@@ -158,7 +158,9 @@ struct ReinventedPulseList: View {
                 await day
             }
         }
-        .task { here = CLLocationManager().location }
+        .task {
+            here = DeviceLocationProvider.shared.lastKnown().map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
+        }
         // A post edited or deleted on its own page, or someone blocked there: the list reads again, as today's Pulse does
         // (coming back no longer reads it). A reaction, a save or a reply leaves the list and its pages as they are, and
         // a new post is shown by `ReinventedPostedNote`.
@@ -190,9 +192,10 @@ struct ReinventedPulseList: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Spacing.s4)
                 // Once per page: a row that stays on screen after a page came (or after the area's first page came back)
-                // reads the next one, instead of spinning.
-                .task(id: model.nextPage) { await model.loadMore() }
-        } else if let end = model.end, !(model.reach == "explore" && model.isEmpty) {
+                // reads the next one, instead of spinning. And again when a read ends without a page (one of an area the
+                // list had left was dropped): the row is still here and nothing else asked.
+                .task(id: "\(model.nextPage ?? "")|\(model.loadingMore)") { await model.loadMore() }
+        } else if let end = model.end, !model.isEmpty {
             Text(end)
                 .pulseFont(14, weight: .semibold)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -244,16 +247,12 @@ struct ReinventedPulseList: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
             ReinventedNoPlaceRow(model: model).padding(.top, Spacing.s1)
-            if model.narrowed {
-                // Nothing passed the filters: clear them, or look wider.
-                HStack(spacing: Spacing.s3) {
-                    Button("Clear the filters", action: onClearFilters)
-                        .accessibilityIdentifier("reinventedPulse.empty.clearFilters")
-                    Button("Look wider") { Task { await widen() } }
-                        .accessibilityIdentifier("reinventedPulse.empty.wider")
-                }
-                .pulseFont(14, weight: .semibold)
-                .frame(minHeight: 44)
+            ReinventedEmptyActions(
+                model: model,
+                map: nearMeMap,
+                onClearFilters: onClearFilters
+            ) {
+                Task { await widen() }
             }
         }
         .frame(maxWidth: .infinity)

@@ -9,10 +9,17 @@
  *   1. Direct user authority (HomeAuthority subject_type=user)
  *   2. Seat-based business authority (SeatBinding + BusinessSeat → HomeAuthority subject_type=business)
  *   3. Legacy BusinessTeam-based business authority (transition period)
+ *
+ * A business's authority is held for it by its owners and admins only: there is no business permission for
+ * properties, leases or tenants, and the other roles (editor, staff, viewer) don't act for the business as landlord.
+ * The rental setup (manage_rental_authority) lists the same two roles.
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('./logger');
+
+// The business roles that act for a business on the homes it holds authority over.
+const PROPERTY_AUTHORITY_ROLES = Object.freeze(['owner', 'admin']);
 
 // ============================================================
 // resolveVerifiedAuthorityForActor
@@ -67,7 +74,7 @@ async function resolveVerifiedAuthorityForActor({ userId, homeId }) {
 }
 
 /**
- * Check if the user holds a seat at a business that has verified authority
+ * Check if the user holds an owner or admin seat at a business that has verified authority
  * for the home (SeatBinding → BusinessSeat → HomeAuthority).
  */
 async function _findSeatBasedAuthority(userId, homeId) {
@@ -82,12 +89,13 @@ async function _findSeatBasedAuthority(userId, homeId) {
 
     const seatIds = bindings.map(b => b.seat_id);
 
-    // Get all active seats and their business IDs
+    // Get all active owner/admin seats and their business IDs
     const { data: seats } = await supabaseAdmin
       .from('BusinessSeat')
       .select('id, business_user_id')
       .in('id', seatIds)
-      .eq('is_active', true);
+      .eq('is_active', true)
+      .in('role_base', PROPERTY_AUTHORITY_ROLES);
 
     if (!seats || seats.length === 0) return null;
 
@@ -113,7 +121,7 @@ async function _findSeatBasedAuthority(userId, homeId) {
 }
 
 /**
- * Legacy fallback: check if user is an active member of a business
+ * Legacy fallback: check if user is an active owner or admin of a business
  * (via BusinessTeam) that holds verified authority for the home.
  */
 async function _findBusinessTeamAuthority(userId, homeId) {
@@ -122,7 +130,8 @@ async function _findBusinessTeamAuthority(userId, homeId) {
       .from('BusinessTeam')
       .select('business_user_id')
       .eq('user_id', userId)
-      .eq('is_active', true);
+      .eq('is_active', true)
+      .in('role_base', PROPERTY_AUTHORITY_ROLES);
 
     if (!memberships || memberships.length === 0) return null;
 
@@ -213,4 +222,5 @@ async function assertCallerOwnsLease({ userId, leaseId }) {
 module.exports = {
   resolveVerifiedAuthorityForActor,
   assertCallerOwnsLease,
+  PROPERTY_AUTHORITY_ROLES,
 };

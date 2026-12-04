@@ -28,7 +28,10 @@ import { myHomesQuery } from '@/lib/myHomes';
 import { showsMyHomesCopy, useAfterRecheck } from '@/lib/householdCopy';
 import { HomePermissionsProvider, useHomePermissions } from '@/components/home/useHomePermissions';
 import { businessAccessQuery } from '@/components/business/useBusinessData';
+import { businessTabHref, businessTabsFor, isBusinessDashboard, type BusinessTab, type BusinessTabKey } from '@/components/business/workspaceTabs';
+import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
 import { useConversationEvents } from '@/lib/conversationEvents';
+import { useToPayCount } from '@/components/money/useToPay';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
 import { withFreshFix } from '@/lib/freshPostFix';
 import { identityCopy } from '@/lib/identityLabels';
@@ -66,7 +69,7 @@ import {
 } from '@/lib/feedComposerEvents';
 import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
 import { isSwitchedOff } from '@/components/reinvented/switchOff';
-import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
+import { useFeatureFlag, useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
 import { useCardsOpenInChrome, useChristmasMail, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
@@ -411,6 +414,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isSettingsRoute = pathname.startsWith('/app/profile/settings') || pathname.startsWith('/app/settings');
   const isMyPostsRoute = pathname.startsWith('/app/my-pulse');
   const isConnectionsRoute = pathname.startsWith('/app/connections');
+  // "To pay" (money loop, founder 2026-12-03): what the person owes, at the top of the menu, with the number owed.
+  const isToPayRoute = pathname === '/app/invoices' || pathname.startsWith('/app/invoice/');
+  const toPayCount = useToPayCount(Boolean(user?.id));
 
   // ── Memoized inline style objects (avoid new identity per render) ──
   const topBarStyle = useMemo(() => ({ left: sidebarWidth }), [sidebarWidth]);
@@ -644,6 +650,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
           {/* ── Bottom Section ── */}
           <div className="border-t border-app flex-shrink-0">
+            <SidebarItem icon={NavIcons.toPay} label="To pay" active={isToPayRoute} onClick={() => router.push('/app/invoices')} showLabel={showLabels} count={toPayCount} countLabel="to pay" testId="sidebar-to-pay" />
             {showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={isIdentityRoute} onClick={() => router.push('/app/identity')} showLabel={showLabels} />}
 
             {/* Connections: in the menu, as in the apps' side menu (it left the Nearby page, founder decision 2026-10-20) */}
@@ -700,6 +707,19 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
             {/* Bottom */}
             <div className="border-t border-app px-2 py-1">
+              <SidebarItem
+                icon={NavIcons.toPay}
+                label="To pay"
+                active={isToPayRoute}
+                onClick={() => {
+                  router.push('/app/invoices');
+                  sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
+                }}
+                showLabel
+                count={toPayCount}
+                countLabel="to pay"
+                testId="mobile-menu-to-pay"
+              />
               {showIdentityNavigation && (
                 <SidebarItem
                   icon={NavIcons.identity}
@@ -1137,11 +1157,14 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
   const { data: access } = useQuery(businessAccessQuery(businessId));
   const can = (permission: string) => access?.hasAccess === true && (access.isOwner || access.permissions.includes(permission));
 
-  const dashPath = `/app/businesses/${businessId}/dashboard`;
-  const onDash = pathname.startsWith(dashPath);
+  const onDash = isBusinessDashboard(pathname, businessId);
+  const businessFile = useFeatureFlag('business_file', { enabled: access?.hasAccess === true });
+  const moneyHub = useMoneyHub(businessId, access?.hasAccess === true);
+  // The dashboard's own tab bar draws the same list (components/business/workspaceTabs).
+  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: moneyHubOn(moneyHub.data) });
 
-  const goTab = (tab: string) => {
-    router.push(tab === 'overview' ? dashPath : `${dashPath}?tab=${tab}`);
+  const goTab = (tab: BusinessTabKey) => {
+    router.push(businessTabHref(businessId, tab));
     onNavigate();
   };
 
@@ -1149,30 +1172,27 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
     router.push(path);
     onNavigate();
   };
-  const isTabActive = (tab: string) => onDash && currentTab === tab;
+  // The inbox's conversations open on the business's chat pages, so the Inbox row stays lit there.
+  const isTabActive = (tab: BusinessTabKey) => (onDash && currentTab === tab)
+    || (tab === 'inbox' && pathname.startsWith(`/app/businesses/${businessId}/chat`));
+  const item = (tab: BusinessTab) => (
+    <SidebarItem key={tab.key} icon={tab.icon} label={tab.label} active={isTabActive(tab.key)} onClick={() => goTab(tab.key)} accent={tab.plain ? undefined : 'violet'} showLabel={showLabels} />
+  );
+  const people = tabs.filter((t) => t.group === 'people');
+  const admin = tabs.filter((t) => t.group === 'admin');
 
   return (
     <div className="space-y-0.5">
-      {access?.hasAccess && <SidebarItem icon={BusinessIcons.overview} label="Overview" active={isTabActive('overview')} onClick={() => goTab('overview')} accent="violet" showLabel={showLabels} />}
-      {access?.hasAccess && <SidebarItem icon={BusinessIcons.profile} label="Profile" active={isTabActive('profile')} onClick={() => goTab('profile')} accent="violet" showLabel={showLabels} />}
-      {access?.hasAccess && <SidebarItem icon={BusinessIcons.locations} label="Locations & Hours" active={isTabActive('locations')} onClick={() => goTab('locations')} accent="violet" showLabel={showLabels} />}
-      {access?.hasAccess && <SidebarItem icon={BusinessIcons.catalog} label="Catalog" active={isTabActive('catalog')} onClick={() => goTab('catalog')} accent="violet" showLabel={showLabels} />}
-      {access?.hasAccess && <SidebarItem icon={BusinessIcons.pages} label="Pages" active={isTabActive('pages')} onClick={() => goTab('pages')} accent="violet" showLabel={showLabels} />}
+      {tabs.filter((t) => t.group === 'work').map(item)}
       {/* Launch cut #4 (Open Gigs): business "Post Task" is hidden. */}
       {launchFeatures.openGigs && can('gigs.post') ? <SidebarItem icon={BusinessIcons.postTask} label="Post Task" active={pathname.startsWith('/app/gigs/new') || pathname.startsWith('/app/gigs-v2/new')} onClick={() => goPath(`/app/gigs/new?beneficiary=${businessId}`)} accent="violet" showLabel={showLabels} /> : null}
-      {/* The inbox answers only roles that may act for the business (gigs.manage or gigs.post, services/chatBusinessAccess). */}
-      {(can('gigs.manage') || can('gigs.post')) && <SidebarItem icon={BusinessIcons.chat} label="Business Chat" active={pathname.startsWith(`/app/businesses/${businessId}/chat`)} onClick={() => goPath(`/app/businesses/${businessId}/chat`)} accent="violet" showLabel={showLabels} />}
+
+      {people.length > 0 && <SidebarDivider showLabel={showLabels} />}
+      {people.map(item)}
 
       <SidebarDivider showLabel={showLabels} />
 
-      {can('team.view') && <SidebarItem icon={BusinessIcons.team} label="Team" active={isTabActive('team')} onClick={() => goTab('team')} accent="violet" showLabel={showLabels} />}
-      {can('reviews.view') && <SidebarItem icon={BusinessIcons.reviews} label="Reviews" active={isTabActive('reviews')} onClick={() => goTab('reviews')} accent="violet" showLabel={showLabels} />}
-      {can('insights.view') && <SidebarItem icon={BusinessIcons.insights} label="Insights" active={isTabActive('insights')} onClick={() => goTab('insights')} accent="violet" showLabel={showLabels} />}
-      {access?.isOwner && <SidebarItem icon={BusinessIcons.payments} label="Payments" active={isTabActive('payments')} onClick={() => goTab('payments')} accent="violet" showLabel={showLabels} />}
-
-      <SidebarDivider showLabel={showLabels} />
-
-      {can('profile.edit') && <SidebarItem icon={BusinessIcons.settings} label="Settings" active={isTabActive('settings')} onClick={() => goTab('settings')} showLabel={showLabels} />}
+      {admin.map(item)}
       <SidebarItem icon={BusinessIcons.back} label="Back to Pantopus" onClick={() => goPath('/app/place')} showLabel={showLabels} />
     </div>
   );

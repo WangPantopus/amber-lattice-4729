@@ -743,9 +743,29 @@ router.get('/', verifyToken, async (req, res) => {
 // GET /api/hub/today
 // Hub Today context card — weather, AQI, alerts, signals.
 // ============================================================
+// "Top local briefs around you" waits this long at most beside Today's own reads; past it, Today goes without them.
+const LOCAL_BRIEFS_BUDGET_MS = 400;
+
+// The person's top one or two Around you stories for their Today location (services/aroundYouService.js localBriefs).
+async function localBriefsFor(userId, point = null) {
+  const { localBriefs } = require('../services/aroundYouService');
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve([]), LOCAL_BRIEFS_BUDGET_MS); });
+  const read = (async () => {
+    const location = point || await require('../services/context/locationResolver').resolveLocation(userId);
+    if (!location || location.source === 'none' || location.latitude == null) return [];
+    return localBriefs({ latitude: location.latitude, longitude: location.longitude, town: location.town || null, userId });
+  })().catch(() => []);
+  const briefs = await Promise.race([read, late]);
+  clearTimeout(timer);
+  return Array.isArray(briefs) ? briefs : [];
+}
+
 router.get('/today', verifyToken, async (req, res) => {
   try {
-    const result = await getHubToday(req.user.id);
+    const [today, localBriefs] = await Promise.all([getHubToday(req.user.id), localBriefsFor(req.user.id)]);
+    // Additive (AYM): apps from before the magazine never read it.
+    const result = today && typeof today === 'object' && !Array.isArray(today) ? { ...today, local_briefs: localBriefs } : today;
     // Revalidate on every read (the ETag keeps an unchanged payload cheap): the
     // payload is the viewer's own area and home signals, so a device cache must
     // never hand it to the next account or keep it after an area change. The
@@ -808,9 +828,17 @@ router.get('/briefings/:id', verifyToken, async (req, res) => {
       return res.status(404).json({ error: 'Briefing not found' });
     }
 
+    // Top local briefs around where the briefing was made (its ~1 km cell), else where the person is now (AYM).
+    let point = null;
+    if (typeof data.location_geohash === 'string' && data.location_geohash.length >= 4) {
+      const { decodeGeohashBbox } = require('../utils/geohash');
+      const box = decodeGeohashBbox(data.location_geohash);
+      point = { latitude: (box.minLat + box.maxLat) / 2, longitude: (box.minLng + box.maxLng) / 2, source: 'briefing' };
+    }
+    const localBriefs = await localBriefsFor(req.user.id, point);
     // Same as /today: a stored briefing belongs to one account.
     res.set('Cache-Control', 'private, no-cache');
-    res.json({ briefing: data });
+    res.json({ briefing: data, local_briefs: localBriefs });
   } catch (err) {
     logger.error('Briefing delivery error', { error: err.message, userId: req.user.id });
     res.status(500).json({ error: 'Failed to fetch briefing' });

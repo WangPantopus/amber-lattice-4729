@@ -72,6 +72,101 @@ function routeWords() {
   return [...words].sort().join(' ');
 }
 
+function originOf(address) {
+  try {
+    return new URL(address).origin;
+  } catch {
+    return null;
+  }
+}
+
+// Headers for every page and file, beside the ones headers() lists below.
+//  - Strict-Transport-Security: browsers keep to https for this host for two years (the value Vercel sends on its
+//    own). Not includeSubDomains: not every pantopus.com host can be shown to be https-only from here.
+//  - Permissions-Policy: the device features the web uses stay with this site alone: camera and microphone (Moments,
+//    recorded greetings, sounds), location (maps, posts), motion (the card table's tilt). Features it never uses are
+//    off for every frame. Payment, fullscreen, picture-in-picture and protected media keep the browser's default
+//    (this site, plus a frame we embed that asks for them in its own `allow`: Stripe's card and wallet frames, the
+//    YouTube and Vimeo players), so they are not listed.
+//  - Content-Security-Policy-Report-Only: the sources the web loads today. It blocks nothing; a browser reports what
+//    falls outside it in the console, so the list can be checked before it is ever enforced. The enforced policy is
+//    the frame-ancestors/object-src/base-uri one in headers().
+function securityHeaders(phase, objectSources) {
+  const dev = phase === PHASE_DEVELOPMENT_SERVER;
+  const local = dev ? ['http://localhost:*', 'http://127.0.0.1:*'] : [];
+  const localSockets = dev ? ['ws://localhost:*', 'ws://127.0.0.1:*'] : [];
+  const api = originOf(defaultApiUrl);
+  const apiSources = api ? [api, api.replace(/^http/, 'ws')] : [];
+  const media = mediaCspSources();
+  // Grafana Faro's collector (src/lib/faro.ts); a local Faro check sends to NEXT_PUBLIC_FARO_URL.
+  const faro = [
+    'https://faro-collector-prod-us-west-0.grafana.net',
+    ...(process.env.NEXT_PUBLIC_FARO_ENV === 'local' && originOf(process.env.NEXT_PUBLIC_FARO_URL || '')
+      ? [originOf(process.env.NEXT_PUBLIC_FARO_URL)]
+      : []),
+  ];
+  // Stripe.js and its Link sign-in (docs.stripe.com/security/guide#content-security-policy).
+  const stripeScripts = ['https://js.stripe.com', 'https://*.js.stripe.com'];
+  const stripeFrames = [...stripeScripts, 'https://hooks.stripe.com', 'https://link.com', 'https://*.link.com'];
+  const stripeConnect = ['https://api.stripe.com', 'https://link.com', 'https://*.link.com'];
+  // Mapbox GL's styles, tiles and telemetry; its workers start from blob: addresses.
+  const mapbox = ['https://api.mapbox.com', 'https://*.tiles.mapbox.com', 'https://events.mapbox.com'];
+  // The business page's video block (components/business/PublicBlockRenderer.tsx).
+  const videoPlayers = ['https://www.youtube-nocookie.com', 'https://player.vimeo.com'];
+
+  const reportOnlyCsp = [
+    "default-src 'self'",
+    // Next.js writes inline scripts into every page; WebAssembly (audio encoding, PDF decoding) needs wasm-unsafe-eval;
+    // only the development server evaluates code. Vercel Analytics loads its script from its own host in development.
+    `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${dev ? " 'unsafe-eval'" : ''} ${[...stripeScripts, 'https://va.vercel-scripts.com'].join(' ')}`,
+    "style-src 'self' 'unsafe-inline'",
+    // Pictures come from many places (media storage, map tiles, link previews, headlines' own pictures).
+    `img-src 'self' data: blob: https: ${local.join(' ')}`.trim(),
+    "font-src 'self' data:",
+    `connect-src 'self' blob: data: ${[...apiSources, ...media, ...mapbox, ...stripeConnect, ...faro, ...local, ...localSockets].join(' ')}`,
+    `media-src 'self' blob: data: ${[...media, ...local].join(' ')}`,
+    `frame-src 'self' ${[...stripeFrames, ...videoPlayers, ...media, ...(api ? [api] : []), ...local].join(' ')}`,
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    "form-action 'self'",
+    `object-src ${objectSources.join(' ')}`,
+    "base-uri 'self'",
+  ].join('; ');
+
+  const permissionsPolicy = [
+    'camera=(self)',
+    'microphone=(self)',
+    'geolocation=(self)',
+    'accelerometer=(self)',
+    'gyroscope=(self)',
+    'usb=()',
+    'serial=()',
+    'hid=()',
+    'bluetooth=()',
+    'midi=()',
+    'display-capture=()',
+    'idle-detection=()',
+    'screen-wake-lock=()',
+    'xr-spatial-tracking=()',
+    'otp-credentials=()',
+    'local-fonts=()',
+    'window-management=()',
+    'browsing-topics=()',
+  ].join(', ');
+
+  return [
+    {
+      source: '/:path*',
+      headers: [
+        // Development runs on plain http at localhost, where a remembered https rule would only get in the way.
+        ...(dev ? [] : [{ key: 'Strict-Transport-Security', value: 'max-age=63072000' }]),
+        { key: 'Permissions-Policy', value: permissionsPolicy },
+        { key: 'Content-Security-Policy-Report-Only', value: reportOnlyCsp },
+      ],
+    },
+  ];
+}
+
 /** @type {import('next').NextConfig} */
 const createNextConfig = (phase) => ({
   // Keep local dev output separate from production build output. Next build
@@ -157,6 +252,7 @@ const createNextConfig = (phase) => ({
     ];
     const pageCsp = `object-src ${objectSources.join(' ')}; base-uri 'self'`;
     return [
+      ...securityHeaders(phase, objectSources),
       {
         source: '/chat-offline',
         headers: [
@@ -235,6 +331,8 @@ const createNextConfig = (phase) => ({
         '/book/o/:path*',
         '/booking/:path*',
         '/support-trains/:path*',
+        // A business's payment link or counter QR (Wave A): a private request.
+        '/pay/:path*',
       ].map((source) => ({
         source,
         headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
@@ -261,6 +359,9 @@ const createNextConfig = (phase) => ({
       // addresses do the same in the middleware, after its launch cuts and sign-in redirect.
       { source: '/app/hub', destination: '/app/place', permanent: false },
       { source: '/app/control-center', destination: '/app/place', permanent: false },
+      // One Today (founder, 2026-12-03): Place's Today page is Today's At home. A link that names one of your homes
+      // (?home=) still opens Place's page, which sends your main home's on to Today and keeps another home's.
+      { source: '/app/place/today', missing: [{ type: 'query', key: 'home' }], destination: '/app/today', permanent: false },
       { source: '/app/neighborhood', destination: '/app/nearby', permanent: false },
       { source: '/app/businesses/new', destination: '/app/business/new', permanent: false },
       { source: '/app/chat/new', destination: '/app/chat', permanent: false },

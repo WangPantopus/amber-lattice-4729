@@ -63,6 +63,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.SkyPalette
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -137,6 +138,8 @@ internal fun ProfileSourcesFrame(
     slots: SourcesFrameSlots,
     actions: SourcesBlockActions,
     month: RecordMonth? = null,
+    /** The bar's Profile tab tapped again (your own page): back to the first tab, at its top. */
+    scrollToTop: Flow<Unit>? = null,
 ) {
     val ownerWork = slots.workEnd != null || slots.workStart != null
     val tabs = remember(page.tabs, ownerWork) { tabsWithOwnerWork(page, ownerWork) }
@@ -144,6 +147,13 @@ internal fun ProfileSourcesFrame(
     val first = tab == null || tab == tabs.firstOrNull()
     val scroll = rememberScrollState()
     LaunchedEffect(tab?.key) { if (!first) scroll.scrollTo(0) }
+    val firstKey = tabs.firstOrNull()?.key
+    LaunchedEffect(scrollToTop, firstKey) {
+        scrollToTop?.collect {
+            if (firstKey != null && tab?.key != firstKey) onSelectTab(firstKey)
+            scroll.animateScrollTo(0)
+        }
+    }
     // Where the first tab's tab bar sits in the page: once it scrolls under the top bar, a copy stays there (as on iPhone).
     var tabBarY by remember { mutableIntStateOf(-1) }
     Column(

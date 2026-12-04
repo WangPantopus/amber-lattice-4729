@@ -2945,7 +2945,8 @@ router.get('/mute', verifyToken, async (req, res) => {
     for (const row of rows || []) {
       // The shipping feed mutes post categories through this same endpoint.
       // Include them so preferences can undo those mutes with the redesign off.
-      if (row.muted_entity_type !== 'topic'
+      // Around you's topic mutes (surface 'around_you', its Topics sheet) are not Pulse's to list.
+      if (row.muted_entity_type !== 'topic' || row.surface === 'around_you'
         || (!isPulseTopic(row.muted_entity_id) && !POST_TYPES.includes(row.muted_entity_id))) continue;
       const areaId = isPulseTopic(row.muted_entity_id) ? row.area_id || null : null;
       const key = `${row.muted_entity_id}|${areaId || ''}`;

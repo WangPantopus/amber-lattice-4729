@@ -3,8 +3,9 @@
 //  Pantopus
 //
 //  Resolves chat attachment URLs for native image loaders. Upload stores
-//  proxy paths like `/api/chat/files/:id`; loaders need an absolute origin
-//  and auth (Bearer header is not sent by AsyncImage — use ?token=).
+//  proxy paths like `/api/chat/files/:id`; loaders need an absolute origin,
+//  and every fetch of one goes through `download`, which sends the person's
+//  token in an Authorization header (never in the address).
 //
 
 import ImageIO
@@ -25,7 +26,8 @@ enum ChatMediaURL {
     private static let downloadSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
-        return URLSession(configuration: configuration)
+        // A redirect away from the API drops the Authorization header (`APIRedirectGuard`).
+        return URLSession(configuration: configuration, delegate: APIRedirectGuard.shared, delegateQueue: nil)
     }()
 
     static func isChatFile(_ url: URL) -> Bool {
@@ -52,14 +54,13 @@ enum ChatMediaURL {
         try? FileManager.default.removeItem(at: openedFilesFolder)
     }
 
-    /// Turn a stored attachment URL into something `AsyncImage` can fetch.
+    /// Turn a stored attachment URL into an absolute one for the loaders. The token never rides the address: a
+    /// chat file's fetch (`download`) sends it in its Authorization header.
     @MainActor
     static func resolve(
         raw: String?,
-        baseURL: URL = AppEnvironment.current.apiBaseURL,
-        accessToken: String? = nil
+        baseURL: URL = AppEnvironment.current.apiBaseURL
     ) -> URL? {
-        let token = accessToken ?? AuthManager.shared.accessToken
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
             return nil
         }
@@ -73,24 +74,31 @@ enum ChatMediaURL {
         }
         guard let absolute else { return nil }
 
-        // The token goes only to the API's own chat-file proxy. Message metadata
-        // comes from the sender, so a link to another host that merely has this
-        // path must load without it, or that host collects the viewer's token.
-        guard isSameOrigin(absolute, baseURL),
-              absolute.path.contains("/api/chat/files/"),
-              let trimmedToken = token?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !trimmedToken.isEmpty
+        // A `token` already in a chat file's address (message metadata comes from
+        // the sender) is dropped: the proxy reads the viewer's own header instead.
+        guard isSameOrigin(absolute, baseURL), absolute.path.hasPrefix("/api/chat/files/"),
+              var components = URLComponents(url: absolute, resolvingAgainstBaseURL: false),
+              let items = components.queryItems, items.contains(where: { $0.name == "token" })
         else {
             return absolute
         }
+        let kept = items.filter { $0.name != "token" }
+        components.queryItems = kept.isEmpty ? nil : kept
+        return components.url ?? absolute
+    }
 
-        var components = URLComponents(url: absolute, resolvingAgainstBaseURL: false)
-        var items = components?.queryItems ?? []
-        if !items.contains(where: { $0.name == "token" }) {
-            items.append(URLQueryItem(name: "token", value: trimmedToken))
+    /// The fetch of `url`. The token goes only to the API's own chat-file proxy, in the Authorization header,
+    /// renewed first when it is about to lapse; any other address loads without it, or its host would collect
+    /// the viewer's token. A redirect away from the API drops the header (`APIRedirectGuard`).
+    @MainActor
+    private static func request(for url: URL) async -> URLRequest {
+        var request = URLRequest(url: url)
+        guard isChatFile(url) else { return request }
+        await AuthManager.shared.refreshIfExpiringSoon()
+        if let token = AuthManager.shared.accessToken?.trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        components?.queryItems = items
-        return components?.url ?? absolute
+        return request
     }
 
     /// Timeline tiles request the bounded image variant; opening or saving a
@@ -165,9 +173,8 @@ enum ChatMediaURL {
     }
 
     /// Download a chat file into the temporary directory so QuickLook can
-    /// open it. The proxy redirects to a short-lived signed URL; the token
-    /// rides the query as it does for photos, so no Authorization header
-    /// follows the redirect to storage.
+    /// open it. The token rides the Authorization header (`request(for:)`);
+    /// a redirect to storage elsewhere goes without it.
     @MainActor
     static func download(raw: String, filename: String, mimeType: String?) async throws -> URL {
         let session = AuthManager.shared.requestSessionGeneration
@@ -183,7 +190,7 @@ enum ChatMediaURL {
             try bytes.write(to: target, options: [.atomic, .completeFileProtection])
             return target
         }
-        let (temporary, response) = try await downloadSession.download(from: url)
+        let (temporary, response) = try await downloadSession.download(for: request(for: url))
         defer { try? FileManager.default.removeItem(at: temporary) }
         // Sign-out clears opened files while a download may still be in flight.
         // Its late response must not recreate the previous account's bytes.

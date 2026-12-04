@@ -28,6 +28,7 @@ const { checkHomePermission } = require('../utils/homePermissions');
 const { getBusinessIdsWithPermissions } = require('../utils/businessPermissions');
 const { VERIFICATION_RANK } = require('../utils/businessConstants');
 const mailObjects = require('../services/mailObjectStorage');
+const mailPrivateMedia = require('../services/mailPrivateMedia');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const smsService = require('../services/smsService');
@@ -4872,17 +4873,24 @@ router.get('/:id/links', verifyToken, async (req, res) => {
   }
 });
 
+// The Home record each link target type names.
+const MAIL_LINK_TARGET_TABLES = { bill: 'HomeBill', issue: 'HomeIssue', package: 'HomePackage', document: 'HomeDocument', task: 'HomeTask' };
+
 router.post('/:id/links', verifyToken, validate(createMailLinkSchema), async (req, res) => {
   try {
     const { id } = req.params;
     const userId = req.user.id;
     const { targetType, targetId, createdBy = 'user' } = req.body;
 
-    const { data: mail, error: fetchError } = await supabaseAdmin
-      .from('Mail')
-      .select('id, recipient_user_id, recipient_home_id')
-      .eq('id', id)
-      .single();
+    const [{ data: mail, error: fetchError }, { data: target, error: targetError }, homeIds] = await Promise.all([
+      supabaseAdmin
+        .from('Mail')
+        .select('id, recipient_user_id, recipient_home_id')
+        .eq('id', id)
+        .single(),
+      supabaseAdmin.from(MAIL_LINK_TARGET_TABLES[targetType]).select('home_id').eq('id', targetId).maybeSingle(),
+      getAccessibleHomeIds(userId),
+    ]);
 
     if (fetchError || !mail) {
       return res.status(404).json({ error: 'Mail not found' });
@@ -4891,6 +4899,13 @@ router.post('/:id/links', verifyToken, validate(createMailLinkSchema), async (re
     const allowed = await canAccessMail(mail, userId);
     if (!allowed) {
       return res.status(403).json({ error: 'You do not have access to this mail' });
+    }
+
+    // A letter links only to a record of a Home whose mail the caller reads, and a Home letter only to its own Home's.
+    if (targetError) throw new Error(targetError.message);
+    if (!target || !homeIds.includes(target.home_id)
+      || (mail.recipient_home_id && target.home_id !== mail.recipient_home_id)) {
+      return res.status(404).json({ error: 'Link target not found' });
     }
 
     const link = await upsertMailLink({
@@ -4949,6 +4964,7 @@ router.get('/:id/object', verifyToken, async (req, res) => {
     if (!objectData) {
       return res.status(404).json({ error: 'Mail object not found' });
     }
+    await mailPrivateMedia.signLetterVoice(objectData.payload);
 
     // A letter sent as a business: see presentMailSender.
     const hideSender = sentAsBusiness(mail) && String(mail.sender_user_id) !== String(userId);
@@ -4971,10 +4987,26 @@ router.post('/send', verifyToken, validate(sendMailSchema), async (req, res) => 
     const senderId = req.user.id;
     let normalizedPayload;
 
+    // A voice postscript the sender keeps privately goes into the letter as its reference, signed again for each reader
+    // (services/mailPrivateMedia); an older public address is kept as sent.
+    const voice = req.body?.object?.payload?.voicePostscriptUri;
+    if (voice) {
+      try {
+        const reference = await mailPrivateMedia.referenceFor(voice, senderId, 'voice_postscript');
+        if (reference) req.body.object.payload.voicePostscriptUri = reference;
+      } catch (voiceErr) {
+        return res.status(voiceErr.status || 503).json({ error: voiceErr.message, code: voiceErr.status === 400 ? 'MAIL_SEND_INVALID' : 'MAIL_UNAVAILABLE' });
+      }
+    }
+
     try {
       normalizedPayload = normalizeSendMailPayload(req.body, senderId);
     } catch (normalizeErr) {
       return res.status(400).json({ error: normalizeErr.message || "This mail can't be sent as it is. Check it and try again.", code: 'MAIL_SEND_INVALID' });
+    }
+    // The row's quick-access copy (mail_extracted) never carries the private reference: lists answer that copy unsigned.
+    if (mailPrivateMedia.isReference(normalizedPayload.extractedData?.voicePostscriptUri)) {
+      delete normalizedPayload.extractedData.voicePostscriptUri;
     }
 
     const {
@@ -6662,6 +6694,10 @@ router.get('/earnings/history', verifyToken, async (req, res) => {
 router.post('/campaigns', verifyToken, validate(createCampaignSchema), async (req, res) => {
   try {
     const userId = req.user.id;
+    // A campaign belongs to a business account; a personal account can't create one.
+    if (req.user.accountType !== 'business') {
+      return res.status(403).json({ error: 'Ad campaigns are for business accounts.', code: 'BUSINESS_ACCOUNT_REQUIRED' });
+    }
     const {
       name,
       description,

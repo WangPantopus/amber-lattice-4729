@@ -53,13 +53,11 @@
  *   GET    /public/:username                          — Public business profile (no auth)
  */
 
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 // Bills from business invoices in the payer's Mail (Mail tab, SRV-7).
-const invoiceBills = require('../services/invoiceBills');
-const { recordBusinessContact } = require('../services/businessCustomers');
 const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
@@ -85,16 +83,20 @@ const {
   writeAuditLog,
   BUSINESS_ROLE_RANK,
 } = require('../utils/businessPermissions');
-const { RESERVED_USERNAMES, ENTITY_TYPES, VERIFICATION_STATUSES, getPublishRequirements } = require('../utils/businessConstants');
+const { RESERVED_USERNAMES, ENTITY_TYPES, VERIFICATION_STATUSES } = require('../utils/businessConstants');
 const { applyEntityTypeSideEffects } = require('../services/businessEntityService');
 const stripeService = require('../stripe/stripeService');
-const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { calculateAndStoreCompleteness, calculateProfileCompleteness } = require('../utils/businessCompleteness');
 const { shouldBlockCoordinateOverwrite } = require('../utils/verifiedCoordinateGuard');
 const { generateNewBusinessSignal } = require('../services/businessSignalService');
 const membershipService = require('../services/businessMembershipService');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
+const {
+  internalBusinessEmail, isInternalBusinessEmail, businessContactEmail,
+} = require('../services/businessClaim/internalEmail');
+const { trustFor } = require('../services/businessClaim/trust');
+const { withoutServerKeys, keepServerKeys } = require('../services/businessClaim/attributes');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
 
 
@@ -162,7 +164,17 @@ const addressValidationLimiter = rateLimit({
 });
 
 
+// A value placed in an .or() filter goes in double quotes with `\` and `"` escaped, so a comma, parenthesis, quote or
+// period in what someone typed stays part of the value instead of ending the filter.
+function quotedFilterValue(value) {
+  return `"${String(value).replace(/[\\"]/g, (ch) => `\\${ch}`)}"`;
+}
+
 // ============ VALIDATION SCHEMAS ============
+
+// A business's website is a web address: only http and https links are saved (pages show it as a link). Values saved
+// before this read as they are.
+const websiteUrl = () => Joi.string().uri().pattern(/^https?:\/\//i);
 
 const createBusinessSchema = Joi.object({
   username: Joi.string().pattern(/^[a-z0-9_]+$/).min(3).max(30).required()
@@ -173,7 +185,7 @@ const createBusinessSchema = Joi.object({
   categories: Joi.array().items(Joi.string().max(50)).max(10).optional(),
   description: Joi.string().max(5000).optional().allow('', null),
   public_phone: Joi.string().max(20).optional().allow('', null),
-  website: Joi.string().uri().max(500).optional().allow('', null),
+  website: websiteUrl().max(500).optional().allow('', null),
 });
 
 const updateBusinessSchema = Joi.object({
@@ -183,7 +195,7 @@ const updateBusinessSchema = Joi.object({
   description: Joi.string().max(5000).allow('', null),
   public_email: Joi.string().email().allow('', null),
   public_phone: Joi.string().max(20).allow('', null),
-  website: Joi.string().uri().max(500).allow('', null),
+  website: websiteUrl().max(500).allow('', null),
   social_links: Joi.object(),
   founded_year: Joi.number().integer().min(1800).max(2100).allow(null),
   employee_count: Joi.string().max(30).allow('', null),
@@ -545,6 +557,7 @@ function wizardAddressRefusal(verdict) {
 // person and not yet published. The create then answers as the first one did, so the app goes on to its logo and
 // publish steps instead of being told its own username is taken.
 const REPEAT_CREATE_WINDOW_MS = 30 * 60 * 1000;
+const foldEmail = (value) => String(value ?? '').trim().toLowerCase();
 async function findOwnRepeatCreate(actorId, { username, name, email }) {
   const { data: account } = await supabaseAdmin
     .from('User')
@@ -552,10 +565,12 @@ async function findOwnRepeatCreate(actorId, { username, name, email }) {
     .eq('username', username)
     .eq('account_type', 'business')
     .maybeSingle();
-  // The create stores both as sent; a retyped retry may differ in outer spaces or the email's case.
+  // The create stores both as sent; a retyped retry may differ in outer spaces or the email's case. A business made
+  // with the owner's own email has an internal account email; its typed email is the profile's public email.
   const sameName = String(account?.name ?? '').trim() === String(name).trim();
-  const sameEmail = String(account?.email ?? '').trim().toLowerCase() === String(email).trim().toLowerCase();
-  if (!account || !sameName || !sameEmail
+  const sameEmail = foldEmail(account?.email) === foldEmail(email);
+  const internal = isInternalBusinessEmail(account?.email);
+  if (!account || !sameName || (!sameEmail && !internal)
     || Date.now() - new Date(account.created_at).getTime() > REPEAT_CREATE_WINDOW_MS) return null;
   const { data: owner } = await supabaseAdmin
     .from('BusinessTeam')
@@ -569,11 +584,47 @@ async function findOwnRepeatCreate(actorId, { username, name, email }) {
   if (!owner) return null;
   const { data: profile } = await supabaseAdmin
     .from('BusinessProfile')
-    .select('is_published, primary_location_id')
+    .select('is_published, primary_location_id, public_email')
     .eq('business_user_id', account.id)
     .maybeSingle();
   if (!profile || profile.is_published) return null;
+  // (The public email is still internal for a moment while the first create finishes writing it.)
+  if (!sameEmail && foldEmail(profile.public_email) !== foldEmail(email)
+    && !isInternalBusinessEmail(profile.public_email)) return null;
   return { id: account.id, locationId: profile.primary_location_id || null };
+}
+
+// The create's email step. The owner's own account email is theirs (User.email is unique), so a business made with it
+// gets an internal, non-login account email and keeps the typed email as its public contact; until December 2026 this
+// answered 409 EMAIL_IS_PERSONAL. Another account's email is still refused. Answers { accountEmail } or { refusal }.
+async function businessAccountEmail(actorId, email) {
+  const { data: existingEmail } = await supabaseAdmin
+    .from('User').select('id').eq('email', email).maybeSingle();
+  if (!existingEmail) return { accountEmail: email, personal: false };
+  if (existingEmail.id === actorId) {
+    // A placeholder until the business has its id; adoptPublicEmail renames it to biz+<business id>.
+    return { accountEmail: internalBusinessEmail(randomUUID()), personal: true };
+  }
+  return { refusal: { status: 409, error: 'Email already in use by another account', code: 'EMAIL_TAKEN' } };
+}
+
+// After a create with the owner's own email: the typed email becomes the public contact (the RPC wrote the internal
+// one there), and the account email becomes biz+<business id>. The public email goes first, tried twice: it is what
+// the business page shows.
+async function adoptPublicEmail(businessUserId, email) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { error } = await supabaseAdmin
+      .from('BusinessProfile')
+      .update({ public_email: email })
+      .eq('business_user_id', businessUserId);
+    if (!error) break;
+    logger.error('Business public email not saved after create', { businessUserId, attempt, error: error.message });
+  }
+  const { error } = await supabaseAdmin
+    .from('User')
+    .update({ email: internalBusinessEmail(businessUserId) })
+    .eq('id', businessUserId);
+  if (error) logger.warn('Business internal email not renamed after create', { businessUserId, error: error.message });
 }
 
 // An identical create that started at the same moment can win the username (23505 from the RPC); its rows are
@@ -651,28 +702,17 @@ router.post('/', verifyToken, validate(createBusinessSchema), async (req, res) =
       return res.status(409).json({ error: 'Username already taken', code: 'USERNAME_TAKEN' });
     }
 
-    // 4) Check email uniqueness with better UX
-    const { data: existingEmail } = await supabaseAdmin
-      .from('User')
-      .select('id')
-      .eq('email', email)
-      .maybeSingle();
-
-    if (existingEmail) {
-      if (existingEmail.id === actorId) {
-        return res.status(409).json({
-          error: 'This email is already used by your personal account. Try a business-specific email like hello@yourbusiness.com',
-          code: 'EMAIL_IS_PERSONAL',
-        });
-      }
-      return res.status(409).json({ error: 'Email already in use by another account', code: 'EMAIL_TAKEN' });
+    // 4) The account email: the typed one, or an internal one when it is the owner's own account email
+    const emailStep = await businessAccountEmail(actorId, email);
+    if (emailStep.refusal) {
+      return res.status(emailStep.refusal.status).json({ error: emailStep.refusal.error, code: emailStep.refusal.code });
     }
 
     // 5) Atomic creation via RPC
     const { data, error: rpcErr } = await supabaseAdmin.rpc('create_business_transaction', {
       p_username: username,
       p_name: name,
-      p_email: email,
+      p_email: emailStep.accountEmail,
       p_business_type: business_type || 'for_profit',
       p_categories: categories || [],
       p_description: description || null,
@@ -692,6 +732,7 @@ router.post('/', verifyToken, validate(createBusinessSchema), async (req, res) =
     }
 
     const businessUserId = data.business_user_id;
+    if (emailStep.personal) await adoptPublicEmail(businessUserId, email);
     await bootstrapOwnerSeat(businessUserId, actorId);
 
     // 6a) Apply entity-type side effects (fee override, nonprofit flags)
@@ -739,7 +780,7 @@ const createBusinessFullSchema = Joi.object({
   categories: Joi.array().items(Joi.string().max(50)).max(10).optional(),
   description: Joi.string().max(2000).allow('', null).optional(),
   public_phone: Joi.string().max(30).allow('', null).optional(),
-  website: Joi.string().max(200).allow('', null).optional(),
+  website: websiteUrl().max(200).allow('', null).optional(),
   // Optional location
   location: Joi.object({
     label: Joi.string().max(100).optional(),
@@ -799,14 +840,10 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
       return res.status(409).json({ error: 'Username already taken', code: 'USERNAME_TAKEN' });
     }
 
-    // 4) Email uniqueness
-    const { data: existingEmail } = await supabaseAdmin
-      .from('User').select('id').eq('email', email).maybeSingle();
-    if (existingEmail) {
-      if (existingEmail.id === actorId) {
-        return res.status(409).json({ error: 'This email is already used by your personal account. Try a business-specific email.', code: 'EMAIL_IS_PERSONAL' });
-      }
-      return res.status(409).json({ error: 'Email already in use by another account', code: 'EMAIL_TAKEN' });
+    // 4) The account email: the typed one, or an internal one when it is the owner's own account email
+    const emailStep = await businessAccountEmail(actorId, email);
+    if (emailStep.refusal) {
+      return res.status(emailStep.refusal.status).json({ error: emailStep.refusal.error, code: emailStep.refusal.code });
     }
 
     // 5) Build hours JSON for RPC (pass as plain array — Supabase serialises to jsonb)
@@ -843,7 +880,7 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
     const { data, error: rpcErr } = await supabaseAdmin.rpc('create_business_full', {
       p_username: username,
       p_name: name,
-      p_email: email,
+      p_email: emailStep.accountEmail,
       p_business_type: business_type || 'for_profit',
       p_categories: categories || [],
       p_description: description || null,
@@ -870,6 +907,7 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
     }
 
     const businessUserId = data.business_user_id;
+    if (emailStep.personal) await adoptPublicEmail(businessUserId, email);
     await bootstrapOwnerSeat(businessUserId, actorId);
 
     // 7) Post-creation side effects (fire-and-forget)
@@ -983,7 +1021,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
       // mark reads it too. The identity tier stays for older app builds, which read only that.
       const { data: profileData } = await supabaseAdmin
         .from('BusinessProfile')
-        .select('business_user_id, business_type, categories, is_published, logo_file_id, banner_file_id, description, identity_verification_tier, verification_status')
+        .select('business_user_id, business_type, categories, is_published, logo_file_id, banner_file_id, description, identity_verification_tier, verification_status, public_email')
         .in('business_user_id', businessIds);
       profiles = profileData || [];
     }
@@ -1071,6 +1109,12 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
       }
     }
 
+    // A business made with its owner's own email shows that email, not its internal account address.
+    for (const m of (memberships || [])) {
+      if (m.business && isInternalBusinessEmail(m.business.email)) {
+        m.business = { ...m.business, email: businessContactEmail(m.business.email, profileMap[m.business_user_id]?.public_email) };
+      }
+    }
     const businesses = (memberships || []).map(m => ({
       ...m,
       profile: profileMap[m.business_user_id] || null,
@@ -1110,8 +1154,8 @@ router.get('/discover', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Query must be at least 2 characters' });
     }
 
-    const fullSearchTerm = `%${escapeIlike(queryText)}%`;
-    const broadSearchTerm = `%${escapeIlike(primaryToken)}%`;
+    const fullSearchTerm = quotedFilterValue(`%${escapeIlike(queryText)}%`);
+    const broadSearchTerm = quotedFilterValue(`%${escapeIlike(primaryToken)}%`);
     const candidateLimit = Math.min(Math.max((safeOffset + safeLimit) * 8, 80), 400);
 
     // 1) Candidate business users
@@ -1245,7 +1289,7 @@ const PRIVATE_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_o
 function publicBusinessUser(user) {
   const out = {};
   for (const field of PUBLIC_BUSINESS_USER_FIELDS) if (user[field] !== undefined) out[field] = user[field];
-  if (user.show_email) out.email = user.email;
+  if (user.show_email && !isInternalBusinessEmail(user.email)) out.email = user.email;
   if (user.show_phone) out.phone_number = user.phone_number;
   return out;
 }
@@ -1303,6 +1347,7 @@ router.get('/:businessId', verifyToken, async (req, res) => {
       if (profile) {
         publicProfile = { ...profile };
         for (const field of PRIVATE_PROFILE_FIELDS) delete publicProfile[field];
+        if (publicProfile.attributes) publicProfile.attributes = withoutServerKeys(publicProfile.attributes);
         publicProfile.primary_location = publicLocations.find((l) => l.is_primary) || publicLocations[0] || null;
       }
       return res.json({
@@ -1324,6 +1369,9 @@ router.get('/:businessId', verifyToken, async (req, res) => {
     if (profile) {
       profile.primary_location = (locations || []).find(l => l.is_primary) || (locations || [])[0] || null;
     }
+
+    // A business made with its owner's own email shows that email, not its internal account address.
+    if (isInternalBusinessEmail(bizUser.email)) bizUser.email = businessContactEmail(bizUser.email, profile?.public_email);
 
     res.json({
       business: bizUser,
@@ -1413,6 +1461,11 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     ];
 
     const completedCount = checklist.filter((c) => c.done).length;
+
+    // A business made with its owner's own email shows that email, not its internal account address.
+    if (bizUser && isInternalBusinessEmail(bizUser.email)) {
+      bizUser.email = businessContactEmail(bizUser.email, profile?.public_email);
+    }
 
     res.json({
       business: bizUser,
@@ -1506,114 +1559,12 @@ router.patch('/:businessId', verifyToken, validate(updateBusinessSchema), async 
       }
     }
 
-    // Handle publish timestamp + validation
+    // Publishing through this route follows POST /:businessId/publish, the door every app's Publish button uses: no
+    // hard requirements. This route used to refuse until the profile met getPublishRequirements, which asks for a
+    // map-pinned location that the create wizard's location never has and this route can't set, so the web
+    // dashboard's Publish button stopped a business the wizard published fine. The requirements stay as guidance
+    // (the draft reminder, profile completeness).
     if (profileFields.is_published === true) {
-      // Check if business is not currently published — validate requirements
-      const { data: currentProfile } = await supabaseAdmin
-        .from('BusinessProfile')
-        .select('is_published, description, categories, business_type, service_area')
-        .eq('business_user_id', businessId)
-        .single();
-
-      if (currentProfile && !currentProfile.is_published) {
-        const entityType = currentProfile.business_type || 'for_profit';
-        const requirements = getPublishRequirements(entityType);
-
-        const { data: geoLocations } = await supabaseAdmin
-          .from('BusinessLocation')
-          .select('id, location')
-          .eq('business_user_id', businessId)
-          .eq('is_active', true);
-
-        const missing = [];
-
-        for (const req of requirements) {
-          switch (req.check) {
-            case 'description_length':
-              if (!currentProfile.description || currentProfile.description.length < 50) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-
-            case 'categories_non_empty':
-              if (!Array.isArray(currentProfile.categories) || currentProfile.categories.length === 0) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-
-            case 'geocoded_location':
-              if (!(geoLocations || []).some((l) => l.location !== null)) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-
-            case 'geocoded_location_or_service_area': {
-              const hasGeo = (geoLocations || []).some((l) => l.location !== null);
-              const sa = currentProfile.service_area;
-              const hasServiceArea = sa && typeof sa === 'object' &&
-                ((Array.isArray(sa) && sa.length > 0) ||
-                 (!Array.isArray(sa) && Object.keys(sa).length > 0));
-              if (!hasGeo && !hasServiceArea) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-            }
-
-            case 'catalog_item': {
-              const { count: catCount } = await supabaseAdmin
-                .from('BusinessCatalogItem')
-                .select('id', { count: 'exact', head: true })
-                .eq('business_user_id', businessId)
-                .eq('status', 'active');
-              if ((catCount || 0) === 0) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-            }
-
-            case 'catalog_or_donation_item': {
-              const { count: anyCount } = await supabaseAdmin
-                .from('BusinessCatalogItem')
-                .select('id', { count: 'exact', head: true })
-                .eq('business_user_id', businessId)
-                .eq('status', 'active');
-              if ((anyCount || 0) === 0) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-            }
-
-            case 'future_special_hours': {
-              const today = new Date().toISOString().slice(0, 10);
-              const locationIds = (geoLocations || []).map(l => l.id);
-              let hasFuture = false;
-              if (locationIds.length > 0) {
-                const { count: shCount } = await supabaseAdmin
-                  .from('BusinessSpecialHours')
-                  .select('id', { count: 'exact', head: true })
-                  .in('location_id', locationIds)
-                  .gte('date', today);
-                hasFuture = (shCount || 0) > 0;
-              }
-              if (!hasFuture) {
-                missing.push({ key: req.key, label: req.label });
-              }
-              break;
-            }
-          }
-        }
-
-        if (missing.length > 0) {
-          return res.status(400).json({
-            error: 'Profile is not ready to publish',
-            code: 'PUBLISH_REQUIREMENTS_NOT_MET',
-            missing: missing.map(m => m.key),
-            missing_details: missing,
-            message: 'Please complete: ' + missing.map(m => m.label).join(', '),
-          });
-        }
-      }
-
       profileFields.published_at = new Date().toISOString();
     }
 
@@ -1640,6 +1591,21 @@ router.patch('/:businessId', verifyToken, validate(updateBusinessSchema), async 
         .eq('business_user_id', businessId)
         .maybeSingle();
       previousType = current?.business_type || null;
+    }
+
+    // The attributes a proof and the business file keep (catalog_ids, claim, file_overrides) are the server's: a
+    // client's attributes replace the rest and never set or clear those.
+    if (profileFields.attributes !== undefined) {
+      const { data: current, error: attributesError } = await supabaseAdmin
+        .from('BusinessProfile')
+        .select('attributes')
+        .eq('business_user_id', businessId)
+        .maybeSingle();
+      if (attributesError) {
+        logger.error('Error reading business attributes', { error: attributesError.message });
+        return res.status(500).json({ error: 'Failed to update profile' });
+      }
+      profileFields.attributes = keepServerKeys(current?.attributes, profileFields.attributes);
     }
 
     // Update BusinessProfile
@@ -2982,7 +2948,8 @@ router.post('/:businessId/catalog/items/reorder', verifyToken, async (req, res) 
 
 /**
  * POST /:businessId/catalog/:itemId/donate — Create a donation payment intent
- * Body: { amount_cents: number, donor_user_id?: string }
+ * Body: { amount_cents: number }. The donor is always the signed-in person; a donor_user_id that older clients send
+ * is accepted and not used.
  */
 const donateSchema = Joi.object({
   amount_cents: Joi.number().integer().min(100).required()
@@ -3004,7 +2971,7 @@ router.post('/:businessId/catalog/:itemId/donate', verifyToken, validate(donateS
     if (!CATALOG_CHECKOUT_ENABLED) return refuseCatalogCheckout(res);
     const { businessId, itemId } = req.params;
     const userId = req.user.id;
-    const { amount_cents, donor_user_id } = req.body;
+    const { amount_cents } = req.body;
 
     // Fetch catalog item and confirm it's a donation kind
     const { data: item, error: itemErr } = await supabaseAdmin
@@ -3028,7 +2995,7 @@ router.post('/:businessId/catalog/:itemId/donate', verifyToken, validate(donateS
 
     // Create payment intent
     const result = await stripeService.createPaymentIntentForGig({
-      payerId: donor_user_id || userId,
+      payerId: userId,
       payeeId: businessId,
       gigId: null,
       amount: amount_cents,
@@ -3408,15 +3375,22 @@ router.delete('/:businessId/pages/:pageId', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'No permission to manage pages' });
     }
 
-    // Don't delete default page
-    const { data: page } = await supabaseAdmin
+    // Only this business's page, and never its default page
+    const { data: page, error: pageErr } = await supabaseAdmin
       .from('BusinessPage')
       .select('is_default')
       .eq('id', pageId)
       .eq('business_user_id', businessId)
-      .single();
+      .maybeSingle();
 
-    if (page?.is_default) {
+    if (pageErr) {
+      logger.error('Error reading page to delete', { error: pageErr.message });
+      return res.status(500).json({ error: 'Failed to delete page' });
+    }
+    if (!page) {
+      return res.status(404).json({ error: 'Page not found' });
+    }
+    if (page.is_default) {
       return res.status(400).json({ error: 'Cannot delete the default page' });
     }
 
@@ -3700,18 +3674,31 @@ router.get('/:businessId/pages/:pageId/revisions', verifyToken, async (req, res)
       return res.status(403).json({ error: 'No access' });
     }
 
-    const { data: revisions, error } = await supabaseAdmin
-      .from('BusinessPageRevision')
-      .select(`
-        id, page_id, revision, published_at, notes,
-        publisher:published_by (id, username, name, profile_picture_url)
-      `)
-      .eq('page_id', pageId)
-      .order('revision', { ascending: false });
+    // Only this business's page: the page and its revisions are read side by side, and nothing is answered
+    // unless the page is the business's.
+    const [{ data: page, error: pageErr }, { data: revisions, error }] = await Promise.all([
+      supabaseAdmin
+        .from('BusinessPage')
+        .select('id')
+        .eq('id', pageId)
+        .eq('business_user_id', businessId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('BusinessPageRevision')
+        .select(`
+          id, page_id, revision, published_at, notes,
+          publisher:published_by (id, username, name, profile_picture_url)
+        `)
+        .eq('page_id', pageId)
+        .order('revision', { ascending: false }),
+    ]);
 
-    if (error) {
-      logger.error('Error fetching revisions', { error: error.message });
+    if (pageErr || error) {
+      logger.error('Error fetching revisions', { error: (pageErr || error).message });
       return res.status(500).json({ error: 'Failed to fetch revisions' });
+    }
+    if (!page) {
+      return res.status(404).json({ error: 'Page not found' });
     }
 
     // The teammate who published goes by their Local Profile, as the team list names them.
@@ -3739,28 +3726,28 @@ router.post('/:businessId/pages/:pageId/revisions/:rev/restore', verifyToken, as
       return res.status(403).json({ error: 'No permission to edit pages' });
     }
 
-    // Get the revision snapshot
-    const { data: revision, error: revErr } = await supabaseAdmin
-      .from('BusinessPageRevision')
-      .select('blocks_snapshot')
-      .eq('page_id', pageId)
-      .eq('revision', revisionNum)
-      .single();
-
-    if (revErr || !revision) {
-      return res.status(404).json({ error: 'Revision not found' });
-    }
-
-    // Get current page state
-    const { data: page } = await supabaseAdmin
-      .from('BusinessPage')
-      .select('draft_revision, published_revision')
-      .eq('id', pageId)
-      .eq('business_user_id', businessId)
-      .single();
+    // The current page state (only this business's page) and the revision snapshot, read side by side; the page
+    // is checked first, so another business's revision is never used.
+    const [{ data: page }, { data: revision, error: revErr }] = await Promise.all([
+      supabaseAdmin
+        .from('BusinessPage')
+        .select('draft_revision, published_revision')
+        .eq('id', pageId)
+        .eq('business_user_id', businessId)
+        .single(),
+      supabaseAdmin
+        .from('BusinessPageRevision')
+        .select('blocks_snapshot')
+        .eq('page_id', pageId)
+        .eq('revision', revisionNum)
+        .single(),
+    ]);
 
     if (!page) {
       return res.status(404).json({ error: 'Page not found' });
+    }
+    if (revErr || !revision) {
+      return res.status(404).json({ error: 'Revision not found' });
     }
 
     // Bump draft revision to avoid overwriting published blocks
@@ -3830,7 +3817,7 @@ router.post('/:businessId/pages/:pageId/revisions/:rev/restore', verifyToken, as
 /**
  * GET /public/:username — Public business profile
  */
-router.get('/public/:username', async (req, res) => {
+router.get('/public/:username', optionalAuth, async (req, res) => {
   try {
     const { username } = req.params;
 
@@ -3846,7 +3833,7 @@ router.get('/public/:username', async (req, res) => {
       return res.status(404).json({ error: 'Business not found' });
     }
     // The account email is public only when the business says so; public_email is the contact address.
-    if (!bizUser.show_email) delete bizUser.email;
+    if (!bizUser.show_email || isInternalBusinessEmail(bizUser.email)) delete bizUser.email;
     delete bizUser.show_email;
 
     // Get published profile
@@ -3860,6 +3847,8 @@ router.get('/public/:username', async (req, res) => {
     if (!profile) {
       return res.status(404).json({ error: 'Business profile not published' });
     }
+    // The server's own attributes (proofs, the owner's business-file answers) are never public.
+    if (profile.attributes) profile.attributes = withoutServerKeys(profile.attributes);
 
     // Get active locations, as anyone outside the business may see them
     const { data: locationRows } = await supabaseAdmin
@@ -3936,6 +3925,9 @@ router.get('/public/:username', async (req, res) => {
     // No home field (county, verification tier) goes on this public page. A sole-proprietor residency badge, if
     // one is built, should be a server-computed boolean only (Stream 1, 2026-09-30).
 
+    // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer).
+    const trust = await trustFor(bizUser.id, req.user || null);
+
     res.json({
       business: bizUser,
       profile,
@@ -3948,6 +3940,7 @@ router.get('/public/:username', async (req, res) => {
       } : null,
       catalog: featuredItems || [],
       founding_slot: foundingSlot,
+      ...(trust || {}),
     });
   } catch (err) {
     logger.error('Public business profile error', { error: err.message, username: req.params.username });
@@ -4774,7 +4767,7 @@ async function requirePrimaryOwner(req, res, deniedMessage) {
   const { businessId } = req.params;
   const userId = req.user.id;
 
-  const access = await checkBusinessPermission(businessId, userId, 'payments.manage');
+  const access = await checkBusinessPermission(businessId, userId, 'finance.manage');
   if (!access.hasAccess || !access.isOwner) {
     res.status(403).json({ error: deniedMessage });
     return null;
@@ -4921,893 +4914,7 @@ router.post('/:businessId/stripe/dashboard-link', verifyToken, async (req, res) 
 });
 
 // ============ BUSINESS INVOICES ============
-// IMPORTANT: Literal routes (/invoices/received, /invoices/:id/pay, /invoices/:id)
-// must be defined BEFORE parameterized routes (/:businessId/invoices) to prevent
-// Express from matching "invoices" as a businessId parameter.
-
-// A card payment of one invoice: Stripe takes at least $0.50 and at most $999,999.99 per charge in USD. An invoice
-// outside that could be sent but never paid, so it is refused when it is created.
-const MIN_INVOICE_CENTS = 50;
-const MAX_INVOICE_CENTS = 99_999_999;
-
-const createInvoiceSchema = Joi.object({
-  recipient_user_id: Joi.string().uuid().required(),
-  gig_id: Joi.string().uuid().allow(null).optional(),
-  line_items: Joi.array().items(Joi.object({
-    description: Joi.string().max(255).required(),
-    amount_cents: Joi.number().integer().positive().required(),
-    quantity: Joi.number().integer().min(1).max(10_000).default(1),
-  })).min(1).max(50).required(),
-  due_date: Joi.date().iso().allow(null).optional(),
-  memo: Joi.string().max(1000).allow('', null).optional(),
-  client_request_id: Joi.string().uuid().optional(),
-});
-
-/**
- * GET /invoices/received — List invoices received by the current user
- * Must be defined before /:businessId/invoices to avoid "invoices" matching as businessId.
- */
-router.get('/invoices/received', verifyToken, async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const page = Math.max(1, parseInt(req.query.page) || 1);
-    const pageSize = Math.min(50, Math.max(1, parseInt(req.query.page_size) || 20));
-
-    const { data: invoices, error, count } = await supabaseAdmin
-      .from('BusinessInvoice')
-      .select('*, business:business_user_id(id, name, username, profile_picture_url)', { count: 'exact' })
-      .eq('recipient_user_id', userId)
-      .in('status', ['sent', 'viewed', 'overdue', 'paid'])
-      // A check at a plan (Plans for the holidays B5) is paid on the plan, never listed as an invoice.
-      .is('plan_post_id', null)
-      .order('created_at', { ascending: false })
-      .range((page - 1) * pageSize, page * pageSize - 1);
-
-    if (error) {
-      logger.error('List received invoices error', { error: error.message });
-      return res.status(500).json({ error: 'Failed to fetch invoices' });
-    }
-
-    res.json({
-      invoices: invoices || [],
-      pagination: { page, page_size: pageSize, total: count || 0 },
-    });
-  } catch (err) {
-    logger.error('List received invoices error', { error: err.message });
-    res.status(500).json({ error: 'Failed to fetch invoices', code: 'INTERNAL_ERROR' });
-  }
-});
-
-/**
- * GET /invoices/:invoiceId — Get a single invoice (recipient view)
- * Returns the invoice if the caller is the recipient.
- * Must be defined before /:businessId/invoices/:invoiceId.
- */
-router.get('/invoices/:invoiceId', verifyToken, async (req, res) => {
-  try {
-    const { invoiceId } = req.params;
-    const userId = req.user.id;
-
-    const { data: invoice, error } = await supabaseAdmin
-      .from('BusinessInvoice')
-      .select('*, business:business_user_id(id, name, username, profile_picture_url)')
-      .eq('id', invoiceId)
-      .eq('recipient_user_id', userId)
-      .maybeSingle();
-
-    if (error || !invoice) {
-      return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
-    }
-
-    // Opening the recipient detail is the view event. A conditional update must
-    // never turn a concurrently paid or voided invoice back into a payable one.
-    if (invoice.status === 'sent') {
-      const { error: viewError } = await supabaseAdmin
-        .from('BusinessInvoice')
-        .update({ status: 'viewed' })
-        .eq('id', invoiceId)
-        .eq('recipient_user_id', userId)
-        .eq('status', 'sent');
-      if (viewError) {
-        logger.error('Record invoice view error', { error: viewError.message });
-        return res.status(500).json({ error: 'Failed to open invoice', code: 'INTERNAL_ERROR' });
-      }
-      const { data: current, error: currentError } = await supabaseAdmin
-        .from('BusinessInvoice')
-        .select('status')
-        .eq('id', invoiceId)
-        .eq('recipient_user_id', userId)
-        .single();
-      if (currentError || !current) {
-        return res.status(500).json({ error: 'Failed to open invoice', code: 'INTERNAL_ERROR' });
-      }
-      invoice.status = current.status;
-    }
-
-    res.json({ invoice });
-  } catch (err) {
-    logger.error('Get received invoice error', { error: err.message });
-    res.status(500).json({ error: 'Failed to fetch invoice', code: 'INTERNAL_ERROR' });
-  }
-});
-
-/**
- * POST /invoices/:invoiceId/pay — Pay an invoice (called by recipient)
- * Must be defined before /:businessId/invoices.
- *
- * Payment flow:
- *   1. Validate invoice is payable and caller is recipient.
- *   2. Create Stripe PaymentIntent (not yet captured).
- *   3. Store the PI reference on the invoice (status stays "viewed").
- *   4. Return client_secret so the client can confirm payment.
- *   5. On successful Stripe webhook (payment_intent.succeeded), a
- *      separate handler marks the invoice as "paid". If no webhook
- *      handler exists yet the client should call a confirm endpoint.
- */
-router.post('/invoices/:invoiceId/pay', verifyToken, async (req, res) => {
-  try {
-    const { invoiceId } = req.params;
-    const userId = req.user.id;
-    const { payment_method_id } = req.body;
-
-    // Fetch invoice
-    const { data: invoice, error: fetchErr } = await supabaseAdmin
-      .from('BusinessInvoice')
-      .select('*')
-      .eq('id', invoiceId)
-      .maybeSingle();
-
-    if (fetchErr || !invoice) {
-      return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
-    }
-
-    // A check at a plan (Plans for the holidays B5) is paid only on the plan, with its deal and tip.
-    if (invoice.plan_post_id) {
-      return res.status(409).json({ error: 'Pay this check from its plan.', code: 'PLAN_CHECK' });
-    }
-
-    // Only the recipient can pay
-    if (invoice.recipient_user_id !== userId) {
-      return res.status(403).json({ error: 'Only the invoice recipient can pay', code: 'NOT_RECIPIENT' });
-    }
-
-    // Check payable status
-    if (invoice.status === 'void') {
-      return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
-    }
-    if (invoice.status === 'paid') {
-      return res.status(400).json({ error: 'This invoice has already been paid', code: 'ALREADY_PAID' });
-    }
-    if (!['sent', 'viewed', 'overdue'].includes(invoice.status)) {
-      return res.status(400).json({ error: 'Invoice is not payable', code: 'NOT_PAYABLE' });
-    }
-
-    // One payment per invoice. A repeated or retried Pay continues the invoice's payment instead of
-    // starting another, which could leave a second hold on the payer's card for days.
-    if (invoice.payment_id && invoice.stripe_payment_intent_id) {
-      let paymentStatus;
-      let intent;
-      try {
-        paymentStatus = await captureInvoicePayment(invoice.payment_id);
-        if (!INVOICE_PAID_PAYMENT_STATES.has(paymentStatus)) {
-          intent = await stripeService.retrievePaymentIntent(invoice.stripe_payment_intent_id);
-        }
-      } catch (err) {
-        logger.warn('Invoice pay: payment check failed', { invoiceId, error: err.message });
-        return res.status(503).json({
-          error: "We couldn't check this payment. Please try again in a moment.",
-          code: 'PAYMENT_CHECK_FAILED',
-        });
-      }
-      if (!intent) {
-        // The payer already paid, but the confirm never arrived (say, the app closed mid-payment).
-        await markInvoicePaid(invoiceId);
-        return res.status(409).json({ error: 'This invoice has already been paid', code: 'ALREADY_PAID' });
-      }
-      if (RESUMABLE_INTENT_STATUSES.has(intent.status)) {
-        if (intent.amount === invoice.total_cents && intent.client_secret) {
-          return res.json({
-            client_secret: intent.client_secret,
-            payment_intent_id: intent.id,
-            payment_id: invoice.payment_id,
-            amount_cents: invoice.total_cents,
-            fee_cents: invoice.fee_cents,
-          });
-        }
-      } else if (intent.status !== 'canceled') {
-        // Authorized, processing or taken: never start a second payment beside it.
-        return res.status(409).json({
-          error: 'This payment is still being processed. Check back in a moment.',
-          code: 'PAYMENT_IN_PROGRESS',
-        });
-      }
-      // Canceled, or the total changed since it started: a new payment below.
-    }
-
-    // Invoices sent before the limits existed can sit outside what a card can pay; Stripe would refuse the charge.
-    if (invoice.total_cents < MIN_INVOICE_CENTS || invoice.total_cents > MAX_INVOICE_CENTS) {
-      return res.status(409).json({
-        error: "This invoice's amount is outside what a card payment can cover. Ask the business to send a new invoice.",
-        code: 'INVOICE_AMOUNT_UNPAYABLE',
-      });
-    }
-
-    // A business whose own payout account Stripe has enabled is paid itself; otherwise its primary owner's wallet
-    // receives the money (see getBusinessPrimaryOwnerId). With nobody to receive it, nothing is charged.
-    const ownerId = await getBusinessPrimaryOwnerId(invoice.business_user_id);
-    if (!ownerId) {
-      return res.status(409).json({ error: "This business can't take payments right now.", code: 'BUSINESS_CANNOT_RECEIVE' });
-    }
-    if (ownerId === userId) {
-      return res.status(400).json({ error: "You can't pay an invoice from your own business.", code: 'OWN_BUSINESS' });
-    }
-    const businessAccount = await getBusinessPayoutAccount(invoice.business_user_id);
-    const payeeUserId = businessAccount?.payouts_enabled ? invoice.business_user_id : ownerId;
-
-    // Create payment intent. The key ties it to the payment it replaces, so a double tap makes one.
-    const result = await stripeService.createPaymentIntentForGig({
-      payerId: userId,
-      payeeId: payeeUserId,
-      // The invoice's fee was priced for the business (createInvoice), so the payment is too.
-      feeRateSubjectId: invoice.business_user_id,
-      gigId: invoice.gig_id || null,
-      amount: invoice.total_cents,
-      paymentMethodId: payment_method_id || undefined,
-      metadata: {
-        type: 'invoice_payment',
-        invoice_id: invoiceId,
-        business_user_id: invoice.business_user_id,
-      },
-      idempotencyKey: `invoice-pay:${invoiceId}:${invoice.stripe_payment_intent_id || 'first'}`,
-      // What was sold (shared piece 4). A business invoices people it already knows, at today's rate.
-      sale: { soldType: 'invoice', soldId: invoiceId, basis: 'pantopus' },
-    });
-
-    if (!result.success) {
-      return res.status(500).json({ error: 'Failed to create payment', code: 'PAYMENT_FAILED' });
-    }
-
-    // Store the payment reference and mark as "viewed" (not "paid" yet —
-    // the invoice transitions to "paid" only after Stripe confirms capture).
-    // The payment is priced at the business's rate now, which can differ from when the invoice was sent (its type
-    // was verified since, say); the invoice shows the fee actually taken.
-    const paymentFee = result.payment?.amount_platform_fee;
-    const feeCents = Number.isInteger(paymentFee) ? paymentFee : invoice.fee_cents;
-    const { error: updateErr } = await supabaseAdmin
-      .from('BusinessInvoice')
-      .update({
-        status: 'viewed',
-        payment_id: result.paymentId,
-        stripe_payment_intent_id: result.paymentIntentId,
-        fee_cents: feeCents,
-      })
-      .eq('id', invoiceId);
-
-    if (updateErr) {
-      logger.error('Failed to update invoice payment reference', { invoiceId, error: updateErr.message });
-    }
-
-    res.json({
-      client_secret: result.clientSecret,
-      payment_intent_id: result.paymentIntentId,
-      payment_id: result.paymentId,
-      amount_cents: invoice.total_cents,
-      fee_cents: feeCents,
-    });
-  } catch (err) {
-    logger.error('Pay invoice error', { error: err.message });
-    res.status(500).json({ error: 'Failed to process payment', code: 'INTERNAL_ERROR' });
-  }
-});
-
-// A captured payment (held, then on its way to the business) is money received; anything earlier,
-// refunded or disputed is not.
-const INVOICE_PAID_PAYMENT_STATES = new Set([
-  PAYMENT_STATES.CAPTURED_HOLD,
-  PAYMENT_STATES.TRANSFER_SCHEDULED,
-  PAYMENT_STATES.TRANSFER_PENDING,
-  PAYMENT_STATES.TRANSFERRED,
-]);
-
-// A payment that has not reached its held state yet (its card was just accepted, perhaps after 3-D Secure).
-const INVOICE_SETTLING_PAYMENT_STATES = new Set([
-  PAYMENT_STATES.AUTHORIZE_PENDING,
-  PAYMENT_STATES.AUTHORIZATION_FAILED,
-  PAYMENT_STATES.CAPTURE_PENDING,
-]);
-const INVOICE_CONFIRM_RECHECKS = 4;
-const INVOICE_CONFIRM_RECHECK_MS = 1000;
-
-// A PaymentIntent the payer hasn't completed yet; Pay hands the same one back.
-const RESUMABLE_INTENT_STATUSES = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action']);
-
-/**
- * Only Stripe can say an invoice payment went through. Syncs the payment with its intent, captures it
- * if it's authorized (held), and returns its status.
- */
-async function captureInvoicePayment(paymentId) {
-  const synced = await stripeService.syncPaymentAuthorizationStatus(paymentId);
-  if (synced?.payment_status === PAYMENT_STATES.AUTHORIZED) {
-    await stripeService.capturePayment(paymentId);
-  }
-  const { data: payment, error } = await supabaseAdmin
-    .from('Payment')
-    .select('payment_status')
-    .eq('id', paymentId)
-    .maybeSingle();
-  if (error) throw error;
-  return payment?.payment_status || null;
-}
-
-/**
- * Tells the business's owner that an invoice was paid, when it is: the money reaches the business's payout account
- * (or, without one, the owner's wallet) after the 48-hour review (processPendingTransfers says so again then), but
- * they should not have to open the app to find out. The payer goes by their Local Profile, as on the invoice list.
- */
-async function notifyInvoicePaid(invoice) {
-  const ownerId = await getBusinessPrimaryOwnerId(invoice.business_user_id);
-  if (!ownerId) return;
-  const [people, { data: payment }, { data: business }] = await Promise.all([
-    loadChatPeople([invoice.recipient_user_id]),
-    invoice.payment_id
-      ? supabaseAdmin.from('Payment').select('amount_to_payee, payee_id').eq('id', invoice.payment_id).maybeSingle()
-      : Promise.resolve({ data: null }),
-    supabaseAdmin.from('User').select('name').eq('id', invoice.business_user_id).maybeSingle(),
-  ]);
-  const total = `$${(invoice.total_cents / 100).toFixed(2)}`;
-  const payerName = people.get(String(invoice.recipient_user_id))?.displayName || 'A customer';
-  const net = payment?.amount_to_payee ? `$${(payment.amount_to_payee / 100).toFixed(2)}` : null;
-  const toBusiness = payment?.payee_id === invoice.business_user_id;
-  const destination = toBusiness ? `${business?.name || "the business"}'s payout account` : 'your wallet';
-  await require('../services/notificationService').createNotification({
-    userId: ownerId,
-    type: 'invoice_paid',
-    title: `Invoice paid: ${total}`,
-    body: net
-      ? `${payerName} paid your invoice. ${net} will reach ${destination} after a short review.`
-      : `${payerName} paid your invoice.`,
-    link: toBusiness ? `/app/businesses/${invoice.business_user_id}/dashboard?tab=payments` : '/app/wallet',
-    metadata: { invoice_id: invoice.id, business_id: invoice.business_user_id, amount_cents: invoice.total_cents },
-    context: 'personal',
-    idempotencyKey: `invoice-paid:${invoice.id}`,
-  });
-}
-
-/** Marks the invoice paid (once) and returns it. */
-async function markInvoicePaid(invoiceId) {
-  const { data: updatedRows, error } = await supabaseAdmin
-    .from('BusinessInvoice')
-    .update({ status: 'paid', paid_at: new Date().toISOString() })
-    .eq('id', invoiceId)
-    .neq('status', 'paid')
-    .select();
-  if (error) throw error;
-  // Its bill in the payer's Mail shows Paid and moves to Receipts (Mail tab, SRV-7); never fails the payment.
-  void invoiceBills.onInvoicePaid(invoiceId);
-  if (updatedRows?.[0]) {
-    // The business now knows this person as a customer (shared piece 3); it never fails the payment.
-    void recordBusinessContact({ businessUserId: updatedRows[0].business_user_id, userId: updatedRows[0].recipient_user_id,
-      feature: 'invoice', basis: 'own', at: updatedRows[0].paid_at });
-    // Only the request that marked it paid says so; a notice that fails never fails the payment.
-    notifyInvoicePaid(updatedRows[0]).catch((err) => {
-      logger.warn('Invoice paid notice skipped', { invoiceId, error: err.message });
-    });
-    return updatedRows[0];
-  }
-  // Another request marked it paid first.
-  const { data: invoice } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', invoiceId).maybeSingle();
-  return invoice;
-}
-
-/**
- * POST /invoices/:invoiceId/confirm — Confirm invoice payment succeeded
- * Called by the client after Stripe PaymentIntent confirmation succeeds.
- * Marks the invoice as "paid" with a timestamp, only once Stripe says the money moved: an
- * authorized (requires_capture) payment is captured first, and anything short of a captured
- * payment leaves the invoice as it is.
- */
-router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
-  try {
-    const { invoiceId } = req.params;
-    const userId = req.user.id;
-
-    const { data: invoice, error: fetchErr } = await supabaseAdmin
-      .from('BusinessInvoice')
-      .select('id, status, recipient_user_id, stripe_payment_intent_id, payment_id')
-      .eq('id', invoiceId)
-      .maybeSingle();
-
-    if (fetchErr || !invoice) {
-      return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
-    }
-
-    // A check at a plan (Plans for the holidays B5) is paid only on the plan, with its deal and tip.
-    if (invoice.plan_post_id) {
-      return res.status(409).json({ error: 'Pay this check from its plan.', code: 'PLAN_CHECK' });
-    }
-    if (invoice.recipient_user_id !== userId) {
-      return res.status(403).json({ error: 'Not authorized', code: 'NOT_RECIPIENT' });
-    }
-    if (invoice.status === 'paid') {
-      return res.json({ invoice }); // Idempotent
-    }
-    if (!invoice.stripe_payment_intent_id || !invoice.payment_id) {
-      return res.status(400).json({ error: 'No payment initiated for this invoice', code: 'NO_PAYMENT' });
-    }
-
-    // Only Stripe can say the payment went through. Before, starting /pay and calling this
-    // without paying marked the invoice paid. Read the intent through the invoice's Payment:
-    // an authorized one is captured, and the invoice is paid only once the money is captured.
-    let paymentStatus;
-    try {
-      paymentStatus = await captureInvoicePayment(invoice.payment_id);
-      // The app confirms the moment the card is accepted, and after 3-D Secure Stripe can take a second to move the
-      // PaymentIntent to its held state. Look again for a few seconds before saying it hasn't gone through.
-      for (let check = 0; check < INVOICE_CONFIRM_RECHECKS && INVOICE_SETTLING_PAYMENT_STATES.has(paymentStatus); check++) {
-        await new Promise((resolve) => setTimeout(resolve, INVOICE_CONFIRM_RECHECK_MS));
-        paymentStatus = await captureInvoicePayment(invoice.payment_id);
-      }
-    } catch (err) {
-      logger.warn('Invoice confirm: payment check failed', { invoiceId, error: err.message });
-      return res.status(503).json({
-        error: "We couldn't confirm this payment yet. Please try again in a moment.",
-        code: 'PAYMENT_CHECK_FAILED',
-      });
-    }
-    if (!INVOICE_PAID_PAYMENT_STATES.has(paymentStatus)) {
-      return res.status(409).json({ error: "This payment hasn't gone through yet.", code: 'PAYMENT_NOT_COMPLETE' });
-    }
-
-    let updated;
-    try {
-      updated = await markInvoicePaid(invoiceId);
-    } catch (updateErr) {
-      logger.error('Failed to confirm invoice payment', { invoiceId, error: updateErr.message });
-      return res.status(500).json({ error: 'Failed to update invoice status' });
-    }
-
-    res.json({ invoice: updated });
-  } catch (err) {
-    logger.error('Confirm invoice payment error', { error: err.message });
-    res.status(500).json({ error: 'Failed to confirm payment', code: 'INTERNAL_ERROR' });
-  }
-});
-
-// ─── Parameterized /:businessId/invoices routes (must come AFTER literal /invoices/* routes) ───
-
-const INVOICE_RECIPIENT_SOURCE_LIMIT = 200;
-const INVOICE_RECIPIENT_RESULT_LIMIT = 20;
-
-/**
- * The people a crew already knows, the only ones it can invoice: those it invoiced before, who
- * booked with it, whose task it accepted, who wrote to it in a direct chat, and the sender's own
- * connections. A Map of id → relation, labelled by the first source to name them; within a
- * source most recent first, at most INVOICE_RECIPIENT_SOURCE_LIMIT each. With onlyUserId, just
- * that person when the crew knows them, however long ago. Never the crew or the sender; callers
- * drop blocked people and business accounts.
- */
-async function knownInvoiceRecipients(businessId, senderId, onlyUserId = null) {
-  const recent = (query, column, recency) => (onlyUserId
-    ? query.eq(column, onlyUserId).limit(1)
-    : query.order(recency, { ascending: false }).limit(INVOICE_RECIPIENT_SOURCE_LIMIT));
-  const connected = supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'accepted');
-  const sources = await Promise.all([
-    recent(supabaseAdmin.from('BusinessInvoice').select('recipient_user_id')
-      .eq('business_user_id', businessId), 'recipient_user_id', 'created_at'),
-    recent(supabaseAdmin.from('Booking').select('invitee_user_id').eq('owner_type', 'business')
-      .eq('owner_id', businessId).not('invitee_user_id', 'is', null), 'invitee_user_id', 'created_at'),
-    recent(supabaseAdmin.from('Gig').select('user_id').eq('accepted_by', businessId), 'user_id', 'accepted_at'),
-    // A direct chat counts once the other person has written in it, not when the crew opened it:
-    // the crew's messages carry its id, whoever on its team sent them.
-    recent(supabaseAdmin.from('ChatParticipant')
-      .select('room:room_id!inner(type, member:ChatParticipant!inner(user_id), reply:ChatMessage!inner(user_id))')
-      .eq('user_id', businessId).eq('room.type', 'direct')
-      .neq('room.member.user_id', businessId).neq('room.reply.user_id', businessId)
-      .limit(1, { referencedTable: 'room.reply' }), 'room.member.user_id', 'joined_at'),
-    onlyUserId
-      ? connected.or([[senderId, onlyUserId], [onlyUserId, senderId]]
-        .map(([a, b]) => `and(requester_id.eq.${a},addressee_id.eq.${b})`).join(',')).limit(1)
-      : connected.or(`requester_id.eq.${senderId},addressee_id.eq.${senderId}`)
-        .order('accepted_at', { ascending: false, nullsFirst: false }).limit(INVOICE_RECIPIENT_SOURCE_LIMIT),
-  ]);
-  const failed = sources.find((r) => r.error);
-  if (failed) throw failed.error;
-  const [invoiced, booked, hired, wrote, connections] = sources.map((r) => r.data || []);
-
-  const known = new Map();
-  const excluded = new Set([businessId, senderId].map((id) => String(id).toLowerCase()));
-  const add = (id, relation) => {
-    if (id && !excluded.has(String(id).toLowerCase()) && !known.has(id)) known.set(id, relation);
-  };
-  invoiced.forEach((r) => add(r.recipient_user_id, 'invoiced'));
-  booked.forEach((r) => add(r.invitee_user_id, 'booked'));
-  hired.forEach((r) => add(r.user_id, 'hired'));
-  wrote.forEach((r) => r.room.member.forEach((m) => add(m.user_id, 'messaged')));
-  connections.forEach((r) => add(r.requester_id === senderId ? r.addressee_id : r.requester_id, 'connection'));
-  return known;
-}
-
-/**
- * GET /:businessId/invoice-recipients?q= — the people this crew can pick when sending an
- * invoice: those it already knows (knownInvoiceRecipients: invoiced before, booked with it,
- * hired it for a task, wrote to it) and the sender's own connections, each by their Local
- * Profile (services/chatPeople.js) and matched by that name or handle. Never an open member
- * search. Without q, the most recent ones. Editors and up, like sending an invoice.
- */
-router.get('/:businessId/invoice-recipients', verifyToken, async (req, res) => {
-  try {
-    const { businessId } = req.params;
-    const userId = req.user.id;
-
-    const access = await checkBusinessPermission(businessId, userId, 'profile.edit');
-    if (!access.hasAccess) {
-      return res.status(403).json({ error: 'Editor role or above required to create invoices' });
-    }
-
-    const query = String(req.query.q || '').trim().slice(0, 80).toLowerCase();
-
-    const relationById = await knownInvoiceRecipients(businessId, userId);
-
-    const { blockedUserIds } = require('../services/blockService');
-    const [crewBlocks, senderBlocks] = await Promise.all([blockedUserIds(businessId), blockedUserIds(userId)]);
-    for (const id of [...crewBlocks, ...senderBlocks]) relationById.delete(id);
-
-    const order = [...relationById.keys()];
-    if (order.length === 0) return res.json({ people: [] });
-
-    // Looked up (and named) in chunks so a crew that knows many people doesn't send one huge id list.
-    const chunks = [];
-    for (let i = 0; i < order.length; i += 100) chunks.push(order.slice(i, i + 100));
-    const [lookups, namedChunks] = await Promise.all([
-      Promise.all(chunks.map((ids) => supabaseAdmin
-        .from('User')
-        .select('id, name, username, profile_picture_url, account_type')
-        .in('id', ids))),
-      Promise.all(chunks.map((ids) => loadChatPeople(ids))),
-    ]);
-    const failed = lookups.find((r) => r.error);
-    if (failed) throw failed.error;
-
-    const byId = new Map(lookups.flatMap((r) => r.data || []).map((u) => [u.id, u]));
-    const named = new Map(namedChunks.flatMap((chunk) => [...chunk]));
-    const people = order
-      .map((id) => byId.get(id))
-      .filter((u) => u && u.account_type !== 'business')
-      .map((u) => chatPersonRow(u, named))
-      .filter((u) => !query
-        || (u.name || '').toLowerCase().includes(query)
-        || (u.username || '').toLowerCase().includes(query))
-      .slice(0, INVOICE_RECIPIENT_RESULT_LIMIT)
-      .map((u) => ({
-        id: u.id,
-        name: u.name || chosenUsernameOrNull(u.username) || 'Pantopus member',
-        username: u.username,
-        profile_picture_url: u.profile_picture_url || null,
-        relation: relationById.get(u.id),
-      }));
-
-    res.json({ people });
-  } catch (err) {
-    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') {
-      return res.status(503).json({ error: "Couldn't load people right now. Please try again.", code: err.code });
-    }
-    logger.error('Invoice recipients error', { error: err.message });
-    res.status(500).json({ error: 'Failed to load people', code: 'INTERNAL_ERROR' });
-  }
-});
-
-/**
- * POST /:businessId/invoices — Create and send an invoice
- */
-router.post('/:businessId/invoices', verifyToken, validate(createInvoiceSchema), async (req, res) => {
-  try {
-    const { businessId } = req.params;
-    const userId = req.user.id;
-
-    const access = await checkBusinessPermission(businessId, userId, 'profile.edit');
-    if (!access.hasAccess) {
-      return res.status(403).json({ error: 'Editor role or above required to create invoices' });
-    }
-
-    const { recipient_user_id, gig_id, line_items, due_date, memo, client_request_id } = req.body;
-
-    // Validate recipient exists
-    const { data: recipient } = await supabaseAdmin
-      .from('User')
-      .select('id, name, username, account_type')
-      .eq('id', recipient_user_id)
-      .maybeSingle();
-    if (!recipient) {
-      return res.status(404).json({ error: 'Recipient not found', code: 'RECIPIENT_NOT_FOUND' });
-    }
-
-    // A business invoices only someone the recipient picker could offer: a person it already
-    // knows, not just anyone whose id the sender has, and not someone who has blocked it or the
-    // sender (or whom either has blocked). 422 (not 403) so clients show this message, which
-    // doesn't say which; a failed check refuses too.
-    const { isBlocked } = require('../services/blockService');
-    const [known, blockedByCrew, blockedBySender] = await Promise.all([
-      knownInvoiceRecipients(businessId, userId, recipient_user_id),
-      isBlocked(recipient_user_id, businessId),
-      isBlocked(recipient_user_id, userId),
-    ]);
-    if (known.size === 0 || recipient.account_type === 'business' || blockedByCrew || blockedBySender) {
-      return res.status(422).json({ error: 'Unable to send an invoice to this person.' });
-    }
-
-    // A send keeps its identity through an uncertain reply: a retry with the same
-    // client_request_id answers with the invoice the first attempt made, and the
-    // recipient is notified once. Scoped to the business and the sender, using the
-    // existing primary key for races.
-    const requestInvoiceId = client_request_id ? createHash('sha256')
-      .update(`pantopus:business-invoice:v1:${businessId.toLowerCase()}:${userId.toLowerCase()}:${client_request_id.toLowerCase()}`)
-      .digest('hex').slice(0, 32) : null;
-    const readRequestInvoice = async () => {
-      const { data, error } = await supabaseAdmin.from('BusinessInvoice')
-        .select('*').eq('id', requestInvoiceId).maybeSingle();
-      if (error) throw error;
-      return data;
-    };
-    const sameId = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
-    const itemsKey = (items) => JSON.stringify((items || []).map((item) => [item.description, item.amount_cents, item.quantity || 1]));
-    const acknowledgeRetry = (existing) => {
-      const sameInvoice = sameId(existing.business_user_id, businessId)
-        && sameId(existing.recipient_user_id, recipient_user_id)
-        && sameId(existing.gig_id, gig_id)
-        && itemsKey(existing.line_items) === itemsKey(line_items)
-        && (existing.due_date ? Date.parse(existing.due_date) : null) === (due_date ? new Date(due_date).getTime() : null)
-        && (existing.memo || null) === (memo || null);
-      if (!sameInvoice) {
-        return res.status(409).json({ error: 'This invoice request was already used for a different invoice.', code: 'INVOICE_REQUEST_REUSED' });
-      }
-      // The bill in the payer's Mail is one per invoice: a retry makes sure it exists, never a second (SRV-7).
-      void invoiceBills.deliverBillSafe(existing);
-      return res.status(201).json({ invoice: existing });
-    };
-    if (requestInvoiceId) {
-      const existing = await readRequestInvoice();
-      if (existing) return acknowledgeRetry(existing);
-    }
-
-    // Calculate totals — fee is deducted from business payout, not added to customer total
-    const subtotal_cents = line_items.reduce(
-      (sum, item) => sum + item.amount_cents * (item.quantity || 1), 0
-    );
-    if (subtotal_cents < MIN_INVOICE_CENTS) {
-      return res.status(400).json({ error: 'An invoice must come to at least $0.50.', code: 'INVOICE_TOO_SMALL' });
-    }
-    if (subtotal_cents > MAX_INVOICE_CENTS) {
-      return res.status(400).json({ error: "An invoice can't come to more than $999,999.99.", code: 'INVOICE_TOO_LARGE' });
-    }
-
-    const feeRate = await stripeService.getEffectiveFeeRate(businessId);
-    const fees = stripeService.calculateFees(subtotal_cents, feeRate);
-    const fee_cents = fees.platformFee;
-    const total_cents = subtotal_cents; // Customer pays subtotal; fee deducted from business share
-
-    const invoiceRow = {
-      business_user_id: businessId,
-      recipient_user_id,
-      gig_id: gig_id || null,
-      line_items,
-      subtotal_cents,
-      fee_cents,
-      total_cents,
-      currency: 'usd',
-      status: 'sent',
-      due_date: due_date || null,
-      memo: memo || null,
-    };
-    const { data: invoice, error: insertErr } = await (requestInvoiceId
-      ? supabaseAdmin.from('BusinessInvoice')
-        .upsert({ ...invoiceRow, id: requestInvoiceId }, { onConflict: 'id', ignoreDuplicates: true })
-      : supabaseAdmin.from('BusinessInvoice').insert(invoiceRow))
-      .select()
-      .maybeSingle();
-
-    if (insertErr) {
-      logger.error('Invoice creation failed', { error: insertErr.message });
-      return res.status(500).json({ error: 'Failed to create invoice', code: 'INSERT_FAILED' });
-    }
-    if (!invoice) {
-      // A concurrent retry of the same send inserted it first.
-      const existing = requestInvoiceId ? await readRequestInvoice() : null;
-      if (existing) return acknowledgeRetry(existing);
-      logger.error('Invoice creation returned no row', { businessId });
-      return res.status(500).json({ error: 'Failed to create invoice', code: 'INSERT_FAILED' });
-    }
-
-    // Fetch business name for notification
-    const { data: bizUser } = await supabaseAdmin
-      .from('User')
-      .select('name, username')
-      .eq('id', businessId)
-      .maybeSingle();
-
-    // Notify the recipient (non-blocking) through the shared notification
-    // service, which stores the payload in `metadata`. Nothing is sent when
-    // either the recipient or the business has blocked the other, or when the
-    // block check itself fails.
-    isBlocked(recipient_user_id, businessId)
-      .then((blocked) => (blocked ? null : require('../services/notificationService').createNotification({
-        userId: recipient_user_id,
-        type: 'invoice_received',
-        title: 'Invoice Received',
-        body: `${bizUser?.name || bizUser?.username || 'A business'} sent you an invoice for $${(total_cents / 100).toFixed(2)}`,
-        link: `/app/invoice/${invoice.id}`,
-        metadata: { invoice_id: invoice.id, business_id: businessId, amount_cents: total_cents },
-        context: 'personal',
-      })))
-      .catch((err) => {
-        logger.warn('Invoice notification skipped', { invoiceId: invoice.id, error: err.message });
-      });
-    // A bill, a window envelope, goes to the payer's Mail and follows the morning delivery rule (Mail tab, SRV-7).
-    void invoiceBills.deliverBillSafe(invoice);
-
-    res.status(201).json({ invoice });
-  } catch (err) {
-    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') {
-      return res.status(503).json({ error: "Couldn't send the invoice right now. Please try again.", code: err.code });
-    }
-    logger.error('Create invoice error', { error: err.message });
-    res.status(500).json({ error: 'Failed to create invoice', code: 'INTERNAL_ERROR' });
-  }
-});
-
-/**
- * GET /:businessId/invoices — List invoices with pagination and status filter
- */
-// GET /api/businesses/:businessId/statement?month=YYYY-MM (the business graph's shared contract 5.4, built by Plans for
-// the holidays B6): behind business_statement (read for the business), for staff with finance.view. No screen yet.
-router.get('/:businessId/statement', verifyToken, async (req, res) => {
-  try {
-    const { businessId } = req.params;
-    const { isFeatureEnabled } = require('../services/featureFlagService');
-    if (!(await isFeatureEnabled('business_statement', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
-    const { hasPermission } = require('../utils/businessPermissions');
-    if (!(await hasPermission(businessId, req.user.id, 'finance.view'))) {
-      return res.status(403).json({ error: "You can't see this business's statement.", code: 'FORBIDDEN' });
-    }
-    const statement = await require('../services/businessStatement').statementFor(businessId, req.query.month);
-    if (!statement) return res.status(422).json({ error: 'Choose a month as YYYY-MM.', code: 'VALIDATION', field: 'month' });
-    return res.json(statement);
-  } catch (err) {
-    logger.error('Statement failed', { businessId: req.params.businessId, error: err.message });
-    return res.status(500).json({ error: 'Failed to load the statement' });
-  }
-});
-
-router.get('/:businessId/invoices', verifyToken, async (req, res) => {
-  try {
-    const { businessId } = req.params;
-    const userId = req.user.id;
-
-    const access = await checkBusinessPermission(businessId, userId);
-    if (!access.hasAccess) {
-      return res.status(403).json({ error: 'No access to this business' });
-    }
-
-    const page = Math.max(1, parseInt(req.query.page) || 1);
-    const pageSize = Math.min(50, Math.max(1, parseInt(req.query.page_size) || 20));
-    const statusFilter = req.query.status;
-
-    let query = supabaseAdmin
-      .from('BusinessInvoice')
-      .select('*, recipient:recipient_user_id(id, name, username, profile_picture_url)', { count: 'exact' })
-      .eq('business_user_id', businessId)
-      // Checks at a plan (B5) are on the plan's guest list, not here.
-      .is('plan_post_id', null)
-      .order('created_at', { ascending: false })
-      .range((page - 1) * pageSize, page * pageSize - 1);
-
-    if (statusFilter) {
-      query = query.eq('status', statusFilter);
-    }
-
-    const { data: invoices, error, count } = await query;
-
-    if (error) {
-      logger.error('List invoices error', { error: error.message });
-      return res.status(500).json({ error: 'Failed to fetch invoices' });
-    }
-
-    // Each customer goes by their Local Profile, as in the recipient picker (services/chatPeople.js).
-    const people = await loadChatPeople((invoices || []).map((inv) => inv.recipient?.id));
-    res.json({
-      invoices: (invoices || []).map((inv) => ({ ...inv, recipient: chatPersonRow(inv.recipient, people) })),
-      pagination: { page, page_size: pageSize, total: count || 0 },
-    });
-  } catch (err) {
-    logger.error('List invoices error', { error: err.message });
-    res.status(500).json({ error: 'Failed to fetch invoices', code: 'INTERNAL_ERROR' });
-  }
-});
-
-/**
- * GET /:businessId/invoices/:invoiceId — Single invoice detail (business view)
- */
-router.get('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) => {
-  try {
-    const { businessId, invoiceId } = req.params;
-    const userId = req.user.id;
-
-    const access = await checkBusinessPermission(businessId, userId);
-    if (!access.hasAccess) {
-      return res.status(403).json({ error: 'No access to this business' });
-    }
-
-    const { data: invoice, error } = await supabaseAdmin
-      .from('BusinessInvoice')
-      .select('*, recipient:recipient_user_id(id, name, username, profile_picture_url)')
-      .eq('id', invoiceId)
-      .eq('business_user_id', businessId)
-      .maybeSingle();
-
-    if (error || !invoice) {
-      return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
-    }
-
-    const people = await loadChatPeople([invoice.recipient?.id]);
-    res.json({ invoice: { ...invoice, recipient: chatPersonRow(invoice.recipient, people) } });
-  } catch (err) {
-    logger.error('Get invoice error', { error: err.message });
-    res.status(500).json({ error: 'Failed to fetch invoice', code: 'INTERNAL_ERROR' });
-  }
-});
-
-/**
- * PATCH /:businessId/invoices/:invoiceId — Void an invoice
- */
-router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) => {
-  try {
-    const { businessId, invoiceId } = req.params;
-    const userId = req.user.id;
-
-    const access = await checkBusinessPermission(businessId, userId, 'profile.edit');
-    if (!access.hasAccess) {
-      return res.status(403).json({ error: 'Editor role or above required' });
-    }
-
-    const { status } = req.body;
-    if (status !== 'void') {
-      return res.status(400).json({ error: 'Only voiding is supported via PATCH', code: 'INVALID_STATUS' });
-    }
-
-    const { data: invoice, error: fetchErr } = await supabaseAdmin
-      .from('BusinessInvoice')
-      .select('id, status')
-      .eq('id', invoiceId)
-      .eq('business_user_id', businessId)
-      .maybeSingle();
-
-    if (fetchErr || !invoice) {
-      return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
-    }
-    if (invoice.status === 'paid') {
-      return res.status(400).json({ error: 'Cannot void a paid invoice', code: 'ALREADY_PAID' });
-    }
-    if (invoice.status === 'void') {
-      return res.status(400).json({ error: 'Invoice is already voided', code: 'ALREADY_VOID' });
-    }
-
-    const { data: updated, error: updateErr } = await supabaseAdmin
-      .from('BusinessInvoice')
-      .update({ status: 'void' })
-      .eq('id', invoiceId)
-      .select()
-      .single();
-
-    if (updateErr) {
-      return res.status(500).json({ error: 'Failed to void invoice' });
-    }
-    // Its bill in the payer's Mail shows Void, leaves the Counter and stays readable (Mail tab, SRV-7).
-    void invoiceBills.onInvoiceVoid(invoiceId);
-
-    res.json({ invoice: updated });
-  } catch (err) {
-    logger.error('Void invoice error', { error: err.message });
-    res.status(500).json({ error: 'Failed to void invoice', code: 'INTERNAL_ERROR' });
-  }
-});
+// Invoices, pay-links, the counter QR, refunds, the statement and the customer list are in routes/businessMoney.js,
+// mounted before this router (Wave A, unified business money).
 
 module.exports = router;

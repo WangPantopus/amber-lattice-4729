@@ -24,7 +24,7 @@ const { ownershipClaimLimiter } = require('../middleware/rateLimiter');
 const homeSecurityPolicy = require('../utils/homeSecurityPolicy');
 const postcardRequests = require('../services/homePostcardRequestService');
 const landlordAuthorityService = require('../services/addressValidation/landlordAuthorityService');
-const { assertCallerOwnsLease, resolveVerifiedAuthorityForActor } = require('../utils/authorityResolution');
+const { assertCallerOwnsLease, resolveVerifiedAuthorityForActor, PROPERTY_AUTHORITY_ROLES } = require('../utils/authorityResolution');
 const { getRequestSessionScope, requireExpectedSessionScope } = require('../utils/requestSessionScope');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 
@@ -32,9 +32,10 @@ const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 // VALIDATION SCHEMAS
 // ============================================================
 
+// A trust's authority is not requested here: nothing verifies who may act for a trust.
 const requestAuthoritySchema = Joi.object({
   home_id: Joi.string().uuid().required(),
-  subject_type: Joi.string().valid('user', 'business', 'trust').default('user'),
+  subject_type: Joi.string().valid('user', 'business').default('user'),
   subject_id: Joi.string().uuid().required(),
   evidence_type: Joi.string().valid(
     'deed', 'closing_disclosure', 'escrow_attestation', 'title_match',
@@ -121,9 +122,12 @@ router.post(
       const userId = req.user.id;
       const { home_id, subject_type, subject_id, evidence_type, evidence } = req.body;
 
-      // Ensure the caller is requesting authority for themselves or their business
+      // Ensure the caller is requesting authority for themselves or for a business they own or administer
       if (subject_type === 'user' && subject_id !== userId) {
         return res.status(403).json({ error: 'Cannot request authority on behalf of another user' });
+      }
+      if (subject_type !== 'user' && subject_type !== 'business') {
+        return res.status(403).json({ error: 'Authority can be requested only for yourself or your business' });
       }
 
       if (subject_type === 'business') {
@@ -133,10 +137,11 @@ router.post(
           .eq('business_user_id', subject_id)
           .eq('user_id', userId)
           .eq('is_active', true)
+          .in('role_base', PROPERTY_AUTHORITY_ROLES)
           .maybeSingle();
 
         if (!membership) {
-          return res.status(403).json({ error: 'Not a member of the specified business' });
+          return res.status(403).json({ error: 'Not an owner or admin of the specified business' });
         }
       }
 
@@ -235,12 +240,13 @@ router.get(
         .neq('status', 'revoked');
       if (userAuthsError) throw userAuthsError;
 
-      // Business authorities (find businesses user belongs to)
+      // Business authorities (businesses the user owns or administers; utils/authorityResolution.js)
       const { data: memberships, error: membershipsError } = await supabaseAdmin
         .from('BusinessTeam')
         .select('business_user_id')
         .eq('user_id', userId)
-        .eq('is_active', true);
+        .eq('is_active', true)
+        .in('role_base', PROPERTY_AUTHORITY_ROLES);
       if (membershipsError) throw membershipsError;
 
       let businessAuths = [];

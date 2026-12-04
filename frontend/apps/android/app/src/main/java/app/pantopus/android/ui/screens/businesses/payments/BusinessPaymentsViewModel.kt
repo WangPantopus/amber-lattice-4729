@@ -56,10 +56,14 @@ data class BusinessPaymentsContent(
     val subcopy: String
         get() =
             when (stage) {
-                BusinessPayoutStage.NotConnected -> "Until you set one up, invoice payments go to your personal wallet."
-                BusinessPayoutStage.SetupIncomplete -> "Stripe needs more information before it can pay this business."
+                // Money loop (Dec 3): a business takes card payments only into its own payout account, so until one is
+                // set up it can't send invoices or take payments; nothing goes to anyone's personal wallet.
+                BusinessPayoutStage.NotConnected ->
+                    "Set one up before you send an invoice: customers' payments go only to this business's own payout account."
+                BusinessPayoutStage.SetupIncomplete -> "Stripe needs more information before this business can take payments."
                 BusinessPayoutStage.Verifying -> "Stripe is verifying the business. Usually 1–2 business days."
-                BusinessPayoutStage.Onboarded -> "Invoice payments go to this account. Its balance and payouts are in Stripe."
+                BusinessPayoutStage.Onboarded ->
+                    "Payments reach this account 48 hours after the customer pays. Its balance and payouts are in Stripe."
             }
 }
 

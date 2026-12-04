@@ -139,6 +139,14 @@ export default function PlaceSectionDetail({ section }: { section: string }) {
   // Resident name is only needed by the Identity detail.
   const userQuery = useMe({ enabled: authed && valid && section === 'identity' });
 
+  // One Today (founder, 2026-12-03): your main home's Today is Today's At home, so this page's address (an old link or
+  // bookmark, an app link that names the main home) opens Today; another of your homes keeps its own Today here.
+  const toToday = section === 'today' && authed
+    && (!switchedHome || (homeQuery.isSuccess && switchedHome === homeQuery.data?.home?.id));
+  useEffect(() => {
+    if (toToday) router.replace(`/app/today${window.location.hash}`);
+  }, [toToday, router]);
+
   // ── Unknown section ───────────────────────────────────────
   if (!valid) {
     return (
@@ -153,6 +161,15 @@ export default function PlaceSectionDetail({ section }: { section: string }) {
             onAction={() => router.push(`/app/place${placeHomeQuery(switchedHome)}`)}
           />
         </div>
+      </DetailShell>
+    );
+  }
+
+  if (toToday) {
+    return (
+      <DetailShell section={section}>
+        <DetailHeader title={meta.title} />
+        <DetailSkeleton />
       </DetailShell>
     );
   }

@@ -86,13 +86,13 @@ class NavigationSmokeTest {
         // Pulse redesign is off: the October 13 bar with Moments and Plans (each drawn while its switch is on). Messages
         // (Mail, the conversation list, while Mailbox is off) left the bar for the chat button (founder decision
         // 2026-11-08).
-        check(tags() == listOf("tab.home", "tab.today", "tab.nearby", "tab.moments", "tab.plans")) {
+        check(tags() == listOf("tab.home", "tab.today", "tab.nearby", "tab.moments", "tab.plans", "tab.profile")) {
             "PantopusRoute.entries derived testTags drifted: ${tags()}"
         }
         // With Mailbox on, Mail is the Mailbox tab, third (founder decision 2026-11-13); Messages stays off the bar.
         try {
             LaunchFeatures.overrideForTesting = setOf(LaunchFeature.MAILBOX)
-            check(tags() == listOf("tab.home", "tab.today", "tab.mail", "tab.nearby", "tab.moments", "tab.plans")) {
+            check(tags() == listOf("tab.home", "tab.today", "tab.mail", "tab.nearby", "tab.moments", "tab.plans", "tab.profile")) {
                 "PantopusRoute.entries derived testTags drifted with Mailbox on: ${tags()}"
             }
         } finally {

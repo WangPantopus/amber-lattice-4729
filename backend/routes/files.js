@@ -12,10 +12,11 @@ const { clientIpKey } = require('../utils/clientIpKey');
 const { checkHomePermission } = require('../utils/homePermissions');
 const s3 = require('../services/s3Service');
 const businessVerificationStorage = require('../services/businessVerificationStorage');
+const mailPrivateMedia = require('../services/mailPrivateMedia');
 // Photos are stored without their metadata (location, camera, time taken), or refused.
 const { removeUploadedMediaMetadata } = require('../services/photoMetadata');
 const { createDiskUpload, readFileBuffer, fileUploadBody, hashUploadedFile } = require('../services/diskUploadStorage');
-const { validateFileMime } = require('./upload');
+const { validateFileMime, mimeRefusalMessage } = require('./upload');
 
 const filesUploadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -36,11 +37,7 @@ async function validateUploadedFileMime(req, res, next) {
         declared: result.declared,
         detected: result.detected,
       });
-      return res.status(400).json({
-        error: result.detected
-          ? `File "${req.file.originalname}" content does not match its declared type (declared: ${result.declared}, detected: ${result.detected})`
-          : `File "${req.file.originalname}" isn't a valid image, video or audio file.`,
-      });
+      return res.status(400).json({ error: mimeRefusalMessage(req.file, result) });
     }
     return next();
   } catch (err) {
@@ -125,6 +122,13 @@ const STANDALONE_FILE_PURPOSES = {
   // portfolio grid never lists.
   profile_shelf: 'other',
 };
+// Kinds of standalone upload shown to other people by their address (a task's photos, a post's media, a profile's
+// pictures). Some apps send these without a visibility, which reads as private, so a kind outside this list decides
+// whether a private upload is kept out of shared caches (s3Service privateFile), never the visibility alone.
+const SHOWN_TO_OTHERS = new Set([
+  'profile_picture', 'post_image', 'post_video', 'gig_attachment', 'gig_photo',
+  'portfolio_image', 'portfolio_video', 'profile_shelf',
+]);
 const standaloneUploadSchema = Joi.object({
   file_type: Joi.string().valid(
     'profile_picture', 'post_image', 'post_video', 'gig_attachment',
@@ -405,7 +409,7 @@ router.post('/profile-picture', verifyToken, filesUploadLimiter, upload.single('
     
   } catch (err) {
     logger.error('Profile picture upload error', { error: err.message });
-    res.status(500).json({ error: 'Failed to upload profile picture', message: err.message });
+    res.status(500).json({ error: 'Failed to upload profile picture' });
   }
 });
 
@@ -512,6 +516,8 @@ router.post('/portfolio', verifyToken, filesUploadLimiter, upload.single('file')
       fileType = 'certification';
     }
 
+    const visibility = fileCategory === 'DOCUMENT' ? 'private' : 'public';
+
     // Upload to S3 (stream videos from disk; pass Buffer for images/documents)
     const uploadPayload = processedBuffer
       ? { body: processedBuffer, contentLength: processedBuffer.length }
@@ -523,11 +529,10 @@ router.post('/portfolio', verifyToken, filesUploadLimiter, upload.single('file')
       objectKey('portfolio', ext),
       file.mimetype,
       undefined,
-      { contentLength: uploadPayload.contentLength, abortSignal: req._uploadAbortSignal },
+      // A document (a resume, a certificate) is kept out of shared caches.
+      { contentLength: uploadPayload.contentLength, abortSignal: req._uploadAbortSignal, privateFile: visibility === 'private' },
     );
     uploadedKeys.push(s3Key);
-
-    const visibility = fileCategory === 'DOCUMENT' ? 'private' : 'public';
 
     // Save to database
     const row = {
@@ -581,7 +586,7 @@ router.post('/portfolio', verifyToken, filesUploadLimiter, upload.single('file')
     
   } catch (err) {
     logger.error('Portfolio upload error', { error: err.message });
-    res.status(500).json({ error: 'Failed to upload portfolio file', message: err.message });
+    res.status(500).json({ error: 'Failed to upload portfolio file' });
   }
 });
 
@@ -743,7 +748,10 @@ router.post('/home/:homeId', verifyToken, filesUploadLimiter, authorizeHomeFileU
         try {
           const bucketName = visibility === 'public' ? 'public' : 'private';
           await uploadToSupabase(thumbBuffer, thumbPath, bucketName, 'image/webp');
-          thumbnailUrls[sizeName] = getPublicUrl(bucketName, thumbPath);
+          // A private photo's thumbnails open by a signed link, as the photo does: the private bucket has no public address.
+          thumbnailUrls[sizeName] = bucketName === 'private'
+            ? await getSignedUrl(bucketName, thumbPath, 3600 * 24 * 7)
+            : getPublicUrl(bucketName, thumbPath);
         } catch (err) {
           logger.warn('Thumbnail upload failed', { error: err.message });
         }
@@ -829,7 +837,7 @@ router.post('/home/:homeId', verifyToken, filesUploadLimiter, authorizeHomeFileU
     
   } catch (err) {
     logger.error('Home file upload error', { error: err.message });
-    res.status(500).json({ error: 'Failed to upload home file', message: err.message });
+    res.status(500).json({ error: 'Failed to upload home file' });
   }
 });
 
@@ -950,11 +958,18 @@ router.post('/upload', verifyToken, filesUploadLimiter, upload.single('file'), v
     // Verification documents (licenses, EIN letters, utility bills) go to private storage with no
     // public URL; admins review them through short-lived links.
     const verificationDoc = purpose === 'business_verification';
+    // A voice postscript or a parcel's condition photo goes to private storage too, answered with a signed link; the
+    // letter or parcel keeps its reference (services/mailPrivateMedia). With no private bucket it is stored as before.
+    const mailMedia = mailPrivateMedia.keptPrivately(purpose, file.mimetype)
+      ? await mailPrivateMedia.store({ buffer: await readFileBuffer(file), originalname: file.originalname, mimetype: file.mimetype }, purpose)
+      : null;
     let fileUrl;
     let s3Key;
     let metadata;
     if (verificationDoc) {
       ({ url: fileUrl, key: s3Key, metadata } = await businessVerificationStorage.store(userId, file));
+    } else if (mailMedia) {
+      ({ url: fileUrl, key: s3Key, metadata } = mailMedia);
     } else {
       const uploadBody = fileCategory === 'VIDEO'
         ? fileUploadBody(file, req._uploadAbortSignal)
@@ -967,25 +982,28 @@ router.post('/upload', verifyToken, filesUploadLimiter, upload.single('file'), v
           : s3.generateS3Key(folder, file.originalname, userId),
         file.mimetype,
         undefined,
-        { contentLength: uploadBody.contentLength, abortSignal: req._uploadAbortSignal },
+        { contentLength: uploadBody.contentLength, abortSignal: req._uploadAbortSignal,
+          privateFile: visibility === 'private' && !SHOWN_TO_OTHERS.has(value.file_type) },
       ));
     }
 
     const { data: savedFile, error: dbError } = await supabaseAdmin
       .from('File')
       .insert({
+        ...(mailMedia ? { id: mailMedia.id } : {}),
         user_id: userId,
         filename: path.basename(s3Key),
         original_filename: file.originalname,
         file_path: s3Key,
-        file_url: fileUrl,
+        // A private file's row keeps its reference, never a link that expires.
+        file_url: mailMedia ? mailMedia.reference : fileUrl,
         file_size: file.size,
         mime_type: file.mimetype,
         file_extension: ext,
         file_type: fileType,
         ...(purpose ? { file_context: purpose } : {}),
         ...(metadata ? { metadata } : {}),
-        visibility: verificationDoc ? 'private' : visibility,
+        visibility: verificationDoc || mailMedia ? 'private' : visibility,
         processing_status: 'completed',
       })
       .select()
@@ -993,6 +1011,7 @@ router.post('/upload', verifyToken, filesUploadLimiter, upload.single('file'), v
 
     if (dbError) {
       if (verificationDoc) await businessVerificationStorage.remove(metadata.storage_bucket, s3Key);
+      else if (mailMedia) await mailPrivateMedia.remove(metadata.storage_bucket, s3Key);
       else await s3.deleteFromS3(s3Key);
       logger.error('Database insert error (upload)', { error: dbError.message, userId });
       return res.status(500).json({ error: 'Failed to save file record' });

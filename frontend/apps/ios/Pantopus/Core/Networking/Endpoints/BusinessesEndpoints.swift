@@ -154,6 +154,12 @@ public enum BusinessesEndpoints {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/publish")
     }
 
+    /// `POST /api/businesses/:businessId/unpublish` — hide a published page until it's published again
+    /// (`profile.edit`). Route `backend/routes/businesses.js:1736`.
+    public static func unpublishBusiness(businessId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/unpublish")
+    }
+
     /// `DELETE /api/businesses/:businessId` — the owner closes the business:
     /// the profile is unpublished and every team member's access ends, in
     /// one transaction. 403 for anyone but an active owner, 503
@@ -198,6 +204,12 @@ public enum BusinessesEndpoints {
             path: "/api/businesses/\(businessId)/locations/\(locationId)",
             body: body
         )
+    }
+
+    /// `POST /api/businesses/:businessId/locations` — add a location; the address check runs on the server and
+    /// refuses a home's street (`422`). Route `backend/routes/businesses.js:1882`.
+    public static func createLocation(businessId: String, body: CreateBusinessLocationRequest) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/locations", body: body)
     }
 
     /// `GET /api/businesses/check-username` — username availability check

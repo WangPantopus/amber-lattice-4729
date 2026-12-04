@@ -75,8 +75,12 @@ val BusinessAccessDto.canUsePageEditor: Boolean
 /** The payout account is the owner's: `requirePrimaryOwner` in `backend/routes/businesses.js` refuses everyone else. */
 val BusinessAccessDto.canOpenPayments: Boolean get() = hasAccess && isOwner
 
-/** Invoices follow the server's `profile.edit` gate for creating and voiding them. */
-val BusinessAccessDto.canOpenInvoices: Boolean get() = allows(BusinessPermission.PROFILE_EDIT)
+/** The invoice list and the Money hub are read with `finance.view` (`backend/routes/businessMoney.js`); sending,
+ *  voiding and refunding need `finance.manage`, which the server checks on each. */
+val BusinessAccessDto.canOpenInvoices: Boolean get() = allows(BusinessPermission.FINANCE_VIEW)
+
+/** The Money hub and its screens (statement, people you know) open for `finance.view`. */
+val BusinessAccessDto.canOpenMoney: Boolean get() = allows(BusinessPermission.FINANCE_VIEW)
 
 /** The legal record is behind `sensitive.view` on the server. */
 val BusinessAccessDto.canOpenLegal: Boolean get() = allows(BusinessPermission.SENSITIVE_VIEW)

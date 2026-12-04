@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
 import { SlidersHorizontal, X } from 'lucide-react';
-import { CHIP_WORDS, MAP_TIME_WORDS, type Chip, type MapTime } from './listApi';
+import { CHIP_WORDS, DEFAULT_TIME, MAP_TIMES, MAP_TIME_WORDS, type Chip, type MapTime } from './listApi';
 
 export type Kind = Exclude<Chip, 'all'>;
 export const KINDS: readonly Kind[] = ['live', 'posts', 'ask', 'spots', 'learn', 'plans', 'sports'];
@@ -30,19 +30,16 @@ export interface Filters {
 }
 export const NO_FILTERS: Filters = { kinds: [], from: 'everyone', shared: 'everyone', state: [], fresh: false };
 
-/** The sheet's When: the map's time row, the same six ("When" and the time row are one setting). */
-const WHENS: { time: MapTime; label: string }[] = (['live', 'today', 'week', 'all', 'tonight', 'weekend'] as const).map(
-  (time) => ({ time, label: MAP_TIME_WORDS[time] }),
-);
+/** The sheet's When: the map's time row, the same six in the same order ("When" and the time row are one setting). */
+const WHENS: { time: MapTime; label: string }[] = MAP_TIMES.map((time) => ({ time, label: MAP_TIME_WORDS[time] }));
 const STATE_WORDS: Record<FilterState, string> = { unanswered: 'Unanswered Asks', room: 'Plans with room' };
 
 const isKind = (v: unknown): v is Kind => typeof v === 'string' && (KINDS as readonly string[]).includes(v);
-const TIMES: readonly MapTime[] = ['all', 'week', 'today', 'live', 'tonight', 'weekend'];
 
-/** How many filters are on, the When included when it isn't Now. */
+/** How many filters are on, the When included when it isn't the default (All time). */
 export function filterCount(f: Filters, time: MapTime) {
   return f.kinds.length + (f.from === 'connections' ? 1 : 0) + (f.shared === 'connections' ? 1 : 0) + f.state.length
-    + (f.fresh ? 1 : 0) + (time !== 'live' ? 1 : 0);
+    + (f.fresh ? 1 : 0) + (time !== DEFAULT_TIME ? 1 : 0);
 }
 
 /** The list's `when` for a server that doesn't read `time` yet: it had none for Live, This week and All time. */
@@ -73,7 +70,7 @@ export function filterParams(f: Filters, time: MapTime, since: string | null, on
 export function filterWords(f: Filters, time: MapTime): string {
   const parts: string[] = [];
   if (f.kinds.length) parts.push(f.kinds.map((k) => CHIP_WORDS[k]).join(', '));
-  if (time !== 'live') parts.push(MAP_TIME_WORDS[time]);
+  if (time !== DEFAULT_TIME) parts.push(MAP_TIME_WORDS[time]);
   if (f.from === 'connections') parts.push('Connections only');
   if (f.shared === 'connections') parts.push('Posted to connections');
   for (const s of f.state) parts.push(STATE_WORDS[s]);
@@ -106,7 +103,7 @@ export type KindsUsed = Partial<Record<Kind, number>>;
  * then this visit is written as the next "last visit"). Also how often each kind was turned on, so the card's What lists
  * the most used first (LEAD-8, 10:13: PHASE-5 B's quick taps live at the top of the Filters card, not on the map).
  */
-export function useKeptFilters(account: string | null, time: MapTime, setTime: (t: MapTime) => void) {
+export function useKeptFilters(account: string | null, time: MapTime, setTime: (t: MapTime) => void, persistTime = true) {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [used, setUsed] = useState<KindsUsed>({});
   const usedNow = useRef(used);
@@ -118,10 +115,22 @@ export function useKeptFilters(account: string | null, time: MapTime, setTime: (
   useEffect(() => {
     if (!account || loaded.current === account) return;
     loaded.current = account;
-    const last = store.read(`pantopus.pulse.visit.${account}`);
+    // This browser tab's own boundary first. The page mounts again on every Back from a post and after any trip to another
+    // tab, and each mount read the visit the last one had written a moment before: "New since your last visit" emptied.
+    // Only a tab that has none takes the device's last visit, keeps it for itself, and writes this one as the next.
+    const mineKey = `pantopus.pulse.since.${account}`;
+    let mine: string | null = null;
+    try {
+      mine = window.sessionStorage.getItem(mineKey);
+    } catch {
+      /* storage blocked: the device's last visit each time, as before */
+    }
+    const last = mine ?? store.read(`pantopus.pulse.visit.${account}`);
     const lastVisit = last && Number.isFinite(Date.parse(last)) ? last : null;
     try {
-      const kept = JSON.parse(store.read(`pantopus.pulse.filters.${account}`) || 'null') as Partial<Filters & { time: MapTime }> | null;
+      // The When is kept as `when` since All time became the default (2026-12-03). The `time` kept before is not read: a
+      // "live" there was most often only the old default, written on the first visit, and would hold the person on Live.
+      const kept = JSON.parse(store.read(`pantopus.pulse.filters.${account}`) || 'null') as Partial<Filters & { when: MapTime }> | null;
       if (kept && typeof kept === 'object') {
         setFilters({
           kinds: Array.isArray(kept.kinds) ? kept.kinds.filter(isKind) : [],
@@ -131,7 +140,7 @@ export function useKeptFilters(account: string | null, time: MapTime, setTime: (
           // "New since your last visit" is on only while a last visit is kept here (it sends that time as `since`).
           fresh: kept.fresh === true && !!lastVisit,
         });
-        if (kept.time && TIMES.includes(kept.time)) setTime(kept.time);
+        if (kept.when && MAP_TIMES.includes(kept.when)) setTime(kept.when);
       }
     } catch {
       /* nothing kept, or unreadable: no filters */
@@ -148,13 +157,24 @@ export function useKeptFilters(account: string | null, time: MapTime, setTime: (
     }
     setUsed(counts);
     setSince(lastVisit);
+    if (mine === null) {
+      try {
+        // Kept even when there was no last visit (empty), so the next mount in this tab doesn't take this one for it.
+        window.sessionStorage.setItem(mineKey, lastVisit ?? '');
+      } catch {
+        /* storage blocked */
+      }
+    }
+    // The device's last visit is still each time Pulse opened here: another tab opened later starts from it.
     store.write(`pantopus.pulse.visit.${account}`, new Date().toISOString());
     setReadFor(account);
   }, [account, setTime]);
   useEffect(() => {
     if (!account || loaded.current !== account) return;
-    store.write(`pantopus.pulse.filters.${account}`, JSON.stringify({ ...filters, time }));
-  }, [account, filters, time]);
+    // Do not overwrite the user's saved When preference when First Look widens time automatically for one visit (it widens
+    // only from Live, so Live is what was kept).
+    store.write(`pantopus.pulse.filters.${account}`, JSON.stringify({ ...filters, when: persistTime ? time : 'live' }));
+  }, [account, filters, time, persistTime]);
   // A kind turned on in the card counts once more for this person.
   const countKind = useCallback(
     (k: Kind) => {
@@ -335,7 +355,7 @@ export function FilterSheet({
             disabled={!filterCount(filters, time)}
             onClick={() => {
               onFilters(NO_FILTERS);
-              onTime('live');
+              onTime(DEFAULT_TIME);
             }}
           >
             Clear all

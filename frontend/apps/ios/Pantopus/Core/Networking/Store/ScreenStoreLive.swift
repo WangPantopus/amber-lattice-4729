@@ -87,6 +87,8 @@ enum ScreenStoreLive {
                 changed(topics: noticeTopics(notice), in: store)
                 // New mail: the Mail tab's badge reads its count again.
                 if MailBadgeStore.isMailNotice(notice.type) { MailBadgeStore.shared.refresh() }
+                // An invoice or a request: the side menu's "To pay" number reads again.
+                if ToPayCountStore.isMoneyNotice(notice.type) { ToPayCountStore.shared.moneyChanged() }
             }
         })
         tasks.append(Task {
@@ -122,6 +124,7 @@ enum ScreenStoreLive {
     static func pushArrived(type: String?) {
         if isConnectionNotice(type) { connectionNoticed() }
         if MailBadgeStore.isMailNotice(type) { MailBadgeStore.shared.refresh() }
+        if ToPayCountStore.isMoneyNotice(type) { ToPayCountStore.shared.moneyChanged() }
     }
 
     /// A connection request, or the viewer's request accepted (types from

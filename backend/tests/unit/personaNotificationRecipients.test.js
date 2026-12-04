@@ -40,7 +40,7 @@ test('selects active, opted-in, unmuted and unblocked followers only', async () 
   ).toEqual(['active', 'expired-mute', 'past-due']);
 });
 
-test('limits notification content to the permitted tier and supports legacy subscribers', async () => {
+test('limits notification content to the permitted tier; a subscriber label without a paid tier is a follower', async () => {
   db.seedTable('PersonaMembership', [
     member('free'),
     member('member', { tier_id: 't2' }),
@@ -53,7 +53,7 @@ test('limits notification content to the permitted tier and supports legacy subs
   ]);
   expect(
     await getPersonaNotificationRecipientIds(persona, 'tier_or_above', 2, now),
-  ).toEqual(['member', 'insider', 'legacy']);
+  ).toEqual(['member', 'insider']);
   expect(
     await getPersonaNotificationRecipientIds(persona, 'tier_or_above', 3, now),
   ).toEqual(['insider']);

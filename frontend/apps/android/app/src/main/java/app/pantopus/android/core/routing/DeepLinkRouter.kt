@@ -37,7 +37,7 @@ object DeepLinkRouter {
     private const val BUSINESS_CONVERSATION_SEGMENTS = 4
 
     /** The owner-view sections a business link's `?tab=` can name ([Destination.BusinessOwner.section]). */
-    private val BUSINESS_OWNER_SECTIONS = setOf("payments", "invoices", "legal")
+    private val BUSINESS_OWNER_SECTIONS = setOf("payments", "invoices", "legal", "file")
 
     /**
      * How a resolved destination should be handled relative to auth.
@@ -60,6 +60,9 @@ object DeepLinkRouter {
      */
     private val PLACE_DETAIL_SLUGS =
         setOf("today", "your-home", "risk", "block", "money", "civic", "identity")
+
+    /** `/news/<state>/<city>/<slug>`: a public story page's path has four parts. */
+    private const val NEWS_STORY_SEGMENTS = 4
 
     /** A mail or message id in a notification link (a UUID). */
     private val MAIL_UUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -100,6 +103,13 @@ object DeepLinkRouter {
         data class SupportTrainManage(val id: String) : Destination
 
         data class Post(val id: String) : Destination
+
+        /**
+         * An Around you story in the Story Reader (`CONTRACT.md` §3.6): `/app/today/around/<story id>` (notifications,
+         * the briefings' "Top local briefs", `pantopus:///app/today/around/<id>`) and a public story page
+         * `https://pantopus.com/news/<state>/<city>/<slug>` tapped in the app ([key]: an id or a slug).
+         */
+        data class AroundStory(val key: String) : Destination
 
         data class Gig(val id: String) : Destination
 
@@ -590,12 +600,16 @@ object DeepLinkRouter {
      * A scanned postcard's link (`/app/homes/:id/verify-postcard#c=…`, FASTVERIFY) is the same: signed in, the app opens
      * the code screen with the code filled in; signed out, the web's page asks "Did you ask for this card?" (and offers
      * "This wasn't me"), and the code is never kept on the phone for after sign-in.
+     *
+     * A public Around you story page (`/news/<state>/<city>/<slug>`, `CONTRACT.md` §3.6) too: signed in, the Story Reader;
+     * signed out, the web's public page, which needs no account, instead of the app's sign-in.
      */
     fun opensOnlySignedIn(uri: Uri): Boolean {
         if (!uri.scheme.equals("https", ignoreCase = true)) return false
         return when (val destination = resolve(uri)) {
             is Destination.Plan -> (destination.open ?: destination.spot) != null
             is Destination.PostcardVerification -> destination.code != null
+            is Destination.AroundStory -> uri.pathSegments.firstOrNull() == "news"
             else -> false
         }
     }
@@ -980,7 +994,14 @@ object DeepLinkRouter {
             "home" -> Destination.Home
             "nearby" -> if (segments.size == 1) Destination.Nearby else Destination.Unknown(raw)
             "notifications" -> Destination.Notifications
-            "today" -> if (segments.size == 1) Destination.TodayTab else Destination.Unknown(raw)
+            "today" ->
+                when {
+                    segments.size == 1 -> Destination.TodayTab
+                    segments.size == 3 && segments[1] == "around" -> Destination.AroundStory(segments[2])
+                    else -> Destination.Unknown(raw)
+                }
+            // A public story page, `/news/<state>/<city>/<slug>` (`statewide` is a state's own city slug).
+            "news" -> if (segments.size == NEWS_STORY_SEGMENTS) Destination.AroundStory(segments.last()) else Destination.Unknown(raw)
             "assistant" ->
                 if (segments.size == 1) {
                     Destination.Assistant(
@@ -1207,6 +1228,8 @@ object DeepLinkRouter {
                         Destination.EditBusinessPage(id)
                     trailing == "chat" && segments.size == BUSINESS_CONVERSATION_SEGMENTS && roomId != null && MAIL_UUID.matches(roomId) ->
                         Destination.BusinessConversation(id, roomId.lowercase())
+                    // F2: a licence, bond or insurance notice opens "Your business file" over the owner view.
+                    trailing == "file" -> Destination.BusinessOwner(id, "file")
                     else ->
                         Destination.BusinessOwner(
                             id,

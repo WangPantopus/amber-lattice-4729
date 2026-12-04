@@ -9,6 +9,7 @@ const { homeDocumentUploadLimiter } = require('../middleware/rateLimiter');
 const { checkHomePermission } = require('../utils/homePermissions');
 const { HOME_DOCUMENT_TYPES, HOME_DOCUMENT_VISIBILITIES, homeDocumentVisibilities, serializeHomeDocument } = require('../utils/homeDocumentAccess');
 const storage = require('../services/homeDocumentStorage');
+const { documentSignatureMatches } = require('../services/diskUploadStorage');
 const logger = require('../utils/logger');
 const router = express.Router();
 const fail = storage.storageError;
@@ -92,6 +93,10 @@ router.post('/:homeId/documents/upload', verifyToken, homeDocumentUploadLimiter,
     if (!req.documentVisibilities.includes(value.visibility)) throw fail('DOCUMENT_ACCESS_DENIED', 'No access to that document visibility.', 403);
     if (!storage.MIME_TYPES.has(req.file.mimetype)) throw fail('INVALID_DOCUMENT_TYPE', 'This file type is not supported.', 415);
     if (!req.file.size) throw fail('INVALID_DOCUMENT_SIZE', 'Choose a nonempty file of 25 MB or less.', 413);
+    // A PDF or Word/Excel file must be one, checked before anything is reserved (storage.upload checks again).
+    if (!documentSignatureMatches(req.file.mimetype, req.file.buffer.subarray(0, 1024))) {
+      throw fail('INVALID_DOCUMENT_TYPE', 'The file content does not match its type.', 415);
+    }
 
     const homeId = req.params.homeId;
     const userId = req.user.id;

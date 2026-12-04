@@ -58,7 +58,7 @@ public struct BusinessPaymentsContent: Sendable, Equatable {
 
     public var subcopy: String {
         switch stage {
-        case .notConnected: "Until you set one up, invoice payments go to your personal wallet."
+        case .notConnected: "Set one up before you send an invoice: customers' payments go only to this business's own payout account."
         case .setupIncomplete: "Stripe needs more information before it can pay this business."
         case .verifying: "Stripe is verifying the business. Usually 1–2 business days."
         case .onboarded: "Invoice payments go to this account. Its balance and payouts are in Stripe."

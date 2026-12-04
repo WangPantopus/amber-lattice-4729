@@ -91,7 +91,8 @@ struct CardTableLinkActions: View {
     private func copy() async {
         said = nil
         guard let link = await theLink() else { return }
-        UIPasteboard.general.string = link
+        // Whoever holds the link opens the card: this phone's pasteboard only, for a while.
+        SensitivePasteboard.copy(link)
         said = "Link copied."
     }
 

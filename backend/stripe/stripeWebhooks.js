@@ -295,19 +295,19 @@ router.post('/', async (req, res) => {
         break;
 
       case 'customer.subscription.created':
-        await handlePersonaSubscriptionCreated(event.data.object);
+        await handlePersonaSubscriptionCreated(event.data.object, event.account);
         break;
 
       case 'customer.subscription.updated':
-        await handlePersonaSubscriptionUpdated(event.data.object);
+        await handlePersonaSubscriptionUpdated(event.data.object, event.account);
         break;
 
       case 'customer.subscription.deleted':
-        await handlePersonaSubscriptionDeleted(event.data.object);
+        await handlePersonaSubscriptionDeleted(event.data.object, event.account);
         break;
 
       case 'invoice.paid':
-        await handlePersonaInvoicePaid(event.data.object);
+        await handlePersonaInvoicePaid(event.data.object, event.account);
         break;
 
       case 'invoice.payment_failed':
@@ -492,6 +492,10 @@ async function handleAccountUpdated(account) {
       updated_at: new Date().toISOString(),
     })
     .eq('stripe_account_id', account.id), 'Connect account record failed', { accountId: account.id });
+
+  // A claimed business whose verified legal name differs from its own goes to a reviewer (fast business onboarding).
+  await require('../services/businessClaim/kyb').checkConnectLegalName(account, prior?.user_id || null)
+    .catch((err) => logger.warn('business_claim.kyb_check_failed', { accountId: account.id, error: err.message }));
 
   const becameReady = !prior?.charges_enabled && !!account.charges_enabled
                       && !!account.details_submitted;
@@ -752,6 +756,20 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
         gigTitle: gig?.title,
         amount: payment.amount_total,
       });
+    } else if (payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING && !payment.gig_id) {
+      // Stripe took the money, and the capture was never saved here (the process stopped, or the save failed). It is
+      // recorded now from Stripe's own reading, and what the capture pays for is finished the way its confirm would:
+      // otherwise the payment stayed 'being captured' for good, never paid out and never refunded. A task's payment
+      // (gig_id set) keeps its own capture path.
+      await stripeService.resumeStalledCapture(payment.id);
+      const recorded = await findPaymentByField('id', payment.id);
+      if (isInvoicePayment(recorded)) {
+        await require('../services/businessMoney/invoicePayments').finalize(recorded.metadata.invoice_id, { paymentId: recorded.id, source: 'webhook' });
+      } else if (recorded?.metadata?.kind === 'package') {
+        await require('../services/scheduling/packageService').onCaptured(recorded);
+      } else if (recorded?.payment_type === 'plan_payment') {
+        await require('../services/plans/planPaid').onPaymentAuthorized(recorded);
+      }
     } else if (payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD) {
       // Already captured — just update card details if missing
       await supabaseAdmin
@@ -791,17 +809,14 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
       logger.warn('Auto-capture PI: transition to captured_hold failed, direct update', {
         paymentId: payment.id, currentStatus: payment.payment_status, error: transErr.message,
       });
-      assertSupabaseOk(await supabaseAdmin
-        .from('Payment')
-        .update({
-          payment_status: PAYMENT_STATES.CAPTURED_HOLD,
-          captured_at: capturedAt.toISOString(),
-          cooling_off_ends_at: coolingOffEnds.toISOString(),
-          payment_succeeded_at: capturedAt.toISOString(),
-          ...cardUpdates,
-          updated_at: nowIso,
-        })
-        .eq('id', payment.id), 'Auto-capture payment record failed', { paymentId: payment.id });
+      await fallbackPaymentWrite(payment.id, [...PRE_CAPTURE_STATES, PAYMENT_STATES.CAPTURED_HOLD], {
+        payment_status: PAYMENT_STATES.CAPTURED_HOLD,
+        captured_at: capturedAt.toISOString(),
+        cooling_off_ends_at: coolingOffEnds.toISOString(),
+        payment_succeeded_at: capturedAt.toISOString(),
+        ...cardUpdates,
+        updated_at: nowIso,
+      }, 'Auto-capture payment record failed');
     }
 
   }
@@ -902,14 +917,11 @@ async function handlePaymentIntentFailed(paymentIntent, req) {
         logger.error('PI failed: transition to canceled error', {
           paymentId: payment.id, currentStatus: payment.payment_status, error: transErr.message,
         });
-        assertSupabaseOk(await supabaseAdmin
-          .from('Payment')
-          .update({
-            payment_status: PAYMENT_STATES.CANCELED,
-            ...failureFields,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', payment.id), 'Payment cancel record failed', { paymentId: payment.id });
+        await fallbackPaymentWrite(payment.id, [...PRE_CAPTURE_STATES, PAYMENT_STATES.CANCELED], {
+          payment_status: PAYMENT_STATES.CANCELED,
+          ...failureFields,
+          updated_at: new Date().toISOString(),
+        }, 'Payment cancel record failed');
       }
     }
   }
@@ -942,13 +954,10 @@ async function handlePaymentIntentCanceled(paymentIntent, req) {
       await transitionPaymentStatus(payment.id, PAYMENT_STATES.CANCELED);
     } catch (transErr) {
       // Fall back to direct update
-      assertSupabaseOk(await supabaseAdmin
-        .from('Payment')
-        .update({
-          payment_status: PAYMENT_STATES.CANCELED,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', payment.id), 'Payment cancel record failed', { paymentId: payment.id });
+      await fallbackPaymentWrite(payment.id, [...PRE_CAPTURE_STATES, PAYMENT_STATES.CANCELED], {
+        payment_status: PAYMENT_STATES.CANCELED,
+        updated_at: new Date().toISOString(),
+      }, 'Payment cancel record failed');
     }
   }
 }
@@ -1025,6 +1034,15 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
     return;
   }
 
+  // A business's invoice, pay-link or counter payment (Wave A): the hold is captured and the invoice marked paid at once,
+  // as the payer's confirm does, so a payer whose app closed after approving the card is never left with a hold that
+  // lapses unpaid after seven days. Only Stripe's own reading of the intent captures it (invoicePayments.finalize); a
+  // capture still in progress elsewhere throws, and the event comes back.
+  if (isInvoicePayment(payment)) {
+    await require('../services/businessMoney/invoicePayments').onPaymentAuthorized(payment);
+    return;
+  }
+
 
   // A gift to a Support Train's gift fund is taken as soon as its hold is placed: nothing else captures it, and the
   // gift is recorded only when the payment company says the money moved (handlePaymentIntentSucceeded), so a hold left
@@ -1034,8 +1052,28 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   // nothing captured its hold either, so the business was never paid and the pack stopped working when the hold
   // lapsed after seven days.
   const isGiftFund = payment.metadata?.type === 'support_train_gift_fund' || payment.metadata?.kind === 'package';
-  if (isGiftFund && payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
+  // A package's capture also fixes its card-fee share and records the buyer as the business's customer (Wave A).
+  const captureAtOnce = async () => {
     await stripeService.capturePayment(payment.id);
+    if (payment.metadata?.kind === 'package') {
+      const packages = require('../services/scheduling/packageService');
+      await packages.onCaptured(await findPaymentByField('id', payment.id));
+    }
+  };
+  if (isGiftFund && payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
+    await captureAtOnce();
+    return;
+  }
+  // A capture that failed leaves the payment 'capture_pending', not authorized: this event, sent again, takes it up
+  // (recorded if Stripe took it, captured again once it has stood a while). Still not captured: the event comes back.
+  if (isGiftFund && payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING) {
+    const status = await stripeService.resumeStalledCapture(payment.id);
+    if (status === PAYMENT_STATES.CAPTURE_PENDING) {
+      throw Object.assign(new Error('Capture still in progress'), { statusCode: 503 });
+    }
+    if (payment.metadata?.kind === 'package') {
+      await require('../services/scheduling/packageService').onCaptured(await findPaymentByField('id', payment.id));
+    }
     return;
   }
 
@@ -1075,7 +1113,7 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
     });
   }
   // Outside the try above, so a capture that fails fails the event and is tried again.
-  if (isGiftFund) await stripeService.capturePayment(payment.id);
+  if (isGiftFund) await captureAtOnce();
 }
 
 // ============================================================
@@ -1152,9 +1190,11 @@ async function handleChargeFailed(charge) {
       logger.error('handleChargeFailed: transition to authorization_failed error', {
         paymentId: payment.id, error: transErr.message,
       });
-      assertSupabaseOk(await supabaseAdmin.from('Payment').update({
+      await fallbackPaymentWrite(payment.id, [
+        PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.READY_TO_AUTHORIZE, PAYMENT_STATES.AUTHORIZATION_FAILED,
+      ], {
         payment_status: PAYMENT_STATES.AUTHORIZATION_FAILED, ...failureFields, updated_at: nowIso,
-      }).eq('id', payment.id), 'Authorization failure record failed', { paymentId: payment.id });
+      }, 'Authorization failure record failed');
     }
   } else if (POST_CAPTURE_STATES.includes(payment.payment_status)) {
     // Post-capture: don't change status, just record failure details
@@ -1172,9 +1212,9 @@ async function handleChargeFailed(charge) {
       logger.error('handleChargeFailed: transition to canceled error', {
         paymentId: payment.id, error: transErr.message,
       });
-      assertSupabaseOk(await supabaseAdmin.from('Payment').update({
+      await fallbackPaymentWrite(payment.id, [...PRE_CAPTURE_STATES, PAYMENT_STATES.CANCELED], {
         payment_status: PAYMENT_STATES.CANCELED, ...failureFields, updated_at: nowIso,
-      }).eq('id', payment.id), 'Payment cancel record failed', { paymentId: payment.id });
+      }, 'Payment cancel record failed');
     }
   }
 }
@@ -1203,7 +1243,9 @@ async function handleChargeRefunded(charge) {
  */
 async function payeeNoticeTarget(payment) {
   const businessId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.business_user_id : null;
-  if (!businessId || payment.payee_id !== businessId) return { userId: payment.payee_id, walletLink: undefined };
+  // A person paid by a person (money loop) reads their own notices, in their wallet.
+  const personWay = ['person_request', 'person_pay'].includes(payment.metadata?.way_in);
+  if (!businessId || payment.payee_id !== businessId || personWay) return { userId: payment.payee_id, walletLink: undefined };
   const { getBusinessPrimaryOwnerId } = require('../utils/businessPermissions');
   const ownerId = await getBusinessPrimaryOwnerId(businessId).catch(() => null);
   return { userId: ownerId || payment.payee_id, walletLink: `/app/businesses/${businessId}/dashboard?tab=payments` };
@@ -1284,10 +1326,8 @@ async function handleDisputeCreated(dispute) {
         paymentId: payment.id,
         error: transErr.message,
       });
-      assertSupabaseOk(await supabaseAdmin
-        .from('Payment')
-        .update({ ...disputeUpdates, payment_status: PAYMENT_STATES.DISPUTED })
-        .eq('id', payment.id), 'Dispute freeze record failed', { paymentId: payment.id });
+      await fallbackPaymentWrite(payment.id, [...freezableStates, PAYMENT_STATES.DISPUTED],
+        { ...disputeUpdates, payment_status: PAYMENT_STATES.DISPUTED }, 'Dispute freeze record failed');
     }
   } else {
     // Already in a non-freezable state — just store dispute info
@@ -1454,14 +1494,16 @@ async function handleDisputeClosed(dispute) {
       restoreState = PAYMENT_STATES.TRANSFERRED;
     }
 
+    let restored = true;
     try {
       await transitionPaymentStatus(payment.id, restoreState, {
         dispute_status: 'won',
         dispute_evidence_submitted_at: nowIso,
       });
     } catch (transErr) {
-      // Direct update fallback
-      const { error: updateError } = await supabaseAdmin
+      // Direct update fallback: only out of the dispute freeze (or a redelivery
+      // that already restored it), never back out of a refund or a payout.
+      const { data: updatedRows, error: updateError } = await supabaseAdmin
         .from('Payment')
         .update({
           payment_status: restoreState,
@@ -1469,14 +1511,18 @@ async function handleDisputeClosed(dispute) {
           updated_at: nowIso,
         })
         .eq('id', payment.id)
-        .select('id')
-        .single();
+        .in('payment_status', [PAYMENT_STATES.DISPUTED, restoreState])
+        .select('id');
       if (updateError) throw new Error('Won dispute payment update failed');
+      restored = Array.isArray(updatedRows) ? updatedRows.length > 0 : !!updatedRows;
+      if (!restored) {
+        logger.warn('Dispute won: payment has moved on, status left as it is', { paymentId: payment.id });
+      }
     }
 
     // A redelivered event can take the fallback after Payment already changed.
     // Keep the current gig's mirror consistent before acknowledging that retry.
-    if (payment.gig_id) {
+    if (restored && payment.gig_id) {
       const { error: gigError } = await supabaseAdmin
         .from('Gig')
         .update({ payment_status: restoreState, updated_at: nowIso })
@@ -1591,6 +1637,13 @@ async function handleTransferCreated(transfer) {
     sourceTransaction: transfer.source_transaction,
   });
 
+  // A wallet withdrawal's transfer belongs to its ledger row, not to a payment: the row records it, so a withdrawal
+  // whose reply was lost is settled by Stripe's own word (walletService.recordWithdrawalTransfer).
+  if (transfer.metadata?.type === 'wallet_withdrawal' && transfer.metadata?.wallet_tx_id) {
+    await require('../services/walletService').recordWithdrawalTransfer(transfer);
+    return;
+  }
+
   // Look up by charge ID (source_transaction) — correct for Separate Charges + Transfers
   let payment = null;
   if (transfer.source_transaction) {
@@ -1642,15 +1695,14 @@ async function handleTransferPaid(transfer) {
       });
     } catch (transErr) {
       // Direct update fallback
-      assertSupabaseOk(await supabaseAdmin
-        .from('Payment')
-        .update({
-          payment_status: PAYMENT_STATES.TRANSFERRED,
-          transfer_status: 'paid',
-          transfer_completed_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', payment.id), 'Transfer paid record failed', { paymentId: payment.id });
+      await fallbackPaymentWrite(payment.id, [
+        PAYMENT_STATES.TRANSFER_SCHEDULED, PAYMENT_STATES.TRANSFER_PENDING, PAYMENT_STATES.TRANSFERRED,
+      ], {
+        payment_status: PAYMENT_STATES.TRANSFERRED,
+        transfer_status: 'paid',
+        transfer_completed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }, 'Transfer paid record failed');
     }
 
     // Notify provider: payout received
@@ -1935,6 +1987,139 @@ function assertSupabaseRows(result, operation, metadata = {}) {
   throw new Error(`${operation}: no rows affected`);
 }
 
+// Persona subscriptions are created by Checkout directly on the Beacon
+// owner's connected account (personaPaymentsService.createCheckoutSession),
+// so their events arrive with event.account set to that account.
+async function personaOwnerStripeAccountId(personaId) {
+  const personaResult = await supabaseAdmin
+    .from('PublicPersona')
+    .select('user_id')
+    .eq('id', personaId)
+    .maybeSingle();
+  assertSupabaseOk(personaResult, 'persona.subscription.owner_lookup_error', { personaId });
+  const ownerUserId = personaResult.data?.user_id;
+  if (!ownerUserId) return null;
+  const accountResult = await supabaseAdmin
+    .from('StripeAccount')
+    .select('stripe_account_id')
+    .eq('user_id', ownerUserId)
+    .maybeSingle();
+  assertSupabaseOk(accountResult, 'persona.subscription.account_lookup_error', { personaId });
+  return accountResult.data?.stripe_account_id || null;
+}
+
+// A failed read throws, so Stripe redelivers instead of the event granting
+// access to a fan the Beacon blocked.
+async function isPersonaFanBlocked(personaId, fanUserId) {
+  const result = await supabaseAdmin
+    .from('PersonaBlock')
+    .select('id')
+    .eq('persona_id', personaId)
+    .eq('blocked_user_id', fanUserId)
+    .maybeSingle();
+  assertSupabaseOk(result, 'persona.subscription.block_lookup_error', { personaId });
+  return !!result.data;
+}
+
+// What customer.subscription.created decides about a persona subscription:
+// `bound` when its metadata names a fan and a tier of the Beacon it names
+// and, coming from a connected account, it sits on that Beacon owner's
+// account; `blocked` when the Beacon has blocked that fan. A membership is
+// recorded only for a bound subscription of a fan who isn't blocked.
+async function personaSubscriptionBinding(subscription, stripeAccountId, operation) {
+  const meta = subscription?.metadata || {};
+  if (!meta.persona_id || !meta.persona_tier_id || !meta.fan_user_id) {
+    return { bound: false, blocked: false };
+  }
+  const [tierResult, ownerAccountId, blocked] = await Promise.all([
+    supabaseAdmin.from('PersonaTier').select('persona_id').eq('id', meta.persona_tier_id).maybeSingle(),
+    stripeAccountId ? personaOwnerStripeAccountId(meta.persona_id) : Promise.resolve(null),
+    isPersonaFanBlocked(meta.persona_id, meta.fan_user_id),
+  ]);
+  assertSupabaseOk(tierResult, `${operation}.tier_lookup_error`, {
+    subscriptionId: subscription.id,
+    personaId: meta.persona_id,
+  });
+  const bound = tierResult.data?.persona_id === meta.persona_id
+    && (!stripeAccountId || stripeAccountId === ownerAccountId);
+  return { bound, blocked };
+}
+
+// Later events find a persona subscription's membership by its id. When no
+// membership has it, the event is acknowledged without a write only if
+// customer.subscription.created never records one for this subscription
+// (the fan is blocked, or the subscription isn't bound to the Beacon it
+// names). Otherwise it throws as before, so Stripe redelivers the event
+// after the created event has written the membership.
+async function acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId, operation, metadata) {
+  const { bound, blocked } = await personaSubscriptionBinding(subscription, stripeAccountId, operation);
+  if (bound && !blocked) {
+    logger.error(operation, { ...metadata, error: 'no rows affected' });
+    throw new Error(`${operation}: no rows affected`);
+  }
+  logger.info('persona.subscription.no_membership', {
+    ...metadata, operation, reason: blocked ? 'blocked_fan' : 'not_bound',
+  });
+}
+
+function subscriptionPriceId(subscription) {
+  const price = subscription?.items?.data?.[0]?.price;
+  return (typeof price === 'string' ? price : price?.id) || null;
+}
+
+// Ends a persona subscription at once on the connected account that holds
+// it. One already canceled or gone counts as ended. Returns false when no
+// account is known to cancel it on; other failures throw.
+async function cancelPersonaSubscription(subscriptionId, stripeAccountId, personaId) {
+  const accountId = stripeAccountId || await personaOwnerStripeAccountId(personaId);
+  if (!accountId) {
+    logger.error('persona.subscription.cancel_no_account', { subscriptionId, personaId });
+    return false;
+  }
+  try {
+    await stripe.subscriptions.cancel(subscriptionId, {}, stripeAccountOpts(accountId));
+  } catch (err) {
+    if (err?.code === 'resource_missing'
+      || /already.*cancel|No such subscription/i.test(String(err?.message || ''))) return true;
+    throw err;
+  }
+  logger.info('persona.subscription.canceled_for_block', { subscriptionId, personaId });
+  return true;
+}
+
+// Payment states before any money was captured.
+const PRE_CAPTURE_STATES = [
+  PAYMENT_STATES.NONE,
+  PAYMENT_STATES.SETUP_PENDING,
+  PAYMENT_STATES.READY_TO_AUTHORIZE,
+  PAYMENT_STATES.AUTHORIZE_PENDING,
+  PAYMENT_STATES.AUTHORIZED,
+  PAYMENT_STATES.AUTHORIZATION_FAILED,
+  PAYMENT_STATES.CAPTURE_PENDING,
+];
+
+// The direct write a handler falls back to when transitionPaymentStatus
+// refuses or fails. It moves the payment only from `fromStates`, the states
+// this event may follow, so a late or redelivered event never takes a payment
+// back out of a disputed, refunded, transferred or canceled state. Returns
+// whether the payment was written; a read or write failure throws so Stripe
+// retries.
+async function fallbackPaymentWrite(paymentId, fromStates, updates, operation) {
+  const result = assertSupabaseOk(await supabaseAdmin
+    .from('Payment')
+    .update(updates)
+    .eq('id', paymentId)
+    .in('payment_status', fromStates)
+    .select('id'), operation, { paymentId });
+  const written = Array.isArray(result?.data) ? result.data.length > 0 : !!result?.data;
+  if (!written) {
+    logger.warn('Payment fallback write skipped: the payment has moved past this event', {
+      paymentId, operation, target: updates.payment_status,
+    });
+  }
+  return written;
+}
+
 // checkout.session.completed — informational. The membership row is
 // created by customer.subscription.created which fires alongside.
 async function handlePersonaCheckoutCompleted(session) {
@@ -2041,9 +2226,33 @@ async function resolveAudienceIdentityForSubscriptionMetadata(meta) {
   };
 }
 
-async function handlePersonaSubscriptionCreated(subscription) {
+async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = null) {
   const meta = subscription?.metadata || {};
   if (!meta.persona_id || !meta.persona_tier_id || !meta.fan_user_id) return;
+
+  // The subscription must name a tier of the Beacon it names and, when it
+  // comes from a connected account, sit on that Beacon owner's account.
+  const { bound, blocked } = await personaSubscriptionBinding(
+    subscription, stripeAccountId, 'persona.subscription.created',
+  );
+  if (!bound) {
+    logger.warn('persona.subscription.created.binding_mismatch', {
+      subscriptionId: subscription.id,
+      personaId: meta.persona_id,
+    });
+    return;
+  }
+  // A fan the Beacon blocked (a chargeback or the creator) never gets a
+  // membership from a checkout they opened before the block; the
+  // subscription is ended instead.
+  if (blocked) {
+    await cancelPersonaSubscription(subscription.id, stripeAccountId, meta.persona_id);
+    logger.info('persona.subscription.created.blocked_fan', {
+      subscriptionId: subscription.id,
+      personaId: meta.persona_id,
+    });
+    return;
+  }
 
   const existingResult = await supabaseAdmin
     .from('PersonaMembership')
@@ -2139,15 +2348,32 @@ async function handlePersonaSubscriptionCreated(subscription) {
   }
 }
 
-// customer.subscription.updated — keeps period dates, status, and
+// customer.subscription.updated — keeps period dates, status, tier and
 // cancel_at_period_end in sync. Audience-profile §7.3: cancel and
-// downgrade both surface here when the Stripe state changes.
-async function handlePersonaSubscriptionUpdated(subscription) {
+// downgrade both surface here when the Stripe state changes. The tier
+// follows the price Stripe bills: a scheduled downgrade lands here when
+// its phase starts, and its pending change is then cleared.
+async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = null) {
   const meta = subscription?.metadata || {};
   if (!meta.persona_id) return;
 
+  const membershipResult = await supabaseAdmin
+    .from('PersonaMembership')
+    .select('id, persona_id, user_id, tier_id, scheduled_tier_change_id')
+    .eq('stripe_subscription_id', subscription.id);
+  assertSupabaseOk(membershipResult, 'persona.subscription.updated.update_error', {
+    subscriptionId: subscription.id,
+  });
+  const membership = (Array.isArray(membershipResult.data)
+    ? membershipResult.data : [membershipResult.data])[0];
+  if (!membership) {
+    await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
+      'persona.subscription.updated.update_error', { subscriptionId: subscription.id });
+    return;
+  }
+
+  const status = mapSubscriptionStatus(subscription.status);
   const updates = {
-    status: mapSubscriptionStatus(subscription.status),
     cancel_at_period_end: !!subscription.cancel_at_period_end,
     current_period_start: tsToIso(subscription.current_period_start),
     current_period_end: tsToIso(subscription.current_period_end),
@@ -2155,6 +2381,39 @@ async function handlePersonaSubscriptionUpdated(subscription) {
   };
   if (subscription.canceled_at) {
     updates.canceled_at = tsToIso(subscription.canceled_at);
+  }
+
+  const priceId = subscriptionPriceId(subscription);
+  const [blocked, tierResult] = await Promise.all([
+    isPersonaFanBlocked(membership.persona_id, membership.user_id),
+    priceId
+      ? supabaseAdmin.from('PersonaTier').select('id')
+        .eq('persona_id', membership.persona_id).eq('stripe_price_id', priceId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  assertSupabaseOk(tierResult, 'persona.subscription.updated.tier_lookup_error', {
+    subscriptionId: subscription.id,
+  });
+  // A blocked fan's membership stays as the block left it; a billing event
+  // never gives the access back.
+  const keepBlocked = blocked && ['active', 'past_due'].includes(status);
+  if (!keepBlocked) {
+    updates.status = status;
+    // Access never runs ahead of the bill: the tier follows the billed
+    // price even when no change was scheduled here (an upgrade whose
+    // release of the old downgrade schedule failed keeps that change on
+    // the membership, so the fan was shown it).
+    const tier = tierResult.data;
+    if (tier) {
+      updates.tier_id = tier.id;
+      if (membership.scheduled_tier_change_id === tier.id) {
+        updates.scheduled_tier_change_id = null;
+      } else if (tier.id !== membership.tier_id) {
+        logger.info('persona.subscription.updated.unscheduled_tier_change', {
+          subscriptionId: subscription.id, fromTierId: membership.tier_id, toTierId: tier.id,
+        });
+      }
+    }
   }
 
   assertSupabaseRows(await supabaseAdmin
@@ -2166,8 +2425,12 @@ async function handlePersonaSubscriptionUpdated(subscription) {
     subscriptionId: subscription.id,
   });
 
+  if (keepBlocked && !['canceled', 'incomplete_expired'].includes(subscription.status)) {
+    await cancelPersonaSubscription(subscription.id, stripeAccountId, membership.persona_id);
+  }
+
   logger.info('persona.subscription.updated', {
-    subscriptionId: subscription.id, status: updates.status,
+    subscriptionId: subscription.id, status: updates.status || 'kept_blocked',
   });
 }
 
@@ -2176,7 +2439,7 @@ async function handlePersonaSubscriptionUpdated(subscription) {
 // this when the period actually elapses; we mark canceled. Otherwise
 // the subscription was hard-deleted (refund, dunning exhaustion) and
 // we mark expired.
-async function handlePersonaSubscriptionDeleted(subscription) {
+async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = null) {
   const meta = subscription?.metadata || {};
   if (!meta.persona_id) return;
 
@@ -2184,7 +2447,7 @@ async function handlePersonaSubscriptionDeleted(subscription) {
   const periodEndIso = subscription.current_period_end
     ? tsToIso(subscription.current_period_end)
     : null;
-  assertSupabaseRows(await supabaseAdmin
+  const deletedResult = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
       status,
@@ -2194,10 +2457,17 @@ async function handlePersonaSubscriptionDeleted(subscription) {
       updated_at: new Date().toISOString(),
     })
     .eq('stripe_subscription_id', subscription.id)
-    .select('id'),
+    .select('id, persona_id, user_id, tier_id, fan_handle'),
   'persona.subscription.deleted.update_error', {
     subscriptionId: subscription.id,
   });
+  // The email goes to the fan the stored membership belongs to.
+  const stored = (Array.isArray(deletedResult.data) ? deletedResult.data : [deletedResult.data])[0];
+  if (!stored) {
+    await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
+      'persona.subscription.deleted.update_error', { subscriptionId: subscription.id });
+    return;
+  }
 
   logger.info('persona.subscription.deleted', {
     subscriptionId: subscription.id, status,
@@ -2207,10 +2477,10 @@ async function handlePersonaSubscriptionDeleted(subscription) {
   // the underlying creator.
   const ctx = await resolvePersonaEmailContext({
     subscriptionId: subscription.id,
-    personaId: meta.persona_id,
-    fanUserId: meta.fan_user_id,
-    tierId: meta.persona_tier_id,
-    fanHandle: meta.fan_handle,
+    personaId: stored.persona_id || meta.persona_id,
+    fanUserId: stored.user_id || meta.fan_user_id,
+    tierId: stored.tier_id || meta.persona_tier_id,
+    fanHandle: stored.fan_handle || meta.fan_handle,
   });
   if (ctx) {
     await safeSendPersonaEmail('sendPersonaSubscriptionCanceledEmail', {
@@ -2228,11 +2498,11 @@ async function handlePersonaSubscriptionDeleted(subscription) {
 // entries live in the previous period's window; rolling means the
 // usage-counting query (P1.5 / P1.11 / P1.12) returns 0 used in the
 // new period without deleting any rows. Audience-profile §7.3 step 1.
-async function handlePersonaInvoicePaid(invoice) {
+async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   if (!invoice?.subscription) return;
   const membershipResult = await supabaseAdmin
     .from('PersonaMembership')
-    .select('id, persona_id, tier_id')
+    .select('id, persona_id, user_id, tier_id')
     .eq('stripe_subscription_id', invoice.subscription)
     .maybeSingle();
   assertSupabaseOk(membershipResult, 'persona.invoice_paid.lookup_error', {
@@ -2241,6 +2511,16 @@ async function handlePersonaInvoicePaid(invoice) {
   });
   const { data: membership } = membershipResult;
   if (!membership) return;
+
+  // A payment never gives a blocked fan their membership back; the
+  // subscription is ended so it stops billing.
+  if (await isPersonaFanBlocked(membership.persona_id, membership.user_id)) {
+    await cancelPersonaSubscription(invoice.subscription, stripeAccountId, membership.persona_id);
+    logger.info('persona.invoice_paid.blocked_fan', {
+      invoiceId: invoice.id, membershipId: membership.id,
+    });
+    return;
+  }
 
   assertSupabaseRows(await supabaseAdmin
     .from('PersonaMembership')
@@ -2335,7 +2615,7 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   }
   if (!subscription?.metadata?.persona_id) return;
 
-  assertSupabaseRows(await supabaseAdmin
+  const refundedResult = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
       status: 'expired',
@@ -2348,6 +2628,13 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
     chargeId: charge.id,
     subscriptionId: subscription.id,
   });
+  const refundedRows = Array.isArray(refundedResult.data)
+    ? refundedResult.data : refundedResult.data ? [refundedResult.data] : [];
+  if (refundedRows.length === 0) {
+    await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
+      'persona.charge_refunded.update_error', { chargeId: charge.id, subscriptionId: subscription.id });
+    return;
+  }
 
   logger.info('persona.charge_refunded', {
     chargeId: charge.id, subscriptionId: subscription.id,
@@ -2389,11 +2676,11 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
     });
     return;
   }
-  const personaId = subscription?.metadata?.persona_id;
-  const fanUserId = subscription?.metadata?.fan_user_id;
+  let personaId = subscription?.metadata?.persona_id;
+  let fanUserId = subscription?.metadata?.fan_user_id;
   if (!personaId || !fanUserId) return;
 
-  const membershipUpdate = assertSupabaseRows(await supabaseAdmin
+  const membershipUpdate = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
       status: 'expired',
@@ -2401,11 +2688,30 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
       updated_at: new Date().toISOString(),
     })
     .eq('stripe_subscription_id', subscription.id)
-    .select('id'),
+    .select('id, persona_id, user_id'),
   'persona.dispute.membership_update_error', {
     disputeId: dispute.id,
     subscriptionId: subscription.id,
   });
+  const disputedRows = Array.isArray(membershipUpdate.data)
+    ? membershipUpdate.data : membershipUpdate.data ? [membershipUpdate.data] : [];
+  if (disputedRows.length === 0) {
+    // A subscription with no membership is one of a fan already blocked, or
+    // one whose metadata doesn't bind to a Beacon and so names no fan to block.
+    await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
+      'persona.dispute.membership_update_error', { disputeId: dispute.id, subscriptionId: subscription.id });
+    return;
+  }
+  // The block names the Beacon and fan of the stored membership, which the
+  // verified subscription.created event wrote; metadata can change later.
+  const disputedMembership = (Array.isArray(membershipUpdate?.data)
+    ? membershipUpdate.data : [membershipUpdate?.data])[0] || {};
+  if (disputedMembership.persona_id && disputedMembership.user_id
+    && (disputedMembership.persona_id !== personaId || disputedMembership.user_id !== fanUserId)) {
+    logger.warn('persona.dispute.metadata_mismatch', { disputeId: dispute.id, subscriptionId: subscription.id });
+    personaId = disputedMembership.persona_id;
+    fanUserId = disputedMembership.user_id;
+  }
 
   const blockUpsert = assertSupabaseRows(await supabaseAdmin
     .from('PersonaBlock')
@@ -2442,6 +2748,19 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
       membership_ids: membershipRows.map((row) => row.id).filter(Boolean),
     },
   });
+
+  // Stripe would keep billing the disputed subscription. The cancel is
+  // best effort here: should it fail, the block makes the next billing
+  // event for this subscription cancel it.
+  if (!['canceled', 'incomplete_expired'].includes(subscription.status)) {
+    try {
+      await cancelPersonaSubscription(subscription.id, stripeAccountId, personaId);
+    } catch (err) {
+      logger.warn('persona.dispute.cancel_failed', {
+        disputeId: dispute.id, subscriptionId: subscription.id, error: err.message,
+      });
+    }
+  }
 
   logger.info('persona.dispute.created', {
     disputeId: dispute.id,

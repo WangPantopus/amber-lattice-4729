@@ -414,8 +414,105 @@ async function checkAndAlertStuckPayments() {
     alerts.push(alert);
   }
 
+  // The stalls the payout pipeline's own checks above never looked at (never fails the checks above).
+  try {
+    alerts.push(...await checkMoneyStalls(now));
+  } catch (err) {
+    logger.error('[payment-ops] money stall check failed', { error: err.message });
+  }
+
+  return alerts;
+}
+
+/**
+ * Money that can stall outside the payout pipeline, each reported once it has stood too long:
+ *  - a capture that began and never finished ('capture_pending');
+ *  - a card hold nobody captured (an invoice, pay-link, counter, person or package payment left 'authorized'; a
+ *    booking's hold waits for its host and is not counted);
+ *  - a refund still going through;
+ *  - a withdrawal that took money from a wallet with no transfer recorded;
+ * and, once an hour: a wallet whose balance is not the sum of its ledger, and wallets that together hold more than
+ * the platform's Stripe balance (withdrawals would be refused). Answers the alerts it sent.
+ */
+async function checkMoneyStalls(now = new Date()) {
+  const alerts = [];
+  const ago = (minutes) => new Date(now.getTime() - minutes * 60 * 1000).toISOString();
+  const send = async (alert) => {
+    await sendAlert(alert);
+    alerts.push(alert);
+  };
+  const count = async (query) => {
+    const { count: rows, error } = await query;
+    if (error) throw new Error(error.message);
+    return rows || 0;
+  };
+  const checks = [
+    {
+      key: 'pantopus-stuck-capture-pending', title: 'Payments stuck being captured',
+      words: (n) => `${n} payment(s) have been 'capture_pending' for over 30 minutes. The card may be charged with nothing recorded; the payout job takes them up each hour.`,
+      query: () => supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true })
+        .eq('payment_status', PAYMENT_STATES.CAPTURE_PENDING).lte('updated_at', ago(30)),
+    },
+    {
+      key: 'pantopus-stuck-authorized-hold', title: 'Card holds nobody captured',
+      words: (n) => `${n} payment(s) outside tasks and bookings have held a card for over an hour without being captured. The hold lapses after seven days and the seller is never paid.`,
+      query: () => supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true })
+        .eq('payment_status', PAYMENT_STATES.AUTHORIZED).is('gig_id', null).neq('payment_type', 'booking_payment').lte('updated_at', ago(60)),
+    },
+    {
+      key: 'pantopus-stuck-refund-request', title: 'Refunds still going through',
+      words: (n) => `${n} refund request(s) have been pending for over an hour. Their payments are neither refunded nor paid out until they finish.`,
+      query: () => supabaseAdmin.from('PaymentRefundRequest').select('id', { count: 'exact', head: true })
+        .in('status', ['pending', 'requires_action']).lte('created_at', ago(60)),
+    },
+    {
+      key: 'pantopus-stuck-withdrawal', title: 'Withdrawals with no transfer recorded',
+      words: (n) => `${n} withdrawal(s) took money from a wallet over 90 minutes ago and have no Stripe transfer recorded. The payout job settles them each hour; these are still open.`,
+      query: () => supabaseAdmin.from('WalletTransaction').select('id', { count: 'exact', head: true })
+        .eq('type', 'withdrawal').is('stripe_transfer_id', null).neq('status', 'reversed').lte('created_at', ago(90)),
+    },
+  ];
+  for (const check of checks) {
+    try {
+      const stuck = await count(check.query());
+      if (stuck > 0) {
+        await send({ severity: stuck > 3 ? SEVERITY.CRITICAL : SEVERITY.WARNING, title: check.title, message: check.words(stuck),
+          metadata: { count: stuck }, dedup_key: check.key });
+      }
+    } catch (err) {
+      logger.error('[payment-ops] money stall query failed', { check: check.key, error: err.message });
+    }
+  }
+
+  // Once an hour (the alarm runs every 15 minutes): the ledger and Stripe's balance.
+  if (now.getUTCMinutes() >= 15) return alerts;
+  try {
+    const { data: ledger, error } = await supabaseAdmin.rpc('wallet_ledger_check', { p_limit: 20 });
+    if (error || !ledger) throw new Error(error?.message || 'no answer');
+    if (Number(ledger.mismatch_count) > 0) {
+      await send({
+        severity: SEVERITY.CRITICAL, title: 'Wallet balance does not match its ledger',
+        message: `${ledger.mismatch_count} wallet(s) hold an amount that is not the sum of their ledger rows. A balance changed without a ledger entry, or an entry without the balance.`,
+        metadata: { count: Number(ledger.mismatch_count), wallets: ledger.mismatches }, dedup_key: 'pantopus-wallet-ledger-mismatch',
+      });
+    }
+    const balance = await require('../services/walletService').platformBalance();
+    const walletsTotal = Number(ledger.wallets_total_cents) || 0;
+    if (balance && walletsTotal > balance.availableCents + balance.pendingCents) {
+      await send({
+        severity: SEVERITY.WARNING, title: 'Wallets hold more than the Stripe balance',
+        message: `Wallets hold $${(walletsTotal / 100).toFixed(2)} together; the platform's Stripe balance is $${((balance.availableCents + balance.pendingCents) / 100).toFixed(2)} (available and pending). Withdrawals beyond it will be refused until it is topped up.`,
+        metadata: { wallets_total_cents: walletsTotal, stripe_available_cents: balance.availableCents, stripe_pending_cents: balance.pendingCents },
+        dedup_key: 'pantopus-wallets-above-stripe-balance',
+      });
+    }
+  } catch (err) {
+    logger.error('[payment-ops] wallet ledger check failed', { error: err.message });
+  }
   return alerts;
 }
 
 module.exports = router;
 module.exports.checkAndAlertStuckPayments = checkAndAlertStuckPayments;
+
+module.exports.checkMoneyStalls = checkMoneyStalls;

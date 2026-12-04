@@ -1,36 +1,92 @@
 /**
  * Local events from calendar files: each active seeder_sources row of type 'ical' in a region (a library's, a city's,
  * a chamber's). Kept: events starting in the next 7 days, at most 10 per calendar, soonest first (the page's Events
- * section shows five between all calendars; the Events list shows them all). Title: "<event> ·
- * <weekday, month day, time>" in the region's time zone. Link: the event's own page, else the calendar's site.
+ * section shows five between all calendars; the Events list shows them all), then up to 2 events under way (begun,
+ * running over more than one day, ending within 30 days; a drive, a festival week), ending soonest first. Title:
+ * "<event> · <weekday, month day, time>" in the region's time zone; one under way says its last day, "<event> ·
+ * Through Monday, Jan 4". Body: "At <the event's LOCATION>. From <calendar>." (the "At" part only when the event
+ * names a place; Around you's "Coming up" cards read it as the event's place); one under way ends "Through Monday,
+ * January 4, 2027." (its last day, which the server reads as the listing's end). Its start stays the event's own. Link:
+ * the event's own page, else the calendar's site. Picture: the event's own image, when the calendar gives one as a secure
+ * link (an IMAGE, or an ATTACH it marks as an image), kept as the row's media_urls and shown from its own address,
+ * never copied; never one on a site whose own terms forbid reuse (TERMS_FORBID).
  */
 
-const { DateTime } = require('luxon');
+const { DateTime, Duration } = require('luxon');
 const { rrulestr } = require('rrule');
-const { guardedFetch } = require('../guardedFetch');
+const { pacedFetch } = require('../guardedFetch');
+const { termsForbid } = require('../stateOutlets');
 
-const AHEAD_MS = 7 * 24 * 3_600_000;
+const DAY_MS = 24 * 3_600_000;
+const AHEAD_MS = 7 * DAY_MS;
+// An event under way is listed only when it ends within this (a months-long run never holds the shelf), at most this
+// many per calendar.
+const UNDER_WAY_ENDS_MS = 30 * DAY_MS;
+const MAX_UNDER_WAY = 2;
 const MAX_PER_CALENDAR = 10;
 const MAX_TITLE = 140;
+const MAX_PLACE = 120;
+// The longest picture link Around you shows (aroundYouService's MAX_PICTURE_LINK_LENGTH).
+const MAX_PICTURE_LINK = 2048;
 
 // Lines folded with a leading space or tab are one line (RFC 5545 3.1).
 function unfold(text) {
   return String(text || '').replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '').split('\n');
 }
 
-function unescape(value) {
+const ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘',
+  rdquo: '”', ldquo: '“', hellip: '…',
+};
+
+// Some calendars (CivicPlus) put HTML in a text value: "<p>Battle Ground City Hall &ndash; Chambers (2<sup>nd</sup>
+// Floor)</p>". The text is kept, the markup dropped.
+function htmlText(value) {
   return String(value || '')
+    // A block ends a phrase ("<p>Council Chambers</p><p>Review agenda…</p>"); an inline tag does not ("2<sup>nd</sup>").
+    .replace(/<\/?(p|div|br|li|ul|ol|tr|td|th|table|h[1-6]|section|article)\b[^>]*>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&#(\d+);/g, (_, code) => { try { return String.fromCodePoint(Number(code)); } catch { return ' '; } })
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => { try { return String.fromCodePoint(parseInt(code, 16)); } catch { return ' '; } })
+    .replace(/&([a-z]+);/gi, (match, name) => ENTITIES[name.toLowerCase()] ?? match);
+}
+
+function unescape(value) {
+  return htmlText(String(value || '')
     .replace(/\\n/gi, ' ')
-    .replace(/\\([,;\\])/g, '$1')
+    .replace(/\\([,;\\])/g, '$1'))
     .replace(/\s+/g, ' ')
     .trim();
 }
 
+// Where a property's name and parameters end: the first ':' outside a quoted parameter value, as in
+// 'IMAGE;ALTREP="https://…";VALUE=URI:https://…' (RFC 5545 3.2). Parameters are split at ';' the same way. A line whose
+// quotes never close is read up to its first ':' as before.
+function head(line) {
+  const parts = [];
+  let from = 0;
+  let quoted = false;
+  for (let at = 0; at < line.length; at += 1) {
+    const char = line[at];
+    if (char === '"') {
+      quoted = !quoted;
+    } else if (!quoted && char === ';') {
+      parts.push(line.slice(from, at));
+      from = at + 1;
+    } else if (!quoted && char === ':') {
+      parts.push(line.slice(from, at));
+      return { colon: at, parts };
+    }
+  }
+  const colon = line.indexOf(':');
+  return colon < 0 ? null : { colon, parts: line.slice(0, colon).split(';') };
+}
+
 // "DTSTART;TZID=America/Los_Angeles:20261124T100000" -> { name, params, value }.
 function property(line) {
-  const colon = line.indexOf(':');
-  if (colon < 0) return null;
-  const [name, ...rest] = line.slice(0, colon).split(';');
+  const found = head(line);
+  if (!found) return null;
+  const { colon, parts: [name, ...rest] } = found;
   const params = Object.fromEntries(rest.map((part) => {
     const eq = part.indexOf('=');
     return eq < 0 ? [part.toUpperCase(), ''] : [part.slice(0, eq).toUpperCase(), part.slice(eq + 1).replace(/^"|"$/g, '')];
@@ -69,7 +125,7 @@ function parseCalendar(text) {
   const calendar = { site: null, events: [] };
   let event = null;
   for (const line of lines) {
-    if (line === 'BEGIN:VEVENT') { event = { exdates: [] }; continue; }
+    if (line === 'BEGIN:VEVENT') { event = { exdates: [], images: [], attachments: [] }; continue; }
     if (line === 'END:VEVENT') { if (event) calendar.events.push(event); event = null; continue; }
     const prop = property(line);
     if (!prop) continue;
@@ -79,12 +135,17 @@ function parseCalendar(text) {
     }
     if (prop.name === 'SUMMARY') event.summary = unescape(prop.value);
     else if (prop.name === 'DTSTART') event.start = prop;
+    else if (prop.name === 'DTEND') event.end = prop;
+    else if (prop.name === 'DURATION') event.duration = prop.value.trim();
     else if (prop.name === 'URL') event.url = prop.value.trim();
+    else if (prop.name === 'LOCATION') event.location = unescape(prop.value);
     else if (prop.name === 'UID') event.uid = prop.value.trim();
     else if (prop.name === 'STATUS') event.status = prop.value.trim().toUpperCase();
     else if (prop.name === 'RRULE') event.rrule = prop.value.trim();
     else if (prop.name === 'EXDATE') event.exdates.push(prop);
     else if (prop.name === 'RECURRENCE-ID') event.recurrence = prop;
+    else if (prop.name === 'IMAGE') event.images.push(prop);
+    else if (prop.name === 'ATTACH') event.attachments.push(prop);
   }
   return calendar;
 }
@@ -131,6 +192,37 @@ function occurrences(event, calendarZone, now, replaced = new Set()) {
   }
 }
 
+// When an event ends: its DTEND, else its start plus its DURATION, else (neither given) the end of its one day if it
+// is a whole-day event, its start if not.
+function endOf(event, first, calendarZone) {
+  if (event.end) return wallTime(event.end.value, event.end.params, calendarZone)?.wall || null;
+  if (event.duration) {
+    const length = Duration.fromISO(event.duration);
+    return length.isValid ? first.wall.plus(length) : null;
+  }
+  return first.allDay ? first.wall.plus({ days: 1 }) : first.wall;
+}
+
+// An event under way now: one event (not a repeating series, whose own occurrences are listed as they start) that began
+// before now, runs over more than one day (whole days: its last day is a later date than its first; with times: at
+// least 24 hours), and ends after now but within UNDER_WAY_ENDS_MS. Gives its start, its end and its last day: the
+// date it last runs in the calendar's zone (a whole-day DTEND is the day after, and so is a timed end at midnight).
+function underWay(event, calendarZone, now) {
+  if (event.rrule) return null;
+  const first = event.start && wallTime(event.start.value, event.start.params, calendarZone);
+  if (!first) return null;
+  const endWall = endOf(event, first, calendarZone);
+  if (!endWall?.isValid) return null;
+  const at = first.wall.toMillis();
+  const end = endWall.toMillis();
+  if (!(at < now && end > now && end <= now + UNDER_WAY_ENDS_MS)) return null;
+  // In English whatever the server's locale: the server reads "Through <weekday>, <month> <day>, <year>." back.
+  const lastDay = DateTime.fromMillis(end - 1, { zone: calendarZone, locale: 'en-US' }).startOf('day');
+  const firstDay = DateTime.fromMillis(at, { zone: calendarZone }).startOf('day');
+  const multiDay = first.allDay ? lastDay > firstDay : end - at >= DAY_MS;
+  return multiDay ? { at, end, lastDay } : null;
+}
+
 // "Tuesday, Nov 24, 7:00 PM"; a whole-day event, or one set at exactly midnight (an exhibit's opening day), by date.
 function whenLabel(at, allDay, zone) {
   const time = DateTime.fromMillis(at, { zone });
@@ -146,7 +238,62 @@ function secureLink(value) {
   }
 }
 
+// The event's picture: an IMAGE given as a link (RFC 7986; a full-size, graphic or thumbnail one before a badge-sized
+// one), else an ATTACH the calendar marks as an image (FMTTYPE image/…), as "ATTACH;FMTTYPE=image/jpeg:https://…".
+// Pictures sent inside the file (base64) are skipped. At most one, https only, never on a TERMS_FORBID site.
+function pictureOf(event) {
+  const isLink = (prop) => !prop.params.ENCODING && ['', 'URI'].includes(String(prop.params.VALUE || '').toUpperCase());
+  const large = (prop) => /(^|,)\s*(FULLSIZE|GRAPHIC|THUMBNAIL)\s*(,|$)/i.test(prop.params.DISPLAY || '');
+  const images = (event.images || []).filter(isLink);
+  const candidates = [
+    ...images.filter(large),
+    ...images.filter((prop) => !large(prop)),
+    ...(event.attachments || []).filter((prop) => isLink(prop) && /^image\//i.test(prop.params.FMTTYPE || '')),
+  ];
+  for (const prop of candidates) {
+    const link = secureLink(String(prop.value || '').trim());
+    if (link && link.length <= MAX_PICTURE_LINK && !termsForbid(link)) return link;
+  }
+  return null;
+}
+
 // The rows for one calendar source row.
+// "At Camas Public Library, 625 NE 4th Ave. From Camas Public Library." A place that is only a link (an online event)
+// is left out; a trailing period is dropped so the sentence reads once.
+function placeOf(event) {
+  const text = String(event.location || '')
+    // CivicPlus writes "<venue> - <address>", with "- <address>" when the venue is blank.
+    .replace(/^[\s\-–—,:;]+/, '')
+    // The country adds nothing on a local card.
+    .replace(/,?\s*(US|USA|United States)\.?$/i, '')
+    .replace(/[.\s]+$/, '')
+    .trim();
+  if (!text || /^https?:\/\//i.test(text)) return null;
+  const place = onceEach(text);
+  return place.length > MAX_PLACE ? `${place.slice(0, MAX_PLACE - 1).trimEnd()}…` : place;
+}
+
+// A place that names a part twice reads it once: "Downtown Camas, Downtown Camas" → "Downtown Camas" (any case; the
+// first one stays). A place without a repeated part is left exactly as written.
+function onceEach(text) {
+  const parts = text.split(',');
+  const seen = new Set();
+  const kept = parts.filter((part) => {
+    const key = part.trim().toLowerCase();
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return kept.length === parts.length ? text : kept.map((part) => part.trim()).filter(Boolean).join(', ');
+}
+
+function bodyOf(event, source) {
+  const place = placeOf(event);
+  const parts = [place ? `At ${place}.` : null, source.display_name ? `From ${source.display_name}.` : null].filter(Boolean);
+  return parts.length ? parts.join(' ') : null;
+}
+
 function calendarRows(region, source, text, now = Date.now()) {
   const zone = region.timezone || 'America/Los_Angeles';
   const calendar = parseCalendar(text);
@@ -161,35 +308,48 @@ function calendarRows(region, source, text, now = Date.now()) {
     instantsOf([event.recurrence], zone).forEach((at) => replacedBy.get(event.uid).add(at));
   }
   const found = [];
+  const running = [];
   for (const event of calendar.events) {
     if (!event.summary || event.status === 'CANCELLED') continue;
     const replaced = event.rrule && event.uid ? (replacedBy.get(event.uid) || new Set()) : new Set();
     for (const occurrence of occurrences(event, zone, now, replaced)) {
       found.push({ event, ...occurrence });
     }
+    const under = underWay(event, zone, now);
+    if (under) running.push({ event, ...under });
   }
   const seen = new Set();
-  return found
-    .sort((a, b) => a.at - b.at)
-    .filter(({ event, at }) => {
-      const key = `${event.summary.toLowerCase()}|${at}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
+  const once = ({ event, at }) => {
+    const key = `${event.summary.toLowerCase()}|${at}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  };
+  // The week's new events first, then those under way, ending soonest first.
+  const listed = [
+    ...found.sort((a, b) => a.at - b.at).filter(once),
+    ...running.sort((a, b) => a.end - b.end).filter(once).slice(0, MAX_UNDER_WAY),
+  ];
+  return listed
     .slice(0, MAX_PER_CALENDAR)
-    .map(({ event, at, allDay, zone: eventZone }) => {
+    .map(({ event, at, allDay, zone: eventZone, end, lastDay }) => {
       const name = event.summary.length > MAX_TITLE ? `${event.summary.slice(0, MAX_TITLE - 1).trimEnd()}…` : event.summary;
+      const body = bodyOf(event, source);
       return {
         source: source.source_id,
+        // The same id before and after it starts, so an event keeps its row (and its post) once it is under way.
         feedId: `${event.uid || event.summary}|${at}`,
         category: 'event',
         priority: 2,
-        rank: at,
+        // Under way: after every new event of the week (rows.js keeps a source's lowest ranks).
+        rank: lastDay ? end + AHEAD_MS : at,
         startsAt: at,
-        title: `${name} · ${whenLabel(at, allDay, allDay ? eventZone : zone)}`,
-        body: source.display_name ? `From ${source.display_name}.` : null,
+        title: lastDay
+          ? `${name} · Through ${lastDay.toFormat('cccc, LLL d')}`
+          : `${name} · ${whenLabel(at, allDay, allDay ? eventZone : zone)}`,
+        body: lastDay ? [body, `Through ${lastDay.toFormat('cccc, LLLL d, yyyy')}.`].filter(Boolean).join(' ') : body,
         url: secureLink(event.url) || site,
+        picture: pictureOf(event),
       };
     })
     .filter((row) => row.url);
@@ -198,7 +358,7 @@ function calendarRows(region, source, text, now = Date.now()) {
 // A calendar's address may have come from the source finder (a model reading the open web), so it is read through the
 // fetch guard: public addresses only, checked on every connection and redirect.
 async function readCalendar(source) {
-  const answer = await guardedFetch(source.url, { accept: 'text/calendar, text/plain' });
+  const answer = await pacedFetch(source.url, { accept: 'text/calendar, text/plain' });
   if (answer.status !== 200) throw new Error(`HTTP ${answer.status} from ${new URL(answer.url).host}`);
   return answer.body.toString('utf8');
 }

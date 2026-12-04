@@ -8,6 +8,13 @@ import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import StripeProvider from '@/components/payments/StripeProvider';
+import TipPicker, { type TipChoice } from '@/components/money/TipPicker';
+import QuoteLines from '@/components/money/QuoteLines';
+import { apiError } from '@/components/money/money';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { confirmStore } from '@/components/ui/confirm-store';
+import { moneyCardKey } from '@/components/chat/MoneyRequestCard';
+import { refreshMoney } from '@/components/money/useToPay';
 
 function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
@@ -26,6 +33,9 @@ function InvoiceContent() {
   const { id: invoiceId } = useParams<{ id: string }>();
 
   const [invoice, setInvoice] = useState<any>(null);
+  // The server's quote: its lines (subtotal, tax, tip), and its tip choices when the business takes tips.
+  const [quote, setQuote] = useState<api.businessMoney.Quote | null>(null);
+  const [tip, setTip] = useState<TipChoice>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
@@ -34,6 +44,8 @@ function InvoiceContent() {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const searchParams = useSearchParams();
   const finishingReturn = useRef(false);
+  // A payment changes "To pay" and the card in the conversation: both are read again.
+  const queryClient = useQueryClient();
 
   useEffect(() => { if (!getAuthToken()) router.push('/login'); }, [router]);
 
@@ -42,38 +54,90 @@ function InvoiceContent() {
     if (!invoiceId || finishingReturn.current || searchParams.get('payment') !== 'complete') return;
     finishingReturn.current = true;
     api.businesses.confirmInvoicePayment(invoiceId)
-      .then((res) => { setInvoice((prev: typeof invoice) => ({ ...prev, ...res.invoice })); toast.success('Payment received'); })
+      .then((res) => {
+        setInvoice((prev: typeof invoice) => ({ ...prev, ...res.invoice }));
+        // The paid quote: what was paid, the tip included.
+        api.businessMoney.getInvoiceToPay(invoiceId).then((r) => setQuote(r.pay)).catch(() => {});
+        refreshMoney(queryClient, invoiceId);
+        toast.success('Payment received');
+      })
       .catch((e: unknown) => toast.error(e instanceof Error && e.message ? e.message : "This payment hasn't gone through yet."))
       .finally(() => router.replace(`/app/invoice/${invoiceId}`));
-  }, [invoiceId, searchParams, router]);
+  }, [invoiceId, searchParams, router, queryClient]);
 
   useEffect(() => {
     if (!invoiceId) return;
     setLoading(true);
     setError(null);
-    api.businesses.getReceivedInvoice(invoiceId)
-      .then((result) => setInvoice(result.invoice))
+    api.businessMoney.getInvoiceToPay(invoiceId)
+      .then((result) => { setInvoice(result.invoice); setQuote(result.pay); })
       .catch((e: any) => setError(e?.message || 'Failed to load invoice'))
       .finally(() => setLoading(false));
   }, [invoiceId]);
 
+  // What the payer pays for the tip they chose, from the server's quote (never added up here).
+  const chosen = !quote ? null : !quote.tips_on ? { cents: quote.total_cents, text: quote.total_text }
+    : tip?.key === 'none' ? { cents: quote.no_tip!.total_cents, text: quote.no_tip!.total_text }
+    : tip?.key === 'custom' && tip.tipCents >= 0 ? { cents: quote.total_cents, text: quote.total_text }
+    : quote.tip_choices?.find((c) => c.key === tip?.key) ? { cents: quote.tip_choices!.find((c) => c.key === tip?.key)!.total_cents,
+      text: quote.tip_choices!.find((c) => c.key === tip?.key)!.total_text } : null;
+
   const handlePay = async () => {
-    if (!invoice) return;
+    if (!invoice || !quote || !chosen) return;
     setPaying(true);
     try {
-      const result = await api.businesses.payInvoice(invoice.id);
+      const result = await api.businessMoney.payInvoice(invoice.id, tip && tip.tipCents > 0 ? tip.tipCents : 0, chosen.cents);
       if (!result.client_secret) throw new Error('Payment could not be started. Please try again.');
       setClientSecret(result.client_secret);
     } catch (e: unknown) {
-      toast.error(e instanceof Error && e.message ? e.message : 'Payment failed. Please try again.');
+      const problem = apiError(e);
+      if (problem.code === 'QUOTE_CHANGED' && problem.quote) setQuote(problem.quote as api.businessMoney.Quote);
+      toast.error(problem.message || 'Payment failed. Please try again.');
       // A refused Pay (say, the invoice turned out to be paid already) re-reads the invoice.
-      api.businesses.getReceivedInvoice(invoice.id).then((result) => setInvoice(result.invoice)).catch(() => {});
+      api.businessMoney.getInvoiceToPay(invoice.id).then((result) => { setInvoice(result.invoice); setQuote(result.pay); }).catch(() => {});
     } finally {
       setPaying(false);
     }
   };
 
-  const canPay = invoice && ['sent', 'viewed', 'overdue'].includes(invoice.status);
+  // The live card (money loop): a person's request is titled and closed in its own words, and its payer may decline it.
+  const cardQuery = useQuery({
+    queryKey: moneyCardKey(invoiceId || ''),
+    queryFn: async () => (await api.money.getCard(invoiceId)).card,
+    enabled: Boolean(invoiceId),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const card = cardQuery.data || null;
+  const isRequest = card ? card.kind !== 'invoice' : invoice?.kind === 'request';
+  const pageTitle = isRequest ? 'Request' : 'Invoice';
+  const [declining, setDeclining] = useState(false);
+  const decline = async () => {
+    if (!card) return;
+    const ok = await confirmStore.open({ title: 'Decline this request?', description: `${card.from?.name || 'They'} will see that you declined.`,
+      confirmLabel: 'Decline', variant: 'destructive' });
+    if (!ok) return;
+    setDeclining(true);
+    try {
+      const result = await api.money.declineRequest(invoiceId);
+      queryClient.setQueryData(moneyCardKey(invoiceId), result.card);
+      refreshMoney(queryClient, invoiceId);
+      const fresh = await api.businessMoney.getInvoiceToPay(invoiceId);
+      setInvoice(fresh.invoice); setQuote(fresh.pay);
+      toast.success('Request declined');
+    } catch (e) {
+      toast.error(apiError(e).message);
+    } finally {
+      setDeclining(false);
+    }
+  };
+
+  const canPay = invoice && ['sent', 'viewed', 'overdue'].includes(invoice.status) && (!card || card.state === 'to_pay');
+  // "No fee is added. You pay $160.00." in the server's words (money loop, step 2); with a tip picked from its choices,
+  // the same words name that choice's total, also the server's.
+  const tipPicked = Boolean(quote?.tips_on && tip && tip.key !== 'none' && tip.tipCents > 0 && chosen);
+  const noFeeText = !quote?.no_fee_text ? null
+    : tipPicked && tip?.key !== 'custom' ? `No fee is added. You pay ${chosen!.text} with your tip.` : quote.no_fee_text;
   const sc = invoice ? (STATUS_BADGE[invoice.status] || STATUS_BADGE.sent) : STATUS_BADGE.sent;
 
   if (loading) return <div className="flex items-center justify-center min-h-[50vh]"><div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" /></div>;
@@ -97,13 +161,13 @@ function InvoiceContent() {
     <div className="max-w-2xl mx-auto px-4 py-6">
       <div className="flex items-center gap-3 mb-6">
         <button aria-label="Back" onClick={() => router.back()} className="p-1.5 hover:bg-app-hover rounded-lg transition"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
-        <h1 className="text-xl font-bold text-app-text">Invoice</h1>
+        <h1 className="text-xl font-bold text-app-text">{pageTitle}</h1>
       </div>
 
       {/* Invoice header */}
       <div className="bg-app-surface border border-app-border rounded-xl p-5 mb-4">
         <p className="text-xs text-app-text-muted mb-1">From</p>
-        <p className="text-base font-semibold text-app-text">{invoice.business?.name || invoice.business?.username || 'Business'}</p>
+        <p className="text-base font-semibold text-app-text">{card?.from?.name || invoice.from?.name || invoice.business?.name || invoice.business?.username || (isRequest ? 'Someone' : 'Business')}</p>
 
         <div className="flex items-center justify-between mt-4">
           <div>
@@ -135,11 +199,29 @@ function InvoiceContent() {
             </div>
           ))}
         </div>
-        <div className="flex items-center justify-between pt-3 mt-2 border-t border-app-border">
-          <span className="text-sm font-bold text-app-text">Total</span>
-          <span className="text-sm font-bold text-app-text">{formatCents(invoice.total_cents)}</span>
-        </div>
+        {quote && (quote.tax_cents > 0 || quote.tip_cents > 0)
+          ? <QuoteLines lines={quote.lines} className="pt-2 mt-2 border-t border-app-border" />
+          : (
+            <div className="flex items-center justify-between pt-3 mt-2 border-t border-app-border">
+              <span className="text-sm font-bold text-app-text">Total</span>
+              <span className="text-sm font-bold text-app-text">{formatCents(invoice.total_cents)}</span>
+            </div>
+          )}
       </div>
+
+      {/* A tip, when the business takes them: the server's choices, none picked until the payer taps one. */}
+      {canPay && !clientSecret && quote?.tips_on && (
+        <div className="bg-app-surface border border-app-border rounded-xl p-5 mb-4">
+          <TipPicker quote={quote} choice={tip} onChoose={setTip} disabled={paying}
+            onCustom={async (cents) => {
+              try {
+                const { pay } = await api.businessMoney.quoteInvoice(invoice.id, cents);
+                setQuote(pay);
+                setTip({ key: 'custom', tipCents: cents });
+              } catch (e) { toast.error(apiError(e).message); }
+            }} />
+        </div>
+      )}
 
       {/* Memo */}
       {invoice.memo && (
@@ -150,10 +232,19 @@ function InvoiceContent() {
       )}
 
       {/* Pay button, then the card form */}
+      {canPay && !clientSecret && noFeeText && (
+        <p className="mb-2 text-center text-sm text-app-text-secondary" data-testid="invoice-no-fee">{noFeeText}</p>
+      )}
       {canPay && !clientSecret && (
-        <button onClick={handlePay} disabled={paying}
+        <button onClick={handlePay} disabled={paying || !chosen}
           className="w-full py-4 bg-emerald-600 text-white rounded-xl font-bold text-lg hover:bg-emerald-700 disabled:opacity-50 transition mb-4">
-          {paying ? 'Processing...' : `Pay ${formatCents(invoice.total_cents)}`}
+          {paying ? 'Processing...' : chosen ? `Pay ${chosen.text}` : 'Choose a tip to continue'}
+        </button>
+      )}
+      {canPay && !clientSecret && card?.actions.decline && (
+        <button onClick={() => void decline()} disabled={declining || paying} data-testid="invoice-decline"
+          className="w-full py-3 mb-4 rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50 transition">
+          {declining ? 'Declining…' : 'Decline request'}
         </button>
       )}
       {canPay && clientSecret && (
@@ -161,11 +252,13 @@ function InvoiceContent() {
           <StripeProvider clientSecret={clientSecret}>
             <InvoicePaymentForm
               invoiceId={invoice.id}
-              amountLabel={formatCents(invoice.total_cents)}
+              amountLabel={chosen?.text || formatCents(invoice.total_cents)}
               onPaid={(paid) => {
                 // The confirm answer is the bare invoice row; keep the business shown in "From".
                 setInvoice((prev: typeof invoice) => ({ ...prev, ...paid }));
+                api.businessMoney.getInvoiceToPay(invoice.id).then((r) => setQuote(r.pay)).catch(() => {});
                 setClientSecret(null);
+                refreshMoney(queryClient, invoice.id);
                 toast.success(`Payment of ${formatCents(paid.total_cents)} received`);
               }}
               onCancel={() => setClientSecret(null)}
@@ -179,7 +272,7 @@ function InvoiceContent() {
         <div className="flex items-center gap-3 bg-green-50 border border-green-200 rounded-xl p-4 mb-4">
           <CheckCircle className="w-6 h-6 text-green-600 flex-shrink-0" />
           <div>
-            <p className="text-sm font-semibold text-green-800">Invoice Paid</p>
+            <p className="text-sm font-semibold text-green-800">{card && card.state !== 'paid' ? card.label : 'Paid'}</p>
             {invoice.paid_at && <p className="text-xs text-green-600">Paid on {new Date(invoice.paid_at).toLocaleDateString()}</p>}
           </div>
         </div>
@@ -189,7 +282,9 @@ function InvoiceContent() {
       {invoice.status === 'void' && (
         <div className="flex items-center gap-3 bg-red-50 border border-red-200 rounded-xl p-4 mb-4">
           <XCircle className="w-6 h-6 text-red-600 flex-shrink-0" />
-          <p className="text-sm font-semibold text-red-800">This invoice has been voided</p>
+          <p className="text-sm font-semibold text-red-800">
+            {card?.state === 'declined' ? 'You declined this request.' : card?.state === 'cancelled' ? 'This request was cancelled.' : 'This invoice has been voided'}
+          </p>
         </div>
       )}
     </div>
