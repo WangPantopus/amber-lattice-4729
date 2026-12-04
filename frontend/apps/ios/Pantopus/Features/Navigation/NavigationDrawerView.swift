@@ -7,8 +7,8 @@
 //
 //  A left side panel (82% width, at most 400 pt on a wide screen such as the
 //  iPhone Duo open) sliding over a dimmed scrim, opened from the Hub top-bar
-//  menu button. The context pill opens the existing Identity Center; body
-//  rows dispatch semantic destinations the host maps to routes.
+//  menu button. The context pill drops down the switcher (Personal, Homes,
+//  Businesses); body rows dispatch semantic destinations the host maps to routes.
 //
 
 import SwiftUI
@@ -17,11 +17,12 @@ struct NavigationDrawerView: View {
     let viewModel: NavigationDrawerViewModel
     @Binding var isPresented: Bool
     let onSelect: @MainActor (NavigationDrawerDestination) -> Void
-    let onOpenIdentityCenter: @MainActor () -> Void
+    /// A pick in the pill's switcher: open that Home's or Business's overview,
+    /// Place for Personal, or start adding one.
+    let onSwitch: @MainActor (NavigationDrawerSwitchChoice) -> Void
     let onBackToHub: @MainActor () -> Void
-    /// Opens the viewer's profile from the Personal pill's name. Without it
-    /// the whole pill opens the Identity Center.
-    var onOpenProfile: (@MainActor () -> Void)?
+    /// The switcher dropped down: the host reads the person's Homes and Businesses again.
+    var onSwitcherOpened: (@MainActor () -> Void)?
     /// "Send a Christmas card" above Manage in the personal menu, while cards
     /// are open (TABCARD): the send flow. Nil leaves the row out.
     var onSendChristmasCard: (@MainActor () -> Void)?
@@ -72,14 +73,18 @@ struct NavigationDrawerView: View {
             contextPill
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
-                    if case .personal = viewModel.context, let onSendChristmasCard {
-                        christmasCardRow(onSendChristmasCard)
-                    }
-                    ForEach(viewModel.sections) { section in
-                        sectionView(section)
-                    }
-                    if viewModel.showsBackToHub {
-                        backToHub
+                    if viewModel.isSwitcherOpen {
+                        switcherList
+                    } else {
+                        if case .personal = viewModel.context, let onSendChristmasCard {
+                            christmasCardRow(onSendChristmasCard)
+                        }
+                        ForEach(viewModel.sections) { section in
+                            sectionView(section)
+                        }
+                        if viewModel.showsBackToHub {
+                            backToHub
+                        }
                     }
                     // Bottom inset so the last row clears the home indicator —
                     // otherwise it renders flush against the screen edge where
@@ -104,77 +109,176 @@ struct NavigationDrawerView: View {
 
     // MARK: Context pill
 
-    @ViewBuilder
+    /// The pill drops the switcher down (and folds it back up): Personal, the
+    /// person's Homes and Businesses (founder, 2026-12-03).
     private var contextPill: some View {
         let pillar = viewModel.pillar
-        if viewModel.pillOpensProfile, let onOpenProfile {
-            // Same layout as the single-button pill: the name opens the
-            // profile, and the Switch chip opens the Identity Center.
+        let open = viewModel.isSwitcherOpen
+        return Button {
+            withAnimation(.easeOut(duration: 0.18)) { viewModel.isSwitcherOpen.toggle() }
+            if !open { onSwitcherOpened?() }
+        } label: {
             HStack(spacing: Spacing.s3) {
-                Button {
-                    dismiss()
-                    onOpenProfile()
-                } label: {
-                    HStack(spacing: Spacing.s3) {
-                        pillIdentity(pillar: pillar)
-                        Spacer(minLength: Spacing.s2)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("navDrawer.contextPill.profile")
-                .accessibilityLabel(viewModel.headerSubtitle)
-                .accessibilityHint("Opens your profile")
-                // Launch cut #2 (Personas): the identity Switch into the
-                // Identity Center is hidden for the first launch.
-                if LaunchFeatures.personas {
-                    Button {
-                        dismiss()
-                        onOpenIdentityCenter()
-                    } label: {
-                        switchChip(pillar: pillar)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("navDrawer.contextPill.switch")
-                    .accessibilityLabel("Switch context")
-                    .accessibilityHint("Opens the Identity Center")
-                }
+                pillIdentity(pillar: pillar)
+                Spacer(minLength: Spacing.s2)
+                Icon(open ? .chevronUp : .chevronDown, size: 18, strokeWidth: 2.6, color: pillar.tint)
+                    .frame(width: 24, height: 24)
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s2)
             .background(pillar.tintBackground)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
-            .padding(.horizontal, Spacing.s3)
-            .padding(.top, Spacing.s12)
-            .padding(.bottom, Spacing.s3)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("navDrawer.contextPill")
-        } else {
-            Button {
-                dismiss()
-                onOpenIdentityCenter()
-            } label: {
-                HStack(spacing: Spacing.s3) {
-                    pillIdentity(pillar: pillar)
-                    Spacer(minLength: Spacing.s2)
-                    // Launch cut #2 (Personas): no identity Switch chip.
-                    if LaunchFeatures.personas {
-                        switchChip(pillar: pillar)
-                    }
-                }
-                .padding(.horizontal, Spacing.s3)
-                .padding(.vertical, Spacing.s2)
-                .background(pillar.tintBackground)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radii.lg)
+                    .stroke(open ? pillar.tint : Color.clear, lineWidth: 1)
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, Spacing.s3)
-            .padding(.top, Spacing.s12)
-            .padding(.bottom, Spacing.s3)
-            .accessibilityIdentifier("navDrawer.contextPill")
-            .accessibilityLabel("Switch context")
-            .accessibilityHint("Opens the Identity Center")
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Spacing.s3)
+        .padding(.top, Spacing.s12)
+        .padding(.bottom, Spacing.s3)
+        .accessibilityIdentifier("navDrawer.contextPill")
+        .accessibilityLabel("\(viewModel.headerTitle), \(viewModel.headerSubtitle)")
+        .accessibilityValue(open ? "Expanded" : "Collapsed")
+        .accessibilityHint(open ? "Closes the list" : "Switch between Personal, your homes and your businesses")
+    }
+
+    // MARK: Switcher
+
+    /// The dropped-down switcher, in place of the rows (the design's
+    /// "Switcher expanded" frame).
+    private var switcherList: some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            switchRow(.personal, pillar: .personal, title: "Personal", subtitle: viewModel.personalName.isEmpty ? "You" : viewModel.personalName)
+            switchLabel("Your homes")
+            ForEach(viewModel.homes) { home in
+                switchRow(.home(home), pillar: .home, title: home.title, subtitle: home.subtitle)
+            }
+            if viewModel.homesLoaded {
+                addRow(.addHome, title: "Add a home")
+            }
+            switchLabel("Your businesses")
+            ForEach(viewModel.businesses) { business in
+                switchRow(.business(business), pillar: .business, title: business.title, subtitle: business.subtitle)
+            }
+            if viewModel.businessesLoaded {
+                addRow(.addBusiness, title: "Add a business")
+            }
+        }
+        .padding(.bottom, Spacing.s3)
+        .accessibilityIdentifier("navDrawer.switcher")
+    }
+
+    private func switchLabel(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 11, weight: .bold))
+            .kerning(1.0)
+            .foregroundStyle(Theme.Color.appTextMuted)
+            .padding(.horizontal, Spacing.s5)
+            .padding(.top, Spacing.s4)
+            .padding(.bottom, Spacing.s2)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func switchRow(
+        _ choice: NavigationDrawerSwitchChoice,
+        pillar: NavigationDrawerPillar,
+        title: String,
+        subtitle: String
+    ) -> some View {
+        let picked = viewModel.isPicked(choice)
+        return Button {
+            pick(choice)
+        } label: {
+            HStack(spacing: Spacing.s3) {
+                RoundedRectangle(cornerRadius: Radii.md)
+                    .fill(pillar.tintBackground)
+                    .frame(width: 38, height: 38)
+                    .overlay { Icon(pillar.icon, size: 19, strokeWidth: 2.2, color: pillar.tint) }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Theme.Color.appText)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: Spacing.s2)
+                if picked {
+                    Circle()
+                        .fill(Theme.Color.primary600)
+                        .frame(width: 22, height: 22)
+                        .overlay { Icon(.check, size: 13, strokeWidth: 3.2, color: Theme.Color.appTextInverse) }
+                }
+            }
+            .padding(.horizontal, Spacing.s3)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(picked ? Theme.Color.primary50 : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radii.lg)
+                    .stroke(picked ? Theme.Color.primary100 : Color.clear, lineWidth: 1)
+            }
+            .padding(.horizontal, Spacing.s2)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("navDrawer.switch.\(Self.switchSlug(choice))")
+    }
+
+    private func addRow(_ choice: NavigationDrawerSwitchChoice, title: String) -> some View {
+        Button {
+            pick(choice)
+        } label: {
+            HStack(spacing: Spacing.s3) {
+                RoundedRectangle(cornerRadius: Radii.sm)
+                    .fill(Theme.Color.appSurfaceSunken)
+                    .frame(width: 34, height: 34)
+                    .overlay { Icon(.plus, size: 17, strokeWidth: 2.2, color: Theme.Color.appTextSecondary) }
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                Spacer(minLength: Spacing.s2)
+            }
+            .padding(.horizontal, Spacing.s3)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Color.appSurfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radii.lg)
+                    .strokeBorder(Theme.Color.appBorderStrong, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            }
+            .padding(.horizontal, Spacing.s2)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("navDrawer.switch.\(Self.switchSlug(choice))")
+    }
+
+    /// `navDrawer.switch.<slug>`: personal, home-<id>, business-<id>, add-home, add-business (Android's tags match).
+    static func switchSlug(_ choice: NavigationDrawerSwitchChoice) -> String {
+        switch choice {
+        case .personal: "personal"
+        case let .home(target): "home-\(target.id)"
+        case let .business(target): "business-\(target.id)"
+        case .addHome: "add-home"
+        case .addBusiness: "add-business"
+        }
+    }
+
+    private func pick(_ choice: NavigationDrawerSwitchChoice) {
+        viewModel.pick(choice)
+        dismiss()
+        onSwitch(choice)
     }
 
     /// The pill's avatar, context title and subtitle.
@@ -196,23 +300,6 @@ struct NavigationDrawerView: View {
                     .foregroundStyle(pillar.tint)
                     .lineLimit(1)
             }
-        }
-    }
-
-    private func switchChip(pillar: NavigationDrawerPillar) -> some View {
-        HStack(spacing: 3) {
-            Text("Switch")
-                .font(.system(size: 11, weight: .bold))
-            Icon(.chevronRight, size: 13, strokeWidth: 2.8, color: pillar.tint)
-        }
-        .foregroundStyle(pillar.tint)
-        .padding(.leading, Spacing.s3)
-        .padding(.trailing, Spacing.s2)
-        .padding(.vertical, 4)
-        .background(Theme.Color.appSurface)
-        .clipShape(Capsule())
-        .overlay {
-            Capsule().stroke(pillar.tint, lineWidth: 1)
         }
     }
 
@@ -361,6 +448,7 @@ struct NavigationDrawerView: View {
 
     private func dismiss() {
         isPresented = false
+        viewModel.isSwitcherOpen = false
     }
 }
 
@@ -388,7 +476,7 @@ private struct NavigationDrawerCountPill: View {
         viewModel: NavigationDrawerViewModel(context: .personal(name: "Maria Lopez")),
         isPresented: .constant(true),
         onSelect: { _ in },
-        onOpenIdentityCenter: {},
+        onSwitch: { _ in },
         onBackToHub: {}
     )
 }
@@ -400,7 +488,7 @@ private struct NavigationDrawerCountPill: View {
         ),
         isPresented: .constant(true),
         onSelect: { _ in },
-        onOpenIdentityCenter: {},
+        onSwitch: { _ in },
         onBackToHub: {}
     )
 }
@@ -412,7 +500,7 @@ private struct NavigationDrawerCountPill: View {
         ),
         isPresented: .constant(true),
         onSelect: { _ in },
-        onOpenIdentityCenter: {},
+        onSwitch: { _ in },
         onBackToHub: {}
     )
 }

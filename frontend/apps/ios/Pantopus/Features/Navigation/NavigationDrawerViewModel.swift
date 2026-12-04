@@ -6,23 +6,19 @@
 //  Design: docs/design/new/Navigation Drawer - Launcher.html
 //          (+ nav-drawer-launcher-frames.jsx)
 //
-//  The drawer is a thin launcher: its context pill opens the existing
-//  Identity Center to switch context; the body is a flat list of rows that
-//  dispatch to existing routes. Three context variants — Personal / Home /
-//  Business — are rendered from `NavigationDrawerContext`. The body content
-//  is deterministic from the active context, so there are no network-bound
-//  loading / empty / error states here (the design shows none).
+//  The drawer is a thin launcher: its context pill drops down the switcher
+//  (founder, 2026-12-03, the original design's "Switcher expanded" frame in
+//  docs/design/new/nav-drawer-frames.jsx): Personal, each of the person's
+//  Homes and Businesses, then "Add a home" / "Add a business". The body is a flat list of rows that dispatch to existing routes,
+//  for the context picked: Personal / Home / Business.
 //
 
 import SwiftUI
 
 // MARK: - Context
 
-/// The active hub context the navigation drawer renders for.
-///
-/// Personal is the only context reachable today (the Hub menu button lives on
-/// the personal hub); the Home / Business variants are rendered when a home or
-/// business dashboard adopts the drawer, and are covered by previews + tests.
+/// The active hub context the navigation drawer renders for: the one picked
+/// in the pill's switcher (Personal until the person picks a Home or Business).
 enum NavigationDrawerContext: Equatable {
     case personal(name: String)
     case home(id: String, title: String, subtitle: String)
@@ -120,6 +116,9 @@ enum NavigationDrawerDestination: Equatable {
     case businessPayments
     case businessSettings
 
+    /// The switcher's "Add a business": the create-a-business flow.
+    case createBusiness
+
     /// First-launch scope: false when the row opens a feature hidden for the
     /// first launch. A row serving two cut features needs both switched on.
     var isAvailableAtLaunch: Bool {
@@ -143,6 +142,33 @@ enum NavigationDrawerDestination: Equatable {
         default: true
         }
     }
+
+    /// False for a row whose screen isn't built in the app yet (it would open
+    /// "Not yet available"): the menu leaves it out.
+    var hasScreen: Bool {
+        switch self {
+        case .homeVendors, .businessCatalog, .businessChat, .businessReviews, .businessSettings: false
+        default: true
+        }
+    }
+}
+
+// MARK: - Switcher
+
+/// A Home or Business the switcher lists.
+struct NavigationDrawerSwitchTarget: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let subtitle: String
+}
+
+/// What a tap in the switcher asks the host for.
+enum NavigationDrawerSwitchChoice: Equatable {
+    case personal
+    case home(NavigationDrawerSwitchTarget)
+    case business(NavigationDrawerSwitchTarget)
+    case addHome
+    case addBusiness
 }
 
 // MARK: - Item / Section models
@@ -180,13 +206,151 @@ final class NavigationDrawerViewModel {
     private(set) var context: NavigationDrawerContext
     /// Unpaid invoices and requests, beside "To pay" (`ToPayCountStore`).
     var toPayCount = 0
+    /// The person's name, for the Personal context.
+    private(set) var personalName = ""
+    /// The pill's switcher is dropped down (it replaces the rows).
+    var isSwitcherOpen = false
+    /// The person's Homes and Businesses, for the switcher.
+    private(set) var homes: [NavigationDrawerSwitchTarget] = []
+    private(set) var businesses: [NavigationDrawerSwitchTarget] = []
+    /// Both lists have been read once (until then the switcher shows no Add rows).
+    private(set) var homesLoaded = false
+    private(set) var businessesLoaded = false
+    /// The signed-in account, whose picked Home or Business is kept on the device.
+    private var account: String?
+    private let defaults: UserDefaults
 
-    init(context: NavigationDrawerContext) {
+    init(context: NavigationDrawerContext, defaults: UserDefaults = .standard) {
         self.context = context
+        self.defaults = defaults
+        if case let .personal(name) = context { personalName = name }
     }
 
     func updateContext(_ context: NavigationDrawerContext) {
         self.context = context
+        if case let .personal(name) = context { personalName = name }
+    }
+
+    /// The person's name changed (sign-in, an edit): the Personal pill follows it.
+    func updatePersonalName(_ name: String) {
+        personalName = name
+        if case .personal = context { context = .personal(name: name) }
+    }
+
+    // MARK: Switching
+
+    /// Picks a context from the switcher and keeps it for this account, so the
+    /// menu opens on it again after a relaunch.
+    func pick(_ choice: NavigationDrawerSwitchChoice) {
+        isSwitcherOpen = false
+        switch choice {
+        case .personal:
+            context = .personal(name: personalName)
+        case let .home(target):
+            context = .home(id: target.id, title: target.title, subtitle: target.subtitle)
+        case let .business(target):
+            context = .business(id: target.id, title: target.title, subtitle: target.subtitle)
+        case .addHome, .addBusiness:
+            return
+        }
+        saveContext()
+    }
+
+    /// The switcher's rows: is this the context the menu is on?
+    func isPicked(_ choice: NavigationDrawerSwitchChoice) -> Bool {
+        switch (choice, context) {
+        case (.personal, .personal): true
+        case let (.home(target), .home(id, _, _)): target.id == id
+        case let (.business(target), .business(id, _, _)): target.id == id
+        default: false
+        }
+    }
+
+    /// The account signed in (or out): its kept context comes back once its
+    /// Homes and Businesses are read.
+    func signedIn(account: String?) {
+        guard account != self.account else { return }
+        self.account = account
+        homes = []
+        businesses = []
+        homesLoaded = false
+        businessesLoaded = false
+        isSwitcherOpen = false
+        context = .personal(name: personalName)
+    }
+
+    /// Reads the person's Homes (the shared store copy, as the Place switcher
+    /// does) and Businesses. A failed read keeps what the switcher showed.
+    func loadSwitchTargets(api: APIClient = .shared) async {
+        guard account != nil else { return }
+        let store = ScreenStore.store(for: api)
+        if !homesLoaded, let copy = store.peek(HomesEndpoints.myHomes(), as: MyHomesResponse.self) {
+            homes = Self.homeTargets(copy.value)
+        }
+        async let homesRead = try? HomesStoreReads.myHomes(store: store).value
+        async let businessesRead: MyBusinessesResponse? = try? api.request(BusinessesEndpoints.myBusinesses())
+        if let response = await homesRead {
+            homes = Self.homeTargets(response)
+            homesLoaded = true
+        }
+        if let response = await businessesRead {
+            businesses = Self.businessTargets(response)
+            businessesLoaded = true
+        }
+        restoreOrDropContext()
+    }
+
+    /// The Homes the person can open, as the Place switcher lists them.
+    static func homeTargets(_ response: MyHomesResponse) -> [NavigationDrawerSwitchTarget] {
+        PlaceSwitcherViewModel.rows(for: response)
+            .filter { $0.kind == .home }
+            .map { NavigationDrawerSwitchTarget(id: $0.id, title: $0.line1, subtitle: $0.subtitle) }
+    }
+
+    /// Every business the person has a seat in, as My Businesses lists them.
+    static func businessTargets(_ response: MyBusinessesResponse) -> [NavigationDrawerSwitchTarget] {
+        response.businesses.map(BusinessCardModel.init(membership:)).map { card in
+            // "Camas, WA", or "Business" while no place is set (Android's rows read the same).
+            let subtitle = card.localityIsPlaceholder || card.locality.isEmpty ? "Business" : card.locality
+            return NavigationDrawerSwitchTarget(id: card.id, title: card.name, subtitle: subtitle)
+        }
+    }
+
+    private var contextKey: String? {
+        account.map { "navDrawer.context.\($0)" }
+    }
+
+    private func saveContext() {
+        guard let contextKey else { return }
+        switch context {
+        case .personal: defaults.removeObject(forKey: contextKey)
+        case let .home(id, _, _): defaults.set("home:\(id)", forKey: contextKey)
+        case let .business(id, _, _): defaults.set("business:\(id)", forKey: contextKey)
+        }
+    }
+
+    /// Back on the kept Home or Business after a relaunch, with its current
+    /// name; one the person no longer has goes back to Personal.
+    private func restoreOrDropContext() {
+        guard let contextKey, let kept = defaults.string(forKey: contextKey) else { return }
+        let parts = kept.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return }
+        let (kind, id) = (parts[0], parts[1])
+        if kind == "home", homesLoaded {
+            if let target = homes.first(where: { $0.id == id }) {
+                context = .home(id: target.id, title: target.title, subtitle: target.subtitle)
+            } else {
+                context = .personal(name: personalName)
+                defaults.removeObject(forKey: contextKey)
+            }
+        } else if kind == "business", businessesLoaded {
+            if let target = businesses.first(where: { $0.id == id }) {
+                context = .business(id: target.id, title: target.title, subtitle: target.subtitle)
+            } else {
+                context = .personal(name: personalName)
+                defaults.removeObject(forKey: contextKey)
+            }
+        }
     }
 
     var pillar: NavigationDrawerPillar {
@@ -208,19 +372,9 @@ final class NavigationDrawerViewModel {
     var headerSubtitle: String {
         switch context {
         case let .personal(name):
-            name.isEmpty ? "Your profile" : "\(name) · Your profile"
+            name.isEmpty ? "You" : name
         case let .home(_, _, subtitle): subtitle
         case let .business(_, _, subtitle): subtitle
-        }
-    }
-
-    /// The Personal pill's name opens the profile its subtitle names ("Your
-    /// profile"); its Switch chip, and the whole Home / Business pill, open
-    /// the Identity Center.
-    var pillOpensProfile: Bool {
-        switch context {
-        case .personal: true
-        case .home, .business: false
         }
     }
 
@@ -241,7 +395,7 @@ final class NavigationDrawerViewModel {
         // Launch cuts: rows into features hidden for the first launch are
         // dropped, and a section left without rows goes with them.
         return sections.compactMap { section in
-            let items = section.items.filter(\.destination.isAvailableAtLaunch).map { item in
+            let items = section.items.filter { $0.destination.isAvailableAtLaunch && $0.destination.hasScreen }.map { item in
                 var counted = item
                 if item.destination == .toPay { counted.count = toPayCount }
                 return counted

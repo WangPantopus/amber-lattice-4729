@@ -1227,8 +1227,10 @@ public struct HubTabRoot: View {
               let action = rootTabs.pendingMenuAction else { return }
         rootTabs.pendingMenuAction = nil
         switch action {
-        case let .open(destination):
-            if let route = Self.route(forDrawer: destination, context: .personal(name: "")) {
+        case let .open(destination, context):
+            if let route = Self.route(forDrawer: destination, context: context) {
+                // A Home's or Business's overview from the switcher opens on Place's root.
+                if destination == .homeOverview || destination == .businessOverview { path.removeAll { _ in true } }
                 path.append(route)
             }
         case .backToPlace:
@@ -1351,6 +1353,8 @@ public struct HubTabRoot: View {
         // own Stripe Connect surface, not on the personal payout settings.
         case .businessPayments: return .businessPaymentsOwner(businessId: businessId)
         case .businessSettings: return .placeholder(label: "Business Settings")
+        // The switcher's "Add a business".
+        case .createBusiness: return .createBusiness
         }
     }
 

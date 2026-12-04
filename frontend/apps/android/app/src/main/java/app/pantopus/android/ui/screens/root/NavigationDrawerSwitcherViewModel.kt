@@ -1,0 +1,170 @@
+package app.pantopus.android.ui.screens.root
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.MyBusinessesResponse
+import app.pantopus.android.data.api.models.homes.MyHomesResponse
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessesRepository
+import app.pantopus.android.data.homes.HomesRepository
+import app.pantopus.android.ui.components.NavigationDrawerContext
+import app.pantopus.android.ui.components.NavigationDrawerSwitchChoice
+import app.pantopus.android.ui.components.NavigationDrawerSwitchTarget
+import app.pantopus.android.ui.screens.place.PlaceSwitcherRow
+import app.pantopus.android.ui.screens.place.placeSwitcherRows
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** What the side menu's switcher shows: the picked context, the person's Homes and Businesses. */
+data class NavigationDrawerSwitcherState(
+    /** The picked context; a Personal pick is drawn with the person's name by the host. */
+    val context: NavigationDrawerContext = NavigationDrawerContext.Personal(name = ""),
+    val homes: List<NavigationDrawerSwitchTarget> = emptyList(),
+    val businesses: List<NavigationDrawerSwitchTarget> = emptyList(),
+    /** Each list was read once: until then the switcher shows no "Add" row for it. */
+    val homesLoaded: Boolean = false,
+    val businessesLoaded: Boolean = false,
+)
+
+/**
+ * The side menu's switcher (founder, 2026-12-03; the original design's "Switcher expanded" frame): Personal, each of
+ * the person's Homes and Businesses, kept per account on the device so the menu opens on the same one after a
+ * relaunch. Mirrors iOS `NavigationDrawerViewModel`.
+ */
+@HiltViewModel
+class NavigationDrawerSwitcherViewModel
+    @Inject
+    constructor(
+        authRepository: AuthRepository,
+        private val homesRepository: HomesRepository,
+        private val businessesRepository: BusinessesRepository,
+        @ApplicationContext context: Context,
+    ) : ViewModel() {
+        private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        private val _state = MutableStateFlow(NavigationDrawerSwitcherState())
+        val state: StateFlow<NavigationDrawerSwitcherState> = _state.asStateFlow()
+        private var account: String? = null
+
+        init {
+            viewModelScope.launch {
+                authRepository.state
+                    .map { (it as? AuthRepository.State.SignedIn)?.user?.id }
+                    .distinctUntilChanged()
+                    .collectLatest { signedIn ->
+                        account = signedIn
+                        _state.value = NavigationDrawerSwitcherState()
+                        if (signedIn != null) load()
+                    }
+            }
+        }
+
+        /** Reads the person's Homes (the shared store copy) and Businesses; a failed read keeps what was shown. */
+        fun refresh() {
+            if (account == null) return
+            viewModelScope.launch { load() }
+        }
+
+        private suspend fun load() {
+            homesRepository.myHomesCopy()?.let { copy ->
+                if (!_state.value.homesLoaded) _state.value = _state.value.copy(homes = homeTargets(copy))
+            }
+            val homesRead = viewModelScope.async { homesRepository.myHomesStored(force = true).data }
+            val businessesRead = viewModelScope.async { businessesRepository.myBusinesses() }
+            homesRead.await()?.let { homes ->
+                _state.value = _state.value.copy(homes = homeTargets(homes), homesLoaded = true)
+            }
+            (businessesRead.await() as? NetworkResult.Success)?.let { result ->
+                _state.value = _state.value.copy(businesses = businessTargets(result.data), businessesLoaded = true)
+            }
+            restoreOrDropContext()
+        }
+
+        /** Picks a context from the switcher and keeps it for this account. */
+        fun pick(choice: NavigationDrawerSwitchChoice) {
+            val next =
+                when (choice) {
+                    NavigationDrawerSwitchChoice.Personal -> NavigationDrawerContext.Personal(name = "")
+                    is NavigationDrawerSwitchChoice.Home ->
+                        NavigationDrawerContext.Home(choice.target.id, choice.target.title, choice.target.subtitle)
+                    is NavigationDrawerSwitchChoice.Business ->
+                        NavigationDrawerContext.Business(choice.target.id, choice.target.title, choice.target.subtitle)
+                    NavigationDrawerSwitchChoice.AddHome, NavigationDrawerSwitchChoice.AddBusiness -> return
+                }
+            _state.value = _state.value.copy(context = next)
+            save(next)
+        }
+
+        private fun key(): String? = account?.let { "context.$it" }
+
+        private fun save(context: NavigationDrawerContext) {
+            val key = key() ?: return
+            prefs.edit().apply {
+                when (context) {
+                    is NavigationDrawerContext.Personal -> remove(key)
+                    is NavigationDrawerContext.Home -> putString(key, "home:${context.id}")
+                    is NavigationDrawerContext.Business -> putString(key, "business:${context.id}")
+                }
+            }.apply()
+        }
+
+        /** Back on the kept Home or Business, with its current name; one the person no longer has goes to Personal. */
+        private fun restoreOrDropContext() {
+            val key = key() ?: return
+            val kept = prefs.getString(key, null) ?: return
+            val kind = kept.substringBefore(':')
+            val id = kept.substringAfter(':')
+            val state = _state.value
+            val (list, loaded) =
+                when (kind) {
+                    "home" -> state.homes to state.homesLoaded
+                    "business" -> state.businesses to state.businessesLoaded
+                    else -> return
+                }
+            if (!loaded) return
+            val target = list.firstOrNull { it.id == id }
+            val context =
+                when {
+                    target == null -> null
+                    kind == "home" -> NavigationDrawerContext.Home(target.id, target.title, target.subtitle)
+                    else -> NavigationDrawerContext.Business(target.id, target.title, target.subtitle)
+                }
+            if (context == null) {
+                prefs.edit().remove(key).apply()
+                _state.value = state.copy(context = NavigationDrawerContext.Personal(name = ""))
+            } else {
+                _state.value = state.copy(context = context)
+            }
+        }
+
+        private companion object {
+            const val PREFS = "nav_drawer_switcher"
+        }
+    }
+
+/** The Homes the person can open, as the Place switcher lists them. */
+internal fun homeTargets(response: MyHomesResponse): List<NavigationDrawerSwitchTarget> =
+    placeSwitcherRows(response)
+        .filter { it.kind == PlaceSwitcherRow.Kind.HOME }
+        .map { NavigationDrawerSwitchTarget(it.id, it.line1, it.subtitle) }
+
+/** Every business the person has a seat in: its name and "City, ST", or "Business" while no place is set. */
+internal fun businessTargets(response: MyBusinessesResponse): List<NavigationDrawerSwitchTarget> =
+    response.businesses.map { m ->
+        val name =
+            m.business.name?.takeIf { it.isNotEmpty() }
+                ?: m.business.username?.takeIf { it.isNotEmpty() }
+                ?: "Untitled business"
+        val place = listOfNotNull(m.business.city, m.business.state).filter { it.isNotEmpty() }.joinToString(", ")
+        NavigationDrawerSwitchTarget(m.businessUserId, name, place.ifEmpty { "Business" })
+    }
