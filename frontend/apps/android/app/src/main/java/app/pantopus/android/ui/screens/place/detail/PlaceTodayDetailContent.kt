@@ -208,6 +208,8 @@ data class TodayTabParts(
     val house: TodayHouse? = null,
     /** "Top local briefs around you" (Around you redesign), under the sky; null: none. */
     val localBriefs: (@Composable () -> Unit)? = null,
+    /** Today's long brief (2026-12-04) and its question, right above the local briefs; null: none from the server. */
+    val dayBrief: (@Composable () -> Unit)? = null,
 )
 
 /**
@@ -340,6 +342,8 @@ fun PlaceTodayDetailContent(
     TodaySunCard(intel)
     // Share, under the sun card: today's sky as a picture or a clip.
     TodaySkyShare(intel, now, tab.skyShare)
+    // The day in a few groups of fetched facts, where the web's top card has its summary.
+    tab.dayBrief?.invoke()
     // The best local stories around this place, under the sky (as on the web).
     tab.localBriefs?.invoke()
     // 5. Coming up at home, with the full calendar one tap away.

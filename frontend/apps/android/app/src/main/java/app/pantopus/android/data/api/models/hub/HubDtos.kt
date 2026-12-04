@@ -62,6 +62,68 @@ data class HubTodayPayload(
     val isRenderable: Boolean get() = error == null && displayMode != "hidden"
 }
 
+/**
+ * `GET /api/hub/today/brief`: Today's long brief alone (founder, 2026-12-04), in place of the summary on At home, and
+ * the Around you stories it lists ([listedStoryIds]), which "Top local briefs around you" under it leaves out.
+ */
+@JsonClass(generateAdapter = true)
+data class HubTodayBriefResponse(
+    @Json(name = "morning_brief") val morningBrief: MorningBriefDto? = null,
+    @Json(name = "listed_story_ids") val listedStoryIds: List<String> = emptyList(),
+)
+
+/**
+ * Today's long brief: the day in groups, each line one fact with its source (an Around you line links to its page), and
+ * the once-only question "What should your brief watch for?". Every field has a default, so a partial answer decodes.
+ */
+@JsonClass(generateAdapter = true)
+data class MorningBriefDto(
+    val title: String? = null,
+    /** The brief's day, `YYYY-MM-DD`. */
+    val date: String? = null,
+    @Json(name = "as_of") val asOf: String? = null,
+    val groups: List<MorningBriefGroupDto> = emptyList(),
+    val question: MorningBriefQuestionDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class MorningBriefGroupDto(
+    val id: String = "",
+    val title: String = "",
+    val lines: List<MorningBriefLineDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class MorningBriefLineDto(
+    val id: String = "",
+    val text: String = "",
+    val source: MorningBriefSourceDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class MorningBriefSourceDto(
+    /** `feed` | `around_you` | `home`. */
+    val kind: String? = null,
+    val label: String = "",
+    /** The page the line came from; null names the source as plain text. */
+    val url: String? = null,
+)
+
+/** [ask]: the question shows under the brief; otherwise it opens from "Choose what your brief watches for". */
+@JsonClass(generateAdapter = true)
+data class MorningBriefQuestionDto(
+    val ask: Boolean = false,
+    val choices: List<MorningBriefChoiceDto> = emptyList(),
+)
+
+/** One chip: `kids:under_5`, `kids:school_age`, `kids:teens`, `roads:<road name>`, `outdoors`, `pets`, `government`. */
+@JsonClass(generateAdapter = true)
+data class MorningBriefChoiceDto(
+    val id: String = "",
+    val label: String = "",
+    val selected: Boolean = false,
+)
+
 @JsonClass(generateAdapter = true)
 data class TodayLocationDto(
     val label: String? = null,
