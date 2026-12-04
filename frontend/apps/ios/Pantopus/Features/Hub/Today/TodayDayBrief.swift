@@ -16,7 +16,21 @@
 import Observation
 import SwiftUI
 
-/// The Today tab's brief: read on its own, kept per account, and the question's answer.
+/// The place the Today tab shows, which its brief is about.
+enum TodayBriefPlace: Hashable {
+    case home(id: String)
+    case savedPlace(id: String)
+
+    var endpoint: Endpoint {
+        switch self {
+        case let .home(id): HubEndpoints.todayBrief(homeId: id)
+        case let .savedPlace(id): HubEndpoints.todayBrief(savedPlaceId: id)
+        }
+    }
+}
+
+/// The Today tab's brief: read on its own for the place Today shows, kept per account and place, and the question's
+/// answer.
 @Observable
 @MainActor
 final class TodayDayBriefModel {
@@ -31,6 +45,7 @@ final class TodayDayBriefModel {
     private(set) var saving = false
     private(set) var saveFailed = false
     private var viewerId: String?
+    private var place: TodayBriefPlace?
     private let api: APIClient
 
     init(api: APIClient = .shared) {
@@ -49,26 +64,29 @@ final class TodayDayBriefModel {
     }
 
     /// The saved copy at once, then the server's (inside Today's fresh window the copy answers; `force` always asks).
-    func load(viewerId: String?, force: Bool = false) async {
-        if viewerId != self.viewerId {
-            // Another account starts blank.
+    /// No place (a city kept on the phone, a claim in review): no brief, and nothing asked.
+    func load(viewerId: String?, place: TodayBriefPlace?, force: Bool = false) async {
+        if viewerId != self.viewerId || place != self.place {
+            // Another account or another place starts blank: never another place's brief.
             brief = nil
             listedStoryIds = []
             answered = false
             reopened = false
             saveFailed = false
             self.viewerId = viewerId
+            self.place = place
         }
-        guard viewerId != nil else { return }
+        guard viewerId != nil, let place else { return }
         let store = ScreenStore.store(for: api)
-        let endpoint = HubEndpoints.todayBrief()
+        // The copy is kept per place (the store keys it by the place's id in the query).
+        let endpoint = place.endpoint
         if brief == nil, let saved = store.peek(endpoint, as: HubTodayBriefResponse.self) {
             show(saved.value)
         }
         do {
             // Inside Today's fresh window (10 minutes) the saved copy answers.
             let fresh = try await store.load(endpoint, as: HubTodayBriefResponse.self, kind: .today, force: force)
-            guard self.viewerId == viewerId else { return }
+            guard self.viewerId == viewerId, self.place == place else { return }
             show(fresh.value)
         } catch {
             // Offline, a server error or a sign-in change: what shows stays (or nothing).
@@ -97,7 +115,7 @@ final class TodayDayBriefModel {
             try await api.request(NotificationPreferencesEndpoints.update(["brief_interests": .object(answer)]))
             answered = true
             reopened = false
-            await load(viewerId: viewerId, force: true)
+            await load(viewerId: viewerId, place: place, force: true)
         } catch {
             saveFailed = true
         }

@@ -64,14 +64,12 @@ struct AddressTodayTabView: View {
             .task(id: resolveKey) {
                 guard rootTabs.selected == .today else { return }
                 await resolveHome()
+                await loadBrief()
                 await refreshAreaIfOld()
             }
             // Needs you reads again each time Today shows, beside the place.
             .task(id: resolveKey) {
                 if rootTabs.selected == .today { await needsYou.load() }
-            }
-            .task(id: resolveKey) {
-                if rootTabs.selected == .today { await dayBrief.load(viewerId: currentUserID) }
             }
             // Around you reads once the place is known, and again each time Today
             // shows; its kept copy shows (with the switch) while the read is out.
@@ -81,6 +79,7 @@ struct AddressTodayTabView: View {
             .refreshesOnStoreChange(onBackground: discardTemporaryPlace) {
                 guard rootTabs.selected == .today else { return }
                 await resolveHome()
+                await loadBrief()
                 await needsYou.load()
             }
             .onChange(of: rootTabs.selected) { _, tab in
@@ -97,6 +96,21 @@ struct AddressTodayTabView: View {
 
     private var aroundKey: String {
         "\(resolveKey)|\(detail?.identity ?? "")"
+    }
+
+    /// The home or saved place Today shows, which the brief is about; none for a city kept on the phone or a claim in
+    /// review, or when the place couldn't be read.
+    private var briefPlace: TodayBriefPlace? {
+        guard let detail, !loadFailed, detail.area == nil, claimInReview == nil, !detail.claimInReview else { return nil }
+        if let id = detail.savedPlaceId { return .savedPlace(id: id) }
+        return detail.homeId.isEmpty ? nil : .home(id: detail.homeId)
+    }
+
+    /// The brief for the place `resolveHome` has just picked, read right after it, so the id sent is always the one
+    /// Today shows now and never one kept from before a home was removed or changed.
+    private func loadBrief() async {
+        guard !Task.isCancelled, rootTabs.selected == .today else { return }
+        await dayBrief.load(viewerId: currentUserID, place: briefPlace)
     }
 
     /// Around you shows only while the server has something for this place;
@@ -250,7 +264,7 @@ struct AddressTodayTabView: View {
                 // A pull on At home reads Around you and the brief again too: they sit under the sky.
                 onRefreshAround: {
                     async let around: Void = aroundYou.load(for: detail, viewerId: currentUserID)
-                    async let brief: Void = dayBrief.load(viewerId: currentUserID, force: true)
+                    async let brief: Void = dayBrief.load(viewerId: currentUserID, place: briefPlace, force: true)
                     _ = await (around, brief)
                 },
                 onOpenPlace: { openBallot() }
