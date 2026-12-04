@@ -1668,6 +1668,9 @@ async function getListFeed({
   // to keep muted or blocked people from introducing posts through a repost.
   const filtersRead = settle(getMuteAndHideFilters(userId));
   const cursorPinRead = ordersByPin ? settle(getCursorPinState(cursorId)) : null;
+  // The connections are read beside the scope, not after it (they do not depend on it): one wait fewer on every page.
+  const needsGraph = surface === 'connections' || (surface === 'place' && latitude != null && longitude != null);
+  const graphRead = needsGraph ? settle(connectionsGraph(userId, filtersRead)) : null;
   const scopeAccess = await (scopeAccessRead || postScopeAccess(userId));
   // Connections lists only what connections wrote or reposted for the viewer and the viewer's own posts for them, so
   // the global pins (Pantopus-wide notices) lead the other surfaces only.
@@ -1691,7 +1694,7 @@ async function getListFeed({
       };
     }
     // Place lifts a post of the area to the time the viewer or one of their connections reposted it (placeRows).
-    connectionGraph = await connectionsGraph(userId, filtersRead);
+    connectionGraph = await outcome(graphRead);
   } else if (surface === 'personas') {
     distributionTarget = 'persona_followers';
     const [memberships, ownedPersonas] = await Promise.all([
@@ -1711,7 +1714,7 @@ async function getListFeed({
   } else {
     // connections (connectionsGraph): someone with no connections yet still sees what they wrote for Connections
     distributionTarget = 'connections';
-    connectionGraph = await connectionsGraph(userId, filtersRead);
+    connectionGraph = await outcome(graphRead);
   }
 
   // Pre-compute the query box and center for place surface. The box is widened so it holds
@@ -2358,6 +2361,7 @@ async function loadMapPosts({
   east,
   postType,
   limit = 50,
+  createdAfter = null,
 }) {
   const normalizedSurface = FEED_SURFACES.includes(surface) ? surface : 'place';
   const queryLimit = Math.max(Number(limit) || 50, 1);
@@ -2387,7 +2391,10 @@ async function loadMapPosts({
       ), userId)
       .order('created_at', { ascending: false })
       .limit(queryLimit + 40);
-    return postType ? posts.eq('post_type', postType) : posts;
+    // The new Pulse's time row (Live: the last 24 hours): only posts from its start are read, so the newest 200 of any
+    // age are not read and made ready only to be dropped by the caller's own time test.
+    const timed = createdAfter ? posts.gte('created_at', createdAfter) : posts;
+    return postType ? timed.eq('post_type', postType) : timed;
   };
 
   let read;
@@ -2515,7 +2522,7 @@ const MAX_UNPLACED_POSTS = 50;
  *
  * @returns {Promise<{ posts: object[], hasMore: boolean }>}
  */
-async function getUnplacedConnectionPosts({ userId, postType, limit = MAX_UNPLACED_POSTS }) {
+async function getUnplacedConnectionPosts({ userId, postType, limit = MAX_UNPLACED_POSTS, enrich = true }) {
   const filtersRead = settle(getMuteAndHideFilters(userId));
   const [scopeAccess, graph] = await Promise.all([postScopeAccess(userId), connectionsGraph(userId, filtersRead)]);
   const batch = limit + 40;
@@ -2547,7 +2554,8 @@ async function getUnplacedConnectionPosts({ userId, postType, limit = MAX_UNPLAC
     .filter((post) => reached.get(post.id) && !displayedPoint(post, userId))
     .sort((a, b) => byReachedDesc({ row: a, reached: reached.get(a.id) }, { row: b, reached: reached.get(b.id) }));
   return {
-    posts: await enrichFeedPosts(unplaced.slice(0, limit), userId),
+    // `enrich: false` (the new Pulse's "N without a place" count): the rows as read, for a caller that only counts them.
+    posts: enrich ? await enrichFeedPosts(unplaced.slice(0, limit), userId) : unplaced.slice(0, limit),
     hasMore: unplaced.length > limit || rows.length === batch,
   };
 }

@@ -38,7 +38,10 @@ function createServerSupabaseClient(url, key, options = {}) {
         // Database/auth operations must finish before the apps' normal 20s
         // request timeout. Attachments can be up to 25 MB and get more time.
         // This signal stays active while the SDK consumes the response body.
-        const deadline = AbortSignal.timeout(requestUrl.pathname.includes('/storage/v1/') ? 60_000 : 10_000);
+        // Signing links is a small request, not a transfer: it keeps the database's deadline, so a slow Storage
+        // costs a map or list answer its pictures (the apps then draw faces), never the whole answer.
+        const transfers = requestUrl.pathname.includes('/storage/v1/') && !requestUrl.pathname.includes('/object/sign');
+        const deadline = AbortSignal.timeout(transfers ? 60_000 : 10_000);
         const callerSignal = init.signal || (input instanceof Request ? input.signal : null);
         const signal = callerSignal ? AbortSignal.any([callerSignal, deadline]) : deadline;
         // Counted toward the request (or job) that made the call, for its log line (utils/dbTiming.js).

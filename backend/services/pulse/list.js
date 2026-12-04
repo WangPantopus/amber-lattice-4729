@@ -390,7 +390,10 @@ async function listPage(userId, {
   if (box) return boxListFor(userId, { box, chip, filters, from, limit, noPlace, miles });
   // Around me's part without a place, once its placed bands are all read (CONTRACT 11b).
   if (from?.stage === 'np') {
-    const shape = filters ? (await filteredShape(userId, filters, { placeRead: readerPlace(userId, latitude, longitude) })) : null;
+    // Caught where it starts: filters that need no time zone never await it, and a rejection nobody waits on stops the server.
+    const npPlaceRead = filters ? readerPlace(userId, latitude, longitude) : null;
+    npPlaceRead?.catch(() => {});
+    const shape = filters ? (await filteredShape(userId, filters, { placeRead: npPlaceRead })) : null;
     const np = await noPlacePage(userId, { shape: shape ? shape.shape : CHIPS[chip], filtered: shape, chip, mark: from.mark, room: limit });
     const bands = [...bandsUpTo(miles, null), NO_PLACE_BAND];
     return answer({
@@ -409,7 +412,7 @@ async function listPage(userId, {
   const filtered = filters ? await filteredShape(userId, filters, { placeRead }) : null;
   const shape = filtered ? filtered.shape : CHIPS[chip];
   // Without a place (2026-11-29): Around me's first page counts them beside its own reads, never after them.
-  const noPlaceCountRead = firstPage && reach === 'around' ? noPlaceCount(userId, { shape, filtered, chip }) : null;
+  const noPlaceCountRead = firstPage && reach === 'around' ? noPlaceCount(userId, { shape, filtered, chip, filters }) : null;
   // Which Pulse read scopes the reader has is read once for every post read below.
   const scopeAccessRead = postScopeAccess(userId);
   scopeAccessRead.catch(() => {});
@@ -669,6 +672,8 @@ function afterKey(key, mark) {
  * posts, cap and all; the Moments and kept Moments the reader may see whose shown point is in it), read once, side by
  * side; then the chip or filters, the order (nearest the middle first) and the page. Only the page's Moments are made ready.
  */
+const BOX_READ_BACK_MS = { live: 25 * 3600 * 1000, today: 48 * 3600 * 1000, week: (7 * 24 + 1) * 3600 * 1000 };
+
 async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, miles }) {
   const middle = { latitude: (box.south + box.north) / 2, longitude: (box.west + box.east) / 2 };
   const askMarks = { x: boxSignature(box), ...(noPlace ? { np: 1 } : {}) };
@@ -677,7 +682,7 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   filteredRead?.catch(() => {});
   // Without a place (2026-11-29): the first page counts them beside the box's own reads.
   const noPlaceCountRead = from ? null : Promise.resolve(filteredRead)
-    .then((filtered) => noPlaceCount(userId, { shape: filtered ? filtered.shape : CHIPS[chip], filtered, chip }));
+    .then((filtered) => noPlaceCount(userId, { shape: filtered ? filtered.shape : CHIPS[chip], filtered, chip, filters }));
   noPlaceCountRead?.catch(() => {});
   if (from?.stage === 'np') {
     const filtered = await filteredRead;
@@ -717,6 +722,9 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
     feedService.getMapFeed({
       userId, surface: 'place', ...box, limit: MAP_CAP,
       ...(filtersOf.FORWARD_TIMES.includes(filters?.time) ? { postType: 'event' } : {}),
+      // With the time row, read from before its start (Today's midnight is the place's own, never more than a day
+      // back; two days hold it anywhere): the filters' own time test below is the rule, this only spares older posts.
+      ...(BOX_READ_BACK_MS[filters?.time] ? { createdAfter: new Date(Date.now() - BOX_READ_BACK_MS[filters.time]).toISOString() } : {}),
     }),
     placedMomentsRead,
     filteredRead,
@@ -767,10 +775,10 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
  * Connections map's "posts with no place" (feedService.getUnplacedConnectionPosts) and those people's live and kept
  * Moments with no place the reader may see, at most MAX_NO_PLACE of each, with the list's chip or filters.
  */
-async function noPlacePage(userId, { shape, filtered, chip, mark, room }) {
+async function noPlacePage(userId, { shape, filtered, chip, mark, room, enrich = true }) {
   const peopleRead = store.connectionIds(userId).then((ids) => [String(userId), ...ids.map(String)]);
   const [unplaced, moments] = await Promise.all([
-    shape.posts ? feedService.getUnplacedConnectionPosts({ userId, limit: MAX_NO_PLACE }) : { posts: [] },
+    shape.posts ? feedService.getUnplacedConnectionPosts({ userId, limit: MAX_NO_PLACE, enrich }) : { posts: [] },
     shape.moments
       ? peopleRead.then((people) => withKept(store.shownOfPeople(userId, people), store.shownKept(userId, { people })))
       : [],
@@ -796,9 +804,12 @@ async function noPlacePage(userId, { shape, filtered, chip, mark, room }) {
  * people, reads, chip and filters), for the first page's row (2026-11-29): `no_place_count`, and `no_place_count_more`
  * when a read stopped at its cap. A failed read says nothing (no row), never fails the page.
  */
-async function noPlaceCount(userId, { shape, filtered, chip }) {
+async function noPlaceCount(userId, { shape, filtered, chip, filters = null }) {
   try {
-    const np = await noPlacePage(userId, { shape, filtered, chip, mark: null, room: 0 });
+    // Only counted, so the posts are not made ready (likes, saves, authors: reads the count never looks at). "From
+    // people I know" is the one test that reads a field making ready changes (a made-up name's writer), so it keeps them.
+    const enrich = filters?.from === 'connections';
+    const np = await noPlacePage(userId, { shape, filtered, chip, mark: null, room: 0, enrich });
     return { no_place_count: np.total, ...(np.capped ? { no_place_count_more: true } : {}) };
   } catch {
     return {};
