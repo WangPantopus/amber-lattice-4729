@@ -113,10 +113,10 @@ internal fun rememberPhoneTools(input: ReinventedToolsInput): ReinventedPhoneToo
     return ReinventedPhoneTools(lens, lensActions, ask, filters, input.filtersModel, filtersOpen, rail, input.mapState.applied)
 }
 
-/** Clears every filter and puts the time back to Live (the pill's ✕, the sheet's Clear). */
+/** Clears every filter and puts the time back to the default, All time (the pill's ✕, the sheet's Clear). */
 internal fun ReinventedPhoneTools.clearFilters(mapModel: ReinventedMapViewModel) {
-    filtersModel.clear(ReinventedMapState.LIVE)
-    mapModel.pickTime(ReinventedMapState.LIVE)
+    filtersModel.clear(ReinventedMapState.DEFAULT_TIME)
+    mapModel.pickTime(ReinventedMapState.DEFAULT_TIME)
 }
 
 /** The Filters sheet while it is up (a phone; a wide window floats the card instead, [ReinventedFiltersCard]). */

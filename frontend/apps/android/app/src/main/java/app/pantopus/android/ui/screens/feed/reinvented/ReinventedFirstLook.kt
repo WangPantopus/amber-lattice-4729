@@ -91,7 +91,7 @@ data class ReinventedLookNote(
 class ReinventedFirstLook(
     private val scope: CoroutineScope,
     private val read: suspend () -> NetworkResult<ReinventedNearestResponse>,
-    /** Filters (or another time than Live) are on: their own empty words say it, so no "Be the first." */
+    /** Filters (or a When other than Live and All time) are on: their own empty words say it, so no "Be the first." */
     private val filtered: () -> Boolean,
     /** Server widened time (`week` or `all`) from a quiet Live view before flying farther away. */
     private val onTime: (String) -> Unit = {},
