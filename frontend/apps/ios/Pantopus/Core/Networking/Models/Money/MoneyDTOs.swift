@@ -85,7 +85,7 @@ public struct MoneyCardDTO: Codable, Sendable, Hashable {
     public let invoiceId: String
     /// `invoice` (a business sent it) · `request` (a person asked) · `payment` (a person paid).
     public let kind: String
-    /// `payer` · `sender` · `other`.
+    /// `payer`, or the side paid (`payee`; the contract says `sender`).
     public let viewerRole: String
     public let from: MoneyPartyDTO?
     public let to: MoneyPartyDTO?
@@ -165,11 +165,12 @@ public struct MoneyCardDTO: Codable, Sendable, Hashable {
         viewerRole == "payer"
     }
 
-    /// The person or business on the other side, for this viewer. `from` is
-    /// the side that receives the money (the business, the asker, the person
-    /// paid) and `to` the side that pays.
+    /// The person or business on the other side, for this viewer. `from` sent
+    /// the card: the business or the asker (who are paid), or for a "Pay" the
+    /// person who paid; `to` is the other one.
     public var otherParty: MoneyPartyDTO? {
-        isPayer ? from : to
+        let fromIsPayer = kind == "payment"
+        return isPayer == fromIsPayer ? to : from
     }
 }
 
