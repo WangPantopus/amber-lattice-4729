@@ -137,13 +137,12 @@ extension ReinventedMapModel {
         // The globe's own rest is dropped: the landing is what is read, and what the first look looks at.
         start.locating = false
         start.held = nil
-        let town = Self.townRegion(around: found.point)
-        if UIAccessibility.isReduceMotionEnabled {
-            start.onGlobe = false
-            position = .region(town)
-        } else {
-            fly(town, seconds: fromGlobe ? Self.flyInSeconds : 0.6)
-        }
+        fly(Self.townRegion(around: found.point), seconds: fromGlobe ? Self.openingSeconds : 0.6)
+    }
+
+    /// How long an opening move from the globe takes: none with Reduce Motion on (the map is shown there at once).
+    private static var openingSeconds: Double {
+        UIAccessibility.isReduceMotionEnabled ? 0 : flyInSeconds
     }
 
     /// The map may still be taken to the person or their Home: it rests on the globe it opened on, or location was
@@ -199,7 +198,7 @@ extension ReinventedMapModel {
         guard restsOnOpeningGlobe, !start.flown, !atlas, ReinventedSearchedPlace.shared.place == nil,
               let pins = Self.area(of: answer, least: Self.townSpan) else { return false }
         start.flown = true
-        flyFit(pins, into: ReinventedSearchedPlace.shared.lastOpen, seconds: Self.flyInSeconds)
+        flyFit(pins, into: ReinventedSearchedPlace.shared.lastOpen, seconds: Self.openingSeconds)
         return true
     }
 

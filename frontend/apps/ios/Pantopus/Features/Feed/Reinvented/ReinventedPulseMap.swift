@@ -190,8 +190,13 @@ final class ReinventedMapModel {
     /// and a short fade covers the change (`MapGlobe.coverLanding`): MapKit stops a camera animation when the style
     /// changes under it, and the map came to rest part of the way.
     func fly(_ target: MKCoordinateRegion, seconds: Double = 0.6) {
-        landsBy = Date().addingTimeInterval(seconds + 0.25)
         start.onGlobe = false
+        // No time at all (an opening move with Reduce Motion on): shown at once.
+        guard seconds > 0 else {
+            position = .region(target)
+            return
+        }
+        landsBy = Date().addingTimeInterval(seconds + 0.25)
         withAnimation(.easeInOut(duration: seconds)) { position = .region(target) }
         if MapGlobe.widest(target.span) <= MapGlobe.leaveSpan { globe.coverLanding(in: seconds) }
     }
