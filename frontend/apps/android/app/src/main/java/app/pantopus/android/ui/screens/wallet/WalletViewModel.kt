@@ -335,7 +335,6 @@ class WalletViewModel
             const val WITHDRAWAL_REVIEW_MESSAGE =
                 "This withdrawal needs support review. Do not start a new withdrawal for this money."
 
-
             /**
              * Parse the decimal-pad string into integer cents, mirroring RN's
              * three guards: a positive number, at or under the available
