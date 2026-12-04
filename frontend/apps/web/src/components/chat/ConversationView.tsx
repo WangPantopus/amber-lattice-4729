@@ -19,6 +19,7 @@ import GigPickerModal from './GigPickerModal';
 import ListingPickerModal from './ListingPickerModal';
 import ImageLightbox from './ImageLightbox';
 import ListingShareAddressButton from './ListingShareAddressButton';
+import PersonMoney from './PersonMoney';
 import ReportModal from '../ui/ReportModal';
 import ErrorState from '@/components/ui/ErrorState';
 import { confirmStore } from '../ui/confirm-store';
@@ -393,6 +394,10 @@ export default function ConversationView({
                 )}
               </div>
             </div>
+            {/* Pay a person (money loop): the server says whether this pair may; never for yourself. */}
+            {currentUserId && otherUserId !== currentUserId && !loadFailureMessage && (
+              <PersonMoney otherUserId={otherUserId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} />
+            )}
             <ChatSearch target={{ otherUserId, currentUserId }} />
             <ChatNotificationPreference target={{ otherUserId, currentUserId }} />
             <button

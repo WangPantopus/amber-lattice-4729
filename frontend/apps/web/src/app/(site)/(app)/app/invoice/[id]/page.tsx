@@ -11,7 +11,9 @@ import StripeProvider from '@/components/payments/StripeProvider';
 import TipPicker, { type TipChoice } from '@/components/money/TipPicker';
 import QuoteLines from '@/components/money/QuoteLines';
 import { apiError } from '@/components/money/money';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { confirmStore } from '@/components/ui/confirm-store';
+import { moneyCardKey } from '@/components/chat/MoneyRequestCard';
 import { refreshMoney } from '@/components/money/useToPay';
 
 function formatCents(cents: number): string {
@@ -98,7 +100,39 @@ function InvoiceContent() {
     }
   };
 
-  const canPay = invoice && ['sent', 'viewed', 'overdue'].includes(invoice.status);
+  // The live card (money loop): a person's request is titled and closed in its own words, and its payer may decline it.
+  const cardQuery = useQuery({
+    queryKey: moneyCardKey(invoiceId || ''),
+    queryFn: async () => (await api.money.getCard(invoiceId)).card,
+    enabled: Boolean(invoiceId),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const card = cardQuery.data || null;
+  const isRequest = card ? card.kind !== 'invoice' : invoice?.kind === 'request';
+  const pageTitle = isRequest ? 'Request' : 'Invoice';
+  const [declining, setDeclining] = useState(false);
+  const decline = async () => {
+    if (!card) return;
+    const ok = await confirmStore.open({ title: 'Decline this request?', description: `${card.from?.name || 'They'} will see that you declined.`,
+      confirmLabel: 'Decline', variant: 'destructive' });
+    if (!ok) return;
+    setDeclining(true);
+    try {
+      const result = await api.money.declineRequest(invoiceId);
+      queryClient.setQueryData(moneyCardKey(invoiceId), result.card);
+      refreshMoney(queryClient, invoiceId);
+      const fresh = await api.businessMoney.getInvoiceToPay(invoiceId);
+      setInvoice(fresh.invoice); setQuote(fresh.pay);
+      toast.success('Request declined');
+    } catch (e) {
+      toast.error(apiError(e).message);
+    } finally {
+      setDeclining(false);
+    }
+  };
+
+  const canPay = invoice && ['sent', 'viewed', 'overdue'].includes(invoice.status) && (!card || card.state === 'to_pay');
   // "No fee is added. You pay $160.00." in the server's words (money loop, step 2); with a tip picked from its choices,
   // the same words name that choice's total, also the server's.
   const tipPicked = Boolean(quote?.tips_on && tip && tip.key !== 'none' && tip.tipCents > 0 && chosen);
@@ -127,13 +161,13 @@ function InvoiceContent() {
     <div className="max-w-2xl mx-auto px-4 py-6">
       <div className="flex items-center gap-3 mb-6">
         <button aria-label="Back" onClick={() => router.back()} className="p-1.5 hover:bg-app-hover rounded-lg transition"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
-        <h1 className="text-xl font-bold text-app-text">Invoice</h1>
+        <h1 className="text-xl font-bold text-app-text">{pageTitle}</h1>
       </div>
 
       {/* Invoice header */}
       <div className="bg-app-surface border border-app-border rounded-xl p-5 mb-4">
         <p className="text-xs text-app-text-muted mb-1">From</p>
-        <p className="text-base font-semibold text-app-text">{invoice.business?.name || invoice.business?.username || 'Business'}</p>
+        <p className="text-base font-semibold text-app-text">{card?.from?.name || invoice.from?.name || invoice.business?.name || invoice.business?.username || (isRequest ? 'Someone' : 'Business')}</p>
 
         <div className="flex items-center justify-between mt-4">
           <div>
@@ -207,6 +241,12 @@ function InvoiceContent() {
           {paying ? 'Processing...' : chosen ? `Pay ${chosen.text}` : 'Choose a tip to continue'}
         </button>
       )}
+      {canPay && !clientSecret && card?.actions.decline && (
+        <button onClick={() => void decline()} disabled={declining || paying} data-testid="invoice-decline"
+          className="w-full py-3 mb-4 rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50 transition">
+          {declining ? 'Declining…' : 'Decline request'}
+        </button>
+      )}
       {canPay && clientSecret && (
         <div className="bg-app-surface border border-app-border rounded-xl p-5 mb-4">
           <StripeProvider clientSecret={clientSecret}>
@@ -232,7 +272,7 @@ function InvoiceContent() {
         <div className="flex items-center gap-3 bg-green-50 border border-green-200 rounded-xl p-4 mb-4">
           <CheckCircle className="w-6 h-6 text-green-600 flex-shrink-0" />
           <div>
-            <p className="text-sm font-semibold text-green-800">Invoice Paid</p>
+            <p className="text-sm font-semibold text-green-800">{card && card.state !== 'paid' ? card.label : 'Paid'}</p>
             {invoice.paid_at && <p className="text-xs text-green-600">Paid on {new Date(invoice.paid_at).toLocaleDateString()}</p>}
           </div>
         </div>
@@ -242,7 +282,9 @@ function InvoiceContent() {
       {invoice.status === 'void' && (
         <div className="flex items-center gap-3 bg-red-50 border border-red-200 rounded-xl p-4 mb-4">
           <XCircle className="w-6 h-6 text-red-600 flex-shrink-0" />
-          <p className="text-sm font-semibold text-red-800">This invoice has been voided</p>
+          <p className="text-sm font-semibold text-red-800">
+            {card?.state === 'declined' ? 'You declined this request.' : card?.state === 'cancelled' ? 'This request was cancelled.' : 'This invoice has been voided'}
+          </p>
         </div>
       )}
     </div>

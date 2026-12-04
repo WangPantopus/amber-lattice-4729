@@ -28,6 +28,7 @@ import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { FileText } from 'lucide-react';
 import { useMoneyHub } from '@/components/business/money/useMoneyHub';
 import { invoiceFromChatHref } from '@/components/business/money/invoiceFromChat';
+import PersonMoney from './PersonMoney';
 
 // Launch cut #4 (Open Gigs): bidding is hidden, so the pre-bid chat limit does not point to it.
 const PRE_BID_LIMIT_MESSAGE = launchFeatures.openGigs
@@ -480,6 +481,11 @@ export default function ChatRoomView({
                 )}
               </div>
             </div>
+            {/* Pay a person (money loop): a one-to-one chat between two people, as yourself; the server decides the rest. */}
+            {!asBusinessUserId && roomInfo?.type === 'direct' && invoicePersonId && currentUserId && invoicePersonId !== currentUserId
+              && nonCurrentParticipants.length === 1 && (
+              <PersonMoney otherUserId={invoicePersonId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} />
+            )}
             {canInvoiceHere && (
               <button type="button" onClick={sendInvoice} data-testid="chat-send-invoice"
                 className="flex shrink-0 items-center gap-1.5 rounded-full border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-100">

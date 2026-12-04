@@ -33,7 +33,11 @@ function PaymentSettingsPageContent() {
   const [savedCardsVersion, setSavedCardsVersion] = useState(0);
   const [activeTab, setActiveTab] = useState<
     "wallet" | "methods" | "payouts" | "history" | "scheduling"
-  >("wallet");
+  >(() => {
+    // "Set up payouts first" (money loop) opens this page on its Payouts tab.
+    const requested = searchParams.get("tab");
+    return requested === "methods" || requested === "payouts" || requested === "history" ? requested : "wallet";
+  });
   // W14: the scheduling earnings/payouts tab is gated by the paid flag.
   // Booking payments belong to public scheduling, which is off for the first launch.
   const showScheduling = webFeatureFlags.schedulingPaid && launchFeatures.publicScheduling;
@@ -307,8 +311,8 @@ function PaymentSettingsPageContent() {
                 Payout Account
               </h2>
               <p className="text-sm text-app-text-secondary mb-4">
-                Connect your bank account through Stripe to receive withdrawals
-                from wallet earnings
+                Connect your bank account through Stripe to be paid by people
+                who pay you on Pantopus, and to withdraw your wallet earnings
               </p>
 
               {isOnboarded ? (
