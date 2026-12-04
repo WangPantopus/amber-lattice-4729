@@ -36,6 +36,8 @@ struct AddressTodayTabView: View {
     @State private var needsYou = TodayNeedsYouModel()
     /// Around you (2026-11-14): Today's second half for the place shown, and which half shows.
     @State private var aroundYou = TodayAroundYouModel()
+    /// Today's long brief (2026-12-04), read with Today's payload, in the briefs card under the sky.
+    @State private var dayBrief = TodayDayBriefModel()
     @State private var half: TodayHalf = .home
     /// Around you's two pages (the open iPhone Duo held sideways): the room the tab's screens have, and only at
     /// the text sizes that leave a page room.
@@ -62,6 +64,7 @@ struct AddressTodayTabView: View {
             .task(id: resolveKey) {
                 guard rootTabs.selected == .today else { return }
                 await resolveHome()
+                await loadBrief()
                 await refreshAreaIfOld()
             }
             // Needs you reads again each time Today shows, beside the place.
@@ -76,6 +79,7 @@ struct AddressTodayTabView: View {
             .refreshesOnStoreChange(onBackground: discardTemporaryPlace) {
                 guard rootTabs.selected == .today else { return }
                 await resolveHome()
+                await loadBrief()
                 await needsYou.load()
             }
             .onChange(of: rootTabs.selected) { _, tab in
@@ -92,6 +96,21 @@ struct AddressTodayTabView: View {
 
     private var aroundKey: String {
         "\(resolveKey)|\(detail?.identity ?? "")"
+    }
+
+    /// The home or saved place Today shows, which the brief is about; none for a city kept on the phone or a claim in
+    /// review, or when the place couldn't be read.
+    private var briefPlace: TodayBriefPlace? {
+        guard let detail, !loadFailed, detail.area == nil, claimInReview == nil, !detail.claimInReview else { return nil }
+        if let id = detail.savedPlaceId { return .savedPlace(id: id) }
+        return detail.homeId.isEmpty ? nil : .home(id: detail.homeId)
+    }
+
+    /// The brief for the place `resolveHome` has just picked, read right after it, so the id sent is always the one
+    /// Today shows now and never one kept from before a home was removed or changed.
+    private func loadBrief() async {
+        guard !Task.isCancelled, rootTabs.selected == .today else { return }
+        await dayBrief.load(viewerId: currentUserID, place: briefPlace)
     }
 
     /// Around you shows only while the server has something for this place;
@@ -237,11 +256,17 @@ struct AddressTodayTabView: View {
                 claim: claimInReview,
                 needsYou: needsYou,
                 localBriefs: aroundYou.magazine,
+                // The server's brief is for the person's home or saved address, not a city kept on the phone.
+                dayBrief: detail.area == nil && claimInReview == nil ? dayBrief : nil,
                 onAddHome: onAddHome,
                 onAddAddress: detail.area == nil ? nil : { rootTabs.openAddressFirst() },
                 onResolvePlace: resolveHome,
-                // A pull on At home reads Around you again too: its briefs sit under the sky.
-                onRefreshAround: { await aroundYou.load(for: detail, viewerId: currentUserID) },
+                // A pull on At home reads Around you and the brief again too: they sit under the sky.
+                onRefreshAround: {
+                    async let around: Void = aroundYou.load(for: detail, viewerId: currentUserID)
+                    async let brief: Void = dayBrief.load(viewerId: currentUserID, place: briefPlace, force: true)
+                    _ = await (around, brief)
+                },
                 onOpenPlace: { openBallot() }
             )
             .id(detail.identity)
@@ -541,6 +566,7 @@ private struct AddressTodayLoaded: View {
     let needsYou: TodayNeedsYouModel
     /// The place's Around you magazine: its first two stories are "Top local briefs around you".
     let localBriefs: AroundYouMagazineModel
+    let dayBrief: TodayDayBriefModel?
     let onAddHome: () -> Void
     /// An area's "Add your address" (TABCARD 4a): Place's address-first screen.
     let onAddAddress: (() -> Void)?
@@ -626,7 +652,8 @@ private struct AddressTodayLoaded: View {
                         needsYou: needsYou,
                         lead: claim != nil || savedAnchorMatches ? AnyView(lead) : nil,
                         onAddAddress: onAddAddress,
-                        localBriefs: localBriefs
+                        localBriefs: localBriefs,
+                        dayBrief: dayBrief
                     )
                 )
             }

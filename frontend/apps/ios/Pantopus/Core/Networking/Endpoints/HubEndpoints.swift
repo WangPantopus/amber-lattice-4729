@@ -12,6 +12,19 @@ public enum HubEndpoints {
         Endpoint(method: .get, path: "/api/hub/today")
     }
 
+    /// `GET /api/hub/today/brief` — route `backend/routes/hub.js` (`/today/brief`). Today's long brief alone and the
+    /// Around you stories it lists, at a fraction of `today()`'s cost, for the place the Today tab shows:
+    /// `?home_id=` for a home, `?saved_place_id=` for a saved place (one of them; with neither, the person's location).
+    public static func todayBrief(homeId: String? = nil, savedPlaceId: String? = nil) -> Endpoint {
+        var query: [String: String] = [:]
+        if let homeId {
+            query["home_id"] = homeId
+        } else if let savedPlaceId {
+            query["saved_place_id"] = savedPlaceId
+        }
+        return Endpoint(method: .get, path: "/api/hub/today/brief", query: query)
+    }
+
     /// `GET /api/hub/briefings/:id` — a stored Morning/Evening Briefing
     /// delivery, scoped to the signed-in user. The push notification for
     /// `morning_briefing` / `evening_briefing` carries the delivery id in
