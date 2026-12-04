@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "LongMethod")
+@file:Suppress("MagicNumber", "LongMethod", "CyclomaticComplexMethod")
 
 package app.pantopus.android.ui.screens.wallet.personmoney
 

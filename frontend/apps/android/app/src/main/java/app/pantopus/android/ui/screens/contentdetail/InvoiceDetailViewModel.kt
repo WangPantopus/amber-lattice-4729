@@ -356,8 +356,8 @@ class InvoiceDetailViewModel
                             ContentDetailParty(
                                 label = "From",
                                 name = businessName,
-                                sub = if (fromPerson) "Person" else "Business",
-                                accent = if (fromPerson) ContentDetailParty.Accent.Personal else ContentDetailParty.Accent.Business,
+                                sub = fromSub(fromPerson),
+                                accent = fromAccent(fromPerson),
                             ),
                         to =
                             ContentDetailParty(
@@ -386,12 +386,7 @@ class InvoiceDetailViewModel
                             tone = ContentDetailModule.Callout.Tone.Neutral,
                             icon = PantopusIcon.XCircle,
                             iconTone = ContentDetailModule.Callout.IconTone.Primary,
-                            title =
-                                when {
-                                    !fromPerson -> "This invoice has been voided"
-                                    invoice.state == "declined" -> "You declined this request"
-                                    else -> "This request was cancelled"
-                                },
+                            title = voidTitle(invoice),
                         )
                 }
                 // Money loop (Dec 3): the payer is told, in the server's words, that nothing is added to what they pay.
@@ -429,6 +424,23 @@ class InvoiceDetailViewModel
                     dock = dock(invoice, total, isPaid, isVoid, tip),
                 )
             }
+
+            private fun fromSub(person: Boolean): String = if (person) "Person" else "Business"
+
+            private fun fromAccent(person: Boolean): ContentDetailParty.Accent =
+                if (person) ContentDetailParty.Accent.Personal else ContentDetailParty.Accent.Business
+
+            /** A closed invoice's banner: voided, or a person's request the payer declined or the asker cancelled. */
+            private fun voidTitle(invoice: BusinessInvoiceDto): String =
+                when {
+                    !invoice.isPersonRequest -> "This invoice has been voided"
+                    invoice.state == "declined" -> "You declined this request"
+                    else -> "This request was cancelled"
+                }
+
+            /** The closed dock's words: "Invoice voided", or the server's word for a closed request. */
+            private fun closedLabel(invoice: BusinessInvoiceDto): String =
+                if (invoice.isPersonRequest) invoice.label?.takeIf { it.isNotBlank() } ?: "Closed" else "Invoice voided"
 
             /** The "No fee is added" callout while the invoice can still be paid; null otherwise or from an older server. */
             private fun noFeeCallout(
@@ -654,7 +666,7 @@ class InvoiceDetailViewModel
                             secondary = null,
                             primary =
                                 ContentDetailDockButton(
-                                    label = if (invoice.isPersonRequest) invoice.label?.takeIf { it.isNotBlank() } ?: "Closed" else "Invoice voided",
+                                    label = closedLabel(invoice),
                                     icon = PantopusIcon.XCircle,
                                     enabled = false,
                                 ),
@@ -662,7 +674,7 @@ class InvoiceDetailViewModel
                     isPayable(invoice.status) ->
                         ContentDetailDock(
                             // A person's request can be declined beside Pay (money loop, Dec 3).
-                            secondary = if (invoice.isPersonRequest) ContentDetailDockButton(label = "Decline", icon = PantopusIcon.X) else null,
+                            secondary = ContentDetailDockButton(label = "Decline", icon = PantopusIcon.X).takeIf { invoice.isPersonRequest },
                             primary = ContentDetailDockButton(label = "Pay $total", icon = PantopusIcon.CreditCard),
                         )
                     else ->

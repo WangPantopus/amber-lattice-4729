@@ -113,7 +113,13 @@ internal fun ChatAttachSheet(
                     }
                 },
                 onPayPerson?.let { pay ->
-                    AttachGridItem("Pay", PantopusIcon.CreditCard, PantopusColors.successBg, PantopusColors.success, tag = "chatAttach.pay") {
+                    AttachGridItem(
+                        "Pay",
+                        PantopusIcon.CreditCard,
+                        PantopusColors.successBg,
+                        PantopusColors.success,
+                        tag = "chatAttach.pay",
+                    ) {
                         onDismiss()
                         pay()
                     }
