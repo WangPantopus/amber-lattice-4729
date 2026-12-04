@@ -104,19 +104,24 @@ final class ReceivedInvoicesViewModel: ListOfRowsDataSource {
         }
     }
 
+    /// What is owed, then what was paid (refunded ones included: the old list left them out).
     private static func fetchAll(api: APIClient) async throws -> [BusinessInvoiceDTO] {
         var seen = Set<String>()
         var all: [BusinessInvoiceDTO] = []
-        for page in 1...maxPages {
-            let response: BusinessInvoiceListResponse = try await api.request(
-                BusinessInvoicesEndpoints.receivedInvoices(page: page, pageSize: pageSize)
-            )
-            // A person's "Pay" was paid at once by this person: never something to pay (CONTRACT 1b).
-            for invoice in response.invoices where invoice.kind != "payment" && invoice.wayIn != "person_pay"
-                && seen.insert(invoice.id).inserted {
-                all.append(invoice)
+        for state in ["owed", "paid"] {
+            var read = 0
+            for page in 1...maxPages {
+                let response: BusinessInvoiceListResponse = try await api.request(
+                    BusinessInvoicesEndpoints.receivedInvoices(page: page, pageSize: pageSize, state: state)
+                )
+                read += response.invoices.count
+                // A person's "Pay" was paid at once by this person: never something to pay (CONTRACT 1b).
+                for invoice in response.invoices where invoice.kind != "payment" && invoice.wayIn != "person_pay"
+                    && seen.insert(invoice.id).inserted {
+                    all.append(invoice)
+                }
+                if response.invoices.count < pageSize || read >= (response.pagination?.total ?? 0) { break }
             }
-            if response.invoices.count < pageSize || all.count >= (response.pagination?.total ?? 0) { break }
         }
         return all
     }
@@ -136,7 +141,7 @@ final class ReceivedInvoicesViewModel: ListOfRowsDataSource {
         let unpaid = invoices.filter(Self.isUnpaid)
         // The side menu's "To pay" number follows the list it opens.
         if api === APIClient.shared { ToPayCountStore.shared.apply(unpaid: unpaid.count) }
-        // Overdue first, then the newest (the server's order); paid ones stay newest first.
+        // Overdue first, then the server's order (oldest due first); paid ones stay newest first.
         let toPay = unpaid.filter { Self.isOverdue($0, now: today) } + unpaid.filter { !Self.isOverdue($0, now: today) }
         let paid = invoices.filter { !Self.isUnpaid($0) }
         var sections: [RowSection] = []
