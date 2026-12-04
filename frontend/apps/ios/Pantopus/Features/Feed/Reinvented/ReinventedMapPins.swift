@@ -29,11 +29,14 @@ final class ReinventedPinPictures {
         order = []
         failedAt = [:]
         ReinventedTilePictures.shared.signedOut()
+        ReinventedLivingMap.shared.signedOut() // the map's light and beams go with its pictures
     }
 
     private static let limit = 200
     /// A picture that didn't load isn't asked for again this soon.
     private static let retryAfter: TimeInterval = 60
+    /// A pin's picture is 46 pt across: 180 px covers it at 3x (held as they come, 200 were well over 100 MB).
+    private static let maxPixelSize = 180
 
     private let session = URLSession(configuration: .ephemeral)
     private var images: [URL: UIImage] = [:]
@@ -56,29 +59,34 @@ final class ReinventedPinPictures {
     }
 
     func held(_ url: URL) -> UIImage? {
-        images[url]
+        images[ReinventedPictureKey.of(url)]
     }
 
+    /// The picture behind a link, kept by its stored file (`ReinventedPictureKey`): a kept Moment's picture has a new
+    /// link in every answer, and by the whole link its pin went back to the face and loaded again at every rest.
     func picture(_ url: URL) async -> UIImage? {
-        if let image = images[url] { return image }
+        let key = ReinventedPictureKey.of(url)
+        if let image = images[key] { return image }
         if let failed = failedAt[url], Date().timeIntervalSince(failed) < Self.retryAfter { return nil }
-        if let running = loading[url] { return await running.value }
+        if let running = loading[key] { return await running.value }
         // Read and decoded off the main thread (I-H9): made on it, each picture was decoded there as its pin drew.
+        let maxPixels = Self.maxPixelSize
         let task = Task.detached(priority: .utility) { [session] () -> UIImage? in
             guard let (data, response) = try? await session.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode ?? 200 < 400, let image = UIImage(data: data) else { return nil }
-            return image.preparingForDisplay() ?? image
+                  (response as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { return nil }
+            return ReinventedTilePictures.downsample(data: data, maxPixelSize: maxPixels)
         }
-        loading[url] = task
+        loading[key] = task
         let image = await task.value
-        loading[url] = nil
+        loading[key] = nil
         if let image {
-            images[url] = image
-            order.append(url)
+            images[key] = image
+            order.append(key)
             while order.count > Self.limit {
                 images.removeValue(forKey: order.removeFirst())
             }
         } else {
+            if failedAt.count > 200 { failedAt = [:] }
             failedAt[url] = Date()
         }
         return image

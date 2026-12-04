@@ -61,13 +61,18 @@ struct ReinventedNearMeChip: View {
     private func ask() async {
         asking = true
         defer { asking = false }
-        guard let here = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 6) else {
+        let fix = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 6)
+        // Allowed, but no fresh fix in time: the phone's last one will do. With none either, the map goes to the person
+        // by itself once a fix comes (`ReinventedMapModel.centerIfNeeded`); it used to stay put and say nothing.
+        let point = fix.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+            ?? DeviceLocationProvider.shared.lastKnown()
+        guard let coordinate = point else {
             refused = !DeviceLocationProvider.shared.isAuthorized
+            if !refused { Task { await map.centerIfNeeded() } }
             return
         }
         found = true
         map.lookMoved()
-        let coordinate = CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude)
         if let open = ReinventedSearchedPlace.shared.lastOpen, map.shownRegion != nil {
             map.flyTown(to: coordinate, into: open)
         } else {

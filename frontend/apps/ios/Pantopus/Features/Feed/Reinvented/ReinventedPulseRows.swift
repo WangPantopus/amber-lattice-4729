@@ -224,3 +224,24 @@ enum ReinventedPulseLine: Identifiable {
         }
     }
 }
+
+extension ReinventedPulseModel {
+    /// The post whose first photo carries a stamp, playable items or dots, for its grid and viewer; nil for others.
+    func cover(of postId: String) -> PostMediaCover? {
+        guard let item = items.first(where: { $0.id == postId }), item.placed, case let .post(post) = item.content else { return nil }
+        return PostMediaCover(postId: post.id, authorId: post.userId ?? "", placed: true)
+    }
+}
+
+// MARK: - "Alive elsewhere" (2026-11-30)
+
+extension ReinventedPulseModel {
+    /// The band the server puts Explore's items under after a thin Around me.
+    static let elsewhereBand = "elsewhere"
+
+    /// Nothing of the reader's own area: no item, or only "Alive elsewhere · Explore", which the server adds after a
+    /// thin Around me. The wider first look looks past that shelf.
+    var isLocallyEmpty: Bool {
+        items.allSatisfy { $0.band == Self.elsewhereBand }
+    }
+}
