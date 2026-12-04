@@ -25,7 +25,10 @@ data class MoneyCardActionsDto(
     val decline: Boolean = false,
     val cancel: Boolean = false,
     val refund: Boolean = false,
-)
+) {
+    /** At least one button shows. */
+    val any: Boolean get() = listOf(pay, decline, cancel, refund).any { it }
+}
 
 /**
  * A chat message's `money_request`, or `GET /api/money/cards/{invoiceId}`'s `card`: an invoice from a business, a

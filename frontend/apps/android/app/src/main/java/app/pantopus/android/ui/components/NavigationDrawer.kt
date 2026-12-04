@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "LongMethod", "UnusedPrivateMember")
+@file:Suppress("MagicNumber", "LongMethod", "UnusedPrivateMember", "LongParameterList")
 
 package app.pantopus.android.ui.components
 

@@ -50,6 +50,7 @@ import coil.compose.AsyncImage
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@Suppress("LongParameterList") // One callback per option the sheet offers.
 internal fun ChatAttachSheet(
     onDismiss: () -> Unit,
     onCamera: () -> Unit,

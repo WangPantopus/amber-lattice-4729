@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber")
+@file:Suppress("MagicNumber", "LongMethod")
 
 package app.pantopus.android.ui.screens.inbox.conversation
 
@@ -176,7 +176,7 @@ internal fun ChatMoneyCardRow(
                 }
             }
             val buttons = card.actions
-            if (buttons.pay || buttons.decline || buttons.cancel || buttons.refund) {
+            if (buttons.any) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s4),
                     verticalArrangement = Arrangement.spacedBy(Spacing.s2),

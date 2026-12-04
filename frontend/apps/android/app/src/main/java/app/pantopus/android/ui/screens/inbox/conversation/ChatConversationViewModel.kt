@@ -4654,10 +4654,9 @@ class ChatConversationViewModel
 
         private fun moneyInvoiceIdOf(message: ChatMessageDto): String? {
             if (message.resolvedType != "system") return null
-            if (message.moneyRequest != null) return message.moneyRequest.invoiceId
-            val meta = message.metadata ?: return null
-            if (meta["kind"] != "money_request") return null
-            return (meta["invoice_id"] as? String)?.takeIf { it.isNotBlank() }
+            val meta = message.metadata
+            return message.moneyRequest?.invoiceId
+                ?: (meta?.get("invoice_id") as? String)?.takeIf { it.isNotBlank() && meta["kind"] == "money_request" }
         }
 
         /**
