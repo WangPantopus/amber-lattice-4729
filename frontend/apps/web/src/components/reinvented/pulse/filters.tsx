@@ -118,7 +118,17 @@ export function useKeptFilters(account: string | null, time: MapTime, setTime: (
   useEffect(() => {
     if (!account || loaded.current === account) return;
     loaded.current = account;
-    const last = store.read(`pantopus.pulse.visit.${account}`);
+    // This browser tab's own boundary first. The page mounts again on every Back from a post and after any trip to another
+    // tab, and each mount read the visit the last one had written a moment before: "New since your last visit" emptied.
+    // Only a tab that has none takes the device's last visit, keeps it for itself, and writes this one as the next.
+    const mineKey = `pantopus.pulse.since.${account}`;
+    let mine: string | null = null;
+    try {
+      mine = window.sessionStorage.getItem(mineKey);
+    } catch {
+      /* storage blocked: the device's last visit each time, as before */
+    }
+    const last = mine ?? store.read(`pantopus.pulse.visit.${account}`);
     const lastVisit = last && Number.isFinite(Date.parse(last)) ? last : null;
     try {
       const kept = JSON.parse(store.read(`pantopus.pulse.filters.${account}`) || 'null') as Partial<Filters & { time: MapTime }> | null;
@@ -148,6 +158,15 @@ export function useKeptFilters(account: string | null, time: MapTime, setTime: (
     }
     setUsed(counts);
     setSince(lastVisit);
+    if (mine === null) {
+      try {
+        // Kept even when there was no last visit (empty), so the next mount in this tab doesn't take this one for it.
+        window.sessionStorage.setItem(mineKey, lastVisit ?? '');
+      } catch {
+        /* storage blocked */
+      }
+    }
+    // The device's last visit is still each time Pulse opened here: another tab opened later starts from it.
     store.write(`pantopus.pulse.visit.${account}`, new Date().toISOString());
     setReadFor(account);
   }, [account, setTime]);

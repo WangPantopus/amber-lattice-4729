@@ -1,7 +1,9 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import ErrorBoundary from '@/components/ui/ErrorBoundary';
+import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
 import { useReinventedOn } from './useReinventedOn';
 import { useMomentLinkBack } from './momentLinks';
 
@@ -16,5 +18,19 @@ const ReinventedPulse = dynamic(() => import('./ReinventedPulse'), { ssr: false 
 export default function PulsePick({ children, kept = false }: { children: ReactNode; kept?: boolean }) {
   // A Moment's link that came here while the switch turns out to be off goes back to today's Moments page.
   useMomentLinkBack();
-  return useReinventedOn(true, kept) ? <ReinventedPulse /> : <>{children}</>;
+  const on = useReinventedOn(true, kept);
+  // The globe's own script is asked for beside the page's, not after it: it was only asked for once the page's script had
+  // loaded and drawn and the map had started, one download waiting on the other. Only where the globe can be tried (a map
+  // key and WebGL 2, as pulseMapEngine's `globePossible`); a failed download here is tried again by the map itself.
+  useEffect(() => {
+    if (on && MAP_PUBLIC_TOKEN && typeof window.WebGL2RenderingContext !== 'undefined') void import('mapbox-gl').catch(() => undefined);
+  }, [on]);
+  if (!on) return <>{children}</>;
+  // A fault in the new Pulse (a throw while it draws, its script failing to load after a release) shows today's Pulse, and
+  // is reported, instead of the whole app giving way to its error page.
+  return (
+    <ErrorBoundary fallback={<>{children}</>}>
+      <ReinventedPulse />
+    </ErrorBoundary>
+  );
 }

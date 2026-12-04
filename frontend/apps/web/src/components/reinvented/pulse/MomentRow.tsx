@@ -6,7 +6,7 @@
 // with no border fades; a card with a border stays. The picture is cut around its stamps, so the stamps its author placed
 // stay on the part one sees.
 
-import { useState, type KeyboardEvent } from 'react';
+import { memo, useState, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { BarChart3, Compass, HelpCircle, Layers, MapPin, MessageCircle, Mic, Play, SlidersHorizontal, Sparkles, Volume2 } from 'lucide-react';
 import { MomentFace } from '@/components/moments/MomentFace';
@@ -127,7 +127,7 @@ function away(from: Point, to: Point): string {
   return feet < FEET_IN_MILE / 10 ? `${Math.round(feet)} ft away` : `${(feet / FEET_IN_MILE).toFixed(1)} mi away`;
 }
 
-export default function MomentRow({
+function MomentRow({
   moment: m,
   look,
   now,
@@ -342,3 +342,6 @@ export default function MomentRow({
     </article>
   );
 }
+
+// Drawn again only when what it shows changes: the page draws itself again at every map rest and each poll's answer.
+export default memo(MomentRow);

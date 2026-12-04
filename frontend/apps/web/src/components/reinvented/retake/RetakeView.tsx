@@ -15,20 +15,8 @@ import './retake.css';
 
 type Person = Moment['author'];
 
-/** A Moment's Retake as the server answers it (switch on), or null. */
-export interface RetakeInfo {
-  start_id: string;
-  title: string;
-  started_by: Person;
-  started_at: string;
-  frames: number;
-  people: number;
-  is_start: boolean;
-}
-export function retakeOf(m: Moment | null | undefined): RetakeInfo | null {
-  const r = (m as (Moment & { retake?: RetakeInfo | null }) | null | undefined)?.retake;
-  return r && typeof r.start_id === 'string' ? r : null;
-}
+// A Moment's Retake as the server answers it: in a file of its own, so the Pulse page reads it without loading this view.
+export { retakeOf, type RetakeInfo } from '../together';
 
 export interface RetakeFrame {
   id: string;

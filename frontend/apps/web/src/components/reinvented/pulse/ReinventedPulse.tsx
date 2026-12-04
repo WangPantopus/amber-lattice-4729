@@ -21,8 +21,10 @@ import { useBadges } from '@/contexts/BadgeContext';
 import { myHomesQuery, useMyHomeCenter } from '@/lib/myHomes';
 import { reactedPostPatch, serverReactionPatch } from '@/components/feed/PostReactions';
 import { studioViewer } from '../viewer/studioViewer';
-import { isSwitchedOff, useRereadSwitch } from '../switchOff';
+import { isSwitchedOff, retryOnce, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
+import ErrorBoundary from '@/components/ui/ErrorBoundary';
+import { useAllowedPlace } from './useAllowedPlace';
 import { MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
 import MomentRow from './MomentRow';
 import { momentLooks, stackFadingBursts } from './tileLooks';
@@ -55,9 +57,8 @@ import Windows from '../circles/Windows';
 import ReachDial from './ReachDial';
 import { FilterSheet, NO_FILTERS, filterCount, filterParams, filterWords, useKeptFilters, type Kind } from './filters';
 import { DeckNav, deckOf } from '../deck/StepDeck';
-import { retakeOf } from '../retake/RetakeView';
-import { convergenceOf, convergenceTitle } from '../sky/Convergence';
-import { pinboardOf } from '../pinboard/Pinboard';
+// From a file of their own: read from the three views' files, those views (loaded on demand below) were in this script too.
+import { convergenceOf, convergenceTitle, pinboardOf, retakeOf } from '../together';
 import '@/components/moments/moments.css';
 import './pulse.css';
 
@@ -151,6 +152,15 @@ export default function ReinventedPulse() {
   const homesRead = useQuery({ ...myHomesQuery() }).isSuccess;
   // What Back to the new Pulse finds kept (saveBack): read once when it opens.
   const [back] = useState(() => readBack(account));
+  // Where the person is, when their browser already shares it with this site (never asked for here). On a fresh open,
+  // nothing to come Back to, the first view and the first read wait for it, 1.5 s at most (`placing`).
+  const fresh = !back;
+  const allowed = useAllowedPlace(fresh);
+  // Held until the position, once it is here, has been taken as the place (`hereTaken`, set by the effect that hands it to
+  // the map). In the render it arrived in the hold was already over: the map made its first view on home, a moment before
+  // the page gave it the position, and then showed the position at once, with no glide in from the globe.
+  const [hereTaken, setHereTaken] = useState(false);
+  const placing = fresh && (allowed.waiting || (!!allowed.here && !hereTaken));
   const [reach, setReach] = useState<Reach>(back?.reach === 'close' ? 'close' : 'around');
   // Leaving Explore for Around me or Close circle brings the map back to where it was before Explore (home if that is not
   // known), so Around me lists where the person is, not where Explore flew (the last walk: it listed Kyoto). The view is kept
@@ -409,7 +419,7 @@ export default function ReinventedPulse() {
       readList({ reach, miles, chip: 'all', cursor: pageParam, point, circle: circleId, filters: listFilters, box: listBox, noPlace }, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
-    enabled: !!account && filtersRead && reach !== 'explore',
+    enabled: !!account && filtersRead && reach !== 'explore' && !placing,
     // The old rows stay, dimmed, until the new area's are there: no spinner and no empty flash between two areas. Each
     // area's answer is kept for the visit (the cache, by the rounded box; well over the last 20 areas): an area seen
     // before shows its kept rows at once and refreshes quietly behind them (PHASE-6 H).
@@ -422,7 +432,7 @@ export default function ReinventedPulse() {
     },
     staleTime: 30_000,
     gcTime: 30 * 60_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   // PHASE-6 H: the list is never blank because a read failed or was slow. The last rows shown stay; after 2 seconds without
   // an answer, or on a failure (offline included), they stop being dimmed and the sheet's header says "Couldn't refresh ·
@@ -467,7 +477,7 @@ export default function ReinventedPulse() {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: !!account && reach === 'explore',
     staleTime: 60_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   useEffect(() => {
     if (explore.error && isSwitchedOff(explore.error)) void reread();
@@ -512,7 +522,7 @@ export default function ReinventedPulse() {
     enabled: !!account && filtersRead && !!box && view === 'pulse' && reach !== 'explore' && opened,
     placeholderData: keepPreviousData,
     staleTime: 30_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   useEffect(() => {
     if (map.error && isSwitchedOff(map.error)) void reread();
@@ -542,7 +552,7 @@ export default function ReinventedPulse() {
     enabled: !!account && !!box && view === 'atlas',
     placeholderData: keepPreviousData,
     staleTime: 30_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   const pins = useMemo(
     () => (view === 'atlas' ? keptPins(atlasMap.data?.moments) : reach === 'explore' ? explorePins(exploreAll) : pinsOf(map.data)),
@@ -555,7 +565,7 @@ export default function ReinventedPulse() {
     enabled: !!account && opened,
     staleTime: 60_000,
     refetchInterval: 60_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   useEffect(() => {
     if (strip.error && isSwitchedOff(strip.error)) void reread();
@@ -571,7 +581,8 @@ export default function ReinventedPulse() {
   // 400 to it.
   const onBox = useCallback((b: Box, open: Box) => {
     const r = roundBox(b);
-    if (r.north > r.south && r.east > r.west) setBox(r);
+    // The same box again is the same value: a new object each time drew the whole page again for nothing.
+    if (r.north > r.south && r.east > r.west) setBox((was) => (was && was.south === r.south && was.west === r.west && was.north === r.north && was.east === r.east ? was : r));
     const o = roundBox(open);
     if (o.north > o.south && o.east > o.west) setOpenBox((was) => (was && was.south === o.south && was.west === o.west && was.north === o.north && was.east === o.east ? was : o));
     // Panned by hand until the place searched is out of view: its pill goes (the list keeps following the map).
@@ -880,7 +891,7 @@ export default function ReinventedPulse() {
     applyPatch: (id, patch) => patchPost(id, (p) => mergePostPatch(p, patch)),
     showToast: setToast,
   });
-  const card = {
+  const cardNow = {
     currentUserId: account ?? undefined,
     onRepost: (id: string, reposted: boolean) => void toggleRepost(id, reposted),
     surface: reach === 'close' ? 'connections' : 'place',
@@ -959,6 +970,37 @@ export default function ReinventedPulse() {
         .catch(() => setToast('Couldn’t mute them. Try again.'));
     },
     onSolved: (id: string) => patchPost(id, () => ({ state: 'solved' }) as Partial<Post>),
+  };
+  const card = cardNow;
+  // The card's handlers as a row gets them, made once for each post as it stands (the object the list holds: any change to
+  // a post puts a new object in its place, so its card is still drawn again, as before). Today's card is drawn again only
+  // when its post changed or one of its handlers is another function (PostCard's memo); made anew in every render, the
+  // handlers drew every card again at each map rest, each poll's answer and each minute's tick. Each calls this render's
+  // own, so none reads an old list.
+  const cardLive = useRef(cardNow);
+  cardLive.current = cardNow;
+  const makeHands = () => ({
+    onRepost: (id: string, reposted: boolean) => cardLive.current.onRepost(id, reposted),
+    onComment: (id: string) => cardLive.current.onComment(id),
+    onOpenDetail: (id: string) => cardLive.current.onOpenDetail(id),
+    onLike: (id: string) => cardLive.current.onLike(id),
+    onReact: (id: string, reaction: string | null) => cardLive.current.onReact(id, reaction),
+    onSave: (id: string) => cardLive.current.onSave(id),
+    onDelete: (id: string) => cardLive.current.onDelete(id),
+    onHide: (id: string) => cardLive.current.onHide(id),
+    onReport: (id: string) => cardLive.current.onReport(id),
+    onEdit: (post: Post) => cardLive.current.onEdit(post),
+    onMute: (target: Parameters<typeof api.posts.muteEntity>[0]) => cardLive.current.onMute(target),
+    onSolved: (id: string) => cardLive.current.onSolved(id),
+  });
+  const hands = useRef(new WeakMap<Post, ReturnType<typeof makeHands>>());
+  const handsOf = (post: Post) => {
+    let made = hands.current.get(post);
+    if (!made) {
+      made = makeHands();
+      hands.current.set(post, made);
+    }
+    return made;
   };
 
   // ── Moments ──
@@ -1315,14 +1357,29 @@ export default function ReinventedPulse() {
   // searched. Sharing it changes what the map fits, and a fit to the list read before it (a newcomer's far-away items) undid
   // the fly. Given again as that change is seen, as pickPlace does; a second answer for the same place changes nothing.
   const heldPlace = useRef<Point | null>(null);
-  const holdPlace = (p: Point) => {
+  // `opening`: where Pulse opens (below), at a town's size as home is shown, not the close view a tap on the button asks for.
+  const holdPlace = (p: Point, opening = false) => {
     const was = heldPlace.current;
     if (was && was.latitude === p.latitude && was.longitude === p.longitude) return;
     heldPlace.current = p;
-    const there: MapView = { center: p, zoom: 15, open: true, glide: true };
+    const there: MapView = opening ? { center: p, zoom: 12, open: true, glide: true, opening: true } : { center: p, zoom: 15, open: true, glide: true };
     leaveExplore.current = there;
     setRestoreView(there);
   };
+  // The browser already shares where the person is (useAllowedPlace; nothing is asked): a fresh open of Around me opens
+  // there instead of on their home. The map glides in from the far view to that place and the list is of it, as after "See
+  // what's near me". Never over a view come Back to (that is no fresh open), a place searched, another reach or My Atlas,
+  // nor once the person has moved the map or shared a place themselves: then only "Eyes on" and "Relics" use it, as before.
+  const openedHere = useRef(false);
+  useEffect(() => {
+    const p = allowed.here;
+    if (!p || openedHere.current) return;
+    openedHere.current = true;
+    setHereTaken(true);
+    if (!fresh || moved.current > 0 || reach !== 'around' || view !== 'pulse' || searched || point) return;
+    setPoint(p);
+    holdPlace(p, true);
+  }, [allowed.here]); // eslint-disable-line react-hooks/exhaustive-deps
   // My place (the rail): back to where the person shared they are, else their home, else ask the browser where.
   const myPlace = () => {
     moved.current += 1;
@@ -1988,10 +2045,19 @@ export default function ReinventedPulse() {
                 onOpen={openExplored}
                 onPlace={flyTo}
                 renderPost={(post) => (
-                  <PostRow post={post} point={itemPoint({ type: 'post', id: post.id, band: null, post })} onPlace={flyTo} card={{ ...card, isLiking: busyIds.has(post.id), isReposting: repostingIds.has(post.id) }} />
+                  <PostRow post={post} point={itemPoint({ type: 'post', id: post.id, band: null, post })} onPlace={flyTo} card={{ ...card, ...handsOf(post), isLiking: busyIds.has(post.id), isReposting: repostingIds.has(post.id) }} />
                 )}
               />
             )
+          ) : !pages && ((!account && me.isError) || list.isPaused) ? (
+            // The account's own read failed (the list is never asked without it), or the device is offline as Pulse
+            // opens: said, with a way to ask again. Both used to be loading tiles with no end.
+            <div className="rp-empty">
+              <p>Pulse couldn’t load.</p>
+              <button type="button" className="rp-button" onClick={() => void (account ? list.refetch() : me.refetch())}>
+                Try again
+              </button>
+            </div>
           ) : !pages && (list.isPending || waiting) ? (
             <div className="rp-skeleton rp-skeleton-tiles" role="status" aria-label="Loading Pulse">
               <span />
@@ -2041,10 +2107,10 @@ export default function ReinventedPulse() {
                 />
               )}
               {reach === 'around' && account && shows('ask') && (
-                <EyesOnNear account={account} point={point} offer={chip === 'ask'} now={now} onAnswer={setAnswering} />
+                <EyesOnNear account={account} point={point ?? allowed.here} ownRead={false} offer={chip === 'ask'} now={now} onAnswer={setAnswering} />
               )}
               {reach === 'around' && account && shows('spots') && (
-                <RelicsNear account={account} point={point} offer={chip === 'spots'} />
+                <RelicsNear account={account} point={point ?? allowed.here} ownRead={false} offer={chip === 'spots'} />
               )}
               {/* "See what's near me" (2026-11-30): no home and no place shared yet; the browser is asked on a click. */}
               {reach === 'around' && homesRead && !point && !home && !searched && (
@@ -2212,7 +2278,7 @@ export default function ReinventedPulse() {
                             post={item.post}
                             point={itemPoint(item)}
                             onPlace={flyTo}
-                            card={{ ...card, isLiking: busyIds.has(item.post.id), isReposting: repostingIds.has(item.post.id) }}
+                            card={{ ...card, ...handsOf(item.post), isLiking: busyIds.has(item.post.id), isReposting: repostingIds.has(item.post.id) }}
                             onAnswer={setAnswering}
                           />
                         )}
@@ -2226,7 +2292,7 @@ export default function ReinventedPulse() {
               <div ref={setSentinel} className="rp-sentinel" />
               {isFetchingNextPage && <p className="rp-muted rp-center">Loading more…</p>}
               {/* After the last placed item: the reader's people's posts and Moments without a place, opened in place. */}
-              {items.length > 0 && !hasNextPage && noPlaceRow}
+              {localCount > 0 && !hasNextPage && noPlaceRow}
               {/* The end of the list, the reach's ("… Keep exploring?", CONTRACT 6a) or the map's ("That's everything on the map
                   here."), offers the way to Explore (round 7, g7). Hidden when the list is empty so it never repeats the empty state. */}
               {items.length > 0 && !hasNextPage && last?.end && (
@@ -2254,11 +2320,14 @@ export default function ReinventedPulse() {
         </button>
       )}
       <div className="rp-map-layer" aria-hidden={(!wide && rest === 'full') || undefined}>
+        {/* A fault in the map (a pin drawn from an odd answer, its script failing to load) leaves the list, not the app's error page. */}
+        <ErrorBoundary fallback={<div className="rp-map" />}>
         <PulseMap
           pins={pins}
           listItems={reach === 'explore' ? exploreListItems : first?.items ?? []}
           fitKey={fitKey}
-          answered={fitFor === fitBase}
+          answered={fitFor === fitBase || (reach === 'explore' ? explore.isError : failed)}
+          hold={placing}
           movedBefore={fitFor === fitBase && fitMoved}
           fallback={fallback}
           layoutKey={`${wide}|${floating}|${wide ? folded : rest}|${topInset}`}
@@ -2276,6 +2345,7 @@ export default function ReinventedPulse() {
           sounds={listening && view === 'pulse' && reach !== 'explore' ? sounds.data?.sounds ?? null : null}
           beams={view === 'pulse' && reach !== 'explore' && time === 'live' ? beams.data?.beams : undefined}
         />
+        </ErrorBoundary>
       </div>
       {skyOpen && <ConvergenceView id={skyOpen} onClose={() => setSkyOpen(null)} />}
       {boardOpen && (
