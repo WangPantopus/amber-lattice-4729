@@ -78,9 +78,11 @@ internal fun ReinventedHomePromptHost(onSetHome: () -> Unit) {
     val offers by key(session) { session.offers.collectAsStateWithLifecycle() }
     var showing by remember(session) { mutableStateOf(false) }
     LaunchedEffect(session, offers) {
-        if (offers > 0 && model.take()) {
+        // Marked as shown only once the wait is over: marked before it, an effect started again in that moment used the
+        // once-only offer up without ever showing it.
+        if (offers > 0) {
             delay(OFFER_DELAY_MS)
-            showing = true
+            if (model.take()) showing = true
         }
     }
     if (!showing) return

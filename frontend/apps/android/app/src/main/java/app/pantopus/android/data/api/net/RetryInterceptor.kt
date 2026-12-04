@@ -51,7 +51,9 @@ class RetryInterceptor(
                 // re-drive the refresh and risk a TOKEN_REUSE logout.
                 throw error
             } catch (error: IOException) {
-                if (attempt >= maxRetries) throw error
+                // A cancelled call can never succeed. Retried, it slept and tried twice more (about 1.2 s) while holding
+                // one of the five calls a host is given, and the reads that replaced it waited behind it.
+                if (chain.call().isCanceled() || attempt >= maxRetries) throw error
                 lastIoException = error
             }
             attempt += 1

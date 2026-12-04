@@ -134,7 +134,9 @@ class ReinventedFirstLook(
             stage = Stage.Done
             // An older server (404) or a failed read: the map stays where it opened, as before.
             val found = (answer as? NetworkResult.Success)?.data ?: return@launch
-            if (moves != asked) return@launch
+            // Pulse is off the screen (nothing to fly the map): the answer is dropped whole. Its fly was lost and its note
+            // and widened time stayed, saying "Showing the closest posts" over a map that had not moved.
+            if (moves != asked || _fly.subscriptionCount.value == 0) return@launch
             val box = found.box
             if (box != null) {
                 found.time?.let(onTime)
