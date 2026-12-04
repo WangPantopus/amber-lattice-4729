@@ -4,9 +4,10 @@
 //
 //  "Pulse, reinvented" phase 1, the one map (PHASE-1 §2 pieces 7 and 8, board B4 flat; CONTRACT 6b): behind the
 //  list, and full screen at the Map height. A ring is a Moment, a mark on the ground is a post that stays (a kept
-//  Moment too), a ticket is a plan. A Heads-up is red, pulsing and always on top. The time row looks back (Live,
-//  Today, This week, All time) or forward (Tonight, This weekend: plans only). The map never frames its own pins: where
-//  it opens and where it flies are set here and in `ReinventedMapStart`. Floating heights and lanterns are phase 4.
+//  Moment too), a ticket is a plan. A Heads-up is red, pulsing and always on top. The time row starts on All time and
+//  looks back (All time, Live, Today, This week) or forward (Tonight, This weekend: plans only). The map never frames
+//  its own pins: where it opens and where it flies are set here and in `ReinventedMapStart`. Floating heights and
+//  lanterns are phase 4.
 //
 
 import MapKit
@@ -42,12 +43,16 @@ final class ReinventedMapModel {
         }
     }
 
+    /// The time row and the Filters sheet's When, in the founder's order (2026-12-03).
     static let times: [(key: String, title: String)] = [
-        ("live", "Live"), ("today", "Today"), ("week", "This week"), ("all", "All time"),
+        ("all", "All time"), ("live", "Live"), ("today", "Today"), ("week", "This week"),
         ("tonight", "Tonight"), ("weekend", "This weekend")
     ]
+    /// The When for a person who hasn't picked one (founder, 2026-12-03: with few people on Pantopus yet, posts and Moments
+    /// both start on All time, not Live). Clear and "Clear filters" come back to it; filter counts and lines leave it out.
+    static let defaultTime = "all"
 
-    private(set) var time = "live"
+    private(set) var time = ReinventedMapModel.defaultTime
     /// My Atlas (CONTRACT 6e): the map shows the person's own kept Moments instead of Pulse.
     private(set) var atlas = false
     private(set) var items: [Item] = []

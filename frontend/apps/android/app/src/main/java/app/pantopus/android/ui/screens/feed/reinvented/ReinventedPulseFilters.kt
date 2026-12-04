@@ -92,11 +92,11 @@ data class ReinventedFilters(
     val state: List<String> = emptyList(),
     val fresh: Boolean = false,
 ) {
-    /** How many are on, the When included while it isn't Now. */
+    /** How many are on, the When included while it isn't the default (All time). */
     fun count(time: String): Int {
         val others =
             (if (from == CONNECTIONS) 1 else 0) + (if (shared == CONNECTIONS) 1 else 0) + (if (fresh) 1 else 0) +
-                if (time != ReinventedMapState.LIVE) 1 else 0
+                if (time != ReinventedMapState.DEFAULT_TIME) 1 else 0
         return kinds.size + state.size + others
     }
 
@@ -127,7 +127,7 @@ data class ReinventedFilters(
     fun words(time: String): String? {
         val parts = mutableListOf<String>()
         if (kinds.isNotEmpty()) parts += kinds.joinToString(", ") { reinventedChipTitle(it) }
-        if (time != ReinventedMapState.LIVE) parts += reinventedWhenWords(time)
+        if (time != ReinventedMapState.DEFAULT_TIME) parts += reinventedWhenWords(time)
         if (from == CONNECTIONS) parts += "Connections only"
         if (shared == CONNECTIONS) parts += "Posted to connections"
         state.forEach { s -> STATES.firstOrNull { it.first == s }?.let { parts += it.second } }
@@ -148,7 +148,7 @@ internal fun reinventedFilterLine(
     applied ?: return phone.words(time)
     val parts = mutableListOf<String>()
     applied.kinds?.takeIf { it.isNotEmpty() }?.let { kinds -> parts += kinds.joinToString(", ") { reinventedChipTitle(it) } }
-    if (time != ReinventedMapState.LIVE) parts += reinventedWhenWords(time)
+    if (time != ReinventedMapState.DEFAULT_TIME) parts += reinventedWhenWords(time)
     if (applied.from == CONNECTIONS) parts += "Connections only"
     if (applied.shared == CONNECTIONS) parts += "Posted to connections"
     applied.state.orEmpty().forEach { s -> STATES.firstOrNull { it.first == s }?.let { parts += it.second } }

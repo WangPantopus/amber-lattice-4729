@@ -84,7 +84,8 @@ data class ReinventedMapState(
      * where it opened, far out, instead of waiting for a place ([ReinventedPulseMap]); "See what's near me" asks for one.
      */
     val placeless: Boolean = false,
-    val time: String = LIVE,
+    /** The When: All time until the person picks one ([DEFAULT_TIME]). */
+    val time: String = DEFAULT_TIME,
     /** Whether the current [time] should be saved as the person's preference (false on First Look auto-widening). */
     val persistTime: Boolean = true,
     val items: List<ReinventedMapItem> = emptyList(),
@@ -110,6 +111,13 @@ data class ReinventedMapState(
 
     companion object {
         const val LIVE = "live"
+        const val ALL = "all"
+
+        /**
+         * The When for a person who hasn't picked one (founder, 2026-12-03: with few people on Pantopus yet, posts and
+         * Moments both start on All time, not Live). Clear comes back to it; filter counts and lines leave it out.
+         */
+        const val DEFAULT_TIME = ALL
     }
 }
 
@@ -168,7 +176,9 @@ class ReinventedMapViewModel
                     val fix = location.cachedCoordinate()?.let { ReinventedPoint(it.latitude, it.longitude) }
                     repository.nearest(fix, _state.value.time, filters)
                 },
-                filtered = { filters != null || _state.value.time != ReinventedMapState.LIVE },
+                // "Be the first." only where no answer means nothing within 100 miles at all: All time, or Live (it
+                // widens to All time); a narrower When or a filter keeps its own empty words.
+                filtered = { filters != null || _state.value.time !in setOf(ReinventedMapState.LIVE, ReinventedMapState.ALL) },
                 onTime = { widened -> pickTime(widened, persist = false) },
             )
 

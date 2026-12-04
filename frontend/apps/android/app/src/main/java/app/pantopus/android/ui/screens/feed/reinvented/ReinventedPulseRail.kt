@@ -125,7 +125,7 @@ internal fun ReinventedRail(
                 RailButton(
                     words = "When: ${reinventedWhenWords(actions.time)}. Change when",
                     tag = "reinventedPulse.rail.when",
-                    on = whenOpen || actions.time != ReinventedMapState.LIVE,
+                    on = whenOpen || actions.time != ReinventedMapState.DEFAULT_TIME,
                     onClick = { whenOpen = !whenOpen },
                 ) { on ->
                     Text(
