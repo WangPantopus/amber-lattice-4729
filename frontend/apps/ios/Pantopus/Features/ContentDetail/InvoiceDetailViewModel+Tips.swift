@@ -44,15 +44,26 @@ public extension InvoiceDetailViewModel {
     internal func finishCheckout(_ outcome: CheckoutOutcome) async {
         switch outcome {
         case .paid:
-            // The charge succeeded — tell the server so the invoice flips to
-            // `paid`. A failure here is not a payment failure (the Stripe
-            // webhook also reconciles), so we still report success and let the
-            // re-read decide what the screen shows.
-            _ = try? await api.request(
-                BusinessInvoicesEndpoints.confirmInvoicePayment(id: invoiceId),
-                as: BusinessInvoiceResponse.self
-            )
-            paymentStatus = .paid
+            // The card was accepted — tell the server so the invoice flips to
+            // `paid`. The server may refuse at this moment (a total for money
+            // between people would be passed, the request was cancelled):
+            // nothing was taken then, and its sentence says so. Any other
+            // failure is not a payment failure (the Stripe webhook also
+            // reconciles), so it still reads as paid and the re-read decides
+            // what the screen shows.
+            do {
+                _ = try await api.request(
+                    BusinessInvoicesEndpoints.confirmInvoicePayment(id: invoiceId),
+                    as: BusinessInvoiceResponse.self
+                )
+                paymentStatus = .paid
+            } catch {
+                if case let .refused(message) = MoneyErrorBody.confirmAnswer(for: error) {
+                    paymentStatus = .declined(message: message)
+                } else {
+                    paymentStatus = .paid
+                }
+            }
             await fetch(showLoading: false)
             // "To pay" and the chat's card for it follow at once.
             if api === APIClient.shared { ToPayCountStore.shared.moneyChanged() }

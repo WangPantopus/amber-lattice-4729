@@ -222,12 +222,21 @@ public final class PersonMoneyViewModel: Identifiable {
         }
         switch await checkout.present(started.sheetParams) {
         case .paid:
-            // The server marks it paid and writes the card into the chat; a
-            // failed confirm is reconciled by Stripe's webhook.
-            _ = try? await api.request(
-                BusinessInvoicesEndpoints.confirmInvoicePayment(id: started.invoiceId),
-                as: BusinessInvoiceResponse.self
-            )
+            // The server marks it paid and writes the card into the chat. It
+            // may refuse at this moment (a total would be passed): nothing was
+            // taken then, and its sentence says so. Any other failed confirm is
+            // reconciled by Stripe's webhook.
+            do {
+                _ = try await api.request(
+                    BusinessInvoicesEndpoints.confirmInvoicePayment(id: started.invoiceId),
+                    as: BusinessInvoiceResponse.self
+                )
+            } catch {
+                if case let .refused(message) = MoneyErrorBody.confirmAnswer(for: error) {
+                    self.error = message
+                    return .stay
+                }
+            }
             pending = nil
             let card = await (try? api.request(MoneyEndpoints.card(invoiceId: started.invoiceId), as: MoneyCardResponse.self))?.card
             return .done(card: card, message: "You paid \(otherName).")
