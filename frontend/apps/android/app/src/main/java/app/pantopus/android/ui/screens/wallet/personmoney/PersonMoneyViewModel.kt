@@ -38,10 +38,10 @@ sealed interface PersonMoneyOffer {
 
     data class Known(val people: MoneyPeopleDto) : PersonMoneyOffer {
         /** "Request money" shows when allowed, or with "Set up payouts first" when only the asker's payouts are missing. */
-        val showsRequest: Boolean get() = people.canRequest || people.requestBlocked?.code == PAYOUTS_NOT_READY
+        val showsRequest: Boolean get() = people.canRequest || people.requestBlocked?.code == PersonMoneyViewModel.PAYOUTS_NOT_READY
 
         /** "Pay" shows when allowed, or with "Sam can't take payments yet." when only the receiver's sign-up is missing. */
-        val showsPay: Boolean get() = people.canPay || people.payBlocked?.code == THEY_CANNOT_RECEIVE
+        val showsPay: Boolean get() = people.canPay || people.payBlocked?.code == PersonMoneyViewModel.THEY_CANNOT_RECEIVE
     }
 }
 
