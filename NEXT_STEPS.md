@@ -1838,3 +1838,24 @@ These are yours:
 - [ ] **New store builds** carry the iPhone and Android screens. Until then the released apps (iPhone 2.2.0, Android 2.2.1) show a card as a plain line of text, still list and pay invoices, and have no "To pay" row, "Request money" or "Pay".
 
 Not built yet, in the order I would take them: a business as the receiver of an invoice (business to business); a "Get paid" card at the top of the business screen; a public fees page; reviews by customers who paid; paying by bank instead of card, which costs less.
+
+### Money review fixes (added December 4)
+
+You asked on December 3 for a review of everything that touches money ("money is very important, we need to make sure things are correct"), then said "Fix all 14". Thirteen are fixed in [5736](https://github.com/WangPantopus/amber-lattice-4729/pull/5736) into `dev`; the fourteenth was already fixed in a pull request that waits for you.
+
+- [x] **Prices and payments are in US dollars only**: session packages, event types, the card payment itself, the payout job and the wallet credit in the database.
+- [x] **A card payment that stopped half way is picked up again.** A capture that failed once, or was never saved, used to stay "being captured" for good. The payer's confirm, Stripe's events and the hourly job now finish it from Stripe's own reading. The hourly job also asks Stripe about card holds nobody was told of.
+- [x] **The pay-a-person totals are decided at the moment the card is charged**, in the database, one at a time for each person. Over the total: nothing is taken, the hold is let go, and the payer is told.
+- [x] **A withdrawal Stripe never answered is settled by the hourly job**: sent, found at Stripe and recorded, or given back. A business's payout waits while Stripe is still clearing the payment.
+- [x] **What follows a paid invoice is always finished** (its card in the chat, the receipt, the customer record, the notices), by the hourly job when the first try was cut short.
+- [x] **The stuck-payment alarm watches more**: captures, card holds, refunds and withdrawals left open; and once an hour, that every wallet's balance is the sum of its ledger and that the wallets together do not hold more than the Stripe balance.
+- [x] Small ones: fees worked out in whole numbers; on the web, Refund on a chat card keeps one request id, typed amounts are read as text into whole cents, and the older Mail earnings withdraw sends a request key.
+- [x] Checked: the existing server tests around these files pass (2,528); the four new database changes were applied to a full local database and rolled back, with the new functions tried there.
+- [ ] Not checked yet: the flows in the web app and on the phones against a local server in Stripe's test mode; hosted staging; live keys.
+
+These are yours:
+
+- [ ] **Pull request [5587](https://github.com/WangPantopus/amber-lattice-4729/pull/5587) (scheduling and wallet, from the December 2 security pass) still waits for your word.** It holds the fix for two withdrawals sent at once against money held for a dispute. It changes some of the same files as 5736, so whichever goes in second has its overlap resolved first.
+- [ ] **Production has none of this until you promote `dev`.** Promote soon, or say the word and the dollars-only change goes to production on its own first.
+- [ ] **If the alarm "Wallets hold more than the Stripe balance" arrives**, Stripe is paying the platform's balance out to your bank while people's wallets still hold money, and their withdrawals would be refused. The payout schedule in the Stripe dashboard is yours to change.
+- [ ] **With the next phone builds**, take EUR off the event type editor on the iPhone and Android (the screen is hidden while public scheduling is off; the server answers "Prices are in US dollars (USD) for now.").
