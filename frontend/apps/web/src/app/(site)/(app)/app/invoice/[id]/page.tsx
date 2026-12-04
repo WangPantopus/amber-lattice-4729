@@ -99,6 +99,11 @@ function InvoiceContent() {
   };
 
   const canPay = invoice && ['sent', 'viewed', 'overdue'].includes(invoice.status);
+  // "No fee is added. You pay $160.00." in the server's words (money loop, step 2); with a tip picked from its choices,
+  // the same words name that choice's total, also the server's.
+  const tipPicked = Boolean(quote?.tips_on && tip && tip.key !== 'none' && tip.tipCents > 0 && chosen);
+  const noFeeText = !quote?.no_fee_text ? null
+    : tipPicked && tip?.key !== 'custom' ? `No fee is added. You pay ${chosen!.text} with your tip.` : quote.no_fee_text;
   const sc = invoice ? (STATUS_BADGE[invoice.status] || STATUS_BADGE.sent) : STATUS_BADGE.sent;
 
   if (loading) return <div className="flex items-center justify-center min-h-[50vh]"><div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" /></div>;
@@ -193,6 +198,9 @@ function InvoiceContent() {
       )}
 
       {/* Pay button, then the card form */}
+      {canPay && !clientSecret && noFeeText && (
+        <p className="mb-2 text-center text-sm text-app-text-secondary" data-testid="invoice-no-fee">{noFeeText}</p>
+      )}
       {canPay && !clientSecret && (
         <button onClick={handlePay} disabled={paying || !chosen}
           className="w-full py-4 bg-emerald-600 text-white rounded-xl font-bold text-lg hover:bg-emerald-700 disabled:opacity-50 transition mb-4">

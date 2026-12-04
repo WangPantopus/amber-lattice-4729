@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useMoneyHub } from '@/components/business/money/useMoneyHub';
 import * as api from '@pantopus/api';
 import type {
   BusinessUser,
@@ -39,6 +40,8 @@ export default function OverviewTab({
 }: OverviewTabProps) {
   const router = useRouter();
   const dashPath = `/app/businesses/${businessId}/dashboard`;
+  // What founding gives, in the server's words (money loop): without them the banner says nothing about money.
+  const foundingText = useMoneyHub(businessId).data?.fee_rule?.founding_text || null;
 
   // Onboarding checklist dismissal
   const [checklistDismissed, setChecklistDismissed] = useState(false);
@@ -145,7 +148,7 @@ export default function OverviewTab({
                 Become a Founding Business — {foundingOffer.slots_remaining} spots remaining!
               </div>
               <div className="text-xs text-amber-700 mt-1">
-                Join the first 50 businesses on Pantopus and get permanent founding status.
+                {foundingText || 'Join the first 50 businesses on Pantopus as a Founding Business.'}
               </div>
             </div>
             <button

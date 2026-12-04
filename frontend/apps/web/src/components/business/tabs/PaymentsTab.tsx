@@ -6,8 +6,8 @@ const errorMessage = (err: unknown, fallback: string) =>
   (err as { message?: string } | null)?.message || fallback;
 
 /**
- * The business's own Stripe payout account. Once Stripe enables its payouts, invoice payments go to it and its balance
- * and payouts are in Stripe's dashboard; until then they go to the primary owner's personal wallet.
+ * The business's own Stripe payout account. Invoices, payment links and the counter QR take payments only once Stripe
+ * has enabled it (the server refuses them before); its balance and payouts are in Stripe's dashboard.
  */
 export default function PaymentsTab({ businessId }: { businessId: string }) {
   const [stripeAccount, setStripeAccount] = useState<StripeAccount | null>(null);
@@ -154,7 +154,7 @@ export default function PaymentsTab({ businessId }: { businessId: string }) {
                 !hasAccount ? 'text-amber-600' : needsInfo ? 'text-orange-600' : 'text-blue-600'
               }`}>
                 {!hasAccount
-                  ? "Until you set one up, invoice payments go to your personal wallet. Stripe asks for the business's details: its EIN, or your SSN as a sole proprietor."
+                  ? "Set one up to send invoices and take payments: customers pay by card, and Stripe pays out to the business's bank. Stripe asks for the business's details: its EIN, or your SSN as a sole proprietor."
                   : needsInfo
                     ? 'Stripe needs more information before it can pay this business.'
                     : 'Stripe is verifying the business. This usually takes 1-2 business days.'}
