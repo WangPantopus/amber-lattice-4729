@@ -58,11 +58,6 @@ function clock(at, zone) {
 function weekdayDate(at, zone) {
   return new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'long', month: 'short', day: 'numeric' }).format(new Date(at));
 }
-// A date-only YYYY-MM-DD as "Monday, Dec 7" (read at noon UTC, so no zone moves its day).
-function dayLabel(date) {
-  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' })
-    .format(new Date(`${date}T12:00:00Z`));
-}
 function addDays(date, days) {
   const at = new Date(`${date}T12:00:00Z`);
   at.setUTCDate(at.getUTCDate() + days);
@@ -134,7 +129,7 @@ function weatherLines(weather, { zone, now, today }) {
   if (day && day.high_f != null && day.low_f != null) {
     const sky = lower(day.condition_label || weather.current.condition_label);
     const wet = ahead.find((hour) => (hour.precip_chance_pct || 0) >= 40);
-    let text = `${sentenceCase(sky || 'today')} today, ${Math.round(day.low_f)} to ${Math.round(day.high_f)}°F`;
+    let text = `${sky ? `${sentenceCase(sky)} today` : 'Today'}, ${Math.round(day.low_f)} to ${Math.round(day.high_f)}°F`;
     if (wet) {
       text += `, with a ${Math.round(wet.precip_chance_pct)}% chance of ${precipWord(wet.precip_type)} around ${clock(wet.datetime_utc, zone)}`;
     } else if (ahead.length >= 3 && ahead.every((hour) => (hour.precip_chance_pct || 0) < 20)) {
@@ -256,6 +251,21 @@ function roadToday(item, { zone, today }) {
   return true;
 }
 
+// Began before today: an event under way, or road work that started on an earlier day (or gives no start). The push
+// ranks such a line below today's new things, so one closure doesn't lead every morning for weeks.
+function startedBefore(item, { zone, today }) {
+  if (item.section === 'events') {
+    if (item.under_way) return true;
+    const starts = Date.parse(item.starts_at || '');
+    return Number.isFinite(starts) && dateIn(starts, zone) < today;
+  }
+  if (item.section === 'roads') {
+    const starts = Date.parse(item.starts_at || '');
+    return !Number.isFinite(starts) || dateIn(starts, zone) < today;
+  }
+  return false;
+}
+
 function roadName(item) {
   return clip(item.route || item.name, 40);
 }
@@ -265,9 +275,17 @@ function roadText(item) {
   return `${clip(item.name, 110)}: ${what}${item.window ? ` (${item.window})` : ''}.`;
 }
 
+// A chosen road matches a road item's route or a whole name in its title: "I-5" is not "I-505", "US 2" not "US 20".
 function matchesRoad(item, roads) {
-  const name = `${item.route || ''} ${item.name || ''}`.toLowerCase();
-  return roads.some((road) => name.includes(road.toLowerCase()));
+  const route = String(item.route || '').toLowerCase();
+  const name = String(item.name || '');
+  return roads.some((road) => {
+    const wanted = String(road || '').trim().toLowerCase();
+    if (!wanted) return false;
+    if (route === wanted) return true;
+    const escaped = wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^a-z0-9-])${escaped}($|[^a-z0-9-])`, 'i').test(name);
+  });
 }
 
 // ── The household ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -275,19 +293,21 @@ function matchesRoad(item, roads) {
 // The household's own pickups today or tomorrow, from Today's signals (the address calendar's dates inside their lead,
 // services/context/usefulnessEngine.js), so no second calendar read: only the household's schedule ('home' scope),
 // never a city's date nobody confirmed. Later pickups are in "Coming up at home" just below the card.
+const PICKUP_WORDS = { garbage: 'garbage', recycling: 'recycling', yard_waste: 'yard waste', bulk_pickup: 'bulk item' };
+
 function pickupLines(hub, { today }) {
-  const last = addDays(today, 3);
+  const last = addDays(today, 1);
   const days = new Map();
   for (const signal of hub?.signals || []) {
     const data = signal?.data || {};
     if (signal.kind !== 'address_calendar' || data.scope !== 'home' || !PICKUP_KINDS.has(data.kind)) continue;
     if (!data.date || data.date < today || data.date > last) continue;
     if (!days.has(data.date)) days.set(data.date, []);
-    const name = String(data.kind).replace('_', ' ');
+    const name = PICKUP_WORDS[data.kind];
     if (!days.get(data.date).includes(name)) days.get(data.date).push(name);
   }
   return [...days.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, 2).map(([date, names]) => {
-    const when = date === today ? 'today' : date === addDays(today, 1) ? 'tomorrow' : dayLabel(date);
+    const when = date === today ? 'today' : 'tomorrow';
     const what = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
     return line(`pickup_${date}`, `${sentenceCase(what)} pickup ${when}.`, { kind: 'home', label: 'Your pickup days', url: null });
   });
@@ -345,19 +365,25 @@ function questionFor(interests, { roadNames, pets }) {
  * @param {object|Promise<object>} p.hub  getHubToday()'s answer for the same place (alerts, signals, aqi, meta), or the
  *   promise of it: the brief's own reads run while Today's do.
  */
-async function composeDayBrief({ userId, location, hub: hubRead, now = Date.now() }) {
+async function composeDayBrief({ userId, location, hub: hubRead, around: aroundRead, weather: weatherRead, now = Date.now() }) {
   const zone = location.timezone || 'UTC';
   const today = dateIn(now, zone);
   const { dayItems } = require('../aroundYouService');
-  const [weather, around, saved, hub] = await Promise.all([
-    fetchWeather(location.latitude, location.longitude).catch(() => null),
-    dayItems({ latitude: location.latitude, longitude: location.longitude, userId }).catch(() => null),
-    savedInterests(userId),
+  // The answer rides the location's own preferences read; read here only when that read failed or for a caller without
+  // it (the push's facts).
+  const known = location.briefInterests !== undefined;
+  const [around, saved, hub, shared] = await Promise.all([
+    aroundRead !== undefined ? Promise.resolve(aroundRead).catch(() => null)
+      : dayItems({ latitude: location.latitude, longitude: location.longitude, userId }).catch(() => null),
+    known ? location.briefInterests : savedInterests(userId),
     Promise.resolve(hubRead),
+    Promise.resolve(weatherRead).catch(() => null),
   ]);
+  // Today's own read hands over the forecast it fetched; only a memoized Today (or the push) reads it here.
+  const weather = shared || await fetchWeather(location.latitude, location.longitude).catch(() => null);
   const interests = interestsOf(saved);
-  // Whether the home has a pet, which starts Pets chosen: read only while nothing is chosen.
-  const pets = interests.chose ? false : await homeHasPet(location.homeId).catch(() => false);
+  // Whether the home has a pet, which starts Pets chosen: read only until the question is answered.
+  const pets = interests.asked ? false : await homeHasPet(location.homeId).catch(() => false);
   const items = around?.items || [];
   const at = { zone, now, today };
   const kidsChosen = interests.kids.length > 0;
@@ -366,6 +392,13 @@ async function composeDayBrief({ userId, location, hub: hubRead, now = Date.now(
     const kept = lines.filter(Boolean);
     if (kept.length) groups.push({ id, title, lines: kept });
   };
+  // An Around you line, with what the push's facts and Today's "Top local briefs" need to know of it (dropped before
+  // the brief is sent): its story, its kind, whether the household chose it, and whether it began before today.
+  const ayLine = (id, text, item, kind, chosen) => ({
+    ...line(id, text, aySource(item)),
+    _story: item.story_id || null,
+    _fact: { kind, chosen, ongoing: startedBefore(item, at) },
+  });
 
   group('today', 'Today', [...weatherLines(weather, at), ...alertLines(hub, at)]);
 
@@ -373,19 +406,21 @@ async function composeDayBrief({ userId, location, hub: hubRead, now = Date.now(
   const todays = eventsOn(items, at).filter((item) => item.kind !== 'legistar' || interests.government);
   const forKids = kidsChosen ? todays.filter(kidEvent) : [];
   group('kids', 'For the kids', forKids.slice(0, MAX_EVENTS_TODAY)
-    .map((item) => line(`event_${item.id}`, eventText(item, zone, at), aySource(item))));
+    .map((item) => ayLine(`event_${item.id}`, eventText(item, zone, at), item, 'event', true)));
   group('nearby', 'Around you today', todays.filter((item) => !forKids.includes(item))
     .slice(0, Math.max(1, MAX_EVENTS_TODAY - Math.min(forKids.length, 2)))
-    .map((item) => line(`event_${item.id}`, eventText(item, zone, at), aySource(item))));
+    .map((item) => ayLine(`event_${item.id}`, eventText(item, zone, at), item, 'event', item.kind === 'legistar')));
 
   const outdoorsAsked = !interests.chose || kidsChosen || interests.outdoors || interests.pets;
   group('outside', 'Outside', [outdoorsAsked ? outsideLine(weather, hub, at) : null]);
 
   // Roads: the ones chosen; before the question, the nearest few; after a "no roads" answer, none.
   const roadsToday = items.filter((item) => roadToday(item, at));
-  const roads = interests.roads.length ? roadsToday.filter((item) => matchesRoad(item, interests.roads))
+  const roadsChosen = interests.roads.length > 0;
+  const roads = roadsChosen ? roadsToday.filter((item) => matchesRoad(item, interests.roads))
     : interests.chose ? [] : roadsToday;
-  group('roads', 'Roads', roads.slice(0, MAX_ROADS).map((item) => line(`road_${item.id}`, roadText(item), aySource(item))));
+  group('roads', 'Roads', roads.slice(0, MAX_ROADS)
+    .map((item) => ayLine(`road_${item.id}`, roadText(item), item, 'road', roadsChosen)));
 
   // Schools: the districts' own stories from the last day, for a household with school-age kids or teens. Never a line
   // that says a school is open: only what a district posted.
@@ -394,14 +429,14 @@ async function composeDayBrief({ userId, location, hub: hubRead, now = Date.now(
     .filter((item) => item.section !== 'events' && item.section !== 'roads' && item.section !== 'alerts'
       && now - Date.parse(item.published_at || item.seen_at || 0) <= SCHOOL_HOURS * HOUR_MS)
     .slice(0, MAX_SCHOOL)
-    .map((item) => line(`school_${item.id}`, `${clip(item.name, 140).replace(/[.\s]+$/, '')}.`, aySource(item))) : []);
+    .map((item) => ayLine(`school_${item.id}`, `${clip(item.name, 140).replace(/[.\s]+$/, '')}.`, item, 'school', true)) : []);
 
   group('home', 'At home', [...pickupLines(hub, at), ...dueLines(hub)]);
 
   const later = laterEvents(items, at).filter((item) => (item.kind !== 'legistar' || interests.government)
     && (!kidsChosen || kidEvent(item)));
   group('later', 'Later this week', later.slice(0, MAX_LATER)
-    .map((item) => line(`later_${item.id}`, eventText(item, zone, at), aySource(item))));
+    .map((item) => ayLine(`later_${item.id}`, eventText(item, zone, at), item, 'event', kidsChosen)));
 
   if (!groups.length) return null;
   const roadNames = [...new Set(items.filter((item) => item.section === 'roads').map(roadName).filter(Boolean))].slice(0, MAX_QUESTION_ROADS);
@@ -416,6 +451,23 @@ async function composeDayBrief({ userId, location, hub: hubRead, now = Date.now(
     groups,
     question: { ...question, ask: question.ask && hasContext },
   };
+}
+
+/** The brief as the apps get it: each line's internal fields (`_story`, `_fact`) left out. */
+function publicBrief(brief) {
+  if (!brief) return null;
+  return {
+    ...brief,
+    groups: brief.groups.map((group) => ({
+      ...group,
+      lines: group.lines.map((entry) => Object.fromEntries(Object.entries(entry).filter(([key]) => !key.startsWith('_')))),
+    })),
+  };
+}
+
+/** The stories the brief lists, so "Top local briefs around you" under it doesn't show one twice. */
+function briefStoryIds(brief) {
+  return new Set((brief?.groups || []).flatMap((group) => group.lines.map((entry) => entry._story).filter(Boolean)));
 }
 
 /**
@@ -435,4 +487,4 @@ async function dayBriefWithin(args, graceMs = GRACE_MS) {
   return brief;
 }
 
-module.exports = { composeDayBrief, dayBriefWithin, interestsOf, BRIEF_KIDS };
+module.exports = { composeDayBrief, dayBriefWithin, publicBrief, briefStoryIds, interestsOf, BRIEF_KIDS };
