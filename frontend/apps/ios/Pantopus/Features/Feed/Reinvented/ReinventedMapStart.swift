@@ -74,11 +74,27 @@ extension ReinventedMapModel {
         return CLLocationCoordinate2D(latitude: 35, longitude: min(max(hours * 15, -180), 180))
     }
 
-    /// Initial camera position: town scale centered on the phone's cached fix (shifted up into the open half on phones),
-    /// matching Android's `OPEN_ZOOM` and Web's zoom 12; without a fix, the globe.
+    /// Initial camera position. The first time Pulse is seen on this phone it opens on the globe, whatever is already
+    /// known, and is flown in from there (the founder, 2026-12-03: the globe at the very beginning, then the zoom in to
+    /// where they are). After that it opens at once where it can: town scale centered on the phone's cached fix (shifted
+    /// up into the open half on phones), matching Android's `OPEN_ZOOM` and Web's zoom 12; with location off, on the
+    /// town of the Home this phone already holds; with neither, the globe.
     static func initialPosition() -> MapCameraPosition {
-        guard let here = DeviceLocationProvider.shared.lastKnown() else { return globeStart }
-        return .region(townRegion(around: here))
+        guard UserDefaults.standard.bool(forKey: globeSeenKey) else { return globeStart }
+        let location = DeviceLocationProvider.shared
+        if let here = location.lastKnown() { return .region(townRegion(around: here)) }
+        if !location.isAuthorized, let home = HomesStoreReads.peekMyHomes()?.value.homes.lazy.compactMap(\.location).first {
+            return .region(townRegion(around: CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude)))
+        }
+        return globeStart
+    }
+
+    /// Kept on this phone once Pulse's map has been on screen: every later open may skip the globe.
+    private static let globeSeenKey = "pulse.reinvented.map.seen"
+
+    /// The map came to rest on screen for the first time on this phone.
+    static func noteSeen() {
+        if !UserDefaults.standard.bool(forKey: globeSeenKey) { UserDefaults.standard.set(true, forKey: globeSeenKey) }
     }
 
     /// A town-sized region around `coordinate`; on phones, shifted south so the point rests in the open top half above the sheet.
