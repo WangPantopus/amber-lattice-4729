@@ -116,6 +116,9 @@ function hoursOn(weather, date, zone) {
   return (weather?.hourly || []).filter((hour) => hour?.datetime_utc && dateIn(hour.datetime_utc, zone) === date);
 }
 
+// A day's condition that names rain or snow.
+const WET_SKY = /rain|drizzle|shower|snow|sleet|hail|storm|thunder/;
+
 function precipWord(type) {
   return type === 'snow' ? 'snow' : type === 'sleet' ? 'sleet' : 'rain';
 }
@@ -133,7 +136,8 @@ function weatherLines(weather, { zone, now, today }) {
     if (wet) {
       text += `, with a ${Math.round(wet.precip_chance_pct)}% chance of ${precipWord(wet.precip_type)} around ${clock(wet.datetime_utc, zone)}`;
     } else if (ahead.length >= 3 && ahead.every((hour) => (hour.precip_chance_pct || 0) < 20)) {
-      text += ', and dry';
+      // A day the forecast calls wet whose hours ahead are dry: "Moderate rain today, … and dry" would contradict itself.
+      text += WET_SKY.test(sky) ? ', dry for the rest of the day' : ', and dry';
     }
     out.push(line('weather', `${text}.`, source));
   }
