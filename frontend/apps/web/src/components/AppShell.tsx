@@ -1064,6 +1064,13 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
     router.push(tab === 'overview' ? dashPath : `${dashPath}?tab=${tab}`);
     onNavigate();
   };
+  // The Home's own pages (record, owners, access codes, pets, calendar, polls): one row each, lit while open.
+  const pagePath = (page: string) => `/app/homes/${homeId}/${page}`;
+  const goPage = (page: string) => {
+    router.push(pagePath(page));
+    onNavigate();
+  };
+  const onPage = (page: string) => pathname === pagePath(page) || pathname.startsWith(`${pagePath(page)}/`);
 
   const isTabActive = (tab: string) => onDash && currentTab === tab;
 
@@ -1081,6 +1088,8 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
         accent="emerald"
         showLabel={showLabels}
       />}
+      {/* "Your home's record": anyone who can open the Home's dashboard or its verification screen (HomeRecordEntry). */}
+      {(shared || verification) && <SidebarItem icon={HomeIcons.record} label="Home Record" active={onPage('record')} onClick={() => goPage('record')} accent="emerald" showLabel={showLabels} />}
       {((shared && can('tasks.view')) || privateSetup) && <SidebarItem icon={HomeIcons.tasks} label="Tasks" active={isTabActive('tasks') || pathname === `/app/homes/${homeId}/tasks`} onClick={() => {
         if (privateSetup) { router.push(`/app/homes/${homeId}/tasks`); onNavigate(); }
         else goTab('tasks');
@@ -1089,6 +1098,7 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
       {/* Launch cut #7 (Household extras): Bills and Packages are hidden. */}
       {shared && can('finance.view') && launchFeatures.householdExtras ? <SidebarItem icon={HomeIcons.bills} label="Bills" active={isTabActive('bills')} onClick={() => goTab('bills')} accent="emerald" showLabel={showLabels} /> : null}
       {shared && can('members.view') && <SidebarItem icon={HomeIcons.members} label="Members" active={isTabActive('members')} onClick={() => goTab('members')} accent="emerald" showLabel={showLabels} />}
+      {shared && can('ownership.view') && <SidebarItem icon={HomeIcons.owners} label="Owners" active={onPage('owners')} onClick={() => goPage('owners')} accent="emerald" showLabel={showLabels} />}
       {/* Launch cut #10 (Mailbox): the home's mailbox is hidden. */}
       {shared && can('mailbox.view') && launchFeatures.mailbox ? (
         <SidebarItem
@@ -1123,6 +1133,14 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
       {shared && can('docs.view') && <SidebarItem icon={HomeIcons.documents} label="Documents" active={isTabActive('documents')} onClick={() => goTab('documents')} showLabel={showLabels} />}
       {shared && can('vendors.view') && <SidebarItem icon={HomeIcons.vendors} label="Vendors" active={isTabActive('vendors')} onClick={() => goTab('vendors')} showLabel={showLabels} />}
       {shared && can('sensitive.view') && <SidebarItem icon={HomeIcons.emergency} label="Emergency" active={isTabActive('emergency')} onClick={() => goTab('emergency')} showLabel={showLabels} />}
+      {shared && (can('access.view_wifi') || can('access.view_codes')) && <SidebarItem icon={HomeIcons.accessCodes} label="Access Codes" active={onPage('access')} onClick={() => goPage('access')} showLabel={showLabels} />}
+      {/* The dashboard's Share tab: the Home's guest passes. */}
+      {shared && can('members.manage') && <SidebarItem icon={HomeIcons.guestPasses} label="Guest Passes" active={isTabActive('share') || onPage('share')} onClick={() => goTab('share')} showLabel={showLabels} />}
+      {/* Launch cut #7 (Household extras): pets, the home calendar and polls are hidden; the calendar carries the
+          scheduling tools ("Who's free"), so it waits for #5 (Public scheduling) too. */}
+      {shared && can('home.view') && launchFeatures.householdExtras ? <SidebarItem icon={HomeIcons.pets} label="Pets" active={onPage('pets')} onClick={() => goPage('pets')} showLabel={showLabels} /> : null}
+      {shared && can('calendar.view') && launchFeatures.householdExtras && launchFeatures.publicScheduling ? <SidebarItem icon={HomeIcons.calendar} label="Calendar" active={onPage('calendar')} onClick={() => goPage('calendar')} showLabel={showLabels} /> : null}
+      {shared && can('home.view') && launchFeatures.householdExtras ? <SidebarItem icon={HomeIcons.polls} label="Polls" active={onPage('polls')} onClick={() => goPage('polls')} showLabel={showLabels} /> : null}
 
       {shared && <SidebarDivider showLabel={showLabels} />}
 

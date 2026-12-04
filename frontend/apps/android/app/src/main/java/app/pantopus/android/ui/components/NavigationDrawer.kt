@@ -68,9 +68,9 @@ enum class NavigationDrawerPillar { Personal, Home, Business }
 
 /**
  * A semantic destination dispatched when a row is tapped. The host maps each
- * onto an existing route — no new screens. Destinations with no shipped native
- * route fall back to the NotYetAvailable placeholder host-side. Home / Business
- * destinations read the active id from [NavigationDrawerContext].
+ * onto an existing route; every row opens a built screen. Home / Business
+ * destinations read the active id from [NavigationDrawerContext]: one row per
+ * screen of the Home or Business picked in the switcher (founder, 2026-12-04).
  */
 enum class NavigationDrawerDestination {
     // Personal. ToPay: what the person owes, invoices from businesses and requests from people (money loop, Dec 3).
@@ -98,41 +98,55 @@ enum class NavigationDrawerDestination {
     // Home
     HomeProperty,
     HomeOverview,
+
+    /** "Your home's record": what the county's records and federal maps hold. */
+    HomeRecord,
     HomeTasks,
     HomeIssues,
+
+    /** The maintenance log (`GET /api/homes/:id/maintenance`), apart from Issues. */
+    HomeMaintenance,
     HomeBills,
     HomeMembers,
+    HomeOwners,
     HomeMailbox,
     HomePackages,
     HomeDocuments,
-    HomeVendors,
     HomeEmergency,
+    HomeAccessCodes,
+    HomeGuestPasses,
+    HomePets,
+    HomeCalendar,
+    HomePolls,
     HomeSettings,
 
     // Business
     BusinessOverview,
     BusinessProfileRow,
+
+    /** "Your business file" (`business_file`). */
+    BusinessFile,
     BusinessLocations,
     BusinessCatalog,
     BusinessPages,
+
+    /** The business's inbox: its conversations and the posts that mention it. */
+    BusinessInbox,
     BusinessPostTask,
-    BusinessChat,
     BusinessTeam,
-    BusinessReviews,
+
+    /** The Money hub, while one of its switches is on (it gathers invoices, the statement and payouts). */
+    BusinessMoney,
+    BusinessInvoices,
     BusinessPayments,
+    BusinessLegal,
+
+    /** The page editor: the profile's fields, publishing and closing the business. */
     BusinessSettings,
 
     /** The switcher's "Add a business": the create-a-business flow. */
     CreateBusiness,
     ;
-
-    /** False for a row whose screen isn't built in the app yet (it would open "Not yet available"): the menu leaves it out. */
-    val hasScreen: Boolean
-        get() =
-            when (this) {
-                HomeVendors, BusinessCatalog, BusinessChat, BusinessReviews, BusinessSettings -> false
-                else -> true
-            }
 
     /**
      * Launch cut (2026-09-27): false when the row opens a feature hidden for
@@ -151,13 +165,78 @@ enum class NavigationDrawerDestination {
                 MyTasks, MyBids, OffersAndBids, PostTask, BusinessPostTask -> LaunchFeatures.openGigs
                 // Launch cuts #6/#4/#3: the Discover hub browses businesses, open tasks and listings.
                 DiscoverNeighbors -> LaunchFeatures.businessDirectory && LaunchFeatures.openGigs && LaunchFeatures.marketplace
-                // Launch cut #7 (Household extras): bills and package tracking.
-                HomeBills, HomePackages -> LaunchFeatures.householdExtras
+                // Launch cut #7 (Household extras): bills, package tracking, pets and polls.
+                HomeBills, HomePackages, HomePets, HomePolls -> LaunchFeatures.householdExtras
+                // Launch cuts #7 + #5: the home calendar carries scheduling tools (its route needs both).
+                HomeCalendar -> LaunchFeatures.householdExtras && LaunchFeatures.publicScheduling
                 // Launch cut #10 (Mailbox): the personal and home mailbox rows.
                 Mailbox, HomeMailbox -> LaunchFeatures.mailbox
                 else -> true
             }
+
+    /**
+     * The person may open this row's screen in the Home or Business the menu is on: the web sidebar's rule for it,
+     * read from [access] (null until the menu has read it, which shows only the rows every member may open).
+     */
+    fun isAllowedBy(access: NavigationDrawerAccess?): Boolean {
+        homePermissions[this]?.let { anyOf -> return anyOf.any { access?.home(it) == true } }
+        businessPermissions[this]?.let { anyOf -> return anyOf.any { access?.business(it) == true } }
+        val known = access ?: return this !in pillarRowsNeedingAccess
+        return when (this) {
+            HomeRecord -> known.hasAccess
+            BusinessFile -> known.business("profile.edit") && known.businessFileOn
+            // Money gathers invoices and payouts while it is on; Invoices and Payments give way to it.
+            BusinessMoney -> known.business("finance.view") && known.moneyHubOn
+            BusinessInvoices -> known.business("finance.view") && !known.moneyHubOn
+            BusinessPayments -> known.hasAccess && known.isOwner && !known.moneyHubOn
+            // Personal rows, the overviews, Home Settings (it offers each member what they may change), and the
+            // business rows every member may open.
+            else -> true
+        }
+    }
 }
+
+/** The rows outside the permission maps that wait for the person's access. */
+private val pillarRowsNeedingAccess: Set<NavigationDrawerDestination> =
+    setOf(
+        NavigationDrawerDestination.HomeRecord,
+        NavigationDrawerDestination.BusinessFile,
+        NavigationDrawerDestination.BusinessMoney,
+        NavigationDrawerDestination.BusinessInvoices,
+        NavigationDrawerDestination.BusinessPayments,
+    )
+
+/** The Home rows a verified member sees while holding any one of these (the web's `shared && can(…)`). */
+private val homePermissions: Map<NavigationDrawerDestination, List<String>> =
+    mapOf(
+        NavigationDrawerDestination.HomeProperty to listOf("home.view"),
+        NavigationDrawerDestination.HomeTasks to listOf("tasks.view"),
+        NavigationDrawerDestination.HomeIssues to listOf("maintenance.view"),
+        NavigationDrawerDestination.HomeMaintenance to listOf("maintenance.view"),
+        NavigationDrawerDestination.HomeBills to listOf("finance.view"),
+        NavigationDrawerDestination.HomeMembers to listOf("members.view"),
+        NavigationDrawerDestination.HomeOwners to listOf("ownership.view"),
+        NavigationDrawerDestination.HomeMailbox to listOf("mailbox.view"),
+        NavigationDrawerDestination.HomePackages to listOf("packages.view"),
+        NavigationDrawerDestination.HomeDocuments to listOf("docs.view"),
+        NavigationDrawerDestination.HomeEmergency to listOf("sensitive.view"),
+        NavigationDrawerDestination.HomeAccessCodes to listOf("access.view_wifi", "access.view_codes"),
+        NavigationDrawerDestination.HomeGuestPasses to listOf("members.manage"),
+        NavigationDrawerDestination.HomePets to listOf("home.view"),
+        NavigationDrawerDestination.HomeCalendar to listOf("calendar.view"),
+        NavigationDrawerDestination.HomePolls to listOf("home.view"),
+    )
+
+/** The Business rows shown for any one of these (the owner holds all). */
+private val businessPermissions: Map<NavigationDrawerDestination, List<String>> =
+    mapOf(
+        // The inbox's rooms answer only roles that may act for the business (services/chatBusinessAccess).
+        NavigationDrawerDestination.BusinessInbox to listOf("gigs.manage", "gigs.post"),
+        NavigationDrawerDestination.BusinessPostTask to listOf("gigs.post"),
+        NavigationDrawerDestination.BusinessTeam to listOf("team.view"),
+        NavigationDrawerDestination.BusinessLegal to listOf("sensitive.view"),
+        NavigationDrawerDestination.BusinessSettings to listOf("profile.edit"),
+    )
 
 /** A Home or Business the switcher lists. */
 data class NavigationDrawerSwitchTarget(
@@ -269,16 +348,23 @@ private fun item(
         destination = destination,
     )
 
-/** [toPayCount]: how many requests the person has not paid yet, drawn beside "To pay" when above zero. */
-fun NavigationDrawerContext.sections(toPayCount: Int = 0): List<NavigationDrawerSection> =
+/**
+ * [toPayCount]: how many requests the person has not paid yet, drawn beside "To pay" when above zero. [access]: what
+ * the person may open in the Home or Business the menu is on (null until read).
+ */
+fun NavigationDrawerContext.sections(
+    toPayCount: Int = 0,
+    access: NavigationDrawerAccess? = null,
+): List<NavigationDrawerSection> =
     when (this) {
         is NavigationDrawerContext.Personal -> personalSections
         is NavigationDrawerContext.Home -> homeSections
         is NavigationDrawerContext.Business -> businessSections
     }.mapNotNull { section ->
-        // Launch cut (2026-09-27): rows into hidden features are dropped, and a section left without rows goes too.
+        // Launch cut (2026-09-27): rows into hidden features are dropped, and so are rows the person may not open in
+        // this Home or Business; a section left without rows goes too.
         section.items
-            .filter { it.destination.isAvailableAtLaunch && it.destination.hasScreen }
+            .filter { it.destination.isAvailableAtLaunch && it.destination.isAllowedBy(access) }
             .map { if (it.destination == NavigationDrawerDestination.ToPay) it.copy(count = toPayCount.coerceAtLeast(0)) else it }
             .takeIf { it.isNotEmpty() }
             ?.let { items -> section.copy(items = items) }
@@ -350,10 +436,13 @@ private val homeSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.Info, "Property Details", NavigationDrawerDestination.HomeProperty),
                     item(PantopusIcon.BarChart3, "Overview", NavigationDrawerDestination.HomeOverview, active = true),
+                    item(PantopusIcon.Landmark, "Home Record", NavigationDrawerDestination.HomeRecord),
                     item(PantopusIcon.CheckCircle, "Tasks", NavigationDrawerDestination.HomeTasks),
                     item(PantopusIcon.Wrench, "Issues", NavigationDrawerDestination.HomeIssues),
+                    item(PantopusIcon.Hammer, "Maintenance", NavigationDrawerDestination.HomeMaintenance),
                     item(PantopusIcon.CreditCard, "Bills", NavigationDrawerDestination.HomeBills),
                     item(PantopusIcon.Users, "Members", NavigationDrawerDestination.HomeMembers),
+                    item(PantopusIcon.UserCheck, "Owners", NavigationDrawerDestination.HomeOwners),
                     item(PantopusIcon.Mail, "Mailbox", NavigationDrawerDestination.HomeMailbox),
                 ),
         ),
@@ -364,8 +453,12 @@ private val homeSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.Package, "Packages", NavigationDrawerDestination.HomePackages),
                     item(PantopusIcon.FileText, "Documents", NavigationDrawerDestination.HomeDocuments),
-                    item(PantopusIcon.Hammer, "Vendors", NavigationDrawerDestination.HomeVendors),
                     item(PantopusIcon.AlertTriangle, "Emergency", NavigationDrawerDestination.HomeEmergency),
+                    item(PantopusIcon.KeyRound, "Access Codes", NavigationDrawerDestination.HomeAccessCodes),
+                    item(PantopusIcon.Ticket, "Guest Passes", NavigationDrawerDestination.HomeGuestPasses),
+                    item(PantopusIcon.PawPrint, "Pets", NavigationDrawerDestination.HomePets),
+                    item(PantopusIcon.CalendarDays, "Calendar", NavigationDrawerDestination.HomeCalendar),
+                    item(PantopusIcon.Vote, "Polls", NavigationDrawerDestination.HomePolls),
                 ),
         ),
         NavigationDrawerSection(
@@ -387,11 +480,12 @@ private val businessSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.BarChart3, "Overview", NavigationDrawerDestination.BusinessOverview, active = true),
                     item(PantopusIcon.UserRound, "Profile", NavigationDrawerDestination.BusinessProfileRow),
+                    item(PantopusIcon.FileSearch, "Business file", NavigationDrawerDestination.BusinessFile),
                     item(PantopusIcon.MapPin, "Locations & Hours", NavigationDrawerDestination.BusinessLocations),
                     item(PantopusIcon.Tag, "Catalog", NavigationDrawerDestination.BusinessCatalog),
                     item(PantopusIcon.File, "Pages", NavigationDrawerDestination.BusinessPages),
+                    item(PantopusIcon.Inbox, "Inbox", NavigationDrawerDestination.BusinessInbox),
                     item(PantopusIcon.PlusCircle, "Post Task", NavigationDrawerDestination.BusinessPostTask),
-                    item(PantopusIcon.MessageSquare, "Business Chat", NavigationDrawerDestination.BusinessChat),
                 ),
         ),
         NavigationDrawerSection(
@@ -400,7 +494,8 @@ private val businessSections: List<NavigationDrawerSection> =
             items =
                 listOf(
                     item(PantopusIcon.Users, "Team", NavigationDrawerDestination.BusinessTeam),
-                    item(PantopusIcon.Star, "Reviews", NavigationDrawerDestination.BusinessReviews),
+                    item(PantopusIcon.Wallet, "Money", NavigationDrawerDestination.BusinessMoney),
+                    item(PantopusIcon.ReceiptText, "Invoices", NavigationDrawerDestination.BusinessInvoices),
                     item(PantopusIcon.CreditCard, "Payments", NavigationDrawerDestination.BusinessPayments),
                 ),
         ),
@@ -409,6 +504,7 @@ private val businessSections: List<NavigationDrawerSection> =
             overline = "Settings",
             items =
                 listOf(
+                    item(PantopusIcon.Scale, "Legal", NavigationDrawerDestination.BusinessLegal),
                     item(PantopusIcon.SlidersHorizontal, "Settings", NavigationDrawerDestination.BusinessSettings),
                 ),
         ),
@@ -453,6 +549,8 @@ fun NavigationDrawer(
     personalLeadingRow: (@Composable () -> Unit)? = null,
     /** Unpaid requests, beside the personal menu's "To pay" row (none drawn at zero). */
     toPayCount: Int = 0,
+    /** What the person may open in the Home or Business the menu is on (null until read). */
+    access: NavigationDrawerAccess? = null,
 ) {
     Column(
         modifier =
@@ -478,7 +576,7 @@ fun NavigationDrawer(
                     Spacer(Modifier.height(Spacing.s1))
                     personalLeadingRow()
                 }
-                context.sections(toPayCount).forEach { section ->
+                context.sections(toPayCount, access).forEach { section ->
                     DrawerSection(section = section, onSelect = onSelect)
                 }
                 if (context.showsBackToHub()) {

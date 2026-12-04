@@ -43,6 +43,8 @@ data class HomeAccessDto(
     @Json(name = "can_manage_finance") val canManageFinance: Boolean = false,
     @Json(name = "can_manage_tasks") val canManageTasks: Boolean = false,
     @Json(name = "can_view_sensitive") val canViewSensitive: Boolean = false,
+    /** The membership's verification (`verified` once proven): the web's Home sidebar offers a Home's sections only then. */
+    @Json(name = "verification_status") val verificationStatus: String? = null,
 ) {
     /** Effective rights include current role, age, time-window and explicit-denial checks. */
     val canManageMembers: Boolean

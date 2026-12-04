@@ -39,6 +39,9 @@ struct NavigationDrawerView: View {
                         .frame(width: min(geo.size.width * 0.82, Self.maxPanelWidth))
                         .frame(maxHeight: .infinity, alignment: .top)
                         .transition(.move(edge: .leading))
+                        // Each opening, and each Home or Business picked: what
+                        // the person may open there decides its rows.
+                        .task(id: viewModel.accessKey) { await viewModel.loadAccess() }
                 }
             }
             .animation(.easeOut(duration: 0.22), value: isPresented)

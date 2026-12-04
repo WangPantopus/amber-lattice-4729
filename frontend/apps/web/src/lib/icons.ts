@@ -69,6 +69,12 @@ import {
   Trash2,
   createLucideIcon,
   type LucideIcon,
+  KeyRound,
+  Landmark,
+  PawPrint,
+  Ticket,
+  UserCheck,
+  Vote,
 } from 'lucide-react';
 import { POSTMARK_RED, SEAL_GOLD } from '@/components/mailbox/cards/cardArt';
 
@@ -157,6 +163,13 @@ export const HomeIcons = {
   documents: FileText,
   vendors: Wrench,
   emergency: CircleAlert,
+  record: Landmark,
+  owners: UserCheck,
+  accessCodes: KeyRound,
+  guestPasses: Ticket,
+  pets: PawPrint,
+  calendar: CalendarDays,
+  polls: Vote,
   settings: Settings,
   back: ChevronLeft,
 } satisfies Record<string, LucideIcon>;
