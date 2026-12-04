@@ -70,6 +70,8 @@ enum NavigationDrawerPillar: Equatable {
 /// `NotYetAvailable` placeholder host-side.
 enum NavigationDrawerDestination: Equatable {
     // Personal
+    /// "To pay": the invoices and requests the person was sent (the received list).
+    case toPay
     case myHomes
     case myBusinesses
     case connections
@@ -154,6 +156,8 @@ struct NavigationDrawerItem: Identifiable, Equatable {
     let label: String
     let isActive: Bool
     let destination: NavigationDrawerDestination
+    /// The number beside the label ("To pay"'s unpaid requests); nil or 0 shows none.
+    var count: Int?
 
     var id: String {
         slug
@@ -174,6 +178,8 @@ struct NavigationDrawerSection: Identifiable, Equatable {
 @MainActor
 final class NavigationDrawerViewModel {
     private(set) var context: NavigationDrawerContext
+    /// Unpaid invoices and requests, beside "To pay" (`ToPayCountStore`).
+    var toPayCount = 0
 
     init(context: NavigationDrawerContext) {
         self.context = context
@@ -235,7 +241,11 @@ final class NavigationDrawerViewModel {
         // Launch cuts: rows into features hidden for the first launch are
         // dropped, and a section left without rows goes with them.
         return sections.compactMap { section in
-            let items = section.items.filter(\.destination.isAvailableAtLaunch)
+            let items = section.items.filter(\.destination.isAvailableAtLaunch).map { item in
+                var counted = item
+                if item.destination == .toPay { counted.count = toPayCount }
+                return counted
+            }
             guard !items.isEmpty else { return nil }
             return NavigationDrawerSection(id: section.id, overline: section.overline, items: items)
         }
@@ -271,6 +281,10 @@ final class NavigationDrawerViewModel {
 
     private static var personalSections: [NavigationDrawerSection] {
         [
+            // First, above Manage (founder, 2026-12-03): what the person was asked to pay.
+            NavigationDrawerSection(id: "to-pay", overline: nil, items: [
+                item(.receiptText, "To pay", .toPay)
+            ]),
             NavigationDrawerSection(id: "manage", overline: "Manage", items: [
                 item(.home, "My Homes", .myHomes),
                 item(.building2, "My Businesses", .myBusinesses),

@@ -85,6 +85,14 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
     /// The staff's own note of who a pay-link is for.
     public let customerLabel: String?
     public let recipientEmail: String?
+    /// Money loop (recipient reads): who asked (a business, or a person by
+    /// their chat name), the state and the server's words for it.
+    public let from: MoneyPartyDTO?
+    /// `to_pay` · `paid` · `cancelled` · `declined` · `refunded` · `partly_refunded`.
+    public let state: String?
+    public let label: String?
+    /// `person_request` · `person_pay` for money between two people.
+    public let wayIn: String?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -112,6 +120,8 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         case paymentId = "payment_id"
         case customerLabel = "customer_label"
         case recipientEmail = "recipient_email"
+        case from, state, label
+        case wayIn = "way_in"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -141,6 +151,10 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         paymentId = try? container.decodeIfPresent(String.self, forKey: .paymentId)
         customerLabel = try? container.decodeIfPresent(String.self, forKey: .customerLabel)
         recipientEmail = try? container.decodeIfPresent(String.self, forKey: .recipientEmail)
+        from = try? container.decodeIfPresent(MoneyPartyDTO.self, forKey: .from)
+        state = try? container.decodeIfPresent(String.self, forKey: .state)
+        label = try? container.decodeIfPresent(String.self, forKey: .label)
+        wayIn = try? container.decodeIfPresent(String.self, forKey: .wayIn)
     }
 
     public init(
@@ -168,7 +182,11 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         tipsOn: Bool = false,
         paymentId: String? = nil,
         customerLabel: String? = nil,
-        recipientEmail: String? = nil
+        recipientEmail: String? = nil,
+        from: MoneyPartyDTO? = nil,
+        state: String? = nil,
+        label: String? = nil,
+        wayIn: String? = nil
     ) {
         self.id = id
         self.businessUserId = businessUserId
@@ -195,6 +213,10 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         self.paymentId = paymentId
         self.customerLabel = customerLabel
         self.recipientEmail = recipientEmail
+        self.from = from
+        self.state = state
+        self.label = label
+        self.wayIn = wayIn
     }
 }
 
@@ -304,6 +326,8 @@ public struct InvoicePayQuoteDTO: Decodable, Sendable, Hashable {
     public let customTip: CustomTip?
     /// "100% of your tip goes to …".
     public let tipNote: String?
+    /// "No fee is added. You pay $160.00." (money loop, step 2): under the total.
+    public let noFeeText: String?
 
     public struct TipChoice: Decodable, Sendable, Hashable, Identifiable {
         public let key: String
@@ -362,6 +386,7 @@ public struct InvoicePayQuoteDTO: Decodable, Sendable, Hashable {
         case noTip = "no_tip"
         case customTip = "custom_tip"
         case tipNote = "tip_note"
+        case noFeeText = "no_fee_text"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -377,6 +402,7 @@ public struct InvoicePayQuoteDTO: Decodable, Sendable, Hashable {
         noTip = try container.decodeIfPresent(NoTip.self, forKey: .noTip)
         customTip = try container.decodeIfPresent(CustomTip.self, forKey: .customTip)
         tipNote = try? container.decodeIfPresent(String.self, forKey: .tipNote)
+        noFeeText = try? container.decodeIfPresent(String.self, forKey: .noFeeText)
     }
 }
 

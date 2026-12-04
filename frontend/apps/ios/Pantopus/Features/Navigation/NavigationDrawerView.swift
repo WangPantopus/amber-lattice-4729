@@ -254,6 +254,7 @@ struct NavigationDrawerView: View {
                     .font(.system(size: 14.5, weight: item.isActive ? .bold : .medium))
                     .foregroundStyle(item.isActive ? Theme.Color.primaryInkStrong : Theme.Color.appText)
                 Spacer(minLength: Spacing.s2)
+                NavigationDrawerCountPill(number: item.count ?? 0, slug: item.slug)
                 if item.isActive {
                     Circle()
                         .fill(Theme.Color.primary600)
@@ -270,6 +271,7 @@ struct NavigationDrawerView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("navDrawer.item.\(item.slug)")
+        .accessibilityValue(item.count.map { $0 > 0 ? "\($0)" : "" } ?? "")
     }
 
     // MARK: Christmas card
@@ -359,6 +361,25 @@ struct NavigationDrawerView: View {
 
     private func dismiss() {
         isPresented = false
+    }
+}
+
+/// The number beside a row's label ("To pay"), as the tab bar's badges draw it; nothing at 0.
+private struct NavigationDrawerCountPill: View {
+    let number: Int
+    let slug: String
+
+    var body: some View {
+        if number > 0 {
+            Text(number > 99 ? "99+" : "\(number)")
+                .font(.system(size: 12, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.Color.appTextInverse)
+                .padding(.horizontal, 7)
+                .frame(minWidth: 22, minHeight: 22)
+                .background(Theme.Color.errorSolid, in: Capsule())
+                .accessibilityIdentifier("navDrawer.item.\(slug).count")
+        }
     }
 }
 

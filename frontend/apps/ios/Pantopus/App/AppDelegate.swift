@@ -218,7 +218,8 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         // A connection request or acceptance: Connections reads its lists
         // again, even when the socket missed the notice. New mail: the Mail
         // tab's badge reads its count again.
-        if ScreenStoreLive.isConnectionNotice(type) || MailBadgeStore.isMailNotice(type) {
+        if ScreenStoreLive.isConnectionNotice(type) || MailBadgeStore.isMailNotice(type)
+            || ToPayCountStore.isMoneyNotice(type) {
             await MainActor.run { ScreenStoreLive.pushArrived(type: type) }
         }
         // "<name> added a Moment" while the app is open: the Moments tab's dot reads again. With

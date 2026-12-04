@@ -222,6 +222,8 @@ public struct InboxTabRoot: View {
                     }
                 }
             ) { if !path.isEmpty { path.removeLast() } }
+                // A card's Pay opens the invoice here, so Back comes back to the chat.
+                .environment(\.openMoneyInvoice) { invoiceId in path.append(.invoice(invoiceId: invoiceId)) }
                 .onDisappear { completeConversationArrival(dest) }
                 // The whole screen has no tab bar; beside the list, the bar stays.
                 .hidesTabBar(!isSideBySide)
@@ -268,6 +270,11 @@ public struct InboxTabRoot: View {
             ) {
                 path.append(.publicProfile(userId: $0))
             } onEdit: { path.append(.editPost(postId: $0)) }
+        case let .invoice(invoiceId):
+            InvoiceDetailView(viewModel: InvoiceDetailViewModel(invoiceId: invoiceId)) {
+                if !path.isEmpty { path.removeLast() }
+            }
+            .hidesTabBar(!isSideBySide)
         case let .editPost(postId):
             PulseComposeFlowView(
                 editingPostId: postId,

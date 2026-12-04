@@ -2,11 +2,12 @@
 //  ReceivedInvoicesViewModel.swift
 //  Pantopus
 //
-//  Backs `ReceivedInvoicesView`: the invoices businesses sent the signed-in
-//  person, from `GET /api/businesses/invoices/received` (route
+//  Backs `ReceivedInvoicesView`, "To pay": the invoices businesses sent the
+//  signed-in person (and the requests people sent them), from `GET /api/businesses/invoices/received` (route
 //  `backend/routes/businesses.js:4747`, which leaves out void invoices). The
 //  "Invoice Received" notification was the only way to an invoice; this list,
-//  opened from the Wallet, is the way back once that is gone. Unpaid invoices
+//  opened from the side menu's "To pay" row and from the Wallet, is the way
+//  back once that is gone. Unpaid invoices
 //  come first under a banner with what is owed, and each row opens
 //  `InvoiceDetailView` to pay. Rows use the Bills list's amount + status chip.
 //  Mirrors Android `ReceivedInvoicesViewModel.kt` and web `/app/invoices`.
@@ -19,7 +20,7 @@ import SwiftUI
 @Observable
 @MainActor
 final class ReceivedInvoicesViewModel: ListOfRowsDataSource {
-    let title = "Invoices"
+    let title = "To pay"
 
     var topBarAction: TopBarAction? {
         nil
@@ -116,15 +117,18 @@ final class ReceivedInvoicesViewModel: ListOfRowsDataSource {
     private func rebuildState() {
         guard let invoices else { return }
         guard !invoices.isEmpty else {
+            if api === APIClient.shared { ToPayCountStore.shared.apply(unpaid: 0) }
             state = .empty(ListOfRowsState.EmptyContent(
                 icon: .receiptText,
-                headline: "No invoices yet",
-                subcopy: "When a business you hire on Pantopus sends you an invoice, it shows up here so you can pay it."
+                headline: "Nothing to pay",
+                subcopy: "When a business sends you an invoice or someone asks you for money, it shows up here so you can pay it."
             ))
             return
         }
         let today = Date()
         let unpaid = invoices.filter(Self.isUnpaid)
+        // The side menu's "To pay" number follows the list it opens.
+        if api === APIClient.shared { ToPayCountStore.shared.apply(unpaid: unpaid.count) }
         // Overdue first, then the newest (the server's order); paid ones stay newest first.
         let toPay = unpaid.filter { Self.isOverdue($0, now: today) } + unpaid.filter { !Self.isOverdue($0, now: today) }
         let paid = invoices.filter { !Self.isUnpaid($0) }
@@ -152,12 +156,16 @@ final class ReceivedInvoicesViewModel: ListOfRowsDataSource {
         let projection = Self.project(invoice, now: now)
         let invoiceId = invoice.id
         let open = onOpenInvoice
+        // A person's request shows the person; a business's invoice, the business.
+        let leading: RowLeading = invoice.isPersonRequest
+            ? .typeIcon(.user, background: Theme.Color.personalBg, foreground: Theme.Color.primary600)
+            : .typeIcon(.receiptText, background: Theme.Color.businessBg, foreground: Theme.Color.business)
         return RowModel(
             id: invoice.id,
-            title: invoice.business?.displayName ?? "Business",
+            title: invoice.askerName,
             subtitle: projection.subtitle,
             template: .statusChip,
-            leading: .typeIcon(.receiptText, background: Theme.Color.businessBg, foreground: Theme.Color.business),
+            leading: leading,
             trailing: .amountWithChip(
                 amount: InvoiceDetailViewModel.money(invoice.totalCents),
                 chipText: projection.chipText,
@@ -181,9 +189,20 @@ final class ReceivedInvoicesViewModel: ListOfRowsDataSource {
 
     static func project(_ invoice: BusinessInvoiceDTO, now: Date) -> Projection {
         let due = InvoiceDetailViewModel.shortDate(invoice.dueDate, preservingDay: true)
+        let what = invoice.isPersonRequest ? whatFor(invoice) : nil
         if !isUnpaid(invoice) {
             let paid = InvoiceDetailViewModel.shortDate(invoice.paidAt)
-            return Projection(subtitle: paid.map { "Paid \($0)" } ?? "Paid", chipText: "Paid", chipVariant: .success, chipIcon: .check)
+            let when = paid.map { "Paid \($0)" } ?? "Paid"
+            let subtitle = what.map { "\($0) · \(when)" } ?? when
+            // A refund keeps the row under Paid with the server's words for it.
+            if invoice.state == "refunded" || invoice.state == "partly_refunded" {
+                return Projection(subtitle: subtitle, chipText: invoice.label ?? "Refunded", chipVariant: .info, chipIcon: .undo2)
+            }
+            return Projection(subtitle: subtitle, chipText: "Paid", chipVariant: .success, chipIcon: .check)
+        }
+        if let what {
+            let sent = InvoiceDetailViewModel.shortDate(invoice.createdAt).map { "\(what) · asked \($0)" } ?? what
+            return Projection(subtitle: sent, chipText: "To pay", chipVariant: .warning, chipIcon: .clock)
         }
         if isOverdue(invoice, now: now) {
             return Projection(
@@ -197,6 +216,12 @@ final class ReceivedInvoicesViewModel: ListOfRowsDataSource {
             ?? InvoiceDetailViewModel.shortDate(invoice.createdAt).map { "Sent \($0)" }
             ?? "Payment requested"
         return Projection(subtitle: subtitle, chipText: "Unpaid", chipVariant: .warning, chipIcon: .clock)
+    }
+
+    /// A person's request says what it is for (its one line).
+    private static func whatFor(_ invoice: BusinessInvoiceDTO) -> String? {
+        let text = invoice.lineItems.first?.description.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
     }
 
     static func isUnpaid(_ invoice: BusinessInvoiceDTO) -> Bool {

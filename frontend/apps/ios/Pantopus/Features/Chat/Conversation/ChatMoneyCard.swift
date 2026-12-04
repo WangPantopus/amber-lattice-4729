@@ -1,0 +1,214 @@
+//
+//  ChatMoneyCard.swift
+//  Pantopus
+//
+//  An invoice's or a person's request's card in a conversation (money loop,
+//  December 3, 2026). The server writes it as a `system` message and reads
+//  its state live for the viewer; the card only shows what it says: who it is
+//  from, what it is for, the amount, the state in the server's words, and
+//  the buttons the server allows (Pay opens the existing pay screen; Decline,
+//  Cancel and Refund ask first). Mirrors Android `ChatMoneyCard` (same tags).
+//
+
+import SwiftUI
+
+struct ChatMoneyCardView: View {
+    let row: ChatMoneyCardRow
+    /// Pay, or the card body for the payer: the existing invoice pay screen.
+    let onOpen: @MainActor (String) -> Void
+    let onAction: @MainActor (ChatMoneyCardAction, String) -> Void
+
+    @State private var confirming: ChatMoneyCardAction?
+
+    private var card: MoneyCardDTO {
+        row.card
+    }
+
+    var body: some View {
+        VStack(alignment: row.side == .outgoing ? .trailing : .leading, spacing: Spacing.s1) {
+            cardBody
+            if let stamp = row.stamp {
+                Text(stamp)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.Color.appTextMuted)
+                    .padding(.horizontal, Spacing.s1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: row.side == .outgoing ? .trailing : .leading)
+        .padding(.vertical, Spacing.s1)
+        .confirmationDialog(
+            confirming.map(confirmTitle) ?? "",
+            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let action = confirming {
+                Button(confirmButton(action), role: .destructive) { onAction(action, card.invoiceId) }
+                    .accessibilityIdentifier("chatMoneyCard.confirm.yes")
+                Button("Keep it", role: .cancel) {}
+            }
+        }
+    }
+
+    private var cardBody: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Button { if card.isPayer { onOpen(card.invoiceId) } } label: {
+                summary.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!card.isPayer)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("chatMoneyCard.open")
+            if card.actions.pay {
+                Button { onOpen(card.invoiceId) } label: {
+                    HStack(spacing: Spacing.s2) {
+                        Icon(.creditCard, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextInverse)
+                        Text("Pay \(card.amountText)")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .foregroundStyle(Theme.Color.appTextInverse)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .background(Theme.Color.primarySolid, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(row.isBusy)
+                .accessibilityIdentifier("chatMoneyCard.pay")
+            }
+            if let action = secondaryAction {
+                Button { confirming = action } label: {
+                    HStack(spacing: Spacing.s2) {
+                        if row.isBusy { ProgressView().controlSize(.small) }
+                        Text(actionLabel(action))
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(action == .refund ? Theme.Color.primaryInk : Theme.Color.appTextSecondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(row.isBusy)
+                .accessibilityIdentifier("chatMoneyCard.\(actionTag(action))")
+            }
+        }
+        .padding(Spacing.s3)
+        .frame(width: 272, alignment: .leading)
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
+        .shadow(color: Theme.Color.appText.opacity(0.06), radius: 6, y: 2)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("chatMoneyCard")
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            HStack(spacing: Spacing.s2) {
+                Icon(
+                    .receiptText,
+                    size: 15,
+                    strokeWidth: 2.2,
+                    color: card.kind == "invoice" ? Theme.Color.business : Theme.Color.primaryInk
+                )
+                .frame(width: 26, height: 26)
+                .background(card.kind == "invoice" ? Theme.Color.businessBg : Theme.Color.primary50, in: Circle())
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .lineLimit(2)
+            }
+            if let whatFor = card.whatFor?.trimmingCharacters(in: .whitespacesAndNewlines), !whatFor.isEmpty {
+                Text(whatFor)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                Text(card.amountText)
+                    .font(.system(size: 22, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityIdentifier("chatMoneyCard.amount")
+                Spacer(minLength: Spacing.s2)
+                StatusChip(card.label, variant: chipVariant, icon: chipIcon)
+                    .accessibilityIdentifier("chatMoneyCard.status")
+            }
+        }
+    }
+
+    // MARK: - Words
+
+    /// Who it is from or to, in the brief's words: a business sends an invoice, a person a request.
+    private var title: String {
+        let other = card.otherParty?.displayName ?? (card.kind == "invoice" ? "a business" : "someone")
+        switch (card.kind, card.isPayer) {
+        case ("invoice", true): return "Invoice from \(other)"
+        case ("invoice", false): return "Invoice to \(other)"
+        case ("payment", true): return "You paid \(other)"
+        case ("payment", false): return "\(other) paid you"
+        case (_, true): return "Request from \(other)"
+        default: return "Request to \(other)"
+        }
+    }
+
+    private var chipVariant: StatusChipVariant {
+        switch card.state {
+        case "to_pay": .warning
+        case "paid": .success
+        case "refunded", "partly_refunded": .info
+        default: .neutral
+        }
+    }
+
+    private var chipIcon: PantopusIcon {
+        switch card.state {
+        case "to_pay": .clock
+        case "paid": .check
+        case "refunded", "partly_refunded": .undo2
+        default: .xCircle
+        }
+    }
+
+    /// One quiet button below Pay: what the server allows this viewer.
+    private var secondaryAction: ChatMoneyCardAction? {
+        if card.actions.decline { return .decline }
+        if card.actions.cancel { return .cancel }
+        if card.actions.refund { return .refund }
+        return nil
+    }
+
+    private func actionLabel(_ action: ChatMoneyCardAction) -> String {
+        switch action {
+        case .decline: "Decline"
+        case .cancel: "Cancel request"
+        case .refund: "Refund"
+        }
+    }
+
+    private func actionTag(_ action: ChatMoneyCardAction) -> String {
+        switch action {
+        case .decline: "decline"
+        case .cancel: "cancel"
+        case .refund: "refund"
+        }
+    }
+
+    private func confirmTitle(_ action: ChatMoneyCardAction) -> String {
+        let other = card.otherParty?.displayName ?? "them"
+        return switch action {
+        case .decline: "Decline \(other)'s request for \(card.amountText)?"
+        case .cancel: "Cancel your request for \(card.amountText)?"
+        case .refund: "Refund \(card.amountText) to \(other)?"
+        }
+    }
+
+    private func confirmButton(_ action: ChatMoneyCardAction) -> String {
+        switch action {
+        case .decline: "Decline"
+        case .cancel: "Cancel request"
+        case .refund: "Refund \(card.amountText)"
+        }
+    }
+}

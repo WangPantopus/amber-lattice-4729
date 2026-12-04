@@ -54,6 +54,8 @@ public extension InvoiceDetailViewModel {
             )
             paymentStatus = .paid
             await fetch(showLoading: false)
+            // "To pay" and the chat's card for it follow at once.
+            if api === APIClient.shared { ToPayCountStore.shared.moneyChanged() }
         case .canceled:
             paymentStatus = .canceled
         case let .declined(message), let .failed(message):
