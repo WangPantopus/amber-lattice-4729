@@ -358,6 +358,8 @@ class InvoiceDetailViewModel
                             title = "This invoice has been voided",
                         )
                 }
+                // Money loop (Dec 3): the payer is told, in the server's words, that nothing is added to what they pay.
+                noFeeCallout(isPayable(invoice.status), pay, tip)?.let { modules += it }
                 modules += lineItems(invoice, isPaid, pay, tip)
                 invoice.memo?.trim()?.takeIf { it.isNotEmpty() }?.let { memo ->
                     modules +=
@@ -390,6 +392,41 @@ class InvoiceDetailViewModel
                     modules = modules,
                     dock = dock(invoice, total, isPaid, isVoid, tip),
                 )
+            }
+
+            /** The "No fee is added" callout while the invoice can still be paid; null otherwise or from an older server. */
+            private fun noFeeCallout(
+                payable: Boolean,
+                pay: InvoicePayQuoteDto?,
+                tip: InvoiceTipState?,
+            ): ContentDetailModule.Callout? {
+                if (!payable) return null
+                val note = noFeeNote(pay, tip) ?: return null
+                return ContentDetailModule.Callout(
+                    id = "invoice-no-fee",
+                    style = ContentDetailModule.Callout.Style.Banner,
+                    tone = ContentDetailModule.Callout.Tone.Neutral,
+                    icon = PantopusIcon.CheckCircle,
+                    iconTone = ContentDetailModule.Callout.IconTone.Primary,
+                    title = note,
+                )
+            }
+
+            /**
+             * The payer's "No fee is added. You pay $160.00." in the server's words (money loop, Dec 3): its sentence for
+             * the total before a tip, a custom tip's own quote, or the chosen preset's server total "with your tip".
+             */
+            fun noFeeNote(
+                pay: InvoicePayQuoteDto?,
+                tip: InvoiceTipState?,
+            ): String? {
+                val base = pay?.noFeeText?.takeIf { it.isNotBlank() } ?: return null
+                return when (tip?.selection) {
+                    is InvoiceTipSelection.Preset ->
+                        if ((tip.chosen?.first ?: 0) > 0) "No fee is added. You pay ${tip.totalText} with your tip." else base
+                    InvoiceTipSelection.Custom -> tip.customQuote?.noFeeText?.takeIf { it.isNotBlank() } ?: base
+                    else -> base
+                }
             }
 
             private fun heroTitle(

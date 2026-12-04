@@ -164,6 +164,8 @@ data class InvoicePayQuoteDto(
     @Json(name = "no_tip") val noTip: InvoiceNoTipDto? = null,
     @Json(name = "custom_tip") val customTip: InvoiceCustomTipDto? = null,
     @Json(name = "tip_note") val tipNote: String? = null,
+    /** "No fee is added. You pay $160.00." (money loop, Dec 3): shown under the total; null from an older server. */
+    @Json(name = "no_fee_text") val noFeeText: String? = null,
 )
 
 /** One preset tip ("18%") with the total it makes. */
