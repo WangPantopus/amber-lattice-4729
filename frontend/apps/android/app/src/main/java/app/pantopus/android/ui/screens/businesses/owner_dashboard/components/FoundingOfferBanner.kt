@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber")
+@file:Suppress("PackageNaming", "MagicNumber", "LongMethod")
 
 package app.pantopus.android.ui.screens.businesses.owner_dashboard.components
 

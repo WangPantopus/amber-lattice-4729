@@ -221,9 +221,9 @@ class SendMoneyViewModel
          */
         private fun requote() {
             quoteJob?.cancel()
-            val hub = (_hub.value as? SendHubState.Ready)?.hub
+            val hub = (_hub.value as? SendHubState.Ready)?.hub?.takeIf { it.canManage && businessId.isNotBlank() }
             val items = quotableLineItems()
-            if (hub == null || !hub.canManage || _tab.value == SendTab.Counter || items.isEmpty() || businessId.isBlank()) {
+            if (hub == null || _tab.value == SendTab.Counter || items.isEmpty()) {
                 _quote.value = SendQuoteUi()
                 return
             }
