@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -63,7 +65,8 @@ import kotlin.math.roundToLong
  * after 2 seconds without an answer, or on a failure, they stop being dimmed and the sheet's header offers "Couldn't
  * refresh · Try again" (PHASE-6 H). The last answer for each of the last 20 areas is kept for the visit: an area seen
  * before shows its kept rows at once and refreshes quietly behind them. At full the list is the reach's whole list, as
- * before. Without a place, opened from the row at the list's end, adds what has no location (11b; 2026-11-29).
+ * before, unless the map was left away from the person's own place ([rememberAwayFromOwnPlace]). Without a place, opened
+ * from the row at the list's end, adds what has no location (11b; 2026-11-29).
  */
 
 /** What the following list shows: the rows as the list draws them, how many the map holds there, and whether it is old. */
@@ -314,6 +317,27 @@ class ReinventedFollowViewModel
             const val FAILED = "Couldn't load what's on the map. Check your connection and try again."
         }
     }
+
+/**
+ * The map was left away from the person's own place (founder, 2026-12-04): the part of it the list last read does not
+ * hold where the map opens on them (the phone's place, else their home). A phone's full list then keeps that part of
+ * the map, with "Back to where I am" at its top, instead of the reach's whole list around them. False until both are known.
+ */
+@Composable
+internal fun rememberAwayFromOwnPlace(
+    mapModel: ReinventedMapViewModel,
+    followModel: ReinventedFollowViewModel,
+): Boolean {
+    val away =
+        remember(mapModel, followModel) {
+            combine(mapModel.state, followModel.state) { map, follow ->
+                val own = map.center
+                val box = follow.box
+                own != null && box != null && !(own.latitude in box.south..box.north && own.longitude in box.west..box.east)
+            }.distinctUntilChanged()
+        }
+    return away.collectAsStateWithLifecycle(initialValue = false).value
+}
 
 /** A pin's height and width on the map (its picture, 46 dp), for the part of the map the list follows. */
 private val PIN_REACH = 46.dp

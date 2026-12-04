@@ -107,9 +107,11 @@ interface Back {
   reach?: Reach;
   circle?: { id: string; name: string } | null;
   miles?: number;
-  /** A place searched in the lens, and the part of the map the list read for it last (2026-11-29). */
+  /** A place searched in the lens (2026-11-29). */
   searched?: FoundPlace | null;
-  searchBox?: Box | null;
+  /** The part of the map the list read last while the map was in view, and whether the person left it away from their own place. */
+  keptBox?: Box | null;
+  away?: boolean;
   /** A When the wider first look widened for this visit only (never kept): Back finds it, not the kept When. */
   visitTime?: MapTime | null;
 }
@@ -370,24 +372,34 @@ export default function ReinventedPulse() {
   // A place searched in the lens ("Seattle, WA"; founder, 2026-11-29): the map went there and the list lists it, at full too
   // (the map covered), from the part of the map the list last read for it. Kept for Back; a fresh open starts around the person.
   const [searched, setSearched] = useState<FoundPlace | null>(back?.reach !== 'close' ? back?.searched ?? null : null);
-  const [searchBox, setSearchBox] = useState<Box | null>(back?.reach !== 'close' && back?.searched ? back?.searchBox ?? null : null);
+  // The part of the map the list read last while the map was in view: what the full list keeps listing.
+  const [keptBox, setKeptBox] = useState<Box | null>(back?.keptBox ?? null);
+  // The person moved the map and left it away from their own place (founder, 2026-12-04): the full list keeps listing
+  // that part of the map, under "Back to where I am", instead of the reach's whole list around them.
+  const [away, setAway] = useState(!!back?.away);
   // The map is in view (not under the sheet at full).
   const mapOpen = wide || rest !== 'full';
   // The list follows the map at peek and half, and beside the wide panel (PHASE-6 B); `following` once the map has its box.
-  // At full it is the reach's whole list as before, unless a place was searched: then it keeps listing that place.
-  const followsMap = view === 'pulse' && reach === 'around' && (mapOpen || !!searched);
-  const followedBox = mapOpen ? openBox : searchBox ?? openBox;
+  // At full it is the reach's whole list as before, unless a place was searched or the map was left away from the person's
+  // own place: then it keeps listing that part of the map.
+  const followsMap = view === 'pulse' && reach === 'around' && (mapOpen || !!searched || away);
+  const followedBox = mapOpen ? openBox : keptBox ?? openBox;
   const following = followsMap && !!followedBox;
   const listBox = following ? followedBox : null;
+  const ownLat = point?.latitude ?? home?.lat ?? null;
+  const ownLng = point?.longitude ?? home?.lng ?? null;
   useEffect(() => {
-    if (searched && mapOpen && openBox && view === 'pulse') setSearchBox(openBox);
-  }, [searched, mapOpen, openBox, view]);
+    if (!mapOpen || !openBox || view !== 'pulse') return;
+    setKeptBox(openBox);
+    const b = openBox;
+    // Only a map the person moved themselves (in this visit, or before the page they came Back from): the first view fits
+    // the list's own items, which need not hold their place.
+    const byHand = moved.current > 0 || !!back?.away;
+    setAway(byHand && ownLat !== null && ownLng !== null && !(ownLat >= b.south && ownLat <= b.north && ownLng >= b.west && ownLng <= b.east));
+  }, [mapOpen, openBox, view, ownLat, ownLng, back]);
   // Close circle or The world: the place searched goes (a search from there comes back to Around me with its own).
   useEffect(() => {
-    if (reach !== 'around') {
-      setSearched(null);
-      setSearchBox(null);
-    }
+    if (reach !== 'around') setSearched(null);
   }, [reach]);
   // Whether the person's hand moved the map since the place was searched, and what the box check below reads.
   const handSince = useRef(false);
@@ -591,7 +603,6 @@ export default function ReinventedPulse() {
     const { searched: s, mapOpen: seen } = searchedNow.current;
     if (s && seen && handSince.current && o.north > o.south && !(s.latitude >= open.south && s.latitude <= open.north && s.longitude >= open.west && s.longitude <= open.east)) {
       setSearched(null);
-      setSearchBox(null);
     }
   }, []);
 
@@ -832,13 +843,13 @@ export default function ReinventedPulse() {
           }
         }
         const visitTime = persistTime ? null : time;
-        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, searchBox, visitTime };
+        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, keptBox, away, visitTime };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
       }
     },
-    [account, view, reach, rest, circle, miles, searched, searchBox, persistTime, time],
+    [account, view, reach, rest, circle, miles, searched, keptBox, away, persistTime, time],
   );
   // From 1,024 px a post opens in a window on the map (PHASE-6 O); narrower, its own page as before.
   const [postWin, setPostWin] = useState<string | null>(null);
@@ -1162,15 +1173,14 @@ export default function ReinventedPulse() {
       leaveExplore.current = there;
     } else setRestoreView(there);
     setSearched({ label: p.label, latitude: p.latitude, longitude: p.longitude });
-    setSearchBox(null);
     handSince.current = false;
     // The map was covered: the sheet steps down to half, so the place is in view.
     setRest((r) => (r === 'full' ? 'half' : r));
   };
-  // ✕ on the place's pill, the locate button or a new search: the place goes. ✕ flies the map back to the person's own place.
+  // ✕ on the place's pill, the locate button or a new search: the place goes. ✕ flies the map back to the person's own
+  // place, and so does "Back to where I am" at the top of a full list left on another part of the map.
   function clearSearched(flyHome = false) {
     setSearched(null);
-    setSearchBox(null);
     if (!flyHome) return;
     const own = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
     if (own) setRestoreView({ center: own, zoom: 12, open: true, glide: true });
@@ -2134,6 +2144,15 @@ export default function ReinventedPulse() {
                     {locating === 'busy' ? 'Finding where you are…' : 'See what’s near me'}
                   </button>
                   {locating === 'refused' && <p className="rp-muted">Your browser didn’t share your location. You can allow it in its settings.</p>}
+                </div>
+              )}
+              {/* "Back to where I am" (2026-12-04): the full list kept a part of the map away from the person's own place. */}
+              {reach === 'around' && !mapOpen && away && !searched && (
+                <div className="rp-near-me">
+                  <button type="button" className="rp-button" data-testid="reinvented-own-place" onClick={() => clearSearched(true)}>
+                    <LocateFixed size={16} aria-hidden />
+                    Back to where I am
+                  </button>
                 </div>
               )}
               {placePill('rp-place-pill rp-place-row')}
