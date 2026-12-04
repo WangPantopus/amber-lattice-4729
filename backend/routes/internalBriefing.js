@@ -233,7 +233,7 @@ async function sendAiBrief({ userId, deliveryId, tz, todayLocal }) {
       logger.info('Briefing: AI brief not written, sending the template', { userId, reason: composed.fallback });
       return null;
     }
-    const sent = await sendBrief({ userId, date: todayLocal, lines: composed.lines, cards: composed.cards, expiresAt });
+    const sent = await sendBrief({ userId, date: todayLocal, lines: composed.lines, pushLines: composed.pushLines, cards: composed.cards, expiresAt });
     if (!sent.sent) {
       // Today's brief already went out: never a second briefing on top of it.
       if (sent.reason === 'duplicate' || sent.reason === 'cap') {

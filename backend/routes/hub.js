@@ -22,6 +22,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
 const { getHubToday, clearHubTodayCache } = require('../services/context/providerOrchestrator');
+const { dayBriefWithin, publicBrief, briefStoryIds, BRIEF_KIDS } = require('../services/context/dayBrief');
 const { excludeHiddenLaunchNotifications, isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { UNPROVEN_SOURCES } = require('../utils/homeAccessPolicy');
 const { fastVerified, fastCheckStands, fastVerifyOn, FAST_CHECK_COLUMNS } = require('../utils/homePermissions');
@@ -746,6 +747,15 @@ router.get('/', verifyToken, async (req, res) => {
 // "Top local briefs around you" waits this long at most beside Today's own reads; past it, Today goes without them.
 const LOCAL_BRIEFS_BUDGET_MS = 400;
 
+// `promise`'s answer, or `fallback` once `ms` has passed.
+async function withinBudget(promise, ms, fallback) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(fallback), ms); });
+  const answer = await Promise.race([Promise.resolve(promise).catch(() => fallback), late]);
+  clearTimeout(timer);
+  return answer;
+}
+
 // The person's top one or two Around you stories for their Today location (services/aroundYouService.js localBriefs).
 async function localBriefsFor(userId, point = null) {
   const { localBriefs } = require('../services/aroundYouService');
@@ -763,9 +773,30 @@ async function localBriefsFor(userId, point = null) {
 
 router.get('/today', verifyToken, async (req, res) => {
   try {
-    const [today, localBriefs] = await Promise.all([getHubToday(req.user.id), localBriefsFor(req.user.id)]);
-    // Additive (AYM): apps from before the magazine never read it.
-    const result = today && typeof today === 'object' && !Array.isArray(today) ? { ...today, local_briefs: localBriefs } : today;
+    const { resolveLocation } = require('../services/context/locationResolver');
+    const { todayAround } = require('../services/aroundYouService');
+    const located = resolveLocation(req.user.id).catch(() => null);
+    const weatherOut = {};
+    const hub = getHubToday(req.user.id, { weatherOut });
+    // Around you read once for both "Top local briefs around you" and Today's long brief (founder, 2026-12-04).
+    const around = located.then((location) => (location && location.source !== 'none' && location.latitude != null
+      ? todayAround({ latitude: location.latitude, longitude: location.longitude, town: location.town || null, userId: req.user.id })
+      : { localBriefs: [], dayItems: null })).catch(() => ({ localBriefs: [], dayItems: null }));
+    // The brief is read beside Today's own reads and waited for briefly after them; it takes the forecast Today fetched.
+    const brief = located.then((location) => (location && location.source !== 'none'
+      ? dayBriefWithin({
+        userId: req.user.id, location, hub, around: around.then((read) => read.dayItems), weather: hub.then(() => weatherOut.weather || null),
+      }) : null));
+    const [today, localBriefs, morningBrief] = await Promise.all([hub, withinBudget(around.then((read) => read.localBriefs), LOCAL_BRIEFS_BUDGET_MS, []), brief]);
+    const shownBrief = today && today.display_mode !== 'hidden' ? morningBrief : null;
+    // A story the brief already lists isn't listed again under it.
+    const listed = briefStoryIds(shownBrief);
+    const result = today && typeof today === 'object' && !Array.isArray(today)
+      ? {
+        ...today,
+        local_briefs: (localBriefs || []).filter((story) => !listed.has(story.story_id)).slice(0, 2),
+        morning_brief: publicBrief(shownBrief),
+      } : today;
     // Revalidate on every read (the ETag keeps an unchanged payload cheap): the
     // payload is the viewer's own area and home signals, so a device cache must
     // never hand it to the next account or keep it after an area change. The
@@ -776,6 +807,31 @@ router.get('/today', verifyToken, async (req, res) => {
   } catch (err) {
     logger.error('Hub today error', { error: err.message, userId: req.user.id });
     res.json({ today: null, error: 'CONTEXT_UNAVAILABLE' });
+  }
+});
+
+// ============================================================
+// GET /api/hub/today/brief
+// Today's long brief alone, for the iPhone and Android Today tabs, which draw the weather, alerts and the household's
+// calendar from Place and never read GET /today: { morning_brief, listed_story_ids }. It skips Today's own reads (the
+// brief's alerts, pickups and dues come from them, and those screens show them in their own cards), so it costs a
+// fraction of GET /today. `listed_story_ids` are the Around you stories the brief lists, which "Top local briefs around
+// you" under it leaves out. morning_brief is null when there is no place or the brief can't be read in time.
+// ============================================================
+const BRIEF_ONLY_BUDGET_MS = 1500;
+router.get('/today/brief', verifyToken, async (req, res) => {
+  try {
+    const { resolveLocation } = require('../services/context/locationResolver');
+    const location = await resolveLocation(req.user.id).catch(() => null);
+    const brief = location && location.source !== 'none'
+      ? await dayBriefWithin({ userId: req.user.id, location, hub: null }, BRIEF_ONLY_BUDGET_MS) : null;
+    const result = { morning_brief: publicBrief(brief), listed_story_ids: [...briefStoryIds(brief)] };
+    res.set('Cache-Control', 'private, no-cache');
+    res.set('ETag', stableEtag(result));
+    return res.json(result);
+  } catch (err) {
+    logger.error('Hub today brief error', { error: err.message, userId: req.user.id });
+    return res.json({ morning_brief: null, listed_story_ids: [] });
   }
 });
 
@@ -940,6 +996,7 @@ router.get('/preferences', verifyToken, async (req, res) => {
       // Suggestions from Pantopus: null until the person chooses (treated as off).
       suggestions_enabled: null,
       suggestions_muted: {},
+      brief_interests: null,
     };
 
     prefs.daily_briefing_timezone = await resolveNotificationTimezone(req.user.id, prefs) || 'UTC';
@@ -986,6 +1043,15 @@ const preferencesSchema = Joi.object({
   // "Reset 'Fewer like this'": an empty object clears every mute; mutes are set by
   // POST /api/ai/nudges/:id/fewer, never here.
   suggestions_muted: Joi.object().max(0),
+  // What Today's brief watches for (the once-only question on At home). An empty object is "Not now": it records the
+  // ask, so the question isn't asked again. The server stamps asked_at.
+  brief_interests: Joi.object({
+    kids: Joi.array().items(Joi.string().valid(...BRIEF_KIDS)).unique().max(BRIEF_KIDS.length),
+    roads: Joi.array().items(Joi.string().trim().min(1).max(80)).unique().max(6),
+    outdoors: Joi.boolean(),
+    pets: Joi.boolean(),
+    government: Joi.boolean(),
+  }),
 }).min(1);
 
 router.put('/preferences', verifyToken, validate(preferencesSchema), async (req, res) => {
@@ -1017,6 +1083,7 @@ router.put('/preferences', verifyToken, validate(preferencesSchema), async (req,
       && ['location_mode', 'custom_latitude', 'custom_longitude'].some(key => Object.hasOwn(rest, key))) {
       patch.daily_briefing_timezone = null;
     }
+    if (patch.brief_interests) patch.brief_interests = { ...patch.brief_interests, asked_at: new Date().toISOString() };
     if (prompted === true) patch.daily_briefing_prompted_at = new Date().toISOString();
     if (prompted === false) patch.daily_briefing_prompted_at = null;
 
