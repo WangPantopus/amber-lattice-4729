@@ -12,6 +12,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.money.MoneyRepository
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -51,6 +52,8 @@ class InvoiceDetailViewModel
     constructor(
         savedStateHandle: SavedStateHandle,
         private val invoicesRepository: BusinessInvoicesRepository,
+        /** A person's request (money loop, Dec 3): Decline, and the side menu's To pay number after a payment. */
+        private val money: MoneyRepository? = null,
     ) : ViewModel() {
         companion object {
             const val INVOICE_ID_KEY = "invoiceId"
@@ -83,6 +86,32 @@ class InvoiceDetailViewModel
 
         fun load() {
             fetch(showLoading = true)
+        }
+
+        /** "Couldn't decline…" and the like, once, for the screen's toast. */
+        private val _notice = MutableSharedFlow<String>(extraBufferCapacity = 2)
+        val notice: SharedFlow<String> = _notice.asSharedFlow()
+
+        private val _declining = MutableStateFlow(false)
+        val declining: StateFlow<Boolean> = _declining.asStateFlow()
+
+        /** Decline shows for an unpaid request from a person; a business's invoice is never declined here. */
+        fun canDecline(): Boolean = invoice?.let { it.isPersonRequest && Projection.isPayable(it.status) } == true
+
+        /** Declines a person's request (`POST /api/money/requests/{id}/decline`), then reads it again. */
+        fun decline() {
+            val repo = money ?: return
+            if (_declining.value || !canDecline()) return
+            _declining.value = true
+            viewModelScope.launch {
+                when (val result = repo.decline(invoiceId)) {
+                    is NetworkResult.Success -> _notice.emit("Request declined.")
+                    is NetworkResult.Failure -> _notice.emit(result.error.moneyMessage("Couldn't decline. Try again."))
+                }
+                _declining.value = false
+                repo.refreshToPayCount()
+                fetch(showLoading = false)
+            }
         }
 
         fun refresh() {
@@ -241,6 +270,7 @@ class InvoiceDetailViewModel
                         // the screen shows.
                         invoicesRepository.confirmInvoicePayment(invoiceId)
                         fetch(showLoading = false)
+                        money?.refreshToPayCount()
                     }
                 }
                 CheckoutOutcome.Canceled -> _paymentStatus.value = InvoicePaymentStatus.Canceled
@@ -624,14 +654,15 @@ class InvoiceDetailViewModel
                             secondary = null,
                             primary =
                                 ContentDetailDockButton(
-                                    label = "Invoice voided",
+                                    label = if (invoice.isPersonRequest) invoice.label?.takeIf { it.isNotBlank() } ?: "Closed" else "Invoice voided",
                                     icon = PantopusIcon.XCircle,
                                     enabled = false,
                                 ),
                         )
                     isPayable(invoice.status) ->
                         ContentDetailDock(
-                            secondary = null,
+                            // A person's request can be declined beside Pay (money loop, Dec 3).
+                            secondary = if (invoice.isPersonRequest) ContentDetailDockButton(label = "Decline", icon = PantopusIcon.X) else null,
                             primary = ContentDetailDockButton(label = "Pay $total", icon = PantopusIcon.CreditCard),
                         )
                     else ->

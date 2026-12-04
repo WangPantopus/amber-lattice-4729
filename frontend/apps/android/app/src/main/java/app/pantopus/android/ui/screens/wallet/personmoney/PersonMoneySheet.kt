@@ -33,6 +33,7 @@ import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.businesses.money.SenderFeeLines
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -61,6 +62,10 @@ fun PersonMoneySheet(
     val needsAdult by viewModel.needsAdultConfirm.collectAsStateWithLifecycle()
     val quote by viewModel.quote.collectAsStateWithLifecycle()
     val first = otherName.trim().substringBefore(' ').ifBlank { "them" }
+    val known = offer as? PersonMoneyOffer.Known
+    // Asked once, before the first send, when the server has no "I'm 18 or older" on file (or after it asked for one).
+    val askAdult = needsAdult || known?.people?.me?.adultConfirmed == false
+    val typedCents = MoneyText.centsFromDollars(amount.trim())?.takeIf { it > 0 }
 
     Column(
         modifier =
@@ -79,7 +84,6 @@ fun PersonMoneySheet(
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
         )
-        val known = offer as? PersonMoneyOffer.Known
         when {
             known == null ->
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -146,13 +150,13 @@ fun PersonMoneySheet(
                     SenderFeeLines(quote = quote, tagPrefix = "personMoney")
                 } else {
                     Text(
-                        text = "No fee is added. You pay the amount.",
+                        text = typedCents?.let { "No fee is added. You pay ${MoneyText.money(it)}." } ?: "No fee is added.",
                         color = PantopusColors.appTextSecondary,
                         fontSize = 13.sp,
                         modifier = Modifier.testTag("personMoney.noFee"),
                     )
                 }
-                if (needsAdult) {
+                if (askAdult) {
                     Notice(
                         icon = PantopusIcon.Shield,
                         title = "Are you 18 or older?",
@@ -180,7 +184,7 @@ fun PersonMoneySheet(
                     title = if (mode == PersonMoneyMode.Request) "Send request" else "Continue to pay",
                     onClick = viewModel::send,
                     isLoading = sending,
-                    isEnabled = !needsAdult,
+                    isEnabled = !askAdult,
                     modifier = Modifier.fillMaxWidth().testTag("personMoney.send"),
                 )
             }

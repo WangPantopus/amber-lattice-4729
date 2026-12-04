@@ -180,16 +180,23 @@ class PersonMoneyViewModel
                 }
         }
 
-        /** "I'm 18 or older", then the send that asked for it again. */
+        /**
+         * "I'm 18 or older", asked once: shown before the first send when the server has no confirmation, or after a
+         * 403 `ADULT_CONFIRM_NEEDED`, when the send that asked for it then goes again.
+         */
         fun confirmAdult() {
             if (_sending.value) return
+            val retry = _needsAdultConfirm.value
             _sending.value = true
             viewModelScope.launch {
                 when (val result = money.adultConfirm()) {
                     is NetworkResult.Success -> {
                         _needsAdultConfirm.value = false
+                        (_offer.value as? PersonMoneyOffer.Known)?.let { known ->
+                            _offer.value = known.copy(people = known.people.copy(me = known.people.me.copy(adultConfirmed = true)))
+                        }
                         _sending.value = false
-                        send()
+                        if (retry) send()
                     }
                     is NetworkResult.Failure -> {
                         _sending.value = false

@@ -5,10 +5,15 @@ package app.pantopus.android.ui.screens.contentdetail
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -47,6 +52,8 @@ fun InvoiceDetailScreen(
         }
 
     LaunchedEffect(Unit) { viewModel.load() }
+    var confirmDecline by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { viewModel.notice.collect { toastController.info(it) } }
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
@@ -84,7 +91,10 @@ fun InvoiceDetailScreen(
             onPrimaryAction = { viewModel.pay() },
             // Only the paid dock carries a secondary button ("Share") —
             // the due dock's secondary slot is null.
-            onSecondaryAction = { context.shareText(viewModel.shareSummary(), "Share invoice") },
+            // The paid dock's Share, or a person's request's Decline (asked first: it can't be undone).
+            onSecondaryAction = {
+                if (viewModel.canDecline()) confirmDecline = true else context.shareText(viewModel.shareSummary(), "Share invoice")
+            },
             onRetry = { viewModel.refresh() },
             onMessageCounterparty = null,
             scrollFooter = {
@@ -99,6 +109,23 @@ fun InvoiceDetailScreen(
                 }
             },
         )
+        if (confirmDecline) {
+            AlertDialog(
+                onDismissRequest = { confirmDecline = false },
+                title = { Text("Decline this request?") },
+                text = { Text("They'll see that you declined it.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmDecline = false
+                            viewModel.decline()
+                        },
+                        modifier = Modifier.testTag("invoiceDetail.decline"),
+                    ) { Text("Decline") }
+                },
+                dismissButton = { TextButton(onClick = { confirmDecline = false }) { Text("Not now") } },
+            )
+        }
         PaymentResultMarker(paymentStatus)
         ToastHost(controller = toastController)
     }
