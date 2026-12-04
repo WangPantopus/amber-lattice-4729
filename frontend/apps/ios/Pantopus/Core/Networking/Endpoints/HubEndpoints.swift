@@ -12,6 +12,12 @@ public enum HubEndpoints {
         Endpoint(method: .get, path: "/api/hub/today")
     }
 
+    /// `GET /api/hub/today/brief` — route `backend/routes/hub.js` (`/today/brief`). Today's long brief alone and the
+    /// Around you stories it lists, at a fraction of `today()`'s cost.
+    public static func todayBrief() -> Endpoint {
+        Endpoint(method: .get, path: "/api/hub/today/brief")
+    }
+
     /// `GET /api/hub/briefings/:id` — a stored Morning/Evening Briefing
     /// delivery, scoped to the signed-in user. The push notification for
     /// `morning_briefing` / `evening_briefing` carries the delivery id in

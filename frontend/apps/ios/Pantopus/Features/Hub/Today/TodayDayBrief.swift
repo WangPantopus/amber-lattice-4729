@@ -7,8 +7,8 @@
 //  line one fetched fact followed by its source (an Around you line links to
 //  its page, opened in the app's own browser sheet). The once-only question,
 //  "What should your brief watch for?", shows under it while the server says
-//  to ask, and opens again from the brief's last line. The brief comes with
-//  `GET /api/hub/today` (`morning_brief`); the answer goes to
+//  to ask, and opens again from the brief's last line. The brief comes from
+//  `GET /api/hub/today/brief`; the answer goes to
 //  `PUT /api/hub/preferences` (`brief_interests`). Parity twin of the web's
 //  `TodayDayBrief`.
 //
@@ -16,12 +16,14 @@
 import Observation
 import SwiftUI
 
-/// The Today tab's brief: read with Today's payload, kept per account, and the question's answer.
+/// The Today tab's brief: read on its own, kept per account, and the question's answer.
 @Observable
 @MainActor
 final class TodayDayBriefModel {
     /// The brief while it has something to say; nil before the first read, or from a server without it.
     private(set) var brief: HubMorningBrief?
+    /// The Around you stories the brief lists (lowercased ids): "Top local briefs around you" leaves them out.
+    private(set) var listedStoryIds: Set<String> = []
     /// Answered here: the question hides at once, before Today's next read says so.
     private(set) var answered = false
     /// "Choose what your brief watches for" opened the question again.
@@ -51,6 +53,7 @@ final class TodayDayBriefModel {
         if viewerId != self.viewerId {
             // Another account starts blank.
             brief = nil
+            listedStoryIds = []
             answered = false
             reopened = false
             saveFailed = false
@@ -58,21 +61,23 @@ final class TodayDayBriefModel {
         }
         guard viewerId != nil else { return }
         let store = ScreenStore.store(for: api)
-        let endpoint = HubEndpoints.today()
-        if brief == nil, let saved = store.peek(endpoint, as: HubTodayPayload.self) {
-            brief = Self.brief(in: saved.value)
+        let endpoint = HubEndpoints.todayBrief()
+        if brief == nil, let saved = store.peek(endpoint, as: HubTodayBriefResponse.self) {
+            show(saved.value)
         }
         do {
-            let fresh = try await store.load(endpoint, as: HubTodayPayload.self, kind: .today, force: force)
+            // Inside Today's fresh window (10 minutes) the saved copy answers.
+            let fresh = try await store.load(endpoint, as: HubTodayBriefResponse.self, kind: .today, force: force)
             guard self.viewerId == viewerId else { return }
-            brief = Self.brief(in: fresh.value)
+            show(fresh.value)
         } catch {
             // Offline, a server error or a sign-in change: what shows stays (or nothing).
         }
     }
 
-    private static func brief(in payload: HubTodayPayload) -> HubMorningBrief? {
-        payload.isRenderable ? payload.morningBrief : nil
+    private func show(_ response: HubTodayBriefResponse) {
+        brief = response.morningBrief
+        listedStoryIds = response.listedStoryIds
     }
 
     /// "Choose what your brief watches for": the question again, with what was saved.

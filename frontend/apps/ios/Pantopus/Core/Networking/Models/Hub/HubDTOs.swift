@@ -37,9 +37,6 @@ public struct HubTodayPayload: Decodable, Sendable, Hashable {
     /// "Top local briefs around you" (Around you Magazine, 2026-12-02): up to two of the place's briefs, muted topics
     /// left out; nil from a server before them. A `var`, so a payload made in code needn’t name it.
     public var localBriefs: AroundYouLocalBriefs?
-    /// Today's long brief (2026-12-04): the day in groups, each line with its source, and the once-only question; nil
-    /// from a server before it, or when it has none for the place. A `var`, so a payload made in code needn't name it.
-    public var morningBrief: HubMorningBrief?
 
     /// True when the payload carries a renderable briefing (not the error
     /// or hidden-location path).
@@ -52,7 +49,6 @@ public struct HubTodayPayload: Decodable, Sendable, Hashable {
         case displayMode = "display_mode"
         case weather, aqi, alerts, signals, seasonal, error
         case localBriefs = "local_briefs"
-        case morningBrief = "morning_brief"
     }
 
     public struct TodayLocation: Decodable, Sendable, Hashable {
@@ -157,7 +153,27 @@ public struct HubTodayPayload: Decodable, Sendable, Hashable {
     }
 }
 
-// MARK: - Today's long brief (GET /api/hub/today `morning_brief`, 2026-12-04)
+// MARK: - Today's long brief (GET /api/hub/today/brief, 2026-12-04)
+
+/// `GET /api/hub/today/brief`: the brief alone, for the Today tab (which never reads all of `GET /api/hub/today`), and
+/// the Around you stories it lists, which "Top local briefs around you" under it leaves out.
+public struct HubTodayBriefResponse: Decodable, Sendable, Hashable {
+    /// Nil where there is no place, or the brief couldn't be read in time.
+    public let morningBrief: HubMorningBrief?
+    /// Story ids, lowercased.
+    public let listedStoryIds: Set<String>
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        morningBrief = c.lenient(HubMorningBrief.self, forKey: .morningBrief)
+        listedStoryIds = Set(c.lossyList(String.self, forKey: .listedStoryIds).map { $0.lowercased() })
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case morningBrief = "morning_brief"
+        case listedStoryIds = "listed_story_ids"
+    }
+}
 
 /// "Your day" in At home's top card: groups of one-fact lines, each with its source, and the once-only question of what
 /// the brief watches for. Read leniently: a part this build can't read is left out, and a brief that isn't an object

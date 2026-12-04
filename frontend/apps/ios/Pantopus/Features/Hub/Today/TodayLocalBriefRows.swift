@@ -108,7 +108,9 @@ struct TodayLocalBriefsCard: View {
 
     private var briefs: [AroundYouLocalBriefDTO] {
         let front = (magazine.lead.map { [$0] } ?? []) + magazine.stories
-        return front.prefix(2).map(AroundYouLocalBriefDTO.init(card:))
+        // A story the brief above lists isn't shown twice.
+        let listed: Set<String> = dayBrief?.shows == true ? dayBrief?.listedStoryIds ?? [] : []
+        return front.filter { !listed.contains($0.id.lowercased()) }.prefix(2).map(AroundYouLocalBriefDTO.init(card:))
     }
 
     var body: some View {
