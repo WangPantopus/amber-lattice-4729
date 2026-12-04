@@ -1896,9 +1896,76 @@ Don’t send me payment requests: ${stopLink}
   });
 }
 
+/**
+ * A signed-in person's invoice or a person's request arrived (money loop, December 3): who it is from, what it is
+ * for, the amount, and a link that opens it on the web. The stop link (and the mail app's one-click header) stops
+ * every later invoice or request email from this sender to this address.
+ * @param {Object} opts - { toEmail, fromName, isPerson, whatFor, amountText, link, stopLink, oneClickStopLink }
+ */
+async function sendMoneyRequestEmail({ toEmail, fromName, isPerson, whatFor, amountText, link, stopLink, oneClickStopLink }) {
+  const name = String(fromName || (isPerson ? 'Someone' : 'A business')).slice(0, 120);
+  const what = String(whatFor || '').slice(0, 300);
+  const subject = isPerson ? `${name} asked you for ${amountText}` : `${name} sent you an invoice for ${amountText}`;
+  const lead = isPerson ? `${name} asked you for money on Pantopus:` : `${name} sent you an invoice on Pantopus:`;
+  const facts = [amountText, ...(what ? [what] : [])];
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin:0; padding:0; background-color:#f9fafb; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:480px; margin:40px auto; background:#ffffff; border-radius:16px; overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+    <div style="background:#111827; padding:28px 32px 22px; text-align:center;">
+      <h1 style="color:#ffffff; font-size:20px; font-weight:600; margin:0;">${escapeHtml(name)}</h1>
+    </div>
+    <div style="padding:32px;">
+      <p style="color:#374151; font-size:15px; line-height:1.6; margin:0 0 20px;">${escapeHtml(lead)}</p>
+      <div style="border:1px solid #e5e7eb; border-radius:12px; padding:16px 18px;">
+        ${facts.map((fact, i) => `<p style="color:${i === 0 ? '#111827' : '#4b5563'}; font-size:${i === 0 ? 18 : 14}px; font-weight:${i === 0 ? 600 : 400}; line-height:1.5; margin:0;">${escapeHtml(fact)}</p>`).join('\n        ')}
+      </div>
+      <div style="text-align:center; margin:28px 0;">
+        <a href="${escapeHtml(link)}" style="display:inline-block; background:#111827; color:#ffffff; font-size:15px; font-weight:600; padding:14px 32px; border-radius:10px; text-decoration:none;">Open in Pantopus</a>
+      </div>
+      <p style="color:#9ca3af; font-size:12px; text-align:center; margin:20px 0 0;">It is also under To pay in Pantopus. No fee is added: you pay ${escapeHtml(amountText)}.</p>
+    </div>
+    <div style="background:#f9fafb; border-top:1px solid #e5e7eb; padding:16px 32px; text-align:center;">
+      <p style="color:#9ca3af; font-size:11px; margin:0;">Not expecting this? Ignore it; nothing is charged unless you pay.</p>
+      <p style="color:#d1d5db; font-size:10px; margin:8px 0 0;">
+        <a href="${escapeHtml(stopLink)}" style="color:#9ca3af; text-decoration:underline;">Don’t email me requests from ${escapeHtml(name)}</a>
+      </p>
+    </div>
+  </div>
+</body>
+</html>`;
+  const text = `
+${lead}
+
+${facts.join('\n')}
+
+Open in Pantopus: ${link}
+
+It is also under To pay in Pantopus. No fee is added: you pay ${amountText}.
+Not expecting this? Ignore it; nothing is charged unless you pay.
+Don’t email me requests from ${name}: ${stopLink}
+`;
+  return sendEmail({
+    to: toEmail,
+    subject,
+    html,
+    text,
+    headers: {
+      'List-Unsubscribe': `<${oneClickStopLink}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  });
+}
+
 module.exports = {
   checkDeliveryAvailability,
   sendPayLinkEmail,
+  sendMoneyRequestEmail,
   sendEmail,
   sendHomeInviteEmail,
   sendLetterWaitingEmail,

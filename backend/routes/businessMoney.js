@@ -50,6 +50,8 @@ const businessRefunds = require('../services/businessMoney/refunds');
 const paymentViews = require('../services/businessMoney/paymentViews');
 const payLinks = require('../services/businessMoney/payLinks');
 const customers = require('../services/businessMoney/customers');
+const moneyCards = require('../services/moneyCards');
+const moneyEmails = require('../services/moneyEmails');
 const { financialWriteLimiter } = require('../middleware/rateLimiter');
 
 const router = express.Router();
@@ -90,13 +92,39 @@ function payerView(invoice) {
   return out;
 }
 
+/**
+ * The payer's rows as the To pay list and the pay screen show them (money loop): `kind` ('invoice' from a business,
+ * 'request' from a person), `from` (who asked, by their chat name: a person's Local Profile, never the private
+ * account's name), and the card's `state` and `label` for the payer. For a person's request `business` carries `from`
+ * too, so an app that only reads `business` (the store apps) shows a readable name.
+ */
+async function payerRows(invoices) {
+  const rows = invoices || [];
+  if (rows.length === 0) return [];
+  const { people, accounts } = await moneyCards.partiesFor(rows);
+  return rows.map((inv) => {
+    const out = payerView(inv);
+    const from = moneyCards.partyOf(inv.business_user_id, people, accounts);
+    const state = moneyCards.stateOf(inv);
+    out.kind = moneyCards.isPersonRow(inv) ? 'request' : 'invoice';
+    out.from = from;
+    out.state = state;
+    out.label = moneyCards.LABELS[state].payer;
+    if (moneyCards.isPersonRow(inv)) {
+      out.business = { id: from.id, name: from.name, username: from.username, profile_picture_url: from.profile_picture_url };
+    }
+    return out;
+  });
+}
+
 const payLinkUrl = (token) => payLinks.payLinkUrl(token);
 
 // A counter payment is a row the customer starts for themselves when they tap Pay. One they left unpaid (they backed
 // out, or changed the amount) is nothing the business asked for and nothing they owe: it is never listed as an invoice,
 // to them or to the business, and never makes them someone the business "invoiced". Once paid it is listed like any
 // other (and stays listed if it is later refunded).
-const NOT_AN_UNPAID_COUNTER_ROW = 'way_in.is.null,way_in.neq.counter_qr,paid_at.not.is.null';
+// A person's "Pay" (money loop) is the same: the payer started it and pays at once; unpaid, it is nobody's to list.
+const NOT_AN_UNPAID_COUNTER_ROW = 'way_in.is.null,way_in.not.in.(counter_qr,person_pay),paid_at.not.is.null';
 
 // ============ THE PAYER'S SIDE ============
 
@@ -105,21 +133,30 @@ router.get('/invoices/received', verifyToken, async (req, res) => {
     const userId = req.user.id;
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const pageSize = Math.min(50, Math.max(1, parseInt(req.query.page_size, 10) || 20));
-    const { data: invoices, error, count } = await supabaseAdmin
+    // To pay (money loop): state=owed lists what is owed now, oldest due first; state=paid what was paid, newest first.
+    // Without it, both, newest first (the store apps).
+    const state = ['owed', 'paid'].includes(req.query.state) ? req.query.state : null;
+    let query = supabaseAdmin
       .from('BusinessInvoice')
       .select('*, business:business_user_id(id, name, username, profile_picture_url)', { count: 'exact' })
       .eq('recipient_user_id', userId)
-      .in('status', ['sent', 'viewed', 'overdue', 'paid'])
+      .in('status', state === 'owed' ? ['sent', 'viewed', 'overdue'] : state === 'paid' ? ['paid'] : ['sent', 'viewed', 'overdue', 'paid'])
       // A check at a plan (Plans for the holidays B5) is paid on the plan, never listed as an invoice.
       .is('plan_post_id', null)
-      .or(NOT_AN_UNPAID_COUNTER_ROW)
-      .order('created_at', { ascending: false })
-      .range((page - 1) * pageSize, page * pageSize - 1);
+      .or(NOT_AN_UNPAID_COUNTER_ROW);
+    if (state === 'owed') {
+      query = query.order('due_date', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
+    } else if (state === 'paid') {
+      query = query.order('paid_at', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false });
+    } else {
+      query = query.order('created_at', { ascending: false });
+    }
+    const { data: invoices, error, count } = await query.range((page - 1) * pageSize, page * pageSize - 1);
     if (error) {
       logger.error('List received invoices error', { error: error.message });
       return res.status(500).json({ error: 'Failed to fetch invoices' });
     }
-    res.json({ invoices: (invoices || []).map(payerView), pagination: { page, page_size: pageSize, total: count || 0 } });
+    res.json({ invoices: await payerRows(invoices), pagination: { page, page_size: pageSize, total: count || 0 } });
   } catch (err) {
     logger.error('List received invoices error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch invoices', code: 'INTERNAL_ERROR' });
@@ -157,8 +194,9 @@ router.get('/invoices/:invoiceId', verifyToken, async (req, res) => {
       if (currentError || !current) return res.status(500).json({ error: 'Failed to open invoice', code: 'INTERNAL_ERROR' });
       invoice.status = current.status;
     }
-    const name = invoice.business?.name || invoice.business?.username || 'the business';
-    res.json({ invoice: payerView(invoice), pay: invoice.plan_post_id ? null : invoicePayments.quote(invoice, name) });
+    const [row] = await payerRows([invoice]);
+    const name = row.business?.name || row.business?.username || 'the business';
+    res.json({ invoice: row, pay: invoice.plan_post_id ? null : invoicePayments.quote(invoice, name) });
   } catch (err) {
     sendError(res, err, 'Failed to fetch invoice', 'Get received invoice error');
   }
@@ -486,8 +524,10 @@ router.post('/:businessId/invoices', verifyToken, validate(createInvoiceSchema),
       if (!sameInvoice) {
         return res.status(409).json({ error: 'This invoice request was already used for a different invoice.', code: 'INVOICE_REQUEST_REUSED' });
       }
-      // The bill in the payer's Mail is one per invoice: a retry makes sure it exists, never a second (SRV-7).
+      // The bill in the payer's Mail is one per invoice: a retry makes sure it exists, never a second (SRV-7). The same
+      // for its card in the conversation; the email went with the first send only.
       void invoiceBills.deliverBillSafe(existing);
+      void moneyCards.writeCard(existing);
       return res.status(201).json({ invoice: existing });
     };
     if (requestInvoiceId) {
@@ -562,6 +602,12 @@ router.post('/:businessId/invoices', verifyToken, validate(createInvoiceSchema),
       .catch((err) => logger.warn('Invoice notification skipped', { invoiceId: invoice.id, error: err.message }));
     // A bill, a window envelope, goes to the payer's Mail and follows the morning delivery rule (Mail tab, SRV-7).
     void invoiceBills.deliverBillSafe(invoice);
+    // The invoice's card in the conversation between the two, and one email to the payer (money loop). Only this call,
+    // the one that made the invoice, does either; a retry finds the first card.
+    void moneyCards.writeCard(invoice).then(async () => {
+      const name = bizUser?.name || bizUser?.username || 'A business';
+      await moneyEmails.sendArrivalEmail(invoice, { senderName: name, whatFor: moneyCards.whatFor(invoice) });
+    }).catch((err) => logger.warn('Invoice card or email skipped', { invoiceId: invoice.id, error: err.message }));
 
     res.status(201).json({ invoice });
   } catch (err) {
