@@ -192,6 +192,14 @@ final class ReinventedPulseModel {
         following = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard let self, !Task.isCancelled else { return }
+            // The first area: the whole reach's first page, still out with nothing shown, names the town for the pill
+            // (an area's answer names none). It is given up to a second to land before the area's read takes its place.
+            var waits = 0
+            while box == nil, items.isEmpty, load == .loading, waits < 10, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                waits += 1
+            }
+            guard !Task.isCancelled else { return }
             box = next
             if let hit = kept[keepKey] {
                 // An area seen before: its kept rows at once, refreshed quietly behind them (no dimming).
@@ -253,6 +261,7 @@ final class ReinventedPulseModel {
         // What the pill now names, never the last reach's rows under it: loading until it comes, or why it didn't.
         items = []
         cursor = nil
+        load = .loading
         // A read still out was the last reach's, and Explore's reads end no watch: left counting, its two seconds said
         // "Couldn't refresh" over an Explore that had come, or its dimming stayed on the new rows.
         readNumber += 1
@@ -262,7 +271,9 @@ final class ReinventedPulseModel {
     }
 
     private func read(cursor: String?, area: String? = nil) async {
-        if cursor == nil, items.isEmpty { load = .loading }
+        // Only what is not loaded yet shows the skeleton: a loaded list with nothing in it kept its words, strip and
+        // buttons through a re-read (each map rest in a quiet area swapped them for grey tiles and back).
+        if cursor == nil, items.isEmpty, load != .loaded { load = .loading }
         // A tap made while this read is out keeps its value over what the read brings.
         let revision = cards.actionRevision
         let here = DeviceLocationProvider.shared.lastKnown()
@@ -289,9 +300,13 @@ final class ReinventedPulseModel {
             }
             return
         }
+        // Read off the main thread (a page holds whole posts), then the late-answer checks, as after the request.
+        let decoded = await Task.detached(priority: .userInitiated) {
+            try? JSONDecoder().decode(ReinventedListResponse.self, from: data)
+        }.value
         guard !Task.isCancelled, number == readNumber || cursor != nil else { return } // a late answer is thrown away
         if let area, area != keepKey { return }
-        guard let page = try? JSONDecoder().decode(ReinventedListResponse.self, from: data) else {
+        guard let page = decoded else {
             if cursor != nil { moreFailed = true } else { endRead(failed: !items.isEmpty) }
             if items.isEmpty { load = .failed("Couldn't load Pulse. Try again.") }
             return
@@ -452,7 +467,13 @@ extension ReinventedPulseModel {
             if !items.isEmpty {
                 stale = false
                 couldNotRefresh = true
+                return
             }
+            // Nothing on screen and still no answer after 10 seconds (the request itself may try for a minute): said,
+            // with Try again, while the read stays out; its answer still lands if it comes.
+            try? await Task.sleep(for: .seconds(8))
+            guard number == readNumber, counting, items.isEmpty, load == .loading else { return }
+            load = .failed("Couldn't load Pulse. Check your connection and try again.")
         }
         return number
     }
@@ -472,26 +493,5 @@ extension ReinventedPulseModel {
         while keptOrder.count > 20 {
             kept[keptOrder.removeFirst()] = nil
         }
-    }
-}
-
-extension ReinventedPulseModel {
-    /// The post whose first photo carries a stamp, playable items or dots, for its grid and viewer; nil for others.
-    func cover(of postId: String) -> PostMediaCover? {
-        guard let item = items.first(where: { $0.id == postId }), item.placed, case let .post(post) = item.content else { return nil }
-        return PostMediaCover(postId: post.id, authorId: post.userId ?? "", placed: true)
-    }
-}
-
-// MARK: - "Alive elsewhere" (2026-11-30)
-
-extension ReinventedPulseModel {
-    /// The band the server puts Explore's items under after a thin Around me.
-    static let elsewhereBand = "elsewhere"
-
-    /// Nothing of the reader's own area: no item, or only "Alive elsewhere · Explore", which the server adds after a
-    /// thin Around me. The wider first look looks past that shelf.
-    var isLocallyEmpty: Bool {
-        items.allSatisfy { $0.band == Self.elsewhereBand }
     }
 }

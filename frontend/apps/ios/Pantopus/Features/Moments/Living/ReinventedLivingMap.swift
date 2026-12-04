@@ -82,23 +82,6 @@ private struct ReinventedBeamsResponse: Decodable {
     }
 }
 
-/// The two words of the map's answer the living map reads (CONTRACT 6b).
-private struct ReinventedMapLight: Decodable {
-    let heightsOn: Bool
-    let floatOn: Bool
-
-    private enum CodingKeys: String, CodingKey {
-        case heightsOn = "heights_on"
-        case floatOn = "float_on"
-    }
-
-    init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        heightsOn = (try? c.decodeIfPresent(Bool.self, forKey: .heightsOn)) ?? false
-        floatOn = (try? c.decodeIfPresent(Bool.self, forKey: .floatOn)) ?? false
-    }
-}
-
 extension ReinventedEndpoints {
     /// `GET /api/reinvented/beams` (CONTRACT 9h): the live beams in the map's box.
     static func beams(south: Double, west: Double, north: Double, east: Double) -> Endpoint {
@@ -146,13 +129,22 @@ final class ReinventedLivingMap {
         (sun?.elevationDeg ?? 30) <= 0
     }
 
-    /// The map's answer came (a 200): what it says about floating, the sun over the box's middle, and the beams.
-    func answered(_ data: Data, region: MKCoordinateRegion, time: String) {
+    /// The account signed out (or another signed in): the next one's map starts without the last one's light and beams.
+    func signedOut() {
+        beamsRead?.cancel()
+        floats = false
+        sun = nil
+        beams = []
+        region = nil
+        time = "live"
+        beamsMissing = false
+    }
+
+    /// The map's answer came (a 200): what it says about floating (`on`), the sun over the box's middle, and the beams.
+    func answered(floats on: Bool, region: MKCoordinateRegion, time: String) {
         if time != self.time { ReinventedMapAsk.shared.clear() }
         self.region = region
         self.time = time
-        let light = try? JSONDecoder().decode(ReinventedMapLight.self, from: data)
-        let on = (light?.heightsOn ?? false) && (light?.floatOn ?? false)
         if floats != on { floats = on }
         let next = ReinventedSun.position(latitude: region.center.latitude, longitude: region.center.longitude)
         if let sun, abs(sun.azimuthDeg - next.azimuthDeg) < 3, abs(sun.elevationDeg - next.elevationDeg) < 1.5,

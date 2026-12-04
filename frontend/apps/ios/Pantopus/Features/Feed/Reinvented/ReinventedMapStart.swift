@@ -263,9 +263,8 @@ extension ReinventedMapModel {
         Self.looks.object(forKey: self)?.moved()
     }
 
-    /// The map's answer, or nil when it can't be read or is dropped because the map is moving to where things are.
-    func answer(_ data: Data, in region: MKCoordinateRegion) -> ReinventedMapResponse? {
-        guard let map = try? JSONDecoder().decode(ReinventedMapResponse.self, from: data) else { return nil }
+    /// The map's answer as it is taken, or nil when it is dropped because the map is moving to where things are.
+    func answer(_ map: ReinventedMapResponse, in region: MKCoordinateRegion) -> ReinventedMapResponse? {
         let look = Self.looks.object(forKey: self)
         // Moved to where its pins are without the filters: that is this visit's first look, so no wider one.
         if opensFarOut(map, region) {

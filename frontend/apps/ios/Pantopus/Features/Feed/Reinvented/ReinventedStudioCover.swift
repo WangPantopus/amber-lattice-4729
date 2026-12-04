@@ -109,14 +109,32 @@ struct ReinventedCardSurfaces: ViewModifier {
     }
 }
 
-/// Runs `refresh` when a viewer muted or blocked someone, or took a mute back (`ReinventedViewerPresenter`).
+/// Runs `refresh` when a viewer muted or blocked someone, or took a mute back (`ReinventedViewerPresenter`), and when
+/// Pulse is come back to after ten minutes or more away (the app in the background, or another screen over it): picture
+/// links last 15 minutes and Moments end, and nothing else read the list, the map and the strip again.
 struct ReinventedAuthorChanges: ViewModifier {
     let refresh: @MainActor () async -> Void
+    @Environment(\.scenePhase) private var phase
+    @State private var leftAt: Date?
+
+    private static let longAway: TimeInterval = 10 * 60
 
     func body(content: Content) -> some View {
-        content.onChange(of: ReinventedViewerPresenter.shared.authorChanges) { _, _ in
-            Task { await refresh() }
-        }
+        content
+            .onChange(of: ReinventedViewerPresenter.shared.authorChanges) { _, _ in
+                Task { await refresh() }
+            }
+            .onChange(of: phase) { _, now in
+                if now == .active { cameBack() } else if leftAt == nil { leftAt = Date() }
+            }
+            .onDisappear { if leftAt == nil { leftAt = Date() } }
+            .onAppear { if phase == .active { cameBack() } }
+    }
+
+    private func cameBack() {
+        guard let left = leftAt else { return }
+        leftAt = nil
+        if Date().timeIntervalSince(left) >= Self.longAway { Task { await refresh() } }
     }
 }
 

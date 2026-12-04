@@ -158,7 +158,9 @@ struct ReinventedPulseList: View {
                 await day
             }
         }
-        .task { here = CLLocationManager().location }
+        .task {
+            here = DeviceLocationProvider.shared.lastKnown().map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
+        }
         // A post edited or deleted on its own page, or someone blocked there: the list reads again, as today's Pulse does
         // (coming back no longer reads it). A reaction, a save or a reply leaves the list and its pages as they are, and
         // a new post is shown by `ReinventedPostedNote`.
@@ -190,8 +192,9 @@ struct ReinventedPulseList: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Spacing.s4)
                 // Once per page: a row that stays on screen after a page came (or after the area's first page came back)
-                // reads the next one, instead of spinning.
-                .task(id: model.nextPage) { await model.loadMore() }
+                // reads the next one, instead of spinning. And again when a read ends without a page (one of an area the
+                // list had left was dropped): the row is still here and nothing else asked.
+                .task(id: "\(model.nextPage ?? "")|\(model.loadingMore)") { await model.loadMore() }
         } else if let end = model.end, !model.isEmpty {
             Text(end)
                 .pulseFont(14, weight: .semibold)

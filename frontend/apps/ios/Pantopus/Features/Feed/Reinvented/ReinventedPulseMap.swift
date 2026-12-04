@@ -77,6 +77,8 @@ final class ReinventedMapModel {
 
     @ObservationIgnored private var region: MKCoordinateRegion?
     @ObservationIgnored private var reading: Task<Void, Never>?
+    /// The one more try a failed read gets has been used (`readAgainOnce`); a read that lands gives it back.
+    @ObservationIgnored private var readAgain = false
     @ObservationIgnored private let api: APIClient
     /// Far out the map is a satellite globe (`MapGlobe`): from its first frame when it opens there.
     let globe = MapGlobe()
@@ -214,22 +216,41 @@ final class ReinventedMapModel {
             time: time,
             filters: filters
         )
-        guard let response = try? await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true),
-              !Task.isCancelled else { return }
+        let response = try? await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true)
+        guard !Task.isCancelled else { return }
+        guard let response else { return readAgainOnce() }
         switch response.response.statusCode {
         case 200..<300:
-            guard let map = answer(response.data, in: region) else { return }
+            // Read once, off the main thread (up to 200 whole posts): it was read on it, twice, as the map settled.
+            let data = response.data
+            let read = await Task.detached(priority: .userInitiated) {
+                try? JSONDecoder().decode(ReinventedMapResponse.self, from: data)
+            }.value
+            guard !Task.isCancelled, let read, let map = answer(read, in: region) else { return }
+            readAgain = false
             items = map.rings.filter { !$0.noLocation }.map(Item.ring) + map.marks.map(Item.mark)
                 + map.kept.map(Item.kept) + map.tickets.map(Item.ticket)
             regroup()
             MomentsGuessSpots.shared.spots = map.guessSpots
-            ReinventedLivingMap.shared.answered(response.data, region: region, time: time) // phase 4: floating, sun, beams
+            ReinventedLivingMap.shared.answered(floats: map.floats, region: region, time: time) // phase 4: floating, sun, beams
         case 404:
             ReinventedServer.shared.markBehind()
         case 403:
             await PulseReinventedFlags.shared.recheck()
         default:
-            return
+            readAgainOnce()
+        }
+    }
+
+    /// A read that failed with no pin on the map is tried once more, two seconds on: the list beside it had its rows and
+    /// the map nothing, until the person next moved it.
+    private func readAgainOnce() {
+        guard items.isEmpty, !readAgain else { return }
+        readAgain = true
+        reading = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            await self?.read()
         }
     }
 
