@@ -577,7 +577,8 @@ export default function ReinventedPulse() {
   // 400 to it.
   const onBox = useCallback((b: Box, open: Box) => {
     const r = roundBox(b);
-    if (r.north > r.south && r.east > r.west) setBox(r);
+    // The same box again is the same value: a new object each time drew the whole page again for nothing.
+    if (r.north > r.south && r.east > r.west) setBox((was) => (was && was.south === r.south && was.west === r.west && was.north === r.north && was.east === r.east ? was : r));
     const o = roundBox(open);
     if (o.north > o.south && o.east > o.west) setOpenBox((was) => (was && was.south === o.south && was.west === o.west && was.north === o.north && was.east === o.east ? was : o));
     // Panned by hand until the place searched is out of view: its pill goes (the list keeps following the map).
@@ -886,7 +887,7 @@ export default function ReinventedPulse() {
     applyPatch: (id, patch) => patchPost(id, (p) => mergePostPatch(p, patch)),
     showToast: setToast,
   });
-  const card = {
+  const cardNow = {
     currentUserId: account ?? undefined,
     onRepost: (id: string, reposted: boolean) => void toggleRepost(id, reposted),
     surface: reach === 'close' ? 'connections' : 'place',
@@ -965,6 +966,37 @@ export default function ReinventedPulse() {
         .catch(() => setToast('Couldn’t mute them. Try again.'));
     },
     onSolved: (id: string) => patchPost(id, () => ({ state: 'solved' }) as Partial<Post>),
+  };
+  const card = cardNow;
+  // The card's handlers as a row gets them, made once for each post as it stands (the object the list holds: any change to
+  // a post puts a new object in its place, so its card is still drawn again, as before). Today's card is drawn again only
+  // when its post changed or one of its handlers is another function (PostCard's memo); made anew in every render, the
+  // handlers drew every card again at each map rest, each poll's answer and each minute's tick. Each calls this render's
+  // own, so none reads an old list.
+  const cardLive = useRef(cardNow);
+  cardLive.current = cardNow;
+  const makeHands = () => ({
+    onRepost: (id: string, reposted: boolean) => cardLive.current.onRepost(id, reposted),
+    onComment: (id: string) => cardLive.current.onComment(id),
+    onOpenDetail: (id: string) => cardLive.current.onOpenDetail(id),
+    onLike: (id: string) => cardLive.current.onLike(id),
+    onReact: (id: string, reaction: string | null) => cardLive.current.onReact(id, reaction),
+    onSave: (id: string) => cardLive.current.onSave(id),
+    onDelete: (id: string) => cardLive.current.onDelete(id),
+    onHide: (id: string) => cardLive.current.onHide(id),
+    onReport: (id: string) => cardLive.current.onReport(id),
+    onEdit: (post: Post) => cardLive.current.onEdit(post),
+    onMute: (target: Parameters<typeof api.posts.muteEntity>[0]) => cardLive.current.onMute(target),
+    onSolved: (id: string) => cardLive.current.onSolved(id),
+  });
+  const hands = useRef(new WeakMap<Post, ReturnType<typeof makeHands>>());
+  const handsOf = (post: Post) => {
+    let made = hands.current.get(post);
+    if (!made) {
+      made = makeHands();
+      hands.current.set(post, made);
+    }
+    return made;
   };
 
   // ── Moments ──
@@ -2008,7 +2040,7 @@ export default function ReinventedPulse() {
                 onOpen={openExplored}
                 onPlace={flyTo}
                 renderPost={(post) => (
-                  <PostRow post={post} point={itemPoint({ type: 'post', id: post.id, band: null, post })} onPlace={flyTo} card={{ ...card, isLiking: busyIds.has(post.id), isReposting: repostingIds.has(post.id) }} />
+                  <PostRow post={post} point={itemPoint({ type: 'post', id: post.id, band: null, post })} onPlace={flyTo} card={{ ...card, ...handsOf(post), isLiking: busyIds.has(post.id), isReposting: repostingIds.has(post.id) }} />
                 )}
               />
             )
@@ -2232,7 +2264,7 @@ export default function ReinventedPulse() {
                             post={item.post}
                             point={itemPoint(item)}
                             onPlace={flyTo}
-                            card={{ ...card, isLiking: busyIds.has(item.post.id), isReposting: repostingIds.has(item.post.id) }}
+                            card={{ ...card, ...handsOf(item.post), isLiking: busyIds.has(item.post.id), isReposting: repostingIds.has(item.post.id) }}
                             onAnswer={setAnswering}
                           />
                         )}
