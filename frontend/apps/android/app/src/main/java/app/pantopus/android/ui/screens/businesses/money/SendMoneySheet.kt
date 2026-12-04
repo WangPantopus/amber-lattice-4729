@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -304,6 +305,9 @@ private fun BillForm(
             fieldTestTag = "createInvoice.memo",
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
+
+        val quote by viewModel.quote.collectAsStateWithLifecycle()
+        SenderFeeLines(quote = quote)
 
         sendError?.let { error ->
             Text(
@@ -788,3 +792,75 @@ private fun relationLabel(relation: String): String =
         "connection" -> "Your connection"
         else -> ""
     }
+
+// ─── What the money comes to (money loop, Dec 3) ─────────────────────
+
+/** The server's tag suffix for each quote line: `createInvoice.fee.<suffix>`, as on the iPhone. */
+private fun feeLineTag(key: String): String =
+    when (key) {
+        "customer_pays" -> "customerPays"
+        "pantopus_fee" -> "pantopusKeeps"
+        "card_fee" -> "cardFee"
+        "you_get" -> "youGet"
+        else -> key
+    }
+
+/**
+ * What the customer pays, what Pantopus keeps and why, the card fee and what reaches the business, then when it is
+ * paid out: the server's lines in its order. Nothing shows until a line of the bill is complete. A newer quote on its
+ * way dims the last one; a failed one says so in a line.
+ */
+@Composable
+internal fun SenderFeeLines(
+    quote: SendQuoteUi,
+    tagPrefix: String = "createInvoice",
+) {
+    val shown = quote.quote
+    if (shown == null) {
+        if (quote.error != null) {
+            Text(quote.error, color = PantopusColors.appTextSecondary, fontSize = 13.sp, modifier = Modifier.testTag("$tagPrefix.feesError"))
+        }
+        return
+    }
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.md))
+                .background(PantopusColors.appSurfaceSunken)
+                .padding(Spacing.s3)
+                .alpha(if (quote.loading) 0.55f else 1f)
+                .testTag("$tagPrefix.fees"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        shown.lines.forEach { line ->
+            val total = line.key == "you_get"
+            Row(
+                modifier = Modifier.fillMaxWidth().testTag("$tagPrefix.fee.${feeLineTag(line.key)}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = line.label,
+                    color = if (total) PantopusColors.appText else PantopusColors.appTextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = if (total) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = line.text,
+                    color = PantopusColors.appText,
+                    fontSize = 14.sp,
+                    fontWeight = if (total) FontWeight.Bold else FontWeight.Medium,
+                )
+            }
+        }
+        shown.payoutText?.takeIf { it.isNotBlank() }?.let { payout ->
+            Text(
+                text = payout,
+                color = PantopusColors.appTextSecondary,
+                fontSize = 12.5.sp,
+                modifier = Modifier.testTag("$tagPrefix.fee.payout"),
+            )
+        }
+    }
+}

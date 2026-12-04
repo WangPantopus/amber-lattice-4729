@@ -386,10 +386,29 @@ class InvoiceDetailViewModel
                                 },
                             priceTrailingLabel = if (isPaid) "paid in full" else null,
                             priceCheckDisc = isPaid,
+                            priceNote = if (isPaid || isVoid) null else noFeeNote(pay, tip),
+                            priceNoteTag = "invoiceDetail.noFee",
                         ),
                     modules = modules,
                     dock = dock(invoice, total, isPaid, isVoid, tip),
                 )
+            }
+
+            /**
+             * The payer's "No fee is added. You pay $160.00." in the server's words (money loop, Dec 3): its sentence for
+             * the total before a tip, a custom tip's own quote, or the chosen preset's server total "with your tip".
+             */
+            fun noFeeNote(
+                pay: InvoicePayQuoteDto?,
+                tip: InvoiceTipState?,
+            ): String? {
+                val base = pay?.noFeeText?.takeIf { it.isNotBlank() } ?: return null
+                return when (tip?.selection) {
+                    is InvoiceTipSelection.Preset ->
+                        if ((tip.chosen?.first ?: 0) > 0) "No fee is added. You pay ${tip.totalText} with your tip." else base
+                    InvoiceTipSelection.Custom -> tip.customQuote?.noFeeText?.takeIf { it.isNotBlank() } ?: base
+                    else -> base
+                }
             }
 
             private fun heroTitle(

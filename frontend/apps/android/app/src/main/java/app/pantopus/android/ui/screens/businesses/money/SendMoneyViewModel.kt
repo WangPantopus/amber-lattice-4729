@@ -11,12 +11,17 @@ import app.pantopus.android.data.api.models.businesses.CreateBusinessInvoiceLine
 import app.pantopus.android.data.api.models.businesses.CreateBusinessInvoiceRequest
 import app.pantopus.android.data.api.models.businesses.CreatePayLinkRequest
 import app.pantopus.android.data.api.models.businesses.InvoiceRecipientDto
+import app.pantopus.android.data.api.models.money.BusinessInvoiceQuoteRequest
+import app.pantopus.android.data.api.models.money.SenderQuoteDto
+import app.pantopus.android.data.api.models.money.SenderQuoteLineItem
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessFinanceRepository
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.money.MoneyRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -25,6 +30,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -62,6 +69,13 @@ sealed interface SendHubState {
     data class Failed(val message: String) : SendHubState
 }
 
+/** The send sheet's fee block: the server's last quote, whether a newer one is on its way, or why none came. */
+data class SendQuoteUi(
+    val quote: SenderQuoteDto? = null,
+    val loading: Boolean = false,
+    val error: String? = null,
+)
+
 /** A pay-link the business just made, to copy, share or show as a QR. */
 data class MadePayLink(
     val url: String,
@@ -84,6 +98,7 @@ class SendMoneyViewModel
         private val finance: BusinessFinanceRepository,
         private val money: BusinessMoneyRepository,
         private val team: BusinessTeamRepository,
+        private val quotes: MoneyRepository,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         /** The route's business; a host outside the business's screens (its chat with a customer) [bind]s one instead. */
@@ -172,12 +187,75 @@ class SendMoneyViewModel
         private val _counterSaving = MutableStateFlow(false)
         val counterSaving: StateFlow<Boolean> = _counterSaving.asStateFlow()
 
+        // ─── What the money comes to (money loop, Dec 3) ──────────────
+        private val _quote = MutableStateFlow(SendQuoteUi())
+
+        /** The server's fee lines for the bill as it stands, asked again about 300 ms after each change. */
+        val quote: StateFlow<SendQuoteUi> = _quote.asStateFlow()
+
+        private var quoteJob: Job? = null
+
         // ─── Sending ──────────────────────────────────────────────────
         private val _isSending = MutableStateFlow(false)
         val isSending: StateFlow<Boolean> = _isSending.asStateFlow()
 
         private val _sendError = MutableStateFlow<String?>(null)
         val sendError: StateFlow<String?> = _sendError.asStateFlow()
+
+        init {
+            watchQuote()
+        }
+
+        @OptIn(FlowPreview::class)
+        private fun watchQuote() {
+            viewModelScope.launch {
+                combine(_lineItems, _tax, _recipient, _tab, _hub) { _, _, _, _, _ -> Unit }
+                    .debounce(QUOTE_DEBOUNCE_MILLIS)
+                    .collect { requote() }
+            }
+        }
+
+        /**
+         * Asks the server what the bill comes to: what the customer pays, what Pantopus keeps and why, the card fee and
+         * what reaches the business. Never worked out here. Only complete lines count; with none there is nothing to say.
+         */
+        private fun requote() {
+            quoteJob?.cancel()
+            val hub = (_hub.value as? SendHubState.Ready)?.hub
+            val items = quotableLineItems()
+            if (hub == null || !hub.canManage || _tab.value == SendTab.Counter || items.isEmpty() || businessId.isBlank()) {
+                _quote.value = SendQuoteUi()
+                return
+            }
+            val taxCents = if (hub.switches.invoiceTips) MoneyText.centsFromDollars(_tax.value.trim())?.takeIf { it > 0 } ?: 0 else 0
+            val request =
+                BusinessInvoiceQuoteRequest(
+                    recipientUserId = if (_tab.value == SendTab.Named) _recipient.value?.id else null,
+                    lineItems = items,
+                    taxCents = taxCents,
+                )
+            val forBusiness = businessId
+            _quote.value = _quote.value.copy(loading = true, error = null)
+            quoteJob =
+                viewModelScope.launch {
+                    val result = quotes.quoteBusinessInvoice(forBusiness, request)
+                    if (forBusiness != businessId) return@launch
+                    _quote.value =
+                        when (result) {
+                            is NetworkResult.Success -> SendQuoteUi(quote = result.data)
+                            is NetworkResult.Failure ->
+                                SendQuoteUi(error = result.error.moneyMessage("Couldn't work out the fees. They'll show again in a moment."))
+                        }
+                }
+        }
+
+        /** The lines that are complete and readable, as the quote takes them; incomplete ones are left out quietly. */
+        private fun quotableLineItems(): List<SenderQuoteLineItem> =
+            _lineItems.value.mapNotNull { item ->
+                val cents = MoneyText.centsFromDollars(item.amount.trim())?.takeIf { it > 0 } ?: return@mapNotNull null
+                val quantity = item.quantity.trim().toIntOrNull()?.takeIf { it in 1..MAX_INVOICE_QUANTITY } ?: return@mapNotNull null
+                SenderQuoteLineItem(description = item.description.trim().ifEmpty { "Item" }, amountCents = cents, quantity = quantity)
+            }
 
         /** "Invoice sent." and the like, once per send, for the host's toast and list refresh. */
         private val _sent = MutableSharedFlow<String>(extraBufferCapacity = 2)
@@ -573,6 +651,9 @@ class SendMoneyViewModel
         private companion object {
             const val RECIPIENT_SEARCH_DEBOUNCE_MS = 250L
             const val MAX_INVOICE_QUANTITY = 10_000
+
+            /** How long the sheet waits after a change before asking for the fees again. */
+            const val QUOTE_DEBOUNCE_MILLIS = 300L
             val EMAIL = Regex("""^[^@\s]+@[^@\s]+\.[^@\s]+$""")
         }
     }

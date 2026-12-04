@@ -61,6 +61,10 @@ data class ContentDetailHero(
     val priceCheckDisc: Boolean = false,
     /** Pill row under the price (listing condition / pickup / distance). */
     val inlinePills: List<ContentDetailPill> = emptyList(),
+    /** A line under the price, in the server's words ("No fee is added. You pay $160.00."); null: none. */
+    val priceNote: String? = null,
+    /** [priceNote]'s test tag. */
+    val priceNoteTag: String = "contentDetailPriceNote",
 ) {
     enum class PriceTone { Auto, Success }
 }
