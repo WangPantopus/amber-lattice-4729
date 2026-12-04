@@ -206,14 +206,20 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
   // group them, so a ring holds only the time's own and the list lists the same ones).
   const ringKeep = (row) => (filters?.shared !== 'connections' || row.audience === 'connections')
     && filtersOf.momentInTime(store.shownAt(row), true, rule);
+  // Wider than the rings are read in (momentStore.mapRings answers none): no guess spots either, they are live Moments.
+  const wide = box.north - box.south > store.MAX_MAP_SPAN_DEGREES || box.east - box.west > store.MAX_MAP_SPAN_DEGREES;
   const [rings, posts, tickets, spots, heights, float, stamps, kept] = await Promise.all([
     forward ? [] : store.mapRings(userId, box, { keep: ringKeep }),
     // Read at every time: tonight and the weekend show the event posts on then. Only events are read for those: an
     // event is posted days before it is on, and among the area's newest posts of every kind it was often not there.
-    feedService.getMapFeed({ userId, surface: 'place', ...box, limit: MAX_MARKS, ...(forward ? { postType: 'event' } : {}) }),
+    // Live, Today and This week read from the time's start (a minute early; the time test below is the rule).
+    feedService.getMapFeed({
+      userId, surface: 'place', ...box, limit: MAX_MARKS, ...(forward ? { postType: 'event' } : {}),
+      ...(!forward && rule.since != null ? { createdAfter: new Date(rule.since - 60000).toISOString() } : {}),
+    }),
     orEmpty(ticketsFor(user, box, time), 'map_tickets'),
     // Guess spots are live Moments, like the rings: none on a view of what is still to come (tonight, the weekend).
-    forward ? [] : orEmpty(momentGuess.guessSpotsIn(userId, box), 'map_guess_spots'),
+    forward || wide ? [] : orEmpty(momentGuess.guessSpotsIn(userId, box), 'map_guess_spots'),
     store.heightsOn(user),
     store.floatOn(user),
     // A post made in the Studio shows its stamps (CONTRACT 6d), read alongside; a failed read only leaves them off.
