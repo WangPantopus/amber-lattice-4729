@@ -92,9 +92,7 @@ extension ReinventedMapModel {
                 + (region.center.longitude - (open.west + open.east) / 2) * span.longitudeDelta / max(region.span.longitudeDelta, 1e-6)
             centre = CLLocationCoordinate2D(latitude: min(max(latitude, -85), 85), longitude: longitude)
         }
-        withAnimation(.easeInOut(duration: 0.6)) {
-            position = .region(MKCoordinateRegion(center: centre, span: span))
-        }
+        fly(MKCoordinateRegion(center: centre, span: span))
     }
 }
 

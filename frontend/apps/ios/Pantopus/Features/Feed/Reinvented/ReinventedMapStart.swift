@@ -2,39 +2,79 @@
 //  ReinventedMapStart.swift
 //  Pantopus
 //
-//  Where the new Pulse's map opens when the filters leave Moments out. Without a fix from the phone the map opens far
-//  out and settles on the pins of its first answer; far out the server answers kept Moments only, so with Filters →
-//  Posts (or Ask, Spots…) kept on the phone there was nothing to settle on: the map stayed over the continent and the
-//  list, which follows it, said "0 here". The map's first answer of its life is looked at once: far out, empty and
-//  filtered, the map is moved to where its pins are without the filters, and reads again there with them.
+//  Where the new Pulse's map opens, and where it goes from there by itself. Every position is one this file or the model
+//  sets: the map never frames its own pins. It used to, wherever the phone had no fix (`.userLocation(fallback:
+//  .automatic)`): the pins it framed are groups worked out from the zoom, so framing them changed the zoom, which
+//  changed the groups, which were framed again. For some sets of pins that never settled, all on the main thread, and
+//  iOS ended the app (the App Store's 2.2.0, 2026-12-03).
+//
+//  - The phone's last fix is known: the map opens on the person's town at once.
+//  - It is not: the map opens on the globe, turned to the person's side of the world, and is taken once to where they
+//    are (location allowed: the fix, waited for up to 3 seconds), else to their Home's town. Nothing is read for the
+//    globe meanwhile. With neither it stays on the globe and is taken once to where its first pins are; "See what's
+//    near me" asks for the location on a tap (`ReinventedNearMeChip`).
+//  - Location allowed later (the chip, or Settings and back): the map is taken to the person once, unless they have
+//    moved it by hand, lit a pin, searched a place or opened My Atlas.
+//
+//  With the filters leaving Moments out there may be nothing to settle on far out: the first answer of the map's life is
+//  looked at once, and far out, empty and filtered, the map is moved to where its pins are without the filters.
 //
 
 import MapKit
 import SwiftUI
 import UIKit
 
+/// How a map opened and what is still to come of it (`ReinventedMapModel.start`).
+struct ReinventedMapOpening {
+    /// It opened on the globe and may yet be taken to the person or their Home: the globe's own area is not read
+    /// meanwhile, and the wider first look waits.
+    var locating = false
+    /// The lookup is out (one at a time).
+    var looking = false
+    /// The globe's rest, held back while `locating`.
+    var held: MKCoordinateRegion?
+    /// The map has been taken somewhere from the globe it opened on (the person, their Home, its first pins).
+    var flown = false
+    /// Location was not allowed when it opened, and the map has not been taken to the person since.
+    var withoutLocation = false
+}
+
+/// The Home, or the limit, whichever comes first: the one who waits is answered once.
+@MainActor
+private final class ReinventedFirstAnswer {
+    var waiting: CheckedContinuation<UserCoordinate?, Never>?
+
+    func give(_ home: UserCoordinate?) {
+        waiting?.resume(returning: home)
+        waiting = nil
+    }
+}
+
 extension ReinventedMapModel {
-    /// The maps whose first answer has been looked at (kept here, weakly: the model's own file is at its length limit).
+    /// The maps whose first answer has been looked at.
     private static let opened = NSHashTable<ReinventedMapModel>.weakObjects()
-    /// Maps currently resolving their initial town center asynchronously (First Look waits until this completes).
-    private static let locating = NSHashTable<ReinventedMapModel>.weakObjects()
     /// Wider than this (degrees of latitude, about 220 km) is far out: nothing in reach fills it.
     private static let farOut = 2.0
+    /// The opening flight, from the globe down to a town: long enough to see the world turn into the place.
+    private static let flyInSeconds = 1.4
 
     /// The wider first look hearing this map's answers (2026-11-29, `ReinventedFirstLook`).
     private static let looks = NSMapTable<ReinventedMapModel, ReinventedFirstLook>.weakToWeakObjects()
 
-    /// Whether the map is still resolving its starting town coordinate (so First Look waits for it).
-    var isLocatingStart: Bool {
-        Self.locating.contains(self)
+    // MARK: - Opening
+
+    /// The globe a map opens on without a fix: seen whole, turned to the meridian the phone's clock is set by.
+    static let globeStart: MapCameraPosition = .camera(MapCamera(centerCoordinate: globeCentre(), distance: 23_000_000))
+
+    static func globeCentre(zone: TimeZone = .current, now: Date = Date()) -> CLLocationCoordinate2D {
+        let hours = (Double(zone.secondsFromGMT(for: now)) - zone.daylightSavingTimeOffset(for: now)) / 3600
+        return CLLocationCoordinate2D(latitude: 35, longitude: min(max(hours * 15, -180), 180))
     }
 
     /// Initial camera position: town scale centered on the phone's cached fix (shifted up into the open half on phones),
-    /// matching Android's `OPEN_ZOOM` and Web's zoom 12 instead of MapKit's ~0.7 mi street-level `.userLocation` default.
+    /// matching Android's `OPEN_ZOOM` and Web's zoom 12; without a fix, the globe.
     static func initialPosition() -> MapCameraPosition {
-        guard let here = DeviceLocationProvider.shared.lastKnown() else {
-            return .userLocation(fallback: .automatic)
-        }
+        guard let here = DeviceLocationProvider.shared.lastKnown() else { return globeStart }
         return .region(townRegion(around: here))
     }
 
@@ -48,39 +88,130 @@ extension ReinventedMapModel {
         return MKCoordinateRegion(center: center, span: townSpan)
     }
 
-    /// If the map couldn't open directly at town scale (no cached fix yet, or location off for a homeowner), resolve the
-    /// phone's fix (only if already authorized, never prompting) or primary Home once and settle at town scale.
-    func centerIfNeeded() async {
-        guard position.region == nil, !Self.locating.contains(self) else { return }
+    /// Once, as the map is made. One that opens on the globe draws it from its first frame, and holds its reads while
+    /// there is somewhere for it to go: the phone's fix when location is allowed, else the person's Home.
+    func prepareOpening() {
         let location = DeviceLocationProvider.shared
-        guard location.isAuthorized || !RootTabOrder.knownNoHome() else { return }
-        Self.locating.add(self)
-        let target = await Self.startPoint(location)
-        Self.locating.remove(self)
-        guard let target, !position.positionedByUser, !moving, !atlas, ReinventedSearchedPlace.shared.place == nil else {
-            // Stays where it opened: the first look waited for this, so it looks at the answers already in.
-            Self.looks.object(forKey: self)?.check()
-            return
-        }
-        // Moved: the first look looks at the answer for where the map lands (`answer(_:in:)`), never the old view's.
-        if let open = ReinventedSearchedPlace.shared.lastOpen, shownRegion != nil {
-            flyTown(to: target, into: open)
+        start.withoutLocation = !location.isAuthorized
+        guard position == Self.globeStart else { return }
+        globe.startOnGlobe()
+        start.locating = location.isAuthorized || !RootTabOrder.knownNoHome()
+    }
+
+    /// Whether the map is still finding where it starts (the wider first look waits for it).
+    var isLocatingStart: Bool {
+        start.locating
+    }
+
+    /// Still on the globe it opened on: not moved by the person, nor taken anywhere by the map itself.
+    var restsOnOpeningGlobe: Bool {
+        position == Self.globeStart
+    }
+
+    /// True while the opening globe waits to know where the map starts: its rest is kept for then. The lookup is started
+    /// from here as well, so the hold never depends on who else asks for it.
+    func holdsRest(_ region: MKCoordinateRegion) -> Bool {
+        guard start.locating else { return false }
+        start.held = region
+        if !start.looking { Task { await centerIfNeeded() } }
+        return true
+    }
+
+    /// Takes the map to where the person is, or to their Home, when it has not been there: each time Pulse shows and each
+    /// time the app comes back to the front (location may have been allowed meanwhile). Location is never asked for here.
+    func centerIfNeeded() async {
+        guard !start.looking else { return }
+        let location = DeviceLocationProvider.shared
+        guard wantsStart(location), location.isAuthorized || !RootTabOrder.knownNoHome() else { return settleStart() }
+        start.looking = true
+        let found = await Self.startPoint(location)
+        start.looking = false
+        guard let found, wantsStart(location) else { return settleStart() }
+        let fromGlobe = restsOnOpeningGlobe
+        start.flown = true
+        if found.isPhone { start.withoutLocation = false }
+        // The globe's own rest is dropped: the landing is what is read, and what the first look looks at.
+        start.locating = false
+        start.held = nil
+        let town = Self.townRegion(around: found.point)
+        if UIAccessibility.isReduceMotionEnabled {
+            position = .region(town)
         } else {
-            position = .region(Self.townRegion(around: target))
+            fly(town, seconds: fromGlobe ? Self.flyInSeconds : 0.6)
         }
     }
 
-    /// Where a map that opened without a cached fix starts: the phone's fix when location is already allowed (never
-    /// asked here), else the person's Home; nil when neither is known.
-    private static func startPoint(_ location: DeviceLocationProvider) async -> CLLocationCoordinate2D? {
-        if location.isAuthorized {
-            if let cached = location.lastKnown() { return cached }
-            guard let fix = await location.requestCurrent(timeoutSeconds: 3) else { return nil }
-            return CLLocationCoordinate2D(latitude: fix.latitude, longitude: fix.longitude)
-        }
-        guard let home = await MomentsMapViewModel.homeCoordinate(store: ScreenStore.store(for: .shared)) else { return nil }
-        return CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude)
+    /// The map may still be taken to the person or their Home: it rests on the globe it opened on, or location was
+    /// allowed after it opened and the person has not since moved the map by hand or lit a pin. Never in My Atlas or
+    /// over a searched place.
+    private func wantsStart(_ location: DeviceLocationProvider) -> Bool {
+        guard !atlas, ReinventedSearchedPlace.shared.place == nil else { return false }
+        if restsOnOpeningGlobe { return !start.flown }
+        return start.withoutLocation && location.isAuthorized && !position.positionedByUser && focused == nil
     }
+
+    /// The map stays where it is (no fix, no Home, or the person got there first): what the opening globe held back is
+    /// read now, and the first look, which waited for this, looks at the answers.
+    private func settleStart() {
+        guard start.locating else { return }
+        start.locating = false
+        if let held = start.held {
+            start.held = nil
+            moved(to: held)
+        }
+        Self.looks.object(forKey: self)?.check()
+    }
+
+    /// Where a map that opened without a fix starts: the phone's fix when location is already allowed (never asked
+    /// here), else the person's Home; nil when neither is known within 3 seconds.
+    private static func startPoint(_ location: DeviceLocationProvider) async -> (point: CLLocationCoordinate2D, isPhone: Bool)? {
+        if location.isAuthorized {
+            if let cached = location.lastKnown() { return (cached, true) }
+            if let fix = await location.requestCurrent(timeoutSeconds: 3) {
+                return (CLLocationCoordinate2D(latitude: fix.latitude, longitude: fix.longitude), true)
+            }
+        }
+        guard !RootTabOrder.knownNoHome(), let home = await homeWithin(seconds: 3) else { return nil }
+        return (CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude), false)
+    }
+
+    /// The person's Home, when the phone holds it or the server answers in time: a slow read never holds the map back.
+    private static func homeWithin(seconds: Double) async -> UserCoordinate? {
+        let first = ReinventedFirstAnswer()
+        return await withCheckedContinuation { continuation in
+            first.waiting = continuation
+            Task { await first.give(MomentsMapViewModel.homeCoordinate(store: ScreenStore.store(for: .shared))) }
+            Task {
+                try? await Task.sleep(for: .seconds(seconds))
+                first.give(nil)
+            }
+        }
+    }
+
+    /// A map still on the globe it opened on, with no fix and no Home to go to, is taken once to where its pins are, as
+    /// it used to settle by framing them itself. True when it flies.
+    private func settlesOnPins(_ answer: ReinventedMapResponse) -> Bool {
+        guard restsOnOpeningGlobe, !start.flown, !atlas, ReinventedSearchedPlace.shared.place == nil,
+              let pins = Self.area(of: answer, least: Self.townSpan) else { return false }
+        start.flown = true
+        flyFit(pins, into: ReinventedSearchedPlace.shared.lastOpen, seconds: Self.flyInSeconds)
+        return true
+    }
+
+    /// The box that holds an answer's pins, at least `least` across; nil without pins.
+    private static func area(of answer: ReinventedMapResponse, least: MKCoordinateSpan) -> ReinventedNearestResponse.Box? {
+        let pins = answer.rings.filter { !$0.noLocation }.map(Item.ring) + answer.marks.map(Item.mark) + answer.kept.map(Item.kept)
+        let latitudes = pins.map(\.coordinate.latitude)
+        let longitudes = pins.map(\.coordinate.longitude)
+        guard let south = latitudes.min(), let north = latitudes.max(),
+              let west = longitudes.min(), let east = longitudes.max() else { return nil }
+        // `flyFit` adds air around the box (1.3): a single pin, or pins on one street, still open a town.
+        let padLat = max(0, least.latitudeDelta / 1.3 - (north - south)) / 2
+        let padLng = max(0, least.longitudeDelta / 1.3 - (east - west)) / 2
+        return ReinventedNearestResponse.Box(south: south - padLat, west: west - padLng, north: north + padLat, east: east + padLng)
+    }
+
+    // MARK: - The When, kept or for this visit
 
     /// Maps whose When the wider first look widened for this visit only (`pick(time:persist: false)`). The kept When is
     /// not put back over it each time Pulse shows again (from a post, another tab); the person's own pick ends it.
@@ -107,21 +238,24 @@ extension ReinventedMapModel {
         guard let current = shownRegion else { return }
         let latDelta = min(max(current.span.latitudeDelta * 2.5, Self.townSpan.latitudeDelta), 120)
         let lngDelta = min(max(current.span.longitudeDelta * 2.5, Self.townSpan.longitudeDelta), 180)
-        let next = MKCoordinateRegion(
+        let wider = MKCoordinateRegion(
             center: current.center,
             span: MKCoordinateSpan(latitudeDelta: latDelta, longitudeDelta: lngDelta)
         )
-        withAnimation(.easeInOut(duration: 0.5)) {
-            position = .region(next)
-        }
+        fly(wider, seconds: 0.5)
     }
+
+    // MARK: - The first look, and the map's answers
 
     func watch(_ look: ReinventedFirstLook) {
         Self.looks.setObject(look, forKey: self)
     }
 
-    /// The person moved the map themselves (My place): the wider first look drops its answer.
+    /// The person moved the map themselves (My place, "See what's near me"): the wider first look drops its answer, and
+    /// the map is not taken anywhere by itself any more.
     func lookMoved() {
+        start.flown = true
+        start.withoutLocation = false
         Self.looks.object(forKey: self)?.moved()
     }
 
@@ -134,7 +268,12 @@ extension ReinventedMapModel {
             look?.moved()
             return nil
         }
-        look?.mapAnswered(map, in: region)
+        // Taken from the opening globe to its pins: they are drawn as it flies, and no wider look follows.
+        if settlesOnPins(map) {
+            look?.moved()
+        } else {
+            look?.mapAnswered(map, in: region)
+        }
         return map
     }
 
@@ -171,13 +310,29 @@ extension ReinventedMapModel {
         let longitudes = pins.map(\.coordinate.longitude)
         guard let south = latitudes.min(), let north = latitudes.max(),
               let west = longitudes.min(), let east = longitudes.max() else { return }
-        let target = MKCoordinateRegion(
+        start.flown = true
+        fly(MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: (south + north) / 2, longitude: (west + east) / 2),
             span: MKCoordinateSpan(
                 latitudeDelta: max((north - south) * 1.3, 0.04),
                 longitudeDelta: max((east - west) * 1.3, 0.04)
             )
-        )
-        withAnimation(.easeInOut(duration: 0.6)) { position = .region(target) }
+        ))
+    }
+
+    // MARK: - Rests
+
+    /// A real area: finite numbers and a size. The globe turned to open sky, or a screen with no size yet, gives none.
+    static func isArea(_ region: MKCoordinateRegion) -> Bool {
+        [region.center.latitude, region.center.longitude, region.span.latitudeDelta, region.span.longitudeDelta]
+            .allSatisfy(\.isFinite) && region.span.latitudeDelta > 0 && region.span.longitudeDelta > 0
+    }
+
+    /// The same view, to a millionth of its own height (never held to less than a centimetre).
+    static func same(_ one: MKCoordinateRegion, _ other: MKCoordinateRegion) -> Bool {
+        let slack = max(1e-7, one.span.latitudeDelta * 1e-6)
+        return abs(one.center.latitude - other.center.latitude) < slack && abs(one.center.longitude - other.center.longitude) < slack
+            && abs(one.span.latitudeDelta - other.span.latitudeDelta) < slack
+            && abs(one.span.longitudeDelta - other.span.longitudeDelta) < slack
     }
 }

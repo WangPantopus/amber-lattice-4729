@@ -64,7 +64,10 @@ public enum ReinventedEndpoints {
             "west": String(format: "%.5f", west),
             "north": String(format: "%.5f", north),
             "east": String(format: "%.5f", east),
-            "time": time
+            "time": time,
+            // This build never frames its own pins, so it takes them far out too (the server holds them back from one
+            // that does: `backend/routes/reinvented.js`, `framesItsOwnPins`).
+            "far": "1"
         ]
         if let filters { query.merge(filters) { old, _ in old } }
         return Endpoint(method: .get, path: "/api/reinvented/map", query: query, cachePolicy: .reloadIgnoringLocalCacheData)

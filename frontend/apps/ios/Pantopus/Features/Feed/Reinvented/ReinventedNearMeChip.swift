@@ -71,7 +71,7 @@ struct ReinventedNearMeChip: View {
         if let open = ReinventedSearchedPlace.shared.lastOpen, map.shownRegion != nil {
             map.flyTown(to: coordinate, into: open)
         } else {
-            withAnimation(.easeInOut(duration: 0.5)) { map.position = .region(ReinventedMapModel.townRegion(around: coordinate)) }
+            map.fly(ReinventedMapModel.townRegion(around: coordinate), seconds: 0.5)
         }
     }
 }
@@ -109,7 +109,10 @@ extension ReinventedMapModel {
                 let coordinate = CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude)
                 flyTown(to: coordinate, into: ReinventedSearchedPlace.shared.lastOpen)
             } else {
-                withAnimation(.easeInOut(duration: 0.5)) { position = .userLocation(fallback: .automatic) }
+                // Allowed, but no fix yet: the map follows the phone once it has one and stays where it is until then
+                // (never `.automatic`, which frames the map's own pins: `ReinventedMapStart`).
+                let stays = shownRegion.map { MapCameraPosition.region($0) } ?? position
+                withAnimation(.easeInOut(duration: 0.5)) { position = .userLocation(fallback: stays) }
             }
         }
     }

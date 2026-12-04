@@ -162,7 +162,7 @@ final class ReinventedFirstLook {
 extension ReinventedMapModel {
     /// Flies the map so `box` fills `open` (the part above the sheet and under the top line, or beside the list window),
     /// with air around it; `open` unknown, the whole map.
-    func flyFit(_ box: ReinventedNearestResponse.Box, into open: ReinventedMapBox?) {
+    func flyFit(_ box: ReinventedNearestResponse.Box, into open: ReinventedMapBox?, seconds: Double = 0.6) {
         var span = MKCoordinateSpan(latitudeDelta: (box.north - box.south) * 1.3, longitudeDelta: (box.east - box.west) * 1.3)
         var centre = CLLocationCoordinate2D(latitude: (box.south + box.north) / 2, longitude: (box.west + box.east) / 2)
         if let region = shownRegion, let open, open.east - open.west < 360, open.north > open.south, open.east > open.west {
@@ -183,9 +183,7 @@ extension ReinventedMapModel {
             centre.longitude += (region.center.longitude - (open.west + open.east) / 2) * span.longitudeDelta
                 / region.span.longitudeDelta
         }
-        withAnimation(.easeInOut(duration: 0.6)) {
-            position = .region(MKCoordinateRegion(center: centre, span: span))
-        }
+        fly(MKCoordinateRegion(center: centre, span: span), seconds: seconds)
     }
 }
 
@@ -200,6 +198,7 @@ struct ReinventedFirstLookNote: ViewModifier {
     let top: CGFloat
     let leading: CGFloat
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
         content
@@ -215,6 +214,8 @@ struct ReinventedFirstLookNote: ViewModifier {
             .onChange(of: pulse.reach) { _, _ in look.moved() }
             .onChange(of: inAtlas) { _, _ in look.moved() }
             .onChange(of: map.focused) { _, lit in if lit != nil { look.moved() } }
+            // Back at the front: location may have been allowed in Settings meanwhile, and the map may now know where to go.
+            .onChange(of: phase) { _, now in if now == .active { Task { await map.centerIfNeeded() } } }
     }
 
     @ViewBuilder private var note: some View {
