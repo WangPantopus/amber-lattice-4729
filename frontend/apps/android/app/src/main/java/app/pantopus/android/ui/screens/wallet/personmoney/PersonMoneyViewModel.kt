@@ -165,7 +165,8 @@ class PersonMoneyViewModel
             quoteJob?.cancel()
             val cents = MoneyText.centsFromDollars(_amount.value.trim())?.takeIf { it > 0 }
             val known = _offer.value as? PersonMoneyOffer.Known
-            if (_mode.value != PersonMoneyMode.Request || cents == null || known?.people?.canRequest != true) {
+            val canAsk = known?.people?.let { it.canRequest && it.requestBlocked == null } == true
+            if (_mode.value != PersonMoneyMode.Request || cents == null || !canAsk) {
                 _quote.value = SendQuoteUi()
                 return
             }

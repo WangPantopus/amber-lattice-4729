@@ -89,7 +89,7 @@ fun PersonMoneySheet(
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                     repeat(2) { Shimmer(width = 320.dp, height = 56.dp, cornerRadius = Radii.md, modifier = Modifier.fillMaxWidth()) }
                 }
-            mode == PersonMoneyMode.Request && !known.people.canRequest ->
+            mode == PersonMoneyMode.Request && (known.people.requestBlocked != null || !known.people.canRequest) ->
                 Notice(
                     icon = PantopusIcon.Landmark,
                     title = known.people.requestBlocked?.error ?: "Set up payouts first.",
@@ -112,7 +112,7 @@ fun PersonMoneySheet(
                         )
                     }
                 }
-            mode == PersonMoneyMode.Pay && !known.people.canPay ->
+            mode == PersonMoneyMode.Pay && (known.people.payBlocked != null || !known.people.canPay) ->
                 Notice(
                     icon = PantopusIcon.Info,
                     title = known.people.payBlocked?.error ?: "$first can't take payments yet.",
