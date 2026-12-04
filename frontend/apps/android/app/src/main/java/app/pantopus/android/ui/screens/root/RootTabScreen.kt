@@ -122,10 +122,14 @@ import app.pantopus.android.ui.screens.businesses.canOpenInvoices
 import app.pantopus.android.ui.screens.businesses.canOpenLegal
 import app.pantopus.android.ui.screens.businesses.canOpenMoney
 import app.pantopus.android.ui.screens.businesses.canOpenPayments
+import app.pantopus.android.ui.screens.businesses.catalog.BUSINESS_CATALOG_BUSINESS_ID_KEY
+import app.pantopus.android.ui.screens.businesses.catalog.BusinessCatalogScreen
 import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimScreen
 import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimViewModel
 import app.pantopus.android.ui.screens.businesses.create_business.CreateBusinessWizardScreen
 import app.pantopus.android.ui.screens.businesses.file.BusinessFileScreen
+import app.pantopus.android.ui.screens.businesses.inbox.BUSINESS_INBOX_BUSINESS_ID_KEY
+import app.pantopus.android.ui.screens.businesses.inbox.BusinessInboxScreen
 import app.pantopus.android.ui.screens.businesses.invoices.BusinessInvoicesScreen
 import app.pantopus.android.ui.screens.businesses.legal.BusinessLegalScreen
 import app.pantopus.android.ui.screens.businesses.locations.BUSINESS_LOCATIONS_BUSINESS_ID_KEY
@@ -2369,6 +2373,16 @@ private object ChildRoutes {
 
     fun businessLocations(businessId: String): String = "businesses/$businessId/locations"
 
+    /** C2 — the catalog manager, from the side menu's Catalog row (the owner screen draws it in place). */
+    const val BUSINESS_CATALOG = "businesses/{$BUSINESS_CATALOG_BUSINESS_ID_KEY}/catalog"
+
+    fun businessCatalog(businessId: String): String = "businesses/$businessId/catalog"
+
+    /** The business's inbox, from the side menu's Inbox row (the owner screen draws it in place). */
+    const val BUSINESS_INBOX = "businesses/{$BUSINESS_INBOX_BUSINESS_ID_KEY}/inbox"
+
+    fun businessInbox(businessId: String): String = "businesses/$businessId/inbox"
+
     /** A18.5 — "View as" identity preview. */
     const val VIEW_AS = "identity/preview"
 
@@ -3612,6 +3626,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             ?: switcherState.context
     // The switcher folds back up whenever the menu closes.
     LaunchedEffect(navDrawerState.isClosed) { if (navDrawerState.isClosed) drawerSwitcherOpen = false }
+    // Each opening, and each Home or Business picked: what the person may open there decides its rows.
+    LaunchedEffect(navDrawerState.targetValue, switcherState.context.accessKey()) {
+        if (navDrawerState.targetValue == DrawerValue.Open) switcher.loadAccess()
+    }
 
     ModalNavigationDrawer(
         drawerState = navDrawerState,
@@ -3682,6 +3700,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         null
                     },
                 toPayCount = toPayCount,
+                access = switcherState.contextAccess,
             )
         },
     ) {
@@ -8519,6 +8538,33 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) {
                     BusinessLocationsScreen(onBack = { navController.popBackStack() })
                 }
+                composable(
+                    route = ChildRoutes.BUSINESS_CATALOG,
+                    arguments = listOf(navArgument(BUSINESS_CATALOG_BUSINESS_ID_KEY) { type = NavType.StringType }),
+                ) {
+                    BusinessCatalogScreen(onBack = { navController.popBackStack() })
+                }
+                composable(
+                    route = ChildRoutes.BUSINESS_INBOX,
+                    arguments = listOf(navArgument(BUSINESS_INBOX_BUSINESS_ID_KEY) { type = NavType.StringType }),
+                ) { backStackEntry ->
+                    val businessId = backStackEntry.arguments?.getString(BUSINESS_INBOX_BUSINESS_ID_KEY).orEmpty()
+                    BusinessInboxScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenRoom = { roomId, name, _ ->
+                            navController.navigate(
+                                ChildRoutes.chatConversationRoom(
+                                    roomId = roomId,
+                                    displayName = name,
+                                    initials = initialsFromName(name),
+                                    verified = false,
+                                    asBusinessUserId = businessId,
+                                ),
+                            )
+                        },
+                        onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
+                    )
+                }
                 composable(ChildRoutes.VIEW_AS) {
                     // Launch cut #2 (Personas): hidden for the first launch.
                     if (!LaunchFeatures.personas) return@composable LaunchCutPlaceholder("View as", navController)
@@ -9347,10 +9393,8 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
 private fun routeForDrawer(
     destination: NavigationDrawerDestination,
     context: NavigationDrawerContext,
-): String {
-    val businessId = (context as? NavigationDrawerContext.Business)?.id.orEmpty()
-    val homeId = (context as? NavigationDrawerContext.Home)?.id.orEmpty()
-    return when (destination) {
+): String =
+    when (destination) {
         // "To pay": the received list, retitled (money loop, Dec 3).
         NavigationDrawerDestination.ToPay -> ChildRoutes.RECEIVED_INVOICES
         NavigationDrawerDestination.MyHomes -> ChildRoutes.MY_HOMES
@@ -9374,83 +9418,100 @@ private fun routeForDrawer(
         NavigationDrawerDestination.WalletAndPayments -> ChildRoutes.WALLET
         NavigationDrawerDestination.Settings -> ChildRoutes.MENU
         NavigationDrawerDestination.HelpSupport -> ChildRoutes.SETTINGS_HELP
-        // C3 — the business drawer's Payments row belongs on the business's
-        // own Stripe Connect surface, not on the personal payout settings.
-        NavigationDrawerDestination.BusinessPayments ->
-            if (businessId.isNotEmpty()) {
-                ChildRoutes.businessPaymentsOwner(businessId)
-            } else {
-                ChildRoutes.SETTINGS_PAYMENTS
-            }
-        NavigationDrawerDestination.HomeProperty ->
-            if (homeId.isNotEmpty()) {
-                ChildRoutes.propertyDetails(homeId)
-            } else {
-                ChildRoutes.placeholder("Coming soon")
-            }
-        NavigationDrawerDestination.HomeOverview ->
-            if (homeId.isNotEmpty()) {
-                ChildRoutes.homeDashboard(homeId)
-            } else {
-                ChildRoutes.placeholder("Coming soon")
-            }
-        NavigationDrawerDestination.HomeTasks ->
-            if (homeId.isNotEmpty()) ChildRoutes.homeTasks(homeId) else ChildRoutes.placeholder("Coming soon")
-        NavigationDrawerDestination.HomeIssues ->
-            if (homeId.isNotEmpty()) ChildRoutes.homeIssues(homeId) else ChildRoutes.placeholder("Coming soon")
-        NavigationDrawerDestination.HomeBills ->
-            if (homeId.isNotEmpty()) ChildRoutes.homeBills(homeId) else ChildRoutes.placeholder("Coming soon")
-        NavigationDrawerDestination.HomeMembers ->
-            if (homeId.isNotEmpty()) ChildRoutes.homeMembers(homeId) else ChildRoutes.placeholder("Coming soon")
+        // Home rows: each opens its screen for the Home picked in the switcher.
         NavigationDrawerDestination.HomeMailbox -> PantopusRoute.Mail.path
-        NavigationDrawerDestination.HomePackages ->
-            if (homeId.isNotEmpty()) ChildRoutes.homePackages(homeId) else ChildRoutes.placeholder("Coming soon")
-        NavigationDrawerDestination.HomeDocuments ->
-            if (homeId.isNotEmpty()) ChildRoutes.homeDocs(homeId) else ChildRoutes.placeholder("Coming soon")
-        NavigationDrawerDestination.HomeVendors -> ChildRoutes.placeholder("Vendors")
-        NavigationDrawerDestination.HomeEmergency ->
-            if (homeId.isNotEmpty()) ChildRoutes.homeEmergency(homeId) else ChildRoutes.placeholder("Coming soon")
-        NavigationDrawerDestination.HomeSettings ->
-            if (homeId.isNotEmpty()) ChildRoutes.homeSettings(homeId) else ChildRoutes.placeholder("Coming soon")
-        NavigationDrawerDestination.BusinessOverview ->
-            if (businessId.isNotEmpty()) {
-                ChildRoutes.businessOwner(businessId)
-            } else {
-                ChildRoutes.placeholder("Coming soon")
-            }
-        NavigationDrawerDestination.BusinessProfileRow ->
-            if (businessId.isNotEmpty()) {
-                ChildRoutes.businessProfile(businessId)
-            } else {
-                ChildRoutes.placeholder("Coming soon")
-            }
-        NavigationDrawerDestination.BusinessPages ->
-            if (businessId.isNotEmpty()) {
-                ChildRoutes.editBusinessPage(businessId)
-            } else {
-                ChildRoutes.placeholder("Coming soon")
-            }
-        NavigationDrawerDestination.BusinessTeam ->
-            if (businessId.isNotEmpty()) {
-                ChildRoutes.businessTeam(businessId)
-            } else {
-                ChildRoutes.placeholder("Coming soon")
-            }
-        NavigationDrawerDestination.BusinessPostTask ->
-            ChildRoutes.quickPostGig(GigsCategory.All.key)
-        NavigationDrawerDestination.BusinessLocations ->
-            if (businessId.isNotEmpty()) {
-                ChildRoutes.businessLocations(businessId)
-            } else {
-                ChildRoutes.placeholder("Coming soon")
-            }
+        NavigationDrawerDestination.HomeProperty,
+        NavigationDrawerDestination.HomeOverview,
+        NavigationDrawerDestination.HomeRecord,
+        NavigationDrawerDestination.HomeTasks,
+        NavigationDrawerDestination.HomeIssues,
+        NavigationDrawerDestination.HomeMaintenance,
+        NavigationDrawerDestination.HomeBills,
+        NavigationDrawerDestination.HomeMembers,
+        NavigationDrawerDestination.HomeOwners,
+        NavigationDrawerDestination.HomePackages,
+        NavigationDrawerDestination.HomeDocuments,
+        NavigationDrawerDestination.HomeEmergency,
+        NavigationDrawerDestination.HomeAccessCodes,
+        NavigationDrawerDestination.HomeGuestPasses,
+        NavigationDrawerDestination.HomePets,
+        NavigationDrawerDestination.HomeCalendar,
+        NavigationDrawerDestination.HomePolls,
+        NavigationDrawerDestination.HomeSettings,
+        -> homeRouteForDrawer(destination, context as? NavigationDrawerContext.Home)
+        // Business rows: each opens its screen for the Business picked in the switcher.
+        NavigationDrawerDestination.BusinessOverview,
+        NavigationDrawerDestination.BusinessProfileRow,
+        NavigationDrawerDestination.BusinessFile,
+        NavigationDrawerDestination.BusinessLocations,
         NavigationDrawerDestination.BusinessCatalog,
-        NavigationDrawerDestination.BusinessChat,
-        NavigationDrawerDestination.BusinessReviews,
+        NavigationDrawerDestination.BusinessPages,
+        NavigationDrawerDestination.BusinessInbox,
+        NavigationDrawerDestination.BusinessPostTask,
+        NavigationDrawerDestination.BusinessTeam,
+        NavigationDrawerDestination.BusinessMoney,
+        NavigationDrawerDestination.BusinessInvoices,
+        NavigationDrawerDestination.BusinessPayments,
+        NavigationDrawerDestination.BusinessLegal,
         NavigationDrawerDestination.BusinessSettings,
-        -> ChildRoutes.placeholder("Coming soon")
+        -> businessRouteForDrawer(destination, (context as? NavigationDrawerContext.Business)?.id.orEmpty())
         // The switcher's "Add a business".
         NavigationDrawerDestination.CreateBusiness -> ChildRoutes.CREATE_BUSINESS
+    }
+
+/** A Home row's screen for [home], the Home the menu is on (My homes without one). */
+private fun homeRouteForDrawer(
+    destination: NavigationDrawerDestination,
+    home: NavigationDrawerContext.Home?,
+): String {
+    val id = home?.id ?: return ChildRoutes.MY_HOMES
+    return when (destination) {
+        NavigationDrawerDestination.HomeProperty -> ChildRoutes.propertyDetails(id)
+        NavigationDrawerDestination.HomeRecord -> ChildRoutes.homeRecord(id)
+        NavigationDrawerDestination.HomeTasks -> ChildRoutes.homeTasks(id)
+        NavigationDrawerDestination.HomeIssues -> ChildRoutes.homeIssues(id)
+        NavigationDrawerDestination.HomeMaintenance -> ChildRoutes.homeMaintenance(id)
+        NavigationDrawerDestination.HomeBills -> ChildRoutes.homeBills(id)
+        NavigationDrawerDestination.HomeMembers -> ChildRoutes.homeMembers(id)
+        NavigationDrawerDestination.HomeOwners -> ChildRoutes.homeOwners(id)
+        NavigationDrawerDestination.HomePackages -> ChildRoutes.homePackages(id)
+        NavigationDrawerDestination.HomeDocuments -> ChildRoutes.homeDocs(id)
+        NavigationDrawerDestination.HomeEmergency -> ChildRoutes.homeEmergency(id)
+        NavigationDrawerDestination.HomeAccessCodes -> ChildRoutes.accessCodes(id, home.title)
+        NavigationDrawerDestination.HomeGuestPasses -> ChildRoutes.guestPasses(id)
+        NavigationDrawerDestination.HomePets -> ChildRoutes.homePets(id)
+        NavigationDrawerDestination.HomeCalendar -> ChildRoutes.homeCalendar(id)
+        NavigationDrawerDestination.HomePolls -> ChildRoutes.homePolls(id)
+        NavigationDrawerDestination.HomeSettings -> ChildRoutes.homeSettings(id)
+        else -> ChildRoutes.homeDashboard(id)
+    }
+}
+
+/** A Business row's screen for [businessId], the Business the menu is on (My businesses without one). */
+private fun businessRouteForDrawer(
+    destination: NavigationDrawerDestination,
+    businessId: String,
+): String {
+    if (businessId.isEmpty()) return ChildRoutes.MY_BUSINESSES
+    return when (destination) {
+        NavigationDrawerDestination.BusinessProfileRow -> ChildRoutes.businessProfile(businessId)
+        NavigationDrawerDestination.BusinessFile -> ChildRoutes.businessFile(businessId)
+        NavigationDrawerDestination.BusinessLocations -> ChildRoutes.businessLocations(businessId)
+        NavigationDrawerDestination.BusinessCatalog -> ChildRoutes.businessCatalog(businessId)
+        // C4 — the custom-pages CMS (iOS and the web's Pages tab), not the profile-field editor.
+        NavigationDrawerDestination.BusinessPages -> ChildRoutes.businessPages(businessId)
+        NavigationDrawerDestination.BusinessInbox -> ChildRoutes.businessInbox(businessId)
+        NavigationDrawerDestination.BusinessPostTask -> ChildRoutes.quickPostGig(GigsCategory.All.key)
+        NavigationDrawerDestination.BusinessTeam -> ChildRoutes.businessTeam(businessId)
+        NavigationDrawerDestination.BusinessMoney -> ChildRoutes.businessMoney(businessId)
+        NavigationDrawerDestination.BusinessInvoices -> ChildRoutes.businessInvoicesOwner(businessId)
+        // C3 — the business's own Stripe Connect surface, not the personal payout settings.
+        NavigationDrawerDestination.BusinessPayments -> ChildRoutes.businessPaymentsOwner(businessId)
+        NavigationDrawerDestination.BusinessLegal -> ChildRoutes.businessLegal(businessId)
+        // Business settings are the page's profile fields, publishing and closing, which the page editor holds (the
+        // owner screen's gear opens it).
+        NavigationDrawerDestination.BusinessSettings -> ChildRoutes.editBusinessPage(businessId)
+        else -> ChildRoutes.businessOwner(businessId)
     }
 }
 

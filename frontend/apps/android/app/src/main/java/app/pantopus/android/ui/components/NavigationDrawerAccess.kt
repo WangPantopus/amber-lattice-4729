@@ -1,0 +1,115 @@
+package app.pantopus.android.ui.components
+
+import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
+import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
+import app.pantopus.android.data.api.models.homes.HomeAccessDto
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessClaimRepository
+import app.pantopus.android.data.businesses.BusinessMoneyRepository
+import app.pantopus.android.data.businesses.BusinessSwitch
+import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.homes.HomeAdminRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * What the person may open in the Home or Business the side menu is on, read each time the menu opens, so its rows
+ * follow the web sidebar's rules (`HomeSidebarNavigation`: a verified member's permissions; the business workspace
+ * tabs: role, permission, Money and `business_file`). Mirrors iOS `NavigationDrawerAccess`.
+ */
+data class NavigationDrawerAccess(
+    /** The read granted access to the Home or Business. */
+    val hasAccess: Boolean = false,
+    val isOwner: Boolean = false,
+    val permissions: Set<String> = emptySet(),
+    /** Home: the membership is verified (the web offers a Home's sections only then). */
+    val isVerified: Boolean = false,
+    /** Business: the Money hub is on for this member (the web's `moneyHubOn`). */
+    val moneyHubOn: Boolean = false,
+    /** Business: the `business_file` server switch is on for the person. */
+    val businessFileOn: Boolean = false,
+) {
+    /** A Home section the web sidebar shows: a verified member who may see the Home (`home.view`) and holds [permission]. */
+    fun home(permission: String): Boolean =
+        hasAccess && isVerified && "home.view" in permissions && permission in permissions
+
+    /** A business permission as the web reads it: the owner holds every one. */
+    fun business(permission: String): Boolean = hasAccess && (isOwner || permission in permissions)
+
+    companion object {
+        /** Nothing may be opened: the server refused the read. */
+        val Refused = NavigationDrawerAccess()
+
+        fun of(home: HomeAccessDto): NavigationDrawerAccess =
+            NavigationDrawerAccess(
+                hasAccess = home.hasAccess,
+                isOwner = home.isOwner,
+                permissions = home.permissions.toSet(),
+                isVerified = home.verificationStatus == "verified",
+            )
+    }
+}
+
+/** Reads [NavigationDrawerAccess] for the side menu's Home or Business. */
+@Singleton
+class NavigationDrawerAccessReader
+    @Inject
+    constructor(
+        private val homeAdmin: HomeAdminRepository,
+        private val businessTeam: BusinessTeamRepository,
+        private val businessMoney: BusinessMoneyRepository,
+        private val businessClaim: BusinessClaimRepository,
+    ) {
+        /**
+         * The person's access in [context]'s Home or Business; null for Personal, or when the read failed for a reason
+         * other than a refusal (keep what the menu showed).
+         */
+        suspend fun read(context: NavigationDrawerContext): NavigationDrawerAccess? =
+            when (context) {
+                is NavigationDrawerContext.Personal -> null
+                is NavigationDrawerContext.Home ->
+                    when (val result = homeAdmin.myAccess(context.id)) {
+                        is NetworkResult.Success -> NavigationDrawerAccess.of(result.data)
+                        is NetworkResult.Failure -> refusal(result.error)
+                    }
+                is NavigationDrawerContext.Business -> readBusiness(context.id)
+            }
+
+        private suspend fun readBusiness(businessId: String): NavigationDrawerAccess? =
+            coroutineScope {
+                val money = async { businessMoney.hub(businessId) }
+                val file = async { businessClaim.isOn(BusinessSwitch.File) }
+                when (val result = businessTeam.access(businessId)) {
+                    is NetworkResult.Failure -> {
+                        money.cancel()
+                        file.cancel()
+                        refusal(result.error)
+                    }
+                    is NetworkResult.Success -> business(result.data, money.await(), file.await())
+                }
+            }
+
+        private fun business(
+            access: BusinessAccessDto,
+            money: NetworkResult<BusinessMoneyHubDto>,
+            fileOn: Boolean,
+        ): NavigationDrawerAccess =
+            NavigationDrawerAccess(
+                hasAccess = access.hasAccess,
+                isOwner = access.isOwner,
+                permissions = access.permissions.toSet(),
+                // A failed Money read leaves Invoices and Payments, as the web does.
+                moneyHubOn = (money as? NetworkResult.Success)?.data?.hubOn == true,
+                businessFileOn = fileOn,
+            )
+
+        /** A refused read (403, 404) opens nothing; any other failure is unknown. */
+        private fun refusal(error: NetworkError): NavigationDrawerAccess? =
+            when (error) {
+                is NetworkError.Forbidden, NetworkError.NotFound -> NavigationDrawerAccess.Refused
+                else -> null
+            }
+    }
