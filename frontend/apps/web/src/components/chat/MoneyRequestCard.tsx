@@ -28,7 +28,7 @@ const PILL: Record<money.MoneyCardState, string> = {
 function headline(card: MoneyCard): string {
   const from = card.from?.name || 'Someone';
   const to = card.to?.name || 'someone';
-  // The side that receives the money: "sender" in the contract, "payee" from the server.
+  // The side that is paid: "payee" (the contract's v1 said "sender").
   const receiver = card.viewer_role === 'sender' || card.viewer_role === 'payee';
   if (card.kind === 'invoice') return card.viewer_role === 'payer' ? `Invoice from ${from}` : `Invoice to ${to}`;
   if (card.kind === 'request') return card.viewer_role === 'payer' ? `${from} asked you for money` : receiver ? `You asked ${to} for money` : `${from} asked ${to} for money`;
