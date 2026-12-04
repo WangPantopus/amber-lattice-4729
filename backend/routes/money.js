@@ -101,7 +101,8 @@ router.post('/emails/stop', stopEmails);
 function sendError(res, err, fallback, logLine) {
   if (err?.statusCode && err.statusCode < 500) {
     return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}),
-      ...(err.setup_path ? { setup_path: err.setup_path } : {}), ...(err.quote ? { quote: err.quote } : {}) });
+      ...(err.setup_path ? { setup_path: err.setup_path } : {}), ...(err.business_path ? { business_path: err.business_path } : {}),
+      ...(err.quote ? { quote: err.quote } : {}) });
   }
   if (err?.statusCode === 503) return res.status(503).json({ error: err.message, code: err.code || 'UNAVAILABLE' });
   if (err?.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: "Couldn't check this right now. Please try again.", code: err.code });

@@ -2622,6 +2622,11 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
       // Only a reply sent through POST /api/moments/:id/reply names a Moment; a client can't attach a Moment's quote
       // (and with it a link to its picture) to a message of its own.
       const { moment: _quotedMoment, ...clientMetadata } = metadata;
+      // Nor a money card's marks (services/moneyCards.js): only the server writes a card.
+      if (clientMetadata.kind === 'money_request') {
+        delete clientMetadata.kind;
+        delete clientMetadata.invoice_id;
+      }
       messageData.metadata = clientMetadata;
     }
     if (replyToId) {
@@ -2758,7 +2763,7 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
     // Verify ownership: the person who wrote it, for themselves or for a business they still act for.
     const { data: message } = await supabaseAdmin
       .from('ChatMessage')
-      .select('user_id, actor_user_id, room_id')
+      .select('user_id, actor_user_id, room_id, type')
       .eq('id', messageId)
       .single();
 
@@ -2766,6 +2771,8 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
     if (!writerIdentities) {
       return res.status(403).json({ error: 'Not authorized' });
     }
+    // A line the server wrote (a plan's note, a money card) is nobody's to rewrite.
+    if (message.type === 'system') return res.status(403).json({ error: "This line can't be changed.", code: 'SYSTEM_MESSAGE' });
     // Someone who left or was removed can no longer rewrite what they said there (a delete still goes through).
     // A business's message already needs the business's active membership (messageWriterIdentities).
     // Read the room and other direct-room members alongside so a block either way stops edits as it stops sends.
@@ -2852,13 +2859,15 @@ router.delete('/messages/:messageId', verifyToken, messageDeleteLimiter, async (
     // Keep RPC path as fallback for environments that already rely on it.
     const { data: message, error: messageErr } = await supabaseAdmin
       .from('ChatMessage')
-      .select('id, user_id, actor_user_id, room_id, deleted, attachments')
+      .select('id, user_id, actor_user_id, room_id, deleted, attachments, type')
       .eq('id', messageId)
       .single();
 
     if (messageErr || !message) {
       return res.status(404).json({ error: 'Message not found' });
     }
+    // A line the server wrote (a plan's note, a money card) stays.
+    if (message.type === 'system') return res.status(403).json({ error: "This line can't be removed.", code: 'SYSTEM_MESSAGE' });
     // The person who wrote it, for themselves or for a business they still act for.
     const writerIdentities = await messageWriterIdentities(message, userId);
     if (!writerIdentities) {

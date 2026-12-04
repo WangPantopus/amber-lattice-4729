@@ -167,6 +167,18 @@ async function readInvoices(ids) {
   return out;
 }
 
+/** Every member (past or present) of these rooms: Map room id → Set of lower-case user ids. Throws on a read error. */
+async function roomMembers(roomIds) {
+  const ids = [...new Set((roomIds || []).filter(Boolean).map(String))];
+  const out = new Map(ids.map((id) => [id, new Set()]));
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabaseAdmin.from('ChatParticipant').select('room_id, user_id').in('room_id', ids.slice(i, i + 100));
+    if (error) throw error;
+    for (const row of data || []) out.get(String(row.room_id))?.add(String(row.user_id).toLowerCase());
+  }
+  return out;
+}
+
 /** True for a message the server wrote as a money card. */
 function isCardMessage(message) {
   const type = message?.type ?? message?.message_type;
@@ -185,12 +197,18 @@ async function cardsForMessages(messages, identityUserId) {
     const invoices = await readInvoices(cards.map((m) => m.metadata.invoice_id));
     if (invoices.length === 0) return out;
     const byId = new Map(invoices.map((inv) => [String(inv.id).toLowerCase(), inv]));
-    const [parties, refundable] = await Promise.all([partiesFor(invoices), refundablePayments(invoices)]);
+    const [parties, refundable, members] = await Promise.all([
+      partiesFor(invoices), refundablePayments(invoices), roomMembers(cards.map((m) => m.room_id)),
+    ]);
     for (const message of cards) {
       const invoice = byId.get(String(message.metadata.invoice_id).toLowerCase());
       if (!invoice) continue;
-      // The card belongs to the room of the two people it is between: the server wrote it there as one of them.
+      // The card belongs to the room of the two people it is between: the server wrote it there as one of them, and
+      // the room's members are exactly the invoice's two sides.
       if (!same(message.user_id, invoice.business_user_id) && !same(message.user_id, invoice.recipient_user_id)) continue;
+      const inRoom = members.get(String(message.room_id)) || new Set();
+      if (inRoom.size !== 2 || !inRoom.has(String(invoice.business_user_id).toLowerCase())
+        || !inRoom.has(String(invoice.recipient_user_id).toLowerCase())) continue;
       const card = cardFromRow(invoice, identityUserId, { ...parties, refundable });
       if (card) out.set(message.id, card);
     }

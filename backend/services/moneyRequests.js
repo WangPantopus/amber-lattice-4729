@@ -15,7 +15,10 @@
  *  - what it is for: 3 to 140 characters; $1.00 to $2,000.00;
  *  - a person sends at most 10 requests a day, has at most 20 unpaid out at once and 3 unpaid to the same person, and
  *    starts at most 20 Pays a day;
- *  - the person who will be paid has finished Stripe's sign-up (charges and payouts on).
+ *  - the person who will be paid has finished Stripe's sign-up (charges and payouts on);
+ *  - totals, paid or in flight (a stolen card can't be cashed out through people): a person pays people at most
+ *    $2,000 in any 24 hours and $10,000 in any 30 days, and is paid by people at most $10,000 in any 30 days
+ *    (more is a business: its own page). Checked when a request is sent, a Pay is started and a request is paid.
  * Money: never from a wallet balance, never wallet to wallet (walletService: the wallet is earnings-only; Stripe
  * prohibits plain person-to-person transfers). Fee: 2% plus the card fee, from the receiver's share; the payer pays
  * the amount and nothing more. No tip, no tax.
@@ -35,10 +38,17 @@ const REQUESTS_PER_DAY = 10;
 const OPEN_REQUESTS = 20;
 const OPEN_TO_ONE_PERSON = 3;
 const PAYS_PER_DAY = 20;
+const PAYER_DAY_CENTS = 200_000; // a person pays people at most $2,000 in any 24 hours,
+const PAYER_30_DAYS_CENTS = 1_000_000; // and $10,000 in any 30 days;
+const PAYEE_30_DAYS_CENTS = 1_000_000; // a person is paid by people at most $10,000 in any 30 days.
 const DAY_MS = 24 * 60 * 60 * 1000;
+const BUSINESS_PATH = '/app/businesses/new';
 const UNPAID = ['sent', 'viewed', 'overdue'];
 const SETUP_PATH = '/app/settings/payments';
-const LIMITS = { min_cents: MIN_CENTS, max_cents: MAX_CENTS, what_for_min: WHAT_FOR_MIN, what_for_max: WHAT_FOR_MAX };
+const LIMITS = {
+  min_cents: MIN_CENTS, max_cents: MAX_CENTS, what_for_min: WHAT_FOR_MIN, what_for_max: WHAT_FOR_MAX,
+  payer_day_cents: PAYER_DAY_CENTS, payer_30_days_cents: PAYER_30_DAYS_CENTS, payee_30_days_cents: PAYEE_30_DAYS_CENTS,
+};
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
@@ -196,6 +206,48 @@ async function checkRequestLimits(askerId, payerId, payerName) {
   if (toThem >= OPEN_TO_ONE_PERSON) throw fail(429, 'PAIR_LIMIT', `${payerName} already has ${OPEN_TO_ONE_PERSON} of your requests to pay.`);
 }
 
+/**
+ * What `userId` paid people (column 'recipient_user_id') or was paid by people ('business_user_id') since `sinceMs`
+ * ago: requests and Pays paid in that time, and those whose payment is under way (a payment was started, not yet
+ * paid or closed). A refund gives it back. `excludeId` leaves out the row being paid now. Throws on a read error.
+ */
+async function personTotal(column, userId, sinceMs, excludeId = null) {
+  const since = new Date(Date.now() - sinceMs).toISOString();
+  const rows = await shared.readAllRows((from, to) => supabaseAdmin.from('BusinessInvoice').select('id, total_cents', { count: 'exact' })
+    .in('way_in', ['person_request', 'person_pay']).eq(column, userId)
+    .or(`and(status.eq.paid,paid_at.gte."${since}"),and(status.in.(sent,viewed,overdue),payment_id.not.is.null,created_at.gte."${since}")`)
+    .order('id').range(from, to)).catch(() => {
+    throw fail(503, 'UNAVAILABLE', "We couldn't check this right now. Please try again.");
+  });
+  return rows.filter((r) => !excludeId || !same(r.id, excludeId)).reduce((sum, r) => sum + Number(r.total_cents || 0), 0);
+}
+
+/**
+ * The totals for `payerId` paying `payeeId` `amountCents` now. `actor` words the refusal for whoever is acting:
+ * 'payer' (a Pay, or paying a request) or 'asker' (sending a request). Throws the refusal.
+ */
+async function checkTotals({ payerId, payeeId, amountCents, actor, excludeId = null }) {
+  const [payerDay, payerMonth, payeeMonth] = await Promise.all([
+    personTotal('recipient_user_id', payerId, DAY_MS, excludeId),
+    personTotal('recipient_user_id', payerId, 30 * DAY_MS, excludeId),
+    personTotal('business_user_id', payeeId, 30 * DAY_MS, excludeId),
+  ]);
+  const payerOver = payerDay + amountCents > PAYER_DAY_CENTS ? 'day' : payerMonth + amountCents > PAYER_30_DAYS_CENTS ? 'month' : null;
+  if (payerOver && actor === 'payer') {
+    throw payerOver === 'day'
+      ? fail(429, 'PAYER_DAY_LIMIT', "You've reached today's limit for paying people. Try again tomorrow.")
+      : fail(429, 'PAYER_MONTH_LIMIT', "You've reached this month's limit for paying people ($10,000 in 30 days). Try again later.");
+  }
+  if (payerOver) {
+    throw fail(429, 'PAYER_LIMIT', `${await nameOf(payerId)} can't pay people this much right now. Ask for less, or try again later.`);
+  }
+  if (payeeMonth + amountCents > PAYEE_30_DAYS_CENTS) {
+    if (actor === 'payer') throw fail(429, 'PAYEE_LIMIT', `${await nameOf(payeeId)} can't take more payments from people right now.`);
+    throw fail(429, 'PAYEE_LIMIT', "You've been paid the most a person can take from people in 30 days ($10,000). "
+      + 'To take more, make a business page and send invoices from it.', { business_path: BUSINESS_PATH });
+  }
+}
+
 function rowFor({ payeeId, payerId, amountCents, whatFor, way, feeCents }) {
   return {
     business_user_id: payeeId,
@@ -268,6 +320,7 @@ async function createRequest({ askerId, payerId, amountCents: rawAmount, whatFor
   await checkPair(askerId, payerId, { verb: 'ask' });
   const payerName = await nameOf(payerId);
   await checkRequestLimits(askerId, payerId, payerName);
+  await checkTotals({ payerId, payeeId: askerId, amountCents, actor: 'asker' });
   if (!(await canReceive(askerId))) {
     throw fail(409, 'PAYOUTS_NOT_READY', 'Set up payouts first.', { setup_path: SETUP_PATH });
   }
@@ -305,6 +358,7 @@ async function startPay({ payerId, payeeId, amountCents: rawAmount, whatFor: raw
   if (row?.status === 'void') throw fail(409, 'ALREADY_CLOSED', 'This payment was closed. Start a new one.');
   await checkPair(payerId, payeeId, { verb: 'pay' });
   if (!(await canReceive(payeeId))) throw fail(409, 'THEY_CANNOT_RECEIVE', `${await nameOf(payeeId)} can't take payments yet.`);
+  await checkTotals({ payerId, payeeId, amountCents, actor: 'payer', excludeId: row?.id || null });
   if (!row) {
     const since = new Date(Date.now() - DAY_MS).toISOString();
     const started = await countRows(supabaseAdmin.from('BusinessInvoice').select('id', { count: 'exact', head: true })
@@ -479,6 +533,7 @@ async function checkPayable(row, payerId) {
   if (!(await canReceive(row.business_user_id))) {
     throw fail(409, 'THEY_CANNOT_RECEIVE', `${await nameOf(row.business_user_id)} can't take payments yet.`);
   }
+  await checkTotals({ payerId, payeeId: row.business_user_id, amountCents: Number(row.total_cents), actor: 'payer', excludeId: row.id });
 }
 
 module.exports = {
