@@ -672,26 +672,8 @@ private fun PriceBlock(
             kind == ContentDetailKind.Listing -> PantopusColors.primary600
             else -> PantopusColors.appText
         }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-        PriceRow(hero = hero, priceColor = priceColor)
-        hero.priceNote?.let { note ->
-            Text(
-                text = note,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = PantopusColors.appTextSecondary,
-                modifier = Modifier.testTag(hero.priceNoteTag),
-            )
-        }
-    }
-}
-
-@Composable
-private fun PriceRow(
-    hero: ContentDetailHero,
-    priceColor: Color,
-) {
     Row(
+        modifier = modifier,
         verticalAlignment = if (hero.priceCheckDisc) Alignment.CenterVertically else Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {

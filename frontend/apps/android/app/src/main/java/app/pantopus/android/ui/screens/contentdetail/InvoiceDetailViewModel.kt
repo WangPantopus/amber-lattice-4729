@@ -358,6 +358,20 @@ class InvoiceDetailViewModel
                             title = "This invoice has been voided",
                         )
                 }
+                // Money loop (Dec 3): the payer is told, in the server's words, that nothing is added to what they pay.
+                if (!isPaid && !isVoid) {
+                    noFeeNote(pay, tip)?.let { note ->
+                        modules +=
+                            ContentDetailModule.Callout(
+                                id = "invoice-no-fee",
+                                style = ContentDetailModule.Callout.Style.Banner,
+                                tone = ContentDetailModule.Callout.Tone.Neutral,
+                                icon = PantopusIcon.CheckCircle,
+                                iconTone = ContentDetailModule.Callout.IconTone.Primary,
+                                title = note,
+                            )
+                    }
+                }
                 modules += lineItems(invoice, isPaid, pay, tip)
                 invoice.memo?.trim()?.takeIf { it.isNotEmpty() }?.let { memo ->
                     modules +=
@@ -386,8 +400,6 @@ class InvoiceDetailViewModel
                                 },
                             priceTrailingLabel = if (isPaid) "paid in full" else null,
                             priceCheckDisc = isPaid,
-                            priceNote = if (isPaid || isVoid) null else noFeeNote(pay, tip),
-                            priceNoteTag = "invoiceDetail.noFee",
                         ),
                     modules = modules,
                     dock = dock(invoice, total, isPaid, isVoid, tip),
