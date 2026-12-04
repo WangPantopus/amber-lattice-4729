@@ -22,6 +22,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
 const { getHubToday, clearHubTodayCache } = require('../services/context/providerOrchestrator');
+const { dayBriefWithin, BRIEF_KIDS } = require('../services/context/dayBrief');
 const { excludeHiddenLaunchNotifications, isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { UNPROVEN_SOURCES } = require('../utils/homeAccessPolicy');
 const { fastVerified, fastCheckStands, fastVerifyOn, FAST_CHECK_COLUMNS } = require('../utils/homePermissions');
@@ -763,9 +764,18 @@ async function localBriefsFor(userId, point = null) {
 
 router.get('/today', verifyToken, async (req, res) => {
   try {
-    const [today, localBriefs] = await Promise.all([getHubToday(req.user.id), localBriefsFor(req.user.id)]);
-    // Additive (AYM): apps from before the magazine never read it.
-    const result = today && typeof today === 'object' && !Array.isArray(today) ? { ...today, local_briefs: localBriefs } : today;
+    const { resolveLocation } = require('../services/context/locationResolver');
+    const located = resolveLocation(req.user.id).catch(() => null);
+    const hub = getHubToday(req.user.id);
+    // Today's long brief (founder, 2026-12-04), read beside Today's own reads and waited for briefly after them.
+    const brief = located.then((location) => (location && location.source !== 'none'
+      ? dayBriefWithin({ userId: req.user.id, location, hub }) : null));
+    const [today, localBriefs, morningBrief] = await Promise.all([
+      hub, located.then((location) => localBriefsFor(req.user.id, location)), brief,
+    ]);
+    // Additive (AYM, and the long brief): apps from before them never read these.
+    const result = today && typeof today === 'object' && !Array.isArray(today)
+      ? { ...today, local_briefs: localBriefs, morning_brief: today.display_mode === 'hidden' ? null : morningBrief } : today;
     // Revalidate on every read (the ETag keeps an unchanged payload cheap): the
     // payload is the viewer's own area and home signals, so a device cache must
     // never hand it to the next account or keep it after an area change. The
@@ -940,6 +950,7 @@ router.get('/preferences', verifyToken, async (req, res) => {
       // Suggestions from Pantopus: null until the person chooses (treated as off).
       suggestions_enabled: null,
       suggestions_muted: {},
+      brief_interests: null,
     };
 
     prefs.daily_briefing_timezone = await resolveNotificationTimezone(req.user.id, prefs) || 'UTC';
@@ -986,6 +997,15 @@ const preferencesSchema = Joi.object({
   // "Reset 'Fewer like this'": an empty object clears every mute; mutes are set by
   // POST /api/ai/nudges/:id/fewer, never here.
   suggestions_muted: Joi.object().max(0),
+  // What Today's brief watches for (the once-only question on At home). An empty object is "Not now": it records the
+  // ask, so the question isn't asked again. The server stamps asked_at.
+  brief_interests: Joi.object({
+    kids: Joi.array().items(Joi.string().valid(...BRIEF_KIDS)).unique().max(BRIEF_KIDS.length),
+    roads: Joi.array().items(Joi.string().trim().min(1).max(80)).unique().max(6),
+    outdoors: Joi.boolean(),
+    pets: Joi.boolean(),
+    government: Joi.boolean(),
+  }),
 }).min(1);
 
 router.put('/preferences', verifyToken, validate(preferencesSchema), async (req, res) => {
@@ -1017,6 +1037,7 @@ router.put('/preferences', verifyToken, validate(preferencesSchema), async (req,
       && ['location_mode', 'custom_latitude', 'custom_longitude'].some(key => Object.hasOwn(rest, key))) {
       patch.daily_briefing_timezone = null;
     }
+    if (patch.brief_interests) patch.brief_interests = { ...patch.brief_interests, asked_at: new Date().toISOString() };
     if (prompted === true) patch.daily_briefing_prompted_at = new Date().toISOString();
     if (prompted === false) patch.daily_briefing_prompted_at = null;
 
