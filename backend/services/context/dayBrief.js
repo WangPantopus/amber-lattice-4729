@@ -7,7 +7,7 @@
  *   pickup days and Today's signals, and Around you's calendar events, road work, alerts and school districts' stories
  *   (services/aroundYouService.js dayItems). No model writes a line, so nothing is added to a fact.
  * - Every line names its source, and a line from Around you links to its page.
- * - Absence is never a fact: "No weather alerts" only when the alerts provider answered; no line says a school is open.
+ * - Absence is never a fact: no line says there are no alerts or that a school is open.
  * - A group shows only when it has a line; a group the household didn't ask for is left out.
  *
  * What the household cares about is asked once per account (UserNotificationPreferences.brief_interests): `question`
@@ -151,21 +151,14 @@ function weatherLines(weather, { zone, now, today }) {
   return out;
 }
 
+// Active weather alerts only. "None" is left to the Alerts card right under the brief, which says so with its own check.
 function alertLines(hub, { zone }) {
   const provider = hub?.meta?.section_providers?.alerts || null;
   const label = ALERT_NAMES[provider] || 'National Weather Service';
   const alerts = Array.isArray(hub?.alerts) ? hub.alerts : [];
-  if (alerts.length) {
-    return alerts.slice(0, 2).map((alert, index) => line(`alert_${index}`,
-      `${alert.title}${alert.ends_at ? ` until ${clock(alert.ends_at, zone)} ${weekdayDate(alert.ends_at, zone).split(',')[0]}` : ''}.`,
-      { kind: 'feed', label, url: alert.details_url || null }));
-  }
-  // Only an alert check that answered says there are none, with when it was read.
-  const checkedAt = hub?.meta?.alerts_checked_at;
-  if (provider && checkedAt) {
-    return [line('alerts_none', `No weather alerts as of ${clock(checkedAt, zone)}.`, { kind: 'feed', label, url: null })];
-  }
-  return [];
+  return alerts.slice(0, 2).map((alert, index) => line(`alert_${index}`,
+    `${alert.title}${alert.ends_at ? ` until ${clock(alert.ends_at, zone)} ${weekdayDate(alert.ends_at, zone).split(',')[0]}` : ''}.`,
+    { kind: 'feed', label, url: alert.details_url || null }));
 }
 
 /**
