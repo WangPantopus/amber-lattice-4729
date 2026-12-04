@@ -93,6 +93,10 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
     return `/app/feed/post/${postMatch[1]}${suffix}`;
   }
 
+  // A conversation in the apps' vocabulary (a person was paid or declined a request: money loop) opens it on the web.
+  const chatMatch = path.match(/^\/chat\/([^/?#]+)/i);
+  if (chatMatch && uuid.test(chatMatch[1])) return `/app/chat/${chatMatch[1].toLowerCase()}${path.slice(chatMatch[0].length)}`;
+
   const listingMatch = path.match(/^\/(?:listings?|marketplace)\/([^/?#]+)/i);
   if (listingMatch && uuid.test(listingMatch[1])) {
     const suffix = path.slice(listingMatch[0].length);
