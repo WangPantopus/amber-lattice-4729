@@ -31,7 +31,7 @@ const UNPAID = new Set(['sent', 'viewed', 'overdue']);
 const REFUNDABLE_PAYMENT_STATES = new Set(['captured_hold']);
 
 const INVOICE_COLUMNS = 'id, business_user_id, recipient_user_id, line_items, memo, total_cents, status, paid_at, refunded_cents, '
-  + 'way_in, pay_link_token, plan_post_id, payment_id';
+  + 'way_in, pay_link_token, plan_post_id, payment_id, closed_reason';
 
 const same = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
 
@@ -57,7 +57,11 @@ function whatFor(invoice) {
 
 /** to_pay | paid | cancelled | declined | refunded | partly_refunded */
 function stateOf(invoice) {
-  if (invoice.status === 'void') return invoice.closed_reason === 'declined' ? 'declined' : 'cancelled';
+  // A payment refunded in full leaves its invoice void (paymentRefundService), with when it was paid kept.
+  if (invoice.status === 'void') {
+    if (invoice.paid_at) return 'refunded';
+    return invoice.closed_reason === 'declined' ? 'declined' : 'cancelled';
+  }
   if (invoice.status === 'paid') {
     const refunded = Number(invoice.refunded_cents || 0);
     if (refunded > 0 && refunded >= Number(invoice.total_cents || 0)) return 'refunded';

@@ -55,13 +55,18 @@ function uuidFrom(key) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-/** 'invoice' | 'pay_link' | 'counter_qr' */
+/** 'invoice' | 'pay_link' | 'counter_qr' | 'person_request' | 'person_pay' (a person's, money loop) */
 function wayOf(invoice) {
   if (invoice.way_in) return invoice.way_in;
   return invoice.pay_link_token ? 'pay_link' : 'invoice';
 }
+/** A person asked a person, or a person paid a person (money loop): business_user_id is the person who is paid. */
+function isPersonWay(invoice) {
+  return ['person_request', 'person_pay'].includes(wayOf(invoice));
+}
 function soldTypeOf(invoice) {
-  return wayOf(invoice) === 'invoice' ? 'invoice' : 'pay_link';
+  // A person's request is priced as a business's invoice to its own customer: 2% plus the card fee.
+  return wayOf(invoice) === 'invoice' || isPersonWay(invoice) ? 'invoice' : 'pay_link';
 }
 
 // ── The server's quote ───────────────────────────────────────
@@ -152,6 +157,8 @@ async function businessNameOf(businessUserId) {
  */
 async function payeeFor(invoice) {
   if (await shared.payoutAccountReady(invoice.business_user_id)) return invoice.business_user_id;
+  // A person is paid only once Stripe has enabled their charges and payouts: never into a wallet they can't empty.
+  if (isPersonWay(invoice)) return null;
   if (!invoice.way_in && !invoice.pay_link_token) {
     const { getBusinessPayoutAccount, getBusinessPrimaryOwnerId } = require('../../utils/businessPermissions');
     const account = await getBusinessPayoutAccount(invoice.business_user_id);
@@ -203,8 +210,12 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   if (holdOnly && (invoice.checkout_payer_id !== viewer.id || !(Date.parse(invoice.checkout_hold_until) > Date.now()))) {
     throw fail(409, 'checkout_in_progress', 'Someone else is completing this payment right now. Try again in a few minutes.');
   }
+  const person = isPersonWay(invoice);
+  // A person's request: the payer may still pay it (no block since, an adult, the person can take payments).
+  if (person && wayOf(invoice) === 'person_request') await require('../moneyRequests').checkPayable(invoice, viewer.id);
   const tip = checkedTip(invoice, tipCents);
-  const businessName = await businessNameOf(invoice.business_user_id);
+  // A person goes by their chat name, never the private account's.
+  const businessName = person ? await require('../moneyRequests').nameOf(invoice.business_user_id) : await businessNameOf(invoice.business_user_id);
   const priced = quote(invoice, businessName, { tipCents: tip });
   if (expectedTotalCents !== null && expectedTotalCents !== undefined && Number(expectedTotalCents) !== priced.total_cents) {
     throw fail(409, 'QUOTE_CHANGED', 'The total changed. Check it and pay again.', { quote: priced });
@@ -257,6 +268,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   }
 
   const payeeId = await payeeFor(invoice);
+  if (!payeeId && person) throw fail(409, 'THEY_CANNOT_RECEIVE', `${businessName} can't take payments yet.`);
   if (!payeeId) throw fail(shared.CANNOT_RECEIVE.status, shared.CANNOT_RECEIVE.code, shared.CANNOT_RECEIVE.error);
   const way = wayOf(invoice);
   // Who brought the customer (W1): a named invoice tied to a Pantopus lead, or a customer Pantopus brought making their
@@ -264,7 +276,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   const basis = way === 'invoice'
     ? await shared.feeBasisFor({ businessUserId: invoice.business_user_id, customerUserId: viewer.id, lead: Boolean(invoice.gig_id) })
     : 'own';
-  const suffix = statementSuffix(businessName);
+  // A person's name never goes on the payer's card statement.
+  const suffix = person ? null : statementSuffix(businessName);
   const prior = invoice.stripe_payment_intent_id || 'first';
   // Each payment this payer started for this invoice counts: one that was let go (a lost claim, an expired hold) is
   // never handed back by Stripe's idempotency for the next try, while two identical taps at once still share one.
@@ -285,7 +298,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
       ...(priced.tax_cents ? { tax_cents: priced.tax_cents } : {}),
       ...(invoice.gig_id ? { lead_gig_id: invoice.gig_id } : {}),
     },
-    description: `${businessName} via Pantopus`.slice(0, 200),
+    description: (person ? `Payment to ${businessName} via Pantopus` : `${businessName} via Pantopus`).slice(0, 200),
     statementDescriptorSuffix: suffix,
     idempotencyKey: `invoice-pay:${invoice.id}:${viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}`,
     sale: { soldType: soldTypeOf(invoice), soldId: invoice.id, basis, tipCents: tip, taxCents: priced.tax_cents },
@@ -521,6 +534,12 @@ async function afterPaid(invoice, payment, source) {
   const svc = stripeService();
   await svc.settleCardFeeShare(payment.id).catch((err) => logger.warn('invoicePayments.card_fee_later', { paymentId: payment.id, error: err.message }));
   await saveMethod(payment.id);
+  if (isPersonWay(invoice)) {
+    // A person's request: no bill or receipt in Mail, no customer record; the card and the person paid hear of it.
+    await require('../moneyRequests').afterPersonPaid(invoice, payment);
+    logger.info('invoicePayments.paid', { invoiceId: invoice.id, paymentId: payment.id, source, way: wayOf(invoice) });
+    return;
+  }
   const invoiceBills = require('../invoiceBills');
   // A named invoice's bill in Mail shows Paid and moves to Receipts; a pay-link or counter payment has no bill, so its
   // receipt is filed in the payer's Receipts instead.
@@ -676,8 +695,9 @@ async function sweepAuthorized({ olderThanMs = 10 * 60 * 1000, limit = 50 } = {}
  * the next run. Run by the hourly payout job. Answers how many were closed.
  */
 async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit = 50 } = {}) {
+  // A person's Pay the payer left unpaid (money loop) is the same: nobody's to list, closed after a day.
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment_id')
-    .eq('way_in', 'counter_qr').in('status', ['sent', 'viewed', 'overdue']).is('paid_at', null).is('plan_post_id', null)
+    .in('way_in', ['counter_qr', 'person_pay']).in('status', ['sent', 'viewed', 'overdue']).is('paid_at', null).is('plan_post_id', null)
     .lte('created_at', new Date(Date.now() - olderThanMs).toISOString()).order('created_at').limit(limit);
   if (error) {
     logger.warn('invoicePayments.counter_sweep_unread', { error: error.message });
@@ -693,7 +713,7 @@ async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit 
       }
       // Conditional on it still being unpaid: a payment confirmed meanwhile keeps it paid.
       const { data: rows, error: closeError } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' })
-        .eq('id', invoice.id).eq('way_in', 'counter_qr').in('status', ['sent', 'viewed', 'overdue']).select('id, payment_id');
+        .eq('id', invoice.id).in('way_in', ['counter_qr', 'person_pay']).in('status', ['sent', 'viewed', 'overdue']).select('id, payment_id');
       if (closeError || !rows?.length) continue;
       closed += 1;
       // Its unfinished payment is let go; a capture that lands anyway is refunded in full (finalize, as a void does).
@@ -707,6 +727,6 @@ async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit 
 
 module.exports = {
   TIP_PERCENTS, MIN_CARD_CENTS, MAX_INVOICE_CENTS, PAID_STATES,
-  wayOf, soldTypeOf, checkedTip, quote, businessNameOf, payeeFor, statementSuffix,
+  wayOf, soldTypeOf, isPersonWay, checkedTip, quote, businessNameOf, payeeFor, statementSuffix,
   startPayment, captureNow, finalize, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, undoPayment, readInvoice, uuidFrom,
 };

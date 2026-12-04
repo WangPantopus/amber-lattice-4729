@@ -8,11 +8,25 @@
  *   GET  /emails/stop?i=&s=       the email's stop link: no more invoice or request emails from that sender (no sign-in)
  *   POST /emails/stop?i=&s=       the same, as the mail app's one-click unsubscribe
  *
+ *   Pay a person (services/moneyRequests.js)
+ *   GET  /people/:userId          what a one-to-one chat may offer: "Request money", "Pay", and why not
+ *   POST /requests/quote          { amount_cents }: what the asker gets (2% plus the card fee); nothing saved
+ *   POST /requests                { to_user_id, amount_cents, what_for, client_request_id }: ask a person for money
+ *   POST /pay                     { to_user_id, amount_cents, what_for, client_request_id }: pay a person now (the sheet)
+ *   POST /requests/:id/decline    the payer says no
+ *   POST /requests/:id/cancel     the asker takes it back while unpaid
+ *   POST /requests/:id/refund     { client_request_id }: the person paid gives it all back, until the payout
+ *   POST /adult-confirm           "I'm 18 or older", once
+ *
  * The rules and shapes are in the build's contract; services/moneyCards.js reads and writes the card.
  */
 
 const express = require('express');
+const Joi = require('joi');
 const verifyToken = require('../middleware/verifyToken');
+const validate = require('../middleware/validate');
+const { financialWriteLimiter } = require('../middleware/rateLimiter');
+const moneyRequests = require('../services/moneyRequests');
 const logger = require('../utils/logger');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const moneyCards = require('../services/moneyCards');
@@ -80,5 +94,100 @@ async function stopEmails(req, res) {
 }
 router.get('/emails/stop', stopEmails);
 router.post('/emails/stop', stopEmails);
+
+// ============ PAY A PERSON ============
+
+/** Errors from the money services carry their status, code and message (safe to show). */
+function sendError(res, err, fallback, logLine) {
+  if (err?.statusCode && err.statusCode < 500) {
+    return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}),
+      ...(err.setup_path ? { setup_path: err.setup_path } : {}), ...(err.quote ? { quote: err.quote } : {}) });
+  }
+  if (err?.statusCode === 503) return res.status(503).json({ error: err.message, code: err.code || 'UNAVAILABLE' });
+  if (err?.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: "Couldn't check this right now. Please try again.", code: err.code });
+  logger.error(logLine, { error: err?.message });
+  return res.status(500).json({ error: fallback, code: 'INTERNAL_ERROR' });
+}
+
+router.get('/people/:userId', verifyToken, async (req, res) => {
+  try {
+    if (!UUID.test(String(req.params.userId))) return res.status(404).json({ error: 'Person not found.', code: 'NOT_FOUND' });
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await moneyRequests.eligibility(req.user.id, req.params.userId));
+  } catch (err) {
+    sendError(res, err, "Couldn't check this right now. Please try again.", 'Money eligibility error');
+  }
+});
+
+router.post('/requests/quote', verifyToken, validate(Joi.object({ amount_cents: Joi.number().integer().required() })), async (req, res) => {
+  try {
+    res.json({ quote: await moneyRequests.requestQuote(req.user.id, req.body.amount_cents) });
+  } catch (err) {
+    sendError(res, err, 'Failed to price this request', 'Money request quote error');
+  }
+});
+
+const sendSchema = Joi.object({
+  to_user_id: Joi.string().uuid().required(),
+  amount_cents: Joi.number().integer().required(),
+  what_for: Joi.string().max(500).allow('').required(),
+  client_request_id: Joi.string().uuid().required(),
+  payment_method_id: Joi.string().max(255).allow(null, ''),
+});
+
+router.post('/requests', verifyToken, financialWriteLimiter, validate(sendSchema), async (req, res) => {
+  try {
+    const made = await moneyRequests.createRequest({
+      askerId: req.user.id, payerId: req.body.to_user_id, amountCents: req.body.amount_cents,
+      whatFor: req.body.what_for, clientRequestId: req.body.client_request_id,
+    });
+    const card = await moneyCards.cardForViewer(made.invoice.id, [req.user.id]);
+    res.status(made.made ? 201 : 200).json({ invoice_id: made.invoice.id, card, room_id: made.roomId });
+  } catch (err) {
+    sendError(res, err, 'Failed to send this request', 'Money request create error');
+  }
+});
+
+router.post('/pay', verifyToken, financialWriteLimiter, validate(sendSchema), async (req, res) => {
+  try {
+    res.json(await moneyRequests.startPay({
+      payerId: req.user.id, payeeId: req.body.to_user_id, amountCents: req.body.amount_cents,
+      whatFor: req.body.what_for, clientRequestId: req.body.client_request_id, paymentMethodId: req.body.payment_method_id || null,
+    }));
+  } catch (err) {
+    sendError(res, err, 'Failed to start this payment', 'Money pay start error');
+  }
+});
+
+for (const [path, as] of [['decline', 'payer'], ['cancel', 'asker']]) {
+  router.post(`/requests/:invoiceId/${path}`, verifyToken, financialWriteLimiter, async (req, res) => {
+    try {
+      const closed = await moneyRequests.closeRequest({ invoiceId: req.params.invoiceId, userId: req.user.id, as });
+      res.json({ card: await moneyCards.cardForViewer(closed.id, [req.user.id]) });
+    } catch (err) {
+      sendError(res, err, 'Failed to change this request', `Money request ${path} error`);
+    }
+  });
+}
+
+router.post('/requests/:invoiceId/refund', verifyToken, financialWriteLimiter,
+  validate(Joi.object({ client_request_id: Joi.string().uuid().required() })), async (req, res) => {
+    try {
+      const row = await moneyRequests.refundRequest({
+        invoiceId: req.params.invoiceId, userId: req.user.id, clientRequestId: req.body.client_request_id,
+      });
+      res.json({ card: await moneyCards.cardForViewer(row.id, [req.user.id]) });
+    } catch (err) {
+      sendError(res, err, 'Failed to refund this payment', 'Money request refund error');
+    }
+  });
+
+router.post('/adult-confirm', verifyToken, async (req, res) => {
+  try {
+    res.json(await moneyRequests.confirmAdult(req.user.id));
+  } catch (err) {
+    sendError(res, err, "Couldn't save this right now. Please try again.", 'Money adult confirm error');
+  }
+});
 
 module.exports = router;
