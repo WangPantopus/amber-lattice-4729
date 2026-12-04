@@ -47,7 +47,12 @@ final class ReceivedInvoicesViewModel: ListOfRowsDataSource {
         guard !unpaid.isEmpty else { return nil }
         let owed = unpaid.reduce(0) { $0 + $1.totalCents }
         let overdue = unpaid.filter { Self.isOverdue($0, now: today) }.count
-        let count = unpaid.count == 1 ? "1 invoice" : "\(unpaid.count) invoices"
+        let requests = unpaid.filter(\.isPersonRequest).count
+        let bills = unpaid.count - requests
+        let count = [
+            bills > 0 ? (bills == 1 ? "1 invoice" : "\(bills) invoices") : nil,
+            requests > 0 ? (requests == 1 ? "1 request" : "\(requests) requests") : nil
+        ].compactMap { $0 }.joined(separator: " and ")
         return BannerConfig(
             icon: .receiptText,
             title: "\(InvoiceDetailViewModel.money(owed)) to pay",

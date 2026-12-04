@@ -3390,7 +3390,8 @@ public final class ChatConversationViewModel {
             // out, it was deleted, a block came between) is the server's to say, and a Moment ending
             // changes no message, so the change log never brings it. Such a thread reads its window
             // again, and every message's Moment is the server's copy; the stored one was the first frame.
-            if case .merge = kind, topicId == nil, let cursor, !holdsRunningMomentQuote,
+            // A money card is the same: paying, declining or refunding changes no message.
+            if case .merge = kind, topicId == nil, let cursor, !holdsRunningMomentQuote, !holdsOpenMoneyCard,
                try await fetchChanges(
                    cursor: cursor, requestId: requestId, generation: generation, cacheVersion: cacheVersion, sentAt: sentAt
                ) {
@@ -3435,6 +3436,14 @@ public final class ChatConversationViewModel {
     /// A held message quotes a Moment that, as far as this copy knows, hasn't ended.
     private var holdsRunningMomentQuote: Bool {
         messages.contains { $0.moment?.ended == false }
+    }
+
+    /// A held money card that can still change: unpaid, or paid and not yet refunded.
+    private var holdsOpenMoneyCard: Bool {
+        messages.contains { message in
+            guard let state = message.moneyRequest?.state else { return false }
+            return !["cancelled", "declined", "refunded"].contains(state)
+        }
     }
 
     /// Access removals apply before any later page can fail, and a later
