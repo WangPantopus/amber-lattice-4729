@@ -156,7 +156,11 @@ export default function ReinventedPulse() {
   // nothing to come Back to, the first view and the first read wait for it, 1.5 s at most (`placing`).
   const fresh = !back;
   const allowed = useAllowedPlace(fresh);
-  const placing = fresh && allowed.waiting;
+  // Held until the position, once it is here, has been taken as the place (`placed`, set by the effect that hands it to
+  // the map). In the render it arrived in the hold was already over: the map made its first view on home, a moment before
+  // the page gave it the position, and then showed the position at once, with no glide in from the globe.
+  const [placed, setPlaced] = useState(false);
+  const placing = fresh && (allowed.waiting || (!!allowed.here && !placed));
   const [reach, setReach] = useState<Reach>(back?.reach === 'close' ? 'close' : 'around');
   // Leaving Explore for Around me or Close circle brings the map back to where it was before Explore (home if that is not
   // known), so Around me lists where the person is, not where Explore flew (the last walk: it listed Kyoto). The view is kept
@@ -1371,6 +1375,7 @@ export default function ReinventedPulse() {
     const p = allowed.here;
     if (!p || openedHere.current) return;
     openedHere.current = true;
+    setPlaced(true);
     if (!fresh || moved.current > 0 || reach !== 'around' || view !== 'pulse' || searched || point) return;
     setPoint(p);
     holdPlace(p, true);
