@@ -81,11 +81,14 @@ async function feeRule(businessUserId) {
   const pantopusPct = Number(rate);
   const own = ownPct === 0 ? 'Your own customers: 0% in your founding year, then 2% plus the card fee.'
     : `Your own customers: ${ownPct}% plus the card fee.`;
+  const { FOUNDING_FEE_CAP_PCT } = require('../../utils/businessConstants');
   return {
     own_pct: ownPct,
     pantopus_pct: pantopusPct,
     founding_year: Boolean(founding),
     text: `${own} A customer Pantopus brought: ${pantopusPct}%, card fee included. ${PAYOUT_TEXT}`,
+    // What founding gives, for a business that isn't founding yet (the founding banner).
+    founding_text: `For their first year, founding businesses pay 0% on their own customers and at most ${FOUNDING_FEE_CAP_PCT}% on customers Pantopus brings.`,
   };
 }
 
