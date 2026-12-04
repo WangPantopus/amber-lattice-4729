@@ -125,6 +125,28 @@ function starting(flag: MutableRefObject<boolean>, map: MapEngine, move: () => v
 }
 /** The person asked their device for less motion: the first view is shown at once, as it always was. */
 const stillMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+/**
+ * The glide in from the globe is for the first time Pulse opens in this browser tab. Every later open (each return to the
+ * page makes a new map) shows its first view at once, as it always did: a glide each time kept the pins, and the list
+ * that follows the map, back by its length on every visit.
+ */
+const OPENED_KEY = 'pantopus.pulse.opened';
+const openedBefore = () => {
+  try {
+    return window.sessionStorage.getItem(OPENED_KEY) === '1';
+  } catch {
+    return true;
+  }
+};
+const noteOpened = () => {
+  try {
+    window.sessionStorage.setItem(OPENED_KEY, '1');
+  } catch {
+    // Storage is off: every open shows its view at once.
+  }
+};
+/** The first view is shown at once: less motion asked for, or not this tab's first open. */
+const showsAtOnce = () => stillMotion() || openedBefore();
 /** The band the server puts Explore's items under after a thin Around me (2026-11-30). */
 export const ELSEWHERE_BAND = 'elsewhere';
 // How near, in pixels, the pointer must come to a place sound to hear it; it is louder nearer.
@@ -699,7 +721,7 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
     const cover = (insets.current = coveredInsets(ref.current));
     // A place searched in the lens: the map flies there, its point in the middle of the part left open. (Where Pulse opens
     // is shown at once, below, for a person who asked their device for less motion.)
-    if (restore.glide && !(restore.opening && stillMotion())) {
+    if (restore.glide && !(restore.opening && showsAtOnce())) {
       const el = ref.current;
       const fit = restore.box && el ? restore.box : null;
       const center = fit ? { latitude: (fit.south + fit.north) / 2, longitude: (fit.west + fit.east) / 2 } : restore.center;
@@ -710,7 +732,10 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
         : restore.zoom;
       // Where Pulse opens (the place the browser already shares): this map's first move is the slow glide in from far out.
       const slow = !!restore.opening && first;
-      if (slow) flying.current = true;
+      if (slow) {
+        flying.current = true;
+        noteOpened();
+      }
       starting(turning, map, () => map.flyTo(center, zoom, (cover.bottom - cover.top) / 2, false, (cover.left - cover.right) / 2, slow ? OPEN_GLIDE_MS : undefined));
       return;
     }
@@ -738,7 +763,7 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
     // read for it. With none of the reader's own, home is shown (or the view stays), and the map counts as fitted all the same.
     const points = listItems.filter((it) => it.band !== ELSEWHERE_BAND).map(itemPoint).filter((p): p is Point => !!p);
     // This map's first move, from the far-out globe it was made on, is a glide; every later one is shown at once, as before.
-    const glideMs = viewedOn.current !== map && !stillMotion() ? OPEN_GLIDE_MS : 0;
+    const glideMs = viewedOn.current !== map && !showsAtOnce() ? OPEN_GLIDE_MS : 0;
     const toHome = (home: Point, cover: Cover) => {
       viewedOn.current = map;
       if (!glideMs) {
@@ -747,6 +772,7 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
         return;
       }
       flying.current = true;
+      noteOpened();
       starting(turning, map, () => map.flyTo(home, 12, (cover.bottom - cover.top) / 2, false, (cover.left - cover.right) / 2, glideMs));
     };
     if (!answered) {
@@ -780,6 +806,7 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
       const pad = { top: 40 + Math.round(cover.top), bottom: 40 + Math.round(cover.bottom), side: 40, left: Math.round(cover.left), right: Math.round(cover.right) };
       if (ms) {
         flying.current = true;
+        noteOpened();
         starting(turning, map, () => map.fit(points, pad, 14, ms));
       } else map.fit(points, pad, 14);
     } else if (!keep && fallback && !atHome) {
