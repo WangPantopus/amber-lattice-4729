@@ -71,9 +71,12 @@ internal fun ReinventedNoPlaceRow(
     }
 }
 
-/** The row goes after the last placed item: the list has items and no next page. */
+/**
+ * The row goes after the last placed item: the list has items of the reader's own area and no next page. With only the
+ * "Alive elsewhere" shelf's items the empty note already draws the row, and it was drawn a second time after the shelf.
+ */
 internal val ReinventedPulseState.noPlaceRowAtEnd: Boolean
-    get() = items.isNotEmpty() && cursor == null
+    get() = items.any { it.band != ReinventedPulseViewModel.ELSEWHERE_BAND } && cursor == null
 
 /** "2 from your people, without a place", "1 from your people, …", "50+ …" past the cap; null when there are none. */
 internal fun reinventedNoPlaceWords(

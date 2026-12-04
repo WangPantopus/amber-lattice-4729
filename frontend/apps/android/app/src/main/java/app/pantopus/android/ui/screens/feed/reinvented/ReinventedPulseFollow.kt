@@ -170,9 +170,11 @@ class ReinventedFollowViewModel
                 }
             }
             if (next == box) return
+            // The first area is read at once: nothing is on screen to settle.
+            val first = box == null
             box = next
             restedAt = SystemClock.elapsedRealtime()
-            readSoon(waitMs = SETTLE_MS)
+            readSoon(waitMs = if (first) 0L else SETTLE_MS)
         }
 
         /** The chip or the filters changed (PHASE-5 B, with Without a place). */
@@ -200,13 +202,14 @@ class ReinventedFollowViewModel
             val area = box ?: return
             val cursor = now.list.cursor ?: return
             if (now.list.loadingMore || reading?.isActive == true) return
-            _state.update { it.copy(list = it.list.copy(loadingMore = true)) }
+            _state.update { it.copy(list = it.list.copy(loadingMore = true, moreFailed = false)) }
             val revision = cards.actionRevision
             reading =
                 viewModelScope.launch {
                     when (val answer = repository.listInBox(area, chip, filters, cursor)) {
                         is NetworkResult.Success -> show(answer.data, appending = true, revision = revision, area = area)
-                        is NetworkResult.Failure -> _state.update { it.copy(list = it.list.copy(loadingMore = false)) }
+                        is NetworkResult.Failure ->
+                            _state.update { it.copy(list = it.list.copy(loadingMore = false, moreFailed = true)) }
                     }
                 }
         }
@@ -215,6 +218,9 @@ class ReinventedFollowViewModel
             if (!on) return
             val area = box ?: return
             reading?.cancel()
+            // A next page dropped with it is no longer on its way: left set, a first page that then failed kept the list
+            // from ever asking for more.
+            if (_state.value.list.loadingMore) _state.update { it.copy(list = it.list.copy(loadingMore = false)) }
             val mine = ++serial
             val id = key(area)
             val seen = kept[id]
@@ -265,7 +271,8 @@ class ReinventedFollowViewModel
         ) {
             val fresh = page.items.filter { it.drawable }
             _state.update { now ->
-                val items = if (appending) (now.list.items + fresh).distinctBy { it.type + it.id } else fresh
+                // One row per item, a first page's too: two rows with one key stop the list.
+                val items = (if (appending) now.list.items + fresh else fresh).distinctBy { it.type + it.id }
                 now.copy(
                     count = if (appending) now.count else page.count,
                     countMore = if (appending) now.countMore else page.countMore,
@@ -286,6 +293,7 @@ class ReinventedFollowViewModel
                             end = page.end,
                             loadingMore = false,
                             refreshing = false,
+                            moreFailed = false,
                         ),
                 )
             }

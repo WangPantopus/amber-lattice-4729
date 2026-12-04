@@ -144,7 +144,7 @@ private fun LoadedRows(
     val rows = remember(state.items, state.bands, state.reach, state.pickedCount, cards) { state.rows(cards) }
     // Fading Moments two to a row, the odd one of a run with a row to itself. More pages come by themselves except where
     // Explore pauses; at the largest text sizes every Moment has a row to itself.
-    val growing = state.cursor != null && state.pause == null
+    val growing = state.growing
     val single = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
     val lines = remember(rows, growing, single) { reinventedLines(rows, growing, single) }
     val hooks =
@@ -298,8 +298,25 @@ private fun EndLine(
         return
     }
     if (state.cursor != null) {
-        Box(Modifier.fillMaxWidth().padding(vertical = Spacing.s4), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(modifier = Modifier.height(24.dp), strokeWidth = 2.dp, color = PantopusColors.primary600)
+        if (state.moreFailed) {
+            // The next page didn't come: asked again from its own row, with the pages already here kept (as on iPhone).
+            Text(
+                text = "Couldn\u2019t load more \u00B7 Try again",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.primary600,
+                textAlign = TextAlign.Center,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClick = actions.onLoadMore)
+                        .padding(vertical = Spacing.s4)
+                        .testTag("reinventedPulse.moreFailed"),
+            )
+        } else {
+            Box(Modifier.fillMaxWidth().padding(vertical = Spacing.s4), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.height(24.dp), strokeWidth = 2.dp, color = PantopusColors.primary600)
+            }
         }
         return
     }
