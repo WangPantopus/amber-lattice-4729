@@ -125,6 +125,10 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null
     return { success: true, credit, clientSecret: null };
   }
 
+  // Wallets, payouts and refunds are in US dollars: a pack priced in another currency is never charged.
+  if (String(pkg.currency || 'USD').toUpperCase() !== 'USD') {
+    return { success: false, error: 'CURRENCY_UNSUPPORTED', message: "This package can't be bought right now: its price isn't in US dollars." };
+  }
   const payeeId = pkg.owner_user_id;
   if (!payeeId) return { success: false, error: 'NO_PAYEE', message: 'This package has no payee configured.' };
   // A business is paid only into its own payout account (W4): never a business wallet nobody can open.
@@ -190,6 +194,12 @@ async function captureHeld(paymentId) {
     await stripeService.capturePayment(payment.id);
     payment = await readPackagePayment(paymentId);
     await onCaptured(payment);
+  } else if (payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING) {
+    // A capture that began and never finished is taken up again (recorded if Stripe took it, tried again once it has
+    // stood a while, let go when the hold is gone): nothing else moves a payment on from 'capture_pending'.
+    await stripeService.resumeStalledCapture(payment.id);
+    payment = await readPackagePayment(paymentId);
+    await onCaptured(payment);
   }
   return payment;
 }
@@ -234,7 +244,8 @@ async function verifyCreditPayment(credit) {
   if (payment.dispute_id || (payment.refunded_amount || 0) > 0) {
     return { paid: false, error: 'PAYMENT_NOT_CONFIRMED', message: 'This package payment is no longer active.' };
   }
-  if ([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED].includes(payment.payment_status)) {
+  if ([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED,
+    PAYMENT_STATES.CAPTURE_PENDING].includes(payment.payment_status)) {
     try {
       const now = await captureHeld(payment.id);
       if (paymentCoversCredit(now)) return { paid: true };
@@ -270,14 +281,23 @@ async function confirmPurchase({ creditId, buyerUserId }) {
   return { success: true, credit, paid: paymentCoversCredit(payment), payment_status: payment?.payment_status || null };
 }
 
-/** Package holds placed but never captured (the app and the webhook both missed): captured now. Answers how many. */
+/**
+ * Package payments nobody finished, asked about again (answers how many were captured): a hold someone saw placed or a
+ * capture that never finished; and a checkout whose hold may have been placed with nobody told (the app closed and the
+ * webhook was missed), which is still 'authorize_pending' here. A hold lasts seven days, so nothing older is asked about.
+ */
 async function sweepAuthorized({ olderThanMs = 10 * 60 * 1000, limit = 50 } = {}) {
-  const { data, error } = await supabaseAdmin.from('Payment').select('id')
-    .eq('payment_status', PAYMENT_STATES.AUTHORIZED).eq('payment_type', 'package_payment')
-    .lte('updated_at', new Date(Date.now() - olderThanMs).toISOString()).limit(limit);
-  if (error) throw error;
+  const before = new Date(Date.now() - olderThanMs).toISOString();
+  const holdsSince = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+  const base = () => supabaseAdmin.from('Payment').select('id').eq('payment_type', 'package_payment').lte('updated_at', before);
+  const [seen, unseen] = await Promise.all([
+    base().in('payment_status', [PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING]).order('updated_at').limit(limit),
+    base().in('payment_status', [PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED])
+      .gte('created_at', holdsSince).order('created_at', { ascending: false }).limit(limit),
+  ]);
+  if (seen.error && unseen.error) throw seen.error;
   let taken = 0;
-  for (const row of data || []) {
+  for (const row of [...(seen.data || []), ...(unseen.data || [])]) {
     try {
       const now = await captureHeld(row.id);
       if (CAPTURED_PAYMENT_STATES.includes(now?.payment_status)) taken += 1;

@@ -215,7 +215,9 @@ async function personTotal(column, userId, sinceMs, excludeId = null) {
   const since = new Date(Date.now() - sinceMs).toISOString();
   const rows = await shared.readAllRows((from, to) => supabaseAdmin.from('BusinessInvoice').select('id, total_cents', { count: 'exact' })
     .in('way_in', ['person_request', 'person_pay']).eq(column, userId)
-    .or(`and(status.eq.paid,paid_at.gte."${since}"),and(status.in.(sent,viewed,overdue),payment_id.not.is.null,created_at.gte."${since}")`)
+    // Paid in the window; a payment under way; or a row reserved for capture right now (reserve_person_money_capture).
+    .or(`and(status.eq.paid,paid_at.gte."${since}"),and(status.in.(sent,viewed,overdue),payment_id.not.is.null,created_at.gte."${since}"),`
+      + `and(status.in.(sent,viewed,overdue),checkout_hold_until.gt."${new Date().toISOString()}")`)
     .order('id').range(from, to)).catch(() => {
     throw fail(503, 'UNAVAILABLE', "We couldn't check this right now. Please try again.");
   });
@@ -246,6 +248,39 @@ async function checkTotals({ payerId, payeeId, amountCents, actor, excludeId = n
     throw fail(429, 'PAYEE_LIMIT', "You've been paid the most a person can take from people in 30 days ($10,000). "
       + 'To take more, make a business page and send invoices from it.', { business_path: BUSINESS_PATH });
   }
+}
+
+/**
+ * The totals, decided at the moment the money is taken (invoicePayments captures a person's row only after this). The
+ * checks above read the rows and then start a payment: two steps, which can't hold a total exactly. Here the database
+ * locks the payer and the receiver, adds up what is paid in the window and what is reserved for capture right now,
+ * and reserves this row or refuses
+ * (reserve_person_money_capture). Throws the refusal marked `captureRefused` (the caller lets the card hold go), or
+ * 503 when it can't be checked: nothing is captured on a guess.
+ */
+async function reserveForCapture(row) {
+  const { data, error } = await supabaseAdmin.rpc('reserve_person_money_capture', {
+    p_invoice_id: row.id, p_payer_day_cents: PAYER_DAY_CENTS, p_payer_30_days_cents: PAYER_30_DAYS_CENTS,
+    p_payee_30_days_cents: PAYEE_30_DAYS_CENTS,
+  });
+  if (error || !data) {
+    logger.warn('moneyRequests.capture_reserve_failed', { invoiceId: row.id, error: error?.message });
+    throw fail(503, 'UNAVAILABLE', "We couldn't check this right now. Please try again.");
+  }
+  if (data.ok) return true;
+  const refuse = (status, code, message) => fail(status, code, message, { captureRefused: true });
+  if (data.error === 'PAYER_DAY_LIMIT') {
+    throw refuse(429, 'PAYER_DAY_LIMIT', "You've reached today's limit for paying people. Try again tomorrow. Your card was not charged.");
+  }
+  if (data.error === 'PAYER_MONTH_LIMIT') {
+    throw refuse(429, 'PAYER_MONTH_LIMIT', "You've reached this month's limit for paying people ($10,000 in 30 days). Your card was not charged.");
+  }
+  if (data.error === 'PAYEE_LIMIT') {
+    throw refuse(429, 'PAYEE_LIMIT', `${await nameOf(row.business_user_id)} can't take more payments from people right now. Your card was not charged.`);
+  }
+  if (data.error === 'closed') throw refuse(400, 'INVOICE_VOID', 'This payment request has been cancelled. Your card was not charged.');
+  logger.warn('moneyRequests.capture_reserve_refused', { invoiceId: row.id, reason: data.error });
+  throw fail(503, 'UNAVAILABLE', "We couldn't check this right now. Please try again.");
 }
 
 function rowFor({ payeeId, payerId, amountCents, whatFor, way, feeCents }) {
@@ -463,16 +498,22 @@ async function refundRequest({ invoiceId, userId, clientRequestId }) {
 
 // ── Notices ──────────────────────────────────────────────────
 
-/** The chat the card is in, for a notice's link. */
-async function cardRoom(invoiceId) {
-  const { data } = await supabaseAdmin.from('ChatMessage').select('room_id').eq('type', 'system')
-    .eq('metadata->>kind', moneyCards.CARD_KIND).eq('metadata->>invoice_id', invoiceId).limit(1).maybeSingle();
+/**
+ * The chat the card is in, for a notice's link. Read among the messages of whoever the card was written as (the
+ * asker, or the payer of a Pay), which the messages' own index finds; a search by the card's fields alone read every
+ * chat message there is.
+ */
+async function cardRoom(row) {
+  const senderId = row.way_in === 'person_pay' ? row.recipient_user_id : row.business_user_id;
+  if (!senderId) return null;
+  const { data } = await supabaseAdmin.from('ChatMessage').select('room_id').eq('user_id', senderId).eq('type', 'system')
+    .eq('metadata->>kind', moneyCards.CARD_KIND).eq('metadata->>invoice_id', row.id).limit(1).maybeSingle();
   return data?.room_id || null;
 }
 
-async function notify(userId, { type, title, body, link = null, key, row }) {
+async function notify(userId, { type, title, body, link = null, key, row, roomId: knownRoomId = null }) {
   try {
-    const roomId = link ? null : await cardRoom(row.id);
+    const roomId = link ? null : (knownRoomId || await cardRoom(row));
     await require('./notificationService').createNotification({
       userId,
       type,
@@ -490,11 +531,12 @@ async function notify(userId, { type, title, body, link = null, key, row }) {
 
 /**
  * A person's request or Pay was just paid (invoicePayments.afterPaid, once): a Pay's card goes into the chat now, and
- * the person paid hears of it. Never throws.
+ * the person paid hears of it. Never throws. Answers false when the card could not be written (a Pay's card is its
+ * only record, so the caller tries again later); writing it again finds the first, and the notice is sent once.
  */
 async function afterPersonPaid(row, payment) {
   try {
-    await moneyCards.writeCard(row);
+    const written = await moneyCards.writeCard(row);
     const payerName = await nameOf(row.recipient_user_id);
     await notify(row.business_user_id, {
       type: 'money_request_paid',
@@ -502,9 +544,12 @@ async function afterPersonPaid(row, payment) {
       body: `${moneyCards.whatFor(row)}. Reaches your wallet 48 hours after payment.`,
       key: `money-request-paid:${row.id}`,
       row,
+      roomId: written?.roomId || null,
     });
+    return Boolean(written);
   } catch (err) {
     logger.warn('moneyRequests.after_paid_skipped', { invoiceId: row?.id, error: err.message });
+    return false;
   }
 }
 
@@ -538,5 +583,5 @@ async function checkPayable(row, payerId) {
 
 module.exports = {
   LIMITS, SETUP_PATH, eligibility, createRequest, startPay, closeRequest, refundRequest, afterPersonPaid, requestQuote,
-  confirmAdult, checkPayable, checkPair, nameOf,
+  confirmAdult, checkPayable, checkPair, nameOf, reserveForCapture,
 };

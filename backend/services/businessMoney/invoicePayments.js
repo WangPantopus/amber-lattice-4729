@@ -234,8 +234,13 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     if (existing) {
       let status;
       try {
-        status = await captureNow(existing.id);
+        status = await captureNow(existing.id, { beforeCapture: captureGate(invoice) });
       } catch (err) {
+        // Over a person's totals: the hold is let go, and the payer is told why.
+        if (err.captureRefused) {
+          await undoPayment(existing.id, 'refused');
+          throw err;
+        }
         logger.warn('invoicePayments.pay_check_failed', { invoiceId: invoice.id, error: err.message });
         throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
       }
@@ -357,7 +362,7 @@ async function sheetFor(payment, clientSecret, priced, invoice) {
  * step was taken by another answers where the payment stands now (being captured, or captured) instead of failing, so
  * a payer never sees an error for a payment that went through. An error with the payment still where it was is thrown.
  */
-async function captureNow(paymentId) {
+async function captureNow(paymentId, { beforeCapture = null } = {}) {
   const svc = stripeService();
   const statusNow = async () => {
     const { data, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
@@ -372,6 +377,8 @@ async function captureNow(paymentId) {
     if (status !== PAYMENT_STATES.AUTHORIZED && status !== PAYMENT_STATES.CAPTURE_PENDING && !PAID_STATES.has(status)) throw err;
   }
   if (status === PAYMENT_STATES.AUTHORIZED) {
+    // What must hold before the money is taken (a person's totals): a refusal is thrown to the caller, hold untouched.
+    if (beforeCapture) await beforeCapture();
     try {
       await svc.capturePayment(paymentId);
     } catch (err) {
@@ -380,8 +387,23 @@ async function captureNow(paymentId) {
       logger.info('invoicePayments.capture_in_other_hands', { paymentId, status, error: err.message });
       return status;
     }
+  } else if (status === PAYMENT_STATES.CAPTURE_PENDING) {
+    // A capture that began and never finished (its call failed, or the process stopped before saving it) is taken up
+    // again: recorded when Stripe says it went through, tried again once it has stood a while, let go when the hold
+    // is gone. Without this nothing ever moved it on. A failure here leaves it for the next caller.
+    try {
+      await svc.resumeStalledCapture(paymentId, { beforeCapture });
+    } catch (err) {
+      if (err.captureRefused) throw err;
+      logger.warn('invoicePayments.stalled_capture_not_resumed', { paymentId, error: err.message });
+    }
   }
   return statusNow();
+}
+
+/** What must hold before a payment for `invoice` is captured: a person's totals (money between people); else nothing. */
+function captureGate(invoice) {
+  return isPersonWay(invoice) ? () => require('../moneyRequests').reserveForCapture(invoice) : null;
 }
 
 /**
@@ -469,7 +491,8 @@ async function refundVoided(paymentId) {
 /**
  * The payment went through: the invoice is paid, once. Answers { outcome, invoice }: 'paid', 'not_paid' (Stripe says
  * not yet; paymentStatus says where it is), 'void' (the business voided it: the hold is let go, or a capture refunded),
- * 'stale' (not this invoice's payment any more) or 'gone'. Safe to call from anywhere, at once, any number of times.
+ * 'stale' (not this invoice's payment any more), 'refused' (a person's totals would be passed: the hold is let go and
+ * `error` says why) or 'gone'. Safe to call from anywhere, at once, any number of times.
  */
 async function finalize(invoiceId, { paymentId = null, source = 'confirm' } = {}) {
   const invoice = await readInvoice(invoiceId);
@@ -489,7 +512,16 @@ async function finalize(invoiceId, { paymentId = null, source = 'confirm' } = {}
     await undoPayment(pid, 'void');
     return { outcome: 'void', invoice };
   }
-  const status = await captureNow(pid);
+  let status;
+  try {
+    status = await captureNow(pid, { beforeCapture: captureGate(invoice) });
+  } catch (err) {
+    if (!err.captureRefused) throw err;
+    // Over a person's totals (money between people): nothing is taken, the hold is let go, and the row stays unpaid.
+    logger.warn('invoicePayments.capture_refused', { invoiceId: invoice.id, paymentId: pid, code: err.code, source });
+    await undoPayment(pid, 'refused');
+    return { outcome: 'refused', invoice, error: err };
+  }
   if (!PAID_STATES.has(status)) return { outcome: 'not_paid', invoice, paymentStatus: status };
   return markPaid(invoice, pid, source);
 }
@@ -530,27 +562,73 @@ async function markPaid(invoice, paymentId, source) {
   return { outcome: 'paid', invoice: paid };
 }
 
+/**
+ * What follows a paid invoice: the card fee's share, the card in the chat, the receipt, the customer record, the
+ * notices. Every step can be done again without doing it twice (each finds its first run by key), so the steps that
+ * matter most are checked, and only then is the invoice marked done (after_paid_at). One left unmarked (the request
+ * died after 'paid' was saved, or a step failed) is picked up by the hourly job (sweepAfterPaid). Never fails the payment.
+ */
 async function afterPaid(invoice, payment, source) {
   const svc = stripeService();
+  let done = true;
   await svc.settleCardFeeShare(payment.id).catch((err) => logger.warn('invoicePayments.card_fee_later', { paymentId: payment.id, error: err.message }));
   await saveMethod(payment.id);
   if (isPersonWay(invoice)) {
     // A person's request: no bill or receipt in Mail, no customer record; the card and the person paid hear of it.
-    await require('../moneyRequests').afterPersonPaid(invoice, payment);
-    logger.info('invoicePayments.paid', { invoiceId: invoice.id, paymentId: payment.id, source, way: wayOf(invoice) });
-    return;
+    // A Pay's card in the chat is its only record anywhere, so it must be there.
+    done = (await require('../moneyRequests').afterPersonPaid(invoice, payment)) !== false;
+  } else {
+    const invoiceBills = require('../invoiceBills');
+    // A named invoice's bill in Mail shows Paid and moves to Receipts; a pay-link or counter payment has no bill, so
+    // its receipt is filed in the payer's Receipts instead.
+    if (wayOf(invoice) === 'invoice') await invoiceBills.onInvoicePaid(invoice.id);
+    else await fileReceipt(invoice, payment);
+    // The customer record sets what the business pays on this customer's next sale (who brought them, first sale).
+    const customer = await require('../businessCustomers').recordBusinessContact({
+      businessUserId: invoice.business_user_id, userId: payment.payer_id, feature: 'invoice', wayIn: wayOf(invoice),
+      basis: payment.fee_basis || 'own', at: invoice.paid_at,
+    });
+    if (!customer) done = false;
+    await notifyPaid(invoice, payment).catch((err) => {
+      done = false;
+      logger.warn('invoicePayments.paid_notice_skipped', { invoiceId: invoice.id, error: err.message });
+    });
   }
-  const invoiceBills = require('../invoiceBills');
-  // A named invoice's bill in Mail shows Paid and moves to Receipts; a pay-link or counter payment has no bill, so its
-  // receipt is filed in the payer's Receipts instead.
-  if (wayOf(invoice) === 'invoice') await invoiceBills.onInvoicePaid(invoice.id);
-  else await fileReceipt(invoice, payment);
-  await require('../businessCustomers').recordBusinessContact({
-    businessUserId: invoice.business_user_id, userId: payment.payer_id, feature: 'invoice', wayIn: wayOf(invoice),
-    basis: payment.fee_basis || 'own', at: invoice.paid_at,
-  });
-  await notifyPaid(invoice, payment).catch((err) => logger.warn('invoicePayments.paid_notice_skipped', { invoiceId: invoice.id, error: err.message }));
-  logger.info('invoicePayments.paid', { invoiceId: invoice.id, paymentId: payment.id, source, way: wayOf(invoice) });
+  if (done) {
+    const { error } = await supabaseAdmin.from('BusinessInvoice').update({ after_paid_at: new Date().toISOString() })
+      .eq('id', invoice.id).is('after_paid_at', null);
+    if (error) logger.warn('invoicePayments.after_paid_not_marked', { invoiceId: invoice.id, error: error.message });
+  }
+  logger.info('invoicePayments.paid', { invoiceId: invoice.id, paymentId: payment.id, source, way: wayOf(invoice), done });
+}
+
+/**
+ * Paid invoices whose follow-ups never finished (see afterPaid): done now. Run by the hourly payout job; looks back
+ * three days, oldest first. Answers how many were finished.
+ */
+async function sweepAfterPaid({ olderThanMs = 10 * 60 * 1000, sinceMs = 3 * 24 * 60 * 60 * 1000, limit = 50 } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('*')
+    .eq('status', 'paid').is('after_paid_at', null).is('plan_post_id', null).not('payment_id', 'is', null)
+    .lte('paid_at', new Date(Date.now() - olderThanMs).toISOString())
+    .gte('paid_at', new Date(Date.now() - sinceMs).toISOString())
+    .order('paid_at', { ascending: true }).limit(limit);
+  if (error) {
+    logger.warn('invoicePayments.after_paid_sweep_unread', { error: error.message });
+    return 0;
+  }
+  let finished = 0;
+  for (const invoice of data || []) {
+    try {
+      const payment = await readPayment(invoice.payment_id);
+      if (!payment) continue;
+      await afterPaid(invoice, payment, 'after_paid_sweep');
+      const now = await readInvoice(invoice.id);
+      if (now?.after_paid_at) finished += 1;
+    } catch (err) {
+      logger.warn('invoicePayments.after_paid_sweep_item_failed', { invoiceId: invoice.id, error: err.message });
+    }
+  }
+  return finished;
 }
 
 /** "Apple Pay", "Google Pay" or "Card", from the charge, kept on the payment for the paid screen. Never fails. */
@@ -664,19 +742,29 @@ async function onPaymentAuthorized(payment) {
 }
 
 /**
- * Invoice payments whose hold was placed but that neither the app nor the webhook captured (both lost): captured now,
- * as their payer approved. Run by the hourly payout job. Answers how many were paid.
+ * Invoice payments nobody finished, asked about again (run by the hourly payout job; answers how many were paid):
+ *  - a hold someone saw placed ('authorized'), or a capture that began and never finished ('capture_pending');
+ *  - a payment sheet whose hold may have been placed with nobody told: the payer approved the card and closed the app,
+ *    and the webhook never got through. Such a payment is still 'authorize_pending' here, and only Stripe knows. A
+ *    hold lasts seven days, so nothing older is asked about; newest first.
+ * Each is settled the one way every path settles it (finalize): captured and marked paid, as its payer approved.
  */
 async function sweepAuthorized({ olderThanMs = 10 * 60 * 1000, limit = 50 } = {}) {
-  const { data, error } = await supabaseAdmin.from('Payment').select('id, metadata')
-    .eq('payment_status', PAYMENT_STATES.AUTHORIZED).eq('metadata->>type', 'invoice_payment').is('gig_id', null)
-    .lte('updated_at', new Date(Date.now() - olderThanMs).toISOString()).limit(limit);
-  if (error) {
-    logger.warn('invoicePayments.sweep_unread', { error: error.message });
-    return 0;
+  const before = new Date(Date.now() - olderThanMs).toISOString();
+  const holdsSince = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+  const base = () => supabaseAdmin.from('Payment').select('id, metadata')
+    .eq('metadata->>type', 'invoice_payment').is('gig_id', null).lte('updated_at', before);
+  const [seen, unseen] = await Promise.all([
+    base().in('payment_status', [PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING]).order('updated_at').limit(limit),
+    base().in('payment_status', [PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED])
+      .gte('created_at', holdsSince).order('created_at', { ascending: false }).limit(limit),
+  ]);
+  if (seen.error || unseen.error) {
+    logger.warn('invoicePayments.sweep_unread', { error: (seen.error || unseen.error).message });
+    if (seen.error && unseen.error) return 0;
   }
   let paid = 0;
-  for (const payment of data || []) {
+  for (const payment of [...(seen.data || []), ...(unseen.data || [])]) {
     try {
       const result = await finalize(payment.metadata.invoice_id, { paymentId: payment.id, source: 'sweep' });
       if (result.outcome === 'paid') paid += 1;
@@ -728,5 +816,6 @@ async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit 
 module.exports = {
   TIP_PERCENTS, MIN_CARD_CENTS, MAX_INVOICE_CENTS, PAID_STATES,
   wayOf, soldTypeOf, isPersonWay, checkedTip, quote, businessNameOf, payeeFor, statementSuffix,
-  startPayment, captureNow, finalize, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, undoPayment, readInvoice, uuidFrom,
+  startPayment, captureNow, finalize, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,
+  readInvoice, uuidFrom,
 };

@@ -353,6 +353,13 @@ async function captureNow(paymentId, { beforeCapture = null } = {}) {
   const svc = stripeService();
   const synced = await svc.syncPaymentAuthorizationStatus(paymentId);
   if (synced?.payment_status === 'authorized' && (!beforeCapture || (await beforeCapture()) !== false)) await svc.capturePayment(paymentId);
+  // A capture that began and never finished is taken up again (recorded if Stripe took it, tried again once it has
+  // stood a while, let go when the hold is gone): nothing else moves a payment on from 'capture_pending'.
+  else if (synced?.payment_status === 'capture_pending') {
+    await svc.resumeStalledCapture(paymentId, { beforeCapture }).catch((err) => {
+      logger.warn('plans.paid.stalled_capture_not_resumed', { paymentId, error: err.message });
+    });
+  }
   const { data } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
   return data?.payment_status || null;
 }

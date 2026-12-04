@@ -39,6 +39,10 @@ function bookingWayIn(booking) {
  */
 async function createPaymentForBooking({ booking, eventType }) {
   if (!isPriced(eventType)) return { success: true, clientSecret: null, paymentId: null };
+  // Wallets, payouts and refunds are in US dollars: a booking priced in another currency is never charged.
+  if (String(eventType.currency || 'USD').toUpperCase() !== 'USD') {
+    return { success: false, error: 'CURRENCY_UNSUPPORTED', message: "This booking can't be paid for right now: its price isn't in US dollars." };
+  }
 
   const payerId = booking.invitee_user_id;
   const payeeId = resolvePayeeId(booking);

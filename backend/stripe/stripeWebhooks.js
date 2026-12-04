@@ -756,6 +756,20 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
         gigTitle: gig?.title,
         amount: payment.amount_total,
       });
+    } else if (payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING && !payment.gig_id) {
+      // Stripe took the money, and the capture was never saved here (the process stopped, or the save failed). It is
+      // recorded now from Stripe's own reading, and what the capture pays for is finished the way its confirm would:
+      // otherwise the payment stayed 'being captured' for good, never paid out and never refunded. A task's payment
+      // (gig_id set) keeps its own capture path.
+      await stripeService.resumeStalledCapture(payment.id);
+      const recorded = await findPaymentByField('id', payment.id);
+      if (isInvoicePayment(recorded)) {
+        await require('../services/businessMoney/invoicePayments').finalize(recorded.metadata.invoice_id, { paymentId: recorded.id, source: 'webhook' });
+      } else if (recorded?.metadata?.kind === 'package') {
+        await require('../services/scheduling/packageService').onCaptured(recorded);
+      } else if (recorded?.payment_type === 'plan_payment') {
+        await require('../services/plans/planPaid').onPaymentAuthorized(recorded);
+      }
     } else if (payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD) {
       // Already captured — just update card details if missing
       await supabaseAdmin
@@ -1048,6 +1062,18 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   };
   if (isGiftFund && payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
     await captureAtOnce();
+    return;
+  }
+  // A capture that failed leaves the payment 'capture_pending', not authorized: this event, sent again, takes it up
+  // (recorded if Stripe took it, captured again once it has stood a while). Still not captured: the event comes back.
+  if (isGiftFund && payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING) {
+    const status = await stripeService.resumeStalledCapture(payment.id);
+    if (status === PAYMENT_STATES.CAPTURE_PENDING) {
+      throw Object.assign(new Error('Capture still in progress'), { statusCode: 503 });
+    }
+    if (payment.metadata?.kind === 'package') {
+      await require('../services/scheduling/packageService').onCaptured(await findPaymentByField('id', payment.id));
+    }
     return;
   }
 
@@ -1610,6 +1636,13 @@ async function handleTransferCreated(transfer) {
     destination: transfer.destination,
     sourceTransaction: transfer.source_transaction,
   });
+
+  // A wallet withdrawal's transfer belongs to its ledger row, not to a payment: the row records it, so a withdrawal
+  // whose reply was lost is settled by Stripe's own word (walletService.recordWithdrawalTransfer).
+  if (transfer.metadata?.type === 'wallet_withdrawal' && transfer.metadata?.wallet_tx_id) {
+    await require('../services/walletService').recordWithdrawalTransfer(transfer);
+    return;
+  }
 
   // Look up by charge ID (source_transaction) — correct for Separate Charges + Transfers
   let payment = null;

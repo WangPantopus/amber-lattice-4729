@@ -9,6 +9,10 @@ const { createHash } = require('node:crypto');
 const express = require('express');
 const Joi = require('joi');
 
+// Prices are in US dollars only: wallets, payouts and refunds are all in dollars, and nothing converts a currency.
+// (The validation middleware words the refusal: "Currency is not a valid option. Please choose from: USD.")
+const usdOnly = Joi.string().uppercase().valid('USD');
+
 const router = express.Router({ mergeParams: true });
 const supabaseAdmin = require('../config/supabaseAdmin');
 const homeRecordService = require('../services/homeRecordService');
@@ -294,7 +298,7 @@ const eventTypeSchema = Joi.object({
   per_booker_cap: Joi.number().integer().min(0).allow(null),
   seat_cap: Joi.number().integer().min(1).max(1000).default(1),
   price_cents: Joi.number().integer().min(0).default(0),
-  currency: Joi.string().length(3).uppercase().default('USD'),
+  currency: usdOnly.default('USD'),
   deposit_cents: Joi.number().integer().min(0).default(0),
   deposit_refundable: Joi.boolean().default(true),
   cancellation_window_min: Joi.number().integer().min(0).default(0),
@@ -379,7 +383,7 @@ const eventTypePatchSchema = Joi.object({
   per_booker_cap: Joi.number().integer().min(0).allow(null),
   seat_cap: Joi.number().integer().min(1).max(1000),
   price_cents: Joi.number().integer().min(0),
-  currency: Joi.string().length(3).uppercase(),
+  currency: usdOnly,
   deposit_cents: Joi.number().integer().min(0),
   deposit_refundable: Joi.boolean(),
   cancellation_window_min: Joi.number().integer().min(0),
@@ -1360,7 +1364,7 @@ const packageSchema = Joi.object({
   name: Joi.string().trim().min(1).max(200).required(),
   sessions_count: Joi.number().integer().min(1).max(1000).required(),
   price_cents: Joi.number().integer().min(0).default(0),
-  currency: Joi.string().length(3).uppercase().default('USD'),
+  currency: usdOnly.default('USD'),
   event_type_id: Joi.string().uuid().allow(null),
   is_active: Joi.boolean().default(true),
   // A client key for the create (not the patch): a retry answers with the package the first attempt made.
@@ -1414,7 +1418,7 @@ const packagePatchSchema = Joi.object({
   name: Joi.string().trim().min(1).max(200),
   sessions_count: Joi.number().integer().min(1).max(1000),
   price_cents: Joi.number().integer().min(0),
-  currency: Joi.string().length(3).uppercase(),
+  currency: usdOnly,
   event_type_id: Joi.string().uuid().allow(null),
   is_active: Joi.boolean(),
 }).min(1);
