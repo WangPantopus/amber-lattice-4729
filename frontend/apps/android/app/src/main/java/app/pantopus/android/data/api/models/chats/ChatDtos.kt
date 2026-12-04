@@ -3,6 +3,7 @@
 package app.pantopus.android.data.api.models.chats
 
 import app.pantopus.android.data.api.models.moments.ChatMomentRefDto
+import app.pantopus.android.data.api.models.money.MoneyCardDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -201,6 +202,11 @@ data class ChatMessageDto(
     @Json(name = "sync_version") val syncVersion: Long? = null,
     /** Incremental recovery can return a minimal tombstone without body or timestamp fields. */
     val deleted: Boolean = false,
+    /**
+     * On a server-written `system` message about money (money loop, Dec 3): the invoice's card, read live for the
+     * viewer. Absent on a socket message and for anyone who is no party to it.
+     */
+    @Json(name = "money_request") val moneyRequest: MoneyCardDto? = null,
 )
 
 /** Body text — API may return canonical `message` or alias `message_text`. */

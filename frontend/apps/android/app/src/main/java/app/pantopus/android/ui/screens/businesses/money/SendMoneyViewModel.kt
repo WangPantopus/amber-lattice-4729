@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.businesses.InvoiceRecipientDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessFinanceRepository
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
+import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.businesses.moneyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -82,9 +83,36 @@ class SendMoneyViewModel
     constructor(
         private val finance: BusinessFinanceRepository,
         private val money: BusinessMoneyRepository,
+        private val team: BusinessTeamRepository,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
-        private val businessId: String = savedStateHandle.get<String>(SEND_MONEY_BUSINESS_ID_KEY).orEmpty()
+        /** The route's business; a host outside the business's screens (its chat with a customer) [bind]s one instead. */
+        private var businessId: String = savedStateHandle.get<String>(SEND_MONEY_BUSINESS_ID_KEY).orEmpty()
+
+        /**
+         * Whether "Set up payouts" may open the payout screen, for a host that [bind]s the business: only its owner may
+         * (`requirePrimaryOwner`). Hosts inside the business's screens pass their own access instead.
+         */
+        private val _boundCanOpenPayouts = MutableStateFlow(false)
+        val boundCanOpenPayouts: StateFlow<Boolean> = _boundCanOpenPayouts.asStateFlow()
+
+        /**
+         * Points the sheet at [id] when the host has no business route (a business's chat with a customer, money loop
+         * Dec 3). A different business starts from an empty draft.
+         */
+        fun bind(id: String) {
+            if (id.isBlank() || id == businessId) return
+            businessId = id
+            resetDraft()
+            _hub.value = SendHubState.Loading
+            _boundCanOpenPayouts.value = false
+            viewModelScope.launch {
+                val access = team.access(id)
+                if (id == businessId) {
+                    _boundCanOpenPayouts.value = (access as? NetworkResult.Success)?.data?.let { it.hasAccess && it.isOwner } == true
+                }
+            }
+        }
 
         private val _hub = MutableStateFlow<SendHubState>(SendHubState.Loading)
         val hub: StateFlow<SendHubState> = _hub.asStateFlow()

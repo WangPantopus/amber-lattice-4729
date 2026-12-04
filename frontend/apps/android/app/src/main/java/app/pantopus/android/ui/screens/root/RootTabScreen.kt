@@ -2711,6 +2711,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val unopenedMail by mailBadgeViewModel.unopened.collectAsStateWithLifecycle()
     // The Mail badge reads its count again whenever the app comes back (mail may have come meanwhile).
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mailBadgeViewModel.refresh() }
+    // "To pay" in the side menu (money loop, Dec 3): its number is read when the app comes back and when the menu opens.
+    val toPayBadge: ToPayBadgeViewModel = hiltViewModel()
+    val toPayCount by toPayBadge.count.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { toPayBadge.refresh() }
     // §1C-b — context-aware navigation drawer, opened from the Hub menu button
     // (repurposed from "open Settings"; Settings now lives as a drawer row).
     val navDrawerState = rememberDrawerState(DrawerValue.Closed)
@@ -3594,6 +3598,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         }
     }
 
+    LaunchedEffect(navDrawerState.targetValue) {
+        if (navDrawerState.targetValue == DrawerValue.Open) toPayBadge.refresh()
+    }
     ModalNavigationDrawer(
         drawerState = navDrawerState,
         gesturesEnabled = navDrawerState.isOpen,
@@ -3637,6 +3644,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     } else {
                         null
                     },
+                toPayCount = toPayCount,
             )
         },
     ) {
@@ -6609,6 +6617,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         sharedFile = skyShareFile(appContext, args.getString(ChildRoutes.CHAT_SHARE_KEY)).takeIf { kind != "ai" },
                         // One-to-one chats with a person only: not a room (group, plan, home), a business chat or the assistant.
                         onSendCard = sendCardTo.takeIf { kind == "person" && args.getString(ChildRoutes.CHAT_IDENTITY_KEY) != "business" },
+                        onOpenBusinessPayouts = { businessId -> navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
+                        onOpenInvoice = { invoiceId -> navController.navigate(ChildRoutes.invoiceDetail(invoiceId)) },
                     )
                 }
                 composable(ChildRoutes.CHAT_SEARCH) {
@@ -9303,6 +9313,8 @@ private fun routeForDrawer(
     val businessId = (context as? NavigationDrawerContext.Business)?.id.orEmpty()
     val homeId = (context as? NavigationDrawerContext.Home)?.id.orEmpty()
     return when (destination) {
+        // "To pay": the received list, retitled (money loop, Dec 3).
+        NavigationDrawerDestination.ToPay -> ChildRoutes.RECEIVED_INVOICES
         NavigationDrawerDestination.MyHomes -> ChildRoutes.MY_HOMES
         NavigationDrawerDestination.MyBusinesses -> ChildRoutes.MY_BUSINESSES
         NavigationDrawerDestination.Connections -> ChildRoutes.CONNECTIONS

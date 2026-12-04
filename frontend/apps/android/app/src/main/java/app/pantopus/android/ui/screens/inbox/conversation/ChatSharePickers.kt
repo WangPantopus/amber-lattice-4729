@@ -50,6 +50,7 @@ import coil.compose.AsyncImage
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@Suppress("LongParameterList", "LongMethod") // One callback per option the sheet offers.
 internal fun ChatAttachSheet(
     onDismiss: () -> Unit,
     onCamera: () -> Unit,
@@ -58,6 +59,8 @@ internal fun ChatAttachSheet(
     onLocation: () -> Unit,
     onGig: () -> Unit,
     onListing: () -> Unit,
+    /** A business's chat with a customer: "Send invoice" (money loop, Dec 3); null leaves it out. */
+    onSendInvoice: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -93,6 +96,18 @@ internal fun ChatAttachSheet(
                     onDismiss()
                     onListing()
                 }.takeIf { LaunchFeatures.marketplace },
+                onSendInvoice?.let { send ->
+                    AttachGridItem(
+                        "Send invoice",
+                        PantopusIcon.ReceiptText,
+                        PantopusColors.businessBg,
+                        PantopusColors.business,
+                        tag = "chatAttach.sendInvoice",
+                    ) {
+                        onDismiss()
+                        send()
+                    }
+                },
             )
         Column(
             modifier =
@@ -128,6 +143,8 @@ private data class AttachGridItem(
     val icon: PantopusIcon,
     val tileColor: Color,
     val iconColor: Color,
+    /** The option's test tag; null: `chatAttachOption_<label>`. */
+    val tag: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -139,7 +156,7 @@ private fun AttachGridOption(item: AttachGridItem) {
                 .width(72.dp)
                 .clip(RoundedCornerShape(Radii.lg))
                 .clickable(onClick = item.onClick)
-                .testTag("chatAttachOption_${item.label}"),
+                .testTag(item.tag ?: "chatAttachOption_${item.label}"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
