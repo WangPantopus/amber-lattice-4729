@@ -6,6 +6,7 @@ import { AUTH_SESSION_CHANGE_KEY, getApiBaseUrl, getAuthToken, onTokenChange, pa
 import type { GigTipTerms, GigTipPreview, GigTipRequest, GigTipProgress, GigTipCheckout } from '@pantopus/api';
 import { ProtectedRecoverySlot, type ProtectedRecoverySnapshot } from '../home/tasks/TaskRecoveryStorage';
 import StripeProvider from './StripeProvider';
+import { parseDollars } from '@/components/money/money';
 import GigPaymentSetup from './GigPaymentSetup';
 
 function sessionMarker() {
@@ -143,7 +144,7 @@ export default function TipModal({ actorId, workerId, recoveryRequestId, gigId, 
     && getAuthToken() === opening.current.token && getApiBaseUrl() === opening.current.origin && sessionMarker() === opening.current.marker
     && latest.current.actorId === opening.current.actorId && latest.current.gigId === opening.current.gigId && latest.current.workerId === opening.current.workerId;
   const retired = invalidated.current || actorId !== opening.current.actorId || gigId !== opening.current.gigId || workerId !== opening.current.workerId;
-  const tipAmount = saved?.value.amountCents ?? selectedPreset ?? (customAmount ? Math.round(parseFloat(customAmount) * 100) : 0);
+  const tipAmount = saved?.value.amountCents ?? selectedPreset ?? (customAmount ? parseDollars(customAmount) ?? 0 : 0);
   const isValid = Number.isSafeInteger(tipAmount) && tipAmount >= 50 && tipAmount <= 99999999;
   const attempted = saved !== null;
   const createdTip = saved ? { paymentId: saved.value.paymentId, amount: saved.value.amountCents } : null;

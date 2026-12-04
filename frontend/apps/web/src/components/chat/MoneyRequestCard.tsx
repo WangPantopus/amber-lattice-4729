@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, HandCoins } from 'lucide-react';
 import * as api from '@pantopus/api';
@@ -49,6 +49,9 @@ export default function MoneyRequestCard({ invoiceId, initial, fallbackText, isM
 }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<null | 'decline' | 'cancel' | 'refund'>(null);
+  // One id for this payment's refund: pressing Refund again after an unclear answer finishes the same refund, as on
+  // the phones, never starts a second request.
+  const refundId = useRef<string | null>(null);
   const query = useQuery({
     queryKey: moneyCardKey(invoiceId),
     queryFn: async () => (await api.money.getCard(invoiceId)).card,
@@ -76,7 +79,7 @@ export default function MoneyRequestCard({ invoiceId, initial, fallbackText, isM
     try {
       const result = kind === 'decline' ? await api.money.declineRequest(invoiceId)
         : kind === 'cancel' ? await api.money.cancelRequest(invoiceId)
-          : await api.money.refundRequest(invoiceId, requestId());
+          : await api.money.refundRequest(invoiceId, (refundId.current ??= requestId()));
       queryClient.setQueryData(moneyCardKey(invoiceId), result.card);
       refreshMoney(queryClient);
       toast.success(kind === 'decline' ? 'Request declined' : kind === 'cancel' ? 'Request cancelled' : 'Refunded');

@@ -16,6 +16,8 @@ export function formatCents(cents: number | null | undefined): string {
  */
 export function parseDollars(input: string): number | null {
   let text = String(input || '').trim().replace(/^\$/, '');
+  // ".50" is fifty cents.
+  if (text.startsWith('.')) text = `0${text}`;
   // A comma is a thousands separator only in whole groups of three ("1,234.50"); one or two digits after a single
   // comma are cents typed on a comma-decimal keypad ("12,50" is $12.50, never $1,250.00); anything else is refused.
   if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(text)) text = text.replace(/,/g, '');

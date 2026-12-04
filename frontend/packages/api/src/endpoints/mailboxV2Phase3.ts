@@ -517,13 +517,32 @@ export async function getWalletTransactions(params?: {
   };
 }
 
+// One withdrawal attempt keeps one request key: a second tap, or a retry within a minute for the same amount, is the
+// same withdrawal on the server, never a second one.
+let pendingWithdrawal: { amountCents: number; key: string; at: number } | null = null;
+function withdrawalKey(amountCents: number): string {
+  const now = Date.now();
+  if (!pendingWithdrawal || pendingWithdrawal.amountCents !== amountCents || now - pendingWithdrawal.at > 60_000) {
+    const fresh = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID()
+      : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+      });
+    pendingWithdrawal = { amountCents, key: fresh, at: now };
+  }
+  return pendingWithdrawal.key;
+}
+
 export async function initiateWithdrawal(data: {
   amount: number;
   method: 'pantopus_credit' | 'bank_transfer' | 'gift_card';
 }): Promise<{ transaction: WalletTransaction; message: string }> {
   // Canonical wallet expects cents; legacy callers send dollars
   const amountCents = Math.round(data.amount * 100);
-  return post('/api/wallet/withdraw', { amount: amountCents });
+  const idempotencyKey = withdrawalKey(amountCents);
+  const res = await post<{ transaction: WalletTransaction; message: string }>('/api/wallet/withdraw', { amount: amountCents, idempotencyKey });
+  if (pendingWithdrawal?.key === idempotencyKey) pendingWithdrawal = null;
+  return res;
 }
 
 // ============ VACATION ENDPOINTS ============

@@ -117,10 +117,8 @@ export default function PricingFields({
                     value={values.currency}
                     onChange={(v) => onPatch({ currency: v })}
                     disabled={disabled}
-                    options={[
-                      { value: "USD", label: "USD" },
-                      { value: "EUR", label: "EUR" },
-                    ]}
+                    // US dollars only: wallets, payouts and refunds are in dollars (the server refuses any other).
+                    options={[{ value: "USD", label: "USD" }]}
                   />
                 </div>
               </div>
