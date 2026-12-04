@@ -31,16 +31,7 @@ struct ReinventedNearMeChip: View {
     var body: some View {
         if !found {
             Button { Task { await ask() } } label: {
-                HStack(spacing: Spacing.s2) {
-                    Icon(.locateFixed, size: 16, strokeWidth: 2, color: Theme.Color.primary600)
-                    Text(asking ? "Finding where you are…" : "See what's near me")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.Color.primary600)
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, Spacing.s2)
-                .background(Capsule().fill(Theme.Color.primary50))
-                .contentShape(Capsule())
+                ReinventedLocateChipLabel(words: asking ? "Finding where you are…" : "See what's near me")
             }
             .buttonStyle(.plain)
             .disabled(asking)
@@ -78,6 +69,37 @@ struct ReinventedNearMeChip: View {
         } else {
             map.fly(ReinventedMapModel.townRegion(around: coordinate), seconds: 0.5)
         }
+    }
+}
+
+/// The chip's look: the locate mark and its words on a tinted capsule.
+private struct ReinventedLocateChipLabel: View {
+    let words: String
+
+    var body: some View {
+        HStack(spacing: Spacing.s2) {
+            Icon(.locateFixed, size: 16, strokeWidth: 2, color: Theme.Color.primary600)
+            Text(words)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.Color.primary600)
+        }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.vertical, Spacing.s2)
+        .background(Capsule().fill(Theme.Color.primary50))
+        .contentShape(Capsule())
+    }
+}
+
+/// "Back to where I am" (founder, 2026-12-04). The list at full height keeps the part of the map the person left it on;
+/// when that is away from their own place, this chip over the list takes the map and the list back there.
+struct ReinventedOwnPlaceChip: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { ReinventedLocateChipLabel(words: "Back to where I am") }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("reinventedPulse.ownPlace")
     }
 }
 

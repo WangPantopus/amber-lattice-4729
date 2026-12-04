@@ -351,23 +351,6 @@ extension ReinventedPulseView {
         }
     }
 
-    /// The area the list follows: the part of the map not under the top line or the sheet, while the sheet rests at peek
-    /// or half; at full (the map covered), in My Atlas or away from Around me, nil: the reach's whole list.
-    private func follow(in geo: GeometryProxy, sideBySide: Bool) {
-        let searched = ReinventedSearchedPlace.shared
-        let open = openArea(in: geo, sideBySide: sideBySide)
-        if let open { searched.lastOpen = open }
-        guard !inAtlas, model.reach == "around", map.shownRegion != nil else {
-            model.follow(nil)
-            return
-        }
-        // At full the map is covered: the reach's whole list, or, while a place is searched, that place (2026-11-29).
-        guard let open else { return model.follow(searched.place == nil ? nil : searched.box) }
-        // Every pin whose picture shows is in the list, its spot under the sheet's edge too.
-        model.follow(openArea(in: geo, sideBySide: sideBySide, pins: true) ?? open)
-        searched.rested(open: open)
-    }
-
     /// The rail of round buttons down the right edge (PHASE-6 A2).
     private var rail: some View {
         ReinventedPulseRail(map: map, filtering: filtering) { showsFilters = true }
@@ -455,7 +438,8 @@ extension ReinventedPulseView {
                 onClearPlace: clearPlace,
                 onOpenAuthor: openAuthor,
                 nearMeMap: map,
-                plansHere: plansHere
+                plansHere: plansHere,
+                onBackToOwnPlace: backToOwnPlace
             )
         }
     }

@@ -3223,3 +3223,14 @@
   gap: 6px;
   margin: 4px 12px 8px;
 }
+/* "Back to where I am" (2026-12-04): kept at the top of a full list left on another part of the map, across the list's
+   own side padding, with the rows scrolling under it. It sticks 4 px up, over the list's top padding, so no row shows
+   above it. */
+.rp-own-place {
+  position: sticky;
+  top: -4px;
+  z-index: 5;
+  margin: 0 -12px;
+  padding: 4px 12px 8px;
+  background: var(--rp-paper);
+}

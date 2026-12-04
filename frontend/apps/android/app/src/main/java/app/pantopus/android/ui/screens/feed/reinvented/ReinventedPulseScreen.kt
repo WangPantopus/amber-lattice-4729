@@ -162,7 +162,9 @@ fun ReinventedPulseScreen(
     var atlas by rememberSaveable { mutableStateOf(false) }
     val atlasState by atlasModel.state.collectAsStateWithLifecycle()
     val atlasHook = rememberAtlasHook(atlas, atlasState, atlasModel) { atlas = it }
-    val searched = rememberSearchedPlace(followModel, state.reach)
+    // A place searched (2026-11-29), or the map left away from the person's own place (2026-12-04): the full list keeps
+    // listing that part of the map.
+    val keepsArea = rememberSearchedPlace(followModel, state.reach) != null || rememberAwayFromOwnPlace(mapModel, followModel)
     // + asks first (the founder, 2026-11-29): a Moment, which disappears, or a Post, which stays. Shared by + and the empty state.
     var choosing by rememberSaveable { mutableStateOf(false) }
     val onAdd = { choosing = true }
@@ -173,8 +175,8 @@ fun ReinventedPulseScreen(
             }
             return@ReinventedPulseScreenList
         }
-        // At full the reach's whole list, unless a place was searched (2026-11-29): then it keeps listing that place.
-        if ((following || searched != null) && state.reach == ReinventedPulseViewModel.AROUND) {
+        // At full the reach's whole list, unless the list keeps the part of the map it last read.
+        if ((following || keepsArea) && state.reach == ReinventedPulseViewModel.AROUND) {
             val clear = { followModel.clearPlace(home = true) }
             val pane = FollowPane(followModel, viewModel, mapModel, watch, windowActions, filtersModel, clear, onAdd)
             ReinventedFollowPane(pane, nowMs, followListState, following, pinPicked, modifier)
@@ -485,7 +487,7 @@ private class FollowPane(
     val actions: ReinventedPulseActions,
     /** Without a place (2026-11-29): the row "2 from your people, without a place ›" opens them. */
     val filters: ReinventedFiltersViewModel,
-    /** ✕ on the place searched (2026-11-29). */
+    /** ✕ on the place searched (2026-11-29), and "Back to where I am" (2026-12-04): the map flies to the person's place. */
     val onClearPlace: () -> Unit = {},
     /** Empty-state "Post here" opens the same Moment/Post chooser as +. */
     val onCreate: () -> Unit = {},
@@ -587,21 +589,26 @@ private fun ReinventedFollowPane(
     // The plans' tickets on the part of the map the list follows: its empty note names them (the list holds none).
     val followNow by pane.follow.state.collectAsStateWithLifecycle()
     val plansHere = reinventedPlansIn(mapNow.items, followNow.box)
-    Box(modifier.pullRefresh(pull)) {
-        ReinventedFollowList(
-            pane.follow,
-            nowMs,
-            listState,
-            listActions,
-            plansHere = plansHere,
-            top =
-                followTop(
-                    searched,
-                    pane.onClearPlace,
-                    strip?.takeIf { !it.isEmpty }?.let { alive -> { ReinventedAliveStrip(alive, stripActions) } },
-                ),
-        )
-        PullRefreshIndicator(false, pull, Modifier.align(Alignment.TopCenter))
+    Column(modifier) {
+        // "Back to where I am" (2026-12-04) stays over the list: the map is covered and no place is searched, so the full
+        // list is here only because the map was left away from the person's own place.
+        if (!mapVisible && searched == null) ReinventedOwnPlaceChip(pane.onClearPlace)
+        Box(Modifier.weight(1f).pullRefresh(pull)) {
+            ReinventedFollowList(
+                pane.follow,
+                nowMs,
+                listState,
+                listActions,
+                plansHere = plansHere,
+                top =
+                    followTop(
+                        searched,
+                        pane.onClearPlace,
+                        strip?.takeIf { !it.isEmpty }?.let { alive -> { ReinventedAliveStrip(alive, stripActions) } },
+                    ),
+            )
+            PullRefreshIndicator(false, pull, Modifier.align(Alignment.TopCenter))
+        }
     }
 }
 
@@ -791,8 +798,11 @@ private fun ReinventedPulseLayout(
         // PHASE-6 B: Around me's list is what the map shows now: at peek and half on a phone, in the open panel when wide.
         val followable = !atlas.on && state.reach == ReinventedPulseViewModel.AROUND
         val searched by followModel.searched.collectAsStateWithLifecycle()
-        // At full, only while a place is searched (2026-11-29): the list keeps the area it last read for it.
-        val followOn = followable && (height != (if (wide) ReinventedHeight.Map else ReinventedHeight.List) || searched != null)
+        // At full, only while a place is searched (2026-11-29) or, on a phone, the map was left away from the person's own
+        // place (2026-12-04): the list keeps the area it last read.
+        val covered = height == (if (wide) ReinventedHeight.Map else ReinventedHeight.List)
+        val away = rememberAwayFromOwnPlace(mapModel, followModel)
+        val followOn = followable && (!covered || searched != null || (!wide && away))
         LaunchedEffect(followOn) { followModel.follow(followOn) }
         ReinventedMapGoesToPerson(mapModel, camera, elsewhere = atlas.on || searched != null)
         val follow = rememberFollowArea(camera, followModel, followOn)
