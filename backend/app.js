@@ -547,6 +547,7 @@ app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)
 app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-friendly)
 app.use('/api/wallet', walletRoutes);          // Wallet/balance
+app.use('/api/money', require('./routes/money')); // Money loop: To pay count, money cards in chats, request emails
 app.use('/api/relationships', relationshipRoutes); // Trust graph (connections)
 app.use('/api/privacy', privacyRoutes);            // Privacy settings & blocks (Identity Firewall)
 app.use('/api/support', supportFeedbackRoutes);    // In-app feedback (Settings → Help)
