@@ -420,6 +420,9 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
     public let actorUserId: String?
     /// A reply to a Moment names it, for the quote above the text (Moments contract "Chat").
     public let moment: ChatMomentRefDTO?
+    /// An invoice's or a person's request's card, read live for the viewer: set only on a
+    /// server-written `system` message whose `metadata.kind` is `money_request` (money loop contract 1a).
+    public let moneyRequest: MoneyCardDTO?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -443,6 +446,7 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         case attachments
         case actorUserId = "actor_user_id"
         case moment
+        case moneyRequest = "money_request"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -471,6 +475,7 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         attachments = try c.decodeIfPresent([ChatAttachmentDTO].self, forKey: .attachments) ?? []
         actorUserId = try c.decodeIfPresent(String.self, forKey: .actorUserId)
         moment = try? c.decodeIfPresent(ChatMomentRefDTO.self, forKey: .moment)
+        moneyRequest = try? c.decodeIfPresent(MoneyCardDTO.self, forKey: .moneyRequest)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -494,6 +499,7 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         try c.encode(attachments, forKey: .attachments)
         try c.encodeIfPresent(actorUserId, forKey: .actorUserId)
         try c.encodeIfPresent(moment, forKey: .moment)
+        try c.encodeIfPresent(moneyRequest, forKey: .moneyRequest)
     }
 
     /// Edit responses carry the changed text, not hydrated files or viewer reactions.
@@ -530,7 +536,8 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
             reactions: reactions,
             attachments: attachments,
             actorUserId: actorUserId,
-            moment: moment
+            moment: moment,
+            moneyRequest: moneyRequest
         )
     }
 
@@ -553,7 +560,8 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         reactions: [ChatReactionSummary] = [],
         attachments: [ChatAttachmentDTO] = [],
         actorUserId: String? = nil,
-        moment: ChatMomentRefDTO? = nil
+        moment: ChatMomentRefDTO? = nil,
+        moneyRequest: MoneyCardDTO? = nil
     ) {
         self.id = id
         self.roomId = roomId
@@ -574,6 +582,7 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         self.attachments = attachments
         self.actorUserId = actorUserId
         self.moment = moment
+        self.moneyRequest = moneyRequest
     }
 }
 

@@ -43,10 +43,11 @@ final class NavigationDrawerViewModelTests: XCTestCase {
         XCTAssertFalse(vm.showsBackToHub)
         XCTAssertEqual(vm.headerTitle, "Personal")
         XCTAssertEqual(vm.headerSubtitle, "Maria Lopez · Your profile")
-        XCTAssertEqual(vm.sections.map(\.overline), ["Manage", "Discover", "Your Stuff", "Settings"])
+        XCTAssertEqual(vm.sections.map(\.overline), [nil, "Manage", "Discover", "Your Stuff", "Settings"])
 
         let slugs = vm.sections.flatMap { $0.items.map(\.slug) }
         XCTAssertEqual(slugs, [
+            "to-pay",
             "my-homes", "my-businesses", "connections", "mailbox", "profile-and-privacy",
             "beacon-updates", "search", "discover-people",
             "my-beacon", "my-listings", "my-pulse", "support-trains", "my-tasks", "my-bids",

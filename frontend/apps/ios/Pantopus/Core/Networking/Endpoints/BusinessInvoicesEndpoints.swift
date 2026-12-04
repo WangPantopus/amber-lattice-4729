@@ -23,14 +23,13 @@ public enum BusinessInvoicesEndpoints {
     }
 
     /// `GET /api/businesses/invoices/received` — route
-    /// `backend/routes/businessMoney.js:97`. Paged list of invoices billed to
-    /// the caller (`sent / viewed / overdue / paid`).
-    public static func receivedInvoices(page: Int = 1, pageSize: Int = 20) -> Endpoint {
-        Endpoint(
-            method: .get,
-            path: "/api/businesses/invoices/received",
-            query: ["page": String(page), "page_size": String(pageSize)]
-        )
+    /// `backend/routes/businessMoney.js:103`. Paged list of invoices billed to
+    /// the caller (`sent / viewed / overdue / paid`). `state` (money loop contract 1b): `owed` (unpaid, oldest due
+    /// first) or `paid` (paid, newest first, including those refunded since); without it, the old list.
+    public static func receivedInvoices(page: Int = 1, pageSize: Int = 20, state: String? = nil) -> Endpoint {
+        var query = ["page": String(page), "page_size": String(pageSize)]
+        if let state { query["state"] = state }
+        return Endpoint(method: .get, path: "/api/businesses/invoices/received", query: query)
     }
 
     /// `POST /api/businesses/invoices/{invoiceId}/quote { tip_cents }` — route

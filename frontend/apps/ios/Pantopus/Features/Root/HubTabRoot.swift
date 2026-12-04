@@ -1302,6 +1302,7 @@ public struct HubTabRoot: View {
         }
         switch destination {
         // Personal
+        case .toPay: return .receivedInvoices
         case .myHomes: return .myHomes
         case .myBusinesses: return .myBusinesses
         case .connections: return .connections(initialTab: nil)

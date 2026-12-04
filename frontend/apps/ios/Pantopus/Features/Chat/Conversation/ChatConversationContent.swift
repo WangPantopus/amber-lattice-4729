@@ -693,6 +693,8 @@ public enum ChatTimelineRow: Identifiable, Sendable, Hashable {
     /// A line the server writes into the room (`message_type: "system"`),
     /// such as a plan's "Alex is on the way": centered, no sender.
     case systemLine(ChatDayDivider)
+    /// An invoice or a person's request, as its live card (money loop).
+    case moneyCard(ChatMoneyCardRow)
 
     public var id: String {
         switch self {
@@ -701,8 +703,28 @@ public enum ChatTimelineRow: Identifiable, Sendable, Hashable {
         case let .broadcastReference(reference): "broadcast_\(reference.id)"
         case let .bubble(bubble): "bubble_\(bubble.id)"
         case let .systemLine(line): "system_\(line.id)"
+        case let .moneyCard(card): "money_\(card.id)"
         }
     }
+}
+
+/// An invoice's or a person's request's card in the thread: on the side of
+/// whoever it came from, drawn from the server's card for this viewer.
+public struct ChatMoneyCardRow: Sendable, Hashable, Identifiable {
+    /// The message's id.
+    public let id: String
+    public let side: ChatMessageSide
+    public let card: MoneyCardDTO
+    public let stamp: String?
+    /// Decline, Cancel or Refund is going through.
+    public let isBusy: Bool
+}
+
+/// What a card's second button asks the server for.
+public enum ChatMoneyCardAction: Sendable, Hashable {
+    case decline
+    case cancel
+    case refund
 }
 
 /// Suggested-prompt chip for the AI welcome card.
