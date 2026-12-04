@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "PackageNaming", "FunctionNaming")
+@file:Suppress("MagicNumber", "PackageNaming", "FunctionNaming", "LongMethod")
 
 package app.pantopus.android.ui.screens.contentdetail
 

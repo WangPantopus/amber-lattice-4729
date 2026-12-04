@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package app.pantopus.android.ui.screens.wallet.personmoney
 
 import androidx.lifecycle.ViewModel
