@@ -175,6 +175,8 @@ private fun lineText(
     val source = line.source
     val url = source?.url?.takeIf { it.isNotBlank() }
     val label = source?.label.orEmpty()
+    // The source's name never breaks across lines ("Federal" / "Highway Administration ↗"), as on web and iPhone.
+    val whole = label.replace(' ', '\u00A0')
     val namedNext = url == null && next?.source?.let { it.url.isNullOrBlank() && it.label == label } == true
     return buildAnnotatedString {
         append(line.text)
@@ -182,11 +184,11 @@ private fun lineText(
             label.isBlank() || namedNext -> Unit
             url != null -> {
                 append(" ")
-                withLink(LinkAnnotation.Clickable(tag = url, styles = SOURCE_LINK) { open(url) }) { append("$label ↗") }
+                withLink(LinkAnnotation.Clickable(tag = url, styles = SOURCE_LINK) { open(url) }) { append("$whole ↗") }
             }
             else -> {
                 append(" ")
-                withStyle(SpanStyle(color = PantopusColors.appTextMuted, fontSize = 12.5.sp)) { append(label) }
+                withStyle(SpanStyle(color = PantopusColors.appTextMuted, fontSize = 12.5.sp)) { append(whole) }
             }
         }
     }
