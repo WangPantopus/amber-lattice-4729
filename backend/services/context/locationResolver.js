@@ -187,7 +187,19 @@ const outcome = async (pending) => {
  * `reads`: prefs() and savedPlace() return a read's reply ({ data, error }) when called; viewing, homes ([occupancy
  * reply, fallback home candidates]) and defaultHome are settled outcomes ({ value } or { error }).
  */
+// The location, with what Today's brief watches for (UserNotificationPreferences.brief_interests) from the same
+// preferences read, so Today's long brief needs no read of its own: `briefInterests` is null when never asked, and left
+// out when that read failed (the brief then reads it itself).
 async function chooseLocation(userId, reads, report) {
+  let prefsRead = null;
+  // A query builder runs its request again on every await: hold the one answer as a promise.
+  const once = { ...reads, prefs: () => { prefsRead = prefsRead || Promise.resolve(reads.prefs()); return prefsRead; } };
+  const location = await chooseFromReads(userId, once, report);
+  const { data, error } = await once.prefs();
+  return error ? location : { ...location, briefInterests: data?.brief_interests ?? null };
+}
+
+async function chooseFromReads(userId, reads, report) {
   // ── Step 1: Read preferences ──
   const { data: prefs, error: prefsErr } = await reads.prefs();
 
@@ -355,7 +367,8 @@ const LOCATION_SQL = `
 select
   (select json_build_object('location_mode', p.location_mode, 'custom_latitude', p.custom_latitude,
      'custom_longitude', p.custom_longitude, 'custom_label', p.custom_label,
-     'daily_briefing_timezone', p.daily_briefing_timezone, 'default_home_id', p.default_home_id)
+     'daily_briefing_timezone', p.daily_briefing_timezone, 'default_home_id', p.default_home_id,
+     'brief_interests', p.brief_interests)
    from "UserNotificationPreferences" p where p.user_id = $1) as prefs,
   (select json_build_object('latitude', v.latitude, 'longitude', v.longitude, 'label', v.label, 'is_pinned', v.is_pinned,
      'type', v.type, 'updated_at', v.updated_at)
@@ -422,7 +435,7 @@ async function apiLocation(userId, report) {
         .maybeSingle()),
       prefs: () => supabaseAdmin
         .from('UserNotificationPreferences')
-        .select('location_mode, custom_latitude, custom_longitude, custom_label, daily_briefing_timezone')
+        .select('location_mode, custom_latitude, custom_longitude, custom_label, daily_briefing_timezone, brief_interests')
         .eq('user_id', userId)
         .maybeSingle(),
       savedPlace: () => supabaseAdmin

@@ -22,7 +22,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
 const { getHubToday, clearHubTodayCache } = require('../services/context/providerOrchestrator');
-const { dayBriefWithin, BRIEF_KIDS } = require('../services/context/dayBrief');
+const { dayBriefWithin, publicBrief, briefStoryIds, BRIEF_KIDS } = require('../services/context/dayBrief');
 const { excludeHiddenLaunchNotifications, isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { UNPROVEN_SOURCES } = require('../utils/homeAccessPolicy');
 const { fastVerified, fastCheckStands, fastVerifyOn, FAST_CHECK_COLUMNS } = require('../utils/homePermissions');
@@ -747,6 +747,15 @@ router.get('/', verifyToken, async (req, res) => {
 // "Top local briefs around you" waits this long at most beside Today's own reads; past it, Today goes without them.
 const LOCAL_BRIEFS_BUDGET_MS = 400;
 
+// `promise`'s answer, or `fallback` once `ms` has passed.
+async function withinBudget(promise, ms, fallback) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(fallback), ms); });
+  const answer = await Promise.race([Promise.resolve(promise).catch(() => fallback), late]);
+  clearTimeout(timer);
+  return answer;
+}
+
 // The person's top one or two Around you stories for their Today location (services/aroundYouService.js localBriefs).
 async function localBriefsFor(userId, point = null) {
   const { localBriefs } = require('../services/aroundYouService');
@@ -765,17 +774,29 @@ async function localBriefsFor(userId, point = null) {
 router.get('/today', verifyToken, async (req, res) => {
   try {
     const { resolveLocation } = require('../services/context/locationResolver');
+    const { todayAround } = require('../services/aroundYouService');
     const located = resolveLocation(req.user.id).catch(() => null);
-    const hub = getHubToday(req.user.id);
-    // Today's long brief (founder, 2026-12-04), read beside Today's own reads and waited for briefly after them.
+    const weatherOut = {};
+    const hub = getHubToday(req.user.id, { weatherOut });
+    // Around you read once for both "Top local briefs around you" and Today's long brief (founder, 2026-12-04).
+    const around = located.then((location) => (location && location.source !== 'none' && location.latitude != null
+      ? todayAround({ latitude: location.latitude, longitude: location.longitude, town: location.town || null, userId: req.user.id })
+      : { localBriefs: [], dayItems: null })).catch(() => ({ localBriefs: [], dayItems: null }));
+    // The brief is read beside Today's own reads and waited for briefly after them; it takes the forecast Today fetched.
     const brief = located.then((location) => (location && location.source !== 'none'
-      ? dayBriefWithin({ userId: req.user.id, location, hub }) : null));
-    const [today, localBriefs, morningBrief] = await Promise.all([
-      hub, located.then((location) => localBriefsFor(req.user.id, location)), brief,
-    ]);
-    // Additive (AYM, and the long brief): apps from before them never read these.
+      ? dayBriefWithin({
+        userId: req.user.id, location, hub, around: around.then((read) => read.dayItems), weather: hub.then(() => weatherOut.weather || null),
+      }) : null));
+    const [today, localBriefs, morningBrief] = await Promise.all([hub, withinBudget(around.then((read) => read.localBriefs), LOCAL_BRIEFS_BUDGET_MS, []), brief]);
+    const shownBrief = today && today.display_mode !== 'hidden' ? morningBrief : null;
+    // A story the brief already lists isn't listed again under it.
+    const listed = briefStoryIds(shownBrief);
     const result = today && typeof today === 'object' && !Array.isArray(today)
-      ? { ...today, local_briefs: localBriefs, morning_brief: today.display_mode === 'hidden' ? null : morningBrief } : today;
+      ? {
+        ...today,
+        local_briefs: (localBriefs || []).filter((story) => !listed.has(story.story_id)).slice(0, 2),
+        morning_brief: publicBrief(shownBrief),
+      } : today;
     // Revalidate on every read (the ETag keeps an unchanged payload cheap): the
     // payload is the viewer's own area and home signals, so a device cache must
     // never hand it to the next account or keep it after an area change. The
