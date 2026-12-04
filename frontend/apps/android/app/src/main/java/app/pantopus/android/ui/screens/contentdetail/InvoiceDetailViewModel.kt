@@ -425,6 +425,10 @@ class InvoiceDetailViewModel
                 )
             }
 
+            /** A person's request can be declined beside Pay; a business's invoice cannot. */
+            private fun declineButton(invoice: BusinessInvoiceDto): ContentDetailDockButton? =
+                ContentDetailDockButton(label = "Decline", icon = PantopusIcon.X).takeIf { invoice.isPersonRequest }
+
             private fun fromSub(person: Boolean): String = if (person) "Person" else "Business"
 
             private fun fromAccent(person: Boolean): ContentDetailParty.Accent =
@@ -674,7 +678,7 @@ class InvoiceDetailViewModel
                     isPayable(invoice.status) ->
                         ContentDetailDock(
                             // A person's request can be declined beside Pay (money loop, Dec 3).
-                            secondary = ContentDetailDockButton(label = "Decline", icon = PantopusIcon.X).takeIf { invoice.isPersonRequest },
+                            secondary = declineButton(invoice),
                             primary = ContentDetailDockButton(label = "Pay $total", icon = PantopusIcon.CreditCard),
                         )
                     else ->
