@@ -123,6 +123,8 @@ function quote(invoice, businessName, { tipCents = 0 } = {}) {
   const out = {
     lines, subtotal_cents: subtotal, tax_cents: tax, tip_cents: tip, total_cents: total, total_text: shared.money(total),
     tips_on: Boolean(invoice.tips_on),
+    // Said under the total (money loop): the payer never pays a fee on top.
+    no_fee_text: `No fee is added. You ${paid ? 'paid' : 'pay'} ${shared.money(total)}${tip > 0 ? ' with your tip' : ''}.`,
   };
   if (invoice.tips_on && !paid) {
     out.tip_choices = tipChoices(subtotal).map((c) => ({

@@ -52,6 +52,7 @@ const payLinks = require('../services/businessMoney/payLinks');
 const customers = require('../services/businessMoney/customers');
 const moneyCards = require('../services/moneyCards');
 const moneyEmails = require('../services/moneyEmails');
+const senderQuote = require('../services/businessMoney/senderQuote');
 const { financialWriteLimiter } = require('../middleware/rateLimiter');
 
 const router = express.Router();
@@ -463,6 +464,42 @@ async function feeEstimate(businessId, soldType, basis, subtotal, taxCents) {
   }
 }
 
+const quoteSchema = Joi.object({
+  recipient_user_id: Joi.string().uuid().allow(null).optional(),
+  gig_id: Joi.string().uuid().allow(null).optional(),
+  line_items: Joi.array().items(Joi.object({
+    description: Joi.string().max(255).allow('').optional(),
+    amount_cents: Joi.number().integer().min(0).required(),
+    quantity: Joi.number().integer().min(1).max(10_000).default(1),
+  })).max(50).default([]),
+  tax_cents: Joi.number().integer().min(0).default(0),
+});
+
+/**
+ * POST /:businessId/invoices/quote — the money said before it is sent (money loop): what the customer pays, what
+ * Pantopus keeps and why, the card fee estimate, what the business gets and when it is paid out, priced as the payment
+ * will be (senderQuote). Nothing saved. Also says whether payouts are set up, so the form can say so first.
+ */
+router.post('/:businessId/invoices/quote', verifyToken, validate(quoteSchema), async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    if (!(await actingFor(req, res, 'finance.manage'))) return;
+    const subtotal = subtotalOf(req.body.line_items || []);
+    const taxCents = Math.min(Number(req.body.tax_cents || 0), subtotal * MAX_TAX_SHARE);
+    if (subtotal + taxCents > invoicePayments.MAX_INVOICE_CENTS) {
+      return res.status(400).json({ error: "An invoice can't come to more than $999,999.99.", code: 'INVOICE_TOO_LARGE' });
+    }
+    const [basis, ready] = await Promise.all([
+      shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, lead: Boolean(req.body.gig_id) }),
+      shared.payoutAccountReady(businessId).then(Boolean),
+    ]);
+    const quote = await senderQuote.senderQuote({ payeeUserId: businessId, amountCents: subtotal, taxCents, basis });
+    res.json({ quote: { ...quote, payouts_ready: ready, payouts_text: ready ? null : 'Set up payouts first.' } });
+  } catch (err) {
+    sendError(res, err, 'Failed to price this invoice', 'Invoice sender quote error');
+  }
+});
+
 /**
  * POST /:businessId/invoices — send a named invoice to a person the business knows. The business must be able to take
  * card payments into its own payout account (W4).
@@ -753,13 +790,18 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
     const { getUserAccess } = require('../utils/businessPermissions');
     const access = await getUserAccess(businessId, req.user.id);
     const can = (perm) => access.permissions.includes(perm);
-    const [payLinksOn, tipsOn, refundsOn, statementOn, ready, business] = await Promise.all([
+    const [payLinksOn, tipsOn, refundsOn, statementOn, ready, business, feeRule] = await Promise.all([
       isFeatureEnabled('business_pay_links', String(businessId)),
       isFeatureEnabled('business_invoice_tips', String(businessId)),
       isFeatureEnabled('business_invoice_refunds', String(businessId)),
       isFeatureEnabled('business_statement', String(businessId)),
       shared.payoutAccountReady(businessId).then(Boolean),
       payLinks.publicBusiness(businessId),
+      // What its customers cost it, in words (money loop): the founding banner and the Money screen say this.
+      senderQuote.feeRule(businessId).catch((err) => {
+        logger.warn('Money hub fee rule skipped', { businessId, error: err.message });
+        return null;
+      }),
     ]);
     res.json({
       can_view: can('finance.view'),
@@ -769,6 +811,7 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
       payouts_ready: ready,
       verified_published: Boolean(business?.verified && business?.published),
       counter_qr_url: payLinksOn && business?.username ? payLinks.counterUrl(business.username) : null,
+      fee_rule: feeRule,
     });
   } catch (err) {
     sendError(res, err, 'Failed to load money settings', 'Money hub error');
