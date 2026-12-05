@@ -566,17 +566,36 @@ final class DeepLinkRouter {
     /// The types a brief or nudge arrives as (phase 2 contract §3.2).
     nonisolated static let assistantNotificationTypes: Set<String> = ["assistant_brief", "assistant_nudge"]
 
-    /// A brief's or nudge's push or row opens the assistant at its message,
-    /// whatever its `link` says: `/assistant?nudge=<id>`, plus the
-    /// conversation its metadata names. Nil for every other type.
-    nonisolated static func assistantPath(type: String?, notificationId: String?, conversationId: String?) -> String? {
-        guard assistantNotificationTypes.contains(type?.lowercased() ?? ""),
-              let notificationId, UUID(uuidString: notificationId) != nil else { return nil }
+    /// A brief's or nudge's push or row opens the assistant at its message:
+    /// `/assistant?nudge=<id>`, plus the conversation its metadata names. A
+    /// brief with no action cards links to Today (`pantopus://today`, Today's
+    /// long brief, 2026-12-04) and opens the Today tab. Nil for every other type.
+    nonisolated static func assistantPath(
+        type: String?,
+        notificationId: String?,
+        conversationId: String?,
+        link: String? = nil
+    ) -> String? {
+        let type = type?.lowercased() ?? ""
+        guard assistantNotificationTypes.contains(type) else { return nil }
+        if type == "assistant_brief", let link, opensToday(link) { return "/today" }
+        guard let notificationId, UUID(uuidString: notificationId) != nil else { return nil }
         var path = "/assistant?nudge=\(notificationId.lowercased())"
         if let conversationId, UUID(uuidString: conversationId) != nil {
             path += "&conversation=\(conversationId.lowercased())"
         }
         return path
+    }
+
+    /// `pantopus://today`, `/today` or `/app/today`: the Today tab itself.
+    private nonisolated static func opensToday(_ link: String) -> Bool {
+        var path = link.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for prefix in ["pantopus://", "/app/", "/"] where path.hasPrefix(prefix) {
+            path = String(path.dropFirst(prefix.count))
+            break
+        }
+        if path.hasSuffix("/") { path.removeLast() }
+        return path == "today"
     }
 
     static func normalizeIncoming(_ path: String) -> String {

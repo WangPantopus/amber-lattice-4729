@@ -1453,11 +1453,15 @@ object DeepLinkRouter {
 
     /** Briefs and nudges: the notification types the assistant sends first (AI assistant phase 2 contract §3.2). */
     private val ASSISTANT_NOTIFICATION_TYPES = setOf("assistant_brief", "assistant_nudge")
+    private const val ASSISTANT_BRIEF_TYPE = "assistant_brief"
+    private const val TODAY_LINK = "pantopus://today"
 
     /**
      * A brief or nudge (a push or a notification row) opens the assistant at its message, whatever its stored link
      * says (AI assistant phase 2 contract §8.3): `pantopus://assistant?nudge=<notificationId>`, with
-     * `&conversation=<id>` when the notification names the conversation it was added to. Null for other types.
+     * `&conversation=<id>` when the notification names the conversation it was added to. Null for other types. The
+     * one exception: a morning brief with no action cards links to Today (`pantopus://today`, 2026-12-04), and opens
+     * the Today tab, where the long brief is.
      */
     fun assistantNotificationPath(
         type: String?,
@@ -1466,7 +1470,9 @@ object DeepLinkRouter {
         conversationId: String? = null,
     ): String? {
         if (type?.lowercase() !in ASSISTANT_NOTIFICATION_TYPES) return null
-        val linked = link?.let { resolveString(Paths.normalizeIncoming(it)) as? Destination.Assistant }
+        val resolved = link?.let { resolveString(Paths.normalizeIncoming(it)) }
+        if (type.equals(ASSISTANT_BRIEF_TYPE, ignoreCase = true) && resolved == Destination.TodayTab) return TODAY_LINK
+        val linked = resolved as? Destination.Assistant
         val nudgeId = notificationId?.takeIf(MAIL_UUID::matches) ?: linked?.nudgeId
         val conversation = conversationId?.takeIf(MAIL_UUID::matches) ?: linked?.conversationId
         val query = listOfNotNull(nudgeId?.let { "nudge=$it" }, conversation?.let { "conversation=$it" }).joinToString("&")

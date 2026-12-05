@@ -62,6 +62,7 @@ import { AroundYouPanel, TodayHalfSwitch } from '@/components/hub/AroundYou';
 import AroundYouView, { AroundYouLoading, useWideLayout } from '@/components/hub/around-you/AroundYouView';
 import { useTodayHalfHint } from '@/components/hub/around-you/TodayHalfHint';
 import TopicsButton from '@/components/hub/around-you/TopicsButton';
+import TodayDayBrief from '@/components/hub/TodayDayBrief';
 import LocalBriefs from '@/components/hub/around-you/LocalBriefs';
 import StoryReader from '@/components/hub/around-you/StoryReader';
 import { townOf } from '@/components/hub/around-you/AroundYouMagazine';
@@ -719,8 +720,16 @@ export default function HubTodayPage() {
                 </div>
               )}
 
+              {/* Today's long brief (2026-12-04) in place of the summary; the summary when the server has none */}
+              {briefing.morning_brief?.groups?.length ? (
+                <TodayDayBrief
+                  brief={briefing.morning_brief}
+                  onSaved={() => { void queryClient.invalidateQueries({ queryKey: queryKeys.hubToday() }); }}
+                />
+              ) : null}
+
               {/* Summary */}
-              {briefing.summary && !repeatsCondition(briefing.summary, briefing.weather?.condition_label) && (
+              {!briefing.morning_brief?.groups?.length && briefing.summary && !repeatsCondition(briefing.summary, briefing.weather?.condition_label) && (
                 <p className="px-5 pb-4 text-[15px] leading-relaxed text-app-text">
                   {briefing.summary}
                 </p>

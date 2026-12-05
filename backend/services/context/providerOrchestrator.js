@@ -258,6 +258,8 @@ function withinProviderBudget(promise, ms, provider) {
  *   past it counts as a failed provider in this payload (meta.partial_failures),
  *   and its request keeps running to fill the provider cache for the next read.
  *   Omitted: each waits for its provider's own timeout.
+ * @param {object} [options.weatherOut]  Set to `{}` to get the forecast this read fetched as `weatherOut.weather`
+ *   (hourly and daily included); left unset when the answer came from the memo.
  * @param {boolean} [options.householdContext=true]  false for a caller that shows only the providers' blocks (Place
  *   reads weather, air quality, alerts, location, fetched_at and meta): the person's household records and the
  *   address calendar, which only feed the signals and summary, aren't read, nor is the Home anchor rechecked for
@@ -330,6 +332,9 @@ async function getHubToday(userId, options = {}) {
 
   // Unwrap results with fallback defaults
   const weather = weatherResult.status === 'fulfilled' ? weatherResult.value : null;
+  // The whole forecast for a caller that wants it beside this payload (Today's long brief reads the hours ahead), so it
+  // isn't read from the provider cache twice. A memoized answer fetched nothing, and leaves it unset.
+  if (options.weatherOut && typeof options.weatherOut === 'object') options.weatherOut.weather = weather;
   const aqi = aqiResult.status === 'fulfilled' ? aqiResult.value : null;
   const alerts = alertsResult.status === 'fulfilled' ? alertsResult.value : null;
   let internal = internalResult.status === 'fulfilled' ? internalResult.value : {

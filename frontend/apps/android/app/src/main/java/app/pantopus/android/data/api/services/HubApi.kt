@@ -2,6 +2,7 @@ package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.hub.BriefingDeliveryResponse
 import app.pantopus.android.data.api.models.hub.HubDiscoveryResponse
+import app.pantopus.android.data.api.models.hub.HubTodayBriefResponse
 import app.pantopus.android.data.api.models.hub.HubTodayPayload
 import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import okhttp3.RequestBody
@@ -28,6 +29,16 @@ interface HubApi {
      */
     @GET("api/hub/today")
     suspend fun todayDetail(): HubTodayPayload
+
+    /**
+     * `GET /api/hub/today/brief`: Today's long brief alone, for the Today tab (a fraction of `GET /api/hub/today`), about
+     * the place the tab shows: [homeId] for a home, [savedPlaceId] for a saved place (one of them; null is left out).
+     */
+    @GET("api/hub/today/brief")
+    suspend fun todayBrief(
+        @Query("home_id") homeId: String?,
+        @Query("saved_place_id") savedPlaceId: String?,
+    ): HubTodayBriefResponse
 
     /**
      * `GET /api/hub/briefings/:id` — a stored Morning/Evening Briefing

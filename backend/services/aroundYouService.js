@@ -51,7 +51,7 @@ const {
   PAGE_SIZE, chunks, decodeCursor, archiveIds, talkedIds, listFacts, conversations,
 } = require('./aroundYou/lists');
 const { recordFunnelEvent } = require('./funnelEvents');
-const { clusterSections } = require('./aroundYou/clusterer');
+const { clusterSections, roadOf, eventEnd, eventPlace, eventTitle } = require('./aroundYou/clusterer');
 const {
   editionFor, magazineFor, editionPostIds, frontIds, mutedFrom, listStories, readStory, topLocal, eagerCandidates,
   quakeMagnitude, quakeId, epicenterIn, QUAKE_PLACED_FROM,
@@ -530,6 +530,7 @@ async function readPage(regions, geo = null) {
     // The posts on the first page (Earlier leaves them out) and the coming events, soonest first.
     shownIds: sections.flatMap((section) => section.items.map((item) => item.post_id)),
     eventIds: (all.find((section) => section.id === 'events')?.items || []).map((item) => item.post_id),
+    briefItems: briefItemsOf(all, rowsById, regions, storyOfItem),
     edition,
     lists: [
       { id: ALL, title: 'All' },
@@ -537,6 +538,76 @@ async function readPage(regions, geo = null) {
       ...TOPICS.filter((topic) => topicsNow.has(topic.id)),
     ],
   };
+}
+
+// ── Today's brief (founder, December 4, 2026) ──────────────────────────────────────────────────────────────────
+// What the long brief on Today's At home reads from a place's page (services/context/dayBrief.js): its calendar events
+// with their place and the calendar's own description, road work, alerts, and the school districts' own stories (a
+// source with the topic 'kids'). Each keeps its link. Read from the same cached page; never sent to the apps as is.
+const BRIEF_STORY_SECTIONS = new Set(['headlines', 'around_town', 'more']);
+// "Top local briefs around you": read one more than Today shows, so one the brief already lists can be left out.
+const TODAY_LOCAL_BRIEFS = 3;
+const MAX_BRIEF_ITEMS = 60;
+
+// The calendar's description: the row body's second paragraph (feeds/ical.js), as plain text.
+function eventDescription(row) {
+  const parts = String(row?.raw_body || '').split(/\n\s*\n/);
+  const text = parts.slice(1).join(' ').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return text || null;
+}
+
+function briefItemsOf(sections, rowsById, regions, storyOfItem = new Map()) {
+  const out = [];
+  for (const section of sections) {
+    for (const item of section.items) {
+      const row = rowsById.get(item.id);
+      if (!row || !item.url) continue;
+      const region = regions[item._region] || regions[0];
+      const base = {
+        id: item.id,
+        post_id: item.post_id || null,
+        section: section.id,
+        kind: item._kind || null,
+        url: item.url,
+        source: item._outlet || item.source || null,
+        topics: item._topics || [],
+        seen_at: item.seen_at || null,
+        time_zone: region?.timezone || null,
+        // The story it belongs to: "Top local briefs around you" leaves out a story the brief already lists.
+        story_id: storyOfItem.get(item.id) || null,
+      };
+      if (section.id === 'events') {
+        out.push({
+          ...base,
+          name: eventTitle(item._title || item.title),
+          // The row's title says the time ("… · Friday, Dec 4, 5:15 PM"); a day without one is an all-day event.
+          all_day: !/\d(?::\d\d)?\s?[AP]M\b/i.test(String(item._title || item.title).split(' · ').slice(-1)[0] || ''),
+          starts_at: Number.isFinite(item._starts) ? new Date(item._starts).toISOString() : null,
+          ends_at: eventEnd(row, region?.timezone || 'America/Los_Angeles'),
+          under_way: Boolean(item._underWay),
+          place: eventPlace(row),
+          description: eventDescription(row),
+        });
+      } else if (section.id === 'roads') {
+        const road = roadOf(item, row, region);
+        out.push({
+          ...base,
+          name: road.name,
+          route: road.route || null,
+          impact: road.impact || null,
+          window: road.window || null,
+          starts_at: road.action?.starts_at || null,
+          ends_at: road.action?.ends_at || null,
+        });
+      } else if (section.id === 'alerts') {
+        out.push({ ...base, name: item._title || item.title, summary: item.summary || null });
+      } else if (BRIEF_STORY_SECTIONS.has(section.id) && item._sourceTopic === 'kids') {
+        out.push({ ...base, name: item._title || item.title, published_at: row.published_at || item.seen_at || null });
+      }
+      if (out.length >= MAX_BRIEF_ITEMS) return out;
+    }
+  }
+  return out;
 }
 
 // The page for these regions, from the cache or read once however many ask at the same time.
@@ -832,6 +903,64 @@ async function localBriefs({ latitude, longitude, userId = null, town = null, co
   }
 }
 
+// The brief's items for a page and a viewer's filters: hidden posts left out, and Legistar meetings when Politics is muted.
+function briefItemsFor(page, filters) {
+  const muted = mutedFrom(filters);
+  const hidden = filters?.hiddenPostIds || new Set();
+  return (page.briefItems || []).filter((item) => !(item.post_id && hidden.has(item.post_id))
+    && !(item.kind === 'legistar' && muted.has('politics')));
+}
+
+// The place's page and the viewer's filters for a point, read once: null when Around you is off or has no region there.
+async function pageFor({ latitude, longitude, userId }) {
+  if (!aroundYouEnabled()) return null;
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+  if (!hasUsableCoordinates(lat, lng)) return null;
+  const around = await resolveAround({ latitude: lat, longitude: lng }).catch(async () => ({
+    geo: null, regions: coveringRegions(await activeRegions(), lat, lng),
+  }));
+  if (!around.regions.length) return null;
+  const [page, filters] = await Promise.all([regionPage(around.regions, around.geo), viewerFilters(userId)]);
+  return page.available ? { page, filters } : null;
+}
+
+/**
+ * Today's brief's facts from Around you for a point (services/context/dayBrief.js): { area, items }. null when Around
+ * you is off, has no region for the point or can't be read.
+ */
+async function dayItems({ latitude, longitude, userId = null }) {
+  try {
+    const read = await pageFor({ latitude, longitude, userId });
+    return read ? { area: read.page.area, items: briefItemsFor(read.page, read.filters) } : null;
+  } catch (err) {
+    logger.warn('Around you facts for the brief could not be read', { error: err.message });
+    return null;
+  }
+}
+
+/**
+ * What GET /api/hub/today reads from Around you, in one read of the place, its page and the viewer's filters:
+ * { localBriefs: "Top local briefs around you" (as localBriefs), dayItems: the long brief's facts (as dayItems) }.
+ */
+async function todayAround({ latitude, longitude, userId = null, town = null }) {
+  try {
+    const read = await pageFor({ latitude, longitude, userId });
+    if (!read) return { localBriefs: [], dayItems: null };
+    const { page, filters } = read;
+    const localBriefs = page.edition ? topLocal(page.edition, {
+      muted: mutedFrom(filters),
+      town: typeof town === 'string' ? town : null,
+      hiddenPostIds: filters?.hiddenPostIds || new Set(),
+      count: TODAY_LOCAL_BRIEFS,
+    }) : [];
+    return { localBriefs, dayItems: { area: page.area, items: briefItemsFor(page, filters) } };
+  } catch (err) {
+    logger.warn('Around you could not be read for Today', { error: err.message });
+    return { localBriefs: [], dayItems: null };
+  }
+}
+
 /**
  * What a route passes on from its request: which list (`list`) and where it continues (`before`), from the query of
  * a GET or the body of the area's POST. Anything else is the first page.
@@ -1062,5 +1191,5 @@ function resetAroundYouCache() {
 
 module.exports = {
   aroundYou, archivePass, listQuery, resetAroundYouCache, buildSections, coveringRegions, postIdFor, pictures, EMPTY,
-  storyDetail, readPosts, localBriefs, eagerBriefs, placeQuakes,
+  storyDetail, readPosts, localBriefs, dayItems, todayAround, eagerBriefs, placeQuakes,
 };

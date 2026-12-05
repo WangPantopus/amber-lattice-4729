@@ -319,11 +319,12 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         let taskPath = HomeTaskNotificationRoute.pushPath(userInfo)
         let homeId = userInfo["homeId"] as? String ?? userInfo["home_id"] as? String
         let taskId = userInfo["taskId"] as? String ?? userInfo["task_id"] as? String
-        // A brief or nudge opens the assistant at its message (AI assistant phase 2).
+        // A brief or nudge opens the assistant at its message (AI assistant phase 2); a brief linked to Today, Today.
         let assistantPath = DeepLinkRouter.assistantPath(
             type: type,
             notificationId: userInfo["notificationId"] as? String ?? userInfo["notification_id"] as? String,
-            conversationId: userInfo["conversation_id"] as? String
+            conversationId: userInfo["conversation_id"] as? String,
+            link: userInfo["link"] as? String
         )
         let deepLink = assistantPath
             ?? HomeTaskNotificationRoute.pushPath(userInfo)

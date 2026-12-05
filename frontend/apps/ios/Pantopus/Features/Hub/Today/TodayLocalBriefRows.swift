@@ -103,29 +103,47 @@ struct TodayLocalBriefRows: View {
 /// the magazine.
 struct TodayLocalBriefsCard: View {
     let magazine: AroundYouMagazineModel
+    /// Today's long brief ("Your day", 2026-12-04), first in the card, as the web draws it above the briefs.
+    var dayBrief: TodayDayBriefModel?
 
     private var briefs: [AroundYouLocalBriefDTO] {
         let front = (magazine.lead.map { [$0] } ?? []) + magazine.stories
-        return front.prefix(2).map(AroundYouLocalBriefDTO.init(card:))
+        // A story the brief above lists isn't shown twice.
+        let listed: Set<String> = dayBrief?.shows == true ? dayBrief?.listedStoryIds ?? [] : []
+        return front.filter { !listed.contains($0.id.lowercased()) }.prefix(2).map(AroundYouLocalBriefDTO.init(card:))
     }
 
     var body: some View {
         let briefs = briefs
-        if !briefs.isEmpty {
+        let showsDay = dayBrief?.shows == true
+        if !briefs.isEmpty || showsDay {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Top local briefs around you", style: .overline)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Leaves out your muted topics")
-                        .scaledFont(12, relativeTo: .caption)
-                        .foregroundStyle(Theme.Color.appTextMuted)
+                if let dayBrief, showsDay {
+                    TodayDayBriefSection(model: dayBrief)
+                    if !briefs.isEmpty {
+                        Rectangle()
+                            .fill(Theme.Color.appBorder)
+                            .frame(height: 1)
+                            .padding(.top, dayBrief.asking ? -Spacing.s3 : 0)
+                    }
                 }
-                .padding(.horizontal, Spacing.s3)
-                .padding(.top, Spacing.s3)
-                TodayLocalBriefRows(briefs: briefs, showsNote: false)
+                if !briefs.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Top local briefs around you", style: .overline)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Leaves out your muted topics")
+                            .scaledFont(12, relativeTo: .caption)
+                            .foregroundStyle(Theme.Color.appTextMuted)
+                    }
+                    .padding(.horizontal, Spacing.s3)
+                    .padding(.top, showsDay ? 0 : Spacing.s3)
+                    TodayLocalBriefRows(briefs: briefs, showsNote: false)
+                }
             }
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+            // The question's shaded block reaches the card's edges.
+            .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
             .padding(.top, Spacing.s6)
             .accessibilityElement(children: .contain)
