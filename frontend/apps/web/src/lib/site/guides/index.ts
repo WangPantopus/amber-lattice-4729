@@ -13,6 +13,9 @@ import { householdTasks } from './household-tasks';
 import { getTogether } from './get-together';
 import { christmasCard } from './christmas-card';
 import { proofOfAddress } from './proof-of-address';
+import { wildfireRisk } from './wildfire-risk';
+import { earthquakeRisk } from './earthquake-risk';
+import { drinkingWater } from './drinking-water';
 
 export type { Guide, GuideBlock, GuideQuestion, GuideSection, GuideSource } from './types';
 
@@ -21,6 +24,9 @@ export const GUIDES: Guide[] = [
   beforeBuying,
   floodZone,
   radonZone,
+  wildfireRisk,
+  earthquakeRisk,
+  drinkingWater,
   taxAppeal,
   homesteadExemption,
   propertyRecord,

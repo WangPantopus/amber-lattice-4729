@@ -50,8 +50,10 @@ export function newsCursor(value: string | string[] | undefined): string | null 
   return one && CURSOR.test(one) ? one : false;
 }
 
+export const newsStatePath = (state: string) => `${NEWS_PATH}/${state}`;
 export const newsHubPath = (state: string, city: string) => `${NEWS_PATH}/${state}/${city}`;
 export const newsStoryPath = (state: string, city: string, slug: string) => `${NEWS_PATH}/${state}/${city}/${slug}`;
+export const newsStateSlug = (state: NewsState) => state.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 /** Where a story's page is: its state, its place's part of the address, its slug, its path and its canonical link. */
 export interface NewsStoryWhere {
@@ -199,6 +201,17 @@ export function hubPathsOf(sitemap: PublicNewsSitemap | null): Set<string> | nul
   return sitemap ? new Set(sitemap.hubs.map((hub) => hub.path.replace(/\/+$/, ''))) : null;
 }
 
+/** Two-letter lowercase state codes that have at least one public news hub (for linking /news/<state>). */
+export function stateCodesOf(sitemap: PublicNewsSitemap | null): Set<string> | null {
+  if (!sitemap) return null;
+  const codes = new Set<string>();
+  for (const hub of sitemap.hubs) {
+    const parsed = newsHubOf(hub.path);
+    if (parsed) codes.add(parsed.state.code);
+  }
+  return codes;
+}
+
 // ── Breadcrumbs ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** A breadcrumb step; `path` is null for a place without its own page yet. */
@@ -209,12 +222,21 @@ export interface NewsCrumb {
 
 const linked = (path: string, hubs: Set<string> | null) => (!hubs || hubs.has(path) ? path : null);
 
+function stateHubLink(stateCode: string, hubs: Set<string> | null): string | null {
+  if (!hubs) return newsStatePath(stateCode);
+  const prefix = `${NEWS_PATH}/${stateCode}/`;
+  for (const path of hubs) {
+    if (path.startsWith(prefix)) return newsStatePath(stateCode);
+  }
+  return null;
+}
+
 /** Home › News › Washington › Vancouver: a story's place, each step linked when its page exists. */
 export function storyCrumbs(where: NewsStoryWhere, story: Pick<StoryCard, 'place_label'>, hubs: Set<string> | null): NewsCrumb[] {
   const crumbs: NewsCrumb[] = [
     { name: 'Home', path: '/' },
     { name: 'News', path: NEWS_PATH },
-    { name: where.state.name, path: linked(newsHubPath(where.state.code, STATEWIDE), hubs) },
+    { name: where.state.name, path: stateHubLink(where.state.code, hubs) },
   ];
   if (where.city !== STATEWIDE) {
     crumbs.push({ name: placeName(where.state, where.city, story.place_label), path: linked(newsHubPath(where.state.code, where.city), hubs) });
@@ -225,11 +247,26 @@ export function storyCrumbs(where: NewsStoryWhere, story: Pick<StoryCard, 'place
 /** Home › News › Washington › Vancouver for a place's own page (the last step is the page itself). */
 export function hubCrumbs(state: NewsState, city: string, placeLabel: string, hubs: Set<string> | null): NewsCrumb[] {
   const crumbs: NewsCrumb[] = [{ name: 'Home', path: '/' }, { name: 'News', path: NEWS_PATH }];
-  if (city === STATEWIDE) return [...crumbs, { name: state.name, path: newsHubPath(state.code, STATEWIDE) }];
+  if (city === STATEWIDE) {
+    return [
+      ...crumbs,
+      { name: state.name, path: stateHubLink(state.code, hubs) },
+      { name: `Across ${state.name}`, path: newsHubPath(state.code, STATEWIDE) },
+    ];
+  }
   return [
     ...crumbs,
-    { name: state.name, path: linked(newsHubPath(state.code, STATEWIDE), hubs) },
+    { name: state.name, path: stateHubLink(state.code, hubs) },
     { name: placeName(state, city, placeLabel), path: newsHubPath(state.code, city) },
+  ];
+}
+
+/** Home › News › Washington for a state's own news hub page. */
+export function stateCrumbs(state: NewsState): NewsCrumb[] {
+  return [
+    { name: 'Home', path: '/' },
+    { name: 'News', path: NEWS_PATH },
+    { name: state.name, path: newsStatePath(state.code) },
   ];
 }
 
@@ -264,13 +301,29 @@ export function newsStoryDescription(data: PublicNewsStory): string {
   return summarizeText(fromBrief.length >= 60 ? fromBrief : data.story.dek || fromBrief || data.story.headline, 155);
 }
 
-/** A title for a search result: the headline cut near 60 characters at a word ("…"), the full one stays in the page. */
-export function newsTitleOf(headline: string): string {
-  const max = 62;
+/** A title for a search result: the headline cut near `max` characters at a word ("…"), the full one stays in the page. */
+export function newsTitleOf(headline: string, max = 62): string {
   if (headline.length <= max) return headline;
   const cut = headline.slice(0, max);
   const at = cut.lastIndexOf(' ');
-  return `${(at > 36 ? cut.slice(0, at) : cut).replace(/[\s,;:.–—-]+$/u, '')}…`;
+  const floor = Math.max(24, Math.floor(max * 0.58));
+  return `${(at > floor ? cut.slice(0, at) : cut).replace(/[\s,;:.–—-]+$/u, '')}…`;
+}
+
+/**
+ * Local-search-optimized `<title>` for a story page: appends the place name ("— Vancouver, WA") when the headline
+ * doesn't already name the town or place, keeping total length crisp before " | Pantopus".
+ */
+export function newsSeoTitle(headline: string, placeLabel?: string | null): string {
+  const place = (placeLabel ?? '').trim();
+  const town = townOfLabel(place);
+  if (!place) return `${newsTitleOf(headline)} | Pantopus`;
+  const lower = headline.toLowerCase();
+  const alreadyNamed = (town.length >= 3 && lower.includes(town.toLowerCase())) || lower.includes(place.toLowerCase());
+  if (alreadyNamed) return `${newsTitleOf(headline)} | Pantopus`;
+  const suffix = ` — ${place}`;
+  const budget = Math.max(36, 68 - suffix.length);
+  return `${newsTitleOf(headline, budget)}${suffix} | Pantopus`;
 }
 
 /** The share pictures of a story in the shapes Google asks for with an article (16:9, 4:3, 1:1). */
@@ -314,9 +367,19 @@ export function newsStoryMetadata(data: PublicNewsStory, where: NewsStoryWhere):
     // Safari's app banner opens the story's post, a link every store app routes (CONTRACT §3.6).
     appArgument: buildPostAppUrl(story.post_id),
   });
+  const hubFeedUrl = `${SITE_URL}${newsHubPath(where.state.code, where.city)}/feed.xml`;
   return {
     ...base,
-    title: { absolute: `${newsTitleOf(story.headline)} | Pantopus` },
+    title: { absolute: newsSeoTitle(story.headline, story.place_label) },
+    alternates: {
+      ...base.alternates,
+      types: {
+        'application/rss+xml': [
+          { url: hubFeedUrl, title: `${story.place_label} Local News — Pantopus` },
+          { url: `${SITE_URL}/news/feed.xml`, title: 'Pantopus Local News' },
+        ],
+      },
+    },
     robots: {
       index: true,
       follow: true,
@@ -347,16 +410,22 @@ const WEBSITE_NODE = {
   '@id': WEBSITE_ID,
   url: SITE_URL,
   name: 'Pantopus',
+  alternateName: ['Pantopus', 'pantopus.com', 'Pantopus News'],
   publisher: { '@id': ORGANIZATION_ID },
 };
 
-/** Pantopus, once in a page's graph, for everything there to name by its @id. */
+/** Pantopus as publisher and NewsMediaOrganization, once in a page's graph, for every node to reference by @id. */
 const ORGANIZATION_NODE = {
-  '@type': 'Organization',
+  '@type': ['Organization', 'NewsMediaOrganization'],
   '@id': ORGANIZATION_ID,
   name: 'Pantopus',
+  legalName: 'Pantopus, Inc.',
   url: SITE_URL,
   logo: { '@type': 'ImageObject', url: `${SITE_URL}/icon-512.png`, width: 512, height: 512 },
+  publishingPrinciples: `${SITE_URL}/news#how-briefs-work`,
+  correctionsPolicy: `${SITE_URL}/contact`,
+  masthead: `${SITE_URL}/about`,
+  areaServed: { '@type': 'Country', name: 'United States' },
 };
 
 /** "2026-12-20" in the event's own time zone, for an all-day event. */
@@ -422,20 +491,55 @@ function serverFields(ld: Record<string, unknown> | null): Record<string, unknow
   return Object.fromEntries(SERVER_FIELDS.filter((key) => plain(ld[key])).map((key) => [key, ld[key]]));
 }
 
-/** Where the story is: the server's place (a street, a park: never a home) with its point, else the story's town. */
-function contentLocation(data: PublicNewsStory) {
+/** Where the story is: the server's place (a street, a park: never a home) with PostalAddress & geo when present. */
+function contentLocation(data: PublicNewsStory, where: NewsStoryWhere) {
   const place = data.json_ld?.contentLocation as { '@type'?: unknown; name?: unknown; geo?: { latitude?: unknown; longitude?: unknown } } | undefined;
-  if (!place || place['@type'] !== 'Place' || typeof place.name !== 'string' || !place.name.trim()) {
-    return { '@type': 'Place', name: data.story.place_label };
-  }
-  const latitude = Number(place.geo?.latitude);
-  const longitude = Number(place.geo?.longitude);
+  const placeText = place && place['@type'] === 'Place' && typeof place.name === 'string' && place.name.trim()
+    ? place.name.trim()
+    : data.story.place_label;
+  const latitude = Number(place?.geo?.latitude);
+  const longitude = Number(place?.geo?.longitude);
   const point = Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
+  const town = where.city === STATEWIDE ? null : placeName(where.state, where.city, data.story.place_label);
   return {
     '@type': 'Place',
-    name: place.name.trim(),
+    name: placeText,
+    address: {
+      '@type': 'PostalAddress',
+      ...(town ? { addressLocality: town } : {}),
+      addressRegion: where.state.code.toUpperCase(),
+      addressCountry: 'US',
+    },
     ...(point ? { geo: { '@type': 'GeoCoordinates', latitude, longitude } } : {}),
   };
+}
+
+/** Count visible brief words on the web side too, so older servers still produce wordCount. */
+function storyWordCount(data: PublicNewsStory): number {
+  const parts: string[] = [data.story.headline, data.story.dek ?? ''];
+  if (data.brief?.in_15_seconds?.length) parts.push(...data.brief.in_15_seconds);
+  if (data.brief?.sections?.length) {
+    for (const sec of data.brief.sections) {
+      if (sec.heading) parts.push(sec.heading);
+      if (sec.paragraphs?.length) parts.push(...sec.paragraphs);
+    }
+  }
+  const clean = parts.join(' ').replace(/\[\d{1,3}\]/g, ' ').trim();
+  return clean ? clean.split(/\s+/).filter(Boolean).length : 0;
+}
+
+/** Local keywords built from the story's own place, state and topic. */
+function storyKeywords(data: PublicNewsStory, where: NewsStoryWhere): string[] {
+  const town = where.city === STATEWIDE ? null : placeName(where.state, where.city, data.story.place_label);
+  const items = [
+    data.story.place_label,
+    town,
+    where.state.name,
+    data.story.topic_label,
+    town ? `${town} local news` : `${where.state.name} news`,
+    'local news',
+  ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+  return [...new Set(items)];
 }
 
 /**
@@ -451,8 +555,9 @@ export function newsStoryModified(data: PublicNewsStory): string {
 
 /**
  * A story page's structured data, one connected graph: the NewsArticle (Pantopus as author and publisher by its
- * @id, based on and citing every source at its outlet, about its place), the page with its share picture and
- * breadcrumb, and an Event when the story asks people to an event or a hearing.
+ * @id, based on and citing every source at its outlet, about its place with PostalAddress & geo, speakable, wordCount,
+ * keywords, public local comments & interaction counts), the page with its share picture and breadcrumb, and an Event
+ * when the story asks people to an event or a hearing.
  */
 export function newsStoryLd(data: PublicNewsStory, where: NewsStoryWhere, crumbs: NewsCrumb[]) {
   const { story, brief } = data;
@@ -464,6 +569,18 @@ export function newsStoryLd(data: PublicNewsStory, where: NewsStoryWhere, crumbs
   const sources = data.sources.filter((source) => /^https?:\/\//i.test(source.original_url));
   const headline = story.headline.length > 110 ? `${story.headline.slice(0, 109).trimEnd()}…` : story.headline;
   const modified = newsStoryModified(data);
+  const location = contentLocation(data, where);
+  const wordCount = storyWordCount(data);
+  const keywords = storyKeywords(data, where);
+  const dateline = story.place_label.trim().toUpperCase();
+  const genre = story.rights_tier === 'civic_full' ? 'Official civic brief' : 'Local news brief';
+  const publicComments = Array.isArray(data.comments) ? data.comments.slice(0, 10) : [];
+  const commentCount = Math.max(story.post?.comment_count ?? 0, Array.isArray(data.comments) ? data.comments.length : 0);
+  const likeCount = Math.max(0, story.post?.like_count ?? 0);
+  const interactions = [
+    ...(commentCount > 0 ? [{ '@type': 'InteractionCounter', interactionType: 'https://schema.org/CommentAction', userInteractionCount: commentCount }] : []),
+    ...(likeCount > 0 ? [{ '@type': 'InteractionCounter', interactionType: 'https://schema.org/LikeAction', userInteractionCount: likeCount }] : []),
+  ];
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -484,6 +601,10 @@ export function newsStoryLd(data: PublicNewsStory, where: NewsStoryWhere, crumbs
       },
       { '@type': 'ImageObject', '@id': `${url}#image`, url: image, contentUrl: image, ...OG_SIZE, caption: story.headline },
       {
+        ...(dateline ? { dateline } : {}),
+        ...(wordCount > 0 ? { wordCount } : {}),
+        ...(keywords.length ? { keywords } : {}),
+        genre,
         ...serverFields(data.json_ld),
         '@type': 'NewsArticle',
         '@id': `${url}#article`,
@@ -501,7 +622,22 @@ export function newsStoryLd(data: PublicNewsStory, where: NewsStoryWhere, crumbs
         inLanguage: 'en-US',
         isAccessibleForFree: true,
         isPartOf: { '@id': WEBSITE_ID },
-        contentLocation: contentLocation(data),
+        contentLocation: location,
+        spatialCoverage: location,
+        speakable: { '@type': 'SpeakableSpecification', cssSelector: ['h1', '.aym-15-text'] },
+        ...(commentCount > 0 ? { commentCount } : {}),
+        ...(interactions.length ? { interactionStatistic: interactions } : {}),
+        ...(publicComments.length
+          ? {
+              comment: publicComments.map((item) => ({
+                '@type': 'Comment',
+                text: summarizeText(item.comment, 300),
+                dateCreated: item.created_at,
+                author: { '@type': 'Person', name: item.author_name },
+                ...(item.like_count > 0 ? { upvoteCount: item.like_count } : {}),
+              })),
+            }
+          : {}),
         ...(sources.length
           ? {
               isBasedOn: sources.map((source) => source.original_url),
@@ -537,7 +673,7 @@ export function hubDescription(city: string, placeLabel: string): string {
 
 /**
  * A place page's tags: index and follow only while the server says the place may be indexed; a later page
- * (`?before=`) is noindex, follow, with its canonical link on the place's page.
+ * (`?before=`) is noindex, follow, with its canonical link on itself (avoiding canonical+noindex conflict).
  */
 export function newsHubMetadata(state: NewsState, city: string, hub: PublicNewsHub, before: string | null): Metadata {
   const path = newsHubPath(state.code, city);
@@ -549,11 +685,116 @@ export function newsHubMetadata(state: NewsState, city: string, hub: PublicNewsH
     title: { absolute: `${title} | Pantopus` },
     description,
     // A later page (?before=) names itself: it is noindex, and its own address is what it is.
-    alternates: { canonical: before ? `${path}?before=${encodeURIComponent(before)}` : path },
-    robots: hub.indexable && !before ? { index: true, follow: true } : { index: false, follow: true },
+    alternates: {
+      canonical: before ? `${path}?before=${encodeURIComponent(before)}` : path,
+      types: {
+        'application/rss+xml': [
+          { url: `${SITE_URL}${path}/feed.xml`, title: `${title} — Pantopus` },
+          { url: `${SITE_URL}/news/feed.xml`, title: 'Pantopus Local News' },
+        ],
+      },
+    },
+    robots: hub.indexable && !before
+      ? { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } }
+      : { index: false, follow: true },
     openGraph: { type: 'website', url: path, siteName: 'Pantopus', locale: 'en_US', title, description, images: [image] },
     twitter: { card: 'summary_large_image', title, description, images: [image.url] },
   };
+}
+
+/** Metadata for a state news hub (/news/<state>). */
+export function newsStateMetadata(state: NewsState, placeCount: number): Metadata {
+  const path = newsStatePath(state.code);
+  const title = `${state.name} local news`;
+  const description = summarizeText(
+    `Local news briefs across ${state.name}${placeCount > 1 ? ` covering ${placeCount} cities and statewide sources` : ''}: short, factual stories with every source linked, free on Pantopus.`,
+    160,
+  );
+  const image = { url: `/api/og/news?state=${state.code}`, ...OG_SIZE, alt: `${title} on Pantopus` };
+  return {
+    metadataBase: new URL(SITE_URL),
+    title: { absolute: `${title} | Pantopus` },
+    description,
+    alternates: {
+      canonical: path,
+      types: {
+        'application/rss+xml': [{ url: `${SITE_URL}/news/feed.xml`, title: 'Pantopus Local News' }],
+      },
+    },
+    robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },
+    openGraph: { type: 'website', url: path, siteName: 'Pantopus', locale: 'en_US', title, description, images: [image] },
+    twitter: { card: 'summary_large_image', title, description, images: [image.url] },
+  };
+}
+
+/** Escape text for XML/RSS/Sitemap output. */
+export function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export interface NewsRssItem {
+  title: string;
+  path: string;
+  description: string;
+  publishedAt: string;
+  categories?: string[];
+}
+
+/** Build a standards-compliant RSS 2.0 XML document for local news briefs. */
+export function buildNewsRssXml({
+  title,
+  pagePath,
+  feedPath,
+  description,
+  items,
+}: {
+  title: string;
+  pagePath: string;
+  feedPath: string;
+  description: string;
+  items: NewsRssItem[];
+}): string {
+  const latest = items[0]?.publishedAt ? new Date(items[0].publishedAt).toUTCString() : new Date().toUTCString();
+  const body = items
+    .map((item) => {
+      const link = `${SITE_URL}${item.path}`;
+      const pubDate = Number.isFinite(Date.parse(item.publishedAt)) ? new Date(item.publishedAt).toUTCString() : latest;
+      const cats = (item.categories ?? [])
+        .filter((cat) => Boolean(cat && cat.trim()))
+        .map((cat) => `      <category>${escapeXml(cat.trim())}</category>`);
+      return [
+        '    <item>',
+        `      <title>${escapeXml(item.title)}</title>`,
+        `      <link>${link}</link>`,
+        `      <guid isPermaLink="true">${link}</guid>`,
+        `      <pubDate>${pubDate}</pubDate>`,
+        `      <description>${escapeXml(item.description)}</description>`,
+        ...cats,
+        '    </item>',
+      ].join('\n');
+    })
+    .join('\n');
+
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+    '  <channel>',
+    `    <title>${escapeXml(title)}</title>`,
+    `    <link>${SITE_URL}${pagePath}</link>`,
+    `    <atom:link href="${SITE_URL}${feedPath}" rel="self" type="application/rss+xml" />`,
+    `    <description>${escapeXml(description)}</description>`,
+    '    <language>en-us</language>',
+    `    <lastBuildDate>${latest}</lastBuildDate>`,
+    body,
+    '  </channel>',
+    '</rss>',
+    '',
+  ].join('\n');
 }
 
 /** The address of a story listed on a place's page: its own page, else the place's address with its slug. */

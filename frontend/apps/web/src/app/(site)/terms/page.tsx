@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { LayoutDashboard } from 'lucide-react';
-import { breadcrumbLd, jsonLd } from '@/lib/site/jsonLd';
+import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
 import SiteFooter from '@/components/site/SiteFooter';
 
@@ -22,7 +22,17 @@ export default function TermsPage() {
     <div className="min-h-screen bg-app-surface">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd([{ name: 'Terms', path: '/terms' }])) }}
+        dangerouslySetInnerHTML={{
+          __html: jsonLd(
+            webPageLd({
+              path: '/terms',
+              name: 'Terms of service in plain language',
+              description:
+                'The terms you agree to when you use Pantopus, in plain language: your account, what you post, payments, home claims and verification, and safety and moderation.',
+              breadcrumb: [{ name: 'Terms', path: '/terms' }],
+            }),
+          ),
+        }}
       />
       <SiteNav />
 

@@ -603,17 +603,11 @@ export default function PublicStoryReader({
               engaged={engaged}
               onEngaged={() => setEngaged(true)}
             />
-
-            {/* Mobile-only related stories & quiet Pantopus card */}
-            <div className="mt-8 space-y-5 lg:hidden">
-              <RelatedStoriesCard town={town} stories={relatedStories} hubPath={hubPath} now={now} compact />
-              {pantopusCard}
-            </div>
           </div>
 
-          {/* Desktop sticky editorial right rail */}
-          <aside className="hidden lg:block" aria-label="More local news">
-            <div className="sticky top-16 space-y-5">
+          {/* Single semantic sidebar: stacks below the discussion on mobile, sticky right rail on desktop (no duplicate DOM). */}
+          <aside className="mx-auto mt-8 w-full max-w-[68ch] lg:mx-0 lg:mt-0 lg:max-w-none" aria-label="More local news">
+            <div className="space-y-5 lg:sticky lg:top-16">
               <RelatedStoriesCard town={town} stories={relatedStories} hubPath={hubPath} now={now} />
               {pantopusCard}
             </div>

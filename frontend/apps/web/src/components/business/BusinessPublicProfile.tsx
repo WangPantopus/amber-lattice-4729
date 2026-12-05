@@ -41,13 +41,16 @@ interface BusinessPublicProfileProps {
   username: string;
   currentUser?: { id?: string } | null;
   initialSlug?: string;
+  /** Server-rendered initial public business payload for instant SSR & SEO crawlers. */
+  initialData?: Record<string, any> | null;
 }
 
-export default function BusinessPublicProfile({ username, currentUser, initialSlug }: BusinessPublicProfileProps) {
+export default function BusinessPublicProfile({ username, currentUser, initialSlug, initialData = null }: BusinessPublicProfileProps) {
   const router = useRouter();
   // Signed-out visitors come back to this page after signing in.
   const pathname = usePathname();
-  const [loading, setLoading] = useState(true);
+  const seeded = Boolean(initialData?.business && initialData?.profile);
+  const [loading, setLoading] = useState(!seeded);
   const [error, setError] = useState('');
   // A failed read that is not a 404 must not claim the business doesn't exist.
   const [loadFailed, setLoadFailed] = useState(false);
@@ -55,22 +58,28 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [following, setFollowing] = useState(false);
   const [followLoading, setFollowLoading] = useState(false);
 
-  const [business, setBusiness] = useState<BusinessUser | null>(null);
-  const [profile, setProfile] = useState<BusinessProfile | null>(null);
-  const [locations, setLocations] = useState<BusinessLocation[]>([]);
-  const [hours, setHours] = useState<BusinessHours[]>([]);
-  const [pages, setPages] = useState<BusinessPage[]>([]);
-  const [defaultPage, setDefaultPage] = useState<BusinessPage | null>(null);
-  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [business, setBusiness] = useState<BusinessUser | null>(() => (seeded ? initialData.business : null));
+  const [profile, setProfile] = useState<BusinessProfile | null>(() => (seeded ? initialData.profile : null));
+  const [locations, setLocations] = useState<BusinessLocation[]>(() => (seeded ? initialData.locations || [] : []));
+  const [hours, setHours] = useState<BusinessHours[]>(() => (seeded ? initialData.hours || [] : []));
+  const [pages, setPages] = useState<BusinessPage[]>(() => (seeded ? initialData.pages || [] : []));
+  const [defaultPage, setDefaultPage] = useState<BusinessPage | null>(() => (seeded ? initialData.defaultPage || null : null));
+  const [catalog, setCatalog] = useState<CatalogItem[]>(() => (seeded ? initialData.catalog || [] : []));
   // P1: licence, bond and insurance from records a proof linked (absent unless business_claim is on for the viewer).
-  const [trustLines, setTrustLines] = useState<TrustLine[]>([]);
+  const [trustLines, setTrustLines] = useState<TrustLine[]>(() => (
+    seeded && Array.isArray(initialData.trust_lines) ? (initialData.trust_lines as TrustLine[]) : []
+  ));
   // The "Verified business" mark (board P1) shows only with business_claim on for the viewer. A signed-in viewer reads
   // the switch; for anyone, an answer that carries trust_lines means the server has it on for them.
-  const [trustKeysSent, setTrustKeysSent] = useState(false);
-  const [verifiedBadge, setVerifiedBadge] = useState<string | null>(null);
+  const [trustKeysSent, setTrustKeysSent] = useState<boolean>(() => seeded && Array.isArray(initialData.trust_lines));
+  const [verifiedBadge, setVerifiedBadge] = useState<string | null>(() => (seeded ? initialData.trust?.verification_badge || null : null));
   const claimOn = useFeatureFlag('business_claim', { enabled: !!currentUser?.id });
 
-  const [activeTab, setActiveTab] = useState<string>('overview');
+  const [activeTab, setActiveTab] = useState<string>(() => (
+    seeded && initialSlug && Array.isArray(initialData.pages) && initialData.pages.some((p: { slug?: string }) => p.slug === initialSlug)
+      ? `page:${initialSlug}`
+      : 'overview'
+  ));
   const businessPlans = useFeatureFlag('plans_business', { enabled: !!currentUser?.id });
   const upcoming = useQuery({
     queryKey: ['plans', 'business', business?.id],
@@ -89,8 +98,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     retry: false,
   });
 
-  const loadBusinessProfile = useCallback(async () => {
-    setLoading(true);
+  const loadBusinessProfile = useCallback(async (background = false) => {
+    if (!background) setLoading(true);
     setError('');
     setLoadFailed(false);
     try {
@@ -117,16 +126,23 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
         setActiveTab('overview');
       }
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to load business');
-      if ((e as { statusCode?: number } | null)?.statusCode !== 404) setLoadFailed(true);
+      if (!background) {
+        setError(e instanceof Error ? e.message : 'Failed to load business');
+        if ((e as { statusCode?: number } | null)?.statusCode !== 404) setLoadFailed(true);
+      }
     } finally {
       setLoading(false);
     }
   }, [username, initialSlug]);
 
   useEffect(() => {
-    loadBusinessProfile();
-  }, [loadBusinessProfile]);
+    if (seeded) {
+      // Refresh in the background once signed in so viewer-specific trust flags update without blanking SSR content.
+      if (currentUser?.id) void loadBusinessProfile(true);
+      return;
+    }
+    void loadBusinessProfile();
+  }, [seeded, currentUser?.id, loadBusinessProfile]);
 
   useEffect(() => {
     let ignore = false;
@@ -553,6 +569,11 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
             username={username}
             pageSlug={activeTab.replace('page:', '')}
             ctx={blockCtx}
+            initialBlocks={
+              initialSlug && activeTab === `page:${initialSlug}` && Array.isArray(initialData?.currentPage?.blocks)
+                ? (initialData.currentPage.blocks as PageBlock[])
+                : undefined
+            }
           />
         )}
       </div>
@@ -793,15 +814,23 @@ function CustomPageTab({
   username,
   pageSlug,
   ctx,
+  initialBlocks,
 }: {
   username: string;
   pageSlug: string;
   ctx: Record<string, any>;
+  initialBlocks?: PageBlock[];
 }) {
-  const [blocks, setBlocks] = useState<PageBlock[]>([]);
-  const [loading, setLoading] = useState(true);
+  const hasSeededBlocks = Array.isArray(initialBlocks);
+  const [blocks, setBlocks] = useState<PageBlock[]>(() => (hasSeededBlocks ? initialBlocks : []));
+  const [loading, setLoading] = useState(!hasSeededBlocks);
 
   useEffect(() => {
+    if (hasSeededBlocks) {
+      setBlocks(initialBlocks);
+      setLoading(false);
+      return;
+    }
     (async () => {
       setLoading(true);
       try {
@@ -812,7 +841,7 @@ function CustomPageTab({
       }
       setLoading(false);
     })();
-  }, [pageSlug, username]);
+  }, [pageSlug, username, hasSeededBlocks, initialBlocks]);
 
   if (loading) {
     return <div className="text-center py-8 text-app-text-muted text-sm">Loading…</div>;

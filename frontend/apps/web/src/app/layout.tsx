@@ -31,7 +31,10 @@ export const metadata: Metadata = {
   },
   alternates: {
     types: {
-      'application/rss+xml': [{ url: 'https://pantopus.com/guides/feed.xml', title: 'Pantopus Guides' }],
+      'application/rss+xml': [
+        { url: 'https://pantopus.com/news/feed.xml', title: 'Pantopus Local News' },
+        { url: 'https://pantopus.com/guides/feed.xml', title: 'Pantopus Guides' },
+      ],
     },
   },
   manifest: '/manifest.webmanifest',

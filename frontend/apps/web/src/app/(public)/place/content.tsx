@@ -239,6 +239,8 @@ export const PLACE: PillarContent = {
         listed: true,
       },
       { href: '/home-safety', label: 'How safe is your address?', text: 'Flood, wildfire, earthquake, radon and more, for any U.S. address.', listed: true },
+      { href: '/verify-claim', label: 'Verify a residency claim', text: 'Check a Residency Pass code live to confirm one scoped residency fact without exposing a street address.' },
+      { href: '/verify-residency', label: 'Verify a residency letter', text: 'Enter the 16-character code on a Pantopus residency letter to confirm it is genuine and active.' },
     ],
   },
   questions: {

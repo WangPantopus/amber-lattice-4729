@@ -22,14 +22,16 @@ export const homeSafety: TopicPage = {
     {
       h2: 'What is the wildfire risk at my address?',
       blocks: [
-        { p: 'The U.S. Forest Service’s Wildfire Hazard Potential for the spot. It rates the landscape and its fuels, not your house, so it is a reason to ask questions, not a prediction.' },
+        { p: 'The U.S. Forest Service’s Wildfire Hazard Potential for the spot — and for developed lots, the burnable land within a quarter mile around it. It rates the landscape and its fuels, not your house, so it is a reason to ask questions, not a prediction.' },
       ],
+      more: { href: '/guides/how-to-check-wildfire-risk-for-an-address', label: 'How to check wildfire risk for an address' },
     },
     {
       h2: 'What is the earthquake risk?',
       blocks: [
-        { p: 'The U.S. Geological Survey’s seismic design category for the address, from very low expected shaking upward: the level of shaking buildings there are designed for.' },
+        { p: 'The U.S. Geological Survey’s seismic design category for the address (ASCE 7-22, categories A through E), from very low expected shaking upward: the level of shaking buildings there are designed for.' },
       ],
+      more: { href: '/guides/how-to-check-earthquake-risk-for-an-address', label: 'How to check earthquake risk for an address' },
     },
     {
       h2: 'Is there radon in my area?',
@@ -41,8 +43,9 @@ export const homeSafety: TopicPage = {
     {
       h2: 'Is the water safe to drink?',
       blocks: [
-        { p: 'The public water system that serves the address, from EPA’s drinking-water records, with any health-based violations that began in the last five years. A private well isn’t on it; test that yourself.' },
+        { p: 'The public water system that serves the address, from EPA’s drinking-water records, with any health-based violations that began in the last five years and EPA’s 2023–2025 PFAS monitoring results where available. A private well isn’t on it; test that yourself.' },
       ],
+      more: { href: '/guides/how-to-check-your-drinking-water-quality', label: 'How to check your drinking water quality' },
     },
     {
       h2: 'Lead paint and pollution nearby',
@@ -75,10 +78,12 @@ export const homeSafety: TopicPage = {
   pillars: ['place', 'today'],
   related: [
     { href: '/guides/how-to-find-your-flood-zone', label: 'How to find your flood zone' },
+    { href: '/guides/how-to-check-wildfire-risk-for-an-address', label: 'How to check wildfire risk for an address' },
+    { href: '/guides/how-to-check-earthquake-risk-for-an-address', label: 'How to check earthquake risk for an address' },
+    { href: '/guides/how-to-check-your-drinking-water-quality', label: 'How to check your drinking water quality' },
     { href: '/guides/what-a-radon-zone-means', label: 'What a radon zone means' },
     { href: '/guides/how-to-remove-your-address-from-data-brokers', label: 'Remove your address from data brokers' },
     { href: '/home-buying', label: 'Buying a home' },
-    { href: '/place', label: 'Place' },
     { href: '/property-records', label: 'Property records by county' },
   ],
   close: {

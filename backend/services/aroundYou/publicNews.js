@@ -16,6 +16,7 @@ const {
   storyPictures,
 } = require('./storyDto');
 const { storyTopicLabel, primaryTopic } = require('./topics');
+const { stateName } = require('../../utils/usState');
 const { STORY_COLUMNS, SOURCE_COLUMNS } = require('./clusterer');
 const { leftOutSources } = require('./magazine');
 const { TERMS_FORBID } = require('./stateOutlets');
@@ -325,14 +326,55 @@ function canonicalOf(story) {
   return path ? `${PUBLIC_SITE()}${path}` : null;
 }
 
+/** Count words across the story's headline, dek and written brief (without [n] citation marks). */
+function briefWordCount(story, brief) {
+  const parts = [story.headline, story.dek];
+  if (brief && typeof brief === 'object') {
+    if (Array.isArray(brief.in_15_seconds)) parts.push(...brief.in_15_seconds);
+    if (Array.isArray(brief.sections)) {
+      for (const section of brief.sections) {
+        if (section?.heading) parts.push(section.heading);
+        if (Array.isArray(section?.paragraphs)) parts.push(...section.paragraphs);
+      }
+    }
+  }
+  const text = parts.filter(Boolean).join(' ').replace(/\[\d{1,3}\]/g, ' ').trim();
+  return text ? text.split(/\s+/).filter(Boolean).length : 0;
+}
+
+/** Local search keywords built strictly from the story's place, state and topics. */
+function storyKeywordsOf(story) {
+  const place = String(story.place_label || '').trim();
+  const town = place.split(',')[0].trim();
+  const state = stateName(story.state_code);
+  const topicIds = Array.isArray(story.topics) ? story.topics : [];
+  const topicLabels = [
+    storyTopicLabel(primaryTopic(topicIds, story.headline)),
+    ...topicIds.map((id) => storyTopicLabel(id)),
+  ].filter(Boolean);
+  const list = [
+    place,
+    town && town !== place ? town : null,
+    state && state !== place ? state : null,
+    ...topicLabels,
+    town ? `${town} local news` : null,
+    'local news',
+  ].filter((entry) => typeof entry === 'string' && entry.trim().length > 0);
+  return [...new Set(list)].slice(0, 8);
+}
+
 /**
  * schema.org NewsArticle for a story page, linked to the site's organization (the web's jsonLd ORGANIZATION_ID). Its
  * `image` is the story's pictures as the page shows them (the outlets' own addresses, CONTRACT §7b), when it has any.
  */
-function jsonLdOf(story, sources, canonical) {
+function jsonLdOf(story, sources, canonical, brief = null) {
   const site = PUBLIC_SITE();
   const hero = story.hero_json && story.hero_json.kind === 'map' ? story.hero_json : null;
   const images = storyPictures(sources).map((picture) => picture.url);
+  const wordCount = briefWordCount(story, brief);
+  const keywords = storyKeywordsOf(story);
+  const dateline = String(story.place_label || '').trim().toUpperCase() || null;
+  const genre = story.rights_tier === 'civic_full' ? 'Official civic brief' : 'Local news brief';
   return {
     '@context': 'https://schema.org',
     '@type': 'NewsArticle',
@@ -344,6 +386,10 @@ function jsonLdOf(story, sources, canonical) {
     dateModified: new Date(Date.parse(story.brief_updated_at) || Date.parse(story.updated_at) || Date.parse(story.published_at)).toISOString(),
     ...(images.length ? { image: images } : {}),
     articleSection: storyTopicLabel(primaryTopic(story.topics || [], story.headline)) || 'Local news',
+    genre,
+    ...(dateline ? { dateline } : {}),
+    ...(wordCount > 0 ? { wordCount } : {}),
+    ...(keywords.length ? { keywords } : {}),
     inLanguage: 'en-US',
     author: { '@type': 'Organization', name: 'Pantopus', url: site },
     publisher: { '@id': `${site}/#organization` },
@@ -384,7 +430,7 @@ function storyPayload(story, sources, counts, { comments = [], relatedStories = 
     related_stories: relatedStories,
     conversation_starters: conversationStartersOf(story),
     canonical_url: canonical,
-    json_ld: jsonLdOf(story, sources, canonical),
+    json_ld: jsonLdOf(story, sources, canonical, brief),
   };
 }
 
@@ -530,38 +576,80 @@ function chunks(list, size) {
 
 /**
  * GET /api/public/news/sitemap — every public story page and every hub with at least three written stories:
- * { stories: [{ path, updated_at }], hubs: [{ path, place_label, updated_at }] }, newest first.
+ * { stories: [{ path, updated_at, published_at, headline, dek, place_label, topic_label }],
+ *   hubs: [{ path, place_label, updated_at, indexable, story_count }] }, newest first.
+ * Also excludes stories whose anchor post moderation removed or archived (matching publicStory, so the sitemap never
+ * lists 404 URLs), and marks each hub `indexable` when at least HUB_MINIMUM stories are from the last INDEXABLE_DAYS
+ * (matching hubAt, so the XML sitemap omits noindex hubs while /news still lists every active hub).
  */
 async function sitemap() {
   const rows = [];
   for (let from = 0; from < SITEMAP_STORIES; from += 1000) {
     const { data, error } = await written(supabaseAdmin.from('around_you_stories')
-      .select('id, slug, state_code, city_slug, place_label, brief_status, brief_json->>model, published_at, brief_updated_at, updated_at, cluster_key'))
+      .select('id, post_id, slug, state_code, city_slug, place_label, headline, dek, topics, brief_status, brief_json->>model, published_at, brief_updated_at, updated_at, cluster_key'))
       .order('published_at', { ascending: false }).range(from, from + 999);
     if (error) throw error;
     rows.push(...(data || []));
     if ((data || []).length < 1000) break;
   }
   const gone = rows.length ? await unsourcedStories() : new Set();
+  // Verify anchor posts are live in batches so removed/archived stories stay out of the sitemap (no 404 submissions).
+  const livePostIds = new Set();
+  const postIds = [...new Set(rows.map((row) => row.post_id).filter(Boolean))];
+  for (const batch of chunks(postIds, 500)) {
+    const { data, error } = await supabaseAdmin.from('Post')
+      .select('id, moderation_state, archived_at')
+      .in('id', batch);
+    if (error) throw error;
+    for (const row of data || []) {
+      if ((row.moderation_state || 'live') === 'live' && !row.archived_at) livePostIds.add(row.id);
+    }
+  }
+  const recentCutoff = Date.now() - INDEXABLE_DAYS * 86_400_000;
   const stories = [];
   const hubs = new Map();
   for (const row of rows) {
     if (gone.has(row.id)) continue;
+    if (row.post_id && !livePostIds.has(row.post_id)) continue;
     const story = { ...row, brief_json: { model: row.model } };
     const path = publicPath(story);
     if (!path) continue;
-    const updated = new Date(Math.max(Date.parse(row.brief_updated_at) || 0, Date.parse(row.published_at) || 0)).toISOString();
-    stories.push({ path, updated_at: updated });
+    const publishedMs = Date.parse(row.published_at) || 0;
+    const published = publishedMs ? new Date(publishedMs).toISOString() : new Date().toISOString();
+    const updated = new Date(Math.max(Date.parse(row.brief_updated_at) || 0, publishedMs)).toISOString();
+    const topicLabel = storyTopicLabel(primaryTopic(row.topics || [], row.headline)) || 'Local news';
+    stories.push({
+      path,
+      updated_at: updated,
+      published_at: published,
+      ...(row.headline ? { headline: row.headline } : {}),
+      ...(row.dek ? { dek: row.dek } : {}),
+      ...(row.place_label ? { place_label: row.place_label } : {}),
+      topic_label: topicLabel,
+    });
     const hub = `/news/${String(row.state_code).toLowerCase()}/${row.city_slug}`;
-    const kept = hubs.get(hub) || { path: hub, place_label: row.place_label || null, updated_at: updated, count: 0 };
+    const kept = hubs.get(hub) || {
+      path: hub,
+      place_label: row.place_label || null,
+      updated_at: updated,
+      count: 0,
+      recent_count: 0,
+    };
     kept.count += 1;
+    if (publishedMs >= recentCutoff) kept.recent_count += 1;
     if (updated > kept.updated_at) kept.updated_at = updated;
     hubs.set(hub, kept);
   }
   return {
     stories,
     hubs: [...hubs.values()].filter((hub) => hub.count >= HUB_MINIMUM)
-      .map(({ path, place_label, updated_at }) => ({ path, place_label, updated_at })),
+      .map(({ path, place_label, updated_at, count, recent_count }) => ({
+        path,
+        place_label,
+        updated_at,
+        indexable: recent_count >= HUB_MINIMUM,
+        story_count: count,
+      })),
   };
 }
 

@@ -11,9 +11,9 @@ import { liveHref } from '../_reading/links';
 import { unstar } from '../_reading/Prose';
 import r from '../_reading/reading.module.css';
 
-const TITLE = 'Guides to your home, its records and plans | Pantopus';
+const TITLE = 'Guides to your home, safety and property records | Pantopus';
 const DESCRIPTION =
-  'Plain guides from Pantopus: meals for a family, checking a house before you buy, flood zones, radon, property tax appeals, chores, plans and proof of address.';
+  'Plain guides from Pantopus: flood zones, wildfire, earthquake, radon, drinking water, property records, tax appeals, home buying, plans and proof of address.';
 
 export const metadata = pageMetadata({ path: '/guides', title: TITLE, description: DESCRIPTION });
 

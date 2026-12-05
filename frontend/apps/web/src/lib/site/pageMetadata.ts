@@ -26,10 +26,13 @@ export function publicPageMetadata({ path, title, description }: { path: string;
     alternates: {
       canonical: path,
       types: {
-        'application/rss+xml': [{ url: `${SITE_URL}/guides/feed.xml`, title: 'Pantopus Guides' }],
+        'application/rss+xml': [
+          { url: `${SITE_URL}/news/feed.xml`, title: 'Pantopus Local News' },
+          { url: `${SITE_URL}/guides/feed.xml`, title: 'Pantopus Guides' },
+        ],
       },
     },
-    robots: { index: true, follow: true },
+    robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },
     openGraph: { type: 'website', url: path, siteName: 'Pantopus', title: fullTitle, description, images: [image] },
     twitter: { card: 'summary_large_image', title: fullTitle, description, images: [image.url] },
   };

@@ -20,7 +20,9 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ImageResponse } from 'next/og';
 import type { NextRequest } from 'next/server';
-import { STATEWIDE, fetchNewsHub, fetchNewsStory, hubTitle, isNewsSlug, newsState } from '@/lib/site/news';
+import {
+  STATEWIDE, fetchNewsHub, fetchNewsSitemap, fetchNewsStory, hubTitle, isNewsSlug, newsState, stateCodesOf,
+} from '@/lib/site/news';
 import { markDataUri } from '../_mark';
 
 // Literals, not tokens: the renderer resolves no CSS variables. The reader's Warm Sepia paper.
@@ -169,7 +171,7 @@ const RATIOS: Record<string, { width: number; height: number }> = {
   '4x3': { width: 1200, height: 900 },
   '1x1': { width: 1200, height: 1200 },
 };
-const KNOWN = new Set(['story', 'hub', 'ratio']);
+const KNOWN = new Set(['story', 'hub', 'state', 'ratio']);
 
 export async function GET(request: NextRequest) {
   const query = request.nextUrl.searchParams;
@@ -179,6 +181,7 @@ export async function GET(request: NextRequest) {
   if (!shape) return notFound();
   const storyKey = query.get('story');
   const hubKey = query.get('hub');
+  const stateKey = query.get('state');
   let card: Card;
   let cache = 'public, max-age=86400, s-maxage=604800';
   try {
@@ -216,6 +219,19 @@ export async function GET(request: NextRequest) {
         eyebrow: parts[1] === STATEWIDE ? 'Statewide news' : 'Local news',
         tone: PRIMARY,
         heading: hubTitle(parts[1], hub.place_label),
+        place: null,
+        line: 'Pantopus Briefs · every source linked',
+      };
+      cache = 'public, max-age=3600, s-maxage=86400';
+    } else if (stateKey !== null) {
+      const state = newsState(stateKey.trim().toLowerCase());
+      if (!state) return notFound();
+      const codes = stateCodesOf(await fetchNewsSitemap());
+      if (!codes || !codes.has(state.code)) return notFound();
+      card = {
+        eyebrow: 'Local news by state',
+        tone: PRIMARY,
+        heading: `${state.name} local news`,
         place: null,
         line: 'Pantopus Briefs · every source linked',
       };

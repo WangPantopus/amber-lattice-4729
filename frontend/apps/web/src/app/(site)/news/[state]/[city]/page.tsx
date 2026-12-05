@@ -15,7 +15,7 @@ import SiteFooter from '@/components/site/SiteFooter';
 import { jsonLd } from '@/lib/site/jsonLd';
 import {
   STATEWIDE, fetchNewsHub, fetchNewsSitemap, hubCrumbs, hubDescription, hubPathsOf, hubStoryPath, hubTitle, isNewsSlug,
-  newsCursor, newsHubLd, newsHubMetadata, newsHubPath, newsState, type NewsState,
+  newsCursor, newsHubLd, newsHubMetadata, newsHubPath, newsState, newsStatePath, newsStateSlug, type NewsState,
 } from '@/lib/site/news';
 import NewsDate from '../../_components/NewsDate';
 import { NewsAppBand, NewsBreadcrumb, NewsNav } from '../../_components/NewsChrome';
@@ -154,6 +154,33 @@ export default async function NewsHubPage({ params, searchParams }: Props) {
             </Link>
           </div>
         ) : null}
+
+        <section className="mt-10 rounded-2xl border border-app bg-surface p-5 shadow-sm" aria-labelledby="news-hub-more">
+          <h2 id="news-hub-more" className="m-0 text-base font-bold text-app-text">
+            Public records &amp; local safety for {hub.place_label}
+          </h2>
+          <p className="m-0 mt-1.5 text-sm leading-relaxed text-app-text-secondary">
+            Check any address in {hub.place_label} for official property offices, FEMA flood zones, wildfire and earthquake
+            ratings, EPA radon zones and drinking water records — free, with no account.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-3 text-sm font-semibold">
+            <Link href={`/property-records/${newsStateSlug(place.state)}`} className="text-primary-600 underline-offset-2 hover:underline">
+              {place.state.name} property records
+            </Link>
+            <Link href="/home-safety" className="text-primary-600 underline-offset-2 hover:underline">
+              Home safety check
+            </Link>
+            <Link href="/start" className="text-primary-600 underline-offset-2 hover:underline">
+              Look up an address
+            </Link>
+            <Link href={newsStatePath(place.state.code)} className="text-primary-600 underline-offset-2 hover:underline">
+              All {place.state.name} news
+            </Link>
+            <Link href={`${path}/feed.xml`} className="text-app-text-secondary underline-offset-2 hover:underline">
+              RSS feed
+            </Link>
+          </div>
+        </section>
 
         <NewsAppBand
           title="Local news for your own place, every day"
