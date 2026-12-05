@@ -13,7 +13,6 @@ import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from './jsonLd';
 
 const API = API_BASE_URL.replace(/\/+$/, '');
 const USERNAME_RE = /^[a-z0-9_.-]{1,64}$/i;
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,120}$/i;
 
 export interface PublicBusinessLocation {
   id: string;
@@ -179,8 +178,9 @@ export const fetchPublicBusiness = cache(async (username: string, slug?: string)
   }
   let res: PublicFetchResult<PublicBusinessPayload>;
   if (slug !== undefined) {
-    const cleanSlug = String(slug || '').trim();
-    if (!SLUG_RE.test(cleanSlug)) return { data: null, status: 404 };
+    // Any slug the server could hold (1 to 100 characters, as an owner typed it): the server says whether it exists.
+    const cleanSlug = String(slug || '');
+    if (!cleanSlug || cleanSlug.length > 100) return { data: null, status: 404 };
     res = await fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}/${encodeURIComponent(cleanSlug)}`);
   } else {
     res = await fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}`);
@@ -192,6 +192,15 @@ export const fetchBusinessSitemap = cache(async (): Promise<PublicBusinessSitema
   const res = await fetchBizJson<{ businesses?: PublicBusinessSitemapEntry[] }>('/api/b/sitemap', 600);
   return Array.isArray(res.data?.businesses) ? res.data.businesses : [];
 });
+
+/** A page's slug as its owner typed it: the address hands it over still encoded ("Menu%202"). */
+export function businessSlugParam(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
 
 export const businessPath = (username: string, slug?: string | null) =>
   slug ? `/b/${encodeURIComponent(username)}/${encodeURIComponent(slug)}` : `/b/${encodeURIComponent(username)}`;

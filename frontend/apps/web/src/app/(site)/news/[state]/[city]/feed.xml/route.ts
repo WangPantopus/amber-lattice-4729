@@ -15,7 +15,13 @@ export async function GET(_request: Request, { params }: Context) {
   if (!state || !isNewsSlug(city)) {
     return new Response('Not found', { status: 404 });
   }
-  const hub = await fetchNewsHub(state.code, city, null).catch(() => null);
+  let hub: Awaited<ReturnType<typeof fetchNewsHub>>;
+  try {
+    hub = await fetchNewsHub(state.code, city, null);
+  } catch {
+    // The backend didn't answer: not a missing feed, so a reader keeps its subscription and asks again.
+    return new Response('Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '300' } });
+  }
   if (!hub) {
     return new Response('Not found', { status: 404 });
   }

@@ -65,6 +65,9 @@ export default async function NewsStatePage({ params }: Props) {
   if (lower) permanentRedirect(lower);
 
   const sitemap = await fetchNewsSitemap();
+  // The list couldn't be read: thrown, so a page rebuilt while the backend is down keeps its last copy instead of
+  // answering 404 for ten minutes.
+  if (!sitemap) throw new Error('The public news list could not be read');
   const { statewide, towns, total } = hubsForState(sitemap, state);
   if (total === 0) notFound();
 

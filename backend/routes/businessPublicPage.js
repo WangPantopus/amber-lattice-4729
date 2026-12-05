@@ -33,14 +33,14 @@ const publicPageLimiter = rateLimit({
   keyGenerator: (req) => `public-biz:${clientIpKey(req)}`,
   // The web's own server (carrying the edge secret) renders public business pages and the sitemap for visitors
   // and search crawlers; never count server renders against a single IP budget.
-  skip: (req) => Boolean(req.viaWebEdge) && !req.headers['x-forwarded-for'],
+  skip: (req) => req.viaWebServer === true,
   message: { error: 'RATE_LIMITED', message: 'Too many requests. Please try again later.' },
 });
 
 router.use(publicPageLimiter);
 
 function isSsrRead(req) {
-  return req.headers['x-pantopus-ssr'] === '1' || (Boolean(req.viaWebEdge) && !req.headers['x-forwarded-for']);
+  return req.headers['x-pantopus-ssr'] === '1' || req.viaWebServer === true;
 }
 
 
@@ -72,8 +72,9 @@ router.get('/sitemap', async (req, res) => {
 
     const usersById = new Map();
     const pagesByBiz = new Map();
-    for (let i = 0; i < ids.length; i += 500) {
-      const batch = ids.slice(i, i + 500);
+    // 100 ids a read: more make the request line too long for the database's web front.
+    for (let i = 0; i < ids.length; i += 100) {
+      const batch = ids.slice(i, i + 100);
       const [{ data: users, error: uErr }, { data: pages, error: pErr }] = await Promise.all([
         supabaseAdmin
           .from('User')

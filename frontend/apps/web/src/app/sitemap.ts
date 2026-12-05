@@ -87,7 +87,8 @@ async function cardPages(): Promise<{ paths: string[]; pictures: Map<string, str
 
 // The local news pages (Around you): every story whose brief is ready, each indexable place hub, and each state news
 // hub, from the backend's one list (kept ten minutes), never a call per story. Only indexable hubs are submitted (never
-// a noindex hub). Story entries carry their share card image URL too.
+// a noindex hub), and a state only when one of its places has a hub: /news/<state> answers 404 for any other state.
+// Story entries carry their share card image URL too.
 async function newsPages(): Promise<{ paths: string[]; changed: Map<string, string>; pictures: Map<string, string> }> {
   const data = await fetchNewsSitemap();
   if (!data) return { paths: [], changed: new Map(), pictures: new Map() };
@@ -122,7 +123,6 @@ async function newsPages(): Promise<{ paths: string[]; changed: Map<string, stri
     const where = newsStoryWhereOf(story.path);
     if (where) {
       pictures.set(story.path, `${SITE_URL}${newsStoryImagePath(where)}`);
-      bumpState(where.state.code, story.updated_at);
     }
   }
 

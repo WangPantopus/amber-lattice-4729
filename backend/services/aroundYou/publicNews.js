@@ -31,6 +31,10 @@ const HUB_MINIMUM = 3;
 const HUB_PAGE = 20;
 const INDEXABLE_DAYS = 30;
 const SITEMAP_STORIES = 5000;
+// The newest stories carry their words in the list (headline, dek, place, topic, published_at) for the web's feeds,
+// news sitemap and "latest" lists; the rest are a path and a date. With words on all 5000 the answer passes 2 MB, which
+// the web's server cannot keep, so it would ask again on every page.
+const SITEMAP_WORDED = 1000;
 const PUBLIC_COMMENTS_LIMIT = 40;
 const RELATED_STORIES_LIMIT = 4;
 const GENERATED_USERNAME = /^user_[a-z0-9_-]+$/i;
@@ -577,7 +581,8 @@ function chunks(list, size) {
 /**
  * GET /api/public/news/sitemap — every public story page and every hub with at least three written stories:
  * { stories: [{ path, updated_at, published_at, headline, dek, place_label, topic_label }],
- *   hubs: [{ path, place_label, updated_at, indexable, story_count }] }, newest first.
+ *   hubs: [{ path, place_label, updated_at, indexable, story_count }] }, newest first. Only the newest SITEMAP_WORDED
+ * stories carry more than their path and updated_at.
  * Also excludes stories whose anchor post moderation removed or archived (matching publicStory, so the sitemap never
  * lists 404 URLs), and marks each hub `indexable` when at least HUB_MINIMUM stories are from the last INDEXABLE_DAYS
  * (matching hubAt, so the XML sitemap omits noindex hubs while /news still lists every active hub).
@@ -596,7 +601,8 @@ async function sitemap() {
   // Verify anchor posts are live in batches so removed/archived stories stay out of the sitemap (no 404 submissions).
   const livePostIds = new Set();
   const postIds = [...new Set(rows.map((row) => row.post_id).filter(Boolean))];
-  for (const batch of chunks(postIds, 500)) {
+  // 100 ids a read, as everywhere else: more make the request line too long for the database's web front.
+  for (const batch of chunks(postIds, 100)) {
     const { data, error } = await supabaseAdmin.from('Post')
       .select('id, moderation_state, archived_at')
       .in('id', batch);
@@ -618,7 +624,7 @@ async function sitemap() {
     const published = publishedMs ? new Date(publishedMs).toISOString() : new Date().toISOString();
     const updated = new Date(Math.max(Date.parse(row.brief_updated_at) || 0, publishedMs)).toISOString();
     const topicLabel = storyTopicLabel(primaryTopic(row.topics || [], row.headline)) || 'Local news';
-    stories.push({
+    stories.push(stories.length < SITEMAP_WORDED ? {
       path,
       updated_at: updated,
       published_at: published,
@@ -626,7 +632,7 @@ async function sitemap() {
       ...(row.dek ? { dek: row.dek } : {}),
       ...(row.place_label ? { place_label: row.place_label } : {}),
       topic_label: topicLabel,
-    });
+    } : { path, updated_at: updated });
     const hub = `/news/${String(row.state_code).toLowerCase()}/${row.city_slug}`;
     const kept = hubs.get(hub) || {
       path: hub,

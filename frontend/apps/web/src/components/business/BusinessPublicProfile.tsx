@@ -16,7 +16,7 @@ import { detailPath, planTime } from '@/components/plans/PlansWorkspace';
  *   - Tab content with published blocks rendered
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
@@ -121,8 +121,9 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
           setError('This business page does not exist.');
           return;
         }
-        setActiveTab(`page:${initialSlug}`);
-      } else {
+        // A background refresh keeps the tab the viewer has open.
+        if (!background) setActiveTab(`page:${initialSlug}`);
+      } else if (!background) {
         setActiveTab('overview');
       }
     } catch (e: unknown) {
@@ -143,6 +144,17 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     }
     void loadBusinessProfile();
   }, [seeded, currentUser?.id, loadBusinessProfile]);
+
+  // A server-rendered page is read by the web's server, which the API doesn't count as a view, and a signed-out
+  // visitor's browser reads nothing more. So their visit is counted here, once. A signed-in visitor's is counted by
+  // the refresh above.
+  const viewLogged = useRef(false);
+  const seededBusinessId = seeded ? String(initialData?.business?.id || '') : '';
+  useEffect(() => {
+    if (!seededBusinessId || viewLogged.current || api.getAuthToken()) return;
+    viewLogged.current = true;
+    api.businesses.logProfileView(seededBusinessId, 'public_page').catch(() => {});
+  }, [seededBusinessId]);
 
   useEffect(() => {
     let ignore = false;
