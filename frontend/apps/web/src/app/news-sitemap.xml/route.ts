@@ -11,8 +11,12 @@ const GOOGLE_NEWS_MAX_URLS = 1000;
 
 export async function GET() {
   const data = await fetchNewsSitemap();
+  if (!data) {
+    // Backend unavailable: answer 503 with no-store so Googlebot and CDN never cache an empty news sitemap.
+    return new Response('Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '300' } });
+  }
   const cutoff = Date.now() - GOOGLE_NEWS_WINDOW_MS;
-  const recent = (data?.stories ?? [])
+  const recent = data.stories
     .filter((entry) => {
       if (!entry?.path || !isNewsPagePath(entry.path)) return false;
       const where = newsStoryWhereOf(entry.path);

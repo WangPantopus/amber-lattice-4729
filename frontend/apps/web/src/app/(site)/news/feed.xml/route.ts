@@ -8,7 +8,11 @@ const FEED_LIMIT = 50;
 
 export async function GET() {
   const data = await fetchNewsSitemap();
-  const items = (data?.stories ?? [])
+  if (!data) {
+    // Backend unavailable: answer 503 with no-store so feed readers keep subscriptions and retry.
+    return new Response('Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '300' } });
+  }
+  const items = data.stories
     .filter((entry) => Boolean(entry?.path && entry.headline && newsStoryWhereOf(entry.path)))
     .slice(0, FEED_LIMIT)
     .map((entry) => {

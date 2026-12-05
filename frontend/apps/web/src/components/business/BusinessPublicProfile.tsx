@@ -148,11 +148,11 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   // A server-rendered page is read by the web's server, which the API doesn't count as a view, and a signed-out
   // visitor's browser reads nothing more. So their visit is counted here, once. A signed-in visitor's is counted by
   // the refresh above.
-  const viewLogged = useRef(false);
+  const lastLoggedBizId = useRef('');
   const seededBusinessId = seeded ? String(initialData?.business?.id || '') : '';
   useEffect(() => {
-    if (!seededBusinessId || viewLogged.current || api.getAuthToken()) return;
-    viewLogged.current = true;
+    if (!seededBusinessId || lastLoggedBizId.current === seededBusinessId || api.getAuthToken()) return;
+    lastLoggedBizId.current = seededBusinessId;
     api.businesses.logProfileView(seededBusinessId, 'public_page').catch(() => {});
   }, [seededBusinessId]);
 

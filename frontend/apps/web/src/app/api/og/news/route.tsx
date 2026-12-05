@@ -226,8 +226,10 @@ export async function GET(request: NextRequest) {
     } else if (stateKey !== null) {
       const state = newsState(stateKey.trim().toLowerCase());
       if (!state) return notFound();
-      const codes = stateCodesOf(await fetchNewsSitemap());
-      if (!codes || !codes.has(state.code)) return notFound();
+      const sitemap = await fetchNewsSitemap();
+      if (!sitemap) throw new Error('The public news list could not be read');
+      const codes = stateCodesOf(sitemap);
+      if (!codes?.has(state.code)) return notFound();
       card = {
         eyebrow: 'Local news by state',
         tone: PRIMARY,

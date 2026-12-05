@@ -36,10 +36,12 @@ async function stateOf(params: Props['params']): Promise<{ state: NewsState | nu
 
 function hubsForState(sitemap: Awaited<ReturnType<typeof fetchNewsSitemap>>, state: NewsState) {
   let statewide: { path: string; name: string } | null = null;
+  let indexable = false;
   const towns: { path: string; name: string; count?: number }[] = [];
   for (const hub of sitemap?.hubs ?? []) {
     const link = hubLinkOf(hub.path, hub.place_label);
     if (!link || link.state.code !== state.code) continue;
+    if (hub.indexable !== false) indexable = true;
     if (link.city === STATEWIDE) {
       statewide = { path: link.path, name: `Across ${state.name}` };
     } else if (!towns.some((t) => t.path === link.path)) {
@@ -47,16 +49,17 @@ function hubsForState(sitemap: Awaited<ReturnType<typeof fetchNewsSitemap>>, sta
     }
   }
   towns.sort((a, b) => a.name.localeCompare(b.name));
-  return { statewide, towns, total: towns.length + (statewide ? 1 : 0) };
+  return { statewide, towns, total: towns.length + (statewide ? 1 : 0), indexable };
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { state } = await stateOf(params);
   if (!state) return { title: { absolute: 'Local news not found | Pantopus' }, robots: { index: false, follow: true } };
   const sitemap = await fetchNewsSitemap();
-  const { total } = hubsForState(sitemap, state);
+  if (!sitemap) throw new Error('The public news list could not be read');
+  const { total, indexable } = hubsForState(sitemap, state);
   if (total === 0) return { title: { absolute: 'Local news not found | Pantopus' }, robots: { index: false, follow: true } };
-  return newsStateMetadata(state, total);
+  return newsStateMetadata(state, total, indexable);
 }
 
 export default async function NewsStatePage({ params }: Props) {

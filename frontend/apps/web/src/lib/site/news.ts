@@ -702,8 +702,8 @@ export function newsHubMetadata(state: NewsState, city: string, hub: PublicNewsH
   };
 }
 
-/** Metadata for a state news hub (/news/<state>). */
-export function newsStateMetadata(state: NewsState, placeCount: number): Metadata {
+/** Metadata for a state news hub (/news/<state>). Indexed only while at least one hub in the state is indexable. */
+export function newsStateMetadata(state: NewsState, placeCount: number, indexable = true): Metadata {
   const path = newsStatePath(state.code);
   const title = `${state.name} local news`;
   const description = summarizeText(
@@ -721,7 +721,9 @@ export function newsStateMetadata(state: NewsState, placeCount: number): Metadat
         'application/rss+xml': [{ url: `${SITE_URL}/news/feed.xml`, title: 'Pantopus Local News' }],
       },
     },
-    robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },
+    robots: indexable
+      ? { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } }
+      : { index: false, follow: true },
     openGraph: { type: 'website', url: path, siteName: 'Pantopus', locale: 'en_US', title, description, images: [image] },
     twitter: { card: 'summary_large_image', title, description, images: [image.url] },
   };
