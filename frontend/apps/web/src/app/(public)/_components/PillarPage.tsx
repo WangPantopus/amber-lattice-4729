@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { ReactNode } from 'react';
+import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from '@/lib/site/jsonLd';
 import type { IconName } from '../../_components/HomeIcons';
 import type { PillarKey } from '../_lib/pillars';
 import type { Question } from '../_lib/seo';
@@ -15,6 +16,7 @@ import {
   Close,
   Deeper,
   FeatureGroups,
+  JsonLd,
   Kicker,
   liveLinks,
   MorePillars,
@@ -141,6 +143,20 @@ export default function PillarPage({ c }: { c: PillarContent }) {
       </Section>
 
       <Close title={c.close.title} text={c.close.text} route={c.route} />
+      <JsonLd
+        data={{
+          '@context': 'https://schema.org',
+          '@type': 'WebPage',
+          '@id': `${SITE_URL}${c.path}#webpage`,
+          url: `${SITE_URL}${c.path}`,
+          name: `${c.name} — Pantopus`,
+          description: c.lede,
+          inLanguage: 'en-US',
+          isPartOf: { '@id': WEBSITE_ID },
+          publisher: { '@id': ORGANIZATION_ID },
+          speakable: { '@type': 'SpeakableSpecification', cssSelector: ['h1', 'header p'] },
+        }}
+      />
     </>
   );
 }

@@ -113,8 +113,10 @@ export const socialNetwork: TopicPage = {
     { href: '/moments', label: 'Moments' },
     { href: '/plans', label: 'Plans' },
     { href: '/chat', label: 'Chat' },
-    { href: '/guides/how-to-plan-a-get-together', label: 'How to plan a get-together' },
     { href: '/guides/how-to-prove-where-you-live', label: 'How to prove where you live' },
+    { href: '/verify-claim', label: 'Verify a residency claim' },
+    { href: '/verify-residency', label: 'Verify a residency letter' },
+    { href: '/guides/how-to-plan-a-get-together', label: 'How to plan a get-together' },
   ],
   close: {
     title: 'Social media gave everyone a feed. Pantopus gives everyone *a place.*',

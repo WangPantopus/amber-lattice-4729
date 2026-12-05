@@ -28,6 +28,9 @@ router.use(rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   keyGenerator: (req) => `county-guide:${clientIpKey(req)}`,
+  // The web's own servers (carrying the edge secret, middleware/edgeClientIp.js) render county and city pages for
+  // visitors and search crawlers: they are not held to a single visitor's budget, matching routes/publicNews.js.
+  skip: (req) => req.viaWebServer === true,
   message: { error: 'Too many requests. Please try again shortly.' },
 }));
 

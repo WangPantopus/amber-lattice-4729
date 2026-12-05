@@ -21,12 +21,13 @@ const APP_SCREENSHOTS = [
 
 const APP_FEATURES = [
   'Public property records and hazard checks for any U.S. address',
-  'Shared household Today view, reminders and local headlines',
+  'Shared household Today view, reminders and cited local news briefs',
   'Digital home mailbox delivered at 7:00 a.m. and hand-sealed Christmas cards',
   'Local Pulse feed and map with no crime alerts',
+  'Verified local business pages, Business File and invoices',
   'Plans with friends, family and people nearby',
   'Support Train meal calendars for families in need',
-  'Map-pinned Moments and direct or group chat',
+  'Map-pinned Moments, direct chat and residency verification passes',
 ];
 
 const LOGO_OBJECT = {
@@ -90,10 +91,16 @@ function orgLd(description?: string) {
     areaServed: { '@type': 'Country', name: 'United States' },
     knowsAbout: [
       'Address verification',
+      'Proof of residency',
+      'Local news briefs',
       'U.S. property records',
       'FEMA flood zones',
+      'Wildfire hazard ratings',
+      'Earthquake seismic risk',
+      'Drinking water safety',
       'EPA radon zones',
       'Property tax exemptions and appeals',
+      'Verified local businesses',
       'Household management',
       'Digital mailbox',
       'Local community plans',
@@ -134,7 +141,7 @@ export function siteLd(description: string) {
         '@type': 'WebSite',
         '@id': WEBSITE_ID,
         name: 'Pantopus',
-        alternateName: 'pantopus.com',
+        alternateName: ['Pantopus', 'pantopus.com', 'Pantopus App'],
         url: SITE_URL,
         description,
         inLanguage: 'en-US',
