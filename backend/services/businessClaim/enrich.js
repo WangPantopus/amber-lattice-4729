@@ -7,7 +7,7 @@
 const { tie, normalizePhone, namesAgree } = require('../../utils/businessTieRule');
 const sources = require('./sources');
 const { recordIdOf, catalogRefOf } = require('./link');
-const { domainOf, displayPhone, isoDay, httpsUrl, categoryOfRecord } = require('./proofs');
+const { domainOf, displayPhone, isoDay, httpsUrl, categoryOfRecord, recordFromCatalog } = require('./proofs');
 const { osmHoursNear, osmHoursFor } = require('./osmHours');
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
@@ -147,9 +147,14 @@ async function listingsForRecord(record) {
   const recordTie = { name: record.name, phone_e164: record.phone_e164, street: record.address, zipcode: record.zipcode };
   const seen = new Set();
   return found.filter((p) => {
-    if (!p || seen.has(p.pantopus_id)) return false;
+    if (!p || p.has_place_listing === false || seen.has(p.pantopus_id)) return false;
     seen.add(p.pantopus_id);
-    const byPhone = tie(recordTie, { name: p.name, phone_e164: p.phone_e164, street: p.street, zipcode: p.zipcode });
+    const byPhone = tie(recordTie, {
+      name: p.name,
+      phone_e164: p.phone_e164 || p.registry?.phone_e164 || null,
+      street: p.street,
+      zipcode: p.zipcode,
+    });
     const byDomain = record.website_domain && p.website_domain === record.website_domain && namesAgree(record.name, p.name);
     return byPhone === 'tied' || byDomain;
   }).sort((a, b) => String(b.source_date || '').localeCompare(String(a.source_date || '')));
@@ -157,14 +162,14 @@ async function listingsForRecord(record) {
 
 /** The records tied to a listing by its phone. */
 async function recordsForPlace(place) {
-  const phone = normalizePhone(place.phone_e164);
+  const phone = normalizePhone(place.phone_e164 || place.registry?.phone_e164);
   if (!phone) return [];
   const { value } = await sources.call('records', 'searchRecords', [{ phone, limit: 5 }], []);
   const ids = (value || []).map((c) => c.id).filter(Boolean);
   const full = await Promise.all(ids.map((id) => sources.call('records', 'getRecord', [id], null)));
   return full.map((r) => r.value).filter((r) => r && tie(
     { name: r.name, phone_e164: r.phone_e164, street: r.address, zipcode: r.zipcode },
-    { name: place.name, phone_e164: place.phone_e164, street: place.street, zipcode: place.zipcode },
+    { name: place.name, phone_e164: phone, street: place.street, zipcode: place.zipcode },
   ) === 'tied');
 }
 
@@ -212,10 +217,10 @@ async function enrichPreview(body, { userId, signal }) {
   if (!record && !place && !osmRef) return null;
 
   const [listings, records] = await Promise.all([
-    record ? listingsForRecord(record) : Promise.resolve(place ? [place] : []),
+    record ? listingsForRecord(record) : Promise.resolve(place && place.has_place_listing !== false ? [place] : []),
     place ? recordsForPlace(place) : Promise.resolve(record ? [record] : []),
   ]);
-  const officialRecord = records[0] || null;
+  const officialRecord = records[0] || (place ? recordFromCatalog(place) : null);
   const listing = listings[0] || null;
 
   // Hours: the listing's (AllThePlaces), else a map place's opening_hours (the one chosen, or one by the listing).

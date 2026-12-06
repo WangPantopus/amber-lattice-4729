@@ -14,7 +14,7 @@
 
 const { computeAddressHash } = require('../../utils/normalizeAddress');
 const { foldName, normalizePhone } = require('../../utils/businessTieRule');
-const { detectCMRA_POBox } = require('../businessAddressService');
+const { detectCMRA_POBox } = require('../../utils/poBoxDetect');
 
 const clean = (value) => {
   const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();

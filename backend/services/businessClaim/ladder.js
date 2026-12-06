@@ -90,11 +90,21 @@ async function approve(row, extra = {}) {
 
 // ─── Phone ──────────────────────────────────────────────────────────────────
 
-/** The number a phone proof calls: the record's, else the listing's. Never one the person typed. */
-function phoneTarget(target, wantRecord) {
-  if (wantRecord && target.record) {
-    const e164 = phoneProvider.normalizeUsNumber(target.record.phone_e164);
-    return e164 ? { e164, method: 'registry_phone', type: 'registry_phone_code', hint: maskPhone(e164) } : null;
+/**
+ * The number a phone proof calls: the official record's (Postgres record, else the catalog row's embedded registry),
+ * or the listing's public phone. Never one the person typed. `mode`: 'registry' | 'catalog' | 'auto'.
+ */
+function phoneTarget(target, mode = 'auto') {
+  if (mode === 'registry' || mode === 'auto') {
+    if (target.record) {
+      const e164 = phoneProvider.normalizeUsNumber(target.record.phone_e164);
+      if (e164) return { e164, method: 'registry_phone', type: 'registry_phone_code', hint: maskPhone(e164) };
+    }
+    if (target.place?.registry?.phone_e164) {
+      const e164 = phoneProvider.normalizeUsNumber(target.place.registry.phone_e164);
+      if (e164) return { e164, method: 'registry_phone', type: 'registry_phone_code', hint: maskPhone(e164) };
+    }
+    if (mode === 'registry') return null;
   }
   if (target.place) {
     const e164 = phoneProvider.normalizeUsNumber(target.place.phone_e164);
@@ -122,7 +132,7 @@ async function phoneStart(businessUserId, actorUserId, body) {
     throw new ClaimError(503, 'proof_unavailable', 'Phone codes aren\'t available right now. Try another way.');
   }
   const target = await link.resolveTarget(businessUserId, body);
-  const phone = phoneTarget(target, Boolean(body.record_id));
+  const phone = phoneTarget(target, body.record_id ? 'registry' : 'auto');
   if (!phone) throw new ClaimError(422, 'no_phone_on_record', 'There\'s no phone number on this record. Try another way.');
   if (phone.method === 'catalog_phone') await checkListingAddress(businessUserId, target.place);
   const budget = await checkBudget(businessUserId, phone.type, codes.RESEND_AFTER_S, { channel });
@@ -161,7 +171,7 @@ async function phoneConfirm(businessUserId, actorUserId, { evidence_id: evidence
     throw new ClaimError(503, 'proof_unavailable', 'Phone codes aren\'t available right now. Try another way.');
   }
   const target = await link.reloadTarget(businessUserId, row.metadata?.target);
-  const phone = phoneTarget(target, row.evidence_type === 'registry_phone_code');
+  const phone = phoneTarget(target, row.evidence_type === 'registry_phone_code' ? 'registry' : 'catalog');
   if (!phone) throw new ClaimError(422, 'no_phone_on_record', 'There\'s no phone number on this record anymore. Try another way.');
   let result;
   try {

@@ -37,13 +37,90 @@ const pickCurrent = (table, today) => `
               AND (expires IS NULL OR expires >= DATE '${today}') DESC,
             effective DESC NULLS LAST, expires DESC NULLS FIRST`;
 
+function bondStatus(row, today) {
+  if (row.cancelled && row.cancelled <= today) return 'cancelled';
+  if (row.impaired) return 'impaired';
+  if (row.expires && row.expires < today) return 'expired';
+  return 'current';
+}
+
+function betterSideFact(a, b, today) {
+  const inForce = (x) => (!x.cancelled || x.cancelled > today) && !x.impaired && (!x.expires || x.expires >= today);
+  const ia = inForce(a) ? 1 : 0;
+  const ib = inForce(b) ? 1 : 0;
+  if (ia !== ib) return ia > ib;
+  const ea = a.effective || '';
+  const eb = b.effective || '';
+  if (ea !== eb) return ea > eb;
+  const xa = a.expires || '9999-99-99';
+  const xb = b.expires || '9999-99-99';
+  return xa > xb;
+}
+
 module.exports = {
   key: SOURCE,
 
-  files: () => Object.entries(files).map(([role, file]) => ({ role, name: `${role}.csv`, url: file.url })),
+  files: (_scope, { skipPrincipals = false } = {}) => Object.entries(files)
+    .filter(([role]) => !(skipPrincipals && role === 'principals'))
+    .map(([role, file]) => ({ role, name: `${role}.csv`, url: file.url })),
 
   async stage(ctx) {
     const { normalize: n } = ctx;
+    const parseBond = (row) => ({
+      company: n.clean(row.bondfirmname),
+      amount_cents: n.cents(row.bondamt),
+      effective: n.isoDate(row.bondeffectivedate),
+      // "Until Canceled" reads as no end date.
+      expires: n.isoDate(row.bondexpirationdate),
+      cancelled: n.isoDate(row.bondcanceldate),
+      impaired: row.bondimpaired === 'Y' ? (n.isoDate(row.bondimpaireddate) || ctx.today) : null,
+    });
+    const parseInsurance = (row) => ({
+      company: n.clean(row.insurancecompany),
+      amount_cents: n.cents(row.insuranceamt),
+      effective: n.isoDate(row.effectivedate),
+      expires: n.isoDate(row.expirationdate),
+      cancelled: n.isoDate(row.canceldate),
+      impaired: null,
+    });
+
+    // Non-Postgres path (e.g. monthly catalog build): fold bond/insurance in memory, skip principals (never stored in catalog).
+    let bondsByLicence = null;
+    let insByLicence = null;
+    if (!ctx.table) {
+      const readSideMap = async (role, columns, parse) => {
+        const file = ctx.file(role);
+        if (!file) return new Map();
+        const best = new Map();
+        for await (const row of ctx.csvRows(file, { label: `WA L&I ${role} file`, columns })) {
+          if (!row.contractorlicensenumber) continue;
+          const licence = row.contractorlicensenumber.toUpperCase();
+          const item = parse(row);
+          const prev = best.get(licence);
+          if (!prev || betterSideFact(item, prev, ctx.today)) best.set(licence, item);
+        }
+        const out = new Map();
+        for (const [licence, item] of best) {
+          out.set(licence, n.compact({
+            company: item.company,
+            amount_cents: item.amount_cents,
+            status: bondStatus(item, ctx.today),
+            effective: item.effective,
+            expires: item.expires,
+            cancelled: item.cancelled,
+            impaired: item.impaired,
+          }));
+        }
+        return out;
+      };
+      bondsByLicence = await readSideMap('bond',
+        ['contractorlicensenumber', 'bondfirmname', 'bondamt', 'bondeffectivedate', 'bondexpirationdate', 'bondcanceldate', 'bondimpaired', 'bondimpaireddate'],
+        parseBond);
+      insByLicence = await readSideMap('insurance',
+        ['contractorlicensenumber', 'insurancecompany', 'insuranceamt', 'effectivedate', 'expirationdate', 'canceldate'],
+        parseInsurance);
+    }
+
     let read = 0;
     for await (const row of ctx.csvRows(ctx.file('general'), {
       label: 'WA L&I general file',
@@ -59,6 +136,19 @@ module.exports = {
       const since = n.isoDate(row.licenseeffectivedate);
       const expires = n.isoDate(row.licenseexpirationdate);
       const ubi = row.ubi.replace(/\D/g, '') || null;
+      const facts = {
+        licence: n.compact({
+          number: licence,
+          type: titleCase(row.contractorlicensetypecodedesc),
+          specialties: [row.specialtycode1desc, row.specialtycode2desc].map(n.clean).filter(Boolean),
+          status,
+          since,
+          expires,
+          suspended: status === 'SUSPENDED' && suspended ? { from: suspended } : null,
+        }),
+      };
+      if (bondsByLicence && bondsByLicence.has(licence)) facts.bond = bondsByLicence.get(licence);
+      if (insByLicence && insByLicence.has(licence)) facts.insurance = insByLicence.get(licence);
       const kept = await ctx.put({
         source_id: licence,
         kind: 'contractor_licence',
@@ -75,23 +165,14 @@ module.exports = {
         valid_until: expires,
         is_individual: row.businesstypecode === 'I',
         identifiers: { licence, ubi },
-        facts: {
-          licence: n.compact({
-            number: licence,
-            type: titleCase(row.contractorlicensetypecodedesc),
-            specialties: [row.specialtycode1desc, row.specialtycode2desc].map(n.clean).filter(Boolean),
-            status,
-            since,
-            expires,
-            suspended: status === 'SUSPENDED' && suspended ? { from: suspended } : null,
-          }),
-        },
+        facts,
         private_people: [{ name: row.primaryprincipalname, role: 'principal' }],
       });
       if (!kept) break;
     }
-    await ctx.flush();
+    if (ctx.flush) await ctx.flush();
     ctx.rowsRead = read;
+    if (!ctx.table) return;
 
     // Principals: names only, the ones still in office.
     const principals = await ctx.table('wa_principals', 'licence text, name text, ended date');
@@ -129,24 +210,9 @@ module.exports = {
     };
     await sideFile('bond', 'wa_bond',
       ['contractorlicensenumber', 'bondfirmname', 'bondamt', 'bondeffectivedate', 'bondexpirationdate', 'bondcanceldate', 'bondimpaired', 'bondimpaireddate'],
-      (row) => ({
-        company: n.clean(row.bondfirmname),
-        amount_cents: n.cents(row.bondamt),
-        effective: n.isoDate(row.bondeffectivedate),
-        // "Until Canceled" reads as no end date.
-        expires: n.isoDate(row.bondexpirationdate),
-        cancelled: n.isoDate(row.bondcanceldate),
-        impaired: row.bondimpaired === 'Y' ? (n.isoDate(row.bondimpaireddate) || ctx.today) : null,
-      }));
+      parseBond);
     await sideFile('insurance', 'wa_insurance',
       ['contractorlicensenumber', 'insurancecompany', 'insuranceamt', 'effectivedate', 'expirationdate', 'canceldate'],
-      (row) => ({
-        company: n.clean(row.insurancecompany),
-        amount_cents: n.cents(row.insuranceamt),
-        effective: n.isoDate(row.effectivedate),
-        expires: n.isoDate(row.expirationdate),
-        cancelled: n.isoDate(row.canceldate),
-        impaired: null,
-      }));
+      parseInsurance);
   },
 };

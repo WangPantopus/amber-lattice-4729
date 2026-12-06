@@ -5,23 +5,24 @@
  * reader (./index.js): the schema version both must agree on, the folding of words for search, and the place a
  * point's map cell comes from.
  *
- * Tables (07-data-design.md section 7.2; the plan's section 3.C):
- *   places      one row per business: pantopus_id, the source ids, name, brand, category and its codes, street (null
- *               when home-like), city, state, zipcode, lat/lng (the ZIP's middle when home-like), geohash6, phone_e164,
- *               website, website_domain, socials_json, hours_json (AllThePlaces), store_url, open_status, confidence,
- *               source, source_date, is_home_like, and name_fold (the folded words of name, brand and category, for
- *               the nearby match)
- *   places_fts  FTS5 over folded name, city, brand and category, with 2-, 3- and 4-letter prefixes; contentless
- *               (rowid = places.rid), detail=column and columnsize=0 (no phrases, no bm25). The city column also
- *               holds the state as one word, 'us' and its code (stateWord), so a search within a state or a town is
- *               one word-index lookup.
- *   other_ids   every source id folded into a business beyond the three on its row
- *   aliases     Pantopus ids that were folded into another business, and the id they live on as
- *   meta        key/value: release, built_at, rows, scope, sources, schema
+ * Tables (07-data-design.md section 7.2; the plan's section 3.C; Wave 1 schema v2):
+ *   places            one row per business: pantopus_id, place source ids, name, brand, category and alternates,
+ *                     street (null when home-like or individual), city, state, zipcode, lat/lng & geohash6 (null for
+ *                     registry-only or individual rows; ZIP middle for home-like places), phone_e164, website,
+ *                     website_domain, socials_json, hours_json, store_url, open_status, confidence, source,
+ *                     source_date, is_home_like, has_place_listing, is_individual, phone_is_registry, name_fold
+ *   registry_meta     one row per business with an official registry record (NPPES, FMCSA, IRS EO-BMF, state SOS,
+ *                     state trade licences): reg_source, reg_source_id, kind, status, since, licence,
+ *                     identifiers_json, facts_json, reg_phone_e164 (server-only when distinct from place phone)
+ *   business_numbers  WITHOUT ROWID lookup (num, rid) for exact NPI/USDOT/EIN/licence/UBI/entity-id search
+ *   places_fts        FTS5 over folded name, city, brand and category (non-individual rows only; prefix='2 3')
+ *   other_ids         extra source keys folded into a business beyond its primary place and registry ids
+ *   aliases           Pantopus ids that were folded into another business, and the id they live on as
+ *   meta              key/value: release, built_at, rows, scope, sources, schema
  * No emails, no owner names, no OpenStreetMap data.
  */
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 /**
  * Folds text the way the search file was built (scripts/business-catalog/lib/fold.cjs is the same rule in SQL):

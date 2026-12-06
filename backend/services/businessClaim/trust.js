@@ -8,6 +8,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const sources = require('./sources');
+const { recordFromCatalog } = require('./proofs');
 
 /**
  * Each official line's key, the same in the business file and on the public page, so an owner's answer stays with its
@@ -44,13 +45,24 @@ async function trustFor(businessUserId, viewer) {
     return null;
   }
   // No `today`: the records module takes the day in the record's own state, as YYYY-MM-DD (a Date never matched).
-  const { value } = await sources.call('records', 'trustLinesFor', [businessUserId, {}], null);
+  let { value } = await sources.call('records', 'trustLinesFor', [businessUserId, {}], null);
+  const { data: profile } = await supabaseAdmin.from('BusinessProfile').select('attributes')
+    .eq('business_user_id', businessUserId).maybeSingle();
+  if (!value || !Array.isArray(value.trust_lines) || !value.trust_lines.length) {
+    const pantopusId = profile?.attributes?.catalog_ids?.pantopus_id;
+    if (pantopusId && profile?.attributes?.claim) {
+      const { value: place } = await sources.call('catalog', 'byId', [pantopusId], null);
+      const reg = recordFromCatalog(place);
+      if (reg) {
+        const res = await sources.call('records', 'trustLinesForRecord', [reg, {}], null);
+        if (res.value?.trust_lines?.length) value = res.value;
+      }
+    }
+  }
   if (!value || !Array.isArray(value.trust_lines) || !value.trust_lines.length) {
     return { trust_lines: [], trust_source: null, trust_checked_on: null };
   }
   // Plan rule 3: the owner can answer an official line; the page shows the answer, dated, beside it.
-  const { data: profile } = await supabaseAdmin.from('BusinessProfile').select('attributes')
-    .eq('business_user_id', businessUserId).maybeSingle();
   const overrides = profile?.attributes?.file_overrides || {};
   const keys = lineKeys(value.trust_lines);
   return {

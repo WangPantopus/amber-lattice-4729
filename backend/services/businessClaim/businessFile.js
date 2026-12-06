@@ -9,7 +9,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const { writeAuditLog } = require('../../utils/businessPermissions');
 const { calculateAndStoreCompleteness } = require('../../utils/businessCompleteness');
 const sources = require('./sources');
-const { displayPhone, domainOf, isoDay, httpsUrl } = require('./proofs');
+const { displayPhone, domainOf, isoDay, httpsUrl, recordFromCatalog } = require('./proofs');
 const { linkedRecordCandidates } = require('./ladder');
 const { ClaimError } = require('./evidence');
 const { lineKeys, publicResponse } = require('./trust');
@@ -90,24 +90,39 @@ async function sourceFacts(businessUserId, profile) {
     }
   }
   const pantopusId = profile.attributes?.catalog_ids?.pantopus_id;
+  let catalogPlace = null;
   if (pantopusId) {
     const { value: place } = await sources.call('catalog', 'byId', [pantopusId], null);
+    catalogPlace = place || null;
     if (place) {
-      const base = { source: place.source || 'overture', source_label: place.source_label || 'Business listing',
-        checked_on: day(place.source_date), official: false };
-      put('name', { value: place.name, ...base });
-      if (place.phone_e164) put('public_phone', { value: displayPhone(place.phone_e164), ...base });
-      if (httpsUrl(place.website)) put('website', { value: httpsUrl(place.website), ...base });
-      if (!place.home_like && place.street) {
-        put('address', { value: addressText({ street: place.street, city: place.city, state: place.state,
-          zipcode: place.zipcode }), ...base });
+      const reg = recordFromCatalog(place);
+      if (reg && !records.length) {
+        const regBase = { source: reg.source, source_label: reg.source_label || 'Public record',
+          checked_on: reg.checked_on || day(place.source_date), official: true };
+        put('name', { value: reg.name, ...regBase });
+        if (reg.website_domain) put('website', { value: `https://${reg.website_domain}`, ...regBase });
+        if (!reg.is_home_like && !reg.is_individual && reg.address) {
+          put('address', { value: addressText({ street: reg.address, city: reg.city, state: reg.state,
+            zipcode: reg.zipcode }), ...regBase });
+        }
       }
-      if (place.hours?.length) put('hours', { value: hoursText(place.hours), ...base });
-      const categories = place.categories?.length ? place.categories : place.category ? [place.category] : [];
-      if (categories.length) put('categories', { value: categories.join(', '), ...base });
+      if (place.has_place_listing !== false) {
+        const base = { source: place.source || 'overture', source_label: place.source_label || 'Business listing',
+          checked_on: day(place.source_date), official: false };
+        put('name', { value: place.name, ...base });
+        if (place.phone_e164) put('public_phone', { value: displayPhone(place.phone_e164), ...base });
+        if (httpsUrl(place.website)) put('website', { value: httpsUrl(place.website), ...base });
+        if (!place.home_like && place.street) {
+          put('address', { value: addressText({ street: place.street, city: place.city, state: place.state,
+            zipcode: place.zipcode }), ...base });
+        }
+        if (place.hours?.length) put('hours', { value: hoursText(place.hours), ...base });
+        const categories = place.categories?.length ? place.categories : place.category ? [place.category] : [];
+        if (categories.length) put('categories', { value: categories.join(', '), ...base });
+      }
     }
   }
-  return { facts, records };
+  return { facts, records, catalogPlace };
 }
 
 /** The profile's own value of a line, as text. */
@@ -164,7 +179,7 @@ function lineFor(key, label, business, fact, override, { canFix, canHide }) {
 async function readFile(businessUserId) {
   const business = await loadBusiness(businessUserId);
   const overrides = business.profile.attributes?.file_overrides || {};
-  const { facts } = await sourceFacts(businessUserId, business.profile);
+  const { facts, catalogPlace } = await sourceFacts(businessUserId, business.profile);
   const lines = [];
   for (const [key, label] of Object.entries(READ_ONLY)) {
     lines.push(lineFor(key, label, business, facts[key], overrides[key], { canFix: false, canHide: false }));
@@ -173,7 +188,14 @@ async function readFile(businessUserId) {
     lines.push(lineFor(key, rule.label, business, facts[key], overrides[key], { canFix: true, canHide: rule.canHide }));
   }
   // No `today`: the records module takes the day in the record's own state, as YYYY-MM-DD (a Date never matched).
-  const { value: trust } = await sources.call('records', 'trustLinesFor', [businessUserId, {}], null);
+  let { value: trust } = await sources.call('records', 'trustLinesFor', [businessUserId, {}], null);
+  if ((!trust || !trust.trust_lines?.length) && catalogPlace?.registry) {
+    const reg = recordFromCatalog(catalogPlace);
+    if (reg) {
+      const res = await sources.call('records', 'trustLinesForRecord', [reg, {}], null);
+      if (res.value?.trust_lines?.length) trust = res.value;
+    }
+  }
   const trustLines = trust?.trust_lines || [];
   const keys = lineKeys(trustLines);
   for (const [i, line] of trustLines.entries()) {

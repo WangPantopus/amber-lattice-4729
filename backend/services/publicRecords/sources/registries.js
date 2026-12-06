@@ -75,9 +75,10 @@ const orSos = {
   files: () => [{ role: 'active', name: 'or-sos-active.csv', url: config.SOURCES.or_sos.files.active.url }],
   async stage(ctx) {
     const { normalize: n } = ctx;
-    const rows = await ctx.table('or_sos_rows', `registry text, row_no int, priority int, name text, name_folded text,
+    const rows = ctx.table ? await ctx.table('or_sos_rows', `registry text, row_no int, priority int, name text, name_folded text,
       address text, city text, state text, zipcode text, address_hash varchar(64), is_home_like boolean,
-      entity_type text, formed date, jurisdiction text, person text, person_role text`);
+      entity_type text, formed date, jurisdiction text, person text, person_role text`) : null;
+    const folded = rows ? null : new Map();
     const registries = new Set();
     let read = 0;
     const PRIORITY = { 'PRINCIPAL PLACE OF BUSINESS': 1, 'MAILING ADDRESS': 2 };
@@ -96,27 +97,86 @@ const orSos = {
       const priority = PRIORITY[row.associatednametype] || 3;
       const record = ctx.makeRecord({ source_id: registry, kind: 'registration', name: row.businessname, address: row.address, address2: row.addresscontinued, city: row.city, state: row.state, zipcode: row.zip });
       const person = [row.firstname, row.middlename, row.lastname].map(n.clean).filter(Boolean).join(' ');
-      await rows.add({
-        registry,
-        row_no: read,
-        priority,
-        name: record.name,
-        name_folded: record.name_folded,
-        address: priority <= 2 ? record.address : null,
-        city: priority <= 2 ? record.city : null,
-        state: priority <= 2 ? record.state : null,
-        zipcode: priority <= 2 ? record.zipcode : null,
-        address_hash: priority <= 2 ? record.address_hash : null,
-        is_home_like: record.is_home_like,
-        entity_type: entityKind(row.entitytype),
-        formed: n.isoDate(row.registrydate),
-        jurisdiction: n.clean(row.jurisdiction) || 'OR',
-        person: person || null,
-        person_role: person ? titleCase(row.associatednametype) : null,
-      });
+      const entityType = entityKind(row.entitytype);
+      const formed = n.isoDate(row.registrydate);
+      const jurisdiction = n.clean(row.jurisdiction) || 'OR';
+      if (rows) {
+        await rows.add({
+          registry,
+          row_no: read,
+          priority,
+          name: record.name,
+          name_folded: record.name_folded,
+          address: priority <= 2 ? record.address : null,
+          city: priority <= 2 ? record.city : null,
+          state: priority <= 2 ? record.state : null,
+          zipcode: priority <= 2 ? record.zipcode : null,
+          address_hash: priority <= 2 ? record.address_hash : null,
+          is_home_like: record.is_home_like,
+          entity_type: entityType,
+          formed,
+          jurisdiction,
+          person: person || null,
+          person_role: person ? titleCase(row.associatednametype) : null,
+        });
+      } else {
+        const cur = folded.get(registry);
+        if (!cur) {
+          folded.set(registry, {
+            registry,
+            namePriority: priority,
+            name: record.name,
+            addrPriority: priority <= 2 ? priority : 99,
+            address: priority <= 2 ? record.address : null,
+            city: priority <= 2 ? record.city : null,
+            state: priority <= 2 ? record.state : null,
+            zipcode: priority <= 2 ? record.zipcode : null,
+            is_home_like: priority <= 2 ? record.is_home_like : true,
+            entity_type: entityType,
+            formed,
+            jurisdiction,
+          });
+        } else {
+          if (priority < cur.namePriority) {
+            cur.namePriority = priority;
+            cur.name = record.name;
+          }
+          if (priority <= 2 && priority < cur.addrPriority) {
+            cur.addrPriority = priority;
+            cur.address = record.address;
+            cur.city = record.city;
+            cur.state = record.state;
+            cur.zipcode = record.zipcode;
+            cur.is_home_like = record.is_home_like;
+          }
+          if (formed && (!cur.formed || formed < cur.formed)) cur.formed = formed;
+        }
+      }
+    }
+    ctx.rowsRead = registries.size;
+    if (!rows) {
+      for (const item of folded.values()) {
+        const kept = await ctx.put({
+          source_id: item.registry,
+          kind: 'registration',
+          name: item.name,
+          address: item.address,
+          city: item.city,
+          state: item.state || 'OR',
+          zipcode: item.zipcode,
+          status: 'ACTIVE',
+          valid_from: item.formed,
+          is_individual: false,
+          is_home_like: item.is_home_like,
+          identifiers: { state_entity_id: item.registry },
+          facts: facts({ type: item.entity_type, formed: item.formed, standing: 'ACTIVE', jurisdiction: item.jurisdiction }),
+          private_people: [],
+        });
+        if (!kept) break;
+      }
+      return;
     }
     await rows.flush();
-    ctx.rowsRead = registries.size;
     await ctx.query(`
       INSERT INTO pg_temp.pbr_stage (source_id, kind, name, name_folded, address, city, state, zipcode, address_hash,
         status, valid_from, is_individual, is_home_like, identifiers, facts, private_people)

@@ -18,7 +18,7 @@ const db = require('./db');
 const state = require('./state');
 const { nameFolded, normalizePhone, isPoBox } = require('./normalize');
 
-const CANDIDATE_COLUMNS = `id, source, kind, name, address, address_hash, city, state, zipcode, phone_e164, website_domain, status,
+const CANDIDATE_COLUMNS = `id, source, source_id, kind, name, address, address_hash, city, state, zipcode, phone_e164, website_domain, status,
   valid_from::text AS valid_from, valid_until::text AS valid_until, is_individual, is_home_like, identifiers,
   facts->'licence'->>'since' AS licence_since, facts->'licence'->>'type' AS licence_type,
   facts->'licence'->'specialties'->>0 AS licence_specialty, facts->'health'->>'credential' AS health_credential,
@@ -318,7 +318,14 @@ async function searchRecords({ q, state: st, city, phone, licence, ubi, ein, npi
       seen.add(row.id);
       const candidate = toCandidate(row, days);
       if (serverFields) {
-        candidate._server = { phone_e164: row.phone_e164, address: row.address, zipcode: row.zipcode, address_hash: row.address_hash };
+        candidate._server = {
+          phone_e164: row.phone_e164,
+          address: row.address,
+          zipcode: row.zipcode,
+          address_hash: row.address_hash,
+          source_id: row.source_id,
+          identifiers: row.identifiers || {},
+        };
       }
       out.push(candidate);
       if (out.length >= max) break;
