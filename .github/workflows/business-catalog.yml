@@ -84,8 +84,21 @@ jobs:
             node scripts/business-catalog/build.cjs --states DC,RI --out "$RUNNER_TEMP/catalog"
           node -e '
             const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-            console.log(JSON.stringify({ businesses: r.counts.businesses, ids: r.ids, checks: r.checks.passed }));
+            const c = r.counts;
+            const cov = r.coverage && r.coverage.totals;
+            console.log(JSON.stringify({
+              total_listings: c.total_listings,
+              live_businesses: c.live_businesses,
+              closed: c.closed,
+              not_commercial: c.not_commercial,
+              practitioner_listings: c.practitioner_listings,
+              coverage: cov ? { per_employer: cov.per_employer, per_all: cov.per_all, counties: r.coverage.county_summary.counties_in_scope } : null,
+              ids: r.ids,
+              checks: r.checks.passed,
+            }));
             if (!r.checks.passed || r.ids.vanished !== 0 || r.ids.new_ids !== 0) process.exit(1);
+            if (c.live_businesses + c.closed + c.not_commercial !== c.total_listings) process.exit(1);
+            if (!cov || !cov.census_employer || !cov.census_nonemployer || !r.coverage.county_summary.counties_in_scope) process.exit(1);
           ' "$(ls "$RUNNER_TEMP"/catalog/build/*/report.json)"
       - name: Read it back
         run: node scripts/business-catalog/measure.cjs "$RUNNER_TEMP/catalog/catalog.sqlite"
@@ -147,14 +160,23 @@ jobs:
           report=$(ls "$RUNNER_TEMP"/catalog/build/*/report.json "$RUNNER_TEMP"/catalog/quarantine/build/*/report.json 2>/dev/null | head -1)
           node -e '
             const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const c = r.counts;
+            const cov = r.coverage && r.coverage.totals;
+            const cs = r.coverage && r.coverage.county_summary;
+            const pct = (x) => (x != null ? `${(x * 100).toFixed(1)}%` : "n/a");
             const lines = [`## Business catalog ${r.month}`, "",
-              `${r.counts.businesses} businesses from ${JSON.stringify(r.counts.by_source)}; ${r.counts.home_like} home-like, ${r.counts.with_hours} with hours, ${r.counts.folded} folded from several listings.`,
+              `${c.businesses.toLocaleString()} total listings from ${JSON.stringify(c.by_source)}; ${c.home_like.toLocaleString()} home-like, ${c.with_hours.toLocaleString()} with hours, ${c.folded.toLocaleString()} folded from several listings.`,
+              `Honest counts: **${(c.live_businesses || 0).toLocaleString()} live businesses** (${(c.live_businesses_excluding_practitioners || 0).toLocaleString()} excluding ${(c.practitioner_listings || 0).toLocaleString()} practitioner listings sharing phone+street; ${(c.shared_phone_street_extra || 0).toLocaleString()} total shared phone+street extra), ${(c.closed || 0).toLocaleString()} closed, ${(c.not_commercial || 0).toLocaleString()} not-commercial (${JSON.stringify(c.not_commercial_by_kind || {})}).`,
+              ...(cov ? [
+                `Census ${r.coverage.census.cbp_year} yardstick: live businesses = **${pct(cov.per_all)}** of ${cov.census_total.toLocaleString()} US businesses (${cov.per_employer}x of ${cov.census_employer.toLocaleString()} employer establishments; ${cov.census_nonemployer.toLocaleString()} nonemployers = ${cov.census_nonemployer_entities.toLocaleString()} entities + ${cov.census_nonemployer_sole_prop.toLocaleString()} sole proprietors). Excluding practitioners: **${pct(cov.ex_practitioners_per_all)}**.`,
+                ...(cs ? [`Counties (${cs.counties_in_scope}, ${cs.rows_unassigned_county.toLocaleString()} unassigned rows): median ${pct(cs.median_per_all)}, min ${cs.min_per_all ? `${cs.min_per_all.name} (${cs.min_per_all.state}) ${pct(cs.min_per_all.per_all)}` : "n/a"}, max ${cs.max_per_all ? `${cs.max_per_all.name} (${cs.max_per_all.state}) ${pct(cs.max_per_all.per_all)}` : "n/a"}.`] : []),
+              ] : []),
               `Sources: Overture ${r.sources.overture.release}, AllThePlaces ${r.sources.alltheplaces ? r.sources.alltheplaces.run : "none"}, Foursquare ${r.sources.foursquare ? r.sources.foursquare.date : "none"}.`,
               `Ids: ${r.ids.new_ids} new, ${r.ids.vanished} of ${r.ids.previous_live} gone, ${r.ids.folded_ids} folded.`,
               `Search file: ${(r.search_file.bytes / 1e9).toFixed(2)} GB, ${(r.search_file.gz_bytes / 1e9).toFixed(2)} GB compressed; built in ${r.seconds} s.`,
               "", r.checks.passed ? "Checks passed." : `**Refused:** ${r.checks.refused.join(" ")}${r.checks.accepted ? " Published anyway (accept_changes)." : ""}`];
             console.log(lines.join("\n"));
-          ' "$report" >> "$GITHUB_STEP_SUMMARY"
+          ' "$report" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish
         run: node scripts/business-catalog/publish.cjs publish --out "$RUNNER_TEMP/catalog"
       - name: Refused
