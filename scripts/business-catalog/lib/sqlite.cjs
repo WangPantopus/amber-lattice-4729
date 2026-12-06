@@ -43,9 +43,9 @@ const PLACES = `CREATE TABLE places (
 
 const REGISTRY_META = `CREATE TABLE registry_meta (
   rid INTEGER PRIMARY KEY,
-  reg_source TEXT NOT NULL,
+  reg_source TEXT,
   reg_source_id TEXT NOT NULL,
-  kind TEXT NOT NULL,
+  kind TEXT,
   status TEXT,
   since INTEGER,
   licence TEXT,
@@ -80,7 +80,7 @@ function finishSearchFile(file, stageFile, meta, log) {
     db.exec(sql);
     log(`search file: ${label} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
   };
-  db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -1000000; PRAGMA temp_store = MEMORY;');
+  db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -1000000; PRAGMA temp_store = FILE;');
   // Partial cell index: registry-only rows and individuals have geohash6 IS NULL and never appear on maps.
   step('cell index', 'CREATE INDEX places_geohash6 ON places (geohash6) WHERE geohash6 IS NOT NULL');
   step('phone index', `CREATE INDEX places_phone ON places (phone_e164) WHERE phone_e164 IS NOT NULL;
@@ -92,9 +92,9 @@ function finishSearchFile(file, stageFile, meta, log) {
     CREATE INDEX places_atp_id ON places (atp_id) WHERE atp_id IS NOT NULL;
     CREATE INDEX other_ids_key ON other_ids (source_key);`);
   // Contentless FTS5 over non-individual rows only (individuals are never searchable by name).
-  // prefix='2 3' handles 2-3+ letter typing prefixes while saving ~35% of index size vs '2 3 4'.
+  // prefix='2' keeps 2+ letter prefix lookups at 0.3-1.1 ms while saving ~540 MB nationwide vs '2 3'.
   step('word index', `CREATE VIRTUAL TABLE places_fts USING fts5(name, city, brand, category, content='',
-      prefix='2 3', tokenize='unicode61 remove_diacritics 2', detail=column, columnsize=0);
+      prefix='2', tokenize='unicode61 remove_diacritics 2', detail=column, columnsize=0);
     ATTACH DATABASE '${stageFile.replace(/'/g, "''")}' AS stage;
     INSERT INTO places_fts (rowid, name, city, brand, category) SELECT rid, name, city, brand, category FROM stage.words;
     DETACH DATABASE stage;

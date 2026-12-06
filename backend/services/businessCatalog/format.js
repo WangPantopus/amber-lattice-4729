@@ -15,7 +15,7 @@
  *                     state trade licences): reg_source, reg_source_id, kind, status, since, licence,
  *                     identifiers_json, facts_json, reg_phone_e164 (server-only when distinct from place phone)
  *   business_numbers  WITHOUT ROWID lookup (num, rid) for exact NPI/USDOT/EIN/licence/UBI/entity-id search
- *   places_fts        FTS5 over folded name, city, brand and category (non-individual rows only; prefix='2 3')
+ *   places_fts        FTS5 over folded name, city, brand and category (non-individual rows only; prefix='2')
  *   other_ids         extra source keys folded into a business beyond its primary place and registry ids
  *   aliases           Pantopus ids that were folded into another business, and the id they live on as
  *   meta              key/value: release, built_at, rows, scope, sources, schema

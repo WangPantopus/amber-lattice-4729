@@ -144,6 +144,77 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'wa_doh_health' THEN 3
   ELSE 2 END`;
 
+function caseSql(col, map) {
+  const entries = Object.entries(map);
+  return `CASE ${col} ${entries.map(([k, v]) => `WHEN ${literal(k)} THEN ${literal(v)}`).join(' ')} END`;
+}
+
+const DEFAULT_REG_KIND = {
+  nppes: 'health_credential',
+  wa_doh_health: 'health_credential',
+  fmcsa: 'carrier',
+  irs_eo_bmf: 'nonprofit',
+  co_sos: 'registration',
+  ct_sos: 'registration',
+  or_sos: 'registration',
+  ny_dos: 'registration',
+  fl_sunbiz: 'registration',
+  wa_lni_contractor: 'contractor_licence',
+  or_ccb: 'contractor_licence',
+  wa_lcb_liquor: 'liquor_licence',
+  wa_del_childcare: 'childcare_licence',
+};
+
+const DEFAULT_REG_STATUS = {
+  nppes: 'ACTIVE',
+  fmcsa: 'ACTIVE',
+  wa_doh_health: 'ACTIVE',
+  wa_lni_contractor: 'ACTIVE',
+  or_ccb: 'ACTIVE',
+  ct_sos: 'ACTIVE',
+  irs_eo_bmf: 'Unconditional exemption',
+  co_sos: 'Good Standing',
+};
+
+const DEFAULT_REG_CATEGORY = {
+  nppes: 'Health care provider',
+  fmcsa: 'Motor carrier',
+  irs_eo_bmf: 'Nonprofit',
+  co_sos: 'Business registration',
+  ct_sos: 'Business registration',
+  or_sos: 'Business registration',
+  ny_dos: 'Business registration',
+  fl_sunbiz: 'Business registration',
+};
+
+function compactSocialsSql(col) {
+  const specs = [
+    ['fb', '(?:www\\.|m\\.)?(?:facebook\\.com|fb\\.com|fb\\.me)'],
+    ['ig', '(?:www\\.)?instagram\\.com'],
+    ['tt', '(?:www\\.)?tiktok\\.com'],
+    ['x', '(?:www\\.)?(?:twitter\\.com|x\\.com)'],
+    ['yp', '(?:www\\.)?yelp\\.com'],
+    ['yt', '(?:www\\.)?(?:youtube\\.com|youtu\\.be)'],
+    ['li', '(?:www\\.)?linkedin\\.com'],
+    ['pi', '(?:www\\.)?pinterest\\.com'],
+  ];
+  const entries = specs.map(([k, host]) => {
+    const matchRe = `(?i)^https?://${host}/`;
+    const extractRe = `(?i)^https?://${host}/(.+?)/?$`;
+    return `{k: '${k}', v: nullif(regexp_extract(list_filter(${col}, lambda u: regexp_matches(u, '${matchRe}'))[1], '${extractRe}', 1), '')}`;
+  });
+  return `CASE WHEN len(${col}) = 0 THEN NULL ELSE nullif(to_json(map_from_entries(list_filter([${entries.join(', ')}], lambda e: e.v IS NOT NULL)))::VARCHAR, '{}') END`;
+}
+
+function cleanWebsiteSql(webCol, domCol) {
+  const trimmed = `nullif(trim(${webCol}), '')`;
+  const stripped = `rtrim(regexp_replace(regexp_replace(${trimmed}, '([?&])(?:utm_[^&]*|fbclid=[^&]*|gclid=[^&]*|y_source=[^&]*)(&|$)', '\\1', 'gi'), '[?&]+$', ''), '/')`;
+  return `CASE WHEN ${trimmed} IS NULL THEN NULL
+    WHEN ${domCol} IS NOT NULL AND lower(${stripped}) IN ('https://' || ${domCol}, 'https://www.' || ${domCol}, 'http://' || ${domCol}, 'http://www.' || ${domCol})
+      THEN NULL
+    ELSE ${stripped} END`;
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const started = Date.now();
@@ -151,7 +222,10 @@ async function main() {
   const db = path.join(opts.work, 'build.duckdb');
   fs.rmSync(db, { force: true });
   fs.rmSync(`${db}.wal`, { force: true });
-  const run = (sql) => duck(sql, { db, settings: { temp_directory: path.join(opts.work, 'duck-tmp') } });
+  const run = (sql, extraSettings = {}) => duck(sql, {
+    db,
+    settings: { temp_directory: path.join(opts.work, 'duck-tmp'), ...extraSettings },
+  });
   const scope = opts.states || 'US';
   const today = new Date().toISOString().slice(0, 10);
   log(`business catalog ${opts.month}, scope ${JSON.stringify(scope)}`);
@@ -352,15 +426,14 @@ async function main() {
 
   // 4. One row per business. Place listings lead for display fields (Overture > Foursquare > AllThePlaces > registries),
   //    keeping place phones separate from registry phones so registry-only phones always stay masked in /find.
+  //    Untied rows stream straight into `grouped`, `rows` is dropped before grouping, and tied groups aggregate in 8
+  //    deterministic buckets so DuckDB stays well under the runner's 10 GB memory limit on 35M+ rows.
   foldStarted = Date.now();
   await run(`
     CREATE TABLE ties AS SELECT * FROM read_json(${literal(tiesFile)}, format='newline_delimited',
       columns={rid: 'BIGINT', g: 'BIGINT', reason: 'VARCHAR'});
-    CREATE VIEW ranked AS SELECT r.*, {p: (${REGISTRY_PRIO_SQL})
-        + coalesce(r.confidence, 0.8) + CASE WHEN r.street IS NOT NULL THEN 0.01 ELSE 0 END, k: r.skey} AS prio
-      FROM rows r;
     CREATE TABLE grouped AS
-      SELECT r.rid AS g, 1 AS members, r.skey AS min_skey, [r.skey] AS skeys, r.source, r.name, r.brand,
+      SELECT r.rid AS g, 1::BIGINT AS members, r.skey AS min_skey, [r.skey] AS skeys, r.source, r.name, r.brand,
         r.category AS category_code, r.categories,
         {street: r.street, city: r.city, state: r.state, zip5: r.zip5, postcode: r.postcode, lat: r.lat, lng: r.lng} AS addr,
         CASE WHEN r.is_place THEN r.phone_e164 END AS place_phone_e164,
@@ -377,9 +450,19 @@ async function main() {
         CASE WHEN r.source = 'overture' THEN r.source_id END AS overture_id,
         CASE WHEN r.source = 'foursquare' THEN r.source_id END AS fsq_id,
         CASE WHEN r.source = 'alltheplaces' THEN r.source_id END AS atp_id
-      FROM rows r ANTI JOIN ties t USING (rid)
-      UNION ALL BY NAME
-      SELECT t.g,
+      FROM rows r ANTI JOIN ties t USING (rid);
+    CREATE TABLE tied_rows AS
+      SELECT t.g, t.reason, r.*,
+        {p: (${REGISTRY_PRIO_SQL}) + coalesce(r.confidence, 0.8) + CASE WHEN r.street IS NOT NULL THEN 0.01 ELSE 0 END,
+         k: r.skey} AS prio
+      FROM rows r JOIN ties t USING (rid);
+    DROP VIEW keyed; DROP TABLE ties; DROP TABLE rows;
+  `, { threads: 2 });
+  const GROUP_BUCKETS = 8;
+  for (let bucket = 0; bucket < GROUP_BUCKETS; bucket += 1) {
+    await run(`
+      INSERT INTO grouped BY NAME
+      SELECT r.g,
         count(*) AS members,
         min(r.skey) AS min_skey,
         list(r.skey ORDER BY r.prio DESC) AS skeys,
@@ -417,13 +500,15 @@ async function main() {
         arg_max(r.reg_identifiers_json, r.prio) FILTER (WHERE NOT r.is_place) AS reg_identifiers_json,
         arg_max(r.reg_facts_json, r.prio) FILTER (WHERE NOT r.is_place) AS reg_facts_json,
         list_distinct(flatten(list(r.numbers))) AS numbers,
-        min(t.reason) AS tie,
+        min(r.reason) AS tie,
         arg_max(r.source_id, r.prio) FILTER (WHERE r.source = 'overture') AS overture_id,
         arg_max(r.source_id, r.prio) FILTER (WHERE r.source = 'foursquare') AS fsq_id,
         arg_max(r.source_id, r.prio) FILTER (WHERE r.source = 'alltheplaces') AS atp_id
-      FROM ranked r JOIN ties t USING (rid) GROUP BY t.g;
-    DROP VIEW ranked; DROP VIEW keyed; DROP TABLE ties; DROP TABLE rows;
-  `);
+      FROM tied_rows r WHERE (r.g % ${GROUP_BUCKETS}) = ${bucket} GROUP BY r.g;
+    `, { threads: 2 });
+  }
+  await run('DROP TABLE tied_rows;');
+  fs.rmSync(tiesFile, { force: true });
   log(`businesses grouped in ${Math.round((Date.now() - foldStarted) / 1000)} s`);
 
   // 5. Privacy (07-data-design.md section 8 + Wave 1):
@@ -469,22 +554,25 @@ async function main() {
   const prevMonth = previous ? previous.report.month : null;
   await run(`
     CREATE TABLE prev_ids AS SELECT source_key, pantopus_id, first_seen, last_seen, was_pantopus_id FROM ${prevIds};
-    CREATE TABLE keys AS SELECT g, unnest(skeys) AS skey FROM shown;
-    CREATE TABLE cand AS SELECT k.g, any_value(s.min_skey) AS min_skey, p.pantopus_id AS pid, count(*) AS n,
+    CREATE TABLE keys AS SELECT g, min_skey, unnest(skeys) AS skey FROM shown;
+    CREATE TABLE cand AS SELECT k.g, any_value(k.min_skey) AS min_skey, p.pantopus_id AS pid, count(*) AS n,
         min(p.first_seen) AS fs
-      FROM keys k JOIN prev_ids p ON p.source_key = k.skey JOIN shown s USING (g) GROUP BY k.g, p.pantopus_id;
+      FROM keys k JOIN prev_ids p ON p.source_key = k.skey GROUP BY k.g, p.pantopus_id;
     CREATE TABLE won AS SELECT g, pid, n, fs FROM (
       SELECT *, row_number() OVER (PARTITION BY pid ORDER BY n DESC, min_skey) AS r FROM cand) WHERE r = 1;
+    DROP TABLE cand;
     CREATE TABLE kept_pid AS SELECT g, first(pid ORDER BY fs, pid) AS pid FROM won GROUP BY g;
     CREATE TABLE taken AS SELECT DISTINCT pantopus_id AS pid FROM prev_ids;
     CREATE TABLE gid AS SELECT s.g, coalesce(k.pid, CASE WHEN t.pid IS NULL THEN m.mint
         ELSE 'biz_' || substr(md5(s.min_skey || '|' || ${literal(opts.month)} || '|split'), 1, 20) END) AS pantopus_id
-      FROM shown s
+      FROM (SELECT g, min_skey FROM shown) s
       LEFT JOIN kept_pid k USING (g)
       CROSS JOIN LATERAL (SELECT 'biz_' || substr(md5(s.min_skey || '|' || ${literal(opts.month)}), 1, 20) AS mint) m
       LEFT JOIN taken t ON t.pid = m.mint;
+    DROP TABLE kept_pid; DROP TABLE taken;
     CREATE TABLE new_alias AS SELECT w.pid AS old_id, gid.pantopus_id FROM won w JOIN gid USING (g)
       WHERE w.pid <> gid.pantopus_id;
+    DROP TABLE won;
     CREATE TABLE alias AS
       SELECT old_id, pantopus_id FROM new_alias
       UNION
@@ -498,10 +586,11 @@ async function main() {
         FROM keys k JOIN gid USING (g) LEFT JOIN prev_ids p ON p.source_key = k.skey
       UNION ALL
       SELECT p.source_key, p.pantopus_id, p.first_seen, p.last_seen, p.was_pantopus_id
-        FROM prev_ids p WHERE p.source_key NOT LIKE 'biz:%' AND p.source_key NOT IN (SELECT skey FROM keys)
+        FROM prev_ids p ANTI JOIN keys k ON k.skey = p.source_key
+        WHERE p.source_key NOT LIKE 'biz:%'
       UNION ALL
       SELECT 'biz:' || old_id, pantopus_id, ${literal(opts.month)}, ${literal(opts.month)}, NULL FROM alias;
-  `);
+  `, { threads: 2 });
   const idCounts = rowsOf(await run(`
     SELECT
       (SELECT count(DISTINCT pantopus_id) FROM prev_ids WHERE last_seen = ${literal(prevMonth || '')} AND source_key NOT LIKE 'biz:%') AS previous_live,
@@ -512,7 +601,7 @@ async function main() {
       (SELECT count(*) FROM gid WHERE pantopus_id NOT IN (SELECT pantopus_id FROM prev_ids)) AS new_ids,
       (SELECT count(*) FROM new_alias) AS folded_ids,
       (SELECT count(*) - count(DISTINCT pantopus_id) FROM gid) AS duplicate_ids
-  `))[0];
+  `, { threads: 2 }))[0];
   if (idCounts.duplicate_ids > 0) throw new Error(`${idCounts.duplicate_ids} businesses were given an id twice`);
 
   // 7. The build's files, honest counts, and Census coverage meter.
@@ -533,9 +622,10 @@ async function main() {
       s.overture_id, s.fsq_id, s.atp_id, s.skeys AS source_keys, s.members, s.tie,
       {street: s.street_raw, lat: s.lat_raw, lng: s.lng_raw, emails: s.emails} AS private
       FROM shown s JOIN gid USING (g);
+    DROP TABLE shown; DROP TABLE gid; DROP TABLE new_alias;
     COPY (SELECT * FROM final ORDER BY state, zipcode, pantopus_id) TO ${literal(path.join(buildDir, 'businesses.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
     COPY (SELECT * FROM ids ORDER BY source_key) TO ${literal(path.join(buildDir, 'ids.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
-    DROP TABLE shown; DROP TABLE keys; DROP TABLE ids; DROP TABLE prev_ids; DROP TABLE cand;
+    DROP TABLE keys; DROP TABLE ids; DROP TABLE prev_ids;
     CREATE TABLE final_classified AS
       WITH base AS (
         SELECT pantopus_id, state, city, zipcode, lat, lng,
@@ -550,24 +640,23 @@ async function main() {
           ${streetKeySql('private.street', 'zipcode')} AS street_key
         FROM final
       ),
-      ranked_ps AS (
-        SELECT *,
-          CASE WHEN is_live_business AND phone_e164 IS NOT NULL AND street_key IS NOT NULL
-               THEN row_number() OVER (
-                 PARTITION BY is_live_business, phone_e164, street_key
-                 ORDER BY CASE WHEN is_practitioner THEN 1 ELSE 0 END, coalesce(confidence, 0.8) DESC, pantopus_id
-               )
-               ELSE 1 END AS ps_rank
+      ps_ranked AS (
+        SELECT pantopus_id,
+          row_number() OVER (
+            PARTITION BY phone_e164, street_key
+            ORDER BY CASE WHEN is_practitioner THEN 1 ELSE 0 END, coalesce(confidence, 0.8) DESC, pantopus_id
+          ) AS ps_rank
         FROM base
+        WHERE is_live_business AND phone_e164 IS NOT NULL AND street_key IS NOT NULL
       )
-      SELECT state, city, zipcode, lat, lng, raw_lat, raw_lng,
-        has_place_listing, reg_source, is_individual,
-        is_closed, is_not_commercial, is_individual_credential, is_live_business,
-        not_commercial_kind, is_practitioner,
-        (ps_rank > 1) AS is_shared_ps_extra,
-        (ps_rank > 1 AND is_practitioner) AS is_extra_practitioner
-      FROM ranked_ps;
-  `);
+      SELECT b.state, b.city, b.zipcode, b.lat, b.lng, b.raw_lat, b.raw_lng,
+        b.has_place_listing, b.reg_source, b.is_individual,
+        b.is_closed, b.is_not_commercial, b.is_individual_credential, b.is_live_business,
+        b.not_commercial_kind, b.is_practitioner,
+        (coalesce(r.ps_rank, 1) > 1) AS is_shared_ps_extra,
+        (coalesce(r.ps_rank, 1) > 1 AND b.is_practitioner) AS is_extra_practitioner
+      FROM base b LEFT JOIN ps_ranked r USING (pantopus_id);
+  `, { threads: 2 });
   const counts = rowsOf(await run(`
     SELECT count(*) AS businesses, count(*) FILTER (WHERE home_like) AS home_like,
       count(*) FILTER (WHERE hours_json IS NOT NULL) AS with_hours, count(*) FILTER (WHERE phone_e164 IS NOT NULL) AS with_phone,
@@ -645,36 +734,50 @@ async function main() {
   const stageFile = path.join(opts.work, 'stage.sqlite');
   createSearchFile(sqliteFile, stageFile);
   const fill = Date.now();
-  const nameFold = `' ' || ${foldSql("name || ' ' || coalesce(brand, '') || ' ' || coalesce(category, '')")} || ' '`;
+  const extraBrand = "CASE WHEN brand IS NOT NULL AND instr(lower(name), lower(brand)) = 0 THEN brand ELSE '' END";
+  const nameFold = `' ' || ${foldSql(`name || ' ' || ${extraBrand} || ' ' || coalesce(category, '')`)} || ' '`;
   const gh = geohash6Sql('lat', 'lng');
-  await run(`INSTALL sqlite; LOAD sqlite;
-    ATTACH ${literal(sqliteFile)} AS cat (TYPE sqlite);
-    ATTACH ${literal(stageFile)} AS stage (TYPE sqlite);
+  const defaultKindExpr = caseSql('reg_source', DEFAULT_REG_KIND);
+  const defaultStatusExpr = caseSql('reg_source', DEFAULT_REG_STATUS);
+  const defaultCatExpr = caseSql('source', DEFAULT_REG_CATEGORY);
+  const cleanWebsite = cleanWebsiteSql('website', 'website_domain');
+  const compactSocials = compactSocialsSql('socials');
+  await run(`
     CREATE TABLE numbered AS SELECT row_number() OVER (ORDER BY has_place_listing DESC, geohash6, state, pantopus_id) AS rid, * FROM (
       SELECT *, ${gh} AS geohash6 FROM final);
     DROP TABLE final;
+  `, { threads: 2 });
+  await run(`INSTALL sqlite; LOAD sqlite;
+    ATTACH ${literal(sqliteFile)} AS cat (TYPE sqlite);
+    ATTACH ${literal(stageFile)} AS stage (TYPE sqlite);
     INSERT INTO cat.places SELECT rid, pantopus_id, overture_id, fsq_id, atp_id, source, name,
       CASE WHEN has_place_listing AND NOT is_individual THEN ${nameFold} ELSE NULL END,
-      brand, category,
+      brand,
+      CASE WHEN NOT has_place_listing AND category IS NOT DISTINCT FROM (${defaultCatExpr}) THEN NULL ELSE category END,
       CASE WHEN len(categories) > 1 THEN to_json(categories)::VARCHAR ELSE NULL END,
       street, city, state, zipcode, round(lat, 6), round(lng, 6), geohash6,
       phone_e164,
-      CASE WHEN website_domain IS NOT NULL
-                AND lower(rtrim(trim(website), '/')) IN ('https://' || website_domain, 'https://www.' || website_domain, 'http://' || website_domain, 'http://www.' || website_domain)
-           THEN NULL ELSE website END,
+      ${cleanWebsite},
       website_domain,
-      CASE WHEN len(socials) > 0 THEN to_json(socials)::VARCHAR END,
+      ${compactSocials},
       hours_json,
-      CASE WHEN store_url IS DISTINCT FROM website THEN store_url END,
-      open_status, round(confidence, 3),
-      CASE WHEN CAST(source_date AS VARCHAR) = ${literal(report.built_at.slice(0, 10))} THEN NULL ELSE CAST(source_date AS VARCHAR) END,
+      CASE WHEN store_url IS DISTINCT FROM website THEN nullif(trim(store_url), '') END,
+      CASE WHEN NOT has_place_listing AND open_status = 'open' THEN NULL ELSE open_status END,
+      round(confidence, 3),
+      CASE WHEN NOT has_place_listing OR CAST(source_date AS VARCHAR) = ${literal(report.built_at.slice(0, 10))} THEN NULL ELSE CAST(source_date AS VARCHAR) END,
       CASE WHEN home_like THEN 1 ELSE 0 END,
       CASE WHEN has_place_listing THEN 1 ELSE 0 END,
       CASE WHEN is_individual THEN 1 ELSE 0 END,
       CASE WHEN phone_is_registry THEN 1 ELSE 0 END
       FROM numbered ORDER BY rid;
-    INSERT INTO cat.registry_meta SELECT rid, reg_source, reg_source_id, reg_kind, reg_status, reg_since,
-      reg_licence, reg_identifiers_json, reg_facts_json, extra_reg_phone_e164
+    INSERT INTO cat.registry_meta SELECT rid,
+      CASE WHEN NOT has_place_listing THEN NULL ELSE reg_source END,
+      reg_source_id,
+      CASE WHEN reg_kind IS NOT DISTINCT FROM (${defaultKindExpr}) THEN NULL ELSE reg_kind END,
+      CASE WHEN reg_status IS NULL THEN ''
+           WHEN reg_status IS NOT DISTINCT FROM (${defaultStatusExpr}) THEN NULL
+           ELSE reg_status END,
+      reg_since, reg_licence, reg_identifiers_json, reg_facts_json, extra_reg_phone_e164
       FROM numbered WHERE reg_source IS NOT NULL ORDER BY rid;
     INSERT INTO cat.business_numbers SELECT DISTINCT num, rid FROM (
       SELECT rid, unnest(numbers) AS num FROM numbered WHERE len(numbers) > 0
@@ -691,8 +794,8 @@ async function main() {
     -- Individuals (is_individual) are NEVER indexed in places_fts: findable only by business_numbers or phone_e164.
     INSERT INTO stage.words SELECT rid, ${foldSql('name')},
       trim(${foldSql('city')} || CASE WHEN state IS NULL THEN '' ELSE ' us' || lower(state) END),
-      ${foldSql('brand')}, ${foldSql('category')} FROM numbered WHERE NOT is_individual;
-  `);
+      nullif(${foldSql(extraBrand)}, ''), ${foldSql('category')} FROM numbered WHERE NOT is_individual;
+  `, { threads: 2 });
   log(`search file: rows written in ${((Date.now() - fill) / 1000).toFixed(1)} s`);
   log(`working database: ${(fs.statSync(db).size / 1e9).toFixed(2)} GB, deleted`);
   fs.rmSync(db, { force: true });
