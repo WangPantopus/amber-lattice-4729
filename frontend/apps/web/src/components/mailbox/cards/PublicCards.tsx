@@ -203,12 +203,19 @@ export function PublicCardPage({
   }, [canCompose, design.id]);
 
   const hasCustomNote = canCompose && note.trim().length > 0;
+  const openPreview = () => {
+    if (canCompose && (note.trim() || toName.trim())) {
+      savePublicCardDraft({ designId: design.id, message: note, toName });
+    }
+    setPreviewOpen(true);
+  };
   const goSend = () => {
     if (canCompose) savePublicCardDraft({ designId: design.id, message: note, toName });
     router.push(sendCardHref(sendable ? design.id : null, inviteCode, signedIn));
   };
 
-  const previewNote = shared?.note.trim()
+  // Never put fake sample words under a real sender's name on a publicly shared card.
+  const previewNote = shared
     ? shared.note.trim()
     : hasCustomNote
       ? note.trim()
@@ -228,7 +235,7 @@ export function PublicCardPage({
           <button
             type="button"
             className={styles.lyingButton}
-            onClick={() => setPreviewOpen(true)}
+            onClick={openPreview}
             aria-label={`Open ${thanks ? 'thank-you card' : 'Christmas card'} preview: ${design.caption}`}
             data-testid="publicCardLyingPreview"
           >
@@ -296,7 +303,7 @@ export function PublicCardPage({
                   maxLength={NOTE_MAX}
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
-                  placeholder="Write a short note now — you can add a photo or voice greeting next…"
+                  placeholder={improved ? 'Write a short note now — you can add a photo or voice greeting next…' : 'Write a short note now…'}
                   className={styles.composeArea}
                   data-testid="publicCardNote"
                 />
@@ -307,7 +314,7 @@ export function PublicCardPage({
               <button
                 type="button"
                 className={styles.secondary}
-                onClick={() => setPreviewOpen(true)}
+                onClick={openPreview}
                 data-testid="publicCardTryOpen"
               >
                 {hasCustomNote ? 'Preview your card on the table' : 'Try opening this card'}
@@ -321,7 +328,7 @@ export function PublicCardPage({
               <button
                 type="button"
                 className={styles.secondary}
-                onClick={() => setPreviewOpen(true)}
+                onClick={openPreview}
                 data-testid="publicCardTryOpen"
               >
                 Open it on the table

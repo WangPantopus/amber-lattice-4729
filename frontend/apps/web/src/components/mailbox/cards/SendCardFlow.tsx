@@ -2551,7 +2551,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       setStudioOpen(true);
       return;
     }
-    if (chosenDesign && !chosenPerson && canSendDesign(chosenDesign)) {
+    if (chosenDesign && !chosenPerson && canSendDesign(chosenDesign) && !(today && !data.postage_enabled)) {
       const pub = consumePublicCardDraft(chosenDesign);
       if (pub) {
         if (pub.message.trim()) {
@@ -2559,6 +2559,13 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           setPublicDraftSaved(true);
         }
         if (pub.toName) setPrefillEnvelope(pub.toName);
+      } else {
+        // Reloading /app/mailbox/cards?design=... after consuming the public draft restores the saved note for this design.
+        const existing = readCardDraft(me.id);
+        if (existing && existing.designId === chosenDesign && existing.message.trim()) {
+          setMessage(existing.message.slice(0, data.message_limit));
+          setPublicDraftSaved(true);
+        }
       }
       return;
     }
@@ -3298,7 +3305,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       {data.postage_enabled ? (
         <StampSheet open={stampSheet} onClose={() => { setStampSheet(false); setStampShort(null); setStampReason(null); }} stamps={stamps} short={stampShort} reason={stampReason} overTable={Boolean(sealing)} thankYou={thankYou} />
       ) : null}
-      {step === 'to' && publicDraftSaved ? (
+      {step === 'to' && publicDraftSaved && !to && message.trim().length > 0 ? (
         <p role="status" data-testid="sendCardPublicDraftSaved" className="mx-4 mt-2 rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-2.5 text-[14px] text-[#374151]">
           Your note is saved — choose who to send it to, then seal and send.
         </p>
