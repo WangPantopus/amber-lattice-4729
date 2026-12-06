@@ -1,5 +1,7 @@
 'use strict';
 
+const openData = require('./openDataRegistries');
+
 /** The reader for each source key (config/publicRecordSources.js). A source with no reader here is refused. */
 module.exports = {
   wa_lni_contractor: require('./waLni'),
@@ -15,4 +17,5 @@ module.exports = {
   wa_doh_health: require('./waTrades').wa_doh_health,
   wa_del_childcare: require('./waTrades').wa_del_childcare,
   wa_lcb_liquor: require('./waTrades').wa_lcb_liquor,
+  ...openData,
 };

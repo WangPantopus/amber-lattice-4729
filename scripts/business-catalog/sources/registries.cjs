@@ -60,7 +60,7 @@ function categoryOf(fields) {
 const yearOf = (iso) => (iso && /^\d{4}/.test(String(iso)) ? Number(String(iso).slice(0, 4)) : null);
 
 // Single default identifier key per source; when identifiers holds only { [key]: source_id }, we omit identifiers_json
-// to save ~350 MB across ~14M national registry rows (businessCatalog/index.js reconstructs it on read).
+// to save ~500 MB across national registry rows (businessCatalog/index.js reconstructs it on read).
 const DEFAULT_ID_KEY = {
   nppes: 'npi',
   fmcsa: 'usdot',
@@ -70,12 +70,42 @@ const DEFAULT_ID_KEY = {
   or_sos: 'state_entity_id',
   ny_dos: 'state_entity_id',
   fl_sunbiz: 'state_entity_id',
+  pa_dos: 'state_entity_id',
+  tx_franchise: 'state_entity_id',
   wa_doh_health: 'licence',
   wa_lni_contractor: 'licence',
   or_ccb: 'licence',
   wa_lcb_liquor: 'licence',
   wa_del_childcare: 'licence',
+  pa_sales_tax: 'licence',
+  pa_childcare: 'licence',
+  tx_sales_tax: 'licence',
+  tx_childcare: 'licence',
+  la_businesses: 'licence',
+  sf_businesses: 'licence',
+  seattle_biz: 'licence',
+  de_biz: 'licence',
+  de_prof: 'licence',
+  de_childcare: 'licence',
+  co_tradenames: 'licence',
+  co_dora: 'licence',
+  co_childcare: 'licence',
+  denver_biz: 'licence',
+  ct_dcp: 'licence',
+  or_bcd: 'licence',
+  wa_cpa: 'licence',
+  kcmo_biz: 'licence',
+  brla_biz: 'licence',
+  dc_bbl: 'licence',
 };
+
+const COMPACT_REG_SOURCES = new Set([
+  'co_sos', 'ct_sos', 'pa_dos', 'pa_sales_tax', 'tx_franchise', 'tx_sales_tax',
+  'la_businesses', 'sf_businesses', 'seattle_biz', 'de_biz', 'co_tradenames',
+  'denver_biz', 'kcmo_biz', 'brla_biz', 'dc_bbl',
+]);
+
+const COMPACT_LIC_SOURCES = new Set(['co_dora', 'ct_dcp', 'de_prof', 'or_bcd', 'wa_cpa']);
 
 function slimFacts(sourceKey, facts) {
   if (!facts || typeof facts !== 'object') return {};
@@ -105,6 +135,21 @@ function slimFacts(sourceKey, facts) {
     if (facts.health?.credential) out.health = { credential: facts.health.credential };
     if (facts.trade?.expires) out.licence = { expires: facts.trade.expires };
     return out;
+  }
+  if (COMPACT_REG_SOURCES.has(sourceKey) && facts.registration) {
+    // Standing is already in registry_meta.status and formed year is in since; keep entity_type + naics only.
+    const reg = normalize.compact({
+      entity_type: facts.registration.entity_type,
+      naics: facts.registration.naics,
+    });
+    return Object.keys(reg).length ? { registration: reg } : {};
+  }
+  if (COMPACT_LIC_SOURCES.has(sourceKey) && facts.licence) {
+    const lic = normalize.compact({
+      type: facts.licence.type,
+      expires: facts.licence.expires,
+    });
+    return Object.keys(lic).length ? { licence: lic } : {};
   }
   return facts;
 }
@@ -136,14 +181,19 @@ function sanitizeRecord(sourceKey, fields, today) {
   const identifiers = normalize.compact(fields.identifiers || {});
   const rawFacts = normalize.compact(fields.facts || {});
 
-  // Non-sole-proprietor individual credentials (salaried hospital doctors/nurses in NPPES type 1, WA DOH RNs/CNAs)
-  // are kept searchable by number/phone in catalog.sqlite, but marked individual_credential so Wave 0/1's honest
-  // live_businesses count does not double-count salaried employees as independent businesses.
-  const isSoleProprietorBusiness = !isIndividual
-    || fields.kind === 'contractor_licence'
-    || fields.kind === 'carrier'
-    || Boolean(rawFacts.health?.sole_proprietor);
-  const individualCredential = isIndividual && !isSoleProprietorBusiness;
+  // Non-sole-proprietor individual credentials (salaried hospital doctors/nurses in NPPES type 1, WA DOH RNs/CNAs,
+  // individual CPAs/real-estate/occupational licensees) are kept searchable by number/phone in registries.sqlite,
+  // but marked individual_credential so our honest live_businesses count does not double-count employees as businesses.
+  let individualCredential;
+  if (typeof fields.individual_credential === 'boolean') {
+    individualCredential = fields.individual_credential;
+  } else {
+    const isSoleProprietorBusiness = !isIndividual
+      || fields.kind === 'contractor_licence'
+      || fields.kind === 'carrier'
+      || Boolean(rawFacts.health?.sole_proprietor);
+    individualCredential = isIndividual && !isSoleProprietorBusiness;
+  }
   const facts = slimFacts(sourceKey, rawFacts);
 
   // IRS religion-related nonprofits (NTEE X*) stay searchable by name/EIN, classified honestly as not_commercial:worship.
