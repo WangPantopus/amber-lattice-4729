@@ -88,6 +88,14 @@ async function submit(input) {
       await notifyReviewers({ homeId: args.p_home_id, actorId: args.p_actor_id, claimId: result.claim_id,
         claimedRole: result.claimed_role });
     }
+    require('./adminAlerts').notifyResidencyClaimSubmitted({
+      claimId: result.claim_id,
+      homeId: args.p_home_id,
+      claimantUserId: args.p_actor_id,
+      claimedRole: result.claimed_role,
+      routing: result.routing,
+      createdAt: result.command?.updated_at || result.command?.created_at,
+    }).catch(() => {});
     // Like the notice, after the admission committed: it can only flag the request for the admin queue.
     await require('../utils/homeSecurityPolicy').watchResidencyRequest({ homeId: args.p_home_id,
       userId: args.p_actor_id, source: 'residency_request' });
