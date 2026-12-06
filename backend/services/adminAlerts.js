@@ -1,75 +1,416 @@
 // ============================================================
 // ADMIN ALERTS — "usually within hours" is a promise a person has to
-// be able to keep. When a residency (or ownership) claim lands, the
-// founder/admin inbox gets one email with a link to the review queue;
-// reports and address watch cases do the same.
+// be able to keep. When a home claim (ownership, residency, address,
+// challenge, or instant claim) lands, the founder/admin inbox gets an
+// email with a link to the review queue; reports and address watch
+// cases do the same.
 //
-// Delivery is best-effort and never affects the request: no address in
-// the subject, no document contents in the body — the queue has those.
-// Configure ADMIN_ALERT_EMAIL (comma-separated) to enable; unset = no-op.
+// Delivery is best-effort and never affects the request: no street
+// address in the subject or body, no document contents in the body —
+// the queue has those.
+// Recipients combine ADMIN_ALERT_EMAIL (comma-separated, optional) and
+// active platform admin accounts (User.role = 'admin'), deduplicated.
 // ============================================================
 
+const supabaseAdmin = require('../config/supabaseAdmin');
 const emailService = require('./emailService');
+const { isInternalBusinessEmail } = require('./businessClaim/internalEmail');
 const logger = require('../utils/logger');
 
-function recipients() {
+const BARE_EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+const PERMANENT_MAIL_ERRORS = new Set(['EMAIL_UNAVAILABLE', 'EMAIL_INTERNAL_ADDRESS', 'EMAIL_REJECTED']);
+const RETRY_DELAY_MS = 750;
+
+function oneLine(value) {
+  return String(value ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function isDeliverableEmail(value) {
+  const email = String(value || '').trim();
+  if (!email || email.length > 254 || !BARE_EMAIL_RE.test(email)) return false;
+  if (email.toLowerCase().endsWith('.invalid')) return false;
+  if (isInternalBusinessEmail(email)) return false;
+  return true;
+}
+
+function envRecipients() {
   return String(process.env.ADMIN_ALERT_EMAIL || '')
     .split(',')
     .map((s) => s.trim())
+    .filter(isDeliverableEmail);
+}
+
+async function isAuthUserDisabled(userId) {
+  if (!userId || typeof supabaseAdmin?.auth?.admin?.getUserById !== 'function') return false;
+  try {
+    const { data, error } = await supabaseAdmin.auth.admin.getUserById(userId);
+    if (error || !data?.user) return false;
+    const { user } = data;
+    if (user.deleted_at) return true;
+    if (user.banned_until) {
+      const until = Date.parse(user.banned_until);
+      if (Number.isFinite(until) && until > Date.now()) return true;
+    }
+    return false;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function adminAccountEmails() {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('User')
+      .select('id, email, role, account_type')
+      .eq('role', 'admin');
+    if (error || !Array.isArray(data)) {
+      if (error) logger.warn('adminAlerts: failed to read admin accounts (non-fatal)', { error: error.message });
+      return [];
+    }
+    const candidates = data.filter((row) =>
+      row
+      && row.role === 'admin'
+      && (!row.account_type || row.account_type === 'individual')
+      && isDeliverableEmail(row.email),
+    );
+    const active = await Promise.all(
+      candidates.map(async (row) => ((await isAuthUserDisabled(row.id)) ? null : String(row.email).trim())),
+    );
+    return active.filter(Boolean);
+  } catch (err) {
+    logger.warn('adminAlerts: failed to read admin accounts (non-fatal)', { error: err.message });
+    return [];
+  }
+}
+
+async function recipients() {
+  const seen = new Set();
+  const out = [];
+  for (const email of [...envRecipients(), ...(await adminAccountEmails())]) {
+    const key = email.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(email);
+  }
+  if (!out.length && process.env.NODE_ENV !== 'test') {
+    logger.warn('adminAlerts: no admin recipients configured or found');
+  }
+  return out;
+}
+
+async function loadHomeArea(homeId) {
+  if (!homeId) return null;
+  try {
+    const { data } = await supabaseAdmin
+      .from('Home')
+      .select('city, state')
+      .eq('id', homeId)
+      .maybeSingle();
+    return data || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function formatArea(place) {
+  const parts = [place && (place.city || place.city_norm), place && place.state]
+    .map((part) => oneLine(part))
     .filter(Boolean);
+  return parts.join(', ') || 'unknown area';
+}
+
+async function sendToRecipient({ address, subject, text, html }) {
+  const canRetry = process.env.NODE_ENV !== 'test';
+  for (let attempt = 0; attempt <= (canRetry ? 1 : 0); attempt++) {
+    try {
+      const result = await emailService.sendEmail({ to: address, subject, text, html });
+      if (!result || result.success !== false) return { ok: true };
+      if (!canRetry || attempt > 0 || PERMANENT_MAIL_ERRORS.has(result.error)) {
+        return { ok: false, error: result.error || 'EMAIL_SEND_FAILED' };
+      }
+    } catch (err) {
+      if (!canRetry || attempt > 0) return { ok: false, error: err.message };
+    }
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+  }
+  return { ok: false, error: 'EMAIL_SEND_FAILED' };
+}
+
+async function deliver({ to, subject, text, html, label, meta = {} }) {
+  const safeSubject = oneLine(subject);
+  const outcomes = await Promise.all(
+    to.map((address) => sendToRecipient({ address, subject: safeSubject, text, html })),
+  );
+  const delivered = outcomes.filter((o) => o.ok).length;
+  const failed = outcomes.filter((o) => !o.ok);
+  if (failed.length) {
+    logger.warn(`adminAlerts: ${label} email delivery failed for ${failed.length}/${to.length} recipient(s) (non-fatal)`, {
+      ...meta,
+      delivered,
+      errors: [...new Set(failed.map((f) => f.error))],
+    });
+  }
+  return delivered > 0;
+}
+
+function appBaseUrl() {
+  const raw = oneLine(process.env.WEB_APP_URL || process.env.FRONTEND_URL || process.env.APP_URL || '').replace(/\/+$/, '');
+  return /^https?:\/\//i.test(raw) ? raw : '';
 }
 
 function queueUrl() {
-  const base = String(process.env.WEB_APP_URL || process.env.FRONTEND_URL || '').replace(/\/+$/, '');
-  return `${base}/app/admin/review-claims`;
+  return `${appBaseUrl()}/app/admin/review-claims`;
 }
 
 /**
  * @param {object} params
- * @param {object} params.claim   The HomeOwnershipClaim row (id, claim_type, method, created_at).
- * @param {object} params.home    The Home row (city, state) — city only is printed.
+ * @param {object} params.claim   The HomeOwnershipClaim row (id, home_id?, claim_type, method, created_at).
+ * @param {object} [params.home]  The Home row (city, state) — city only is printed.
  * @param {string} params.claimantUserId
+ * @param {boolean} [params.firstDocument] true when alerting that a previously submitted claim received its first uploaded document.
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
-async function notifyClaimToReview({ claim, home, claimantUserId }) {
-  const to = recipients();
+async function notifyClaimToReview({ claim, home = null, claimantUserId, firstDocument = false }) {
+  const to = await recipients();
   if (!to.length || !claim) return false;
 
+  const areaHome = home || (claim.home_id ? await loadHomeArea(claim.home_id) : null);
   const kind = claim.claim_type === 'resident' ? 'Residency' : 'Ownership';
-  const where = [home && home.city, home && home.state].filter(Boolean).join(', ') || 'unknown area';
+  const where = formatArea(areaHome);
   const article = kind === 'Ownership' ? 'An' : 'A';
-  const subject = `[Pantopus] ${kind} claim to review · ${where}`;
+  const method = claim.method || 'doc_upload';
+  const submitted = claim.created_at || new Date().toISOString();
+  const url = queueUrl();
+
+  const subject = firstDocument
+    ? `[Pantopus] Document uploaded for ${article.toLowerCase()} ${kind.toLowerCase()} claim · ${where}`
+    : `[Pantopus] ${kind} claim to review · ${where}`;
+  const leadText = firstDocument
+    ? `A claimant uploaded their first document for ${article.toLowerCase()} ${kind.toLowerCase()} claim. It is ready for review.`
+    : `${article} ${kind.toLowerCase()} claim is waiting for review.`;
+  const leadHtml = firstDocument
+    ? `A claimant uploaded their first document for ${article.toLowerCase()} <strong>${kind.toLowerCase()}</strong> claim. It is ready for review.`
+    : `${article} <strong>${kind.toLowerCase()}</strong> claim is waiting for review.`;
+
+  const lines = [
+    ['Claim', claim.id, true],
+    ...(claim.home_id ? [['Home', claim.home_id, true]] : []),
+    ['Method', method, false],
+    ['Area', where, false],
+    ['Claimant', claimantUserId, true],
+    ['Submitted', submitted, false],
+  ];
   const text = [
-    `${article} ${kind.toLowerCase()} claim is waiting for review.`,
+    leadText,
     '',
-    `Claim: ${claim.id}`,
-    `Method: ${claim.method || 'doc_upload'}`,
-    `Area: ${where}`,
-    `Claimant: ${claimantUserId}`,
-    `Submitted: ${claim.created_at || new Date().toISOString()}`,
+    ...lines.map(([label, value]) => `${label}: ${value}`),
     '',
-    `Review it: ${queueUrl()}`,
+    `Review it: ${url}`,
     '',
     'The promise on the door is "usually within hours".',
   ].join('\n');
-  const html = `<p>${article} <strong>${kind.toLowerCase()}</strong> claim is waiting for review.</p>
+  const html = `<p>${leadHtml}</p>
 <ul>
-  <li>Claim: <code>${claim.id}</code></li>
-  <li>Method: ${claim.method || 'doc_upload'}</li>
-  <li>Area: ${where}</li>
-  <li>Claimant: <code>${claimantUserId}</code></li>
-  <li>Submitted: ${claim.created_at || new Date().toISOString()}</li>
+${lines.map(([label, value, isCode]) => `  <li>${label}: ${isCode ? `<code>${escapeHtml(value)}</code>` : escapeHtml(value)}</li>`).join('\n')}
 </ul>
-<p><a href="${queueUrl()}">Open the review queue</a></p>
+<p><a href="${escapeHtml(url)}">Open the review queue</a></p>
 <p>The promise on the door is “usually within hours”.</p>`;
 
-  try {
-    await emailService.sendEmail({ to: to.join(','), subject, text, html });
-    return true;
-  } catch (err) {
-    logger.warn('adminAlerts: claim-to-review email failed (non-fatal)', { claimId: claim.id, error: err.message });
-    return false;
-  }
+  return deliver({ to, subject, text, html, label: 'claim-to-review', meta: { claimId: claim.id } });
+}
+
+/**
+ * A claimant explicitly challenged a verified household on an ownership claim.
+ *
+ * @param {object} params
+ * @param {object} params.claim
+ * @param {object} [params.home]
+ * @param {string} params.claimantUserId
+ * @param {string|null} [params.claimStrength]
+ * @returns {Promise<boolean>}
+ */
+async function notifyClaimChallenged({ claim, home = null, claimantUserId, claimStrength = null }) {
+  const to = await recipients();
+  if (!to.length || !claim) return false;
+
+  const areaHome = home || (claim.home_id ? await loadHomeArea(claim.home_id) : null);
+  const where = formatArea(areaHome);
+  const strength = /^[a-z_]+$/.test(claimStrength || '') ? claimStrength : null;
+  const url = queueUrl();
+  const subject = `[Pantopus] Ownership claim challenged · ${where}`;
+  const lines = [
+    ['Claim', claim.id, true],
+    ...(claim.home_id ? [['Home', claim.home_id, true]] : []),
+    ...(strength ? [['Strength', strength, false]] : []),
+    ['Area', where, false],
+    ['Claimant', claimantUserId, true],
+  ];
+  const text = [
+    'A claimant challenged a verified household on an ownership claim.',
+    '',
+    ...lines.map(([label, value]) => `${label}: ${value}`),
+    '',
+    `Review it: ${url}`,
+  ].join('\n');
+  const html = `<p>A claimant <strong>challenged a verified household</strong> on an ownership claim.</p>
+<ul>
+${lines.map(([label, value, isCode]) => `  <li>${label}: ${isCode ? `<code>${escapeHtml(value)}</code>` : escapeHtml(value)}</li>`).join('\n')}
+</ul>
+<p><a href="${escapeHtml(url)}">Open the review queue</a></p>`;
+
+  return deliver({ to, subject, text, html, label: 'claim-challenged', meta: { claimId: claim.id } });
+}
+
+const RESIDENCY_ROLES = new Set(['renter', 'household']);
+const RESIDENCY_ROUTINGS = new Set(['household_review', 'self_bootstrap', 'external_postcard', 'stale_authority_postcard']);
+
+/**
+ * Someone submitted a household residency claim (HomeResidencyClaim) on a home.
+ * Never includes the street address or any free-text claimed_address assertion.
+ *
+ * @param {object} params
+ * @param {string} params.claimId
+ * @param {string} params.homeId
+ * @param {string} params.claimantUserId
+ * @param {string} [params.claimedRole]
+ * @param {string} [params.routing]
+ * @param {string} [params.createdAt]
+ * @param {object} [params.home]
+ * @returns {Promise<boolean>}
+ */
+async function notifyResidencyClaimSubmitted({ claimId, homeId, claimantUserId, claimedRole = null, routing = null, createdAt = null, home = null }) {
+  const to = await recipients();
+  if (!to.length || !claimId) return false;
+
+  const areaHome = home || (homeId ? await loadHomeArea(homeId) : null);
+  const where = formatArea(areaHome);
+  const role = RESIDENCY_ROLES.has(claimedRole) ? claimedRole : 'resident';
+  const route = RESIDENCY_ROUTINGS.has(routing) ? routing : 'unknown';
+  const submitted = createdAt || new Date().toISOString();
+  const url = queueUrl();
+  const subject = `[Pantopus] Residency claim submitted · ${where}`;
+  const lines = [
+    ['Claim', claimId, true],
+    ...(homeId ? [['Home', homeId, true]] : []),
+    ['Role', role, false],
+    ['Routing', route, false],
+    ['Area', where, false],
+    ['Claimant', claimantUserId, true],
+    ['Submitted', submitted, false],
+  ];
+  const routingNote = route === 'household_review'
+    ? 'Routed to the household for review (informational alert for admins).'
+    : 'Routed to address verification (informational alert for admins).';
+  const text = [
+    `A residency claim was submitted for a home. ${routingNote}`,
+    '',
+    ...lines.map(([label, value]) => `${label}: ${value}`),
+    '',
+    `Ownership & document claims queue: ${url}`,
+  ].join('\n');
+  const html = `<p>A <strong>residency claim</strong> was submitted for a home. ${escapeHtml(routingNote)}</p>
+<ul>
+${lines.map(([label, value, isCode]) => `  <li>${label}: ${isCode ? `<code>${escapeHtml(value)}</code>` : escapeHtml(value)}</li>`).join('\n')}
+</ul>
+<p><a href="${escapeHtml(url)}">Open the ownership &amp; document claims queue</a></p>`;
+
+  return deliver({ to, subject, text, html, label: 'residency-claim-submitted', meta: { claimId, homeId } });
+}
+
+const ADDRESS_CLAIM_STATUSES = new Set(['verified', 'pending']);
+const ADDRESS_CLAIM_METHODS = new Set(['autocomplete_ok', 'manual_review']);
+
+/**
+ * Someone submitted an address claim (POST /api/v1/address/claim).
+ * Never includes the street line or unit.
+ *
+ * @param {object} params
+ * @param {object} params.claim
+ * @param {object} [params.address]
+ * @param {string} params.claimantUserId
+ * @returns {Promise<boolean>}
+ */
+async function notifyAddressClaimSubmitted({ claim, address = null, claimantUserId }) {
+  const to = await recipients();
+  if (!to.length || !claim) return false;
+
+  const where = formatArea(address);
+  const status = ADDRESS_CLAIM_STATUSES.has(claim.claim_status) ? claim.claim_status : 'unknown';
+  const method = ADDRESS_CLAIM_METHODS.has(claim.verification_method) ? claim.verification_method : 'unknown';
+  const submitted = claim.created_at || new Date().toISOString();
+  const url = queueUrl();
+  const subject = `[Pantopus] Address claim submitted · ${where}`;
+  const lines = [
+    ['Claim', claim.id, true],
+    ...(claim.address_id ? [['Address', claim.address_id, true]] : []),
+    ['Status', status, false],
+    ['Method', method, false],
+    ['Area', where, false],
+    ['Claimant', claimantUserId, true],
+    ['Submitted', submitted, false],
+  ];
+  const text = [
+    'An address claim was submitted (informational alert for admins).',
+    '',
+    ...lines.map(([label, value]) => `${label}: ${value}`),
+    '',
+    `Ownership & document claims queue: ${url}`,
+  ].join('\n');
+  const html = `<p>An <strong>address claim</strong> was submitted (informational alert for admins).</p>
+<ul>
+${lines.map(([label, value, isCode]) => `  <li>${label}: ${isCode ? `<code>${escapeHtml(value)}</code>` : escapeHtml(value)}</li>`).join('\n')}
+</ul>
+<p><a href="${escapeHtml(url)}">Open the ownership &amp; document claims queue</a></p>`;
+
+  return deliver({ to, subject, text, html, label: 'address-claim-submitted', meta: { claimId: claim.id } });
+}
+
+/**
+ * Someone claimed a home via instant claim (home_instant_claim).
+ *
+ * @param {object} params
+ * @param {string} params.homeId
+ * @param {string} params.claimantUserId
+ * @param {string|null} [params.settlesAt]
+ * @param {object} [params.home]
+ * @returns {Promise<boolean>}
+ */
+async function notifyInstantClaimSubmitted({ homeId, claimantUserId, settlesAt = null, home = null }) {
+  const to = await recipients();
+  if (!to.length || !homeId) return false;
+
+  const areaHome = home || await loadHomeArea(homeId);
+  const where = formatArea(areaHome);
+  const url = queueUrl();
+  const subject = `[Pantopus] Home claimed (instant) · ${where}`;
+  const lines = [
+    ['Home', homeId, true],
+    ['Area', where, false],
+    ['Claimant', claimantUserId, true],
+    ...(settlesAt ? [['Settles at', settlesAt, false]] : []),
+  ];
+  const text = [
+    'A home was claimed through instant claim (informational alert for admins).',
+    '',
+    ...lines.map(([label, value]) => `${label}: ${value}`),
+    '',
+    `Ownership & document claims queue: ${url}`,
+  ].join('\n');
+  const html = `<p>A home was claimed through <strong>instant claim</strong> (informational alert for admins).</p>
+<ul>
+${lines.map(([label, value, isCode]) => `  <li>${label}: ${isCode ? `<code>${escapeHtml(value)}</code>` : escapeHtml(value)}</li>`).join('\n')}
+</ul>
+<p><a href="${escapeHtml(url)}">Open the ownership &amp; document claims queue</a></p>`;
+
+  return deliver({ to, subject, text, html, label: 'instant-claim-submitted', meta: { homeId } });
 }
 
 /**
@@ -82,11 +423,11 @@ async function notifyClaimToReview({ claim, home, claimantUserId }) {
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
 async function notifyClaimInfoSent({ claim, home }) {
-  const to = recipients();
+  const to = await recipients();
   if (!to.length || !claim) return false;
 
   const kind = claim.claim_type === 'resident' ? 'Residency' : 'Ownership';
-  const where = [home && home.city, home && home.state].filter(Boolean).join(', ') || 'unknown area';
+  const where = formatArea(home);
   const subject = `[Pantopus] Document sent for ${kind === 'Ownership' ? 'an' : 'a'} ${kind.toLowerCase()} claim · ${where}`;
   const text = [
     `A claimant sent a document after a reviewer asked for more. The ${kind.toLowerCase()} claim is waiting for review again.`,
@@ -100,20 +441,14 @@ async function notifyClaimInfoSent({ claim, home }) {
   ].join('\n');
   const html = `<p>A claimant sent a document after a reviewer asked for more. The <strong>${kind.toLowerCase()}</strong> claim is waiting for review again.</p>
 <ul>
-  <li>Claim: <code>${claim.id}</code></li>
-  <li>Area: ${where}</li>
-  <li>Claimant: <code>${claim.claimant_user_id}</code></li>
-  <li>Asked: ${claim.reviewed_at || 'unknown'}</li>
+  <li>Claim: <code>${escapeHtml(claim.id)}</code></li>
+  <li>Area: ${escapeHtml(where)}</li>
+  <li>Claimant: <code>${escapeHtml(claim.claimant_user_id)}</code></li>
+  <li>Asked: ${escapeHtml(claim.reviewed_at || 'unknown')}</li>
 </ul>
-<p><a href="${queueUrl()}">Open the review queue</a></p>`;
+<p><a href="${escapeHtml(queueUrl())}">Open the review queue</a></p>`;
 
-  try {
-    await emailService.sendEmail({ to: to.join(','), subject, text, html });
-    return true;
-  } catch (err) {
-    logger.warn('adminAlerts: claim info-sent email failed (non-fatal)', { claimId: claim.id, error: err.message });
-    return false;
-  }
+  return deliver({ to, subject, text, html, label: 'claim info-sent', meta: { claimId: claim.id } });
 }
 
 /**
@@ -126,7 +461,7 @@ async function notifyClaimInfoSent({ claim, home }) {
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
 async function notifyClaimsStillWaiting({ count, oldestDays }) {
-  const to = recipients();
+  const to = await recipients();
   if (!to.length || !(count > 0)) return false;
 
   const claims = count === 1 ? '1 claim has' : `${count} claims have`;
@@ -140,24 +475,17 @@ async function notifyClaimsStillWaiting({ count, oldestDays }) {
     'The promise on the door is "usually within hours".',
   ].join('\n');
   const html = `<p>${claims} had a document waiting for a reviewer for more than a day. The longest wait is <strong>${longest}</strong>.</p>
-<p><a href="${queueUrl()}">Open the review queue</a></p>
+<p><a href="${escapeHtml(queueUrl())}">Open the review queue</a></p>
 <p>The promise on the door is “usually within hours”.</p>`;
 
-  try {
-    await emailService.sendEmail({ to: to.join(','), subject, text, html });
-    return true;
-  } catch (err) {
-    logger.warn('adminAlerts: claims-still-waiting email failed (non-fatal)', { error: err.message });
-    return false;
-  }
+  return deliver({ to, subject, text, html, label: 'claims-still-waiting' });
 }
 
 const REPORTED = { user: 'person', post: 'post', reply: 'reply', gig: 'task', message: 'message between homes', card: 'Christmas card' };
 const REASONS = new Set(['spam', 'harassment', 'inappropriate', 'misinformation', 'safety', 'other']);
 
 function reportsQueueUrl() {
-  const base = String(process.env.WEB_APP_URL || process.env.FRONTEND_URL || '').replace(/\/+$/, '');
-  return `${base}/app/admin/reports`;
+  return `${appBaseUrl()}/app/admin/reports`;
 }
 
 /**
@@ -172,7 +500,7 @@ function reportsQueueUrl() {
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
 async function notifyReportToReview({ kind, reason, reportId }) {
-  const to = recipients();
+  const to = await recipients();
   if (!to.length || !REPORTED[kind]) return false;
 
   const what = REPORTED[kind];
@@ -185,16 +513,10 @@ async function notifyReportToReview({ kind, reason, reportId }) {
     `Review it: ${reportsQueueUrl()}`,
   ].join('\n');
   const html = `<p>A <strong>${what}</strong> was reported${why ? ` for <strong>${why}</strong>` : ''}.</p>
-<ul><li>Report: <code>${reportId || 'n/a'}</code></li></ul>
-<p><a href="${reportsQueueUrl()}">Open the report queue</a></p>`;
+<ul><li>Report: <code>${escapeHtml(reportId || 'n/a')}</code></li></ul>
+<p><a href="${escapeHtml(reportsQueueUrl())}">Open the report queue</a></p>`;
 
-  try {
-    await emailService.sendEmail({ to: to.join(','), subject, text, html });
-    return true;
-  } catch (err) {
-    logger.warn('adminAlerts: report-to-review email failed (non-fatal)', { kind, reportId, error: err.message });
-    return false;
-  }
+  return deliver({ to, subject, text, html, label: 'report-to-review', meta: { kind, reportId } });
 }
 
 /**
@@ -209,10 +531,10 @@ async function notifyReportToReview({ kind, reason, reportId }) {
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
 async function notifyRemovalVoteToReview({ caseId, home }) {
-  const to = recipients();
+  const to = await recipients();
   if (!to.length || !caseId) return false;
 
-  const where = [home && home.city, home && home.state].filter(Boolean).join(', ') || 'unknown area';
+  const where = formatArea(home);
   const subject = `[Pantopus] Contested household vote to review · ${where}`;
   const resolve = `POST /api/admin/address-review/${caseId}/resolve`;
   const text = [
@@ -226,19 +548,13 @@ async function notifyRemovalVoteToReview({ caseId, home }) {
   ].join('\n');
   const html = `<p>A household voted to remove a member who <strong>proved the address and contested</strong> the vote. They keep access until it’s decided.</p>
 <ul>
-  <li>Case: <code>${caseId}</code></li>
-  <li>Area: ${where}</li>
+  <li>Case: <code>${escapeHtml(caseId)}</code></li>
+  <li>Area: ${escapeHtml(where)}</li>
 </ul>
-<p>Decide it: <code>${resolve}</code> with <code>{"outcome": "approved"}</code> to remove them, or <code>"rejected"</code> or <code>"dismissed"</code> to keep them.</p>
+<p>Decide it: <code>${escapeHtml(resolve)}</code> with <code>{"outcome": "approved"}</code> to remove them, or <code>"rejected"</code> or <code>"dismissed"</code> to keep them.</p>
 <p>Open cases: <code>GET /api/admin/address-review/queue</code></p>`;
 
-  try {
-    await emailService.sendEmail({ to: to.join(','), subject, text, html });
-    return true;
-  } catch (err) {
-    logger.warn('adminAlerts: removal-vote-to-review email failed (non-fatal)', { caseId, error: err.message });
-    return false;
-  }
+  return deliver({ to, subject, text, html, label: 'removal-vote-to-review', meta: { caseId } });
 }
 
 /**
@@ -256,10 +572,10 @@ async function notifyRemovalVoteToReview({ caseId, home }) {
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
 async function notifyAddressWatchCase({ caseId, homeId, userId = null, signals = [], home = null }) {
-  const to = recipients();
+  const to = await recipients();
   if (!to.length || !caseId) return false;
 
-  const where = [home && home.city, home && home.state].filter(Boolean).join(', ') || 'unknown area';
+  const where = formatArea(home);
   const what = userId ? 'A request to live at a home' : 'A home';
   const codes = (Array.isArray(signals) ? signals : []).filter((s) => /^[A-Z_]+$/.test(s)).join(', ') || 'none recorded';
   const subject = `[Pantopus] Address watch case to review · ${where}`;
@@ -280,18 +596,12 @@ async function notifyAddressWatchCase({ caseId, homeId, userId = null, signals =
   ].join('\n');
   const html = `<p>${what} needs a look from the address watch.</p>
 <ul>
-${lines.map(([label, value]) => `  <li>${label}: <code>${value}</code></li>`).join('\n')}
+${lines.map(([label, value]) => `  <li>${label}: <code>${escapeHtml(value)}</code></li>`).join('\n')}
 </ul>
 <p>Read the queue (admin sign-in; no screen yet): <code>GET /api/admin/address-review/queue</code><br>
 Close a case: <code>POST /api/admin/address-review/&lt;case id&gt;/resolve</code></p>`;
 
-  try {
-    await emailService.sendEmail({ to: to.join(','), subject, text, html });
-    return true;
-  } catch (err) {
-    logger.warn('adminAlerts: address watch email failed (non-fatal)', { caseId, error: err.message });
-    return false;
-  }
+  return deliver({ to, subject, text, html, label: 'address watch', meta: { caseId } });
 }
 
 /**
@@ -303,9 +613,9 @@ Close a case: <code>POST /api/admin/address-review/&lt;case id&gt;/resolve</code
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
 async function notifyPostcardReported({ caseId, homeId, userId = null, home = null }) {
-  const to = recipients();
+  const to = await recipients();
   if (!to.length || !caseId) return false;
-  const where = [home && home.city, home && home.state].filter(Boolean).join(', ') || 'unknown area';
+  const where = formatArea(home);
   const subject = `[Pantopus] A verify postcard was reported · ${where}`;
   const lines = [['Case', caseId], ['Home', homeId], ...(userId ? [['Account that asked for the card', userId]] : []), ['Area', where]];
   const text = [
@@ -318,17 +628,12 @@ async function notifyPostcardReported({ caseId, homeId, userId = null, home = nu
   ].join('\n');
   const html = `<p>Someone at a home scanned a verify postcard they did not ask for and tapped "This wasn't me". The card is cancelled.</p>
 <ul>
-${lines.map(([label, value]) => `  <li>${label}: <code>${value}</code></li>`).join('\n')}
+${lines.map(([label, value]) => `  <li>${label}: <code>${escapeHtml(value)}</code></li>`).join('\n')}
 </ul>
 <p>Read the queue (admin sign-in; no screen yet): <code>GET /api/admin/address-review/queue</code><br>
 Close a case: <code>POST /api/admin/address-review/&lt;case id&gt;/resolve</code></p>`;
-  try {
-    await emailService.sendEmail({ to: to.join(','), subject, text, html });
-    return true;
-  } catch (err) {
-    logger.warn('adminAlerts: postcard report email failed (non-fatal)', { caseId, error: err.message });
-    return false;
-  }
+
+  return deliver({ to, subject, text, html, label: 'postcard report', meta: { caseId } });
 }
 
 /**
@@ -343,10 +648,10 @@ Close a case: <code>POST /api/admin/address-review/&lt;case id&gt;/resolve</code
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
 async function notifyProbationDisputeToReview({ caseId, home }) {
-  const to = recipients();
+  const to = await recipients();
   if (!to.length || !caseId) return false;
 
-  const where = [home && home.city, home && home.state].filter(Boolean).join(', ') || 'unknown area';
+  const where = formatArea(home);
   const subject = `[Pantopus] Probation dispute to review · ${where}`;
   const resolve = `POST /api/admin/address-review/${caseId}/resolve`;
   const text = [
@@ -360,19 +665,13 @@ async function notifyProbationDisputeToReview({ caseId, home }) {
   ].join('\n');
   const html = `<p>A household said no to someone on probation, and they <strong>proved the address by mail</strong>. Their access stays off until it’s decided.</p>
 <ul>
-  <li>Case: <code>${caseId}</code></li>
-  <li>Area: ${where}</li>
+  <li>Case: <code>${escapeHtml(caseId)}</code></li>
+  <li>Area: ${escapeHtml(where)}</li>
 </ul>
-<p>Decide it: <code>${resolve}</code> with <code>{"outcome": "approved"}</code> to restore their membership, <code>"rejected"</code> to keep the household’s no, or <code>"dismissed"</code> to close it without a decision (either way they can send proof again).</p>
+<p>Decide it: <code>${escapeHtml(resolve)}</code> with <code>{"outcome": "approved"}</code> to restore their membership, <code>"rejected"</code> to keep the household’s no, or <code>"dismissed"</code> to close it without a decision (either way they can send proof again).</p>
 <p>Open cases: <code>GET /api/admin/address-review/queue</code></p>`;
 
-  try {
-    await emailService.sendEmail({ to: to.join(','), subject, text, html });
-    return true;
-  } catch (err) {
-    logger.warn('adminAlerts: probation-dispute email failed (non-fatal)', { caseId, error: err.message });
-    return false;
-  }
+  return deliver({ to, subject, text, html, label: 'probation-dispute', meta: { caseId } });
 }
 
 /**
@@ -387,10 +686,10 @@ async function notifyProbationDisputeToReview({ caseId, home }) {
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
 async function notifyRecordProblemToReview({ caseId, home, floorPlan = false }) {
-  const to = recipients();
+  const to = await recipients();
   if (!to.length || !caseId) return false;
 
-  const where = [home && home.city, home && home.state].filter(Boolean).join(', ') || 'unknown area';
+  const where = formatArea(home);
   const subject = `[Pantopus] ${floorPlan ? 'Floor plan' : 'County record'} problem to review · ${where}`;
   const resolve = `POST /api/admin/address-review/${caseId}/resolve`;
   const lead = floorPlan
@@ -406,16 +705,10 @@ async function notifyRecordProblemToReview({ caseId, home, floorPlan = false }) 
     'Open cases: GET /api/admin/address-review/queue',
   ].join('\n');
   const html = `<p>${lead}</p>
-<ul><li>Case: <code>${caseId}</code></li><li>Area: ${where}</li></ul>
-<p>Close it: <code>${resolve}</code></p>`;
+<ul><li>Case: <code>${escapeHtml(caseId)}</code></li><li>Area: ${escapeHtml(where)}</li></ul>
+<p>Close it: <code>${escapeHtml(resolve)}</code></p>`;
 
-  try {
-    await emailService.sendEmail({ to: to.join(','), subject, text, html });
-    return true;
-  } catch (err) {
-    logger.warn('adminAlerts: record problem email failed (non-fatal)', { caseId, error: err.message });
-    return false;
-  }
+  return deliver({ to, subject, text, html, label: 'record problem', meta: { caseId } });
 }
 
 /**
@@ -428,7 +721,7 @@ async function notifyRecordProblemToReview({ caseId, home, floorPlan = false }) 
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
 async function notifyFloorPlanSheetToReview({ caseId, area, summary }) {
-  const to = recipients();
+  const to = await recipients();
   if (!to.length || !caseId) return false;
 
   const where = area || 'unknown area';
@@ -437,15 +730,9 @@ async function notifyFloorPlanSheetToReview({ caseId, area, summary }) {
   const lead = 'A building sent its floor-plan sheet. Check it and its permission before building a release; nothing is on any screen yet.';
   const text = [lead, '', `Case: ${caseId}`, `Area: ${where}`, `Sheet: ${counts}`, '', 'Open cases: GET /api/admin/address-review/queue'].join('\n');
   const html = `<p>${lead}</p>
-<ul><li>Case: <code>${caseId}</code></li><li>Area: ${where}</li><li>Sheet: ${counts}</li></ul>`;
+<ul><li>Case: <code>${escapeHtml(caseId)}</code></li><li>Area: ${escapeHtml(where)}</li><li>Sheet: ${escapeHtml(counts)}</li></ul>`;
 
-  try {
-    await emailService.sendEmail({ to: to.join(','), subject, text, html });
-    return true;
-  } catch (err) {
-    logger.warn('adminAlerts: floor plan sheet email failed (non-fatal)', { caseId, error: err.message });
-    return false;
-  }
+  return deliver({ to, subject, text, html, label: 'floor plan sheet', meta: { caseId } });
 }
 
 const SIGN_IN_PROVIDERS = { apple: 'Apple', google: 'Google' };
@@ -465,7 +752,7 @@ const signInSetupAlerted = new Map();
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
 async function notifySignInSetupProblem({ provider, reason, appId }) {
-  const to = recipients();
+  const to = await recipients();
   const label = SIGN_IN_PROVIDERS[provider];
   if (!to.length || !label) return false;
 
@@ -482,24 +769,34 @@ async function notifySignInSetupProblem({ provider, reason, appId }) {
   if (Date.now() - (signInSetupAlerted.get(key) || 0) < SIGN_IN_SETUP_ALERT_EVERY_MS) return false;
   signInSetupAlerted.set(key, Date.now());
 
-  const site = String(process.env.WEB_APP_URL || process.env.FRONTEND_URL || '').replace(/\/+$/, '') || 'unknown site';
+  const site = appBaseUrl() || 'unknown site';
   const subject = `[Pantopus] Continue with ${label} is failing in the app`;
   const lead = `Supabase Auth is refusing Sign in with ${label} from the app, so everyone who taps Continue with ${label} there is turned away. Email sign-in still works.`;
   const text = [lead, '', `Cause: ${cause}.`, `Fix: ${fix}`, `Site: ${site}`, '', 'This repeats at most once a day while it lasts.'].join('\n');
   const html = `<p>${lead}</p>
-<ul><li>Cause: ${cause}.</li><li>Fix: ${fix}</li><li>Site: ${site}</li></ul>
+<ul><li>Cause: ${escapeHtml(cause)}.</li><li>Fix: ${escapeHtml(fix)}</li><li>Site: ${escapeHtml(site)}</li></ul>
 <p>This repeats at most once a day while it lasts.</p>`;
 
-  try {
-    await emailService.sendEmail({ to: to.join(','), subject, text, html });
-    return true;
-  } catch (err) {
-    signInSetupAlerted.delete(key);
-    logger.warn('adminAlerts: sign-in setup email failed (non-fatal)', { provider, reason, error: err.message });
-    return false;
-  }
+  const sent = await deliver({ to, subject, text, html, label: 'sign-in setup', meta: { provider, reason } });
+  if (!sent) signInSetupAlerted.delete(key);
+  return sent;
 }
 
-module.exports = { notifyClaimToReview, notifyClaimInfoSent, notifyClaimsStillWaiting, notifyReportToReview, notifyRemovalVoteToReview,
-  notifyAddressWatchCase, notifyPostcardReported, notifyProbationDisputeToReview, notifyRecordProblemToReview, notifyFloorPlanSheetToReview,
-  notifySignInSetupProblem, recipients };
+module.exports = {
+  notifyClaimToReview,
+  notifyClaimChallenged,
+  notifyResidencyClaimSubmitted,
+  notifyAddressClaimSubmitted,
+  notifyInstantClaimSubmitted,
+  notifyClaimInfoSent,
+  notifyClaimsStillWaiting,
+  notifyReportToReview,
+  notifyRemovalVoteToReview,
+  notifyAddressWatchCase,
+  notifyPostcardReported,
+  notifyProbationDisputeToReview,
+  notifyRecordProblemToReview,
+  notifyFloorPlanSheetToReview,
+  notifySignInSetupProblem,
+  recipients,
+};

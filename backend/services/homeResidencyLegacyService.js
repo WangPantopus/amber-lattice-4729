@@ -72,6 +72,14 @@ async function submit({ homeId, actorId, intent }) {
   const saved = { ...result, claim: Object.fromEntries(CLAIM_FIELDS.map(key => [key, claim[key]])) };
   await notifyReviewers(saved);
   if (!saved.reused) {
+    require('./adminAlerts').notifyResidencyClaimSubmitted({
+      claimId: saved.claim.id,
+      homeId: saved.home_id,
+      claimantUserId: saved.actor_id,
+      claimedRole: saved.claimed_role,
+      routing: saved.routing,
+      createdAt: saved.claim.created_at,
+    }).catch(() => {});
     // After the admission committed: it can only flag the request for the admin queue.
     await require('../utils/homeSecurityPolicy').watchResidencyRequest({ homeId: saved.home_id, userId: saved.actor_id,
       source: 'residency_request' });
