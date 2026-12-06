@@ -7,8 +7,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Breadcrumb, SiteFooter, SiteNav } from '../_components/Chrome';
-import { HelpfulGuides } from '../_components/CountyParts';
+import { HelpfulGuides, Section } from '../_components/CountyParts';
 import { SITE_URL, collectionItemListLd, countyPath, jsonLd, statePage, statePath } from '../_lib/guide';
+import { STATEWIDE, fetchNewsSitemap, hubLinkOf, newsStatePath, stateCodesOf } from '@/lib/site/news';
 
 // Rebuilt within the hour of a release, so a newly released county is listed (the backend answer is cached too).
 export const revalidate = 3600;
@@ -26,7 +27,7 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { state } = await params;
   const page = await statePage(state);
-  if (!page) return {};
+  if (!page) return { title: { absolute: 'Property records not found | Pantopus' }, robots: { index: false, follow: true } };
   const title = `${page.state.name} property records by ${page.state.unit}`;
   const count = page.counties.length;
   const unitWord = count === 1 ? page.state.unit : page.state.units;
@@ -41,7 +42,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     title: `${title} | Pantopus`,
     description,
     alternates: { canonical: path },
-    robots: { index: true, follow: true },
+    robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },
     openGraph: { type: 'website', url: path, siteName: 'Pantopus', title, description, images: [ogImage] },
     twitter: { card: 'summary_large_image', title, description, images: [ogUrl] },
   };
@@ -49,9 +50,18 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function StatePage({ params }: Params) {
   const { state } = await params;
-  const page = await statePage(state);
+  const [page, newsSitemap] = await Promise.all([statePage(state), fetchNewsSitemap()]);
   if (!page) notFound();
   const path = statePath(page.state.slug);
+  const stateCode = page.state.abbr.toLowerCase();
+  const hasStateNews = Boolean(stateCodesOf(newsSitemap)?.has(stateCode));
+  const stateNewsCities = hasStateNews && newsSitemap
+    ? newsSitemap.hubs
+        .map((hub) => hubLinkOf(hub.path, hub.place_label))
+        .filter((item): item is NonNullable<typeof item> => Boolean(item && item.state.code === stateCode && item.city !== STATEWIDE))
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .slice(0, 8)
+    : [];
   const listLd = collectionItemListLd({
     name: `${page.state.name} property records by ${page.state.unit}`,
     description: `${page.state.name} property records and official offices by ${page.state.unit}.`,
@@ -89,6 +99,30 @@ export default async function StatePage({ params }: Params) {
             </li>
           ))}
         </ul>
+        {hasStateNews ? (
+          <Section id="local-news" title={`Local news in ${page.state.name}`}>
+            <ul className="flex flex-wrap gap-2">
+              <li>
+                <Link
+                  href={newsStatePath(stateCode)}
+                  className="inline-flex rounded-full border border-app-border-subtle px-3 py-1.5 text-sm font-medium text-app-text dark:text-white hover:border-primary-300"
+                >
+                  All {page.state.name} news
+                </Link>
+              </li>
+              {stateNewsCities.map((city) => (
+                <li key={city.path}>
+                  <Link
+                    href={city.path}
+                    className="inline-flex rounded-full border border-app-border-subtle px-3 py-1.5 text-sm text-app-text dark:text-white hover:border-primary-300"
+                  >
+                    {city.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        ) : null}
         <HelpfulGuides hasTax hasFlood hasRadon />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(listLd) }} />
       </main>

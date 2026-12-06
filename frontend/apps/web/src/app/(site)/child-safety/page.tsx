@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { LayoutDashboard } from 'lucide-react';
-import { breadcrumbLd, jsonLd } from '@/lib/site/jsonLd';
+import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
 import SiteFooter from '@/components/site/SiteFooter';
 
@@ -23,7 +23,17 @@ export default function ChildSafetyPage() {
     <div className="min-h-screen bg-app-surface">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd([{ name: 'Child Safety', path: '/child-safety' }])) }}
+        dangerouslySetInnerHTML={{
+          __html: jsonLd(
+            webPageLd({
+              path: '/child-safety',
+              name: 'Child safety standards',
+              description:
+                'Pantopus has zero tolerance for child sexual abuse and exploitation: how we prevent it, how to report it in the app, and how we work with the authorities.',
+              breadcrumb: [{ name: 'Child Safety', path: '/child-safety' }],
+            }),
+          ),
+        }}
       />
       <SiteNav />
 

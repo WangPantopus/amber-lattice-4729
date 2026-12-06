@@ -313,6 +313,8 @@ export function HelpfulGuides({
     ...(hasTax ? [{ href: '/tax-check', label: 'Run a property tax check' }] : []),
     ...(hasFlood ? [{ href: '/guides/how-to-find-your-flood-zone', label: 'How to find your flood zone' }] : []),
     ...(hasRadon ? [{ href: '/guides/what-a-radon-zone-means', label: 'What a radon zone means' }] : []),
+    ...(hasFlood || hasRadon ? [{ href: '/home-safety', label: 'Home safety & hazards' }] : []),
+    { href: '/home-buying', label: 'Home buying checks' },
     { href: '/guides/what-to-check-before-buying-a-house', label: 'What to check before buying a house' },
   ];
   return (

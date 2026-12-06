@@ -7,20 +7,119 @@
  * Mount at: app.use('/api/b', require('./routes/businessPublicPage'));
  *
  * Endpoints:
- *   GET  /:username  — Full public business profile + trust signals
+ *   GET  /sitemap             — Published business paths + custom page slugs for sitemap.xml
+ *   GET  /:username           — Full public business profile + trust signals
+ *   GET  /:username/:slug     — Published custom page by slug + trust signals
  */
 
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const optionalAuth = require('../middleware/optionalAuth');
+const { clientIpKey } = require('../utils/clientIpKey');
 const { trustFor } = require('../services/businessClaim/trust');
 const { withoutServerKeys } = require('../services/businessClaim/attributes');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../services/businessAddressService');
 
+const SITEMAP_LIMIT = 5000;
+
+const publicPageLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 600,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `public-biz:${clientIpKey(req)}`,
+  // The web's own server (carrying the edge secret) renders public business pages and the sitemap for visitors
+  // and search crawlers; never count server renders against a single IP budget.
+  skip: (req) => req.viaWebServer === true,
+  message: { error: 'RATE_LIMITED', message: 'Too many requests. Please try again later.' },
+});
+
+router.use(publicPageLimiter);
+
+function isSsrRead(req) {
+  return req.headers['x-pantopus-ssr'] === '1' || req.viaWebServer === true;
+}
+
 
 // ============ ROUTES ============
+
+/**
+ * GET /sitemap — Published business pages for the web's XML sitemap (cached 15 minutes).
+ * Returns only public usernames, published non-default page slugs and updated_at timestamps — never private fields
+ * or addresses. Placed before /:username so "sitemap" is never looked up as a username.
+ */
+router.get('/sitemap', async (req, res) => {
+  try {
+    const { data: profiles, error: profErr } = await supabaseAdmin
+      .from('BusinessProfile')
+      .select('business_user_id, updated_at, created_at')
+      .eq('is_published', true)
+      .order('updated_at', { ascending: false })
+      .limit(SITEMAP_LIMIT);
+
+    if (profErr) throw profErr;
+    const rows = profiles || [];
+    if (!rows.length) {
+      res.set('Cache-Control', 'public, max-age=900, stale-while-revalidate=1800');
+      return res.json({ businesses: [] });
+    }
+
+    const ids = rows.map((r) => r.business_user_id);
+    const updatedById = new Map(rows.map((r) => [r.business_user_id, r.updated_at || r.created_at || null]));
+
+    const usersById = new Map();
+    const pagesByBiz = new Map();
+    // 100 ids a read: more make the request line too long for the database's web front.
+    for (let i = 0; i < ids.length; i += 100) {
+      const batch = ids.slice(i, i + 100);
+      const [{ data: users, error: uErr }, { data: pages, error: pErr }] = await Promise.all([
+        supabaseAdmin
+          .from('User')
+          .select('id, username')
+          .in('id', batch)
+          .eq('account_type', 'business'),
+        supabaseAdmin
+          .from('BusinessPage')
+          .select('business_user_id, slug, is_default, updated_at')
+          .in('business_user_id', batch)
+          .gt('published_revision', 0),
+      ]);
+      if (uErr) throw uErr;
+      if (pErr) throw pErr;
+      for (const u of users || []) {
+        if (u.username && typeof u.username === 'string') usersById.set(u.id, u.username.trim());
+      }
+      for (const p of pages || []) {
+        if (p.is_default || !p.slug) continue;
+        if (!pagesByBiz.has(p.business_user_id)) pagesByBiz.set(p.business_user_id, []);
+        pagesByBiz.get(p.business_user_id).push({
+          slug: p.slug,
+          updated_at: p.updated_at || updatedById.get(p.business_user_id) || null,
+        });
+      }
+    }
+
+    const businesses = [];
+    for (const id of ids) {
+      const username = usersById.get(id);
+      if (!username) continue;
+      businesses.push({
+        username,
+        updated_at: updatedById.get(id) || null,
+        pages: pagesByBiz.get(id) || [],
+      });
+    }
+
+    res.set('Cache-Control', 'public, max-age=900, stale-while-revalidate=1800');
+    return res.json({ businesses });
+  } catch (err) {
+    logger.error('Public business sitemap error', { error: err.message });
+    return res.status(500).json({ error: 'Failed to load public business sitemap' });
+  }
+});
 
 /**
  * GET /:username/:slug — Public business page by slug
@@ -28,7 +127,7 @@ const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../servic
  * Returns the same payload as /:username, with currentPage.blocks resolved
  * from the requested slug's published revision.
  */
-router.get('/:username/:slug', async (req, res) => {
+router.get('/:username/:slug', optionalAuth, async (req, res) => {
   try {
     const { username, slug } = req.params;
 
@@ -143,15 +242,25 @@ router.get('/:username/:slug', async (req, res) => {
       });
     }
 
-    supabaseAdmin
-      .from('BusinessProfileView')
-      .insert({
-        business_user_id: bizUser.id,
-        viewer_user_id: null,
-        source: 'public_page',
-      })
-      .then(() => {})
-      .catch(() => {});
+    if (!isSsrRead(req)) {
+      supabaseAdmin
+        .from('BusinessProfileView')
+        .insert({
+          business_user_id: bizUser.id,
+          viewer_user_id: null,
+          source: 'public_page',
+        })
+        .then(() => {})
+        .catch(() => {});
+    }
+
+    const officialTrust = await trustFor(bizUser.id, req.user || null);
+    if (req.user) {
+      res.set('Cache-Control', 'private, no-store');
+    } else {
+      res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+      res.vary('Authorization, Cookie');
+    }
 
     res.json({
       business: {
@@ -187,6 +296,7 @@ router.get('/:username/:slug', async (req, res) => {
         ...currentPage,
         blocks: currentPageBlocks,
       },
+      ...(officialTrust || {}),
     });
   } catch (err) {
     logger.error('Public business slug page error', {
@@ -330,19 +440,27 @@ router.get('/:username', optionalAuth, async (req, res) => {
       });
     }
 
-    // 9. Log profile view (fire-and-forget)
-    supabaseAdmin
-      .from('BusinessProfileView')
-      .insert({
-        business_user_id: bizUser.id,
-        viewer_user_id: null, // public, no auth
-        source: 'public_page',
-      })
-      .then(() => {})
-      .catch(() => {});
+    // 9. Log profile view (fire-and-forget, skipped for SSR/crawler renders)
+    if (!isSsrRead(req)) {
+      supabaseAdmin
+        .from('BusinessProfileView')
+        .insert({
+          business_user_id: bizUser.id,
+          viewer_user_id: null, // public, no auth
+          source: 'public_page',
+        })
+        .then(() => {})
+        .catch(() => {});
+    }
 
     // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer).
     const officialTrust = await trustFor(bizUser.id, req.user || null);
+    if (req.user) {
+      res.set('Cache-Control', 'private, no-store');
+    } else {
+      res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+      res.vary('Authorization, Cookie');
+    }
 
     res.json({
       business: {

@@ -346,7 +346,26 @@ export interface PublicNewsHub {
 }
 
 /** GET /api/public/news/sitemap */
+export interface PublicNewsSitemapStory {
+  path: string;
+  updated_at: string;
+  published_at?: string;
+  headline?: string;
+  dek?: string | null;
+  place_label?: string | null;
+  topic_label?: string | null;
+}
+
+export interface PublicNewsSitemapHub {
+  path: string;
+  updated_at: string;
+  place_label?: string | null;
+  /** True when the place has enough recent stories to be indexed by search engines (absent on older servers). */
+  indexable?: boolean;
+  story_count?: number;
+}
+
 export interface PublicNewsSitemap {
-  stories: { path: string; updated_at: string }[];
-  hubs: { path: string; updated_at: string }[];
+  stories: PublicNewsSitemapStory[];
+  hubs: PublicNewsSitemapHub[];
 }

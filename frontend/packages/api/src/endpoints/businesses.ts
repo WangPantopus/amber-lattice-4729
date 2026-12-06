@@ -956,7 +956,7 @@ export async function getPublicBusinessPage(username: string): Promise<{
   pages: BusinessPage[];
   defaultPage: (BusinessPage & { blocks: PageBlock[] }) | null;
 }> {
-  return get(`/api/b/${username}`);
+  return get(`/api/b/${encodeURIComponent(username)}`);
 }
 
 /**
@@ -983,7 +983,7 @@ export async function getPublicBusinessPageBySlug(username: string, slug: string
   defaultPage: BusinessPage | null;
   currentPage: (BusinessPage & { blocks: PageBlock[] }) | null;
 }> {
-  return get(`/api/b/${username}/${slug}`);
+  return get(`/api/b/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`);
 }
 
 // ---- Reviews ----

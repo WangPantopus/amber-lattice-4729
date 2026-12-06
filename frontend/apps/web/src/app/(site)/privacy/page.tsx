@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { LayoutDashboard } from 'lucide-react';
-import { breadcrumbLd, jsonLd } from '@/lib/site/jsonLd';
+import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
 import SiteFooter from '@/components/site/SiteFooter';
 
@@ -22,7 +22,17 @@ export default function PrivacyPage() {
     <div className="min-h-screen bg-app-surface">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd([{ name: 'Privacy', path: '/privacy' }])) }}
+        dangerouslySetInnerHTML={{
+          __html: jsonLd(
+            webPageLd({
+              path: '/privacy',
+              name: 'Privacy policy: what we collect and why',
+              description:
+                'How Pantopus collects, uses and shares your information, what others see, how long we keep it, and your rights and choices. We do not sell your personal data.',
+              breadcrumb: [{ name: 'Privacy', path: '/privacy' }],
+            }),
+          ),
+        }}
       />
       <SiteNav />
 

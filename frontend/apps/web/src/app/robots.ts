@@ -34,7 +34,10 @@ export default function robots(): MetadataRoute.Robots {
     // The share pictures (/api/og/home, /api/og/place, /api/og/page) live under /api/: the longer Allow wins over
     // Disallow: /api/, so link previews and image search may fetch them.
     rules: { userAgent: '*', allow: ['/', '/api/og/'], disallow: PRIVATE_PATHS },
-    // The public pages, county pages included (sitemap.ts), at the address their canonical links use.
-    sitemap: 'https://pantopus.com/sitemap.xml',
+    // The public pages, county pages, business pages and local news (sitemap.ts + Google News sitemap), at canonical URLs.
+    sitemap: [
+      'https://pantopus.com/sitemap.xml',
+      'https://pantopus.com/news-sitemap.xml',
+    ],
   };
 }
