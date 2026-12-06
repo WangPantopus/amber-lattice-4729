@@ -135,14 +135,17 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
 
     CREATE TABLE _census_st_nonemp AS
       SELECT f.state,
-        max(CAST(n.ESTAB AS BIGINT)) FILTER (WHERE n.LFO = '-') AS nonemployer,
-        coalesce(max(CAST(n.ESTAB AS BIGINT)) FILTER (WHERE n.LFO = 'S'), 0) AS nonemp_sole_prop,
-        coalesce(max(CAST(n.ESTAB AS BIGINT)) FILTER (WHERE n.LFO = 'P'), 0)
-          + coalesce(max(CAST(n.ESTAB AS BIGINT)) FILTER (WHERE n.LFO = 'Z'), 0)
-          + coalesce(max(CAST(n.ESTAB AS BIGINT)) FILTER (WHERE n.LFO = 'C'), 0) AS nonemp_entities
+        max(CAST(n.ESTAB AS BIGINT)) FILTER (WHERE n.NAICS = '00' AND n.LFO = '-') AS nonemployer,
+        coalesce(max(CAST(n.ESTAB AS BIGINT)) FILTER (WHERE n.NAICS = '00' AND n.LFO = 'S'), 0) AS nonemp_sole_prop,
+        coalesce(max(CAST(n.ESTAB AS BIGINT)) FILTER (WHERE n.NAICS = '00' AND n.LFO = 'P'), 0)
+          + coalesce(max(CAST(n.ESTAB AS BIGINT)) FILTER (WHERE n.NAICS = '00' AND n.LFO = 'Z'), 0)
+          + coalesce(max(CAST(n.ESTAB AS BIGINT)) FILTER (WHERE n.NAICS = '00' AND n.LFO = 'C'), 0) AS nonemp_entities,
+        -- Non-local / platform / passive nonemployers (ride-hail/taxi 4853, couriers 492, real estate lessors 5311,
+        -- agriculture 11, mining 21, utilities 22) tracked separately so we report BOTH all US firms and customer-serving.
+        coalesce(sum(CAST(n.ESTAB AS BIGINT)) FILTER (WHERE n.LFO = '-' AND n.NAICS IN ('11','21','22','4853','492','5311')), 0) AS nonemp_nonlocal
       FROM read_csv(${literal(paths.nonemp_st)}, auto_detect=true, types={'ST':'VARCHAR','NAICS':'VARCHAR','LFO':'VARCHAR'}) n
       JOIN _fips_state f ON f.fips = n.ST
-      WHERE n.NAICS = '00'
+      WHERE n.NAICS IN ('00','11','21','22','4853','492','5311')
       GROUP BY f.state;
 
     CREATE TABLE _census_st AS
@@ -150,7 +153,8 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
         coalesce(e.employer, 0) AS employer,
         coalesce(n.nonemployer, 0) AS nonemployer,
         coalesce(n.nonemp_entities, 0) AS nonemployer_entities,
-        coalesce(n.nonemp_sole_prop, 0) AS nonemployer_sole_prop
+        coalesce(n.nonemp_sole_prop, 0) AS nonemployer_sole_prop,
+        coalesce(n.nonemp_nonlocal, 0) AS nonemployer_nonlocal
       FROM _fips_state f
       LEFT JOIN _census_st_emp e USING (state)
       LEFT JOIN _census_st_nonemp n USING (state)
@@ -183,7 +187,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
         coalesce(k.individual_credentials, 0) AS individual_credentials,
         coalesce(k.practitioners, 0) AS practitioners,
         coalesce(k.shared_ps_extra, 0) AS shared_ps_extra,
-        c.employer, c.nonemployer, c.nonemployer_entities, c.nonemployer_sole_prop
+        c.employer, c.nonemployer, c.nonemployer_entities, c.nonemployer_sole_prop, c.nonemployer_nonlocal
       FROM _census_st c
       LEFT JOIN _cat_st k USING (state)
       ORDER BY c.state
@@ -191,7 +195,8 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
 
     -- 3. Census county polygons + benchmarks (2023).
     -- Explode multipolygons with ST_Dump so antimeridian counties (Aleutians West, AK: [-179, +179]) do not produce
-    -- world-wide MBRs that force every continental US point to test 13,800 vertices (~834s -> ~5s nationwide).
+    -- world-wide MBRs, and materialize points before joining ONLY on ST_Within(pt, geom) so DuckDB's R-tree
+    -- SPATIAL_JOIN fires (~2,665s -> ~15s nationwide).
     CREATE TABLE _county_meta AS
       SELECT s.GEOID AS geoid, f.state, s.NAMELSAD AS name
       FROM ST_Read(${literal(paths.counties_shp)}) s
@@ -214,19 +219,25 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
       FROM read_csv(${literal(paths.nonemp_co)}, auto_detect=true, types={'ST':'VARCHAR','CTY':'VARCHAR','NAICS':'VARCHAR'})
       WHERE NAICS = '00';
 
-    -- 4. Map catalog rows to 2023 counties: rounded coordinates first (~99.5% hit in ~1s), then ZIP/city fallback.
+    -- 4. Map catalog rows to 2023 counties: rounded coordinates via R-tree SPATIAL_JOIN, then ZIP/city fallback.
     CREATE TABLE _cells AS
-      SELECT DISTINCT state, round(coalesce(raw_lat, lat), 2) AS lat2, round(coalesce(raw_lng, lng), 2) AS lng2
-      FROM final_classified
-      WHERE coalesce(raw_lat, lat) IS NOT NULL AND coalesce(raw_lng, lng) IS NOT NULL;
+      SELECT state, lat2, lng2, ST_Point(lng2, lat2) AS pt FROM (
+        SELECT DISTINCT state, round(coalesce(raw_lat, lat), 2) AS lat2, round(coalesce(raw_lng, lng), 2) AS lng2
+        FROM final_classified
+        WHERE coalesce(raw_lat, lat) IS NOT NULL AND coalesce(raw_lng, lng) IS NOT NULL
+      );
 
     CREATE TABLE _cell_county AS
-      SELECT c.state, c.lat2, c.lng2,
-        first(p.geoid ORDER BY CASE WHEN c.state = p.state THEN 0 ELSE 1 END, p.geoid) AS geoid
-      FROM _cells c
-      JOIN _county_polys p ON ST_Within(ST_Point(c.lng2, c.lat2), p.geom)
-      WHERE c.state IS NULL OR c.state = p.state
-      GROUP BY c.state, c.lat2, c.lng2;
+      WITH hits AS (
+        SELECT c.state, c.lat2, c.lng2, p.geoid, p.state AS p_state
+        FROM _cells c
+        JOIN _county_polys p ON ST_Within(c.pt, p.geom)
+      )
+      SELECT state, lat2, lng2,
+        first(geoid ORDER BY CASE WHEN state = p_state THEN 0 ELSE 1 END, geoid) AS geoid
+      FROM hits
+      WHERE state IS NULL OR state = p_state
+      GROUP BY state, lat2, lng2;
 
     CREATE TABLE _row_co_pass1 AS
       SELECT r.state, lower(trim(r.city)) AS city_norm, r.zipcode,
@@ -331,10 +342,14 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
     census_nonemployer: 0,
     census_nonemployer_entities: 0,
     census_nonemployer_sole_prop: 0,
+    census_nonemployer_nonlocal: 0,
+    census_customer_serving: 0,
     census_total: 0,
   };
   for (const r of stateRows) {
     const censusTotal = r.employer + r.nonemployer;
+    const nonlocal = r.nonemployer_nonlocal || 0;
+    const customerServing = Math.max(0, censusTotal - nonlocal);
     byState[r.state] = {
       total: r.total,
       live: r.live,
@@ -348,9 +363,12 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
       nonemployer: r.nonemployer,
       nonemployer_entities: r.nonemployer_entities,
       nonemployer_sole_prop: r.nonemployer_sole_prop,
+      nonemployer_nonlocal: nonlocal,
+      census_customer_serving: customerServing,
       census_total: censusTotal,
       per_employer: ratio(r.live, r.employer),
       per_all: ratio(r.live, censusTotal),
+      per_customer_serving: ratio(r.live, customerServing),
       ex_practitioners_per_all: ratio(r.live_ex_practitioners, censusTotal),
     };
     totals.total_listings += r.total;
@@ -366,12 +384,16 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
     totals.census_nonemployer += r.nonemployer;
     totals.census_nonemployer_entities += r.nonemployer_entities;
     totals.census_nonemployer_sole_prop += r.nonemployer_sole_prop;
+    totals.census_nonemployer_nonlocal += nonlocal;
+    totals.census_customer_serving += customerServing;
     totals.census_total += censusTotal;
   }
   totals.per_employer = ratio(totals.live_businesses, totals.census_employer);
   totals.per_all = ratio(totals.live_businesses, totals.census_total);
+  totals.per_customer_serving = ratio(totals.live_businesses, totals.census_customer_serving);
   totals.ex_practitioners_per_employer = ratio(totals.live_excluding_practitioners, totals.census_employer);
   totals.ex_practitioners_per_all = ratio(totals.live_excluding_practitioners, totals.census_total);
+  totals.ex_practitioners_per_customer_serving = ratio(totals.live_excluding_practitioners, totals.census_customer_serving);
 
   const byCounty = {};
   const countyRatios = [];
@@ -408,6 +430,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
   };
 
   log(`census coverage: live ${totals.live_businesses} (${(totals.per_all * 100).toFixed(1)}% of ${totals.census_total} Census businesses; `
+    + `${(totals.per_customer_serving * 100).toFixed(1)}% of ${totals.census_customer_serving} customer-serving; `
     + `${totals.per_employer}x of ${totals.census_employer} employers), `
     + `ex-practitioners ${totals.live_excluding_practitioners} (${(totals.ex_practitioners_per_all * 100).toFixed(1)}%), `
     + `${countySummary.counties_in_scope} counties (${countySummary.live_unassigned_county} live unassigned) in ${Math.round((Date.now() - started) / 1000)} s`);

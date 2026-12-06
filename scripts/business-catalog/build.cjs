@@ -729,10 +729,15 @@ async function main() {
     if (opts.acceptChanges) log('Publishing anyway: --accept-changes');
   }
 
-  // 9. The search file (schema v2).
+  // 9. The search files (schema v2, split into catalog.sqlite for place listings + optional registries.sqlite for
+  //    registry-only businesses and individual credentials so each file stays well under the 14 GB swap ceiling).
   const sqliteFile = path.join(opts.work, 'catalog.sqlite');
   const stageFile = path.join(opts.work, 'stage.sqlite');
+  const hasRegistryOnly = Number(counts.registry_only || 0) > 0;
+  const regSqliteFile = hasRegistryOnly ? path.join(opts.work, 'registries.sqlite') : null;
+  const regStageFile = hasRegistryOnly ? path.join(opts.work, 'stage-reg.sqlite') : null;
   createSearchFile(sqliteFile, stageFile);
+  if (hasRegistryOnly) createSearchFile(regSqliteFile, regStageFile);
   const fill = Date.now();
   const extraBrand = "CASE WHEN brand IS NOT NULL AND instr(lower(name), lower(brand)) = 0 THEN brand ELSE '' END";
   const nameFold = `' ' || ${foldSql(`name || ' ' || ${extraBrand} || ' ' || coalesce(category, '')`)} || ' '`;
@@ -743,13 +748,14 @@ async function main() {
   const cleanWebsite = cleanWebsiteSql('website', 'website_domain');
   const compactSocials = compactSocialsSql('socials');
   await run(`
-    CREATE TABLE numbered AS SELECT row_number() OVER (ORDER BY has_place_listing DESC, geohash6, state, pantopus_id) AS rid, * FROM (
-      SELECT *, ${gh} AS geohash6 FROM final);
+    CREATE TABLE numbered AS SELECT
+      row_number() OVER (PARTITION BY has_place_listing ORDER BY geohash6, state, pantopus_id) AS rid, *
+      FROM (SELECT *, ${gh} AS geohash6 FROM final);
     DROP TABLE final;
   `, { threads: 2 });
-  await run(`INSTALL sqlite; LOAD sqlite;
-    ATTACH ${literal(sqliteFile)} AS cat (TYPE sqlite);
-    ATTACH ${literal(stageFile)} AS stage (TYPE sqlite);
+  const exportPartSql = (dbPath, stPath, whereClause) => `INSTALL sqlite; LOAD sqlite;
+    ATTACH ${literal(dbPath)} AS cat (TYPE sqlite);
+    ATTACH ${literal(stPath)} AS stage (TYPE sqlite);
     INSERT INTO cat.places SELECT rid, pantopus_id, overture_id, fsq_id, atp_id, source, name,
       CASE WHEN has_place_listing AND NOT is_individual THEN ${nameFold} ELSE NULL END,
       brand,
@@ -769,7 +775,7 @@ async function main() {
       CASE WHEN has_place_listing THEN 1 ELSE 0 END,
       CASE WHEN is_individual THEN 1 ELSE 0 END,
       CASE WHEN phone_is_registry THEN 1 ELSE 0 END
-      FROM numbered ORDER BY rid;
+      FROM numbered WHERE ${whereClause} ORDER BY rid;
     INSERT INTO cat.registry_meta SELECT rid,
       CASE WHEN NOT has_place_listing THEN NULL ELSE reg_source END,
       reg_source_id,
@@ -778,24 +784,31 @@ async function main() {
            WHEN reg_status IS NOT DISTINCT FROM (${defaultStatusExpr}) THEN NULL
            ELSE reg_status END,
       reg_since, reg_licence, reg_identifiers_json, reg_facts_json, extra_reg_phone_e164
-      FROM numbered WHERE reg_source IS NOT NULL ORDER BY rid;
+      FROM numbered WHERE ${whereClause} AND reg_source IS NOT NULL ORDER BY rid;
     INSERT INTO cat.business_numbers SELECT DISTINCT num, rid FROM (
-      SELECT rid, unnest(numbers) AS num FROM numbered WHERE len(numbers) > 0
+      SELECT rid, unnest(numbers) AS num FROM numbered WHERE ${whereClause} AND len(numbers) > 0
     ) WHERE num IS NOT NULL AND num <> '' ORDER BY num, rid;
     INSERT INTO cat.other_ids SELECT skey, rid FROM (
-      SELECT rid, unnest(source_keys) AS skey, overture_id, fsq_id, atp_id, reg_source, reg_source_id FROM numbered
+      SELECT rid, unnest(source_keys) AS skey, overture_id, fsq_id, atp_id, reg_source, reg_source_id
+      FROM numbered WHERE ${whereClause}
     ) WHERE skey NOT IN (
       'ovt:' || coalesce(overture_id, ''),
       'fsq:' || coalesce(fsq_id, ''),
       'atp:' || coalesce(atp_id, ''),
       'reg:' || coalesce(reg_source, '') || ':' || coalesce(reg_source_id, '')
     );
-    INSERT INTO cat.aliases SELECT old_id, min(pantopus_id) FROM alias GROUP BY old_id;
+    INSERT INTO cat.aliases SELECT a.old_id, min(a.pantopus_id)
+      FROM alias a SEMI JOIN (SELECT pantopus_id FROM numbered WHERE ${whereClause}) p ON p.pantopus_id = a.pantopus_id
+      GROUP BY a.old_id;
     -- Individuals (is_individual) are NEVER indexed in places_fts: findable only by business_numbers or phone_e164.
     INSERT INTO stage.words SELECT rid, ${foldSql('name')},
       trim(${foldSql('city')} || CASE WHEN state IS NULL THEN '' ELSE ' us' || lower(state) END),
-      nullif(${foldSql(extraBrand)}, ''), ${foldSql('category')} FROM numbered WHERE NOT is_individual;
-  `, { threads: 2 });
+      nullif(${foldSql(extraBrand)}, ''), ${foldSql('category')}
+      FROM numbered WHERE ${whereClause} AND NOT is_individual;`;
+  await run(exportPartSql(sqliteFile, stageFile, 'has_place_listing'), { threads: 2 });
+  if (hasRegistryOnly) {
+    await run(exportPartSql(regSqliteFile, regStageFile, 'NOT has_place_listing'), { threads: 2 });
+  }
   log(`search file: rows written in ${((Date.now() - fill) / 1000).toFixed(1)} s`);
   log(`working database: ${(fs.statSync(db).size / 1e9).toFixed(2)} GB, deleted`);
   fs.rmSync(db, { force: true });
@@ -806,10 +819,12 @@ async function main() {
     foursquare: fsq ? fsq.date : null,
     registries: regList.map((r) => r.key),
   };
+  const placeRowCount = Number(counts.with_place_listing || 0);
+  const regRowCount = Number(counts.registry_only || 0);
   finishSearchFile(sqliteFile, stageFile, {
-    release: opts.month, built_at: report.built_at, rows: report.counts.businesses, scope: JSON.stringify(scope),
-    sources: JSON.stringify(metaSources),
-  }, log);
+    release: opts.month, built_at: report.built_at, rows: placeRowCount, part: hasRegistryOnly ? 'places' : 'all',
+    scope: JSON.stringify(scope), sources: JSON.stringify(metaSources),
+  }, log, { registryOnly: false });
   const gzFile = path.join(opts.work, 'catalog.sqlite.gz');
   const gzStarted = Date.now();
   await pipeline(fs.createReadStream(sqliteFile), zlib.createGzip({ level: 6 }), fs.createWriteStream(gzFile));
@@ -817,8 +832,26 @@ async function main() {
     bytes: fs.statSync(sqliteFile).size,
     gz_bytes: fs.statSync(gzFile).size,
     sha256: await sha256(gzFile),
+    rows: placeRowCount,
   };
   log(`search file: ${(report.search_file.bytes / 1e6).toFixed(1)} MB, ${(report.search_file.gz_bytes / 1e6).toFixed(1)} MB compressed in ${Math.round((Date.now() - gzStarted) / 1000)} s`);
+  let regGzFile = null;
+  if (hasRegistryOnly) {
+    finishSearchFile(regSqliteFile, regStageFile, {
+      release: opts.month, built_at: report.built_at, rows: regRowCount, part: 'registries',
+      scope: JSON.stringify(scope), sources: JSON.stringify(metaSources),
+    }, log, { registryOnly: true });
+    regGzFile = path.join(opts.work, 'registries.sqlite.gz');
+    const regGzStarted = Date.now();
+    await pipeline(fs.createReadStream(regSqliteFile), zlib.createGzip({ level: 6 }), fs.createWriteStream(regGzFile));
+    report.search_file.registries = {
+      bytes: fs.statSync(regSqliteFile).size,
+      gz_bytes: fs.statSync(regGzFile).size,
+      sha256: await sha256(regGzFile),
+      rows: regRowCount,
+    };
+    log(`registries file: ${(report.search_file.registries.bytes / 1e6).toFixed(1)} MB, ${(report.search_file.registries.gz_bytes / 1e6).toFixed(1)} MB compressed in ${Math.round((Date.now() - regGzStarted) / 1000)} s`);
+  }
   report.seconds = Math.round((Date.now() - started) / 1000);
   fs.writeFileSync(path.join(buildDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
 
@@ -833,14 +866,18 @@ async function main() {
     place(path.join(buildDir, name), path.join(home, 'build', opts.month, name));
   }
   place(gzFile, path.join(home, 'search', opts.month, 'catalog.sqlite.gz'));
+  if (regGzFile) place(regGzFile, path.join(home, 'search', opts.month, 'registries.sqlite.gz'));
   if (!publishable) {
     fs.rmSync(sqliteFile, { force: true });
+    if (regSqliteFile) fs.rmSync(regSqliteFile, { force: true });
     log(`Refused: kept in ${path.join(home, 'build', opts.month)}; the last good build stays current.`);
     fs.rmSync(opts.work, { recursive: true, force: true });
     process.exitCode = 2;
     return;
   }
   place(sqliteFile, path.join(opts.out, 'catalog.sqlite'));
+  if (regSqliteFile) place(regSqliteFile, path.join(opts.out, 'registries.sqlite'));
+  else fs.rmSync(path.join(opts.out, 'registries.sqlite'), { force: true });
   const current = {
     release: opts.month,
     key: `search/${opts.month}/catalog.sqlite.gz`,
@@ -852,6 +889,15 @@ async function main() {
     scope,
     schema: require('../../backend/services/businessCatalog/format.js').SCHEMA_VERSION,
     sources: metaSources,
+    ...(report.search_file.registries ? {
+      registries: {
+        key: `search/${opts.month}/registries.sqlite.gz`,
+        sha256: report.search_file.registries.sha256,
+        gz_bytes: report.search_file.registries.gz_bytes,
+        bytes: report.search_file.registries.bytes,
+        rows: report.search_file.registries.rows,
+      },
+    } : {}),
   };
   const currentFile = path.join(opts.out, 'search', 'current.json');
   fs.writeFileSync(`${currentFile}.part`, `${JSON.stringify(current, null, 2)}\n`);

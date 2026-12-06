@@ -1,11 +1,16 @@
 'use strict';
 
 /**
- * The national business catalog's search file (catalog.sqlite), shared by its build (scripts/business-catalog) and its
- * reader (./index.js): the schema version both must agree on, the folding of words for search, and the place a
- * point's map cell comes from.
+ * The national business catalog's search files (`catalog.sqlite` and optional sibling `registries.sqlite`), shared by
+ * the build (scripts/business-catalog) and the reader (./index.js): the schema version both must agree on, the folding
+ * of words for search, and the place a point's map cell comes from.
  *
- * Tables (07-data-design.md section 7.2; the plan's section 3.C; Wave 1 schema v2):
+ * When split into two files (Wave 2A), `catalog.sqlite` holds every row with a place listing (`has_place_listing = 1`,
+ * including its tied registry metadata) and `registries.sqlite` holds every registry-only business and individual
+ * credential (`has_place_listing = 0`), using the exact same schema v2 tables so both files stay well under the 14 GB
+ * swap ceiling and single-file builds remain 100% compatible.
+ *
+ * Tables (07-data-design.md section 7.2; the plan's section 3.C; Wave 1/2 schema v2):
  *   places            one row per business: pantopus_id, place source ids, name, brand, category and alternates,
  *                     street (null when home-like or individual), city, state, zipcode, lat/lng & geohash6 (null for
  *                     registry-only or individual rows; ZIP middle for home-like places), phone_e164, website,

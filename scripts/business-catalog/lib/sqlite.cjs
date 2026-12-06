@@ -73,24 +73,30 @@ function createSearchFile(file, stageFile) {
 }
 
 /** Builds the indexes and the word index, writes meta, and leaves the file ready to open read-only. */
-function finishSearchFile(file, stageFile, meta, log) {
+function finishSearchFile(file, stageFile, meta, log, { registryOnly = false } = {}) {
   const db = new DatabaseSync(file);
+  const tag = registryOnly ? 'registries file' : 'search file';
   const step = (label, sql) => {
     const started = Date.now();
     db.exec(sql);
-    log(`search file: ${label} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    log(`${tag}: ${label} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
   };
   db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -1000000; PRAGMA temp_store = FILE;');
   // Partial cell index: registry-only rows and individuals have geohash6 IS NULL and never appear on maps.
-  step('cell index', 'CREATE INDEX places_geohash6 ON places (geohash6) WHERE geohash6 IS NOT NULL');
+  if (!registryOnly) {
+    step('cell index', 'CREATE INDEX places_geohash6 ON places (geohash6) WHERE geohash6 IS NOT NULL');
+  }
   step('phone index', `CREATE INDEX places_phone ON places (phone_e164) WHERE phone_e164 IS NOT NULL;
     CREATE INDEX registry_meta_phone ON registry_meta (reg_phone_e164) WHERE reg_phone_e164 IS NOT NULL;`);
   step('website index', 'CREATE INDEX places_domain ON places (website_domain) WHERE website_domain IS NOT NULL');
-  step('id indexes', `CREATE UNIQUE INDEX places_pantopus_id ON places (pantopus_id);
-    CREATE INDEX places_overture_id ON places (overture_id) WHERE overture_id IS NOT NULL;
-    CREATE INDEX places_fsq_id ON places (fsq_id) WHERE fsq_id IS NOT NULL;
-    CREATE INDEX places_atp_id ON places (atp_id) WHERE atp_id IS NOT NULL;
-    CREATE INDEX other_ids_key ON other_ids (source_key);`);
+  step('id indexes', registryOnly
+    ? `CREATE UNIQUE INDEX places_pantopus_id ON places (pantopus_id);
+      CREATE INDEX other_ids_key ON other_ids (source_key);`
+    : `CREATE UNIQUE INDEX places_pantopus_id ON places (pantopus_id);
+      CREATE INDEX places_overture_id ON places (overture_id) WHERE overture_id IS NOT NULL;
+      CREATE INDEX places_fsq_id ON places (fsq_id) WHERE fsq_id IS NOT NULL;
+      CREATE INDEX places_atp_id ON places (atp_id) WHERE atp_id IS NOT NULL;
+      CREATE INDEX other_ids_key ON other_ids (source_key);`);
   // Contentless FTS5 over non-individual rows only (individuals are never searchable by name).
   // prefix='2' keeps 2+ letter prefix lookups at 0.3-1.1 ms while saving ~540 MB nationwide vs '2 3'.
   step('word index', `CREATE VIRTUAL TABLE places_fts USING fts5(name, city, brand, category, content='',

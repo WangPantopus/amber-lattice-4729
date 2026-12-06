@@ -118,13 +118,15 @@ async function sweep(dir, state) {
     try {
       const other = JSON.parse(await fsp.readFile(path.join(dir, name), 'utf8'));
       if (other.live && other.live.file) others.add(other.live.file);
+      if (other.live && other.live.registries_file) others.add(other.live.registries_file);
     } catch {
       // A state file being rewritten is read again next hour.
     }
   }
+  const active = new Set([state.live?.file, state.live?.registries_file].filter(Boolean));
   for (const old of state.retired || []) {
     // Back in use here: no longer retired. In use by another environment: retired, kept for now.
-    if (state.live && old.file === state.live.file) continue;
+    if (active.has(old.file)) continue;
     if (!others.has(old.file) && now - Date.parse(old.at) > KEEP_OLD_MS) {
       await fsp.rm(path.join(dir, old.file), { force: true });
       logger.info('business_catalog.old_file_deleted', { file: old.file });
@@ -164,6 +166,32 @@ async function download(body, file) {
 
 // ---------------------------------------------------------------- one check
 
+async function ensureDownloaded(store, dir, release, spec, prefix) {
+  const sha = String(spec.sha256 || '').toLowerCase();
+  const key = String(spec.key || '');
+  if (!/^[0-9a-f]{64}$/.test(sha) || !/^search\/[\w.-]+\/[\w.-]+$/.test(key)
+    || !(Number(spec.gz_bytes) > 0 && Number(spec.bytes) > 0)) {
+    throw new Error(`current.json names invalid ${prefix} key, SHA-256 or sizes`);
+  }
+  const finalName = `${prefix}-${release}-${sha.slice(0, 12)}.sqlite`;
+  const finalFile = path.join(dir, finalName);
+  if (!fs.existsSync(finalFile)) {
+    const sqlitePart = path.join(dir, `${finalName}.part-${process.pid}`);
+    try {
+      const started = Date.now();
+      const got = await download(await store.read(key, { timeoutMs: DOWNLOAD_TIMEOUT_MS }), sqlitePart);
+      if (got !== sha) throw new Error(`the downloaded ${prefix} file does not match current.json's SHA-256`);
+      const size = (await fsp.stat(sqlitePart)).size;
+      if (size !== Number(spec.bytes)) throw new Error(`${prefix} decompressed to ${size} bytes, current.json says ${spec.bytes}`);
+      await fsp.rename(sqlitePart, finalFile);
+      logger.info('business_catalog.downloaded', { part: prefix, release, seconds: Math.round((Date.now() - started) / 1000), bytes: size });
+    } finally {
+      await fsp.rm(sqlitePart, { force: true });
+    }
+  }
+  return { finalName, finalFile, sha };
+}
+
 async function installRelease(store, dir, current) {
   const release = String(current.release || '');
   const sha = String(current.sha256 || '').toLowerCase();
@@ -172,45 +200,66 @@ async function installRelease(store, dir, current) {
     || !(Number(current.gz_bytes) > 0 && Number(current.bytes) > 0)) {
     throw new Error('current.json names no release, key, SHA-256 or sizes');
   }
-  const finalName = `catalog-${release}-${sha.slice(0, 12)}.sqlite`;
-  const finalFile = path.join(dir, finalName);
-  // Another environment on this host may already have put this release in place.
-  if (!fs.existsSync(finalFile)) {
-    const need = Number(current.bytes) + DISK_MARGIN_BYTES;
+  const regSpec = current.registries && current.registries.key ? current.registries : null;
+  const regSha = regSpec ? String(regSpec.sha256 || '').toLowerCase() : null;
+  const primaryName = `catalog-${release}-${sha.slice(0, 12)}.sqlite`;
+  const regName = regSpec && /^[0-9a-f]{64}$/.test(regSha) ? `registries-${release}-${regSha.slice(0, 12)}.sqlite` : null;
+  const needPrimary = fs.existsSync(path.join(dir, primaryName)) ? 0 : Number(current.bytes);
+  const needReg = regSpec && (!regName || !fs.existsSync(path.join(dir, regName))) ? Number(regSpec.bytes || 0) : 0;
+  if (needPrimary + needReg > 0) {
+    const need = needPrimary + needReg + DISK_MARGIN_BYTES;
     const free = await freeBytes(dir);
     if (free < need) {
       throw new Error(`not enough free disk: ${Math.round(free / 1e6)} MB free, ${Math.round(need / 1e6)} MB needed`);
     }
-    const sqlitePart = path.join(dir, `${finalName}.part-${process.pid}`);
-    try {
-      const started = Date.now();
-      const got = await download(await store.read(key, { timeoutMs: DOWNLOAD_TIMEOUT_MS }), sqlitePart);
-      if (got !== sha) throw new Error('the downloaded file does not match current.json\'s SHA-256');
-      const size = (await fsp.stat(sqlitePart)).size;
-      if (size !== Number(current.bytes)) throw new Error(`decompressed to ${size} bytes, current.json says ${current.bytes}`);
-      await fsp.rename(sqlitePart, finalFile);
-      logger.info('business_catalog.downloaded', { release, seconds: Math.round((Date.now() - started) / 1000), bytes: size });
-    } finally {
-      await fsp.rm(sqlitePart, { force: true });
+  }
+  const primary = await ensureDownloaded(store, dir, release, current, 'catalog');
+  const reg = regSpec ? await ensureDownloaded(store, dir, release, regSpec, 'registries') : null;
+  // Open and check both files before swapping; any failure leaves the live files untouched.
+  const nextPrimary = catalog.openFile(primary.finalFile, { sha256: primary.sha });
+  let nextReg = null;
+  try {
+    if (nextPrimary.release !== release) {
+      throw new Error(`the file says release ${nextPrimary.release}, current.json ${release}`);
     }
+    if (reg) {
+      nextReg = catalog.openFile(reg.finalFile, { sha256: reg.sha });
+      if (nextReg.release !== release) {
+        throw new Error(`registries file says release ${nextReg.release}, current.json ${release}`);
+      }
+    }
+  } catch (err) {
+    nextPrimary.db.close();
+    if (nextReg) nextReg.db.close();
+    throw err;
   }
-  // Opened and checked before anything switches to it; a file that won't open leaves the live one in place.
-  const next = catalog.openFile(finalFile, { sha256: sha });
-  if (next.release !== release) {
-    next.db.close();
-    throw new Error(`the file says release ${next.release}, current.json ${release}`);
-  }
-  const oldFile = catalog.swap(next);
+  const prevStatus = catalog.status();
+  const oldFile = catalog.swap(nextPrimary, nextReg);
   const fresh = await readState(dir);
-  const retired = (fresh.retired || []).filter((r) => r.file !== finalName);
-  const oldName = oldFile && path.dirname(oldFile) === dir ? path.basename(oldFile) : null;
-  if (oldName && oldName !== finalName) retired.push({ file: oldName, at: new Date().toISOString() });
-  if (fresh.live && fresh.live.file !== finalName && fresh.live.file !== oldName) {
-    retired.push({ file: fresh.live.file, at: new Date().toISOString() });
-  }
-  const state = { live: { release, file: finalName, sha256: sha, at: new Date().toISOString() }, retired };
+  const keepNames = new Set([primary.finalName, reg?.finalName].filter(Boolean));
+  const retired = (fresh.retired || []).filter((r) => !keepNames.has(r.file));
+  const retire = (filePath) => {
+    const name = filePath && path.dirname(filePath) === dir ? path.basename(filePath) : filePath;
+    if (name && !keepNames.has(name) && !retired.some((r) => r.file === name)) {
+      retired.push({ file: name, at: new Date().toISOString() });
+    }
+  };
+  if (oldFile && path.dirname(oldFile) === dir) retire(oldFile);
+  if (prevStatus.registries_path && path.dirname(prevStatus.registries_path) === dir) retire(prevStatus.registries_path);
+  if (fresh.live?.file) retire(fresh.live.file);
+  if (fresh.live?.registries_file) retire(fresh.live.registries_file);
+  const state = {
+    live: {
+      release,
+      file: primary.finalName,
+      sha256: primary.sha,
+      ...(reg ? { registries_file: reg.finalName, registries_sha256: reg.sha } : {}),
+      at: new Date().toISOString(),
+    },
+    retired,
+  };
   await writeState(dir, state);
-  logger.info('business_catalog.swapped', { release, rows: next.rows });
+  logger.info('business_catalog.swapped', { release, rows: nextPrimary.rows + (nextReg ? nextReg.rows : 0) });
   return state;
 }
 
@@ -219,7 +268,12 @@ async function checkOnce(store, dir) {
   try {
     const current = await readJson(store, 'search/current.json');
     const status = catalog.status();
-    if (!(status.available && status.release === current.release && status.sha256 === current.sha256)) {
+    const wantRegSha = current.registries?.sha256 ? String(current.registries.sha256).toLowerCase() : null;
+    const upToDate = status.available
+      && status.release === current.release
+      && status.sha256 === String(current.sha256 || '').toLowerCase()
+      && (status.registries_sha256 || null) === wantRegSha;
+    if (!upToDate) {
       state = await installRelease(store, dir, current);
     }
   } catch (err) {
@@ -233,29 +287,47 @@ async function checkOnce(store, dir) {
   }
 }
 
-/** Opens the file this server last swapped to, so a restart serves at once instead of waiting for the bucket. */
+/** Opens the file(s) this server last swapped to, so a restart serves at once instead of waiting for the bucket. */
 async function openLastGood(dir) {
   const state = await readState(dir);
   if (!state.live || !state.live.file) return;
   try {
     const opened = catalog.openFile(path.join(dir, state.live.file), { sha256: state.live.sha256 });
-    catalog.swap(opened);
-    logger.info('business_catalog.opened', { release: opened.release, rows: opened.rows });
+    let openedReg = null;
+    if (state.live.registries_file) {
+      try {
+        openedReg = catalog.openFile(path.join(dir, state.live.registries_file), { sha256: state.live.registries_sha256 });
+      } catch (err) {
+        opened.db.close();
+        throw err;
+      }
+    }
+    catalog.swap(opened, openedReg);
+    logger.info('business_catalog.opened', { release: opened.release, rows: opened.rows + (openedReg ? openedReg.rows : 0) });
   } catch (err) {
     logger.warn('business_catalog.open_failed', { error: err.message });
   }
 }
 
 /**
- * Starts the catalog: the local file, or the bucket's current release and an hourly check. Safe to call when nothing
- * is configured (it logs once and the catalog answers unavailable).
+ * Starts the catalog: the local file (plus optional sibling registries.sqlite), or the bucket's current release and an
+ * hourly check. Safe to call when nothing is configured (it logs once and the catalog answers unavailable).
  */
 function start() {
   if (timer || checking) return;
   const localFile = env('BUSINESS_CATALOG_PATH');
   if (localFile) {
     try {
-      catalog.swap(catalog.openFile(path.resolve(localFile)));
+      const resolved = path.resolve(localFile);
+      const primary = catalog.openFile(resolved);
+      let reg = null;
+      try {
+        reg = catalog.openSiblingRegistries(resolved);
+      } catch (err) {
+        primary.db.close();
+        throw err;
+      }
+      catalog.swap(primary, reg);
       logger.info('business_catalog.opened', catalog.status());
     } catch (err) {
       logger.warn('business_catalog.open_failed', { error: err.message });

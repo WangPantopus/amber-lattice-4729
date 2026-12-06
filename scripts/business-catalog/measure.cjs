@@ -48,35 +48,55 @@ async function main() {
   if (!file) throw new Error('usage: measure.cjs <catalog.sqlite> [--show]');
   const show = args.includes('--show');
   // The file's privacy rules (07-data-design.md section 8), read straight from it: a failure stops the check.
+  const fs = require('node:fs');
   const { DatabaseSync } = require('node:sqlite');
-  const raw = new DatabaseSync(path.resolve(file), { readOnly: true });
-  const columns = raw.prepare("SELECT name FROM pragma_table_info('places')").all().map((r) => r.name);
-  const streetOnHomeLike = raw.prepare('SELECT count(*) AS n FROM places WHERE is_home_like = 1 AND street IS NOT NULL').get().n;
-  const homeLike = raw.prepare('SELECT count(*) AS n FROM places WHERE is_home_like = 1').get().n;
+  const resolved = path.resolve(file);
+  const siblingReg = path.join(path.dirname(resolved), 'registries.sqlite');
+  const filesToCheck = fs.existsSync(siblingReg) && siblingReg !== resolved ? [resolved, siblingReg] : [resolved];
+  let homeLike = 0;
+  let streetOnHomeLike = 0;
   let streetOnIndividual = 0;
   let pointOnRegistryOnly = 0;
   let individualWithFold = 0;
   let sampleNumber = null;
   let sampleIndividual = null;
-  if (columns.includes('is_individual')) {
-    streetOnIndividual = raw.prepare('SELECT count(*) AS n FROM places WHERE is_individual = 1 AND street IS NOT NULL').get().n;
-    pointOnRegistryOnly = raw.prepare('SELECT count(*) AS n FROM places WHERE has_place_listing = 0 AND (lat IS NOT NULL OR lng IS NOT NULL OR geohash6 IS NOT NULL)').get().n;
-    individualWithFold = raw.prepare('SELECT count(*) AS n FROM places WHERE is_individual = 1 AND name_fold IS NOT NULL').get().n;
-    const numRow = raw.prepare('SELECT num FROM business_numbers LIMIT 1').get();
-    sampleNumber = numRow ? numRow.num : null;
-    const indRow = raw.prepare('SELECT p.name, b.num FROM places p JOIN business_numbers b ON b.rid = p.rid WHERE p.is_individual = 1 LIMIT 1').get();
-    sampleIndividual = indRow || null;
+  let colCount = 0;
+  for (const f of filesToCheck) {
+    const raw = new DatabaseSync(f, { readOnly: true });
+    const columns = raw.prepare("SELECT name FROM pragma_table_info('places')").all().map((r) => r.name);
+    colCount = columns.length;
+    if (columns.some((name) => /email|people|owner/i.test(name))) {
+      raw.close();
+      throw new Error(`the search file ${path.basename(f)} breaks a privacy rule`);
+    }
+    streetOnHomeLike += raw.prepare('SELECT count(*) AS n FROM places WHERE is_home_like = 1 AND street IS NOT NULL').get().n;
+    homeLike += raw.prepare('SELECT count(*) AS n FROM places WHERE is_home_like = 1').get().n;
+    if (columns.includes('is_individual')) {
+      streetOnIndividual += raw.prepare('SELECT count(*) AS n FROM places WHERE is_individual = 1 AND street IS NOT NULL').get().n;
+      pointOnRegistryOnly += raw.prepare('SELECT count(*) AS n FROM places WHERE has_place_listing = 0 AND (lat IS NOT NULL OR lng IS NOT NULL OR geohash6 IS NOT NULL)').get().n;
+      individualWithFold += raw.prepare('SELECT count(*) AS n FROM places WHERE is_individual = 1 AND name_fold IS NOT NULL').get().n;
+      if (!sampleNumber) {
+        const numRow = raw.prepare('SELECT num FROM business_numbers LIMIT 1').get();
+        sampleNumber = numRow ? numRow.num : null;
+      }
+      if (!sampleIndividual) {
+        const indRow = raw.prepare('SELECT p.name, b.num FROM places p JOIN business_numbers b ON b.rid = p.rid WHERE p.is_individual = 1 LIMIT 1').get();
+        sampleIndividual = indRow || null;
+      }
+    }
+    raw.close();
   }
-  raw.close();
-  console.log(`privacy: ${homeLike} home-like rows (${streetOnHomeLike} with street), ${streetOnIndividual} individual with street, `
-    + `${pointOnRegistryOnly} registry-only with map point, ${individualWithFold} individual with name_fold; columns ${columns.length}`);
-  if (streetOnHomeLike > 0 || streetOnIndividual > 0 || pointOnRegistryOnly > 0 || individualWithFold > 0
-    || columns.some((name) => /email|people|owner/i.test(name))) {
+  console.log(`privacy (${filesToCheck.map((f) => path.basename(f)).join(' + ')}): ${homeLike} home-like rows (${streetOnHomeLike} with street), ${streetOnIndividual} individual with street, `
+    + `${pointOnRegistryOnly} registry-only with map point, ${individualWithFold} individual with name_fold; columns ${colCount}`);
+  if (streetOnHomeLike > 0 || streetOnIndividual > 0 || pointOnRegistryOnly > 0 || individualWithFold > 0) {
     throw new Error('the search file breaks a privacy rule');
   }
-  const { out: opened, ms: openMs } = ms(() => catalog.openFile(path.resolve(file)));
-  catalog.swap(opened);
-  console.log(`opened ${catalog.status().release}, ${catalog.status().rows} rows, in ${openMs.toFixed(1)} ms`);
+  const { out: opened, ms: openMs } = ms(() => ({
+    primary: catalog.openFile(resolved),
+    registries: catalog.openSiblingRegistries(resolved),
+  }));
+  catalog.swap(opened.primary, opened.registries);
+  console.log(`opened ${catalog.status().release}, ${catalog.status().rows} rows (registries=${catalog.status().registries_rows}), in ${openMs.toFixed(1)} ms`);
   const results = [];
   for (const [place, [lat, lng]] of Object.entries(POINTS)) {
     for (const q of NAMES) results.push(await timed(`near ${place}: "${q}"`, () => catalog.search({ q, lat, lng }), show));
