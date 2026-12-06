@@ -22,7 +22,8 @@
  * No emails, no owner names, no OpenStreetMap data.
  */
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 1;
+const MAX_SCHEMA_VERSION = 2;
 
 /**
  * Folds text the way the search file was built (scripts/business-catalog/lib/fold.cjs is the same rule in SQL):
@@ -43,4 +44,4 @@ function fold(text) {
 /** The word the search file's city column holds for a state: 'usor' for Oregon. */
 const stateWord = (state) => `us${String(state || '').trim().toLowerCase()}`;
 
-module.exports = { SCHEMA_VERSION, fold, stateWord };
+module.exports = { SCHEMA_VERSION, MAX_SCHEMA_VERSION, fold, stateWord };

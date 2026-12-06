@@ -24,7 +24,7 @@ const logger = require('../../utils/logger');
 const { encodeGeohash, decodeGeohashBbox } = require('../../utils/geohash');
 const { normalizeUsNumber } = require('../fastCheck/phoneProvider');
 const publicRecordSources = require('../../config/publicRecordSources');
-const { fold, stateWord, SCHEMA_VERSION } = require('./format');
+const { fold, stateWord, SCHEMA_VERSION, MAX_SCHEMA_VERSION } = require('./format');
 
 const SOURCE_LABEL = 'Business listing';
 const MAX_WORDS = 6;
@@ -52,8 +52,8 @@ function openFile(file, { sha256 = null } = {}) {
   try {
     const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((r) => [r.key, r.value]));
     const schema = Number(meta.schema);
-    if (schema !== 1 && schema !== SCHEMA_VERSION) {
-      throw new Error(`search file schema ${meta.schema}, this server reads 1 or ${SCHEMA_VERSION}`);
+    if (schema !== 1 && schema !== SCHEMA_VERSION && schema !== MAX_SCHEMA_VERSION) {
+      throw new Error(`search file schema ${meta.schema}, this server reads 1 or ${MAX_SCHEMA_VERSION}`);
     }
     db.exec('PRAGMA cache_size = -16000; PRAGMA mmap_size = 268435456; PRAGMA query_only = 1;');
     return {
