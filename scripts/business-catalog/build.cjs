@@ -125,23 +125,47 @@ async function sha256(file) {
   return hash.digest('hex');
 }
 
+const publicRecordConfig = require('../../backend/config/publicRecordSources');
+
 const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'overture' THEN 30
   WHEN 'foursquare' THEN 20
   WHEN 'alltheplaces' THEN 10
   WHEN 'wa_lni_contractor' THEN 8
   WHEN 'or_ccb' THEN 8
+  WHEN 'or_bcd' THEN 8
   WHEN 'wa_del_childcare' THEN 7
   WHEN 'wa_lcb_liquor' THEN 7
+  WHEN 'pa_childcare' THEN 7
+  WHEN 'tx_childcare' THEN 7
+  WHEN 'co_childcare' THEN 7
+  WHEN 'de_childcare' THEN 7
+  WHEN 'seattle_biz' THEN 7
+  WHEN 'la_businesses' THEN 6
+  WHEN 'sf_businesses' THEN 6
+  WHEN 'denver_biz' THEN 6
+  WHEN 'kcmo_biz' THEN 6
+  WHEN 'brla_biz' THEN 6
+  WHEN 'dc_bbl' THEN 6
+  WHEN 'de_biz' THEN 6
+  WHEN 'tx_sales_tax' THEN 6
+  WHEN 'pa_sales_tax' THEN 6
   WHEN 'nppes' THEN 6
   WHEN 'fmcsa' THEN 6
   WHEN 'irs_eo_bmf' THEN 5
+  WHEN 'co_tradenames' THEN 5
+  WHEN 'co_dora' THEN 5
+  WHEN 'ct_dcp' THEN 5
+  WHEN 'de_prof' THEN 5
+  WHEN 'pa_dos' THEN 4
+  WHEN 'tx_franchise' THEN 4
   WHEN 'co_sos' THEN 4
   WHEN 'ct_sos' THEN 4
   WHEN 'or_sos' THEN 4
   WHEN 'ny_dos' THEN 4
   WHEN 'fl_sunbiz' THEN 4
   WHEN 'wa_doh_health' THEN 3
+  WHEN 'wa_cpa' THEN 3
   ELSE 2 END`;
 
 function caseSql(col, map) {
@@ -149,21 +173,9 @@ function caseSql(col, map) {
   return `CASE ${col} ${entries.map(([k, v]) => `WHEN ${literal(k)} THEN ${literal(v)}`).join(' ')} END`;
 }
 
-const DEFAULT_REG_KIND = {
-  nppes: 'health_credential',
-  wa_doh_health: 'health_credential',
-  fmcsa: 'carrier',
-  irs_eo_bmf: 'nonprofit',
-  co_sos: 'registration',
-  ct_sos: 'registration',
-  or_sos: 'registration',
-  ny_dos: 'registration',
-  fl_sunbiz: 'registration',
-  wa_lni_contractor: 'contractor_licence',
-  or_ccb: 'contractor_licence',
-  wa_lcb_liquor: 'liquor_licence',
-  wa_del_childcare: 'childcare_licence',
-};
+const DEFAULT_REG_KIND = Object.fromEntries(
+  Object.entries(publicRecordConfig.SOURCES).map(([key, meta]) => [key, meta.kind]),
+);
 
 const DEFAULT_REG_STATUS = {
   nppes: 'ACTIVE',
@@ -174,6 +186,28 @@ const DEFAULT_REG_STATUS = {
   ct_sos: 'ACTIVE',
   irs_eo_bmf: 'Unconditional exemption',
   co_sos: 'Good Standing',
+  pa_dos: 'ACTIVE',
+  pa_sales_tax: 'ACTIVE',
+  pa_childcare: 'ACTIVE',
+  tx_franchise: 'ACTIVE',
+  tx_sales_tax: 'ACTIVE',
+  tx_childcare: 'ACTIVE',
+  la_businesses: 'ACTIVE',
+  sf_businesses: 'ACTIVE',
+  seattle_biz: 'ACTIVE',
+  de_biz: 'ACTIVE',
+  de_prof: 'ACTIVE',
+  de_childcare: 'ACTIVE',
+  co_tradenames: 'ACTIVE',
+  co_dora: 'ACTIVE',
+  co_childcare: 'ACTIVE',
+  denver_biz: 'ACTIVE',
+  ct_dcp: 'ACTIVE',
+  or_bcd: 'ACTIVE',
+  wa_cpa: 'ACTIVE',
+  kcmo_biz: 'ACTIVE',
+  brla_biz: 'ACTIVE',
+  dc_bbl: 'ACTIVE',
 };
 
 const DEFAULT_REG_CATEGORY = {
@@ -185,6 +219,20 @@ const DEFAULT_REG_CATEGORY = {
   or_sos: 'Business registration',
   ny_dos: 'Business registration',
   fl_sunbiz: 'Business registration',
+  pa_dos: 'Business registration',
+  tx_franchise: 'Business registration',
+  pa_sales_tax: 'Sales tax permit',
+  tx_sales_tax: 'Sales tax permit',
+  la_businesses: 'Business registration',
+  sf_businesses: 'Business registration',
+  seattle_biz: 'Business registration',
+  de_biz: 'Business licence',
+  co_tradenames: 'Trade name',
+  denver_biz: 'Business licence',
+  kcmo_biz: 'Business licence',
+  brla_biz: 'Business registration',
+  dc_bbl: 'Business licence',
+  wa_cpa: 'CPA',
 };
 
 function compactSocialsSql(col) {
@@ -458,7 +506,7 @@ async function main() {
       FROM rows r JOIN ties t USING (rid);
     DROP VIEW keyed; DROP TABLE ties; DROP TABLE rows;
   `, { threads: 2 });
-  const GROUP_BUCKETS = 8;
+  const GROUP_BUCKETS = 16;
   for (let bucket = 0; bucket < GROUP_BUCKETS; bucket += 1) {
     await run(`
       INSERT INTO grouped BY NAME
