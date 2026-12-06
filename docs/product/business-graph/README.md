@@ -21,6 +21,7 @@ start the day the founder says go.
 | [05-session-briefs.md](05-session-briefs.md) | A ready-to-paste brief for each build session, and the note for the Plans session |
 | [06-design.md](06-design.md) | The screens: which boards, what each shows. All fifteen are drawn, with pictures |
 | [07-data-design.md](07-data-design.md) | The business data, measured: how every US business is fetched, stored, indexed, queried and refreshed; the matching test; what it costs; what to add next |
+| [08-coverage-survey-waves-2-4.md](08-coverage-survey-waves-2-4.md) | Source-by-source US business coverage survey for Waves 2–4 (terms, size, tie keys, refresh, cost, Wave 0→1 national baseline, and founder decisions) |
 
 Beside this folder:
 
