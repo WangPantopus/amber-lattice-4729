@@ -22,6 +22,13 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const { VERIFICATION_RANK, PANTOPUS_VERIFIED_STATUSES } = require('../utils/businessConstants');
 const { sameBusinessName } = require('../utils/businessNameMatch');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
+const {
+  CMRA_BUSINESS_NAMES,
+  CMRA_KEYWORDS,
+  PO_BOX_PATTERN,
+  PO_BOX_ANYWHERE,
+  detectCMRA_POBox,
+} = require('../utils/poBoxDetect');
 
 // ── Constants ────────────────────────────────────────────────
 
@@ -32,27 +39,6 @@ const parsePostGISPoint = require('../utils/parsePostGISPoint');
  * which says nothing about suites.
  */
 const MULTI_TENANT_KEYWORDS = /\b(tower|towers|plaza|center|centre|building|bldg|complex|mall|atrium|pavilion|suites|offices|professional\s+(?:building|center|centre|park))\b(?=[\s.]*(?:$|[,#\d]|[a-z]\b))/i;
-
-/** Known CMRA business name patterns (case-insensitive). */
-const CMRA_BUSINESS_NAMES = [
-  'ups store',
-  'the ups store',
-  'mailboxes etc',
-  'pak mail',
-  'postnet',
-  'postal connections',
-  'aim mail center',
-  'ipostal1',
-  'regus',
-  'davinci',
-];
-
-/** Regex for CMRA / mailbox keywords in address line 1. */
-const CMRA_KEYWORDS = /\b(pmb|mailbox|mail\s*box|cmra)\b/i;
-
-/** Regex for PO Box patterns. */
-const PO_BOX_PATTERN = /^p\.?\s*o\.?\s*box\s+\d|^box\s+\d/i;
-const PO_BOX_ANYWHERE = /\bp\.?\s*o\.?\s*box\b/i;
 
 /** Map from user-facing intent to business_location_type DB enum. */
 const INTENT_TO_TYPE = {
@@ -177,31 +163,7 @@ function detectMissingSuite(input, geocodeResult) {
   return { needs_suite: false, status: 'ok', reasons: [] };
 }
 
-// ── Step 3: CMRA / PO Box Detection ─────────────────────────
-
-function detectCMRA_POBox(input) {
-  const addr = (input.address || '').toLowerCase();
-  const reasons = [];
-
-  // Check PO Box first (more specific)
-  if (PO_BOX_PATTERN.test(addr) || PO_BOX_ANYWHERE.test(addr)) {
-    return { is_cmra: false, is_po_box: true, status: 'po_box', reasons: ['PO_BOX'] };
-  }
-
-  // Check CMRA keyword patterns
-  if (CMRA_KEYWORDS.test(addr)) {
-    return { is_cmra: true, is_po_box: false, status: 'cmra_detected', reasons: ['CMRA_FLAG'] };
-  }
-
-  // Check known CMRA business names in the address
-  for (const name of CMRA_BUSINESS_NAMES) {
-    if (addr.includes(name)) {
-      return { is_cmra: true, is_po_box: false, status: 'cmra_detected', reasons: ['CMRA_FLAG'] };
-    }
-  }
-
-  return { is_cmra: false, is_po_box: false, status: 'ok', reasons: [] };
-}
+// ── Step 3: CMRA / PO Box Detection (shared via utils/poBoxDetect) ──
 
 // ── Step 4: Location Type Inference ──────────────────────────
 

@@ -1,54 +1,60 @@
 'use strict';
 
 /**
- * The national business catalog (plan Layer A): every United States storefront and listing from Overture, AllThePlaces
- * and Foursquare, folded into one row per business, searched from one read-only SQLite file on this server's own disk
- * (format.js). The file is built monthly (scripts/business-catalog) and put in place by the watcher (./watcher.js);
- * a request never waits on S3.
+ * The national business catalog (plan Layer A + Wave 1 national registries): every United States storefront and
+ * listing from Overture, AllThePlaces and Foursquare, plus terms-verified public registries (NPPES, FMCSA, IRS
+ * EO-BMF, state registries and trade licences), folded into one row per business, searched from one read-only SQLite
+ * file on this server's own disk (format.js).
  *
- * Every function answers `[]`, `null` or `{ available: false }` when there is no file, and never throws for that.
- * Nothing here returns an email or an owner's name (the file holds none), and a home-like business has no street
- * and its point is its ZIP's middle (the file holds no other).
+ * Reads both schema v1 (place listings only) and schema v2 (place listings + national registries).
  *
- * Queries run synchronously on Node's own SQLite (node:sqlite): each takes under a few milliseconds (the search's
- * widest step, a common word across the country, about 30), and a swap to a new month's file happens between two
- * of them.
+ * Privacy invariants:
+ *   - No emails and no owner names exist in the search file.
+ *   - A home-like or individual row never returns a street (`street: null`).
+ *   - A registry-only or individual row never carries map coordinates (`lat: null, lng: null`) and never appears in
+ *     nearby map-cell searches.
+ *   - An individual row (`is_individual === true`) is NEVER indexed in FTS5 and NEVER returned by `search()`; it is
+ *     findable only by exact business number (`byNumber`) or exact phone (`byPhone`).
+ *   - A phone that came ONLY from a registry (`phone_is_registry === 1`) is NEVER exposed in `place.phone_e164`
+ *     (which is public); it lives only in `place.registry.phone_e164` for server-side masking in /find and SMS/call
+ *     proofs in ladder.js.
  */
 
 const logger = require('../../utils/logger');
 const { encodeGeohash, decodeGeohashBbox } = require('../../utils/geohash');
 const { normalizeUsNumber } = require('../fastCheck/phoneProvider');
-const { fold, stateWord, SCHEMA_VERSION } = require('./format');
+const publicRecordSources = require('../../config/publicRecordSources');
+const { fold, stateWord, SCHEMA_VERSION, MAX_SCHEMA_VERSION } = require('./format');
 
 const SOURCE_LABEL = 'Business listing';
 const MAX_WORDS = 6;
-// How many rows a step reads before ranking: enough that the best match is among them.
 const NEARBY_ROWS = 400;
 const WIDER_ROWS = 400;
 
-let live = null; // { db, file, release, built_at, rows, sha256, statements }
+let live = null; // { db, file, release, built_at, rows, sha256, schema, statements }
 let loggedMissing = false;
 
 function sqlite() {
-  // Node's own SQLite (22.13 and newer; the production image's node:22 has FTS5). It still prints an experimental
-  // warning when first loaded, so it is loaded only when a file is opened. Asked for by name rather than required:
-  // scripts/deploy/check-requires.cjs reads prefix-only built-ins as packages.
   return process.getBuiltinModule('node:sqlite');
 }
 
+function registryLabel(source) {
+  return publicRecordSources.SOURCES[source]?.label || 'Public record';
+}
+
 /**
- * Opens a search file read-only and checks it is one this code reads. Throws when it isn't; the watcher then keeps
- * the file it has.
+ * Opens a search file read-only and checks it is one this code reads (schema v1 or v2).
+ * Throws when incompatible so the watcher keeps the file it has.
  */
 function openFile(file, { sha256 = null } = {}) {
   const { DatabaseSync } = sqlite();
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((r) => [r.key, r.value]));
-    if (Number(meta.schema) !== SCHEMA_VERSION) {
-      throw new Error(`search file schema ${meta.schema}, this server reads ${SCHEMA_VERSION}`);
+    const schema = Number(meta.schema);
+    if (schema !== 1 && schema !== SCHEMA_VERSION && schema !== MAX_SCHEMA_VERSION) {
+      throw new Error(`search file schema ${meta.schema}, this server reads 1 or ${MAX_SCHEMA_VERSION}`);
     }
-    // Reads stay in the page cache the OS keeps; SQLite's own cache stays small.
     db.exec('PRAGMA cache_size = -16000; PRAGMA mmap_size = 268435456; PRAGMA query_only = 1;');
     return {
       db,
@@ -57,6 +63,7 @@ function openFile(file, { sha256 = null } = {}) {
       built_at: meta.built_at || null,
       rows: Number(meta.rows) || 0,
       sha256,
+      schema,
       statements: new Map(),
     };
   } catch (err) {
@@ -100,8 +107,14 @@ function ready() {
 
 function status() {
   if (!live) return { available: false, release: null, built_at: null, rows: 0, path: null, sha256: null };
-  return { available: true, release: live.release, built_at: live.built_at, rows: live.rows, path: live.file,
-    sha256: live.sha256 };
+  return {
+    available: true,
+    release: live.release,
+    built_at: live.built_at,
+    rows: live.rows,
+    path: live.file,
+    sha256: live.sha256,
+  };
 }
 
 // ---------------------------------------------------------------- shaping a row
@@ -131,6 +144,11 @@ function socialsOf(json) {
   return out;
 }
 
+function parseJson(text, fallback = null) {
+  if (!text) return fallback;
+  try { return JSON.parse(text); } catch { return fallback; }
+}
+
 const label = (code) => {
   const words = String(code).replace(/^[a-z_:]+=/, '').replace(/_/g, ' ');
   return words ? words[0].toUpperCase() + words.slice(1) : null;
@@ -144,32 +162,84 @@ function metres(lat1, lng1, lat2, lng2) {
   return Math.round(6371000 * 2 * Math.asin(Math.sqrt(a)));
 }
 
-/** A row of `places` as the contract's CatalogPlace (CONTRACT.md 4.2). */
+const DEFAULT_ID_KEY = {
+  nppes: 'npi',
+  fmcsa: 'usdot',
+  irs_eo_bmf: 'ein',
+  co_sos: 'state_entity_id',
+  ct_sos: 'state_entity_id',
+  or_sos: 'state_entity_id',
+  ny_dos: 'state_entity_id',
+  fl_sunbiz: 'state_entity_id',
+  wa_doh_health: 'licence',
+  wa_lni_contractor: 'licence',
+  or_ccb: 'licence',
+  wa_lcb_liquor: 'licence',
+  wa_del_childcare: 'licence',
+};
+
+/** Loads optional registry_meta for one row (schema v2 only). */
+function registryMetaOf(row) {
+  if (!live || live.schema < 2) return null;
+  const meta = prepared(`SELECT reg_source, reg_source_id, kind, status, since, licence,
+    identifiers_json, facts_json, reg_phone_e164 FROM registry_meta WHERE rid = ?`).get(row.rid);
+  if (!meta) return null;
+  const phoneIsRegistry = row.phone_is_registry === 1;
+  const regPhone = meta.reg_phone_e164 || (phoneIsRegistry ? row.phone_e164 : null) || null;
+  const defaultKey = DEFAULT_ID_KEY[meta.reg_source];
+  const identifiers = parseJson(meta.identifiers_json, null)
+    || (defaultKey && meta.reg_source_id ? { [defaultKey]: meta.reg_source_id } : {});
+  return {
+    source: meta.reg_source,
+    source_id: meta.reg_source_id,
+    source_label: registryLabel(meta.reg_source),
+    kind: meta.kind,
+    status: meta.status || null,
+    since: meta.since ?? null,
+    licence: meta.licence || identifiers.licence || null,
+    identifiers,
+    facts: parseJson(meta.facts_json, {}) || {},
+    phone_e164: regPhone,
+  };
+}
+
+/** A row of `places` (plus optional `registry_meta`) as the contract's CatalogPlace. */
 function placeOf(row, from = null) {
-  let hours = null;
-  if (row.hours_json) {
-    try { hours = JSON.parse(row.hours_json); } catch { hours = null; }
-  }
-  let codes = [];
-  if (row.categories_json) {
-    try { codes = JSON.parse(row.categories_json) || []; } catch { codes = []; }
-  }
+  const hours = parseJson(row.hours_json, null);
+  const codes = parseJson(row.categories_json, []) || [];
+  const categories = codes.length
+    ? [...new Set(codes.map(label).filter(Boolean))]
+    : (row.category ? [row.category] : []);
   const homeLike = row.is_home_like === 1;
+  const isIndividual = row.is_individual === 1;
+  const hasPlaceListing = live && live.schema >= 2 ? row.has_place_listing === 1 : true;
+  const phoneIsRegistry = live && live.schema >= 2 && row.phone_is_registry === 1;
+  const registry = registryMetaOf(row);
+  // Public place phone only; a registry-only phone stays strictly in registry.phone_e164 (never public).
+  const publicPhone = phoneIsRegistry ? null : (row.phone_e164 || null);
+  const website = row.website || (row.website_domain ? `https://${row.website_domain}` : null);
+  const lat = hasPlaceListing && !isIndividual ? (row.lat ?? null) : null;
+  const lng = hasPlaceListing && !isIndividual ? (row.lng ?? null) : null;
   return {
     pantopus_id: row.pantopus_id,
-    ids: { overture_id: row.overture_id || null, fsq_id: row.fsq_id || null, atp_id: row.atp_id || null },
+    ids: {
+      overture_id: row.overture_id || null,
+      fsq_id: row.fsq_id || null,
+      atp_id: row.atp_id || null,
+      ...(registry ? { [`${registry.source}_id`]: registry.source_id } : {}),
+    },
     name: row.name,
     brand: row.brand || null,
     category: row.category || null,
-    categories: [...new Set(codes.map(label).filter(Boolean))],
-    street: homeLike ? null : row.street || null,
+    categories,
+    street: homeLike || isIndividual ? null : row.street || null,
     city: row.city || null,
     state: row.state || null,
     zipcode: row.zipcode || null,
-    lat: row.lat ?? null,
-    lng: row.lng ?? null,
-    phone_e164: row.phone_e164 || null,
-    website: row.website || null,
+    lat,
+    lng,
+    phone_e164: publicPhone,
+    website,
     website_domain: row.website_domain || null,
     socials: socialsOf(row.socials_json),
     hours,
@@ -178,18 +248,25 @@ function placeOf(row, from = null) {
     open_status: row.open_status === 'open' || row.open_status === 'closed' ? row.open_status : null,
     confidence: row.confidence ?? null,
     source: row.source,
-    source_label: SOURCE_LABEL,
-    source_date: row.source_date || null,
-    home_like: homeLike,
-    distance_m: from ? metres(from.lat, from.lng, row.lat, row.lng) : null,
+    source_label: hasPlaceListing ? SOURCE_LABEL : (registry ? registry.source_label : SOURCE_LABEL),
+    source_date: row.source_date || (live?.built_at ? live.built_at.slice(0, 10) : null),
+    home_like: homeLike || isIndividual,
+    has_place_listing: hasPlaceListing,
+    is_individual: isIndividual,
+    registry,
+    distance_m: from && lat != null && lng != null ? metres(from.lat, from.lng, lat, lng) : null,
   };
 }
 
 // ---------------------------------------------------------------- search
 
-const COLUMNS = `rid, pantopus_id, overture_id, fsq_id, atp_id, source, name, name_fold, brand, category, categories_json,
+const COLUMNS_V1 = `rid, pantopus_id, overture_id, fsq_id, atp_id, source, name, name_fold, brand, category, categories_json,
   street, city, state, zipcode, lat, lng, phone_e164, website, website_domain, socials_json, hours_json, store_url,
   open_status, confidence, source_date, is_home_like`;
+
+const COLUMNS_V2 = `${COLUMNS_V1}, has_place_listing, is_individual, phone_is_registry`;
+
+const columns = () => (live && live.schema >= 2 ? COLUMNS_V2 : COLUMNS_V1);
 
 /** The nine 6-letter cells around a point (about 3.6 by 1.8 km at mid latitudes). */
 function nineCells(lat, lng) {
@@ -210,10 +287,6 @@ function nineCells(lat, lng) {
   return [...cells];
 }
 
-/**
- * How well a row's words answer the query's (lower is better): 0 the name is the query, 1 the name starts with it,
- * 2 every query word starts a word of the name, 3 the words are found only with the brand or category.
- */
 function matchRank(row, query, words) {
   const name = fold(row.name);
   if (name === query) return 0;
@@ -223,18 +296,20 @@ function matchRank(row, query, words) {
   return 3;
 }
 
-/** The rows in order (name match, open before closed, nearest, surest), each shaped as a CatalogPlace. */
+/** The rows in order (name match, open before closed, nearest, place before registry-only, surest). */
 function rank(rows, query, words, from, want) {
   return rows
     .map((row) => ({
       row,
       match: matchRank(row, query, words),
       closed: row.open_status === 'closed' ? 1 : 0,
-      distance: from ? metres(from.lat, from.lng, row.lat, row.lng) : null,
+      distance: from && row.lat != null && row.lng != null ? metres(from.lat, from.lng, row.lat, row.lng) : null,
+      placeFirst: live && live.schema >= 2 && row.has_place_listing === 0 ? 1 : 0,
     }))
     .sort((a, b) => a.match - b.match
       || a.closed - b.closed
       || (a.distance ?? Infinity) - (b.distance ?? Infinity)
+      || a.placeFirst - b.placeFirst
       || (b.row.confidence ?? 0.8) - (a.row.confidence ?? 0.8))
     .slice(0, want)
     .map((r) => placeOf(r.row, from));
@@ -242,14 +317,9 @@ function rank(rows, query, words, from, want) {
 
 const quoted = (words) => words.map((w) => `"${w.replace(/"/g, '')}"`);
 
-/**
- * The FTS5 query for the words: each a prefix of a word of the name, brand or category, all required, quoted so no
- * word is read as an operator; within a town or a state, its words in the city column too.
- */
 function ftsQuery(words, { state = null, city = null } = {}) {
   const name = quoted(words).map((w) => `${w}*`).join(' AND ');
   if (!state) return name;
-  // A town's own words are a short list; the state's word is long, so it is used only without a town.
   const place = city ? quoted(fold(city).split(' ').filter(Boolean)) : [`"${stateWord(state)}"`];
   return `{name brand category} : (${name}) AND city : (${place.join(' AND ')})`;
 }
@@ -257,13 +327,12 @@ function ftsQuery(words, { state = null, city = null } = {}) {
 function nearby(words, lat, lng) {
   const cells = nineCells(lat, lng);
   const tests = words.map(() => 'instr(name_fold, ?) > 0').join(' AND ');
-  const rows = prepared(`SELECT ${COLUMNS} FROM places
-    WHERE geohash6 IN (${cells.map(() => '?').join(',')}) AND ${tests} LIMIT ${NEARBY_ROWS}`)
+  const rows = prepared(`SELECT ${columns()} FROM places
+    WHERE geohash6 IN (${cells.map(() => '?').join(',')}) AND name_fold IS NOT NULL AND ${tests} LIMIT ${NEARBY_ROWS}`)
     .all(...cells, ...words.map((w) => ` ${w}`));
   return rows;
 }
 
-/** The town and state a point is in, as the nearest listed business there says. */
 function townAt(lat, lng) {
   const cells = nineCells(lat, lng);
   const rows = prepared(`SELECT city, state, lat, lng FROM places
@@ -277,21 +346,19 @@ function townAt(lat, lng) {
   return best;
 }
 
-/**
- * The word index's matches in the town, the state or the whole country: up to WIDER_ROWS of them, in the file's order
- * (by map cell), ranked afterwards by how well the name matches. bm25 would rank every match first, which costs
- * 10 to 100 ms for a common word, and among businesses of one name it orders them no better.
- */
-function wider(words, { state = null, city = null } = {}) {
+function wider(words, { state = null, city = null, placeOnly = false } = {}) {
   const ids = prepared(`SELECT rowid FROM places_fts WHERE places_fts MATCH ? LIMIT ${WIDER_ROWS}`)
     .all(ftsQuery(words, { state, city })).map((r) => r.rowid);
-  const byRid = prepared(`SELECT ${COLUMNS} FROM places WHERE rid = ?`);
+  const byRid = prepared(`SELECT ${columns()} FROM places WHERE rid = ?`);
   const wantedCity = city ? city.toLowerCase() : null;
   const rows = [];
   for (const rid of ids) {
     const row = byRid.get(rid);
-    // A town's words also match a longer name ("East Portland") and the same name in another state.
-    if (row && (!wantedCity || (String(row.city || '').toLowerCase() === wantedCity && row.state === state))) {
+    if (!row) continue;
+    // Double privacy guard: individuals are never returned by name search.
+    if (row.is_individual === 1) continue;
+    if (placeOnly && row.has_place_listing === 0) continue;
+    if (!wantedCity || (String(row.city || '').toLowerCase() === wantedCity && row.state === state)) {
       rows.push(row);
     }
   }
@@ -300,10 +367,10 @@ function wider(words, { state = null, city = null } = {}) {
 
 /**
  * Finds businesses by name: near the point first (its nine map cells), then its town, then its state, then the
- * country, until `limit` are found. `state` and `city` stand in for the point's town when given.
+ * country, until `limit` are found. Never returns individual-name records.
  * @returns {Promise<object[]>} CatalogPlace[]
  */
-async function search({ q, lat = null, lng = null, state = null, city = null, limit = 8 } = {}) {
+async function search({ q, lat = null, lng = null, state = null, city = null, limit = 8, placeOnly = false } = {}) {
   if (!ready()) return [];
   const query = fold(q);
   const words = query.split(' ').filter(Boolean).slice(0, MAX_WORDS);
@@ -312,7 +379,6 @@ async function search({ q, lat = null, lng = null, state = null, city = null, li
   const from = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && lat !== null && lng !== null
     ? { lat: Number(lat), lng: Number(lng) } : null;
   const wantedState = /^[A-Za-z]{2}$/.test(String(state || '').trim()) ? String(state).trim().toUpperCase() : null;
-  // The word index keeps beginnings of two letters and more; a lone letter ("J & J") is matched only nearby.
   const indexed = words.filter((w) => w.length >= 2);
   const out = [];
   const seen = new Set();
@@ -331,10 +397,10 @@ async function search({ q, lat = null, lng = null, state = null, city = null, li
       if (!town) town = townAt(from.lat, from.lng);
     }
     if (indexed.length) {
-      if (out.length < want && town) add(wider(indexed, town));
+      if (out.length < want && town) add(wider(indexed, { ...town, placeOnly }));
       const inState = wantedState || (town && town.state);
-      if (out.length < want && inState) add(wider(indexed, { state: inState }));
-      if (out.length < want) add(wider(indexed));
+      if (out.length < want && inState) add(wider(indexed, { state: inState, placeOnly }));
+      if (out.length < want) add(wider(indexed, { placeOnly }));
     }
   } catch (err) {
     logger.warn('business_catalog.search_failed', { error: err.message });
@@ -342,21 +408,56 @@ async function search({ q, lat = null, lng = null, state = null, city = null, li
   return out;
 }
 
-/** Listings with this phone (any common US form). */
+/** Listings and national registry records with this phone (includes individuals on exact phone match). */
 async function byPhone(phone, { limit = 5 } = {}) {
   if (!ready()) return [];
   const e164 = normalizeUsNumber(phone);
   if (!e164) return [];
+  const want = Math.max(1, Math.min(Number(limit) || 5, 50));
   try {
-    return prepared(`SELECT ${COLUMNS} FROM places WHERE phone_e164 = ? LIMIT ?`)
-      .all(e164, Math.max(1, Math.min(Number(limit) || 5, 50))).map((row) => placeOf(row));
+    const rows = prepared(`SELECT ${columns()} FROM places WHERE phone_e164 = ? LIMIT ?`).all(e164, want);
+    if (live.schema >= 2 && rows.length < want) {
+      const seen = new Set(rows.map((r) => r.rid));
+      const extraRids = prepared('SELECT rid FROM registry_meta WHERE reg_phone_e164 = ? LIMIT ?')
+        .all(e164, want).map((r) => r.rid);
+      const byRid = prepared(`SELECT ${columns()} FROM places WHERE rid = ?`);
+      for (const rid of extraRids) {
+        if (seen.has(rid) || rows.length >= want) continue;
+        const row = byRid.get(rid);
+        if (row) {
+          seen.add(rid);
+          rows.push(row);
+        }
+      }
+    }
+    return rows.map((row) => placeOf(row));
   } catch (err) {
     logger.warn('business_catalog.phone_failed', { error: err.message });
     return [];
   }
 }
 
-/** A website's domain as the file stores it: lowercase host, no scheme, no "www.", no path. */
+/** Exact lookup by business number (NPI, USDOT, EIN, licence, UBI, state entity id). Includes individuals. */
+async function byNumber(number, { limit = 10 } = {}) {
+  if (!ready() || live.schema < 2) return [];
+  const clean = String(number || '').replace(/[\s-]/g, '').toUpperCase();
+  if (clean.length < 4 || clean.length > 24) return [];
+  const want = Math.max(1, Math.min(Number(limit) || 10, 50));
+  try {
+    const rids = prepared('SELECT rid FROM business_numbers WHERE num = ? LIMIT ?').all(clean, want).map((r) => r.rid);
+    const byRid = prepared(`SELECT ${columns()} FROM places WHERE rid = ?`);
+    const out = [];
+    for (const rid of rids) {
+      const row = byRid.get(rid);
+      if (row) out.push(placeOf(row));
+    }
+    return out;
+  } catch (err) {
+    logger.warn('business_catalog.number_failed', { error: err.message });
+    return [];
+  }
+}
+
 function domainOf(input) {
   const text = String(input || '').trim().toLowerCase();
   const match = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/]*@)?(?:www\.)?([^/:?#\s]+)/.exec(text);
@@ -370,7 +471,7 @@ async function byDomain(domain, { limit = 5 } = {}) {
   const host = domainOf(domain);
   if (!host) return [];
   try {
-    return prepared(`SELECT ${COLUMNS} FROM places WHERE website_domain = ? LIMIT ?`)
+    return prepared(`SELECT ${columns()} FROM places WHERE website_domain = ? LIMIT ?`)
       .all(host, Math.max(1, Math.min(Number(limit) || 5, 50))).map((row) => placeOf(row));
   } catch (err) {
     logger.warn('business_catalog.domain_failed', { error: err.message });
@@ -382,7 +483,7 @@ const SOURCE_PREFIXES = { ovt: 'overture_id', fsq: 'fsq_id', atp: 'atp_id' };
 
 /**
  * One business by a Pantopus id ('biz_…', also as 'cat:biz_…'), including one since folded into another, or by a
- * source id ('ovt:<id>', 'fsq:<id>', 'atp:<id>').
+ * source id ('ovt:<id>', 'fsq:<id>', 'atp:<id>', 'reg:<source>:<source_id>').
  */
 async function byId(id) {
   if (!ready()) return null;
@@ -390,21 +491,40 @@ async function byId(id) {
   if (!text || text.length > 200) return null;
   try {
     if (text.startsWith('biz_')) {
-      let row = prepared(`SELECT ${COLUMNS} FROM places WHERE pantopus_id = ?`).get(text);
+      let row = prepared(`SELECT ${columns()} FROM places WHERE pantopus_id = ?`).get(text);
       if (!row) {
         const alias = prepared('SELECT pantopus_id FROM aliases WHERE old_id = ?').get(text);
-        if (alias) row = prepared(`SELECT ${COLUMNS} FROM places WHERE pantopus_id = ?`).get(alias.pantopus_id);
+        if (alias) row = prepared(`SELECT ${columns()} FROM places WHERE pantopus_id = ?`).get(alias.pantopus_id);
       }
       return row ? placeOf(row) : null;
     }
     const [prefix, ...rest] = text.split(':');
+    if (prefix === 'reg' && live.schema >= 2 && rest.length >= 2) {
+      const regSource = rest[0];
+      const regSourceId = rest.slice(1).join(':');
+      const cleanNum = regSourceId.replace(/[\s-]/g, '').toUpperCase();
+      const candidates = prepared('SELECT rid FROM business_numbers WHERE num = ? LIMIT 20').all(cleanNum);
+      for (const { rid } of candidates) {
+        const meta = prepared('SELECT reg_source, reg_source_id FROM registry_meta WHERE rid = ?').get(rid);
+        if (meta && meta.reg_source === regSource && meta.reg_source_id === regSourceId) {
+          const row = prepared(`SELECT ${columns()} FROM places WHERE rid = ?`).get(rid);
+          if (row) return placeOf(row);
+        }
+      }
+      const other = prepared('SELECT rid FROM other_ids WHERE source_key = ?').get(text);
+      if (other) {
+        const row = prepared(`SELECT ${columns()} FROM places WHERE rid = ?`).get(other.rid);
+        if (row) return placeOf(row);
+      }
+      return null;
+    }
     const column = SOURCE_PREFIXES[prefix];
     const sourceId = rest.join(':');
     if (!column || !sourceId) return null;
-    let row = prepared(`SELECT ${COLUMNS} FROM places WHERE ${column} = ?`).get(sourceId);
+    let row = prepared(`SELECT ${columns()} FROM places WHERE ${column} = ?`).get(sourceId);
     if (!row) {
       const other = prepared('SELECT rid FROM other_ids WHERE source_key = ?').get(`${prefix}:${sourceId}`);
-      if (other) row = prepared(`SELECT ${COLUMNS} FROM places WHERE rid = ?`).get(other.rid);
+      if (other) row = prepared(`SELECT ${columns()} FROM places WHERE rid = ?`).get(other.rid);
     }
     return row ? placeOf(row) : null;
   } catch (err) {
@@ -414,7 +534,7 @@ async function byId(id) {
 }
 
 module.exports = {
-  status, search, byPhone, byDomain, byId,
+  status, search, byPhone, byNumber, byDomain, byId,
   // For the watcher (./watcher.js).
   openFile, swap, close,
   // For the measurements in scripts/business-catalog/measure.cjs.
