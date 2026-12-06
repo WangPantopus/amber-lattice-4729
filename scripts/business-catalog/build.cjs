@@ -35,10 +35,13 @@ const { pipeline } = require('node:stream/promises');
 const { duck, rowsOf, literal } = require('./lib/duck.cjs');
 const { parseStates } = require('./lib/states.cjs');
 const { foldSql } = require('./lib/fold.cjs');
-const { homeLikeSql, notBusinessSql, categoryLabelSql } = require('./lib/categories.cjs');
+const {
+  homeLikeSql, notBusinessSql, notCommercialKindSql, isPractitionerSql, streetKeySql, categoryLabelSql,
+} = require('./lib/categories.cjs');
 const { foldBlocks, RULE: TIE_RULE } = require('./lib/tie.cjs');
 const { checkBuild } = require('./lib/checks.cjs');
 const { createSearchFile, finishSearchFile } = require('./lib/sqlite.cjs');
+const census = require('./lib/census.cjs');
 const overture = require('./sources/overture.cjs');
 const alltheplaces = require('./sources/alltheplaces.cjs');
 const foursquare = require('./sources/foursquare.cjs');
@@ -133,6 +136,7 @@ async function main() {
   } else {
     log('foursquare: FSQ_PORTAL_TOKEN is not set; building without Foursquare');
   }
+  const censusPaths = await census.fetchCensus({ rawDir: opts.raw, workDir: opts.work, log });
 
   // 2. One table of every source row, in one shape.
   const parts = [`SELECT 'overture' AS source, id AS source_id, 'ovt:' || id AS skey,
@@ -203,7 +207,9 @@ async function main() {
       CASE WHEN domain_raw IS NULL OR list_contains([${SHARED_DOMAINS.map(literal).join(', ')}], domain_raw)
              OR len(list_filter([${SHARED_DOMAINS.map(literal).join(', ')}], d -> ends_with(domain_raw, '.' || d))) > 0
            THEN NULL ELSE domain_raw END AS website_domain,
-      ${homeLikeSql()} AS home_like_kind
+      ${homeLikeSql()} AS home_like_kind,
+      ${notCommercialKindSql()} AS not_commercial_kind,
+      ${isPractitionerSql()} AS is_practitioner
       FROM all_rows WHERE NOT not_business ${inScope ? `AND ${inScope.slice(6)}` : ''};
     CREATE TABLE loaded_counts AS SELECT source, count(*) AS n, count(*) FILTER (WHERE not_business) AS not_business
       FROM all_rows GROUP BY 1;
@@ -262,7 +268,7 @@ async function main() {
         {street: r.street, city: r.city, state: r.state, zip5: r.zip5, postcode: r.postcode, lat: r.lat, lng: r.lng} AS addr,
         r.phone_e164, CASE WHEN r.website_domain IS NOT NULL THEN r.website END AS owned_website, r.website AS any_website,
         r.website_domain, r.socials, r.emails, r.hours_json, r.store_url, r.open_status, r.confidence, r.source_date,
-        r.home_like_kind, NULL::VARCHAR AS tie,
+        r.home_like_kind, r.not_commercial_kind, r.is_practitioner, NULL::VARCHAR AS tie,
         CASE WHEN r.source = 'overture' THEN r.source_id END AS overture_id,
         CASE WHEN r.source = 'foursquare' THEN r.source_id END AS fsq_id,
         CASE WHEN r.source = 'alltheplaces' THEN r.source_id END AS atp_id
@@ -291,6 +297,8 @@ async function main() {
         max(r.confidence) AS confidence,
         max(r.source_date) AS source_date,
         bool_or(r.home_like_kind) AS home_like_kind,
+        nullif(arg_max(coalesce(r.not_commercial_kind, ''), r.prio), '') AS not_commercial_kind,
+        arg_max(r.is_practitioner, r.prio) AS is_practitioner,
         min(t.reason) AS tie,
         arg_max(r.source_id, r.prio) FILTER (WHERE r.source = 'overture') AS overture_id,
         arg_max(r.source_id, r.prio) FILTER (WHERE r.source = 'foursquare') AS fsq_id,
@@ -395,12 +403,44 @@ async function main() {
       s.category_code, s.categories, s.street, s.city, s.state, s.zipcode, s.lat, s.lng,
       s.phone_e164, coalesce(s.owned_website, s.any_website) AS website, s.website_domain, s.socials,
       s.hours_json, s.store_url, s.open_status, s.confidence, s.source_date, s.home_like,
+      s.not_commercial_kind, s.is_practitioner,
       s.overture_id, s.fsq_id, s.atp_id, s.skeys AS source_keys, s.members, s.tie,
       {street: s.street_raw, lat: s.lat_raw, lng: s.lng_raw, emails: s.emails} AS private
       FROM shown s JOIN gid USING (g);
     COPY (SELECT * FROM final ORDER BY state, zipcode, pantopus_id) TO ${literal(path.join(buildDir, 'businesses.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
     COPY (SELECT * FROM ids ORDER BY source_key) TO ${literal(path.join(buildDir, 'ids.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
     DROP TABLE shown; DROP TABLE keys; DROP TABLE ids; DROP TABLE prev_ids; DROP TABLE cand;
+    -- Wave 0 honest classification: separate live commercial businesses, closed, non-commercial places
+    -- (kept in catalog.sqlite for maps/search, excluded from live business counts), and extra practitioner
+    -- listings that share a phone and normalized street with a business.
+    CREATE TABLE final_classified AS
+      WITH base AS (
+        SELECT pantopus_id, state, city, zipcode, lat, lng,
+          private.lat AS raw_lat, private.lng AS raw_lng,
+          phone_e164, confidence,
+          (open_status = 'closed') AS is_closed,
+          (coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NOT NULL) AS is_not_commercial,
+          (coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NULL) AS is_live_business,
+          not_commercial_kind,
+          is_practitioner,
+          ${streetKeySql('private.street', 'zipcode')} AS street_key
+        FROM final
+      ),
+      ranked_ps AS (
+        SELECT *,
+          CASE WHEN is_live_business AND phone_e164 IS NOT NULL AND street_key IS NOT NULL
+               THEN row_number() OVER (
+                 PARTITION BY is_live_business, phone_e164, street_key
+                 ORDER BY CASE WHEN is_practitioner THEN 1 ELSE 0 END, coalesce(confidence, 0.8) DESC, pantopus_id
+               )
+               ELSE 1 END AS ps_rank
+        FROM base
+      )
+      SELECT state, city, zipcode, lat, lng, raw_lat, raw_lng,
+        is_closed, is_not_commercial, is_live_business, not_commercial_kind, is_practitioner,
+        (ps_rank > 1) AS is_shared_ps_extra,
+        (ps_rank > 1 AND is_practitioner) AS is_extra_practitioner
+      FROM ranked_ps;
   `);
   const counts = rowsOf(await run(`
     SELECT count(*) AS businesses, count(*) FILTER (WHERE home_like) AS home_like,
@@ -410,8 +450,26 @@ async function main() {
       count(*) FILTER (WHERE confidence < 0.5) AS low_confidence, count(*) FILTER (WHERE lat IS NULL) AS no_point,
       count(*) FILTER (WHERE home_like AND lat = private.lat AND lng = private.lng) AS home_like_on_own_point
     FROM final`))[0];
+  const honest = rowsOf(await run(`
+    SELECT
+      count(*) FILTER (WHERE is_live_business)::BIGINT AS live_businesses,
+      count(*) FILTER (WHERE is_live_business AND NOT is_extra_practitioner)::BIGINT AS live_businesses_excluding_practitioners,
+      count(*) FILTER (WHERE is_live_business AND NOT is_shared_ps_extra)::BIGINT AS distinct_commercial_locations,
+      count(*) FILTER (WHERE is_not_commercial)::BIGINT AS not_commercial,
+      count(*) FILTER (WHERE is_extra_practitioner)::BIGINT AS practitioner_listings,
+      count(*) FILTER (WHERE is_shared_ps_extra)::BIGINT AS shared_phone_street_extra
+    FROM final_classified`))[0];
+  const notCommercialByKind = Object.fromEntries(rowsOf(await run(`
+    SELECT not_commercial_kind AS kind, count(*)::BIGINT AS n
+    FROM final_classified WHERE is_not_commercial GROUP BY 1 ORDER BY 2 DESC, 1`))
+    .map((r) => [r.kind, r.n]));
   const byState = Object.fromEntries(rowsOf(await run('SELECT coalesce(state, \'none\') AS state, count(*) AS n FROM final GROUP BY 1 ORDER BY 1'))
     .map((r) => [r.state, r.n]));
+  const coverage = await census.computeCoverage({ run, paths: censusPaths, states: opts.states, workDir: opts.work, log });
+  await run('DROP TABLE final_classified;');
+  log(`honest counts: ${counts.businesses} total listings = ${honest.live_businesses} live businesses + ${counts.closed} closed + ${honest.not_commercial} not-commercial `
+    + `(${JSON.stringify(notCommercialByKind)}); ${honest.practitioner_listings} practitioner listings sharing phone+street `
+    + `(${honest.shared_phone_street_extra} total shared phone+street extra)`);
   const report = {
     month: opts.month,
     built_at: new Date().toISOString(),
@@ -420,14 +478,19 @@ async function main() {
       overture: { release: ovt.release, file: `raw/overture/${ovt.date}/${path.basename(ovt.file)}` },
       alltheplaces: atp ? { run: atp.run, file: `raw/alltheplaces/${atp.date}/${path.basename(atp.file)}`, ...(atp.counts ? { read: atp.counts } : {}) } : null,
       foursquare: fsq ? { date: fsq.date, file: `raw/foursquare/${fsq.date}/${path.basename(fsq.file)}` } : null,
+      census: { year: census.YEAR },
     },
     counts: {
       ...counts,
+      total_listings: counts.businesses,
+      ...honest,
+      not_commercial_by_kind: notCommercialByKind,
       by_state: byState,
       by_source: Object.fromEntries(kept.map((r) => [r.source, r.n])),
       loaded_by_source: Object.fromEntries(loaded.map((r) => [r.source, r.n])),
       not_business: notBusiness,
     },
+    coverage,
     ties: { rule: TIE_RULE, ...tieCounts },
     ids: idCounts,
   };
