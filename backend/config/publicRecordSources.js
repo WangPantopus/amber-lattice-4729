@@ -1044,6 +1044,44 @@ const SOURCES = {
     legal_check: false,
   },
 
+  cms_clia: {
+    label: 'CMS CLIA Labs',
+    kind: 'health_credential',
+    publisher: 'Centers for Medicare & Medicaid Services',
+    wave: 2,
+    cadence: 'quarterly',
+    national: true,
+    fetch: 'download',
+    files: {
+      pos: {
+        page: 'https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/provider-of-services-file-clinical-laboratories',
+        holds: 'Active CLIA-certified clinical laboratories, clinics, pharmacies, and urgent care testing sites nationwide (~299k)',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  cms_pos: {
+    label: 'CMS Provider of Services',
+    kind: 'health_credential',
+    publisher: 'Centers for Medicare & Medicaid Services',
+    wave: 2,
+    cadence: 'quarterly',
+    national: true,
+    fetch: 'download',
+    files: {
+      pos: {
+        page: 'https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/provider-of-services-file-internet-quality-improvement-and-evaluation-system',
+        holds: 'Active Medicare and Medicaid certified healthcare facilities nationwide (hospitals, SNFs, home health, hospices, ASCs, FQHCs, rural health clinics; ~75k)',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
   king_health: {
     label: 'King County Food Safety',
     kind: 'registration',

@@ -9,7 +9,9 @@
  *   usda_snap      USDA FNS SNAP active authorized retail grocers, markets & convenience stores (~247k)
  *   sec_adv        SEC IAPD Form ADV active SEC & State Registered Investment Adviser firms (~41k; legal substitute for FINRA)
  *   usda_fsis      USDA FSIS active meat, poultry & egg commercial establishments (~7.3k)
- *   cms_providers  CMS Provider Data Catalog institutional healthcare facilities (hospitals, nursing homes, home health, hospice, dialysis; ~45k)
+ *   cms_providers  CMS Provider Data Catalog institutional healthcare facilities (hospitals, nursing homes, home health, hospice, dialysis; ~46k)
+ *   cms_clia       CMS CLIA active clinical laboratories, clinics, pharmacies & urgent care testing sites (~299k)
+ *   cms_pos        CMS Provider of Services (iQIES) active Medicare/Medicaid certified healthcare facilities (~75k)
  *   king_health    King County, WA Public Domain food establishment inspections (~12.5k active food businesses)
  *
  * Privacy firewall: all sources here are commercial/institutional business entities (`is_individual: false`); no owner
@@ -654,6 +656,125 @@ const ncuaCu = {
   },
 };
 
+// ── 6B. CMS CLIA Labs (~299k active) & CMS Provider of Services iQIES (~75k active) via data.cms.gov/data.json ───────
+let cmsCatalogPromise = null;
+function fetchCmsDataJson() {
+  if (!cmsCatalogPromise) {
+    cmsCatalogPromise = fetch('https://data.cms.gov/data.json', {
+      headers: { 'User-Agent': 'PantopusPublicRecords/1.0' },
+      signal: AbortSignal.timeout(30000),
+    }).then((res) => {
+      if (!res.ok) throw new Error(`CMS data.json HTTP ${res.status}`);
+      return res.json();
+    });
+  }
+  return cmsCatalogPromise;
+}
+
+async function fetchLatestCmsDataJsonCsv(titleRe, dest) {
+  const catalog = await fetchCmsDataJson();
+  const candidates = (catalog.dataset || [])
+    .filter((d) => titleRe.test(String(d.title || '')))
+    .map((d) => {
+      const dist = (d.distribution || []).find((x) => /csv/i.test(x.mediaType || x.downloadURL || '') && x.downloadURL);
+      return dist ? { modified: String(d.modified || ''), url: dist.downloadURL } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.modified.localeCompare(a.modified));
+  if (!candidates.length) throw new Error(`CMS data.json missing dataset matching ${titleRe}`);
+  const res = await fetch(candidates[0].url, {
+    headers: { 'User-Agent': 'PantopusPublicRecords/1.0' },
+    signal: AbortSignal.timeout(180000),
+  });
+  if (!res.ok) throw new Error(`CMS CSV HTTP ${res.status}`);
+  const out = fs.createWriteStream(dest, { highWaterMark: 1 << 20 });
+  const reader = res.body.getReader();
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (!out.write(value)) await new Promise((resolve) => out.once('drain', resolve));
+  }
+  await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+}
+
+const CMS_POS_TYPES = {
+  '01': 'Hospital', '02': 'Skilled nursing facility', '03': 'Skilled nursing facility', '04': 'Nursing facility',
+  '05': 'Home health agency', '06': 'Psychiatric residential treatment', '07': 'Portable X-ray supplier',
+  '08': 'Outpatient physical therapy', '09': 'Dialysis facility', '10': 'Nursing facility',
+  '11': 'Intermediate care facility', '12': 'Rural health clinic', '14': 'Comprehensive outpatient rehab',
+  '15': 'Ambulatory surgical center', '16': 'Hospice', '17': 'Organ procurement organization',
+  '19': 'Community mental health center', '21': 'Federally qualified health center', '22': 'Clinical laboratory',
+};
+
+function makeCmsPosReader(key, titleRe, fileName, defaultLabel, idPrefix) {
+  return {
+    key,
+    files: () => [{
+      role: 'pos',
+      name: fileName,
+      fetch: (dest) => fetchLatestCmsDataJsonCsv(titleRe, dest),
+    }],
+    async stage(ctx) {
+      const { normalize: n } = ctx;
+      const wantedStates = stateSet(ctx.scope);
+      const seen = new Set();
+      let kept = 0;
+      for await (const row of ctx.csvRows(ctx.file('pos'), {
+        label: `CMS ${key}`,
+        columns: ['prvdrnum', 'facname', 'stadr', 'cityname', 'statecd', 'zipcd', 'pgmtrmntncd'],
+        optional: ['phnenum', 'orgnlprtcptndt', 'prvdrctgrycd', 'prvdrtypeid', 'addtnlstadr'],
+      })) {
+        if (ctx.scope.activeOnly && String(row.pgmtrmntncd || '').trim() !== '00') continue;
+        const id = String(row.prvdrnum || '').replace(/\s/g, '');
+        const st = n.state(row.statecd);
+        const name = n.clean(row.facname);
+        if (!id || !name || !st || seen.has(id) || (wantedStates && !wantedStates.has(st))) continue;
+        seen.add(id);
+        const typeCode = String(row.prvdrctgrycd || row.prvdrtypeid || '').trim().padStart(2, '0');
+        const label = CMS_POS_TYPES[typeCode] || defaultLabel;
+        const formed = n.isoDate(row.orgnlprtcptndt);
+        const more = await ctx.put({
+          source_id: id,
+          kind: 'health_credential',
+          name: titleCase(name) || name,
+          address: row.stadr,
+          address2: row.addtnlstadr || null,
+          city: titleCase(row.cityname),
+          state: st,
+          zipcode: row.zipcd,
+          phone: row.phnenum,
+          status: 'ACTIVE',
+          valid_from: formed,
+          is_individual: false,
+          is_home_like: false,
+          identifiers: { licence: `${idPrefix}${id}` },
+          facts: { health: { credential: label } },
+          private_people: [],
+        });
+        if (!more) break;
+        kept += 1;
+      }
+      ctx.rowsRead = kept;
+    },
+  };
+}
+
+const cmsClia = makeCmsPosReader(
+  'cms_clia',
+  /^Provider of Services File - Clinical Laboratories/i,
+  'cms-clia.csv',
+  'Clinical laboratory',
+  'CLIA',
+);
+
+const cmsPos = makeCmsPosReader(
+  'cms_pos',
+  /^Provider of Services File - Internet Quality Improvement/i,
+  'cms-pos-iqies.csv',
+  'Healthcare facility',
+  'CCN',
+);
+
 // ── 7. King County, WA Food Establishment Inspections (Wave 3 Public Domain pilot, ~12.5k active food places) ────────
 const kingHealth = {
   key: 'king_health',
@@ -730,5 +851,7 @@ module.exports = {
   sec_adv: secAdv,
   usda_fsis: usdaFsis,
   cms_providers: cmsProviders,
+  cms_clia: cmsClia,
+  cms_pos: cmsPos,
   king_health: kingHealth,
 };

@@ -144,6 +144,8 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'tx_mixed_bev' THEN 7
   WHEN 'ct_auto' THEN 7
   WHEN 'cms_providers' THEN 7
+  WHEN 'cms_pos' THEN 7
+  WHEN 'cms_clia' THEN 6
   WHEN 'fdic_banks' THEN 7
   WHEN 'ncua_cu' THEN 7
   WHEN 'sec_adv' THEN 7
@@ -231,6 +233,8 @@ const DEFAULT_REG_STATUS = {
   sec_adv: 'ACTIVE',
   usda_fsis: 'ACTIVE',
   cms_providers: 'ACTIVE',
+  cms_clia: 'ACTIVE',
+  cms_pos: 'ACTIVE',
   king_health: 'ACTIVE',
   nola_biz: 'ACTIVE',
   co_liquor: 'ACTIVE',
@@ -273,6 +277,8 @@ const DEFAULT_REG_CATEGORY = {
   sec_adv: 'Registered investment adviser',
   usda_fsis: 'USDA food establishment',
   cms_providers: 'Health care provider',
+  cms_clia: 'Clinical laboratory',
+  cms_pos: 'Healthcare facility',
   king_health: 'Food establishment',
   nola_biz: 'Business licence',
   co_liquor: 'Liquor licence',
