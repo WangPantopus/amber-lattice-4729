@@ -29,7 +29,7 @@ const isOn = user => featureFlagService.isFeatureEnabled(FLAG, user).catch(() =>
  * { claimed: false, reason, status, message } where reason is 'off', 'held', a HOME_CLAIM_* code or 'unavailable'.
  * `user` is req.user ({ id, role }); `source` names the door for the address watch log.
  */
-async function claimPrivateSetup({ homeId, user, source }) {
+async function claimPrivateSetup({ homeId, user, source, skipAdminAlert = false }) {
   const userId = user?.id;
   if (!UUID.test(homeId || '') || !UUID.test(userId || '')) {
     return { claimed: false, reason: 'HOME_CLAIM_INVALID', status: 400, message: REFUSALS.HOME_CLAIM_INVALID[1] };
@@ -62,6 +62,13 @@ async function claimPrivateSetup({ homeId, user, source }) {
   if (data.ok === true && data.home_id === homeId) {
     if (!data.replayed) {
       logger.info('home_claim.instant', { home_id: homeId, user_id: userId, source, risk: watch.level });
+      if (!skipAdminAlert) {
+        require('./adminAlerts').notifyInstantClaimSubmitted({
+          homeId,
+          claimantUserId: userId,
+          settlesAt: data.settles_at || null,
+        }).catch(() => {});
+      }
     }
     return { claimed: true, homeId, settlesAt: data.settles_at || null, replayed: data.replayed === true };
   }

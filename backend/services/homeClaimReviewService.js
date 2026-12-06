@@ -126,21 +126,30 @@ async function tellReviewersAboutReply(claimId) {
     return await require('./adminAlerts').notifyClaimInfoSent({ claim, home: claim.home });
   } catch (_) { return false; }
 }
-// An ownership claim tells the review team when its first document arrives: until then there is nothing to review,
-// and a claim filed by adding a Home as its owner starts with none. A residency claim told them when it was filed
-// (routes/homeOwnership.js), and a claim answering Request info tells them through tellReviewersAboutReply.
-// Best effort: the upload stands either way.
+const FIRST_DOC_DEDUPE_MS = 5 * 60 * 1000;
+
+// A claim tells the review team when it is filed; if its first uploaded document arrives later
+// (after the initial submit flow), tell them again that a document is ready to review. Claims answering
+// Request info tell them through tellReviewersAboutReply. Best effort: the upload stands either way.
 async function tellReviewersAboutFirstDocument(claimId) {
   try {
     const { data: claim } = await db.from('HomeOwnershipClaim')
-      .select('id, claim_type, state, claim_phase_v2, terminal_reason, merged_into_claim_id, expires_at, method, created_at, claimant_user_id, home:home_id ( city, state )')
+      .select('id, home_id, claim_type, state, claim_phase_v2, terminal_reason, merged_into_claim_id, expires_at, method, created_at, claimant_user_id, home:home_id ( city, state )')
       .eq('id', claimId).maybeSingle();
-    if (!claim || claim.claim_type === 'resident' || claim.state === 'needs_more_info'
+    if (!claim || claim.state === 'needs_more_info'
       || !require('./homeClaimRoutingService').isOpenForReview(claim)) return false;
-    const { data: documents, error } = await db.from('HomeVerificationEvidence').select('id')
+    // Count only uploaded documents (private_upload_id or legacy storage_ref present),
+    // ignoring placeholder rows like landlord authority requests.
+    const { data: documents, error } = await db.from('HomeVerificationEvidence').select('id, private_upload_id, storage_ref')
       .eq('claim_id', claimId).neq('evidence_type', 'idv');
-    if (error || documents?.length !== 1) return false;
-    return await require('./adminAlerts').notifyClaimToReview({ claim, home: claim.home, claimantUserId: claim.claimant_user_id });
+    const uploaded = (documents || []).filter((doc) => Boolean(doc.private_upload_id)
+      || (typeof doc.storage_ref === 'string' && doc.storage_ref.trim()));
+    if (error || uploaded.length !== 1) return false;
+    const createdMs = Date.parse(claim.created_at || '');
+    if (Number.isFinite(createdMs) && Date.now() - createdMs < FIRST_DOC_DEDUPE_MS) return false;
+    return await require('./adminAlerts').notifyClaimToReview({
+      claim, home: claim.home, claimantUserId: claim.claimant_user_id, firstDocument: true,
+    });
   } catch (_) { return false; }
 }
 function sendError(res, error) {

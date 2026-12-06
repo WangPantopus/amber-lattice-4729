@@ -64,7 +64,7 @@ class LandlordAuthorityService {
     // ── 1. Verify home exists ─────────────────────────────────
     const { data: home } = await supabaseAdmin
       .from('Home')
-      .select('id, name')
+      .select('id, name, city, state')
       .eq('id', homeId)
       .maybeSingle();
 
@@ -191,6 +191,18 @@ class LandlordAuthorityService {
     logger.info('LandlordAuthorityService.requestAuthority: created', {
       authorityId: authority.id, homeId, subjectType, subjectId,
     });
+
+    require('../adminAlerts').notifyClaimToReview({
+      claim: claim || {
+        id: authority.id,
+        home_id: homeId,
+        claim_type: 'owner',
+        method: 'landlord_portal',
+        created_at: authority.created_at,
+      },
+      home,
+      claimantUserId: subjectId,
+    }).catch(() => {});
 
     return { success: true, authority, claim };
   }

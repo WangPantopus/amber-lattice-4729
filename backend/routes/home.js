@@ -1467,13 +1467,24 @@ router.post('/', verifyToken, (req, res, next) => {
         } catch (_) {
           logger.warn('Ownership setup notification unavailable', { homeId: result.home_id });
         }
+        require('../services/adminAlerts').notifyClaimToReview({
+          claim: {
+            id: result.ownership_claim_id,
+            home_id: result.home_id,
+            claim_type: 'owner',
+            method: 'doc_upload',
+            created_at: result.command?.updated_at || new Date().toISOString(),
+          },
+          home: prepared?.home || null,
+          claimantUserId: actorId,
+        }).catch(() => {});
       }
     }
     // Instant Claimed status (home_instant_claim, off by default): the new private setup becomes a claimed home
     // at once unless the address watch holds it. A retry of the same request tries again; a claim is idempotent.
     if (result.state === 'completed' && result.role !== 'property_manager') {
       const claim = await homeInstantClaimService.claimPrivateSetup({ homeId: result.home_id, user: req.user,
-        source: 'home_create' });
+        source: 'home_create', skipAdminAlert: Boolean(result.ownership_claim_id) });
       if (claim.reason !== 'off') {
         result.instant_claim = { claimed: claim.claimed, held: claim.reason === 'held', settles_at: claim.settlesAt || null };
       }
