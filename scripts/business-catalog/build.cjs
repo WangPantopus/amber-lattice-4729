@@ -140,14 +140,31 @@ const REGISTRY_PRIO_SQL = `CASE r.source
   WHEN 'tx_childcare' THEN 7
   WHEN 'co_childcare' THEN 7
   WHEN 'de_childcare' THEN 7
+  WHEN 'co_liquor' THEN 7
+  WHEN 'tx_mixed_bev' THEN 7
+  WHEN 'ct_auto' THEN 7
+  WHEN 'cms_providers' THEN 7
+  WHEN 'fdic_banks' THEN 7
+  WHEN 'ncua_cu' THEN 7
+  WHEN 'sec_adv' THEN 7
+  WHEN 'usda_fsis' THEN 7
+  WHEN 'king_health' THEN 7
+  WHEN 'moco_food' THEN 7
+  WHEN 'austin_food' THEN 7
+  WHEN 'cambridge_food' THEN 7
+  WHEN 'boston_food' THEN 7
+  WHEN 'pgh_food' THEN 7
   WHEN 'seattle_biz' THEN 7
   WHEN 'la_businesses' THEN 6
   WHEN 'sf_businesses' THEN 6
   WHEN 'denver_biz' THEN 6
   WHEN 'kcmo_biz' THEN 6
   WHEN 'brla_biz' THEN 6
+  WHEN 'nola_biz' THEN 6
+  WHEN 'buffalo_biz' THEN 6
   WHEN 'dc_bbl' THEN 6
   WHEN 'de_biz' THEN 6
+  WHEN 'usda_snap' THEN 6
   WHEN 'tx_sales_tax' THEN 6
   WHEN 'pa_sales_tax' THEN 6
   WHEN 'nppes' THEN 6
@@ -208,6 +225,23 @@ const DEFAULT_REG_STATUS = {
   kcmo_biz: 'ACTIVE',
   brla_biz: 'ACTIVE',
   dc_bbl: 'ACTIVE',
+  fdic_banks: 'ACTIVE',
+  ncua_cu: 'ACTIVE',
+  usda_snap: 'ACTIVE',
+  sec_adv: 'ACTIVE',
+  usda_fsis: 'ACTIVE',
+  cms_providers: 'ACTIVE',
+  king_health: 'ACTIVE',
+  nola_biz: 'ACTIVE',
+  co_liquor: 'ACTIVE',
+  tx_mixed_bev: 'ACTIVE',
+  buffalo_biz: 'ACTIVE',
+  ct_auto: 'ACTIVE',
+  moco_food: 'ACTIVE',
+  austin_food: 'ACTIVE',
+  cambridge_food: 'ACTIVE',
+  boston_food: 'ACTIVE',
+  pgh_food: 'ACTIVE',
 };
 
 const DEFAULT_REG_CATEGORY = {
@@ -233,6 +267,23 @@ const DEFAULT_REG_CATEGORY = {
   brla_biz: 'Business registration',
   dc_bbl: 'Business licence',
   wa_cpa: 'CPA',
+  fdic_banks: 'Bank branch',
+  ncua_cu: 'Credit union branch',
+  usda_snap: 'Grocery store',
+  sec_adv: 'Registered investment adviser',
+  usda_fsis: 'USDA food establishment',
+  cms_providers: 'Health care provider',
+  king_health: 'Food establishment',
+  nola_biz: 'Business licence',
+  co_liquor: 'Liquor licence',
+  tx_mixed_bev: 'Liquor licence',
+  buffalo_biz: 'Business licence',
+  ct_auto: 'Auto dealer / repairer',
+  moco_food: 'Food establishment',
+  austin_food: 'Food establishment',
+  cambridge_food: 'Food establishment',
+  boston_food: 'Food establishment',
+  pgh_food: 'Food establishment',
 };
 
 function compactSocialsSql(col) {

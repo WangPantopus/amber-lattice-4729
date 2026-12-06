@@ -522,6 +522,13 @@ function recordLines(row, today, checked) {
     const text = `${where ? `${where} ` : ''}${reg.entity_type ? `${reg.entity_type} ` : ''}registration · ${titleCase(standing || 'Active')}${formed ? ` since ${formed}` : ''}`;
     add('registration', text, BAD_STATUS.test(standing || '') ? 'bad' : 'good');
   }
+
+  if (facts.inspection?.last_date) {
+    const insp = facts.inspection;
+    const summary = insp.result || (insp.score ? `Score ${insp.score}` : 'Inspected');
+    const warn = /fail|unsatisfactory|closed/i.test(String(insp.result || ''));
+    add('inspection', `Food safety inspection · ${summary} (${longDate(insp.last_date)})`, warn ? 'warn' : 'good');
+  }
   return lines;
 }
 

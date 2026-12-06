@@ -47,6 +47,7 @@ const LISTING_SOURCES = { overture: 'overture', foursquare: 'foursquare', allthe
 const ISSUING_STATES = {
   wa: 'Washington', or: 'Oregon', ny: 'New York', co: 'Colorado', ct: 'Connecticut', fl: 'Florida', ca: 'California',
   pa: 'Pennsylvania', tx: 'Texas', de: 'Delaware', mo: 'Missouri', la: 'Louisiana', dc: 'District of Columbia',
+  md: 'Maryland', ma: 'Massachusetts',
 };
 function issuingState(source) {
   return ISSUING_STATES[String(source || '').split('_')[0]] || null;

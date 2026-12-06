@@ -97,18 +97,45 @@ const DEFAULT_ID_KEY = {
   kcmo_biz: 'licence',
   brla_biz: 'licence',
   dc_bbl: 'licence',
+  fdic_banks: 'licence',
+  ncua_cu: 'licence',
+  usda_snap: 'licence',
+  sec_adv: 'licence',
+  usda_fsis: 'licence',
+  cms_providers: 'licence',
+  king_health: 'licence',
+  nola_biz: 'licence',
+  co_liquor: 'licence',
+  tx_mixed_bev: 'licence',
+  buffalo_biz: 'licence',
+  ct_auto: 'licence',
+  moco_food: 'licence',
+  austin_food: 'licence',
+  cambridge_food: 'licence',
+  boston_food: 'licence',
+  pgh_food: 'licence',
 };
 
 const COMPACT_REG_SOURCES = new Set([
   'co_sos', 'ct_sos', 'pa_dos', 'pa_sales_tax', 'tx_franchise', 'tx_sales_tax',
   'la_businesses', 'sf_businesses', 'seattle_biz', 'de_biz', 'co_tradenames',
   'denver_biz', 'kcmo_biz', 'brla_biz', 'dc_bbl',
+  'fdic_banks', 'ncua_cu', 'usda_snap', 'sec_adv', 'usda_fsis',
+  'nola_biz', 'buffalo_biz', 'cambridge_food', 'boston_food',
 ]);
 
-const COMPACT_LIC_SOURCES = new Set(['co_dora', 'ct_dcp', 'de_prof', 'or_bcd', 'wa_cpa']);
+const COMPACT_LIC_SOURCES = new Set(['co_dora', 'ct_dcp', 'de_prof', 'or_bcd', 'wa_cpa', 'ct_auto']);
+
+const INSPECTION_SOURCES = new Set(['king_health', 'moco_food', 'austin_food', 'pgh_food']);
 
 function slimFacts(sourceKey, facts) {
   if (!facts || typeof facts !== 'object') return {};
+  if (INSPECTION_SOURCES.has(sourceKey)) {
+    const out = {};
+    if (facts.registration?.entity_type) out.registration = { entity_type: facts.registration.entity_type };
+    if (facts.inspection) out.inspection = normalize.compact(facts.inspection);
+    return out;
+  }
   if (sourceKey === 'nppes' && facts.health) {
     // NPPES carries taxonomy codes without labels; keep credential (and any labelled taxonomy) only, saving ~600 MB.
     const out = {};
