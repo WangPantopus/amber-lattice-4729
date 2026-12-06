@@ -91,6 +91,12 @@ function publish(bucket, out, raw) {
   const searchKey = prefix ? `${prefix}/search/catalog.sqlite.gz` : `search/${month}/catalog.sqlite.gz`;
   aws(['s3', 'cp', path.join(home, 'search', month, 'catalog.sqlite.gz'), `s3://${bucket}/${searchKey}`]);
   log(`uploaded ${searchKey}`);
+  const regGz = path.join(home, 'search', month, 'registries.sqlite.gz');
+  if (fs.existsSync(regGz)) {
+    const regKey = prefix ? `${prefix}/search/registries.sqlite.gz` : `search/${month}/registries.sqlite.gz`;
+    aws(['s3', 'cp', regGz, `s3://${bucket}/${regKey}`]);
+    log(`uploaded ${regKey}`);
+  }
   if (quarantined) {
     log(`The checks refused this build: it is in quarantine/${month}/ and search/current.json is unchanged.`);
     process.exitCode = 2;
