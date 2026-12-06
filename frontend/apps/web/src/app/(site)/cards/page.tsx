@@ -23,7 +23,7 @@ export const dynamic = 'force-dynamic';
 // TITLE and DESCRIPTION are the shared link's card; the page's own title and description say what people search for
 // ("digital Christmas cards", "Christmas ecards", "send online") and count the cards from the list the page draws.
 const TITLE = 'Christmas cards you can send on Pantopus';
-const DESCRIPTION = 'Pick a card and send it to someone. It arrives with their morning mail, and they open it like real mail.';
+const DESCRIPTION = 'Pick a card, write a note, and share by link or email. They open it on a real table right in their browser — free, no account needed.';
 const PAGE_TITLE = 'Digital Christmas cards and ecards to send online | Pantopus';
 const IMAGE = { url: '/holiday-cards/share/christmas-2026-08-link.jpg', width: 1200, height: 630, alt: 'A Christmas card lying on its open envelope' };
 
@@ -86,16 +86,35 @@ export default async function AllCardsPage({ searchParams }: { searchParams: Pro
   if (shelves) {
     return (
       <>
-        <PublicShelvesPage designs={designs} collections={collections} opening={data.opening ?? null} inviteCode={inviteCode} store={store}
-          freeCards={data.free_cards ?? null} goal={goalShown} />
+        <PublicShelvesPage
+          designs={designs}
+          collections={collections}
+          opening={data.opening ?? null}
+          inviteCode={inviteCode}
+          store={store}
+          freeCards={data.free_cards ?? null}
+          goal={goalShown}
+          year={data.year}
+          improved={data.improved === true}
+          mediaFreeLimit={data.media_free_limit ?? null}
+        />
         {list}
       </>
     );
   }
   return (
     <>
-      <PublicCardsPage designs={designs} collections={collections} inviteCode={inviteCode} store={store} freeCards={data.free_cards ?? null}
-        goal={goalShown} />
+      <PublicCardsPage
+        designs={designs}
+        collections={collections}
+        inviteCode={inviteCode}
+        store={store}
+        freeCards={data.free_cards ?? null}
+        goal={goalShown}
+        year={data.year}
+        improved={data.improved === true}
+        mediaFreeLimit={data.media_free_limit ?? null}
+      />
       {list}
     </>
   );

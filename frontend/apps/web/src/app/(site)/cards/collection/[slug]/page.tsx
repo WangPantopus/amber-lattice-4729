@@ -73,7 +73,14 @@ export default async function CollectionPage({ params, searchParams }: Collectio
   const designs = cardsInPageOrder(all, [collection], true);
   return (
     <>
-      <PublicCollectionPage collection={collection} designs={all} inviteCode={inviteCode} store={store} />
+      <PublicCollectionPage
+        collection={collection}
+        designs={all}
+        inviteCode={inviteCode}
+        store={store}
+        year={data?.year ?? new Date().getFullYear()}
+        improved={data?.improved === true}
+      />
       {/* For search engines, the collection's cards in its order (data only; nothing drawn). */}
       <script
         type="application/ld+json"
