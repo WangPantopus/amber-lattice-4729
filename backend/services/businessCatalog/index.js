@@ -130,12 +130,35 @@ const SOCIAL_HOSTS = [
   ['pinterest', /(^|\.)pinterest\.com$/],
 ];
 
+const COMPACT_SOCIALS = {
+  fb: ['facebook', 'https://www.facebook.com/'],
+  ig: ['instagram', 'https://www.instagram.com/'],
+  tt: ['tiktok', 'https://www.tiktok.com/'],
+  x: ['x', 'https://x.com/'],
+  yp: ['yelp', 'https://www.yelp.com/'],
+  yt: ['youtube', 'https://www.youtube.com/'],
+  li: ['linkedin', 'https://www.linkedin.com/'],
+  pi: ['pinterest', 'https://www.pinterest.com/'],
+};
+
 function socialsOf(json) {
   if (!json) return {};
-  let urls;
-  try { urls = JSON.parse(json); } catch { return {}; }
+  let parsed;
+  try { parsed = JSON.parse(json); } catch { return {}; }
   const out = {};
-  for (const url of Array.isArray(urls) ? urls : []) {
+  if (parsed && !Array.isArray(parsed) && typeof parsed === 'object') {
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v !== 'string' || !v) continue;
+      const spec = COMPACT_SOCIALS[k];
+      if (spec) {
+        out[spec[0]] = /^https?:\/\//i.test(v) ? v : `${spec[1]}${v.replace(/^\/+/, '')}`;
+      } else if (/^https?:\/\//i.test(v)) {
+        out[k] = v;
+      }
+    }
+    return out;
+  }
+  for (const url of Array.isArray(parsed) ? parsed : []) {
     let host;
     try { host = new URL(url).hostname.toLowerCase(); } catch { continue; }
     const kind = (SOCIAL_HOSTS.find(([, test]) => test.test(host)) || [])[0];
@@ -178,23 +201,63 @@ const DEFAULT_ID_KEY = {
   wa_del_childcare: 'licence',
 };
 
+const DEFAULT_KIND = {
+  nppes: 'health_credential',
+  wa_doh_health: 'health_credential',
+  fmcsa: 'carrier',
+  irs_eo_bmf: 'nonprofit',
+  co_sos: 'registration',
+  ct_sos: 'registration',
+  or_sos: 'registration',
+  ny_dos: 'registration',
+  fl_sunbiz: 'registration',
+  wa_lni_contractor: 'contractor_licence',
+  or_ccb: 'contractor_licence',
+  wa_lcb_liquor: 'liquor_licence',
+  wa_del_childcare: 'childcare_licence',
+};
+
+const DEFAULT_STATUS = {
+  nppes: 'ACTIVE',
+  fmcsa: 'ACTIVE',
+  wa_doh_health: 'ACTIVE',
+  wa_lni_contractor: 'ACTIVE',
+  or_ccb: 'ACTIVE',
+  ct_sos: 'ACTIVE',
+  irs_eo_bmf: 'Unconditional exemption',
+  co_sos: 'Good Standing',
+};
+
+const DEFAULT_CATEGORY = {
+  nppes: 'Health care provider',
+  fmcsa: 'Motor carrier',
+  irs_eo_bmf: 'Nonprofit',
+  co_sos: 'Business registration',
+  ct_sos: 'Business registration',
+  or_sos: 'Business registration',
+  ny_dos: 'Business registration',
+  fl_sunbiz: 'Business registration',
+};
+
 /** Loads optional registry_meta for one row (schema v2 only). */
 function registryMetaOf(row) {
   if (!live || live.schema < 2) return null;
   const meta = prepared(`SELECT reg_source, reg_source_id, kind, status, since, licence,
     identifiers_json, facts_json, reg_phone_e164 FROM registry_meta WHERE rid = ?`).get(row.rid);
   if (!meta) return null;
+  const regSource = meta.reg_source || row.source;
   const phoneIsRegistry = row.phone_is_registry === 1;
   const regPhone = meta.reg_phone_e164 || (phoneIsRegistry ? row.phone_e164 : null) || null;
-  const defaultKey = DEFAULT_ID_KEY[meta.reg_source];
+  const defaultKey = DEFAULT_ID_KEY[regSource];
   const identifiers = parseJson(meta.identifiers_json, null)
     || (defaultKey && meta.reg_source_id ? { [defaultKey]: meta.reg_source_id } : {});
+  const status = meta.status === '' ? null : (meta.status || DEFAULT_STATUS[regSource] || null);
   return {
-    source: meta.reg_source,
+    source: regSource,
     source_id: meta.reg_source_id,
-    source_label: registryLabel(meta.reg_source),
-    kind: meta.kind,
-    status: meta.status || null,
+    source_label: registryLabel(regSource),
+    kind: meta.kind || DEFAULT_KIND[regSource] || 'registration',
+    status,
     since: meta.since ?? null,
     licence: meta.licence || identifiers.licence || null,
     identifiers,
@@ -206,13 +269,14 @@ function registryMetaOf(row) {
 /** A row of `places` (plus optional `registry_meta`) as the contract's CatalogPlace. */
 function placeOf(row, from = null) {
   const hours = parseJson(row.hours_json, null);
-  const codes = parseJson(row.categories_json, []) || [];
-  const categories = codes.length
-    ? [...new Set(codes.map(label).filter(Boolean))]
-    : (row.category ? [row.category] : []);
   const homeLike = row.is_home_like === 1;
   const isIndividual = row.is_individual === 1;
   const hasPlaceListing = live && live.schema >= 2 ? row.has_place_listing === 1 : true;
+  const category = row.category || (!hasPlaceListing ? DEFAULT_CATEGORY[row.source] || null : null);
+  const codes = parseJson(row.categories_json, []) || [];
+  const categories = codes.length
+    ? [...new Set(codes.map(label).filter(Boolean))]
+    : (category ? [category] : []);
   const phoneIsRegistry = live && live.schema >= 2 && row.phone_is_registry === 1;
   const registry = registryMetaOf(row);
   // Public place phone only; a registry-only phone stays strictly in registry.phone_e164 (never public).
@@ -220,6 +284,9 @@ function placeOf(row, from = null) {
   const website = row.website || (row.website_domain ? `https://${row.website_domain}` : null);
   const lat = hasPlaceListing && !isIndividual ? (row.lat ?? null) : null;
   const lng = hasPlaceListing && !isIndividual ? (row.lng ?? null) : null;
+  const openStatus = row.open_status === 'open' || row.open_status === 'closed'
+    ? row.open_status
+    : (!hasPlaceListing && live && live.schema >= 2 ? 'open' : null);
   return {
     pantopus_id: row.pantopus_id,
     ids: {
@@ -230,7 +297,7 @@ function placeOf(row, from = null) {
     },
     name: row.name,
     brand: row.brand || null,
-    category: row.category || null,
+    category,
     categories,
     street: homeLike || isIndividual ? null : row.street || null,
     city: row.city || null,
@@ -245,7 +312,7 @@ function placeOf(row, from = null) {
     hours,
     hours_source: hours ? 'alltheplaces' : null,
     store_url: row.store_url || null,
-    open_status: row.open_status === 'open' || row.open_status === 'closed' ? row.open_status : null,
+    open_status: openStatus,
     confidence: row.confidence ?? null,
     source: row.source,
     source_label: hasPlaceListing ? SOURCE_LABEL : (registry ? registry.source_label : SOURCE_LABEL),
@@ -506,10 +573,9 @@ async function byId(id) {
       const candidates = prepared('SELECT rid FROM business_numbers WHERE num = ? LIMIT 20').all(cleanNum);
       for (const { rid } of candidates) {
         const meta = prepared('SELECT reg_source, reg_source_id FROM registry_meta WHERE rid = ?').get(rid);
-        if (meta && meta.reg_source === regSource && meta.reg_source_id === regSourceId) {
-          const row = prepared(`SELECT ${columns()} FROM places WHERE rid = ?`).get(rid);
-          if (row) return placeOf(row);
-        }
+        if (!meta || meta.reg_source_id !== regSourceId) continue;
+        const row = prepared(`SELECT ${columns()} FROM places WHERE rid = ?`).get(rid);
+        if (row && (meta.reg_source || row.source) === regSource) return placeOf(row);
       }
       const other = prepared('SELECT rid FROM other_ids WHERE source_key = ?').get(text);
       if (other) {

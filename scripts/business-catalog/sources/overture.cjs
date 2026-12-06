@@ -11,15 +11,45 @@ const { duck, literal } = require('../lib/duck.cjs');
 const { boxAround } = require('../lib/states.cjs');
 
 const STAC = 'https://stac.overturemaps.org/catalog.json';
+const S3_RELEASES = 'https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/?list-type=2&prefix=release/&delimiter=/';
+
+/** Fallback when stac.overturemaps.org rate-limits (HTTP 429): list releases directly from Overture's public S3 bucket. */
+async function latestReleaseFromS3() {
+  const response = await fetch(S3_RELEASES, { signal: AbortSignal.timeout(30000) });
+  if (!response.ok) throw new Error(`Overture S3 release list answered ${response.status}`);
+  const xml = await response.text();
+  const releases = [...new Set([...xml.matchAll(/<Prefix>release\/(\d{4}-\d{2}-\d{2}\.\d+)\/<\/Prefix>/g)].map((m) => m[1]))].sort();
+  if (!releases.length) throw new Error('Overture S3 bucket listed no releases');
+  return releases[releases.length - 1];
+}
 
 /** The newest release Overture lists (e.g. '2026-11-18.0'), unless OVERTURE_RELEASE names one. */
 async function latestRelease() {
   if (process.env.OVERTURE_RELEASE) return process.env.OVERTURE_RELEASE;
-  const response = await fetch(STAC, { signal: AbortSignal.timeout(30000) });
-  if (!response.ok) throw new Error(`Overture's release list answered ${response.status}`);
-  const catalog = await response.json();
-  if (!/^\d{4}-\d{2}-\d{2}\.\d+$/.test(catalog.latest || '')) throw new Error('Overture lists no latest release');
-  return catalog.latest;
+  let lastError = null;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const response = await fetch(STAC, {
+        headers: { 'User-Agent': 'PantopusBot/1.0 (business catalog build)' },
+        signal: AbortSignal.timeout(20000),
+      });
+      if (response.ok) {
+        const catalog = await response.json();
+        if (!/^\d{4}-\d{2}-\d{2}\.\d+$/.test(catalog.latest || '')) throw new Error('Overture lists no latest release');
+        return catalog.latest;
+      }
+      lastError = new Error(`Overture's release list answered ${response.status}`);
+      if (response.status !== 429 && response.status < 500) break;
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 3000));
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  try {
+    return await latestReleaseFromS3();
+  } catch {
+    throw lastError;
+  }
 }
 
 /**

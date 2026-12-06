@@ -53,9 +53,25 @@ async function main() {
   const columns = raw.prepare("SELECT name FROM pragma_table_info('places')").all().map((r) => r.name);
   const streetOnHomeLike = raw.prepare('SELECT count(*) AS n FROM places WHERE is_home_like = 1 AND street IS NOT NULL').get().n;
   const homeLike = raw.prepare('SELECT count(*) AS n FROM places WHERE is_home_like = 1').get().n;
+  let streetOnIndividual = 0;
+  let pointOnRegistryOnly = 0;
+  let individualWithFold = 0;
+  let sampleNumber = null;
+  let sampleIndividual = null;
+  if (columns.includes('is_individual')) {
+    streetOnIndividual = raw.prepare('SELECT count(*) AS n FROM places WHERE is_individual = 1 AND street IS NOT NULL').get().n;
+    pointOnRegistryOnly = raw.prepare('SELECT count(*) AS n FROM places WHERE has_place_listing = 0 AND (lat IS NOT NULL OR lng IS NOT NULL OR geohash6 IS NOT NULL)').get().n;
+    individualWithFold = raw.prepare('SELECT count(*) AS n FROM places WHERE is_individual = 1 AND name_fold IS NOT NULL').get().n;
+    const numRow = raw.prepare('SELECT num FROM business_numbers LIMIT 1').get();
+    sampleNumber = numRow ? numRow.num : null;
+    const indRow = raw.prepare('SELECT p.name, b.num FROM places p JOIN business_numbers b ON b.rid = p.rid WHERE p.is_individual = 1 LIMIT 1').get();
+    sampleIndividual = indRow || null;
+  }
   raw.close();
-  console.log(`privacy: ${homeLike} home-like rows, ${streetOnHomeLike} of them with a street; columns ${columns.length}`);
-  if (streetOnHomeLike > 0 || columns.some((name) => /email|people|owner/i.test(name))) {
+  console.log(`privacy: ${homeLike} home-like rows (${streetOnHomeLike} with street), ${streetOnIndividual} individual with street, `
+    + `${pointOnRegistryOnly} registry-only with map point, ${individualWithFold} individual with name_fold; columns ${columns.length}`);
+  if (streetOnHomeLike > 0 || streetOnIndividual > 0 || pointOnRegistryOnly > 0 || individualWithFold > 0
+    || columns.some((name) => /email|people|owner/i.test(name))) {
     throw new Error('the search file breaks a privacy rule');
   }
   const { out: opened, ms: openMs } = ms(() => catalog.openFile(path.resolve(file)));
@@ -79,6 +95,16 @@ async function main() {
   if (sample[0]) {
     results.push(await timed('by Pantopus id', () => catalog.byId(sample[0].pantopus_id), false));
     if (sample[0].ids.overture_id) results.push(await timed('by Overture id', () => catalog.byId(`ovt:${sample[0].ids.overture_id}`), false));
+  }
+  if (sampleNumber) {
+    results.push(await timed('by business number', () => catalog.byNumber(sampleNumber), false));
+  }
+  if (sampleIndividual) {
+    const byNum = await catalog.byNumber(sampleIndividual.num);
+    const byName = await catalog.search({ q: sampleIndividual.name, limit: 20 });
+    const leaked = byName.some((p) => p.is_individual);
+    console.log(`individual privacy: byNumber found ${byNum.length}, search returned individual=${leaked}`);
+    if (byNum.length < 1 || leaked) throw new Error('individual privacy check failed');
   }
   const groups = { near: [], anywhere: [], state: [], exact: [] };
   for (const r of results) {
