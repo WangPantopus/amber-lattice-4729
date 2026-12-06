@@ -15,11 +15,29 @@ const STAC = 'https://stac.overturemaps.org/catalog.json';
 /** The newest release Overture lists (e.g. '2026-11-18.0'), unless OVERTURE_RELEASE names one. */
 async function latestRelease() {
   if (process.env.OVERTURE_RELEASE) return process.env.OVERTURE_RELEASE;
-  const response = await fetch(STAC, { signal: AbortSignal.timeout(30000) });
-  if (!response.ok) throw new Error(`Overture's release list answered ${response.status}`);
-  const catalog = await response.json();
-  if (!/^\d{4}-\d{2}-\d{2}\.\d+$/.test(catalog.latest || '')) throw new Error('Overture lists no latest release');
-  return catalog.latest;
+  let lastError = null;
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    try {
+      const response = await fetch(STAC, {
+        headers: { 'User-Agent': 'PantopusBot/1.0 (business catalog build)' },
+        signal: AbortSignal.timeout(30000),
+      });
+      if (response.ok) {
+        const catalog = await response.json();
+        if (!/^\d{4}-\d{2}-\d{2}\.\d+$/.test(catalog.latest || '')) throw new Error('Overture lists no latest release');
+        return catalog.latest;
+      }
+      lastError = new Error(`Overture's release list answered ${response.status}`);
+      if (response.status !== 429 && response.status < 500) throw lastError;
+      const retryAfter = Number(response.headers.get('retry-after')) || 0;
+      const delayMs = retryAfter > 0 ? Math.min(retryAfter * 1000, 30000) : attempt * 5000;
+      if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    } catch (err) {
+      lastError = err;
+      if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, attempt * 5000));
+    }
+  }
+  throw lastError;
 }
 
 /**

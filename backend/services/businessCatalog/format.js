@@ -22,7 +22,7 @@
  * No emails, no owner names, no OpenStreetMap data.
  */
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const MAX_SCHEMA_VERSION = 2;
 
 /**

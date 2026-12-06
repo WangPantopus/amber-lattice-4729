@@ -1,19 +1,24 @@
 #!/usr/bin/env node
-// Builds the national business catalog (plan Layer A; docs/product/business-graph/07-data-design.md sections 5-9):
-// every United States place from Overture, AllThePlaces' chain stores with their opening hours, and Foursquare's open
-// places when a Places Portal token is set; listings that are one business folded by the tie rule; each business given
-// its Pantopus id from last month's ids; and the search file the API reads (backend/services/businessCatalog).
+// Builds the national business catalog (plan Layer A + Wave 1 national registries;
+// docs/product/business-graph/07-data-design.md sections 5-9):
+// every United States place from Overture, AllThePlaces' chain stores with their opening hours, Foursquare's open
+// places when a Places Portal token is set, and every terms-verified public business registry (NPPES, FMCSA, IRS
+// EO-BMF, state registries and trade licences); listings that are one business folded by the tie rule; each business
+// given its Pantopus id from last month's ids; and the search file the API reads (backend/services/businessCatalog).
 //
 //   node scripts/business-catalog/build.cjs --out <dir> [--states WA,OR] [--work <dir>] [--raw <dir>]
-//     [--previous <dir>] [--month YYYY-MM] [--atp-zip <output.zip>] [--no-atp] [--accept-changes]
+//     [--previous <dir>] [--month YYYY-MM] [--atp-zip <output.zip>] [--no-atp]
+//     [--registry-file <source>:<role>=<path>] [--allow-unverified-terms] [--accept-changes]
 //
-//   --states          a regional build (a slice for local work and pull-request checks); default the whole country
-//   --raw             where the sources' raw copies go (default <out>/raw), as raw/<source>/<YYYY-MM-DD>/ in S3
-//   --work            scratch space (default <out>/work), deleted at the end
-//   --previous        a folder holding the last good build's ids.parquet and report.json; default the build that
-//                     <out>/search/current.json names
-//   --atp-zip         an AllThePlaces output.zip already downloaded
-//   --accept-changes  publish a build the checks refuse, after a person has read its report
+//   --states                  a regional build (a slice for local work and pull-request checks); default the whole country
+//   --raw                     where the sources' raw copies go (default <out>/raw), as raw/<source>/<YYYY-MM-DD>/ in S3
+//   --work                    scratch space (default <out>/work), deleted at the end
+//   --previous                a folder holding the last good build's ids.parquet and report.json; default the build that
+//                             <out>/search/current.json names
+//   --atp-zip                 an AllThePlaces output.zip already downloaded
+//   --registry-file           an operator-downloaded file for a manual registry (e.g. fl_sunbiz:quarterly=<path>)
+//   --allow-unverified-terms  local measuring only: include registries awaiting legal terms sign-off
+//   --accept-changes          publish a build the checks refuse, after a person has read its report
 //
 // Writes, under <out>, the plan's layout (plan 3.C), which scripts/business-catalog/publish.cjs copies to S3:
 //   build/<YYYY-MM>/businesses.parquet, ids.parquet, report.json
@@ -21,8 +26,8 @@
 //   catalog.sqlite, the same file uncompressed, for BUSINESS_CATALOG_PATH on a laptop (only when the checks pass)
 // A refused build goes to quarantine/<YYYY-MM>/ instead and the run exits 2.
 //
-// Needs the DuckDB command-line tool (DUCKDB names it; it fetches its httpfs and sqlite extensions), unzip and curl,
-// and Node 22.13 or newer. The whole country needs about 20 GB of free disk and 16 GB of memory.
+// Needs the DuckDB command-line tool (DUCKDB names it; it fetches its httpfs, spatial and sqlite extensions), unzip
+// and curl, and Node 22.13 or newer. The whole country needs about 25 GB of free disk and 16 GB of memory.
 // This repository is public, and so are its workflow logs: the build prints counts, never a business.
 'use strict';
 
@@ -45,6 +50,7 @@ const census = require('./lib/census.cjs');
 const overture = require('./sources/overture.cjs');
 const alltheplaces = require('./sources/alltheplaces.cjs');
 const foursquare = require('./sources/foursquare.cjs');
+const registries = require('./sources/registries.cjs');
 
 const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
 
@@ -62,7 +68,7 @@ const SHARED_DOMAINS = [
 ];
 
 function parseArgs(argv) {
-  const opts = { atp: true, acceptChanges: false };
+  const opts = { atp: true, acceptChanges: false, allowUnverifiedTerms: false, registryFiles: {} };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--out') opts.out = argv[++i];
@@ -74,7 +80,17 @@ function parseArgs(argv) {
     else if (arg === '--atp-zip') opts.atpZip = argv[++i];
     else if (arg === '--no-atp') opts.atp = false;
     else if (arg === '--accept-changes') opts.acceptChanges = true;
-    else throw new Error(`Unknown argument ${arg}`);
+    else if (arg === '--allow-unverified-terms') opts.allowUnverifiedTerms = true;
+    else if (arg === '--registry-file') {
+      const spec = String(argv[++i] || '');
+      const eq = spec.indexOf('=');
+      const left = eq > 0 ? spec.slice(0, eq) : '';
+      const filePath = eq > 0 ? spec.slice(eq + 1) : '';
+      const [sourceKey, role] = left.split(':');
+      if (!sourceKey || !role || !filePath) throw new Error('--registry-file expects <source>:<role>=<path>');
+      if (!opts.registryFiles[sourceKey]) opts.registryFiles[sourceKey] = {};
+      opts.registryFiles[sourceKey][role] = path.resolve(filePath);
+    } else throw new Error(`Unknown argument ${arg}`);
   }
   if (!opts.out) throw new Error('--out is required');
   opts.out = path.resolve(opts.out);
@@ -109,6 +125,25 @@ async function sha256(file) {
   return hash.digest('hex');
 }
 
+const REGISTRY_PRIO_SQL = `CASE r.source
+  WHEN 'overture' THEN 30
+  WHEN 'foursquare' THEN 20
+  WHEN 'alltheplaces' THEN 10
+  WHEN 'wa_lni_contractor' THEN 8
+  WHEN 'or_ccb' THEN 8
+  WHEN 'wa_del_childcare' THEN 7
+  WHEN 'wa_lcb_liquor' THEN 7
+  WHEN 'nppes' THEN 6
+  WHEN 'fmcsa' THEN 6
+  WHEN 'irs_eo_bmf' THEN 5
+  WHEN 'co_sos' THEN 4
+  WHEN 'ct_sos' THEN 4
+  WHEN 'or_sos' THEN 4
+  WHEN 'ny_dos' THEN 4
+  WHEN 'fl_sunbiz' THEN 4
+  WHEN 'wa_doh_health' THEN 3
+  ELSE 2 END`;
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const started = Date.now();
@@ -136,9 +171,23 @@ async function main() {
   } else {
     log('foursquare: FSQ_PORTAL_TOKEN is not set; building without Foursquare');
   }
+  const regList = await registries.fetchRegistries({
+    states: opts.states,
+    rawDir: opts.raw,
+    workDir: opts.work,
+    today,
+    givenFiles: opts.registryFiles,
+    allowUnverifiedTerms: opts.allowUnverifiedTerms,
+    log,
+  });
   const censusPaths = await census.fetchCensus({ rawDir: opts.raw, workDir: opts.work, log });
 
   // 2. One table of every source row, in one shape.
+  const placeDefaults = `TRUE AS is_place, FALSE AS is_individual, FALSE AS individual_credential, FALSE AS reg_home_like,
+      NULL::VARCHAR AS reg_kind, NULL::VARCHAR AS reg_status, NULL::INTEGER AS reg_since, NULL::VARCHAR AS reg_licence,
+      NULL::VARCHAR AS reg_identifiers_json, NULL::VARCHAR AS reg_facts_json, NULL::VARCHAR AS reg_not_commercial_kind,
+      NULL::VARCHAR AS tie_ein, NULL::VARCHAR AS tie_ubi, NULL::VARCHAR AS tie_npi, NULL::VARCHAR AS tie_usdot,
+      []::VARCHAR[] AS numbers`;
   const parts = [`SELECT 'overture' AS source, id AS source_id, 'ovt:' || id AS skey,
       names."primary" AS name, brand.names."primary" AS brand, brand.wikidata AS brand_wikidata,
       taxonomy."primary" AS category, basic_category, taxonomy.hierarchy[1] AS category_root,
@@ -149,7 +198,8 @@ async function main() {
       NULL::VARCHAR AS hours_json, NULL::VARCHAR AS store_url,
       CASE operating_status WHEN 'open' THEN 'open' WHEN 'permanently_closed' THEN 'closed' END AS open_status,
       confidence, try_cast(substr(sources[1].update_time, 1, 10) AS DATE) AS source_date,
-      list_filter(sources, s -> s.dataset = 'AllThePlaces')[1].record_id AS atp_link
+      list_filter(sources, s -> s.dataset = 'AllThePlaces')[1].record_id AS atp_link,
+      ${placeDefaults}
     FROM read_parquet(${literal(ovt.file)})`];
   if (atp) {
     parts.push(`SELECT 'alltheplaces' AS source, atp_id AS source_id, 'atp:' || atp_id AS skey,
@@ -158,7 +208,8 @@ async function main() {
       street, city, state AS region, postcode, lat, lng, phone, website, []::VARCHAR[] AS socials,
       CASE WHEN email IS NULL THEN []::VARCHAR[] ELSE [email] END AS emails, hours_json, website AS store_url,
       NULL::VARCHAR AS open_status, NULL::DOUBLE AS confidence, DATE ${literal(atp.date)} AS source_date,
-      atp_id AS atp_link
+      atp_id AS atp_link,
+      ${placeDefaults}
     FROM read_parquet(${literal(atp.file)}) WHERE name IS NOT NULL
     -- A store finder now and then lists one store twice: one row per AllThePlaces id.
     QUALIFY row_number() OVER (PARTITION BY atp_id ORDER BY spider, street) = 1`);
@@ -176,8 +227,26 @@ async function main() {
       CASE WHEN email IS NULL THEN []::VARCHAR[] ELSE [email] END AS emails, NULL::VARCHAR AS hours_json,
       NULL::VARCHAR AS store_url, CASE WHEN date_closed IS NOT NULL THEN 'closed' END AS open_status,
       NULL::DOUBLE AS confidence, try_cast(coalesce(date_refreshed, date_created) AS DATE) AS source_date,
-      NULL::VARCHAR AS atp_link
+      NULL::VARCHAR AS atp_link,
+      ${placeDefaults}
     FROM read_parquet(${literal(fsq.file)}) WHERE name IS NOT NULL`);
+  }
+  for (const reg of regList) {
+    parts.push(`SELECT source, source_id, 'reg:' || source || ':' || source_id AS skey,
+      name, NULL::VARCHAR AS brand, NULL::VARCHAR AS brand_wikidata,
+      category, NULL::VARCHAR AS basic_category, NULL::VARCHAR AS category_root,
+      CASE WHEN category IS NULL THEN []::VARCHAR[] ELSE [category] END AS categories,
+      street, city, state AS region, postcode, NULL::DOUBLE AS lat, NULL::DOUBLE AS lng,
+      phone, website, []::VARCHAR[] AS socials, []::VARCHAR[] AS emails,
+      NULL::VARCHAR AS hours_json, NULL::VARCHAR AS store_url,
+      open_status, NULL::DOUBLE AS confidence, try_cast(source_date AS DATE) AS source_date,
+      NULL::VARCHAR AS atp_link,
+      FALSE AS is_place, is_individual, individual_credential, is_home_like AS reg_home_like,
+      kind AS reg_kind, status AS reg_status, since_year AS reg_since, licence AS reg_licence,
+      identifiers_json AS reg_identifiers_json, facts_json AS reg_facts_json,
+      not_commercial_kind AS reg_not_commercial_kind,
+      tie_ein, tie_ubi, tie_npi, tie_usdot, coalesce(numbers, []::VARCHAR[]) AS numbers
+    FROM read_parquet(${literal(reg.file)}) WHERE name IS NOT NULL`);
   }
   const { stateCodeSql } = require('./lib/states.cjs');
   const inScope = opts.states ? `WHERE state IN (${opts.states.map((s) => literal(s)).join(', ')})` : '';
@@ -201,37 +270,37 @@ async function main() {
            THEN '+1' || CASE WHEN length(phone_digits) = 11 AND phone_digits[1] = '1' THEN phone_digits[2:] ELSE phone_digits END
       END AS phone_e164,
       ${domain} AS domain_raw,
-      ${notBusinessSql()} AS not_business
+      CASE WHEN s.is_place THEN ${notBusinessSql()} ELSE FALSE END AS not_business
       FROM src2 s LEFT JOIN zip3_state z ON z.zip3 = substr(s.zip5, 1, 3);
-    CREATE TABLE rows AS SELECT * EXCLUDE (domain_raw, not_business),
+    CREATE TABLE rows AS SELECT * EXCLUDE (domain_raw, not_business, reg_home_like, reg_not_commercial_kind),
       CASE WHEN domain_raw IS NULL OR list_contains([${SHARED_DOMAINS.map(literal).join(', ')}], domain_raw)
              OR len(list_filter([${SHARED_DOMAINS.map(literal).join(', ')}], d -> ends_with(domain_raw, '.' || d))) > 0
            THEN NULL ELSE domain_raw END AS website_domain,
-      ${homeLikeSql()} AS home_like_kind,
-      ${notCommercialKindSql()} AS not_commercial_kind,
-      ${isPractitionerSql()} AS is_practitioner
+      (reg_home_like OR ${homeLikeSql()}) AS home_like_kind,
+      coalesce(reg_not_commercial_kind, ${notCommercialKindSql()}) AS not_commercial_kind,
+      (individual_credential OR ${isPractitionerSql()}) AS is_practitioner
       FROM all_rows WHERE NOT not_business ${inScope ? `AND ${inScope.slice(6)}` : ''};
     CREATE TABLE loaded_counts AS SELECT source, count(*) AS n, count(*) FILTER (WHERE not_business) AS not_business
       FROM all_rows GROUP BY 1;
     -- Working tables are dropped as soon as they are used: the whole country's would fill the runner's disk.
     DROP VIEW all_rows; DROP VIEW src2; DROP TABLE src;
   `);
-  const loaded = rowsOf(await run('SELECT source, n FROM loaded_counts'));
-  const kept = rowsOf(await run('SELECT source, count(*) AS n FROM rows GROUP BY 1'));
+  const loaded = rowsOf(await run('SELECT source, n FROM loaded_counts ORDER BY source'));
+  const kept = rowsOf(await run('SELECT source, count(*) AS n FROM rows GROUP BY 1 ORDER BY 1'));
   const notBusiness = rowsOf(await run('SELECT sum(not_business)::BIGINT AS n FROM loaded_counts'))[0].n;
   log(`rows loaded: ${loaded.map((r) => `${r.source} ${r.n}`).join(', ')}; kept in scope: ${kept.map((r) => `${r.source} ${r.n}`).join(', ')}; ${notBusiness} not businesses`);
 
-  // 3. Fold listings that are one business (lib/tie.cjs).
+  // 3. Fold listings and registry records that are one business (lib/tie.cjs).
   const blocksFile = path.join(opts.work, 'blocks.ndjson');
   const linksFile = path.join(opts.work, 'links.ndjson');
   const tiesFile = path.join(opts.work, 'ties.ndjson');
   await run(`
-    CREATE VIEW keyed AS SELECT rid, name, street, postcode, brand_wikidata, lat, lng, phone_e164,
+    CREATE VIEW keyed AS SELECT rid, name, street, postcode, state, brand_wikidata, lat, lng, phone_e164,
       CASE WHEN zip5 IS NOT NULL AND regexp_matches(coalesce(street, ''), '^\\s*\\d')
            THEN regexp_extract(street, '^\\s*(\\d+)', 1) || '|' || zip5 END AS house_zip
       FROM rows;
     COPY (
-      SELECT block, rid, name, street, postcode, brand_wikidata, lat, lng FROM (
+      SELECT block, rid, name, street, postcode, state, brand_wikidata, lat, lng FROM (
         SELECT 'p:' || phone_e164 AS block, * FROM keyed WHERE phone_e164 IN (
           SELECT phone_e164 FROM keyed WHERE phone_e164 IS NOT NULL GROUP BY 1 HAVING count(*) > 1)
         UNION ALL
@@ -240,8 +309,39 @@ async function main() {
       ) ORDER BY block
     ) TO ${literal(blocksFile)} (FORMAT JSON);
     COPY (
-      SELECT o.rid AS a, t.rid AS b FROM rows o JOIN rows t ON t.source = 'alltheplaces' AND t.source_id = o.atp_link
+      -- AllThePlaces record links from Overture
+      SELECT o.rid AS a, t.rid AS b, 'atp_record' AS reason, FALSE AS check_name,
+        NULL::VARCHAR AS a_name, NULL::VARCHAR AS b_name
+      FROM rows o JOIN rows t ON t.source = 'alltheplaces' AND t.source_id = o.atp_link
       WHERE o.source <> 'alltheplaces' AND o.atp_link IS NOT NULL
+      UNION ALL
+      -- Exact NPI ties (1-to-1 federal provider number)
+      SELECT a.rid AS a, b.rid AS b, 'npi' AS reason, FALSE AS check_name,
+        NULL::VARCHAR AS a_name, NULL::VARCHAR AS b_name
+      FROM (SELECT rid, tie_npi FROM rows WHERE tie_npi IS NOT NULL) a
+      JOIN (SELECT rid, tie_npi FROM rows WHERE tie_npi IS NOT NULL) b
+        ON a.tie_npi = b.tie_npi AND a.rid < b.rid
+      UNION ALL
+      -- Exact USDOT ties (1-to-1 federal carrier number)
+      SELECT a.rid AS a, b.rid AS b, 'usdot' AS reason, FALSE AS check_name,
+        NULL::VARCHAR AS a_name, NULL::VARCHAR AS b_name
+      FROM (SELECT rid, tie_usdot FROM rows WHERE tie_usdot IS NOT NULL) a
+      JOIN (SELECT rid, tie_usdot FROM rows WHERE tie_usdot IS NOT NULL) b
+        ON a.tie_usdot = b.tie_usdot AND a.rid < b.rid
+      UNION ALL
+      -- Exact EIN ties (names must agree so distinct affiliates under one corporate EIN stay separate)
+      SELECT a.rid AS a, b.rid AS b, 'ein' AS reason, TRUE AS check_name, a.name AS a_name, b.name AS b_name
+      FROM (SELECT rid, name, tie_ein FROM rows WHERE tie_ein IN (
+        SELECT tie_ein FROM rows WHERE tie_ein IS NOT NULL GROUP BY 1 HAVING count(*) BETWEEN 2 AND 50)) a
+      JOIN (SELECT rid, name, tie_ein FROM rows WHERE tie_ein IS NOT NULL) b
+        ON a.tie_ein = b.tie_ein AND a.rid < b.rid
+      UNION ALL
+      -- Exact WA UBI ties (names must agree)
+      SELECT a.rid AS a, b.rid AS b, 'ubi' AS reason, TRUE AS check_name, a.name AS a_name, b.name AS b_name
+      FROM (SELECT rid, name, tie_ubi FROM rows WHERE tie_ubi IN (
+        SELECT tie_ubi FROM rows WHERE tie_ubi IS NOT NULL GROUP BY 1 HAVING count(*) BETWEEN 2 AND 50)) a
+      JOIN (SELECT rid, name, tie_ubi FROM rows WHERE tie_ubi IS NOT NULL) b
+        ON a.tie_ubi = b.tie_ubi AND a.rid < b.rid
     ) TO ${literal(linksFile)} (FORMAT JSON);
   `);
   let foldStarted = Date.now();
@@ -250,25 +350,30 @@ async function main() {
   fs.rmSync(blocksFile, { force: true });
   fs.rmSync(linksFile, { force: true });
 
-  // 4. One row per business. Its main row is Overture's (then Foursquare's, then AllThePlaces'), the surest first;
-  //    each blank is filled from its other rows, and the hours come from AllThePlaces.
+  // 4. One row per business. Place listings lead for display fields (Overture > Foursquare > AllThePlaces > registries),
+  //    keeping place phones separate from registry phones so registry-only phones always stay masked in /find.
   foldStarted = Date.now();
   await run(`
     CREATE TABLE ties AS SELECT * FROM read_json(${literal(tiesFile)}, format='newline_delimited',
       columns={rid: 'BIGINT', g: 'BIGINT', reason: 'VARCHAR'});
-    -- Most businesses are one listing: those pass straight through, and only folded groups are aggregated (the
-    -- whole country at once doesn't fit a 16 GB runner). Within a group every pick is by (prio, source id), so a
-    -- rebuild picks the same row.
-    CREATE VIEW ranked AS SELECT r.*, {p: (CASE r.source WHEN 'overture' THEN 30 WHEN 'foursquare' THEN 20 ELSE 10 END)
+    CREATE VIEW ranked AS SELECT r.*, {p: (${REGISTRY_PRIO_SQL})
         + coalesce(r.confidence, 0.8) + CASE WHEN r.street IS NOT NULL THEN 0.01 ELSE 0 END, k: r.skey} AS prio
       FROM rows r;
     CREATE TABLE grouped AS
       SELECT r.rid AS g, 1 AS members, r.skey AS min_skey, [r.skey] AS skeys, r.source, r.name, r.brand,
         r.category AS category_code, r.categories,
         {street: r.street, city: r.city, state: r.state, zip5: r.zip5, postcode: r.postcode, lat: r.lat, lng: r.lng} AS addr,
-        r.phone_e164, CASE WHEN r.website_domain IS NOT NULL THEN r.website END AS owned_website, r.website AS any_website,
+        CASE WHEN r.is_place THEN r.phone_e164 END AS place_phone_e164,
+        CASE WHEN NOT r.is_place THEN r.phone_e164 END AS reg_phone_e164,
+        CASE WHEN r.website_domain IS NOT NULL THEN r.website END AS owned_website, r.website AS any_website,
         r.website_domain, r.socials, r.emails, r.hours_json, r.store_url, r.open_status, r.confidence, r.source_date,
-        r.home_like_kind, r.not_commercial_kind, r.is_practitioner, NULL::VARCHAR AS tie,
+        r.home_like_kind, r.not_commercial_kind, r.is_practitioner,
+        r.is_place AS has_place_listing, r.is_individual, r.individual_credential,
+        CASE WHEN NOT r.is_place THEN r.source END AS reg_source,
+        CASE WHEN NOT r.is_place THEN r.source_id END AS reg_source_id,
+        r.reg_kind, r.reg_status, r.reg_since, r.reg_licence, r.reg_identifiers_json, r.reg_facts_json,
+        r.numbers,
+        NULL::VARCHAR AS tie,
         CASE WHEN r.source = 'overture' THEN r.source_id END AS overture_id,
         CASE WHEN r.source = 'foursquare' THEN r.source_id END AS fsq_id,
         CASE WHEN r.source = 'alltheplaces' THEN r.source_id END AS atp_id
@@ -284,8 +389,9 @@ async function main() {
         arg_max(r.category, r.prio) AS category_code,
         list_distinct(flatten(list(r.categories ORDER BY r.prio DESC))) AS categories,
         arg_max({street: r.street, city: r.city, state: r.state, zip5: r.zip5, postcode: r.postcode, lat: r.lat, lng: r.lng},
-                {s: r.street IS NOT NULL, l: r.lat IS NOT NULL, p: r.prio}) AS addr,
-        arg_max(r.phone_e164, r.prio) AS phone_e164,
+                {pl: r.is_place, s: r.street IS NOT NULL, l: r.lat IS NOT NULL, p: r.prio}) AS addr,
+        arg_max(r.phone_e164, r.prio) FILTER (WHERE r.is_place) AS place_phone_e164,
+        arg_max(r.phone_e164, r.prio) FILTER (WHERE NOT r.is_place) AS reg_phone_e164,
         arg_max(r.website, r.prio) FILTER (WHERE r.website_domain IS NOT NULL) AS owned_website,
         arg_max(r.website, r.prio) AS any_website,
         arg_max(r.website_domain, r.prio) AS website_domain,
@@ -299,6 +405,18 @@ async function main() {
         bool_or(r.home_like_kind) AS home_like_kind,
         nullif(arg_max(coalesce(r.not_commercial_kind, ''), r.prio), '') AS not_commercial_kind,
         arg_max(r.is_practitioner, r.prio) AS is_practitioner,
+        bool_or(r.is_place) AS has_place_listing,
+        (NOT bool_or(r.is_place) AND bool_and(r.is_individual)) AS is_individual,
+        (NOT bool_or(r.is_place) AND bool_and(r.individual_credential)) AS individual_credential,
+        arg_max(r.source, r.prio) FILTER (WHERE NOT r.is_place) AS reg_source,
+        arg_max(r.source_id, r.prio) FILTER (WHERE NOT r.is_place) AS reg_source_id,
+        arg_max(r.reg_kind, r.prio) FILTER (WHERE NOT r.is_place) AS reg_kind,
+        arg_max(r.reg_status, r.prio) FILTER (WHERE NOT r.is_place) AS reg_status,
+        arg_max(r.reg_since, r.prio) FILTER (WHERE NOT r.is_place) AS reg_since,
+        arg_max(r.reg_licence, r.prio) FILTER (WHERE NOT r.is_place) AS reg_licence,
+        arg_max(r.reg_identifiers_json, r.prio) FILTER (WHERE NOT r.is_place) AS reg_identifiers_json,
+        arg_max(r.reg_facts_json, r.prio) FILTER (WHERE NOT r.is_place) AS reg_facts_json,
+        list_distinct(flatten(list(r.numbers))) AS numbers,
         min(t.reason) AS tie,
         arg_max(r.source_id, r.prio) FILTER (WHERE r.source = 'overture') AS overture_id,
         arg_max(r.source_id, r.prio) FILTER (WHERE r.source = 'foursquare') AS fsq_id,
@@ -308,36 +426,42 @@ async function main() {
   `);
   log(`businesses grouped in ${Math.round((Date.now() - foldStarted) / 1000)} s`);
 
-  // 5. Privacy (07-data-design.md section 8): a home-like business, a PO box or a listing with no house number shows
-  //    no street, and its point moves to the middle of its ZIP's storefronts. Emails stay
-  //    in businesses.parquet, never in the search file.
+  // 5. Privacy (07-data-design.md section 8 + Wave 1):
+  //    - Home-like, PO box, individual or no-house-number rows never show a street.
+  //    - Unclaimed registry-only businesses and individuals get NO map coordinates (never on the map).
+  //    - Home-like place listings move their point to the middle of their ZIP's storefronts.
+  //    - Registry-only phones are flagged (phone_is_registry) so /find masks them and fillBlanks never publishes them.
+  //    - Emails stay in businesses.parquet, never in the search file; private_people is never stored at all.
   await run(`
     CREATE VIEW shaped AS SELECT g.*,
       addr.street AS street_raw, addr.city AS city, addr.state AS state, addr.zip5 AS zipcode,
       addr.lat AS lat_raw, addr.lng AS lng_raw,
+      coalesce(place_phone_e164, reg_phone_e164) AS phone_e164,
+      (place_phone_e164 IS NULL AND reg_phone_e164 IS NOT NULL) AS phone_is_registry,
+      CASE WHEN place_phone_e164 IS NOT NULL AND reg_phone_e164 IS NOT NULL THEN reg_phone_e164 ELSE NULL END AS extra_reg_phone_e164,
       (home_like_kind
+        OR is_individual
         OR addr.street IS NULL
         OR NOT regexp_matches(addr.street, '^\\s*\\d')
         OR regexp_matches(lower(addr.street), '\\b(p\\.?\\s*o\\.?\\s*box|post office box)\\b')) AS home_like
       FROM grouped g;
-    -- The middle is taken from storefronts only (points already public), never from a home-like point: in a ZIP with
-    -- one listing that would be the home itself. A ZIP with no storefront uses its three-digit area's; else no point.
     CREATE TABLE zip_middle AS SELECT zipcode, median(lat_raw) AS lat, median(lng_raw) AS lng
-      FROM shaped WHERE zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1;
+      FROM shaped WHERE has_place_listing AND zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1;
     CREATE TABLE zip3_middle AS SELECT substr(zipcode, 1, 3) AS zip3, median(lat_raw) AS lat, median(lng_raw) AS lng
-      FROM shaped WHERE zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1;
+      FROM shaped WHERE has_place_listing AND zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1;
     CREATE TABLE shown AS SELECT s.*,
-      CASE WHEN s.home_like THEN NULL ELSE s.street_raw END AS street,
-      CASE WHEN s.home_like THEN coalesce(z.lat, z3.lat) ELSE s.lat_raw END AS lat,
-      CASE WHEN s.home_like THEN coalesce(z.lng, z3.lng) ELSE s.lng_raw END AS lng
+      CASE WHEN s.home_like OR s.is_individual THEN NULL ELSE s.street_raw END AS street,
+      CASE WHEN NOT s.has_place_listing OR s.is_individual THEN NULL
+           WHEN s.home_like THEN coalesce(z.lat, z3.lat)
+           ELSE s.lat_raw END AS lat,
+      CASE WHEN NOT s.has_place_listing OR s.is_individual THEN NULL
+           WHEN s.home_like THEN coalesce(z.lng, z3.lng)
+           ELSE s.lng_raw END AS lng
       FROM shaped s LEFT JOIN zip_middle z USING (zipcode) LEFT JOIN zip3_middle z3 ON z3.zip3 = substr(s.zipcode, 1, 3);
     DROP VIEW shaped; DROP TABLE grouped;
   `);
 
-  // 6. Pantopus ids (07-data-design.md 9.2). A known source id keeps its business's id; when one business now holds
-  //    several old ids the oldest wins and the others become aliases; when an old business split, its id stays with
-  //    the part holding most of its source ids. A new business gets biz_ and 20 hex digits of a hash of its first
-  //    source id and the month, never an old id. Every source id ever seen stays in ids.parquet with its last month.
+  // 6. Pantopus ids (07-data-design.md 9.2).
   const previous = findPrevious(opts);
   if (previous) log(`comparing with the build in ${path.relative(opts.out, previous.dir) || previous.dir}`);
   const prevIds = previous && previous.ids ? `read_parquet(${literal(previous.ids)})`
@@ -352,8 +476,6 @@ async function main() {
     CREATE TABLE won AS SELECT g, pid, n, fs FROM (
       SELECT *, row_number() OVER (PARTITION BY pid ORDER BY n DESC, min_skey) AS r FROM cand) WHERE r = 1;
     CREATE TABLE kept_pid AS SELECT g, first(pid ORDER BY fs, pid) AS pid FROM won GROUP BY g;
-    -- A new id never repeats one already given out: a business that lost its old id to the larger part of a split
-    -- would otherwise mint that same id again from the same source id and month.
     CREATE TABLE taken AS SELECT DISTINCT pantopus_id AS pid FROM prev_ids;
     CREATE TABLE gid AS SELECT s.g, coalesce(k.pid, CASE WHEN t.pid IS NULL THEN m.mint
         ELSE 'biz_' || substr(md5(s.min_skey || '|' || ${literal(opts.month)} || '|split'), 1, 20) END) AS pantopus_id
@@ -361,7 +483,6 @@ async function main() {
       LEFT JOIN kept_pid k USING (g)
       CROSS JOIN LATERAL (SELECT 'biz_' || substr(md5(s.min_skey || '|' || ${literal(opts.month)}), 1, 20) AS mint) m
       LEFT JOIN taken t ON t.pid = m.mint;
-    -- Old ids a business now holds besides its own, and old aliases carried forward to where their business lives now.
     CREATE TABLE new_alias AS SELECT w.pid AS old_id, gid.pantopus_id FROM won w JOIN gid USING (g)
       WHERE w.pid <> gid.pantopus_id;
     CREATE TABLE alias AS
@@ -394,33 +515,36 @@ async function main() {
   `))[0];
   if (idCounts.duplicate_ids > 0) throw new Error(`${idCounts.duplicate_ids} businesses were given an id twice`);
 
-  // 7. The build's files.
+  // 7. The build's files, honest counts, and Census coverage meter.
   const buildDir = path.join(opts.work, 'build');
   fs.mkdirSync(buildDir, { recursive: true });
   const label = categoryLabelSql('category_code');
   await run(`
-    CREATE TABLE final AS SELECT gid.pantopus_id, s.source, s.name, s.brand, ${label} AS category,
+    CREATE TABLE final AS SELECT gid.pantopus_id, s.source, s.name, s.brand,
+      CASE WHEN s.has_place_listing THEN ${label} ELSE s.category_code END AS category,
       s.category_code, s.categories, s.street, s.city, s.state, s.zipcode, s.lat, s.lng,
-      s.phone_e164, coalesce(s.owned_website, s.any_website) AS website, s.website_domain, s.socials,
+      s.phone_e164, s.phone_is_registry, s.extra_reg_phone_e164,
+      coalesce(s.owned_website, s.any_website) AS website, s.website_domain, s.socials,
       s.hours_json, s.store_url, s.open_status, s.confidence, s.source_date, s.home_like,
+      s.has_place_listing, s.is_individual, s.individual_credential,
       s.not_commercial_kind, s.is_practitioner,
+      s.reg_source, s.reg_source_id, s.reg_kind, s.reg_status, s.reg_since, s.reg_licence,
+      s.reg_identifiers_json, s.reg_facts_json, s.numbers,
       s.overture_id, s.fsq_id, s.atp_id, s.skeys AS source_keys, s.members, s.tie,
       {street: s.street_raw, lat: s.lat_raw, lng: s.lng_raw, emails: s.emails} AS private
       FROM shown s JOIN gid USING (g);
     COPY (SELECT * FROM final ORDER BY state, zipcode, pantopus_id) TO ${literal(path.join(buildDir, 'businesses.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
     COPY (SELECT * FROM ids ORDER BY source_key) TO ${literal(path.join(buildDir, 'ids.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
     DROP TABLE shown; DROP TABLE keys; DROP TABLE ids; DROP TABLE prev_ids; DROP TABLE cand;
-    -- Wave 0 honest classification: separate live commercial businesses, closed, non-commercial places
-    -- (kept in catalog.sqlite for maps/search, excluded from live business counts), and extra practitioner
-    -- listings that share a phone and normalized street with a business.
     CREATE TABLE final_classified AS
       WITH base AS (
         SELECT pantopus_id, state, city, zipcode, lat, lng,
           private.lat AS raw_lat, private.lng AS raw_lng,
-          phone_e164, confidence,
+          phone_e164, confidence, has_place_listing, reg_source, is_individual,
           (open_status = 'closed') AS is_closed,
           (coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NOT NULL) AS is_not_commercial,
-          (coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NULL) AS is_live_business,
+          (coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NULL AND individual_credential) AS is_individual_credential,
+          (coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NULL AND NOT individual_credential) AS is_live_business,
           not_commercial_kind,
           is_practitioner,
           ${streetKeySql('private.street', 'zipcode')} AS street_key
@@ -437,7 +561,9 @@ async function main() {
         FROM base
       )
       SELECT state, city, zipcode, lat, lng, raw_lat, raw_lng,
-        is_closed, is_not_commercial, is_live_business, not_commercial_kind, is_practitioner,
+        has_place_listing, reg_source, is_individual,
+        is_closed, is_not_commercial, is_individual_credential, is_live_business,
+        not_commercial_kind, is_practitioner,
         (ps_rank > 1) AS is_shared_ps_extra,
         (ps_rank > 1 AND is_practitioner) AS is_extra_practitioner
       FROM ranked_ps;
@@ -448,14 +574,22 @@ async function main() {
       count(*) FILTER (WHERE website_domain IS NOT NULL) AS with_domain, count(*) FILTER (WHERE open_status = 'closed') AS closed,
       count(*) FILTER (WHERE members > 1) AS folded, sum(members) AS source_rows,
       count(*) FILTER (WHERE confidence < 0.5) AS low_confidence, count(*) FILTER (WHERE lat IS NULL) AS no_point,
-      count(*) FILTER (WHERE home_like AND lat = private.lat AND lng = private.lng) AS home_like_on_own_point
+      count(*) FILTER (WHERE home_like AND lat = private.lat AND lng = private.lng) AS home_like_on_own_point,
+      count(*) FILTER (WHERE has_place_listing) AS with_place_listing,
+      count(*) FILTER (WHERE NOT has_place_listing) AS registry_only,
+      count(*) FILTER (WHERE reg_source IS NOT NULL) AS with_registry_record,
+      count(*) FILTER (WHERE has_place_listing AND reg_source IS NOT NULL) AS tied_place_and_registry,
+      count(*) FILTER (WHERE is_individual) AS individuals
     FROM final`))[0];
   const honest = rowsOf(await run(`
     SELECT
       count(*) FILTER (WHERE is_live_business)::BIGINT AS live_businesses,
+      count(*) FILTER (WHERE is_live_business AND has_place_listing)::BIGINT AS live_with_place_listing,
+      count(*) FILTER (WHERE is_live_business AND NOT has_place_listing)::BIGINT AS live_registry_only,
       count(*) FILTER (WHERE is_live_business AND NOT is_extra_practitioner)::BIGINT AS live_businesses_excluding_practitioners,
       count(*) FILTER (WHERE is_live_business AND NOT is_shared_ps_extra)::BIGINT AS distinct_commercial_locations,
       count(*) FILTER (WHERE is_not_commercial)::BIGINT AS not_commercial,
+      count(*) FILTER (WHERE is_individual_credential)::BIGINT AS individual_credentials,
       count(*) FILTER (WHERE is_extra_practitioner)::BIGINT AS practitioner_listings,
       count(*) FILTER (WHERE is_shared_ps_extra)::BIGINT AS shared_phone_street_extra
     FROM final_classified`))[0];
@@ -467,9 +601,7 @@ async function main() {
     .map((r) => [r.state, r.n]));
   const coverage = await census.computeCoverage({ run, paths: censusPaths, states: opts.states, workDir: opts.work, log });
   await run('DROP TABLE final_classified;');
-  log(`honest counts: ${counts.businesses} total listings = ${honest.live_businesses} live businesses + ${counts.closed} closed + ${honest.not_commercial} not-commercial `
-    + `(${JSON.stringify(notCommercialByKind)}); ${honest.practitioner_listings} practitioner listings sharing phone+street `
-    + `(${honest.shared_phone_street_extra} total shared phone+street extra)`);
+  log(`honest counts: ${counts.businesses} total listings = ${honest.live_businesses} live businesses (${honest.live_with_place_listing} place + ${honest.live_registry_only} registry-only; ${counts.tied_place_and_registry} tied place+registry) + ${counts.closed} closed + ${honest.not_commercial} not-commercial (${JSON.stringify(notCommercialByKind)}) + ${honest.individual_credentials} individual credentials; ${honest.practitioner_listings} practitioner listings sharing phone+street`);
   const report = {
     month: opts.month,
     built_at: new Date().toISOString(),
@@ -478,6 +610,10 @@ async function main() {
       overture: { release: ovt.release, file: `raw/overture/${ovt.date}/${path.basename(ovt.file)}` },
       alltheplaces: atp ? { run: atp.run, file: `raw/alltheplaces/${atp.date}/${path.basename(atp.file)}`, ...(atp.counts ? { read: atp.counts } : {}) } : null,
       foursquare: fsq ? { date: fsq.date, file: `raw/foursquare/${fsq.date}/${path.basename(fsq.file)}` } : null,
+      registries: Object.fromEntries(regList.map((r) => [r.key, {
+        date: r.date, file: `raw/${r.key}/${r.date}/${path.basename(r.file)}`,
+        ...(r.rows != null ? { rows: r.rows, individuals: r.individuals } : {}),
+      }])),
       census: { year: census.YEAR },
     },
     counts: {
@@ -504,7 +640,7 @@ async function main() {
     if (opts.acceptChanges) log('Publishing anyway: --accept-changes');
   }
 
-  // 9. The search file.
+  // 9. The search file (schema v2).
   const sqliteFile = path.join(opts.work, 'catalog.sqlite');
   const stageFile = path.join(opts.work, 'stage.sqlite');
   createSearchFile(sqliteFile, stageFile);
@@ -514,30 +650,62 @@ async function main() {
   await run(`INSTALL sqlite; LOAD sqlite;
     ATTACH ${literal(sqliteFile)} AS cat (TYPE sqlite);
     ATTACH ${literal(stageFile)} AS stage (TYPE sqlite);
-    CREATE TABLE numbered AS SELECT row_number() OVER (ORDER BY geohash6, pantopus_id) AS rid, * FROM (
+    CREATE TABLE numbered AS SELECT row_number() OVER (ORDER BY has_place_listing DESC, geohash6, state, pantopus_id) AS rid, * FROM (
       SELECT *, ${gh} AS geohash6 FROM final);
     DROP TABLE final;
-    INSERT INTO cat.places SELECT rid, pantopus_id, overture_id, fsq_id, atp_id, source, name, ${nameFold},
-      brand, category, to_json(categories)::VARCHAR, street, city, state, zipcode, round(lat, 6), round(lng, 6), geohash6,
-      phone_e164, website, website_domain, CASE WHEN len(socials) > 0 THEN to_json(socials)::VARCHAR END, hours_json,
-      CASE WHEN store_url IS DISTINCT FROM website THEN store_url END, open_status, round(confidence, 3), CAST(source_date AS VARCHAR), CASE WHEN home_like THEN 1 ELSE 0 END
+    INSERT INTO cat.places SELECT rid, pantopus_id, overture_id, fsq_id, atp_id, source, name,
+      CASE WHEN has_place_listing AND NOT is_individual THEN ${nameFold} ELSE NULL END,
+      brand, category,
+      CASE WHEN len(categories) > 1 THEN to_json(categories)::VARCHAR ELSE NULL END,
+      street, city, state, zipcode, round(lat, 6), round(lng, 6), geohash6,
+      phone_e164,
+      CASE WHEN website_domain IS NOT NULL
+                AND lower(rtrim(trim(website), '/')) IN ('https://' || website_domain, 'https://www.' || website_domain, 'http://' || website_domain, 'http://www.' || website_domain)
+           THEN NULL ELSE website END,
+      website_domain,
+      CASE WHEN len(socials) > 0 THEN to_json(socials)::VARCHAR END,
+      hours_json,
+      CASE WHEN store_url IS DISTINCT FROM website THEN store_url END,
+      open_status, round(confidence, 3),
+      CASE WHEN CAST(source_date AS VARCHAR) = ${literal(report.built_at.slice(0, 10))} THEN NULL ELSE CAST(source_date AS VARCHAR) END,
+      CASE WHEN home_like THEN 1 ELSE 0 END,
+      CASE WHEN has_place_listing THEN 1 ELSE 0 END,
+      CASE WHEN is_individual THEN 1 ELSE 0 END,
+      CASE WHEN phone_is_registry THEN 1 ELSE 0 END
       FROM numbered ORDER BY rid;
-    INSERT INTO cat.other_ids SELECT skey, rid FROM (SELECT rid, unnest(source_keys) AS skey, overture_id, fsq_id, atp_id FROM numbered)
-      WHERE skey NOT IN ('ovt:' || coalesce(overture_id, ''), 'fsq:' || coalesce(fsq_id, ''), 'atp:' || coalesce(atp_id, ''));
+    INSERT INTO cat.registry_meta SELECT rid, reg_source, reg_source_id, reg_kind, reg_status, reg_since,
+      reg_licence, reg_identifiers_json, reg_facts_json, extra_reg_phone_e164
+      FROM numbered WHERE reg_source IS NOT NULL ORDER BY rid;
+    INSERT INTO cat.business_numbers SELECT DISTINCT num, rid FROM (
+      SELECT rid, unnest(numbers) AS num FROM numbered WHERE len(numbers) > 0
+    ) WHERE num IS NOT NULL AND num <> '' ORDER BY num, rid;
+    INSERT INTO cat.other_ids SELECT skey, rid FROM (
+      SELECT rid, unnest(source_keys) AS skey, overture_id, fsq_id, atp_id, reg_source, reg_source_id FROM numbered
+    ) WHERE skey NOT IN (
+      'ovt:' || coalesce(overture_id, ''),
+      'fsq:' || coalesce(fsq_id, ''),
+      'atp:' || coalesce(atp_id, ''),
+      'reg:' || coalesce(reg_source, '') || ':' || coalesce(reg_source_id, '')
+    );
     INSERT INTO cat.aliases SELECT old_id, min(pantopus_id) FROM alias GROUP BY old_id;
-    -- The city column also holds the state as one word ('us' and its code: "portland usor"), so a search within a
-    -- state or a town is one word-index lookup (backend/services/businessCatalog/format.js).
+    -- Individuals (is_individual) are NEVER indexed in places_fts: findable only by business_numbers or phone_e164.
     INSERT INTO stage.words SELECT rid, ${foldSql('name')},
       trim(${foldSql('city')} || CASE WHEN state IS NULL THEN '' ELSE ' us' || lower(state) END),
-      ${foldSql('brand')}, ${foldSql('category')} FROM numbered;
+      ${foldSql('brand')}, ${foldSql('category')} FROM numbered WHERE NOT is_individual;
   `);
   log(`search file: rows written in ${((Date.now() - fill) / 1000).toFixed(1)} s`);
   log(`working database: ${(fs.statSync(db).size / 1e9).toFixed(2)} GB, deleted`);
   fs.rmSync(db, { force: true });
   fs.rmSync(path.join(opts.work, 'duck-tmp'), { recursive: true, force: true });
+  const metaSources = {
+    overture: ovt.release,
+    alltheplaces: atp ? atp.run : null,
+    foursquare: fsq ? fsq.date : null,
+    registries: regList.map((r) => r.key),
+  };
   finishSearchFile(sqliteFile, stageFile, {
     release: opts.month, built_at: report.built_at, rows: report.counts.businesses, scope: JSON.stringify(scope),
-    sources: JSON.stringify({ overture: ovt.release, alltheplaces: atp ? atp.run : null, foursquare: fsq ? fsq.date : null }),
+    sources: JSON.stringify(metaSources),
   }, log);
   const gzFile = path.join(opts.work, 'catalog.sqlite.gz');
   const gzStarted = Date.now();
@@ -580,9 +748,8 @@ async function main() {
     built_at: report.built_at,
     scope,
     schema: require('../../backend/services/businessCatalog/format.js').SCHEMA_VERSION,
-    sources: { overture: ovt.release, alltheplaces: atp ? atp.run : null, foursquare: fsq ? fsq.date : null },
+    sources: metaSources,
   };
-  // Written beside and renamed into place, like everything else: a reader never sees half a file.
   const currentFile = path.join(opts.out, 'search', 'current.json');
   fs.writeFileSync(`${currentFile}.part`, `${JSON.stringify(current, null, 2)}\n`);
   fs.renameSync(`${currentFile}.part`, currentFile);

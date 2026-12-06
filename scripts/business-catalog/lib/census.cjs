@@ -165,6 +165,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
         count(*) FILTER (WHERE is_live_business AND NOT is_shared_ps_extra)::BIGINT AS distinct_locations,
         count(*) FILTER (WHERE is_closed)::BIGINT AS closed,
         count(*) FILTER (WHERE is_not_commercial)::BIGINT AS not_commercial,
+        count(*) FILTER (WHERE is_individual_credential)::BIGINT AS individual_credentials,
         count(*) FILTER (WHERE is_extra_practitioner)::BIGINT AS practitioners,
         count(*) FILTER (WHERE is_shared_ps_extra)::BIGINT AS shared_ps_extra
       FROM final_classified
@@ -179,6 +180,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
         coalesce(k.distinct_locations, 0) AS distinct_locations,
         coalesce(k.closed, 0) AS closed,
         coalesce(k.not_commercial, 0) AS not_commercial,
+        coalesce(k.individual_credentials, 0) AS individual_credentials,
         coalesce(k.practitioners, 0) AS practitioners,
         coalesce(k.shared_ps_extra, 0) AS shared_ps_extra,
         c.employer, c.nonemployer, c.nonemployer_entities, c.nonemployer_sole_prop
@@ -188,8 +190,16 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
     ) TO ${literal(stateOut)} (FORMAT JSON);
 
     -- 3. Census county polygons + benchmarks (2023).
+    -- Explode multipolygons with ST_Dump so antimeridian counties (Aleutians West, AK: [-179, +179]) do not produce
+    -- world-wide MBRs that force every continental US point to test 13,800 vertices (~834s -> ~5s nationwide).
+    CREATE TABLE _county_meta AS
+      SELECT s.GEOID AS geoid, f.state, s.NAMELSAD AS name
+      FROM ST_Read(${literal(paths.counties_shp)}) s
+      JOIN _fips_state f ON f.fips = s.STATEFP
+      ${stateFilter ? `WHERE f.state IN (${states.map(literal).join(', ')})` : ''};
+
     CREATE TABLE _county_polys AS
-      SELECT s.GEOID AS geoid, f.state, s.NAMELSAD AS name, s.geom
+      SELECT s.GEOID AS geoid, f.state, unnest(ST_Dump(s.geom)).geom AS geom
       FROM ST_Read(${literal(paths.counties_shp)}) s
       JOIN _fips_state f ON f.fips = s.STATEFP
       ${stateFilter ? `WHERE f.state IN (${states.map(literal).join(', ')})` : ''};
@@ -248,7 +258,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
 
     CREATE TABLE _single_county_state AS
       SELECT state, any_value(geoid) AS geoid
-      FROM _county_polys
+      FROM _county_meta
       GROUP BY state
       HAVING count(*) = 1;
 
@@ -263,7 +273,9 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
     COPY (
       SELECT
         count(*) FILTER (WHERE geoid IS NOT NULL)::BIGINT AS assigned,
-        count(*) FILTER (WHERE geoid IS NULL)::BIGINT AS unassigned
+        count(*) FILTER (WHERE geoid IS NULL)::BIGINT AS unassigned,
+        count(*) FILTER (WHERE is_live_business AND geoid IS NOT NULL)::BIGINT AS live_assigned,
+        count(*) FILTER (WHERE is_live_business AND geoid IS NULL)::BIGINT AS live_unassigned
       FROM _row_co
     ) TO ${literal(assignOut)} (FORMAT JSON);
 
@@ -285,7 +297,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
         coalesce(k.distinct_locations, 0) AS distinct_locations,
         coalesce(e.employer, 0) AS employer,
         coalesce(n.nonemployer, 0) AS nonemployer
-      FROM _county_polys p
+      FROM _county_meta p
       LEFT JOIN _cat_co k USING (geoid)
       LEFT JOIN _census_co_emp e USING (geoid)
       LEFT JOIN _census_co_nonemp n USING (geoid)
@@ -294,7 +306,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
 
     DROP TABLE _cat_co; DROP TABLE _row_co; DROP TABLE _single_county_state; DROP TABLE _city_county; DROP TABLE _zip_county;
     DROP TABLE _row_co_pass1; DROP TABLE _cell_county; DROP TABLE _cells;
-    DROP TABLE _census_co_nonemp; DROP TABLE _census_co_emp; DROP TABLE _county_polys;
+    DROP TABLE _census_co_nonemp; DROP TABLE _census_co_emp; DROP TABLE _county_polys; DROP TABLE _county_meta;
     DROP TABLE _cat_st; DROP TABLE _census_st; DROP TABLE _census_st_nonemp; DROP TABLE _census_st_emp;
     DROP TABLE _fips_state;
   `);
@@ -312,6 +324,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
     distinct_commercial_locations: 0,
     closed: 0,
     not_commercial: 0,
+    individual_credentials: 0,
     practitioner_listings: 0,
     shared_phone_street_extra: 0,
     census_employer: 0,
@@ -329,6 +342,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
       distinct_locations: r.distinct_locations,
       closed: r.closed,
       not_commercial: r.not_commercial,
+      individual_credentials: r.individual_credentials || 0,
       practitioners: r.practitioners,
       employer: r.employer,
       nonemployer: r.nonemployer,
@@ -345,6 +359,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
     totals.distinct_commercial_locations += r.distinct_locations;
     totals.closed += r.closed;
     totals.not_commercial += r.not_commercial;
+    totals.individual_credentials += r.individual_credentials || 0;
     totals.practitioner_listings += r.practitioners;
     totals.shared_phone_street_extra += r.shared_ps_extra;
     totals.census_employer += r.employer;
@@ -385,6 +400,8 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
     counties_in_scope: countyRows.length,
     rows_assigned_county: assign.assigned,
     rows_unassigned_county: assign.unassigned,
+    live_assigned_county: assign.live_assigned ?? assign.assigned,
+    live_unassigned_county: assign.live_unassigned ?? assign.unassigned,
     min_per_all: countyRatios[0] || null,
     median_per_all: medianCounty ? medianCounty.per_all : null,
     max_per_all: countyRatios.length ? countyRatios[countyRatios.length - 1] : null,
@@ -393,7 +410,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
   log(`census coverage: live ${totals.live_businesses} (${(totals.per_all * 100).toFixed(1)}% of ${totals.census_total} Census businesses; `
     + `${totals.per_employer}x of ${totals.census_employer} employers), `
     + `ex-practitioners ${totals.live_excluding_practitioners} (${(totals.ex_practitioners_per_all * 100).toFixed(1)}%), `
-    + `${countySummary.counties_in_scope} counties (${assign.unassigned} unassigned) in ${Math.round((Date.now() - started) / 1000)} s`);
+    + `${countySummary.counties_in_scope} counties (${countySummary.live_unassigned_county} live unassigned) in ${Math.round((Date.now() - started) / 1000)} s`);
 
   return {
     definition: COVERAGE_DEFINITION,
