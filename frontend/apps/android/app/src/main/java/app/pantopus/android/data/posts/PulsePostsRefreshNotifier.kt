@@ -21,11 +21,26 @@ class PulsePostsRefreshNotifier
         private val _ticks = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         val ticks: SharedFlow<Unit> = _ticks.asSharedFlow()
 
+        private val _created = MutableSharedFlow<CreatedPost>(extraBufferCapacity = 4)
+
+        /** Newly created posts with their shown coordinates when present, so Pulse can spotlight and frame them. */
+        val created: SharedFlow<CreatedPost> = _created.asSharedFlow()
+
         /** The latest ended-or-restored change per post, in the order they happened. */
         private val postEvents = LinkedHashMap<String, PostEvent>()
         private var lastSequence = 0L
 
         fun notifyPostsDidChange() {
+            _ticks.tryEmit(Unit)
+        }
+
+        /** A new post was just published: refresh feeds and let the Pulse map bring it into view when placed. */
+        fun notifyPostCreated(
+            postId: String,
+            latitude: Double? = null,
+            longitude: Double? = null,
+        ) {
+            _created.tryEmit(CreatedPost(postId = postId, latitude = latitude, longitude = longitude))
             _ticks.tryEmit(Unit)
         }
 
@@ -57,5 +72,12 @@ class PulsePostsRefreshNotifier
             val sequence: Long,
             val postId: String,
             val ended: Boolean,
+        )
+
+        /** One post just created, with its coordinates when placed. */
+        data class CreatedPost(
+            val postId: String,
+            val latitude: Double? = null,
+            val longitude: Double? = null,
         )
     }

@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.feed.reinvented
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentGuessSpotDto
 import app.pantopus.android.data.api.models.moments.MomentRingDto
 import app.pantopus.android.data.api.models.plans.PlanPinDto
@@ -10,9 +11,15 @@ import app.pantopus.android.data.api.models.reinvented.ReinventedKeptDto
 import app.pantopus.android.data.api.models.reinvented.ReinventedMarkDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.location.LocationProvider
 import app.pantopus.android.data.location.UserCoordinate
+import app.pantopus.android.data.moments.MomentPosting
+import app.pantopus.android.data.moments.MomentPostingOutcome
+import app.pantopus.android.data.moments.MomentsPosting
+import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.plans.PlanLocationResolver
+import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.data.pulse.ReinventedPoint
@@ -139,9 +146,31 @@ class ReinventedMapViewModel
         private val repository: ReinventedRepository,
         private val location: LocationProvider,
         private val places: PlanLocationResolver,
+        internal val posting: MomentsPosting,
+        private val moments: MomentsRepository,
+        private val postsRefresh: PulsePostsRefreshNotifier,
+        private val auth: AuthRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow(ReinventedMapState())
         val state: StateFlow<ReinventedMapState> = _state.asStateFlow()
+
+        /** Moments currently uploading, checking or failed, drawn on the map right away. */
+        val postings: StateFlow<List<MomentPosting>> = posting.posts
+
+        private val _postingMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+        /** Short notices when a Moment finishes uploading ("Your Moment is live...", or held for review). */
+        val postingMessages: SharedFlow<String> = _postingMessages.asSharedFlow()
+
+        private val _spotlightId = MutableStateFlow<String?>(null)
+
+        /** Newly published Moment or Post id kept standalone and emphasized briefly so it never hides in a cluster. */
+        val spotlightId: StateFlow<String?> = _spotlightId.asStateFlow()
+        private var spotlightClear: Job? = null
+        private var lastPostedPinId: String? = null
+
+        val viewerId: String? get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
+        val viewerAvatarUrl: String? get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.avatarUrl
 
         private val _flight = MutableStateFlow<ReinventedFlight?>(null)
 
@@ -193,6 +222,64 @@ class ReinventedMapViewModel
             } else {
                 findStart()
             }
+            observePublishing()
+        }
+
+        private fun observePublishing() {
+            val ensureNow: () -> Unit = {
+                if (_state.value.time == "tonight" || _state.value.time == "weekend") {
+                    pickTime(ReinventedMapState.DEFAULT_TIME, persist = false)
+                }
+            }
+            val spotlight: (String) -> Unit = { id ->
+                ensureNow()
+                _spotlightId.value = id
+                spotlightClear?.cancel()
+                spotlightClear =
+                    viewModelScope.launch {
+                        delay(SPOTLIGHT_MS)
+                        if (_spotlightId.value == id) _spotlightId.value = null
+                    }
+            }
+            val frame: (Double?, Double?) -> Unit = { lat, lng ->
+                ensureNow()
+                if (lat != null && lng != null) {
+                    val point = ReinventedPoint(lat, lng)
+                    firstLook.moved()
+                    if (box.needsFrame(point)) flyTo(point, zoomIn = true)
+                }
+            }
+            viewModelScope.launch {
+                posting.posts.collect { list ->
+                    val newest = list.lastOrNull { it.latitude != null && it.longitude != null } ?: return@collect
+                    if (newest.momentId != lastPostedPinId) {
+                        lastPostedPinId = newest.momentId
+                        frame(newest.latitude, newest.longitude)
+                    }
+                }
+            }
+            viewModelScope.launch {
+                posting.outcomes.collect { outcome ->
+                    when (outcome) {
+                        is MomentPostingOutcome.Held -> _postingMessages.tryEmit(HELD_NOTICE)
+                        is MomentPostingOutcome.Live -> {
+                            outcome.moment.liveNotice()?.let(_postingMessages::tryEmit)
+                            spotlight(outcome.moment.id)
+                            frame(outcome.moment.latitude, outcome.moment.longitude)
+                        }
+                    }
+                    refresh()
+                }
+            }
+            viewModelScope.launch { moments.changes.collect { refresh() } }
+            viewModelScope.launch {
+                postsRefresh.created.collect { created ->
+                    spotlight(created.postId)
+                    frame(created.latitude, created.longitude)
+                    refresh()
+                }
+            }
+            viewModelScope.launch { postsRefresh.ticks.collect { refresh() } }
         }
 
         /**
@@ -403,11 +490,18 @@ class ReinventedMapViewModel
                             it
                         }
                     }
+                    posting.posts.value
+                        .filter { it.stage == MomentPosting.Stage.DONE }
+                        .forEach { done ->
+                            if (items.any { it.containsMoment(done.momentId) }) posting.markShown(done.momentId)
+                        }
                 }
         }
 
         private companion object {
             const val SETTLE_MS = 350L
+            const val SPOTLIGHT_MS = 20_000L
+            const val HELD_NOTICE = "Your Moment is waiting for a quick review before it shows."
 
             /** How long the map waits for the phone's fix when it has no Home to open on (the iPhone's 3 seconds). */
             const val START_FIX_MS = 3_000L
@@ -427,6 +521,32 @@ private fun ReinventedPoint.near(other: ReinventedPoint): Boolean =
     abs(latitude - other.latitude) + abs(longitude - other.longitude) < NEAR_DEGREES
 
 private const val NEAR_DEGREES = 0.001
+private const val WIDE_FRAME_SPAN_DEGREES = 0.35
+
+/** True when [point] sits outside the current map box or the map is zoomed far out. */
+private fun ReinventedBox?.needsFrame(point: ReinventedPoint): Boolean {
+    val area = this ?: return false
+    val outside = point.latitude !in area.south..area.north || point.longitude !in area.west..area.east
+    val tooWide = (area.north - area.south) > WIDE_FRAME_SPAN_DEGREES || (area.east - area.west) > WIDE_FRAME_SPAN_DEGREES
+    return outside || tooWide
+}
+
+private fun MomentDto.liveNotice(): String? {
+    val shows = "It shows for ${if (hours == 1) "1 hour" else "$hours hours"}."
+    val part = series
+    return when {
+        part == null -> "Your Moment is live. $shows"
+        part.index == part.count -> "Your video is live. $shows"
+        else -> null
+    }
+}
+
+private fun ReinventedMapItem.containsMoment(momentId: String): Boolean =
+    when (this) {
+        is ReinventedMapItem.Ring -> ring.moments.any { it.id == momentId }
+        is ReinventedMapItem.Kept -> kept.moment.id == momentId
+        is ReinventedMapItem.Mark, is ReinventedMapItem.Ticket -> false
+    }
 
 /**
  * A read that failed for want of the server (no connection, a timeout, a 5xx) is asked once more after a short wait; a

@@ -1028,6 +1028,8 @@ public final class PulseComposeViewModel {
         do {
             let postId: String?
             var createdVisibility: String?
+            var createdLatitude: Double?
+            var createdLongitude: Double?
             // A Connections post isn't in the Nearby feed (nor, being yours, in Connections): the toast says where it went.
             var postedToConnections = false
             if let editingPostId {
@@ -1044,6 +1046,8 @@ public final class PulseComposeViewModel {
                 )
                 postId = response.postId
                 createdVisibility = request.visibility
+                createdLatitude = request.latitude ?? request.gpsLatitude
+                createdLongitude = request.longitude ?? request.gpsLongitude
                 postedToConnections = request.visibility == "connections"
             } else {
                 var request = buildRequest()
@@ -1051,6 +1055,8 @@ public final class PulseComposeViewModel {
                 let response: PostCreateResponse = try await createPost(request)
                 postId = response.postId
                 createdVisibility = request.visibility
+                createdLatitude = request.latitude ?? request.gpsLatitude
+                createdLongitude = request.longitude ?? request.gpsLongitude
                 postedToConnections = request.visibility == "connections"
             }
             guard let postId, !postId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -1079,7 +1085,12 @@ public final class PulseComposeViewModel {
                     // A new create would reject edits to the already-saved draft.
                     retainSavedPost(postId, visibility: createdVisibility)
                     if createdVisibility != nil {
-                        createdAwaitingMedia = PulsePostCreated(postId: postId, toConnections: postedToConnections)
+                        createdAwaitingMedia = PulsePostCreated(
+                            postId: postId,
+                            toConnections: postedToConnections,
+                            latitude: createdLatitude,
+                            longitude: createdLongitude
+                        )
                     }
                     toast = ToastMessage(
                         text: wasEditing
@@ -1109,7 +1120,12 @@ public final class PulseComposeViewModel {
             // A post whose attachments needed a second try is new all the same: told as an edit, one for connections
             // stayed off the list on screen, as if it hadn't posted.
             let created = createdVisibility != nil
-                ? PulsePostCreated(postId: postId, toConnections: postedToConnections) : createdAwaitingMedia
+                ? PulsePostCreated(
+                    postId: postId,
+                    toConnections: postedToConnections,
+                    latitude: createdLatitude,
+                    longitude: createdLongitude
+                ) : createdAwaitingMedia
             if let created {
                 // A new post: the new Pulse opens the list it is in and says where it went.
                 PulsePostsRefresh.notifyPostCreated(created)

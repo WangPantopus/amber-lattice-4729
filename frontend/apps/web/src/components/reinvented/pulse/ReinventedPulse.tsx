@@ -14,6 +14,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type Infi
 import { BookOpen, ChevronDown, ChevronRight, LocateFixed, Map as MapGlyph, MapPin, Menu, Plus, Search, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { Post } from '@pantopus/api';
+import type { Moment } from '@pantopus/api/endpoints/moments';
 import { useMe } from '@/lib/me';
 import NotificationBell from '@/components/NotificationBell';
 import MessagesGlyph from '@/components/MessagesGlyph';
@@ -37,6 +38,7 @@ import ExploreView from './ExploreView';
 import AtlasView, { AtlasItem, dropFromAtlas } from './AtlasView';
 import AliveStrip from './AliveStrip';
 import KeptCard from './KeptCard';
+import SpotStack from './SpotStack';
 import CreateChooser, { type CreateKind } from './CreateChooser';
 import PostWindow from './PostWindow';
 import PostPane, { type PaneRead } from './PostPane';
@@ -249,6 +251,12 @@ export default function ReinventedPulse() {
   const [atlasPosts, setAtlasPosts] = useState(false);
   // Someone's kept Moment that has ended, opened from its pin: shown as its list row (KeptCard), never the live viewer.
   const [keptCard, setKeptCard] = useState<ListMoment | null>(null);
+  // Co-located posts/mixed items at one spot (e.g. sharing an approximate-area cell): pick any one from the stack.
+  const [spotPins, setSpotPins] = useState<Pin[] | null>(null);
+  // A Moment or Post just published by the viewer: kept standalone on top of clusters briefly so it never hides.
+  const [spotlight, setSpotlight] = useState<string | null>(null);
+  // A photo/video Moment whose automatic picture check ran past the upload wait: drawn pulsing and polled until live.
+  const [checkingPin, setCheckingPin] = useState<{ id: string; latitude: number; longitude: number } | null>(null);
   const [fly, setFly] = useState<FlyTarget | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
   const closeDial = useCallback(() => setScopeOpen(false), []);
@@ -262,14 +270,98 @@ export default function ReinventedPulse() {
   // A post was just made: the list it is in opens with it at its top. One sent to connections only is in Close circle,
   // one sent to people nearby in Around me; on the other list it was missing, as if it hadn't posted. Moved, the toast
   // says where it went. Kept in a ref so the listener below reads this render's reach.
-  const postedTo = useRef<(lists: FeedPostCreatedDetail['lists']) => void>(() => {});
+  const postedTo = useRef<(detail: FeedPostCreatedDetail | null) => void>(() => {});
+  const boxNow = useRef<{ box: Box | null; openBox: Box | null }>({ box: null, openBox: null });
+  const spotlightAndFrame = useRef<(id: string | null | undefined, lat: number | null | undefined, lng: number | null | undefined) => void>(() => {});
   useEffect(() => {
-    postedTo.current = (lists) => {
-      if (!lists || lists === reach) return;
-      changeReach(lists);
-      setToast(lists === 'close'
-        ? 'Posted to your connections. It’s here in Close circle.'
-        : 'Posted for people near you. It’s here in Around me.');
+    boxNow.current = { box, openBox };
+  });
+  useEffect(() => {
+    spotlightAndFrame.current = (id, latitude, longitude) => {
+      if (id) setSpotlight(id);
+      if (time === 'tonight' || time === 'weekend') setTimeRaw(DEFAULT_TIME);
+      if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+      if (view === 'atlas') setView('pulse');
+      if (reach === 'explore') changeReach('around');
+      const { box: curBox, openBox: curOpen } = boxNow.current;
+      const inside =
+        !!curOpen &&
+        latitude >= curOpen.south &&
+        latitude <= curOpen.north &&
+        longitude >= curOpen.west &&
+        longitude <= curOpen.east;
+      const tooWide = !!curBox && (curBox.north - curBox.south > 0.35 || curBox.east - curBox.west > 0.35);
+      if (!inside || tooWide) {
+        moved.current += 1;
+        setFly({ latitude, longitude, serial: Date.now() });
+        setRest((r) => (r === 'full' ? 'half' : r));
+      }
+    };
+  });
+  useEffect(() => {
+    if (!spotlight) return undefined;
+    const t = window.setTimeout(() => setSpotlight(null), 20_000);
+    return () => window.clearTimeout(t);
+  }, [spotlight]);
+  useEffect(() => {
+    if (!checkingPin) return undefined;
+    let active = true;
+    const controller = new AbortController();
+    const poll = async () => {
+      for (let attempt = 0; attempt < 30 && active; attempt += 1) {
+        await new Promise((r) => window.setTimeout(r, 2000));
+        if (!active) return;
+        try {
+          const res = await api.moments.read(checkingPin.id, controller.signal);
+          if (!active) return;
+          const m = res.moment;
+          if (m.state === 'checking') continue;
+          setCheckingPin(null);
+          void client.invalidateQueries({ queryKey: ['reinvented'] });
+          if (m.state === 'live') {
+            setToast('Your Moment is live.');
+            spotlightAndFrame.current(m.id, m.latitude ?? checkingPin.latitude, m.longitude ?? checkingPin.longitude);
+          } else if (m.state === 'held') {
+            setToast('Your Moment is waiting for a quick review before it shows.');
+          }
+          return;
+        } catch {
+          // Transient error: keep polling until the 60s cap.
+        }
+      }
+      if (active) setCheckingPin(null);
+    };
+    void poll();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [checkingPin, client]);
+  const onMomentPosted = useCallback(
+    (msg: string, posted?: Moment | null) => {
+      setToast(msg);
+      void client.invalidateQueries({ queryKey: ['reinvented'] });
+      if (!posted || posted.no_location) return;
+      if (typeof posted.latitude !== 'number' || typeof posted.longitude !== 'number') return;
+      if (posted.state === 'checking') {
+        setCheckingPin({ id: posted.id, latitude: posted.latitude, longitude: posted.longitude });
+        spotlightAndFrame.current(posted.id, posted.latitude, posted.longitude);
+      } else if (posted.state === 'live') {
+        spotlightAndFrame.current(posted.id, posted.latitude, posted.longitude);
+      }
+    },
+    [client],
+  );
+  useEffect(() => {
+    postedTo.current = (detail) => {
+      const lists = detail?.lists ?? null;
+      if (lists && lists !== reach) {
+        changeReach(lists);
+        setToast(lists === 'close'
+          ? 'Posted to your connections. It’s here in Close circle.'
+          : 'Posted for people near you. It’s here in Around me.');
+      }
+      spotlightAndFrame.current(detail?.postId, detail?.latitude, detail?.longitude);
     };
   });
   const [choosing, setChoosing] = useState(false);
@@ -288,7 +380,7 @@ export default function ReinventedPulse() {
     // A Post made in the composer is in the list and on the map at once, and the list it is in opens (postedTo).
     const posted = (event: Event) => {
       void client.invalidateQueries({ queryKey: ['reinvented'] });
-      postedTo.current((event as CustomEvent<FeedPostCreatedDetail | null>).detail?.lists ?? null);
+      postedTo.current((event as CustomEvent<FeedPostCreatedDetail | null>).detail ?? null);
     };
     window.addEventListener(PULSE_STUDIO_OPEN_EVENT, toStudio);
     window.addEventListener(FEED_POST_CREATED_EVENT, posted);
@@ -868,10 +960,10 @@ export default function ReinventedPulse() {
     },
     [router, saveBack, floating],
   );
-  // One window at a time: a Moment, a board or a kept card opened closes a post's window.
+  // One window at a time: a Moment, a board, a kept card or a spot stack opened closes a post's window.
   useEffect(() => {
-    if (viewing || boardOpen || keptCard) setPostWin(null);
-  }, [viewing, boardOpen, keptCard]);
+    if (viewing || boardOpen || keptCard || spotPins) setPostWin(null);
+  }, [viewing, boardOpen, keptCard, spotPins]);
   // A window keeps the kind it opened as, with its picture beside it or not. Whether the lists behind it hold the post
   // changes as the map moves or a filter is set: the window was then built again, back at its first place, and the
   // comment being written in it was lost.
@@ -1201,13 +1293,18 @@ export default function ReinventedPulse() {
   // ── The map's pins and the peek deck ──
   const openPin = useCallback(
     (pin: Pin, group?: Pin[]) => {
-      // A group at one spot opens as one run (2026-12-01: its circle said 3, the viewer had 1, and Next only paused): the lead's
-      // Moments, then the rest of the group's in the order it shows them. Pins that open elsewhere (a post, a plan, the
-      // reader's own kept Moment, someone's that has ended) stay out of the run, and a lead of those opens as before.
+      // A group at one spot: if every pin is a playable live Moment, play them as one run; when the stack holds posts
+      // or mixed types (e.g. sharing an approximate-area cell), open the spot stack so every item is reachable.
       if (group && group.length > 1) {
-        const lead = runOf(pin);
-        if (lead) {
-          setViewing({ id: lead.start, ids: [...new Set(group.flatMap((p) => runOf(p)?.ids ?? []))] });
+        const allMoments = group.every((p) => !!runOf(p));
+        if (allMoments) {
+          const lead = runOf(pin);
+          if (lead) {
+            setViewing({ id: lead.start, ids: [...new Set(group.flatMap((p) => runOf(p)?.ids ?? []))] });
+            return;
+          }
+        } else {
+          setSpotPins(group);
           return;
         }
       }
@@ -2357,6 +2454,8 @@ export default function ReinventedPulse() {
           coverKey={floating ? String(coverKey) : undefined}
           flyTo={fly}
           selected={selected}
+          spotlight={spotlight}
+          checkingPin={checkingPin}
           onBox={onBox}
           onPick={onPick}
           onMoving={onMoving}
@@ -2405,10 +2504,9 @@ export default function ReinventedPulse() {
           account={account}
           pinboardOf={addingPiece}
           onClose={() => setAddingPiece(null)}
-          onDone={(msg) => {
+          onDone={(msg, posted) => {
             setAddingPiece(null);
-            setToast(msg);
-            void client.invalidateQueries({ queryKey: ['reinvented'] });
+            onMomentPosted(msg, posted);
           }}
         />
       )}
@@ -2427,10 +2525,9 @@ export default function ReinventedPulse() {
           account={account}
           eyesOnFor={answering}
           onClose={() => setAnswering(null)}
-          onDone={(msg) => {
+          onDone={(msg, posted) => {
             setAnswering(null);
-            setToast(msg);
-            void client.invalidateQueries({ queryKey: ['reinvented'] });
+            onMomentPosted(msg, posted);
           }}
         />
       )}
@@ -2439,10 +2536,9 @@ export default function ReinventedPulse() {
           account={account}
           retakeOf={addingFrame}
           onClose={() => setAddingFrame(null)}
-          onDone={(msg) => {
+          onDone={(msg, posted) => {
             setAddingFrame(null);
-            setToast(msg);
-            void client.invalidateQueries({ queryKey: ['reinvented'] });
+            onMomentPosted(msg, posted);
           }}
         />
       )}
@@ -2476,11 +2572,10 @@ export default function ReinventedPulse() {
             // "Close without posting" gives the focus back to the "+" (the last walk: it went to the page).
             setTimeout(() => board.current?.querySelector<HTMLElement>('.rp-create')?.focus({ preventScroll: true }), 0);
           }}
-          onDone={(msg) => {
+          onDone={(msg, posted) => {
             setCreating(false);
             setStudioStart(null);
-            setToast(msg);
-            void client.invalidateQueries({ queryKey: ['reinvented'] });
+            onMomentPosted(msg, posted);
           }}
         />
       )}
@@ -2525,6 +2620,27 @@ export default function ReinventedPulse() {
         </div>
       )}
 
+      {spotPins && (
+        <CardFrame floating={floating} topInset={topInset} label={`${spotPins.length} at this spot`} onClose={() => setSpotPins(null)}>
+          <SpotStack
+            pins={spotPins}
+            now={now}
+            framed={floating}
+            momentRunCount={spotPins.flatMap((p) => runOf(p)?.ids ?? []).length}
+            onWatchMoments={() => {
+              const ids = [...new Set(spotPins.flatMap((p) => runOf(p)?.ids ?? []))];
+              const firstRun = spotPins.map(runOf).find(Boolean);
+              setSpotPins(null);
+              if (firstRun && ids.length) setViewing({ id: firstRun.start, ids });
+            }}
+            onSelect={(picked) => {
+              setSpotPins(null);
+              openPin(picked);
+            }}
+            onClose={() => setSpotPins(null)}
+          />
+        </CardFrame>
+      )}
       {keptCard && (
         <CardFrame floating={floating} topInset={topInset} label={`${keptCard.author?.name || 'Someone'}’s kept Moment`} onClose={closeKept}>
           <KeptCard

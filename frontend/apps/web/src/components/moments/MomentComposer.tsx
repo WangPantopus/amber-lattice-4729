@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { geo, moments } from '@pantopus/api';
-import type { Audience, Background, Hours, Location, NewMoment } from '@pantopus/api/endpoints/moments';
+import type { Audience, Background, Hours, Location, Moment, NewMoment } from '@pantopus/api/endpoints/moments';
 import type { MomentChatDraft } from '@pantopus/types';
 import { Camera, Check, Clock3, ImagePlus, LocateFixed, MapPin, Type, Users, X } from 'lucide-react';
 import { readCaptureMetadata, type CaptureMetadata } from '@/components/feed/composer/mediaLocation';
@@ -41,7 +41,7 @@ export default function MomentComposer({
    */
   draft?: MomentChatDraft | null;
   onClose(): void;
-  onDone(msg: string): void;
+  onDone(msg: string, posted?: Moment | null): void;
 }) {
   const [files, setFiles] = useState<File[]>([]),
     [index, setIndex] = useState(0),
@@ -274,7 +274,7 @@ export default function MomentComposer({
       setIndex((i) => i + 1);
       setBusy('');
       setError(msg + ' Review the next item.');
-    } else onDone(msg);
+    } else onDone(msg, result[result.length - 1] ?? null);
   }
   async function submit(retry?: Job) {
     if (submitting.current) return;

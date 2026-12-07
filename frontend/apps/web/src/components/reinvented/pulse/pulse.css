@@ -3234,3 +3234,157 @@
   padding: 4px 12px 8px;
   background: var(--rp-paper);
 }
+
+/* Pulsing ring for a freshly uploaded Moment still in automatic picture check. */
+.rp-ring-checking {
+  background: var(--rp-brand);
+  animation: rp-pulse 1.5s ease-out infinite;
+}
+/* Approximate-area post dot without a picture: soft halo instead of a crisp exact dot. */
+.rp-mark-area {
+  box-shadow: 0 1px 4px #0004, 0 0 0 6px #ffffff55;
+}
+
+/* "At this spot" stack for co-located Posts / mixed pins sharing an approximate-area cell or venue. */
+.rp-spot-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(15 23 42 / 36%);
+  padding: 12px;
+}
+.rp-spot-sheet {
+  width: min(440px, 100%);
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  border-radius: 20px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  box-shadow: 0 20px 50px rgb(0 0 0 / 28%);
+  padding: 14px;
+}
+.rp-spot-framed,
+.rp-spot-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 16px;
+}
+.rp-spot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.rp-spot-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.rp-spot-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--rp-muted);
+}
+.rp-spot-watch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: var(--rp-brand);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.rp-spot-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rp-spot-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border-radius: 12px;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  transition: background 0.15s ease;
+}
+.rp-spot-row:hover {
+  background: var(--rp-chip);
+}
+.rp-spot-thumb {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--rp-chip);
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+}
+.rp-spot-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rp-spot-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rp-spot-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.rp-spot-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--rp-chip);
+  font-size: 11px;
+  font-weight: 600;
+}
+.rp-spot-badge-alert {
+  background: var(--rp-live);
+  color: #fff;
+}
+.rp-spot-who {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-spot-when {
+  margin-left: auto;
+  flex: none;
+  color: var(--rp-muted);
+}
+.rp-spot-body {
+  font-size: 13px;
+  color: var(--rp-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

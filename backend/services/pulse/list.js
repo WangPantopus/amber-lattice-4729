@@ -512,7 +512,7 @@ async function listPage(userId, {
   studioInBox?.catch(() => {});
   // The Moments are read when the chip shows them, or on the first page to say whether `live` has any.
   const shownRead = shape.moments || firstPage
-    ? withKept(store.shownInBox(userId, boxAround(place.latitude, place.longitude, reachM)),
+    ? withKept(store.shownInBox(userId, boxAround(place.latitude, place.longitude, reachM), null, { allowWide: true }),
       store.shownKept(userId, { box: boxAround(place.latitude, place.longitude, reachM) })).then((entries) => entries
       .map((entry) => {
         const meters = haversineMeters(place.latitude, place.longitude, entry.point.latitude, entry.point.longitude);
@@ -703,7 +703,7 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   // With the time row (`time`), as the map draws them: the live ones, then the kept ones that ended (a live kept one is
   // a ring on the map).
   const keptRead = store.shownKept(userId, { box });
-  const momentsRead = withKept(store.shownInBox(userId, box), filters?.time
+  const momentsRead = withKept(store.shownInBox(userId, box, null, { allowWide: true }), filters?.time
     ? keptRead.then((kept) => kept.filter((entry) => store.momentState(entry.row) === 'ended')) : keptRead);
   // The page's Moments are among the `limit` nearest Moments after the cursor: they are made ready as soon as the
   // Moments are read, beside the posts' read, not after it (the opening time, as 6a's prepare).
@@ -717,18 +717,30 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   });
   const readyRead = prepare(userId, placedMomentsRead.then(({ listed }) => listed
     .filter((item) => afterKey(item.key, from?.key ?? null)).slice(0, limit)));
-  const [posts, { placed: placedMoments, listed }, filtered] = await Promise.all([
+  const boxPostOpts = {
+    userId, ...box, limit: MAP_CAP,
+    ...(filtersOf.FORWARD_TIMES.includes(filters?.time) ? { postType: 'event' } : {}),
+    // With the time row, read from before its start (Today's midnight is the place's own, never more than a day
+    // back; two days hold it anywhere): the filters' own time test below is the rule, this only spares older posts.
+    ...(BOX_READ_BACK_MS[filters?.time] ? { createdAfter: new Date(Date.now() - BOX_READ_BACK_MS[filters.time]).toISOString() } : {}),
+  };
+  const connectionsOnly = filters?.shared === 'connections';
+  const [placePosts, connectionPosts, { placed: placedMoments, listed }, filtered] = await Promise.all([
     // Tonight and This weekend on the time row keep only events: only events are read then, as the map reads them.
-    feedService.getMapFeed({
-      userId, surface: 'place', ...box, limit: MAP_CAP,
-      ...(filtersOf.FORWARD_TIMES.includes(filters?.time) ? { postType: 'event' } : {}),
-      // With the time row, read from before its start (Today's midnight is the place's own, never more than a day
-      // back; two days hold it anywhere): the filters' own time test below is the rule, this only spares older posts.
-      ...(BOX_READ_BACK_MS[filters?.time] ? { createdAfter: new Date(Date.now() - BOX_READ_BACK_MS[filters.time]).toISOString() } : {}),
-    }),
+    connectionsOnly ? [] : feedService.getMapFeed({ ...boxPostOpts, surface: 'place', allowWide: true }),
+    // Readable Connections-only posts (and the author's own) in the box, matching GET /api/reinvented/map.
+    feedService.getMapFeed({ ...boxPostOpts, surface: 'connections' }).catch(() => []),
     placedMomentsRead,
     filteredRead,
   ]);
+  const seenPostIds = new Set();
+  const posts = [];
+  for (const post of [...placePosts, ...connectionPosts]) {
+    if (!seenPostIds.has(post.id)) {
+      seenPostIds.add(post.id);
+      posts.push(post);
+    }
+  }
   const shape = filtered ? filtered.shape : CHIPS[chip];
   const placedPosts = posts.filter((post) => inBox(post, box));
   const all = [

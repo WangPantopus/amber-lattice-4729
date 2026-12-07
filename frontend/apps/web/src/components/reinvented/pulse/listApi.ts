@@ -152,6 +152,7 @@ export interface MapMark {
   latitude: number;
   longitude: number;
   heads_up: boolean;
+  area?: boolean;
   post: Post;
 }
 

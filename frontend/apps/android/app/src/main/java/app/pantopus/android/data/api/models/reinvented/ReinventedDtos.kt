@@ -127,6 +127,7 @@ data class ReinventedMarkDto(
     val latitude: Double,
     val longitude: Double,
     @Json(name = "heads_up") val headsUp: Boolean = false,
+    val area: Boolean = false,
     val post: FeedPost,
 )
 

@@ -18,6 +18,7 @@ import app.pantopus.android.data.moments.MomentsPlayback
 import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.posts.PostsRepository
+import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.data.pulse.ReinventedRepository
@@ -50,6 +51,7 @@ class ReinventedPulseViewModel
         private val location: LocationProvider,
         private val moments: MomentsRepository,
         posts: PostsRepository,
+        private val postsRefresh: PulsePostsRefreshNotifier,
         private val auth: AuthRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow(ReinventedPulseState())
@@ -89,6 +91,25 @@ class ReinventedPulseViewModel
 
         /** Where the phone is, when it already knows: the list asks around it, else around the person's home. */
         private var here: ReinventedPoint? = null
+
+        init {
+            viewModelScope.launch {
+                moments.changes.collect {
+                    if (_firstPage.value) {
+                        refresh()
+                        readStrip()
+                    }
+                }
+            }
+            viewModelScope.launch {
+                postsRefresh.ticks.collect {
+                    if (_firstPage.value) {
+                        refresh()
+                        readStrip()
+                    }
+                }
+            }
+        }
 
         fun dismissToast() {
             _toast.value = null

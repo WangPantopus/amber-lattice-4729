@@ -45,10 +45,11 @@ public struct ReinventedMarkDTO: Decodable, Sendable, Hashable, Identifiable {
     public let latitude: Double
     public let longitude: Double
     public let headsUp: Bool
+    public let area: Bool
     public let post: FeedPostDTO
 
     private enum CodingKeys: String, CodingKey {
-        case id, latitude, longitude, post
+        case id, latitude, longitude, area, post
         case headsUp = "heads_up"
     }
 
@@ -58,6 +59,7 @@ public struct ReinventedMarkDTO: Decodable, Sendable, Hashable, Identifiable {
         latitude = try c.decode(Double.self, forKey: .latitude)
         longitude = try c.decode(Double.self, forKey: .longitude)
         headsUp = (try? c.decodeIfPresent(Bool.self, forKey: .headsUp)) ?? false
+        area = (try? c.decodeIfPresent(Bool.self, forKey: .area)) ?? false
         post = try c.decode(FeedPostDTO.self, forKey: .post)
     }
 }

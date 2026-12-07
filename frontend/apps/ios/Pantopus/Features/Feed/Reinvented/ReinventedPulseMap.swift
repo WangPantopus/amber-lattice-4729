@@ -62,6 +62,11 @@ final class ReinventedMapModel {
         didSet { if focused != oldValue { regroup() } }
     }
 
+    /// A newly published Moment or Post id kept standalone above clusters briefly (`ReinventedPulsePosting`).
+    var spotlightId: String? {
+        didSet { if spotlightId != oldValue { regroup() } }
+    }
+
     /// PHASE-6 L: the pins as drawn, those that overlap at this zoom as one group, worked out when the map rests.
     private(set) var groups: [ReinventedPinGroup] = []
     /// The groups whose pins draw their pictures: the 40 nearest the map's middle; the rest show faces.
@@ -163,10 +168,21 @@ final class ReinventedMapModel {
         reading = Task { [weak self] in await self?.read() }
     }
 
-    /// Reads the box again (a kept Moment deleted for good).
+    /// Reads the box again (a kept Moment deleted for good, or a new Moment/Post published).
     func reread() {
         reading?.cancel()
         reading = Task { [weak self] in await self?.read() }
+    }
+
+    /// Reads the box again and waits for the answer before clearing an optimistic posting ring.
+    func rereadAndAwait() async {
+        reading?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await read()
+        }
+        reading = task
+        await task.value
     }
 
     /// The filters changed: the map reads again with them.
@@ -278,7 +294,13 @@ final class ReinventedMapModel {
         if let region, mapSize.width > 0, mapSize.height > 0 {
             let apart = (region.span.latitudeDelta * 76 / Double(mapSize.height), region.span.longitudeDelta * 76 / Double(mapSize.width))
             let alone = focused == stack ? nil : focused
-            made = ReinventedPinGroup.make(items, apart: apart, alone: alone, closeZoom: region.span.latitudeDelta < 0.08)
+            made = ReinventedPinGroup.make(
+                items,
+                apart: apart,
+                alone: alone,
+                spotlight: spotlightId,
+                closeZoom: region.span.latitudeDelta < 0.08
+            )
         } else {
             made = items.map { ReinventedPinGroup(lead: $0, members: [$0]) }
         }
@@ -318,6 +340,13 @@ final class ReinventedMapModel {
 struct ReinventedPulseMap: View {
     let model: ReinventedMapModel
     let onOpen: (ReinventedMapModel.Item, [ReinventedMapModel.Item]) -> Void
+    @State private var uploads = MomentsUploader.shared
+    @Environment(AuthManager.self) private var auth
+
+    private var me: MomentAuthorDTO? {
+        guard case let .signedIn(user) = auth.state else { return nil }
+        return MomentAuthorDTO(me: user)
+    }
 
     var body: some View {
         // Zoomed far out, the satellite globe you can turn, as today's Pulse and Moments maps (`MapGlobe`; founder,
@@ -329,6 +358,23 @@ struct ReinventedPulseMap: View {
             ForEach(model.groups) { group in
                 Annotation("", coordinate: group.lead.coordinate, anchor: .bottom) {
                     pin(group)
+                }
+            }
+            if !model.atlas {
+                ForEach(uploads.postings.filter { !$0.noLocation && uploads.showsPin($0) }) { posting in
+                    Annotation(
+                        "",
+                        coordinate: CLLocationCoordinate2D(latitude: posting.latitude, longitude: posting.longitude),
+                        anchor: MomentRingPin.anchor
+                    ) {
+                        MomentsPostingPinButton(
+                            posting: posting,
+                            me: me,
+                            onRetry: uploads.retry,
+                            onDiscard: uploads.discard
+                        )
+                    }
+                    .annotationTitles(.hidden)
                 }
             }
             ReinventedBeamsContent(beams: model.atlas ? [] : ReinventedLivingMap.shared.beams, night: ReinventedLivingMap.shared.night)
@@ -359,7 +405,8 @@ struct ReinventedPulseMap: View {
 
     @ViewBuilder
     private func pin(_ group: ReinventedPinGroup) -> some View {
-        let drawn = ReinventedMapPin(lead: group, focused: model.focused == group.id, pictures: model.picturing.contains(group.id))
+        let lit = model.focused == group.id || group.lead.matches(spotlight: model.spotlightId)
+        let drawn = ReinventedMapPin(lead: group, focused: lit, pictures: model.picturing.contains(group.id))
         if group.count > 1 {
             drawn
                 .scaleEffect(group.clusterScale, anchor: .bottom)

@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { geo, moments, penNames, posts as postsApi, upload } from '@pantopus/api';
 import { post } from '@pantopus/api/client';
-import type { Audience, Background, Hours, Location, NewMoment, Preview } from '@pantopus/api/endpoints/moments';
+import type { Audience, Background, Hours, Location, Moment, NewMoment, Preview } from '@pantopus/api/endpoints/moments';
 import type { FeedComposerDraft } from '@/lib/feedComposerEvents';
 import type { MomentChatDraft } from '@pantopus/types';
 import {
@@ -258,7 +258,7 @@ export default function Studio({
    */
   startWith?: FeedComposerDraft | null;
   onClose(): void;
-  onDone(msg: string): void;
+  onDone(msg: string, posted?: Moment | null): void;
   /** The server said the switch is off for this person (CONTRACT §1): today's composer takes over with these words. */
   onSwitchedOff?(words: MomentChatDraft): void;
   /** Adding a frame to a Retake (CONTRACT 8e): its first picture shows as a ghost to line up with. */
@@ -1316,7 +1316,7 @@ export default function Studio({
       setBoardPrompt('');
       setBusy('');
       setError(said + (step ? ` Review step ${step.index + 1}.` : ' Review the next item.'));
-    } else onDone(said);
+    } else onDone(said, result[result.length - 1] ?? null);
   }
   /**
    * The picture as it goes up, as the author composed it on the first screen (PHASE-5 A, CONTRACT 10c). A photo left as

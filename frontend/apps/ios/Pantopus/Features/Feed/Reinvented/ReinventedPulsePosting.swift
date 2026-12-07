@@ -1,0 +1,177 @@
+//
+//  ReinventedPulsePosting.swift
+//  Pantopus
+//
+//  Connects `MomentsUploader` to the reinvented Pulse tab: brings newly started or live Moments into view,
+//  spotlights newly posted pins above clusters so they never disappear behind older pins, refreshes map, list
+//  and strip as soon as an upload finishes, and clears the optimistic posting ring only after the real ring lands.
+//
+
+import CoreLocation
+import MapKit
+import SwiftUI
+
+extension ReinventedMapModel.Item {
+    /// The viewer's own Moment or Post published in the last 15 minutes: leads its cluster so it never hides.
+    func isFreshOwn(at now: Date) -> Bool {
+        guard now.timeIntervalSince(newest) <= 15 * 60 else { return false }
+        switch self {
+        case let .ring(ring): return ring.mine
+        case let .mark(mark): return mark.post.viewerIsAuthor
+        case .kept, .ticket: return false
+        }
+    }
+
+    /// Matches a spotlighted Moment or Post id (just published by the viewer).
+    func matches(spotlight: String?) -> Bool {
+        guard let spotlight else { return false }
+        switch self {
+        case let .ring(ring): return ring.moments.contains { $0.id == spotlight }
+        case let .mark(mark): return mark.post.id == spotlight
+        case let .kept(kept): return kept.moment.id == spotlight
+        case .ticket: return false
+        }
+    }
+}
+
+extension ReinventedMapModel {
+    /// Spotlights a newly published Moment or Post above clusters for 20 seconds.
+    func spotlight(_ id: String?) {
+        if time == "tonight" || time == "weekend" {
+            pick(time: Self.defaultTime, persist: false)
+        }
+        guard let id, !id.isEmpty else { return }
+        spotlightId = id
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            guard let self, spotlightId == id else { return }
+            spotlightId = nil
+        }
+    }
+
+    /// Flies (and zooms in when zoomed far out) so `coordinate` is comfortably visible in view.
+    func bringIntoView(_ coordinate: CLLocationCoordinate2D, into open: ReinventedMapBox? = nil) {
+        let tooWide: Bool = if let region = shownRegion {
+            region.span.latitudeDelta > 0.35 || region.span.longitudeDelta > 0.35
+        } else {
+            true
+        }
+        let visible: Bool = if let open {
+            coordinate.latitude >= open.south && coordinate.latitude <= open.north &&
+                coordinate.longitude >= open.west && coordinate.longitude <= open.east
+        } else if let region = shownRegion {
+            abs(coordinate.latitude - region.center.latitude) <= region.span.latitudeDelta * 0.4 &&
+                abs(coordinate.longitude - region.center.longitude) <= region.span.longitudeDelta * 0.4
+        } else {
+            false
+        }
+        guard !visible || tooWide else { return }
+        let span = if let current = shownRegion?.span, !tooWide {
+            current
+        } else {
+            MKCoordinateSpan(latitudeDelta: 0.035, longitudeDelta: 0.035)
+        }
+        let target = MKCoordinateRegion(center: coordinate, span: span)
+        let centre = open?.centre(putting: coordinate, in: target) ?? coordinate
+        fly(MKCoordinateRegion(center: centre, span: span))
+    }
+}
+
+/// Observes `MomentsUploader` on the reinvented Pulse tab: frames newly posted Moments, refreshes map/list/strip
+/// once upload + picture check settle, clears live posting rings without flicker, and shows the live status pill.
+struct ReinventedMomentPostingHost: ViewModifier {
+    let model: ReinventedPulseModel
+    let map: ReinventedMapModel
+    let strip: ReinventedStripModel
+    let firstLook: ReinventedFirstLook
+    @Binding var inAtlas: Bool
+    @Binding var height: ReinventedPulseView.Height
+    let topOffset: CGFloat
+
+    @State private var uploads = MomentsUploader.shared
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: uploads.postings.first?.id) { _, _ in
+                guard let first = uploads.postings.first, !first.noLocation else { return }
+                prepareForSpot()
+                map.bringIntoView(CLLocationCoordinate2D(latitude: first.latitude, longitude: first.longitude))
+            }
+            .onChange(of: uploads.finished) { _, _ in
+                handleFinished()
+            }
+            .overlay(alignment: .top) {
+                if let note = uploads.liveNote ?? uploads.plainNote ?? uploads.notice {
+                    ReinventedMomentLivePill(text: note, confirms: uploads.liveNote != nil)
+                        .padding(.top, topOffset + Spacing.s2)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .task(id: note) {
+                            try? await Task.sleep(for: .seconds(4))
+                            if uploads.liveNote != nil { GuidanceCenter.shared.pend(.doneFirstMoment) }
+                            uploads.liveNote = nil
+                            uploads.plainNote = nil
+                            uploads.notice = nil
+                        }
+                }
+            }
+            .animation(.easeOut(duration: 0.25), value: uploads.liveNote ?? uploads.plainNote ?? uploads.notice)
+    }
+
+    private func prepareForSpot() {
+        firstLook.moved()
+        if map.time == "tonight" || map.time == "weekend" {
+            map.pick(time: ReinventedMapModel.defaultTime, persist: false)
+        }
+        if inAtlas {
+            inAtlas = false
+            map.show(atlas: false)
+        }
+        if height == .full { height = .half }
+    }
+
+    private func handleFinished() {
+        let spot = uploads.liveSpot
+        uploads.liveSpot = nil
+        let momentId = uploads.liveMomentId
+        uploads.liveMomentId = nil
+        if let spot {
+            prepareForSpot()
+            map.bringIntoView(spot)
+        }
+        if let momentId {
+            map.spotlight(momentId)
+        }
+        Task {
+            if model.reach == "explore" {
+                await model.pick(reach: "around", miles: model.miles)
+            }
+            async let mapDone: Void = map.rereadAndAwait()
+            async let listDone: Void = model.refresh(forgettingKept: true)
+            async let stripDone: Void = strip.read()
+            _ = await (mapDone, listDone, stripDone)
+            uploads.clearLive()
+        }
+    }
+}
+
+private struct ReinventedMomentLivePill: View {
+    let text: String
+    let confirms: Bool
+
+    var body: some View {
+        HStack(spacing: Spacing.s2) {
+            if confirms { Icon(.check, size: 16, strokeWidth: 2.75, color: Theme.Color.success) }
+            Text(text)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.Color.appText)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.vertical, 10)
+        .momentsGlass(Capsule())
+        .padding(.horizontal, Spacing.s6)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("reinventedPulse.liveNote")
+    }
+}

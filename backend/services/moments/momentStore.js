@@ -103,7 +103,9 @@ const FLYING_SPEED_MPS = 60;
 const LIVE_FOR_MS = 15 * 60 * 1000;
 const MAX_RINGS = 300;
 const MAX_MAP_ROWS = 2000;
-// A box wider than this (the whole state and beyond) shows no rings; the map asks again closer in.
+const WIDE_MAP_ROWS = 400;
+// A box wider than this (the whole state and beyond) shows no rings on legacy Moments reads; Pulse, reinvented reads a
+// bounded wide sample (`allowWide`) so live Moments never hit an empty cliff when zoomed out.
 const MAX_MAP_SPAN_DEGREES = 5;
 const REPORTS_TO_HOLD = 2;
 // How far back a viewer's reports hide Moments from them: the longest a Moment lasts, and a day more.
@@ -1015,9 +1017,12 @@ function sharedViewerReads(viewerId) {
 /**
  * The live Moments shown in the box that `viewerId` may see (blocks, mutes, audience) and hasn't reported, newest
  * first, each with the point everyone sees: [{ row, point }]. The map and the tab's dot both read this.
+ * When `allowWide` is true (Pulse, reinvented), boxes wider than MAX_MAP_SPAN_DEGREES read a bounded wide sample
+ * instead of returning empty, always including the viewer's own live Moments in view.
  */
-async function shownInBox(viewerId, { south, west, north, east }, shared = null) {
-  if (north - south > MAX_MAP_SPAN_DEGREES || east - west > MAX_MAP_SPAN_DEGREES) return [];
+async function shownInBox(viewerId, { south, west, north, east }, shared = null, { allowWide = false } = {}) {
+  const wide = north - south > MAX_MAP_SPAN_DEGREES || east - west > MAX_MAP_SPAN_DEGREES;
+  if (wide && !allowWide) return [];
   // An area pin's displayed point can be up to MAX_DISPLAY_OFFSET_DEGREES from its stored point: read the stored points
   // in a box that wide, on whole cells (so the rows read never depend on where an edge falls between stored points),
   // and keep the Moments whose displayed point is in view.
@@ -1026,7 +1031,8 @@ async function shownInBox(viewerId, { south, west, north, east }, shared = null)
     north: north + MAX_DISPLAY_OFFSET_DEGREES, east: east + MAX_DISPLAY_OFFSET_DEGREES,
   });
   const nowIso = new Date().toISOString();
-  const { data, error } = await supabaseAdmin.from('Post').select(MOMENT_SELECT)
+  const rowLimit = wide ? WIDE_MAP_ROWS : MAX_MAP_ROWS;
+  const baseQuery = () => supabaseAdmin.from('Post').select(MOMENT_SELECT)
     .eq('is_story', true)
     .gt('story_expires_at', nowIso)
     .is('archived_at', null)
@@ -1034,10 +1040,20 @@ async function shownInBox(viewerId, { south, west, north, east }, shared = null)
     .eq('post_metadata->moment->>state', 'live')
     .gte('latitude', read.south).lte('latitude', read.north)
     .gte('longitude', read.west).lte('longitude', read.east)
-    .order('created_at', { ascending: false })
-    .limit(MAX_MAP_ROWS);
+    .order('created_at', { ascending: false });
+  const { data, error } = await baseQuery().limit(rowLimit);
   if (error) throw new Error(`Failed to load Moments: ${error.message}`);
-  const rows = (data || []).filter((row) => momentState(row) === 'live');
+  let rawRows = data || [];
+  // If a dense or wide view hit the cap, still include the viewer's own live Moments in view so a newly posted Moment
+  // never vanishes behind global volume.
+  if (viewerId && rawRows.length >= rowLimit) {
+    const { data: ownData, error: ownError } = await baseQuery().eq('user_id', viewerId).limit(20);
+    if (!ownError && ownData?.length) {
+      const seenIds = new Set(rawRows.map((r) => r.id));
+      rawRows = [...ownData.filter((r) => !seenIds.has(r.id)), ...rawRows];
+    }
+  }
+  const rows = rawRows.filter((row) => momentState(row) === 'live');
   const [ctx, reported] = await Promise.all([
     viewerContext(viewerId, rows.map((r) => r.user_id), shared, rows),
     rows.length ? (shared ? shared.reported : reportedIds(viewerId)) : new Set(),
@@ -1091,9 +1107,12 @@ async function shownUnplaced(viewerId, shared = null) {
  * Live Moments in view as rings (CONTRACT GET /api/moments/map), newest first. `keep(row)`: only those Moments (the new
  * Pulse's `shared` filter), before they are grouped, so a ring holds and counts only what the filter keeps.
  */
-async function mapRings(viewerId, box, { keep = null } = {}) {
-  const shown = await shownInBox(viewerId, box);
-  return ringsOf(viewerId, keep ? shown.filter((entry) => keep(entry.row)) : shown);
+async function mapRings(viewerId, box, { keep = null, allowWide = false } = {}) {
+  const shown = await shownInBox(viewerId, box, null, { allowWide });
+  const wide = box.north - box.south > MAX_MAP_SPAN_DEGREES || box.east - box.west > MAX_MAP_SPAN_DEGREES;
+  return ringsOf(viewerId, keep ? shown.filter((entry) => keep(entry.row)) : shown, {
+    balanceBox: allowWide && wide ? box : null,
+  });
 }
 
 /**
@@ -1140,21 +1159,63 @@ function previewOf(newest, thumbs) {
 }
 
 /**
+ * Picks up to `max` entries across a wide box so one dense metro doesn't crowd out the rest of the map: priority
+ * entries (the viewer's own rings) are always kept first, then remaining entries round-robin newest per cell across a
+ * 10x10 grid over `box`.
+ */
+function pickRingsInBox(ranked, viewerId, balanceBox) {
+  if (ranked.length <= MAX_RINGS) return ranked;
+  const own = [];
+  const rest = [];
+  for (const entry of ranked) {
+    if (isOwn(entry.newest.row, viewerId)) own.push(entry);
+    else rest.push(entry);
+  }
+  if (!balanceBox || own.length >= MAX_RINGS) return [...own, ...rest].slice(0, MAX_RINGS);
+  const latSpan = Math.max(balanceBox.north - balanceBox.south, 1e-6);
+  const lngSpan = Math.max(balanceBox.east - balanceBox.west, 1e-6);
+  const cells = new Map();
+  for (const entry of rest) {
+    const p = entry.newest.point;
+    const gx = p.longitude == null ? 0 : Math.min(9, Math.max(0, Math.floor(((p.longitude - balanceBox.west) / lngSpan) * 10)));
+    const gy = p.latitude == null ? 0 : Math.min(9, Math.max(0, Math.floor(((p.latitude - balanceBox.south) / latSpan) * 10)));
+    const cellKey = `${gx},${gy}`;
+    if (!cells.has(cellKey)) cells.set(cellKey, []);
+    cells.get(cellKey).push(entry);
+  }
+  const picked = [...own];
+  const queues = [...cells.values()];
+  for (let depth = 0; picked.length < MAX_RINGS; depth += 1) {
+    let added = false;
+    for (const q of queues) {
+      if (depth < q.length) {
+        picked.push(q[depth]);
+        added = true;
+        if (picked.length >= MAX_RINGS) break;
+      }
+    }
+    if (!added) break;
+  }
+  return picked.sort((a, b) => Date.parse(shownAt(b.newest.row)) - Date.parse(shownAt(a.newest.row)));
+}
+
+/**
  * The rings of `shown` ([{ row, point }]) for `viewerId`. `keyOf` says which Moments share a ring (the map's: one per
  * person per spot); `previews: false` leaves the pin pictures out (rings that are never drawn as pins).
  */
-async function ringsOf(viewerId, shown, { keyOf = ringKey, previews = true } = {}) {
+async function ringsOf(viewerId, shown, { keyOf = ringKey, previews = true, balanceBox = null } = {}) {
   const groups = new Map();
   for (const { row, point } of shown) {
     const key = keyOf(row, point);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({ row, point });
   }
-  // The newest MAX_RINGS rings; only theirs are named and marked.
-  const kept = [...groups.entries()].map(([key, members]) => {
+  // The newest MAX_RINGS rings (always keeping the viewer's own, and spatially balanced on wide views).
+  const ranked = [...groups.entries()].map(([key, members]) => {
     members.sort((a, b) => Date.parse(shownAt(a.row)) - Date.parse(shownAt(b.row)));
     return { key, members, newest: members[members.length - 1] };
-  }).sort((a, b) => Date.parse(shownAt(b.newest.row)) - Date.parse(shownAt(a.newest.row))).slice(0, MAX_RINGS);
+  }).sort((a, b) => Date.parse(shownAt(b.newest.row)) - Date.parse(shownAt(a.newest.row)));
+  const kept = pickRingsInBox(ranked, viewerId, balanceBox);
   const [authors, marks, thumbs, heights] = await Promise.all([
     authorsFor(kept.map(({ newest }) => newest.row)),
     viewerMarks(viewerId, kept.flatMap(({ members }) => members.map(({ row }) => row.id))),

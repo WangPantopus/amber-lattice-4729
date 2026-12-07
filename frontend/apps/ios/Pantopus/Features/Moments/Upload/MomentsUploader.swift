@@ -2,18 +2,10 @@
 //  MomentsUploader.swift
 //  Pantopus
 //
-//  Posting a Moment keeps going after the Post sheet closes (board P5). The
-//  Moment itself is made while the sheet is still up (so "20 today" or "no
-//  connection" shows where the person can act); then its file goes up here
-//  with retries on a weak connection, and your ring on the map shows the
-//  progress ("Posting · 65%") until the Moment is live. The file goes up
-//  through a background session (`MomentsBackgroundUpload`), so it finishes
-//  with the app in the background or closed by the system. Each one waits in
-//  its own outbox folder, so an upload that didn't finish (the app swiped
-//  away, no connection for hours) picks up at the next launch (the server
-//  takes the same file again as a no-op). The files go once it's done.
-//  Away from the app the Lock Screen says the same (the posting card,
-//  `MomentsUploader+PostingCard`).
+//  Posting a Moment keeps going after the Post sheet closes (board P5): the
+//  Moment is made while the sheet is up, then its file uploads in the background
+//  (`MomentsBackgroundUpload`) with retries and Lock Screen progress. Each waits
+//  in its own outbox folder so interrupted uploads resume at the next launch.
 //
 
 import CoreLocation
@@ -47,12 +39,12 @@ final class MomentsUploader {
     private(set) var finished = 0
     /// A sentence for the map after a Moment couldn't post or waits for review; the map clears it once shown.
     var notice: String?
-    /// "Your Moment is live. It shows for 24 hours.": the map shows it for a few seconds, then clears it.
     var liveNote: String?
     /// A plain sentence for the same pill, without its check mark ("This Moment has ended." after a link to one).
     var plainNote: String?
-    /// Where the Moment that just went live is pinned: the map goes there when it's showing somewhere else.
+    /// Where the Moment that just went live is pinned, and its id for spotlighting above clusters.
     var liveSpot: CLLocationCoordinate2D?
+    var liveMomentId: String?
 
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var media: [String: MomentPreparedMedia] = [:]
@@ -242,6 +234,7 @@ final class MomentsUploader {
             }
             removeFiles(id)
             if state == .live, !quiet {
+                liveMomentId = momentId
                 if let posting = postings.first(where: { $0.id == id }), !posting.noLocation {
                     liveSpot = CLLocationCoordinate2D(latitude: posting.latitude, longitude: posting.longitude)
                 }
@@ -380,9 +373,7 @@ final class MomentsUploader {
 
     /// Sign-out: nothing of the last account's waits.
     func reset() {
-        for task in tasks.values {
-            task.cancel()
-        }
+        tasks.values.forEach { $0.cancel() }
         tasks = [:]
         media = [:]
         pickedUp = []
@@ -393,6 +384,7 @@ final class MomentsUploader {
         plainNote = nil
         liveNote = nil
         liveSpot = nil
+        liveMomentId = nil
         resumed = false
         if let root = try? Self.outboxRoot() { try? FileManager.default.removeItem(at: root) }
     }
@@ -467,6 +459,7 @@ extension MomentsUploader {
     /// A text card is live the moment it's made: the map says so and reads its rings again.
     func wentLive(_ moment: MomentDTO) {
         if moment.state == .scheduled { return waits(nil, shareAt: moment.sky.shareAt) }
+        liveMomentId = moment.id
         // A Moment with no location has no spot to bring into view.
         if !moment.noLocation { liveSpot = CLLocationCoordinate2D(latitude: moment.latitude, longitude: moment.longitude) }
         announceLive(hours: moment.hours)

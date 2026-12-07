@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -119,6 +120,14 @@ class MomentsPosting
 
         /** Moments that finished posting: the map reads the area again and says so. */
         val outcomes: SharedFlow<MomentPostingOutcome> = _outcomes.asSharedFlow()
+
+        /** Moment ids whose live ring is already shown by another map (such as Reinvented Pulse). */
+        private val shownOnMap = MutableStateFlow<Set<String>>(emptySet())
+
+        /** Tells the posting ring that the map already carries [momentId], so the placeholder clears without blinking. */
+        fun markShown(momentId: String) {
+            shownOnMap.update { it + momentId }
+        }
 
         /**
          * Starts uploading [file] for the Moment [moment], made a moment ago with `POST /api/moments`; [ready] is the video
@@ -256,6 +265,7 @@ class MomentsPosting
             prepared.clear()
             refused.clear()
             seriesParts.clear()
+            shownOnMap.value = emptySet()
             _posts.value = emptyList()
             MomentMedia.clear(context)
         }
@@ -471,8 +481,11 @@ class MomentsPosting
             if (!held && !waits) {
                 // The posting ring stands in until the map's own read brings the Moment's ring, so nothing blinks.
                 withTimeoutOrNull(RING_WAIT_MS) {
-                    repository.rings.first { rings -> rings.any { ring -> ring.mine && ring.moments.any { it.id == momentId } } }
+                    combine(repository.rings, shownOnMap) { rings, shown ->
+                        momentId in shown || rings.any { ring -> ring.mine && ring.moments.any { it.id == momentId } }
+                    }.first { it }
                 }
+                shownOnMap.update { it - momentId }
             }
             _posts.update { list -> list.filterNot { it.momentId == momentId } }
         }

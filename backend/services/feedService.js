@@ -2442,9 +2442,9 @@ async function loadMapPosts({
  * @returns {Promise<object[]>}
  */
 async function getMapFeed(opts) {
-  // A Place map reads at most the cap around the box's center. (The empty-map hint below searches
-  // wider, but it returns one displayed point, never a post.)
-  const box = opts.surface === 'connections' ? {} : capPlaceBox(opts);
+  // A Place map reads at most the cap around the box's center, unless the caller explicitly
+  // requests a bounded wide read (Pulse, reinvented: still strictly capped at `limit` rows).
+  const box = opts.surface === 'connections' || opts.allowWide ? {} : capPlaceBox(opts);
   const shown = await loadMapPosts({ ...opts, ...box });
   // 8. Enrich; this applies the response privacy, which puts each pin at its displayed point
   return enrichFeedPosts(shown.map(({ post }) => post), opts.userId);
