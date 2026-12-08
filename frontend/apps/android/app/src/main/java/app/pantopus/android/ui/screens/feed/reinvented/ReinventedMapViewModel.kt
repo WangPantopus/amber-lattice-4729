@@ -305,7 +305,6 @@ class ReinventedMapViewModel
                     coalesceRefresh(dest)
                 }
             }
-            viewModelScope.launch { postsRefresh.ticks.collect { coalesceRefresh(null) } }
         }
 
         /**

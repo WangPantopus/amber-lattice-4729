@@ -3249,12 +3249,13 @@
 .rp-spot-overlay {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  /* Over the list's sheet (500) and its chrome, as the post window is; clear of the phone's bottom tab bar (--fab-lift). */
+  z-index: 950;
   display: flex;
   align-items: flex-end;
   justify-content: center;
   background: rgb(15 23 42 / 36%);
-  padding: 12px;
+  padding: 12px 12px calc(12px + var(--fab-lift, 0px));
 }
 .rp-spot-sheet {
   width: min(440px, 100%);
@@ -3325,7 +3326,7 @@
   transition: background 0.15s ease;
 }
 .rp-spot-row:hover {
-  background: var(--rp-chip);
+  background: color-mix(in srgb, var(--rp-ink) 8%, transparent);
 }
 .rp-spot-thumb {
   flex: none;
@@ -3335,7 +3336,7 @@
   overflow: hidden;
   display: grid;
   place-items: center;
-  background: var(--rp-chip);
+  background: color-mix(in srgb, var(--rp-ink) 8%, transparent);
   font-size: 13px;
   font-weight: 700;
   color: var(--rp-ink);
@@ -3362,7 +3363,7 @@
   flex: none;
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--rp-chip);
+  background: color-mix(in srgb, var(--rp-ink) 8%, transparent);
   font-size: 11px;
   font-weight: 600;
 }

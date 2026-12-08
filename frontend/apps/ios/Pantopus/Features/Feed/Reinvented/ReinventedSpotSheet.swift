@@ -124,6 +124,7 @@ struct ReinventedSpotSheet: View {
                             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Color.primarySolid))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("reinventedPulse.spotSheet.watchAll")
                     }
                     ForEach(group.items) { item in
                         Button {
@@ -132,10 +133,13 @@ struct ReinventedSpotSheet: View {
                             ReinventedSpotRow(item: item)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("reinventedPulse.spotSheet.row.\(item.id)")
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s3)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("reinventedPulse.spotSheet")
             }
             .background(Theme.Color.appBg)
             .navigationTitle("\(group.items.count) at this spot")
@@ -224,7 +228,7 @@ private struct ReinventedSpotRow: View {
         case let .kept(kept):
             if let text = kept.moment.text, !text.isEmpty { return text }
             if let caption = kept.moment.caption, !caption.isEmpty { return caption }
-            return kept.moment.placeLabel ?? "Moment"
+            return kept.moment.placeLabel.isEmpty ? "Moment" : kept.moment.placeLabel
         case let .ticket(ticket):
             return ticket.areaLabel ?? "Local plan"
         }

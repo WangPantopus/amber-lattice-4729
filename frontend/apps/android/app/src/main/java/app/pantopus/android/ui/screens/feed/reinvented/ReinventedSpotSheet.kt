@@ -1,4 +1,5 @@
 @file:Suppress("MagicNumber")
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 
 package app.pantopus.android.ui.screens.feed.reinvented
 
@@ -32,6 +33,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -108,6 +111,7 @@ internal fun ReinventedSpotSheet(
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(bottom = Spacing.s4)
+                    .semantics { testTagsAsResourceId = true }
                     .testTag("reinventedPulse.spotSheet"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {

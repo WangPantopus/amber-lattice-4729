@@ -2,7 +2,7 @@
 //  ReinventedMapPins.swift
 //  Pantopus
 //
-//  PHASE-6 L picture-first pins and grid clustering (40 nearest load pictures at rest).
+//  PHASE-6 L picture-first pins (the founder, 11-28: "Yes, picture first") and grid clustering (40 nearest load pictures at rest).
 //
 
 import MapKit
@@ -193,7 +193,7 @@ struct ReinventedPinGroup: Identifiable, Equatable {
         struct Ranked {
             let item: ReinventedMapModel.Item
             let id: String
-            let freshOwn: Bool
+            let own: Int // 2: the spotlighted pin, 1: the viewer's own fresh one, 0: the rest
             let pictured: Bool
             let unseen: Bool
             let newest: Date
@@ -212,18 +212,18 @@ struct ReinventedPinGroup: Identifiable, Equatable {
             Ranked(
                 item: item,
                 id: item.id,
-                freshOwn: item.isFreshOwn(at: now),
+                own: item.matches(spotlight: spotlight) ? 2 : (item.isFreshOwn(at: now) ? 1 : 0),
                 pictured: item.look != .face,
                 unseen: item.unseen,
                 newest: item.newest,
-                joins: item.groups && item.id != alone && !item.matches(spotlight: spotlight),
+                joins: item.groups && item.id != alone,
                 cell: cellOf(item.coordinate)
             )
         }
         let ranked = keyed.sorted { first, second in
-            if first.freshOwn != second.freshOwn { return first.freshOwn }
-            if first.unseen != second.unseen { return first.unseen }
-            return first.newest != second.newest ? first.newest > second.newest : first.pictured && !second.pictured
+            if first.own != second.own { return first.own > second.own }
+            if first.pictured != second.pictured { return first.pictured }
+            return first.unseen != second.unseen ? first.unseen : first.newest > second.newest
         }
         var grid: [GridCell: [Int]] = [:]
         grid.reserveCapacity(ranked.count)

@@ -27,6 +27,7 @@ private struct MomentOutboxManifest: Codable {
     var series: String?
     var part: Int?
     var quiet: Bool?
+    var later: Bool?
 }
 
 @Observable
@@ -333,7 +334,8 @@ final class MomentsUploader {
                 picture: Self.picture(id, media: saved.media),
                 series: saved.series,
                 part: saved.part ?? 0,
-                quiet: saved.quiet ?? false
+                quiet: saved.quiet ?? false,
+                later: saved.later ?? false
             ))
             pickedUp.insert(id)
             run(id)
@@ -356,7 +358,8 @@ final class MomentsUploader {
             noLocation: posting.noLocation,
             series: posting.series,
             part: posting.part,
-            quiet: posting.quiet
+            quiet: posting.quiet,
+            later: posting.later
         )
         guard let data = try? JSONEncoder().encode(manifest) else { return }
         try? data.write(
@@ -383,8 +386,7 @@ final class MomentsUploader {
         postings = []
         plainNote = nil
         liveNote = nil
-        liveSpot = nil
-        liveMomentId = nil
+        (liveSpot, liveMomentId) = (nil, nil)
         resumed = false
         if let root = try? Self.outboxRoot() { try? FileManager.default.removeItem(at: root) }
     }
@@ -425,7 +427,8 @@ extension MomentsUploader {
                 picture: Self.picture(part.folderId, media: part.media),
                 series: series,
                 part: index,
-                quiet: index < parts.count - 1
+                quiet: index < parts.count - 1,
+                later: part.moment.sky.shareAt != nil
             )
         }
         postings.insert(contentsOf: block, at: 0)

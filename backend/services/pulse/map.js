@@ -366,4 +366,6 @@ async function stripFor(user, { latitude = null, longitude = null } = {}) {
   return { live_here: liveHere, plans_soon: plansSoon, people };
 }
 
-module.exports = { mapFor, emptyFor, stripFor, TIMES, BACK, FORWARD, ruleFor, zoneOf, keptThumbs, keptPreview };
+module.exports = {
+  mapFor, emptyFor, stripFor, TIMES, BACK, FORWARD, ruleFor, zoneOf, keptThumbs, keptPreview, balanceMarks,
+};

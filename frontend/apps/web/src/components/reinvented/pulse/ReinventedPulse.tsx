@@ -255,6 +255,8 @@ export default function ReinventedPulse() {
   const [spotPins, setSpotPins] = useState<Pin[] | null>(null);
   // A Moment or Post just published by the viewer: kept standalone on top of clusters briefly so it never hides.
   const [spotlight, setSpotlight] = useState<string | null>(null);
+  // Counts each time something is spotlighted, so the same id lit again (a checked Moment going live) gets its full time.
+  const [spotlightTurn, setSpotlightTurn] = useState(0);
   // A photo/video Moment whose automatic picture check ran past the upload wait: drawn pulsing and polled until live.
   const [checkingPin, setCheckingPin] = useState<{ id: string; latitude: number; longitude: number } | null>(null);
   const [fly, setFly] = useState<FlyTarget | null>(null);
@@ -273,17 +275,23 @@ export default function ReinventedPulse() {
   const postedTo = useRef<(detail: FeedPostCreatedDetail | null) => void>(() => {});
   const boxNow = useRef<{ box: Box | null; openBox: Box | null }>({ box: null, openBox: null });
   const flySerial = useRef(0);
-  const spotlightAndFrame = useRef<(id: string | null | undefined, lat: number | null | undefined, lng: number | null | undefined) => void>(() => {});
+  // `reachNow`: the reach the caller has just changed to in this same tick (this render's `reach` is the one before it).
+  const spotlightAndFrame = useRef<
+    (id: string | null | undefined, lat: number | null | undefined, lng: number | null | undefined, reachNow?: Reach) => void
+  >(() => {});
   useEffect(() => {
     boxNow.current = { box, openBox };
   });
   useEffect(() => {
-    spotlightAndFrame.current = (id, latitude, longitude) => {
-      if (id) setSpotlight(id);
+    spotlightAndFrame.current = (id, latitude, longitude, reachNow) => {
+      if (id) {
+        setSpotlight(id);
+        setSpotlightTurn((n) => n + 1);
+      }
       if (time === 'tonight' || time === 'weekend') setTimeRaw(DEFAULT_TIME);
       if (view === 'atlas') setView('pulse');
       if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
-      if (reach === 'explore') changeReach('around');
+      if ((reachNow ?? reach) === 'explore') changeReach('around');
       setRest((r) => (r === 'full' ? 'half' : r));
       const { box: curBox, openBox: curOpen } = boxNow.current;
       const inside =
@@ -304,7 +312,7 @@ export default function ReinventedPulse() {
     if (!spotlight) return undefined;
     const t = window.setTimeout(() => setSpotlight(null), 20_000);
     return () => window.clearTimeout(t);
-  }, [spotlight]);
+  }, [spotlight, spotlightTurn]);
   useEffect(() => {
     if (!checkingPin) return undefined;
     let active = true;
@@ -373,13 +381,14 @@ export default function ReinventedPulse() {
   useEffect(() => {
     postedTo.current = (detail) => {
       const lists = detail?.lists ?? null;
-      if (lists && lists !== reach) {
-        changeReach(lists);
-        setToast(lists === 'close'
+      const movedTo = lists && lists !== reach ? lists : undefined;
+      if (movedTo) {
+        changeReach(movedTo);
+        setToast(movedTo === 'close'
           ? 'Posted to your connections. It’s here in Close circle.'
           : 'Posted for people near you. It’s here in Around me.');
       }
-      spotlightAndFrame.current(detail?.postId, detail?.latitude, detail?.longitude);
+      spotlightAndFrame.current(detail?.postId, detail?.latitude, detail?.longitude, movedTo);
     };
   });
   const [choosing, setChoosing] = useState(false);

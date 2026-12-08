@@ -1171,7 +1171,10 @@ function pickRingsInBox(ranked, viewerId, balanceBox) {
     if (isOwn(entry.newest.row, viewerId)) own.push(entry);
     else rest.push(entry);
   }
-  if (!balanceBox || own.length >= MAX_RINGS) return [...own, ...rest].slice(0, MAX_RINGS);
+  // Newest first again, as every caller is answered (the viewer's own were only put first to be kept).
+  if (!balanceBox || own.length >= MAX_RINGS) {
+    return [...own, ...rest].slice(0, MAX_RINGS).sort((a, b) => b.newestMs - a.newestMs);
+  }
   const latSpan = Math.max(balanceBox.north - balanceBox.south, 1e-6);
   const lngSpan = Math.max(balanceBox.east - balanceBox.west, 1e-6);
   const cells = new Map();

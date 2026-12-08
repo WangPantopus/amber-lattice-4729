@@ -181,9 +181,10 @@ internal fun ReinventedPostingToastOverlay(
     val reveal by rememberUpdatedState(onRevealMap)
     LaunchedEffect(mapModel) { mapModel.postingMessages.collect { message = it } }
     LaunchedEffect(mapModel) { mapModel.publishFocus.collect { reveal() } }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+    // Drawn outside the screen's own tagged node: its tags are resource ids here too.
+    Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, contentAlignment = Alignment.BottomCenter) {
         ReinventedToast(pulseToast, onDismiss = viewModel::dismissToast)
-        ReinventedToast(message, onDismiss = { message = null })
+        ReinventedToast(message, onDismiss = { message = null }, modifier = Modifier.testTag("reinventedPulse.liveNote"))
     }
 }
 

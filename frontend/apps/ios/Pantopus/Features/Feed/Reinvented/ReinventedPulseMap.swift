@@ -62,7 +62,7 @@ final class ReinventedMapModel {
         didSet { if focused != oldValue { regroup() } }
     }
 
-    /// A newly published Moment or Post id kept standalone above clusters briefly (`ReinventedPulsePosting`).
+    /// A newly published Moment or Post id: it leads its group and is lit for a while (`ReinventedPulsePosting`).
     var spotlightId: String? {
         didSet { if spotlightId != oldValue { regroup() } }
     }
@@ -397,7 +397,7 @@ struct ReinventedPulseMap: View {
                             me: me,
                             onRetry: uploads.retry,
                             onDiscard: uploads.discard
-                        )
+                        ).accessibilityIdentifier("reinventedPulse.posting")
                     }
                     .annotationTitles(.hidden)
                 }

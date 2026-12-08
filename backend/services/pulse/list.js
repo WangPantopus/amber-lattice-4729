@@ -650,6 +650,20 @@ function postPasses(post, { shape, filtered, chip }) {
   return chip === 'all' || inChip(chip, post);
 }
 
+/**
+ * Of more posts than the map draws (MAP_CAP), the ones it keeps: map.js's own pick (balanceMarks: Heads-ups and the
+ * reader's own first, then spread over the box), from the map's order (Heads-ups, then newest), so no row lacks its pin.
+ */
+function keptByMap(posts, box, userId) {
+  // eslint-disable-next-line global-require
+  const { balanceMarks } = require('./map');
+  const marks = posts.map((post) => ({
+    id: post.id, latitude: post.latitude, longitude: post.longitude, heads_up: post.post_type === 'alert', post,
+    ms: Date.parse(post.created_at || '') || 0,
+  })).sort((a, b) => Number(b.heads_up) - Number(a.heads_up) || b.ms - a.ms);
+  return balanceMarks(marks, box, MAP_CAP, userId).map((mark) => mark.post);
+}
+
 function inBox(point, box) {
   return point && point.latitude != null && point.longitude != null
     && point.latitude >= box.south && point.latitude <= box.north && point.longitude >= box.west && point.longitude <= box.east;
@@ -735,8 +749,11 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   const { posts, capped: postsCapped } = postFeed;
   const shape = filtered ? filtered.shape : CHIPS[chip];
   const placedPosts = posts.filter((post) => inBox(post, box));
+  // Place and Connections together can be more than the map draws: the list keeps the ones the map keeps.
+  const passing = placedPosts.filter((post) => postPasses(post, { shape, filtered, chip }));
+  const overCap = passing.length > MAP_CAP;
   const all = [
-    ...placedPosts.filter((post) => postPasses(post, { shape, filtered, chip })).map((post) => ({
+    ...(overCap ? keptByMap(passing, box, userId) : passing).map((post) => ({
       type: 'post', key: { d: distance(post), at: micros(post.created_at), id: post.id }, post,
     })),
     ...listed,
@@ -768,7 +785,7 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
     userId, reach: 'around', miles, chip, chipsRead, readyRead, place: null, bands, items, next, studioInBox, recentPasses,
     filters, endLine: BOX_END,
     extra: {
-      count: firstPage ? all.length : null, ...(firstPage && postsCapped ? { count_more: true } : {}),
+      count: firstPage ? all.length : null, ...(firstPage && (postsCapped || overCap) ? { count_more: true } : {}),
       ...(await noPlaceCountRead),
     },
   });

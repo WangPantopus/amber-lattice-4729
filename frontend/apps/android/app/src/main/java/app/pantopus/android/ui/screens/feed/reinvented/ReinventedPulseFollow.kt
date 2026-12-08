@@ -162,8 +162,9 @@ class ReinventedFollowViewModel
                     if (on) refresh()
                 }
             }
+            // A new post only (`ticks` also fires for each reaction and save on a post's page).
             viewModelScope.launch {
-                postsRefresh.ticks.collect {
+                postsRefresh.created.collect {
                     kept.clear()
                     if (on) refresh()
                 }

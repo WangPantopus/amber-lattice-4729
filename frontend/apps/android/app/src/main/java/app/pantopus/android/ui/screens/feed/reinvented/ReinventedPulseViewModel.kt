@@ -101,8 +101,10 @@ class ReinventedPulseViewModel
                     }
                 }
             }
+            // A new post only: `ticks` also fires for each reaction and save on a post's page, and reading again
+            // there took the list back to its first page.
             viewModelScope.launch {
-                postsRefresh.ticks.collect {
+                postsRefresh.created.collect {
                     if (_firstPage.value) {
                         refresh()
                         readStrip()
