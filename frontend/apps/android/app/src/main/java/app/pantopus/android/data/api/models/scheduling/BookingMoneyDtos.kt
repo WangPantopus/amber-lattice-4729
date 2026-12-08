@@ -24,9 +24,14 @@ data class BookingMoneyDto(
         get() = balanceInvoiceId?.takeIf { balanceState == "billed" && it.isNotBlank() } ?: payUrl?.takeIf { it.isNotBlank() }
 }
 
-/** What this team member may do with a booking; the server decides each. */
+/** What this team member may do with a booking; the server decides each, and one it leaves out is a no. */
 @JsonClass(generateAdapter = true)
 data class BookingActionsDto(
+    val approve: Boolean? = null,
+    val decline: Boolean? = null,
+    val reschedule: Boolean? = null,
+    val reassign: Boolean? = null,
+    val cancel: Boolean? = null,
     @Json(name = "collect_balance") val collectBalance: Boolean? = null,
     /** The guest has no account to bill: they're sent a payment link instead. Never true with the other. */
     @Json(name = "pay_link") val payLink: Boolean? = null,

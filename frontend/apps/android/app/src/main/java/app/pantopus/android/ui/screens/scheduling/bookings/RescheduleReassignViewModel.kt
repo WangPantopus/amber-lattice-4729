@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.HostRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.ReassignRequest
 import app.pantopus.android.data.api.models.scheduling.SlotDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
@@ -54,8 +55,8 @@ data class RescheduleSheetUiState(
  * E4 Reschedule / Reassign sheet. Reuses the shared `SlotTimeList` over a day
  * strip; honors tz (renders local, sends UTC). Reschedule →
  * `POST /bookings/:id/reschedule`; reassign-only → `…/reassign`. A 409
- * `SLOT_CONFLICT` routes to the shared `ConflictAlternativesSheet`; `PAST_DEADLINE`/`INVALID_TIME`
- * and `INVALID_HOST` surface inline. On commit it sets [committed] so the detail
+ * `SLOT_CONFLICT` routes to the shared `ConflictAlternativesSheet`; any other
+ * refusal shows inline, in the server's words. On commit it sets [committed] so the detail
  * screen refetches.
  */
 @HiltViewModel
@@ -214,40 +215,20 @@ class RescheduleReassignViewModel
         }
 
         private fun applyError(
-            error: app.pantopus.android.data.api.net.NetworkError,
+            error: NetworkError,
             reassign: Boolean,
         ) {
-            when (val decoded = errors.decode(error)) {
-                is SchedulingError.Conflict ->
-                    _state.update {
-                        it?.copy(
-                            submitting = false,
-                            conflict = decoded,
-                        )
-                    }
-                is SchedulingError.Generic ->
-                    _state.update {
-                        it?.copy(submitting = false, errorMessage = messageFor(decoded.code, reassign))
-                    }
-                else ->
-                    _state.update {
-                        it?.copy(
-                            submitting = false,
-                            errorMessage = genericError(reassign),
-                        )
-                    }
-            }
+            val conflict = errors.decode(error) as? SchedulingError.Conflict
+            val message = if (conflict == null) refusal(error) ?: genericError(reassign) else null
+            _state.update { it?.copy(submitting = false, conflict = conflict, errorMessage = message) }
         }
 
-        private fun messageFor(
-            code: String?,
-            reassign: Boolean,
-        ): String =
-            when (code) {
-                "PAST_DEADLINE" -> "This is past the reschedule cutoff for this booking."
-                "INVALID_TIME" -> "That time isn't valid. Pick another."
-                "INVALID_HOST" -> "That member can't take this booking."
-                else -> genericError(reassign)
+        /** Why the server refused, in its own sentence. */
+        private fun refusal(error: NetworkError): String? =
+            when (error) {
+                is NetworkError.ClientError -> NetworkError.ClientError.friendlyClientMessage(error.body)
+                is NetworkError.Forbidden -> error.reason
+                else -> null
             }
 
         private fun genericError(reassign: Boolean): String =

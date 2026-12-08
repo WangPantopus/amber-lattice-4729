@@ -136,6 +136,7 @@ fun ManualBookingScreen(
                                     onEmail = viewModel::setEmail,
                                     onPhone = viewModel::setPhone,
                                     onNote = viewModel::setNote,
+                                    onAddress = viewModel::setAddress,
                                 )
                             ManualStep.Review -> ReviewStep(state = state)
                             ManualStep.Created ->
@@ -457,6 +458,7 @@ private fun DetailsStep(
     onEmail: (String) -> Unit,
     onPhone: (String) -> Unit,
     onNote: (String) -> Unit,
+    onAddress: (String) -> Unit,
 ) {
     StepScaffold(title = "Who's it for?") {
         ExtrasInputField(
@@ -501,6 +503,18 @@ private fun DetailsStep(
                 )
             }
         }
+        if (state.goesToInvitee) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                ExtrasOverline("Address (optional)")
+                ExtrasInputField(
+                    value = state.address,
+                    onValueChange = onAddress,
+                    placeholder = "Where you'll go",
+                    leadingIcon = PantopusIcon.MapPin,
+                    accent = accent,
+                )
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             ExtrasOverline("Note (optional)")
             ExtrasMessageBox(
@@ -532,6 +546,7 @@ private fun ReviewStep(state: ManualBookingUiState) {
             SummaryRow(label = "Time", value = pickedTimeSummary(state))
             SummaryRow(label = "Invitee", value = state.inviteeName.ifBlank { "—" })
             SummaryRow(label = "Contact", value = contact.ifBlank { "—" })
+            if (state.goesToInvitee && state.address.isNotBlank()) SummaryRow(label = "Address", value = state.address.trim())
         }
         state.createError?.let { ExtrasInlineError(message = it) }
     }

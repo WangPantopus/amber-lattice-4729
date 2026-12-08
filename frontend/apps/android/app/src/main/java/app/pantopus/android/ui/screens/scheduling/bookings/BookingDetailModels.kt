@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.bookings
 
+import app.pantopus.android.data.api.models.scheduling.BookingActionsDto
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
 import app.pantopus.android.data.api.models.scheduling.BookingParticipantDto
 import app.pantopus.android.data.scheduling.SchedulingOwner
@@ -65,6 +66,7 @@ data class BookingDetailData(
     val currency: String?,
     // Server-/status-derived gates for the dock + kebab actions.
     val canApprove: Boolean,
+    val canDecline: Boolean,
     val canReschedule: Boolean,
     val canReassign: Boolean,
     val canCancel: Boolean,
@@ -79,6 +81,9 @@ data class BookingDetailData(
     val payLink: BookingPayLink? = null,
 ) {
     val isActive: Boolean get() = status == BookingStatus.Pending || status == BookingStatus.Confirmed
+
+    /** Whether anything is in the "More actions" menu. */
+    val hasMenu: Boolean get() = canDecline || canReschedule || canReassign || canCancel
 }
 
 data class BookingRsvpUiState(val busy: Boolean = false, val error: String? = null)
@@ -187,10 +192,11 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         // renders for paid cancelled bookings (amount deferred until pricing lands).
         refundIssued = false,
         currency = null,
-        canApprove = participant == null && status == BookingStatus.Pending,
-        canReschedule = participant == null && isActive,
-        canReassign = participant == null && isActive && pillar != SchedulingPillar.Personal,
-        canCancel = participant == null && status == BookingStatus.Confirmed,
+        canApprove = status == BookingStatus.Pending && allows { approve },
+        canDecline = status == BookingStatus.Pending && allows { decline },
+        canReschedule = isActive && allows { reschedule },
+        canReassign = isActive && pillar != SchedulingPillar.Personal && allows { reassign },
+        canCancel = status == BookingStatus.Confirmed && allows { cancel },
         participant = participant,
         moneyText = moneyText(),
         cancelText = cancelText?.takeIf { it.isNotBlank() },
@@ -198,6 +204,10 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         payLink = payLinkPrefill(),
     )
 }
+
+/** Whether this person may do it: as the server says for a business's booking, and anyone who runs it for the others. */
+private fun BookingDetailResponse.allows(action: BookingActionsDto.() -> Boolean?): Boolean =
+    participant == null && (actions == null || actions.action() == true)
 
 /** A business's booking says where it is or, for a call, what it is; never a place made up from its kind. */
 private fun BookingDetailResponse.placeFor(pillar: SchedulingPillar): LocationInfo? {

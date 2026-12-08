@@ -326,7 +326,7 @@ class BookingDetailViewModel
         }
 
         fun declineConfirm() {
-            if (loaded()?.canApprove != true) return
+            if (loaded()?.canDecline != true) return
             val sheet = _approveDecline.value ?: return
             val reason = sheet.note.ifBlank { sheet.selectedReason }
             _approveDecline.update { it?.copy(submitting = true, errorMessage = null) }

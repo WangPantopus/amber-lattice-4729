@@ -352,7 +352,7 @@ private fun DetailTopBar(
         if (data != null) {
             SchedulingStatusPill(status = data.pillStatus)
         }
-        if (data != null && data.isActive && data.participant == null) {
+        if (data != null && data.hasMenu) {
             Box {
                 Box(
                     modifier =
@@ -371,7 +371,7 @@ private fun DetailTopBar(
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (data.status == BookingStatus.Pending) {
+                    if (data.canDecline) {
                         MenuItem(PantopusIcon.X, "Decline", danger = true) {
                             menuOpen = false
                             onDecline()
@@ -1086,7 +1086,13 @@ private fun DetailDock(
     // The design's Follow up, Rebook and Send rebook link have nothing behind them yet, so they aren't drawn; with no
     // button left there's no bar.
     val canMessage = data.requesterUserId != null
-    val hasButtons = data.isActive || (data.status == BookingStatus.NoShow && canMessage)
+    val hasButtons =
+        when (data.status) {
+            BookingStatus.Pending -> data.canApprove || data.canDecline
+            BookingStatus.Confirmed -> data.canReschedule || canMessage
+            BookingStatus.NoShow -> canMessage
+            BookingStatus.Completed, BookingStatus.Cancelled, BookingStatus.Declined -> false
+        }
     if (!hasButtons) return
     Column(
         modifier =
@@ -1103,28 +1109,34 @@ private fun DetailDock(
         when (data.status) {
             BookingStatus.Pending ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    DockGhostButton(
-                        label = "Decline",
-                        leadingIcon = PantopusIcon.X,
-                        danger = true,
-                        onClick = onDecline,
-                        modifier = Modifier.weight(1f).testTag(BookingDetailTags.DECLINE),
-                    )
-                    DockPrimaryButton(
-                        label = "Approve",
-                        leadingIcon = PantopusIcon.Check,
-                        onClick = onApprove,
-                        modifier = Modifier.weight(1f).testTag(BookingDetailTags.APPROVE),
-                    )
+                    if (data.canDecline) {
+                        DockGhostButton(
+                            label = "Decline",
+                            leadingIcon = PantopusIcon.X,
+                            danger = true,
+                            onClick = onDecline,
+                            modifier = Modifier.weight(1f).testTag(BookingDetailTags.DECLINE),
+                        )
+                    }
+                    if (data.canApprove) {
+                        DockPrimaryButton(
+                            label = "Approve",
+                            leadingIcon = PantopusIcon.Check,
+                            onClick = onApprove,
+                            modifier = Modifier.weight(1f).testTag(BookingDetailTags.APPROVE),
+                        )
+                    }
                 }
             BookingStatus.Confirmed ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    DockGhostButton(
-                        label = "Reschedule",
-                        leadingIcon = PantopusIcon.CalendarClock,
-                        onClick = onReschedule,
-                        modifier = Modifier.weight(1f).testTag(BookingDetailTags.RESCHEDULE),
-                    )
+                    if (data.canReschedule) {
+                        DockGhostButton(
+                            label = "Reschedule",
+                            leadingIcon = PantopusIcon.CalendarClock,
+                            onClick = onReschedule,
+                            modifier = Modifier.weight(1f).testTag(BookingDetailTags.RESCHEDULE),
+                        )
+                    }
                     if (canMessage) {
                         DockPrimaryButton(
                             label = "Message",

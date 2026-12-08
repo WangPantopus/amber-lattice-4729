@@ -198,6 +198,8 @@ data class CreateBookingRequest(
     @Json(name = "intake_answers") val intakeAnswers: Map<String, Any?>? = null,
     @Json(name = "owner_type") val ownerType: String? = null,
     @Json(name = "owner_id") val ownerId: String? = null,
+    /** The customer's, for a business's service done there. */
+    val address: String? = null,
 )
 
 /** Body for `POST /bookings/recurring`. `sessions` = 1–52 ISO start times. */
