@@ -860,6 +860,7 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
   if (actorRole === 'invitee' && ctx.eventType && ctx.eventType.allow_invitee_cancel === false) {
     throw new BookingError('This booking cannot be cancelled by the guest.', 403, 'INVITEE_CANCEL_DISABLED');
   }
+  if (actorRole === 'invitee') assertNotStarted(ctx.booking, 'cancel');
   const result = ctx.booking.payment_id
     ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason, byOwner: actorRole !== 'invitee' })
     : { booking: await transitionBooking(bookingId, ['pending', 'confirmed'], {
@@ -894,13 +895,29 @@ function otherTimes(booking, slots) {
   return slots.filter((slot) => !keepsItsTime(booking, slot.start));
 }
 
+/** Refuses a customer's change to a business's visit that has started: they may have had it. */
+function assertNotStarted(booking, what) {
+  if (booking.owner_type !== 'business' || !schedulingOn() || booking.status !== 'confirmed' || Date.parse(booking.start_at) > Date.now()) return;
+  throw new BookingError(`Your visit has started, so you can't ${what} it. Message the business.`, 409, 'VISIT_STARTED');
+}
+
 /**
- * The policy snapshot to store when the guest moves a paid booking after its free cancellation ended: the snapshot with
- * free_cancel_until set to when that was (the earliest such end is kept). Null when nothing changes.
+ * The policy snapshot to store when a paid booking moves, or null when nothing changes.
+ *  - A guest moves it after its free cancellation ended: free_cancel_until is when that was (the earliest is kept).
+ *  - A business moves its own: nothing a guest lost by moving it counts any more, and a new time that is already too late
+ *    to cancel free is free until it starts (free_until_start). So it is when that guest then moves it themself.
  */
-function policyAfterGuestMove(booking, actorRole, nowMs = Date.now()) {
-  if (actorRole !== 'invitee' || !booking.payment_id) return null;
+function policyAfterMove(booking, actorRole, newStartMs, nowMs = Date.now()) {
+  if (!booking.payment_id) return null;
   const policy = booking.policy_snapshot || {};
+  if (booking.owner_type === 'business' && schedulingOn() && (actorRole !== 'invitee' || policy.free_until_start)) {
+    if (newStartMs === Date.parse(booking.start_at)) return null;
+    const { free_cancel_until: lost, free_until_start: freed, ...terms } = policy;
+    const late = nowMs > payments.freeCancelUntilMs(terms, newStartMs);
+    if (!lost && Boolean(freed) === late) return null;
+    return late ? { ...terms, free_until_start: true } : terms;
+  }
+  if (actorRole !== 'invitee') return null;
   const freeUntilMs = payments.freeCancelUntilMs(policy, Date.parse(booking.start_at));
   if (!Number.isFinite(freeUntilMs) || nowMs <= freeUntilMs) return null;
   if (Date.parse(policy.free_cancel_until || '') <= freeUntilMs) return null;
@@ -918,6 +935,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   const { booking, eventType, page } = ctx;
   await assertNoBlock(booking, booking.invitee_user_id, CANT_MOVE, actorRole === 'host' ? actorUserId : null);
   if (keepsItsTime(booking, newStartIso, requestedHostId)) return booking;
+  if (actorRole === 'invitee') assertNotStarted(booking, 'move');
   if (actorRole === 'invitee' && !eventType) throw new BookingError("This can't be moved. Cancel it and book another time.", 409, 'RESCHEDULE_UNAVAILABLE');
   const mode = (eventType && eventType.assignment_mode) || 'one_on_one';
   if (actorRole === 'invitee' && eventType && eventType.allow_invitee_reschedule === false) {
@@ -974,8 +992,8 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
 
   // A paid booking the guest moves after its free cancellation ended keeps that end: a later cancel is refunded under
   // the policy as it was when they moved it, not from the new time. A move made while cancelling was still free, and
-  // every host move, leave the refund measured from the new time.
-  const policySnapshot = policyAfterGuestMove(booking, actorRole);
+  // every host move, leave the refund measured from the new time; a business's move never costs its customer more.
+  const policySnapshot = policyAfterMove(booking, actorRole, newStartMs);
 
   const { data: updated, error } = await supabaseAdmin
     .from('Booking')
@@ -1065,6 +1083,9 @@ async function markNoShow(bookingId, actorUserId) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['confirmed', 'completed'], 'mark no-show');
+  if (ctx.booking.owner_type === 'business' && schedulingOn() && Date.parse(ctx.booking.start_at) > Date.now()) {
+    throw new BookingError("This booking hasn't started yet.", 409, 'NOT_STARTED');
+  }
   const updated = await transitionBooking(bookingId, ['confirmed', 'completed'], { status: 'no_show' });
   if (!updated) throw new BookingError("This booking can't be marked a no-show any more.", 409, 'BAD_STATE');
   await syncCohostSiblings(bookingId, { status: 'no_show' });
@@ -1147,6 +1168,7 @@ async function acceptProposedReschedule(bookingId, actorUserId) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   if (!ctx.booking.proposed_start_at) throw new BookingError('No pending reschedule proposal.', 409, 'NO_PROPOSAL');
+  assertNotStarted(ctx.booking, 'move');
   const updated = await rescheduleBooking(bookingId, actorUserId, ctx.booking.proposed_start_at, 'system', ctx.booking.proposed_host_id);
   const { error: clearErr } = await supabaseAdmin
     .from('Booking')
