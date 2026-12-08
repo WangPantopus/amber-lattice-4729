@@ -79,6 +79,19 @@ object InviteLinks {
         key: String,
     ): String = publicPageUrl("/${Uri.encode(username)}/v/${Uri.encode(key)}")
 
+    /**
+     * "List your business" for a business that isn't on Pantopus, sent from the customer's own phone (founder,
+     * December 8). The name rides after the `#`, which browsers never send to a server, and the page fills it in.
+     */
+    fun businessInviteUrl(name: String): String {
+        val clean = name.trim().take(BUSINESS_NAME_MAX)
+        return publicPageUrl("/list-your-business") + if (clean.isEmpty()) "" else "#name=${Uri.encode(clean)}"
+    }
+
+    const val BUSINESS_INVITE_MESSAGE = "You should be on Pantopus. Make your free business page here:"
+
+    private const val BUSINESS_NAME_MAX = 100
+
     /** The invite's words; the person's own link follows them when it is shared. */
     const val INVITE_MESSAGE =
         "Join me on Pantopus — everything about your home, trusted home help and your whole household in one place."

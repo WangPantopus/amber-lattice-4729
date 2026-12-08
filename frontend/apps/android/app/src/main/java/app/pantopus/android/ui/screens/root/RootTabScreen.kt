@@ -6708,6 +6708,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             )
                         },
                         onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
+                        invitesBusinesses = true,
                     )
                 }
                 composable(
