@@ -2,8 +2,8 @@
 
 /**
  * Reviews of a business by the people it served (Wave C): after a paid invoice, pay-link or counter payment, a completed
- * booking, or a quote that's done (whose deposit and final bill are reviewed only as the quote). A task's review is
- * routes/reviews.js's own and unchanged.
+ * booking, or a quote (whose deposit and final bill are reviewed only as the quote): once it's done, or when the business
+ * kept the deposit and the job is long overdue. A task's review is routes/reviews.js's own and unchanged.
  *
  *  - The database decides who may review what (reviewable_jobs) and is the one writer (create_business_review): one
  *    review a job, one a person and business in 30 days, within 60 days; never the business's own team, someone who
@@ -78,11 +78,14 @@ async function timeZoneOf(userId) {
   return data?.daily_briefing_timezone || null;
 }
 
-/** What they're reviewing: "You paid $320.00 on Dec 3", "Your visit on Dec 3"; a quote, "Finished Dec 3, you paid $320.00". */
+/**
+ * What they're reviewing: "You paid $320.00 on Dec 3" (an overdue quote: its deposit), "Your visit on Dec 3"; a quote
+ * that's done, "Finished Dec 3, you paid $320.00".
+ */
 function detailText(job, timeZone) {
   const on = day(job.happened_at, timeZone);
   const paid = job.amount_cents > 0 ? money(job.amount_cents) : null;
-  if (job.source === 'quote') return paid ? `Finished ${on}, you paid ${paid}` : `Finished ${on}`;
+  if (job.quote_done) return paid ? `Finished ${on}, you paid ${paid}` : `Finished ${on}`;
   return paid ? `You paid ${paid} on ${on}` : `Your visit on ${on}`;
 }
 
