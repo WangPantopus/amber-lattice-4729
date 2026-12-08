@@ -60,6 +60,10 @@ function resolveOwner(req) {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Who runs a business's bookings. Until a database has Wave C's bookings.manage (wc-quotes adds it), the permission to
+// edit the business's pages, held by the same roles.
+const bookingsPermission = () => (ALL_PERMS.includes('bookings.manage') ? 'bookings.manage' : 'pages.edit');
+
 /**
  * The business permission each scheduling access level needs from a business's team member. Reading is open to every
  * active member (a viewer seat is for reading). A change needs the permission that fits it, and invoices need the
@@ -67,9 +71,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 const businessPermissionFor = (level) => ({
   view: null,
-  // The booking page and what runs from it: bookings, links, workflows, templates, polls. Until a database has Wave C's
-  // bookings.manage (wc-quotes adds it), the permission to edit the business's pages, held by the same roles.
-  edit: ALL_PERMS.includes('bookings.manage') ? 'bookings.manage' : 'pages.edit',
+  edit: bookingsPermission(), // the booking page and what runs from it: bookings, links, workflows, templates, polls
   catalog: 'catalog.edit', // event types and packages: the services and prices on offer
   'finance.view': 'finance.view', // invoices
   'finance.manage': 'finance.manage', // sending an invoice
@@ -170,6 +172,7 @@ module.exports = {
   OWNER_TYPES,
   ownerColumns,
   resolveOwner,
+  bookingsPermission,
   canManageOwner,
   assertCanManageOwner,
   generateToken,

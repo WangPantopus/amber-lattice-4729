@@ -15,9 +15,10 @@ const { ensurePage, uniqueViolation } = require('./bookingPages');
 const { canManageOwner, ownerColumns, schedulingOn } = require('./schedulingShared');
 const payments = require('./schedulingPaymentsService');
 
+const { MIN_CARD_CENTS } = payments;
+
 const KINDS = new Set(['service', 'class', 'rental']);
 const DEFAULT_DURATION_MIN = 60;
-const MIN_CARD_CENTS = 50;
 // A price is one amount only when its unit doesn't multiply it ("per hour" does).
 const ONE_AMOUNT_UNIT = /^(flat( rate| fee)?|fixed|each|total|((per )?(visit|session|service|class|job|appointment|rental)))?$/i;
 
@@ -42,14 +43,15 @@ function webUrl(path) {
 }
 const bookUrl = (pageSlug, slug) => webUrl(`/book/${encodeURIComponent(pageSlug)}/${encodeURIComponent(slug)}`);
 
-/** How a linked event type takes its money: 'full' when it is booked, or nothing online ('visit'). */
-const payOf = (eventType) => (payments.isPriced(eventType) ? 'full' : 'visit');
+/** How a linked event type takes its money: all of it ('full') or a 'deposit' when it is booked, or nothing online ('visit'). */
+function payOf(eventType) {
+  if (!payments.isPriced(eventType)) return 'visit';
+  return payments.chargeNowCents(eventType) < eventType.price_cents ? 'deposit' : 'full';
+}
 
 /** What the business reads under the choice it made; null when there is nothing to pay. */
-function ownerPayText(eventType) {
-  if (payments.isPriced(eventType)) return `${money(eventType.price_cents)} when they book`;
-  return eventType.pay_when === 'visit' ? 'They pay you after the visit' : null;
-}
+const ownerPayText = (eventType) => payments.payText(eventType, { forBusiness: true });
+const depositOf = (eventType) => (payOf(eventType) === 'deposit' ? eventType.deposit_cents : null);
 
 // ── Reads ────────────────────────────────────────────────────
 
@@ -94,8 +96,13 @@ function payChoices(item, payoutsReady) {
   const price = oneAmount(item);
   const whyNot = !price ? (item.price_cents > 0 ? "This service's price isn't one amount." : 'Add a price to this service first.')
     : payoutsReady ? null : 'Set up payouts first.';
+  // Both the deposit and what it leaves are amounts a card can pay.
+  const most = price ? price - MIN_CARD_CENTS : 0;
+  const noDeposit = whyNot || (most < MIN_CARD_CENTS ? "This price is too small to split." : null);
   return [
     { key: 'full', label: 'Full price', detail: price ? `${money(price)} when they book` : 'When they book', available: !whyNot, why_not: whyNot },
+    { key: 'deposit', label: 'A deposit', detail: 'The rest after the visit', available: !noDeposit, why_not: noDeposit,
+      min_cents: noDeposit ? null : MIN_CARD_CENTS, max_cents: noDeposit ? null : most },
     { key: 'visit', label: 'Nothing now', detail: 'They pay you after the visit', available: true, why_not: null },
   ];
 }
@@ -121,7 +128,9 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     blocked: blocked && { code: blocked.code, text: blocked.text, fix: blocked.fix },
     pay,
     pay_choices: payChoices(item, Boolean(payouts)),
-    pay_text: ownerPayText(shown),
+    deposit_cents: link ? depositOf(link) : null,
+    deposit_text: link && depositOf(link) ? money(depositOf(link)) : null,
+    pay_text: ownerPayText({ owner_type: 'business', ...shown }),
     duration_min: bookableMinutes(item.duration_minutes) || link?.default_duration || DEFAULT_DURATION_MIN,
     requires_approval: Boolean(link?.requires_approval),
     staff_user_ids: staff,
@@ -238,17 +247,25 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
 
   const price = oneAmount(item);
   const pay = body.pay || (link ? payOf(link) : price && payouts ? 'full' : 'visit');
-  if (pay === 'full') {
-    const choice = payChoices(item, Boolean(payouts))[0];
+  // A deposit kept from before, unless the service is now too cheap for it.
+  let deposit = 0;
+  if (pay !== 'visit') {
+    const choice = payChoices(item, Boolean(payouts)).find((c) => c.key === pay);
     if (!price) throw fail(422, 'PRICE_NEEDED', choice.why_not);
     if (!payouts) throw fail(409, 'PAYOUTS_NOT_READY', choice.why_not, { fix: 'payouts' });
+    if (pay === 'deposit') {
+      deposit = body.deposit_cents ?? (link ? depositOf(link) : null) ?? 0;
+      if (!choice.available || deposit < choice.min_cents || deposit > choice.max_cents) {
+        throw fail(422, 'DEPOSIT_INVALID', choice.why_not || `A deposit can be ${money(choice.min_cents)} up to ${money(choice.max_cents)}.`);
+      }
+    }
   }
   const duration = body.duration_min || bookableMinutes(item.duration_minutes) || link?.default_duration || DEFAULT_DURATION_MIN;
   const page = await livePage({ businessId, actorUserId, timezone: hours?.timezone });
   const eventTypeId = await saveLink({
     link, page, item, businessId,
     fields: {
-      ...serviceFields(item, { pay, duration, link }),
+      ...serviceFields(item, { pay, deposit, duration, link }),
       requires_approval: body.requires_approval ?? link?.requires_approval ?? false,
       location_id: locationId,
       // Several people: whoever is free, in turn. A class with seats, or people who come together, keeps its own way.
@@ -265,15 +282,16 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
 }
 
 /** What an event type takes from the service it books. */
-function serviceFields(item, { pay, duration, link }) {
+function serviceFields(item, { pay, deposit = 0, duration, link }) {
   const price = oneAmount(item);
   const others = (link?.durations || []).filter((d) => d !== link.default_duration && d !== duration);
   return {
     name: String(item.name).slice(0, 200),
     description: item.description ? String(item.description).slice(0, 2000) : null,
     price_cents: price || 0,
+    deposit_cents: deposit,
     currency: 'USD',
-    pay_when: pay === 'full' || item.price_cents === 0 ? 'booking' : 'visit',
+    pay_when: pay !== 'visit' || item.price_cents === 0 ? 'booking' : 'visit',
     default_duration: duration,
     durations: [duration, ...others],
   };
@@ -285,13 +303,15 @@ function serviceFields(item, { pay, duration, link }) {
  */
 async function syncServiceBooking(item) {
   const { data: links, error } = await supabaseAdmin.from('EventType')
-    .select('id, price_cents, pay_when, default_duration, durations').eq('catalog_item_id', item.id);
+    .select('id, owner_type, price_cents, deposit_cents, pay_when, default_duration, durations').eq('catalog_item_id', item.id);
   if (error) throw error;
   for (const link of links || []) {
-    // A price that is no longer one amount can't be charged when it is booked.
-    const pay = payOf(link) === 'full' && oneAmount(item) ? 'full' : 'visit';
+    // A price that is no longer one amount can't be charged when it is booked; one a deposit no longer fits is charged whole.
+    const price = oneAmount(item);
+    const pay = price ? payOf(link) : 'visit';
+    const deposit = pay === 'deposit' && price - link.deposit_cents >= MIN_CARD_CENTS ? link.deposit_cents : 0;
     const { error: saveError } = await supabaseAdmin.from('EventType').update({
-      ...serviceFields(item, { pay, duration: bookableMinutes(item.duration_minutes) || link.default_duration, link }),
+      ...serviceFields(item, { pay, deposit, duration: bookableMinutes(item.duration_minutes) || link.default_duration, link }),
       ...(item.status === 'active' ? {} : { is_active: false }),
       updated_at: new Date().toISOString(),
     }).eq('id', link.id);
@@ -317,7 +337,7 @@ async function linksByItem(items, columns) {
  */
 async function attachBooking(items) {
   try {
-    const links = await linksByItem(items, 'slug, is_active, visibility, default_duration, price_cents, pay_when');
+    const links = await linksByItem(items, 'owner_type, slug, is_active, visibility, default_duration, price_cents, deposit_cents, pay_when');
     if (!links.size) return items;
     return items.map((item) => {
       const link = links.get(item.id);
@@ -340,7 +360,7 @@ async function attachBooking(items) {
 /** The business's own catalog list, while scheduling is on: whether each service is booked online. */
 async function attachOwnerBooking(items) {
   if (!schedulingOn()) return items;
-  const links = await linksByItem(items, 'slug, is_active, price_cents, pay_when');
+  const links = await linksByItem(items, 'owner_type, slug, is_active, price_cents, deposit_cents, pay_when');
   return items.map((item) => {
     const link = links.get(item.id);
     return {

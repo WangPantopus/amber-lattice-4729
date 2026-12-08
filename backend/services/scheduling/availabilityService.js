@@ -439,6 +439,11 @@ async function readBusinessHosts(businessId, eventType, hostUserId) {
   };
 }
 
+/** The people who do a business's service, its first owner when nobody is picked. */
+async function businessHosts(businessId, eventType) {
+  return (await readBusinessHosts(businessId, eventType, null))(true);
+}
+
 // Opening the availability screen makes everyone a schedule: weekdays 9 to 5, Eastern. One nobody has touched is not a
 // schedule they chose, so it never narrows a business's hours.
 function isUntouchedSchedule(schedule) {
@@ -749,6 +754,7 @@ async function isSlotAvailable({ ownerType, ownerId, eventType, startIso, endIso
 module.exports = {
   computeSlots,
   isSlotAvailable,
+  businessHosts,
   // exported for unit tests:
   _internal: {
     mergeIntervals,

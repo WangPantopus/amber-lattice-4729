@@ -1,0 +1,139 @@
+'use strict';
+
+// ============================================================
+// An accepted quote that names a time, on the business's calendar (Wave C). Quotes call bookQuoteVisit when one is
+// accepted; whether the visit fits never decides whether the quote, or its deposit, stands.
+// ============================================================
+
+const { DateTime } = require('luxon');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const { businessTimeZone, payerShortName, personNames } = require('../businessMoney/shared');
+const { uuidFrom } = require('../businessMoney/invoicePayments');
+const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
+const availability = require('./availabilityService');
+const notify = require('./bookingNotifyService');
+const { ensurePage, uniqueViolation } = require('./bookingPages');
+const { bookingsPermission, ownerColumns, schedulingOn } = require('./schedulingShared');
+
+const DEFAULT_MINUTES = 60;
+// Every booking books something: a visit whose quote named no bookable service books this, which nobody else can.
+const VISIT_SLUG = 'quoted-visit';
+const isVisitType = (eventType) => eventType.slug === VISIT_SLUG && eventType.visibility === 'secret';
+
+const overlaps = (error) => error.code === '23P01';
+// The service's own limits (a full day, a full class) don't turn away a visit the business itself agreed to.
+const limited = (error) => /DAILY_CAP_REACHED|GROUP_SLOT_FULL/.test(error.message || '');
+
+/** What the visit is booked as: the quote's service, and the business's own kind for visits. */
+async function visitTypes(quote) {
+  const businessId = quote.business_user_id;
+  const { data: own, error } = await supabaseAdmin.from('EventType').select('*').eq('owner_type', 'business').eq('owner_id', businessId)
+    .or(`slug.eq.${VISIT_SLUG}${quote.catalog_item_id ? `,catalog_item_id.eq.${quote.catalog_item_id}` : ''}`).order('is_active', { ascending: false });
+  if (error) throw error;
+  const service = (own || []).find((t) => quote.catalog_item_id && t.catalog_item_id === quote.catalog_item_id);
+  let visit = (own || []).find(isVisitType);
+  if (!visit) {
+    const { data: owner, error: ownerError } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', businessId)
+      .eq('role_base', 'owner').eq('is_active', true).order('created_at').limit(1).maybeSingle();
+    if (ownerError || !owner) throw ownerError || new Error('This business has no owner');
+    const oc = ownerColumns('business', businessId);
+    const page = await ensurePage({ ownerType: 'business', ownerId: businessId, oc }, quote.created_by_user_id || owner.user_id);
+    const made = await supabaseAdmin.from('EventType').insert({ ...oc, page_id: page.id, slug: VISIT_SLUG, name: 'Visit', visibility: 'secret', is_active: false,
+      location_mode: 'in_person', pay_when: 'visit', durations: [DEFAULT_MINUTES], default_duration: DEFAULT_MINUTES, slot_interval_min: 30 }).select('*').single();
+    if (made.error && !uniqueViolation(made.error)) throw made.error;
+    visit = made.data || (await supabaseAdmin.from('EventType').select('*').eq('page_id', page.id).eq('slug', VISIT_SLUG).single()).data;
+  }
+  return service ? [service, visit] : [visit];
+}
+
+/** The business's people who run bookings hear that the time is gone and the quote stands. Once for a quote. */
+async function tellTeamItIsTaken(quote) {
+  try {
+    const [zone, who, people] = await Promise.all([
+      businessTimeZone(quote.business_user_id), payerShortName(quote.customer_user_id),
+      getTeamMembersWithPermissions(quote.business_user_id, [bookingsPermission()]),
+    ]);
+    const when = DateTime.fromISO(quote.start_at, { zone }).toFormat("ccc, LLL d 'at' h:mm a");
+    const { createNotification } = require('../notificationService');
+    await Promise.all(people.map((userId) => createNotification({
+      userId,
+      type: 'quote_visit_taken',
+      title: `Pick another time with ${who}`,
+      body: `They accepted your quote, but ${when} is already booked.`,
+      icon: '📅',
+      link: quote.room_id ? `/app/businesses/${quote.business_user_id}/chat/${quote.room_id}` : `/app/businesses/${quote.business_user_id}/dashboard`,
+      metadata: { quote_id: quote.id, room_id: quote.room_id || null, business_id: quote.business_user_id },
+      context: 'personal',
+      idempotencyKey: `quote-visit-taken:${quote.id}:${userId}`,
+    })));
+  } catch (err) {
+    logger.warn('quoteVisits.notice_skipped', { quoteId: quote.id, error: err.message });
+  }
+}
+
+/**
+ * Books the visit an accepted quote names. Never throws, and the same quote always gives the same booking.
+ * @param {object} quote  a BusinessQuote row: id, business_user_id, customer_user_id, start_at, and where it has them
+ *   duration_min, catalog_item_id, title, room_id, created_by_user_id
+ * @returns {Promise<{ booked: true, booking_id: string } | { booked: false, reason: 'off'|'no_time'|'past'|'taken'|'cancelled'|'unavailable' }>}
+ */
+async function bookQuoteVisit(quote) {
+  try {
+    if (!schedulingOn()) return { booked: false, reason: 'off' };
+    const startMs = Date.parse(quote.start_at || '');
+    if (!Number.isFinite(startMs)) return { booked: false, reason: 'no_time' };
+    const id = uuidFrom(`quote-visit:${quote.id}`);
+    const already = async () => {
+      const { data, error } = await supabaseAdmin.from('Booking').select('status').eq('id', id).maybeSingle();
+      if (error) throw error;
+      return data && (['cancelled', 'declined'].includes(data.status) ? { booked: false, reason: 'cancelled' } : { booked: true, booking_id: id });
+    };
+    const before = await already();
+    if (before) return before;
+    if (startMs <= Date.now()) return { booked: false, reason: 'past' };
+
+    const [types, names, zone] = await Promise.all([visitTypes(quote), personNames([quote.customer_user_id]), businessTimeZone(quote.business_user_id)]);
+    const end = new Date(startMs + (quote.duration_min || types[0].default_duration || DEFAULT_MINUTES) * 60 * 1000).toISOString();
+    // Whoever does the service and is free then; the business picked the time, so its hours don't come into it.
+    const hosts = await availability.businessHosts(quote.business_user_id, types[0]);
+    for (const hostId of hosts) {
+      for (const eventType of types) {
+        const { data: booking, error } = await supabaseAdmin.from('Booking').insert({
+          id,
+          ...ownerColumns('business', quote.business_user_id),
+          event_type_id: eventType.id,
+          page_id: eventType.page_id,
+          host_user_id: hostId,
+          invitee_user_id: quote.customer_user_id,
+          invitee_name: names.get(String(quote.customer_user_id))?.first || null,
+          invitee_timezone: zone,
+          start_at: new Date(startMs).toISOString(),
+          end_at: end,
+          status: 'confirmed',
+          location_mode: 'in_person',
+          policy_snapshot: { quote_id: quote.id }, // its money is the quote's
+          created_via: 'manual',
+          created_by: quote.created_by_user_id || null,
+        }).select('*').single();
+        if (!error) {
+          await notify.notifyBookingEvent({ booking, eventType: { ...eventType, name: quote.title || eventType.name }, kind: 'confirmed' });
+          return { booked: true, booking_id: id };
+        }
+        if (error.code === '23505') return (await already()) || { booked: false, reason: 'unavailable' };
+        if (overlaps(error)) break; // this person is busy then
+        if (!limited(error)) throw error;
+      }
+    }
+    // What is in the way may be this same visit, booked by the other of two taps.
+    const meanwhile = await already();
+    if (meanwhile) return meanwhile;
+    await tellTeamItIsTaken(quote);
+    return { booked: false, reason: 'taken' };
+  } catch (err) {
+    logger.error('quoteVisits.failed', { quoteId: quote?.id, error: err.message });
+    return { booked: false, reason: 'unavailable' };
+  }
+}
+
+module.exports = { bookQuoteVisit, isVisitType };

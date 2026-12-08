@@ -2916,7 +2916,8 @@ router.delete('/:businessId/catalog/items/:itemId', verifyToken, async (req, res
 
 const serviceBookingSchema = Joi.object({
   on: Joi.boolean().required(),
-  pay: Joi.string().valid('full', 'visit'),
+  pay: Joi.string().valid('full', 'deposit', 'visit'),
+  deposit_cents: Joi.number().integer().min(0),
   duration_min: Joi.number().integer().min(5).max(1440),
   requires_approval: Joi.boolean(),
   staff_user_ids: Joi.array().items(Joi.string().uuid()).max(50),

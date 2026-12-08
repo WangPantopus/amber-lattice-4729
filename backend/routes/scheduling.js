@@ -26,11 +26,13 @@ const { hostBookingLink } = require('../services/scheduling/bookingNotifyService
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
+const { moneyFor } = require('../services/scheduling/bookingMoney');
+const { isVisitType } = require('../services/scheduling/quoteVisits');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
-const { resolveOwner, assertCanManageOwner, ownerColumns, normalizeEmail, generateToken, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
+const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
 const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
 
@@ -197,7 +199,8 @@ router.get('/event-types', withOwner('view'), asyncHandler(async (req, res) => {
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true });
   if (error) throw error;
-  const eventTypes = data || [];
+  // Not the business's own kind for a quote's visits: nobody books or edits it.
+  const eventTypes = (data || []).filter((et) => ownerType !== 'business' || !isVisitType(et));
   // Hosts pill on list rows ("N hosts", design event-types-frames.jsx EventRow):
   // one aggregate fetch across the whole page so clients never need an N+1.
   if (eventTypes.length) {
@@ -641,7 +644,10 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
   if (req.query.q) q = q.ilike('invitee_name', `%${String(req.query.q).slice(0, 200).replace(/[%_]/g, '')}%`);
   const { data, error } = await q.limit(200);
   if (error) throw error;
-  res.json({ bookings: data || [] });
+  const bookings = data || [];
+  if (ownerType !== 'business' || !schedulingOn()) return res.json({ bookings });
+  const money = await moneyFor(bookings, 'business');
+  res.json({ bookings: bookings.map((b) => ({ ...b, money: money.get(b.id) || null })) });
 }));
 
 // Stats card for the Scheduling Hub / Summary Card. Registered BEFORE /bookings/:id so 'summary'
@@ -706,12 +712,33 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
       },
     });
   }
-  const [{ data: attendees }, { data: et }] = await Promise.all([
+  const business = booking.owner_type === 'business' && schedulingOn();
+  const [{ data: attendees }, { data: et }, money, canChange] = await Promise.all([
     supabaseAdmin.from('BookingAttendee').select('*').eq('booking_id', booking.id),
     supabaseAdmin.from('EventType').select('id, name, location_mode').eq('id', booking.event_type_id).maybeSingle(),
+    business ? moneyFor([booking], 'business') : null,
+    business ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : false,
   ]);
-  res.json({ booking, attendees: attendees || [], eventType: et || null });
+  res.json({
+    booking, attendees: attendees || [], eventType: et || null,
+    ...(business ? { money: money.get(booking.id) || null, actions: bookingActions(booking, canChange) } : {}),
+  });
 }));
+
+/** What this person can do with a business's booking now: a button each, or none. */
+function bookingActions(booking, canChange) {
+  const started = Date.parse(booking.start_at) <= Date.now();
+  const is = (...statuses) => canChange && statuses.includes(booking.status);
+  return {
+    approve: is('pending'),
+    decline: is('pending'),
+    cancel: is('confirmed') && !started,
+    reschedule: is('pending', 'confirmed') && !started,
+    reassign: is('pending', 'confirmed') && !started,
+    complete: is('confirmed') && started,
+    no_show: is('confirmed', 'completed') && started,
+  };
+}
 
 // Slot grid for the host Reschedule/Reassign sheet — composed availability excluding this booking.
 router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
@@ -723,7 +750,7 @@ router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
   const slots = await availabilityService.computeSlots({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    eventType: et,
+    eventType: bookingService.eventTypeFor(booking, et),
     from: req.query.from,
     to: req.query.to,
     viewerTimezone: req.query.tz || booking.invitee_timezone,
@@ -795,6 +822,7 @@ router.post('/bookings/:id/approve', asyncHandler((req, res) => lifecycleHandler
 router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason))));
 router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host'))));
 router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id))));
+router.post('/bookings/:id/complete', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.completeBooking(b.id))));
 router.post('/bookings/:id/no-show', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.markNoShow(b.id, req.user.id))));
 router.post('/bookings/:id/reassign', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.reassignBooking(b.id, req.user.id, req.body.host_user_id))));
 
@@ -1514,7 +1542,12 @@ router.get('/my-bookings', asyncHandler(async (req, res) => {
     const { data: pages } = await supabaseAdmin.from('BookingPage').select('id, slug, is_live').in('id', pageIds);
     for (const p of pages || []) if (p.is_live) liveSlugs.set(p.id, p.slug);
   }
-  res.json({ bookings: merged.map((b) => ({ ...customerBookingView(b, req.user.id), page_slug: liveSlugs.get(b.page_id) || null })) });
+  const money = schedulingOn() ? await moneyFor(merged, 'customer') : null;
+  res.json({ bookings: merged.map((b) => ({
+    ...customerBookingView(b, req.user.id),
+    page_slug: liveSlugs.get(b.page_id) || null,
+    ...(money && b.owner_type === 'business' ? { money: money.get(b.id) || null } : {}),
+  })) });
 }));
 
 // ============================================================
