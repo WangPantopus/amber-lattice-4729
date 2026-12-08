@@ -233,7 +233,9 @@ extension MomentsPostSheet {
     }
 
     private func identityChip(title: String, selected: Bool, verified: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        // The person's own name in the app's blue, a business in its violet.
+        let tint = verified ? Theme.Color.businessSolid : Theme.Color.primarySolid
+        return Button(action: action) {
             HStack(spacing: 5) {
                 if verified {
                     Icon(.checkCircle, size: 13, color: selected ? .white : Theme.Color.business)
@@ -245,10 +247,11 @@ extension MomentsPostSheet {
             }
             .padding(.horizontal, 12)
             .frame(height: 34)
-            .background(Capsule().fill(selected ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken))
-            .overlay(Capsule().stroke(selected ? Theme.Color.businessSolid : Theme.Color.appBorder, lineWidth: 1))
+            .background(Capsule().fill(selected ? tint : Theme.Color.appSurfaceSunken))
+            .overlay(Capsule().stroke(selected ? tint : Theme.Color.appBorder, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
     @ViewBuilder
@@ -273,9 +276,10 @@ extension MomentsPostSheet {
                             )
                     }
                 }
-                Text("Pinned to your verified storefront. No push alerts are sent.")
+                Text("Pinned at your storefront, not where you are. Nobody gets a notification.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if biz.locations.count > 1 {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: Spacing.s2) {
@@ -294,19 +298,30 @@ extension MomentsPostSheet {
                                         )
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
                             }
                         }
                     }
                 }
                 if model.businessCapReached {
-                    Text("Daily storefront limit reached (2 Moments per 24 hours). Try again tomorrow.")
+                    Text(businessCapWords)
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(Theme.Color.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("moments.post.businessCap")
                 }
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Color.appSurfaceSunken))
         }
+    }
+
+    /// Why Post is off, and when the storefront may post again.
+    private var businessCapWords: String {
+        let limit = model.businessCap?.limit ?? 2
+        let words = "This storefront has posted \(limit) Moments in the last 24 hours."
+        guard let at = model.businessCap?.resetsAt.flatMap(MomentTime.parse) else { return words }
+        return "\(words) The next one can go up \(at.formatted(.dateTime.weekday(.abbreviated).hour().minute()))."
     }
 
     @ViewBuilder
@@ -371,5 +386,6 @@ extension MomentsPostSheet {
                 .overlay(Capsule().stroke(selected ? Theme.Color.businessSolid : Theme.Color.appBorder, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }

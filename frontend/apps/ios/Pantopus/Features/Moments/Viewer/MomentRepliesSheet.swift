@@ -226,6 +226,11 @@ struct MomentRepliesSheet: View {
                     Text(reply.author?.name.isEmpty == false ? reply.author?.name ?? "" : "Someone")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
+                    if let author = reply.author, author.kind == .business, author.verified {
+                        MomentVerifiedCheck(size: 13, border: 0)
+                            .accessibilityLabel("Verified business")
+                            .accessibilityHidden(false)
+                    }
                     Text(MomentRepliesWords.ago(reply.at))
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextSecondary)

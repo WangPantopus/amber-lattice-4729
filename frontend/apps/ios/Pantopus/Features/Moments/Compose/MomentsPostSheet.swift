@@ -264,8 +264,8 @@ struct MomentsPostSheet: View {
             if mapHeight > 0, !model.noLocationOn {
                 MomentsPostMap(
                     pin: model.pin,
-                    showArea: model.isBusinessMode ? false : model.floats,
-                    disc: model.isBusinessMode ? nil : model.skyDisc,
+                    showArea: model.floats,
+                    disc: model.skyDisc,
                     me: me,
                     placeholder: model.locating == .unavailable ? "Location is off" : "Finding where you are…",
                     height: mapHeight,
@@ -275,6 +275,14 @@ struct MomentsPostSheet: View {
             }
             if model.isBusinessMode {
                 businessLocationSection.padding(.top, 10)
+                if let taken = model.takenLine {
+                    takenRow(taken).padding(.top, Spacing.s2)
+                } else if model.showsLive {
+                    liveRow.padding(.top, Spacing.s2)
+                }
+                if model.offersWeather, let weather = model.live.weather {
+                    weatherRow(weather)
+                }
                 businessActionSection.padding(.top, Spacing.s3)
             } else {
                 placeRow
@@ -328,7 +336,9 @@ struct MomentsPostSheet: View {
         .padding(.horizontal, Spacing.s4)
     }
 
+    /// The face on the small map's pin: whoever the Moment is from.
     private var me: MomentAuthorDTO? {
+        if let business = model.selectedBusinessAuthor { return business }
         guard case let .signedIn(user) = auth.state else { return nil }
         return MomentAuthorDTO(me: user)
     }

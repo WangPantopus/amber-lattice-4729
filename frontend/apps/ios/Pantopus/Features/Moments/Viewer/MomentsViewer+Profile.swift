@@ -28,6 +28,21 @@ struct MomentsViewerProfile: Identifiable, Hashable {
         self.isBusiness = isBusiness
         self.initialChat = initialChat
     }
+
+    /// A chat with a business, started (or found again) as its page's Message button starts one.
+    static func chat(with businessId: String, name: String, initials: String, verified: Bool) async throws -> MomentsViewerProfile {
+        let response: StartBusinessInquiryResponse = try await APIClient.shared.request(
+            BusinessesEndpoints.startInquiry(businessId: businessId, subject: "Inquiry for \(name)")
+        )
+        let chat = InboxConversationDestination(
+            mode: .room(id: response.roomId),
+            displayName: name,
+            initials: initials,
+            identityKind: "business",
+            verified: verified
+        )
+        return MomentsViewerProfile(id: businessId, isBusiness: true, initialChat: chat)
+    }
 }
 
 extension MomentsViewer {
@@ -74,7 +89,8 @@ extension MomentsViewer {
             }
             .buttonStyle(.plain)
             .disabled(inactive)
-            .padding(.bottom, Spacing.s2)
+            // Clear of the picture's bottom edge.
+            .padding(.bottom, Spacing.s4)
             .accessibilityIdentifier("moments.viewer.businessAction")
         }
     }
@@ -92,31 +108,36 @@ extension MomentsViewer {
 
     private func handleBusinessAction(moment: MomentDTO, action: MomentBusinessActionDTO) {
         let businessId = moment.business?.id ?? moment.author.id
-        let businessName = moment.author.name
         Task {
             try? await MomentsAPI.send(MomentsEndpoints.actionTap(id: moment.id))
         }
-        if action.type == "message" {
+        switch action.type {
+        // Its own people have no chat to start with it: they see the page.
+        case "message" where !model.isMine:
             Task {
                 do {
-                    let response: StartBusinessInquiryResponse = try await APIClient.shared.request(
-                        BusinessesEndpoints.startInquiry(businessId: businessId, subject: "Inquiry for \(businessName)")
-                    )
-                    let chat = InboxConversationDestination(
-                        mode: .room(id: response.roomId),
-                        displayName: businessName,
+                    session.profile = try await MomentsViewerProfile.chat(
+                        with: businessId,
+                        name: moment.author.name,
                         initials: moment.author.initials,
-                        identityKind: "business",
                         verified: moment.author.verified
                     )
-                    session.profile = MomentsViewerProfile(id: businessId, isBusiness: true, initialChat: chat)
                 } catch {
-                    session.profile = MomentsViewerProfile(id: businessId, isBusiness: true)
+                    model.show(.init(text: (error as? APIError)?.errorDescription ?? "Couldn't open the chat. Try again."))
                 }
             }
-            return
+        case "plan":
+            // The plan's own screen in Plans, as a Moment's plan opens.
+            guard let planId = action.id else { return }
+            model.close()
+            DeepLinkRouter.shared.handle(path: "/plans/\(planId)")
+        case "pay_link":
+            // Paying is the website's page.
+            guard let url = action.href.flatMap({ URL(string: InviteLinks.publicPageURLString(path: $0)) }) else { return }
+            UIApplication.shared.open(url)
+        default:
+            session.profile = MomentsViewerProfile(id: businessId, isBusiness: true)
         }
-        session.profile = MomentsViewerProfile(id: businessId, isBusiness: true)
     }
 
     /// A name mentioned in the caption ("Pulse, reinvented", `MomentsMentionCaption`) opens that person's profile.

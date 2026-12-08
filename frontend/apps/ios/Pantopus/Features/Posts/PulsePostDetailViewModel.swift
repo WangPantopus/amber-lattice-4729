@@ -251,6 +251,18 @@ public final class PulsePostDetailViewModel {
         return businessReplyOptions.first { $0.businessId == selectedReplyBusinessId }
     }
 
+    /// Why the business picked can't answer here now; nil when it can (or none is picked).
+    public var businessReplyRefusal: String? {
+        guard let business = selectedReplyBusiness else { return nil }
+        if replyTarget != nil {
+            return business.canReplyFollowup ? nil : "\(business.name) can't follow up here."
+        }
+        if business.canReply { return nil }
+        return business.alreadyReplied
+            ? "\(business.name) already replied. To follow up, tap Reply under an answer to it."
+            : "\(business.name) has used its replies to matched posts this week. Posts that mention it are always open."
+    }
+
     public func loadBusinessReplyOptions() async {
         do {
             let reply: BusinessReplyOptionsResponse = try await client.request(
@@ -590,6 +602,8 @@ public final class PulsePostDetailViewModel {
             } else {
                 await fetch(force: true)
             }
+            // A business's reply taken down frees its one reply here.
+            if !businessReplyOptions.isEmpty { await loadBusinessReplyOptions() }
             // The feed's card and My posts take the new comment count.
             PulsePostsRefresh.notifyPostChanged(commentCountChange)
         } catch {
@@ -718,12 +732,16 @@ public final class PulsePostDetailViewModel {
         guard !body.isEmpty, case .loaded = state, !isSendingComment else { return }
         let bizId = selectedReplyBusiness?.businessId
         if bizId != nil {
+            if let refusal = businessReplyRefusal {
+                toastMessage = refusal
+                return
+            }
             if body.count > 600 {
                 toastMessage = "Business replies can be up to 600 characters."
                 return
             }
             if Self.containsExternalURL(body) {
-                toastMessage = "External links aren't allowed in business replies. Attach an item or message chip instead."
+                toastMessage = Self.noLinksMessage
                 return
             }
         }
@@ -1033,6 +1051,8 @@ public final class PulsePostDetailViewModel {
             businessAttachment: comment.attachment
         )
     }
+
+    static let noLinksMessage = "Business replies can't have links. Attach an action instead."
 
     static func containsExternalURL(_ text: String) -> Bool {
         text.range(of: #"(https?://|www\.)"#, options: [.regularExpression, .caseInsensitive]) != nil

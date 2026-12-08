@@ -26,6 +26,12 @@ extension MomentsComposerModel {
         guard await blurWhatWaits(), canPost, let draft else { return false }
         isPosting = true
         defer { (isPosting, isSending) = (false, false) }
+        let posted = await send(draft)
+        if posted { hasPosted = true }
+        return posted
+    }
+
+    private func send(_ draft: Draft) async -> Bool {
         error = nil
         // Retake while Post only waits (for the fix, or for the file below) cancels it: no Moment is made.
         let preparing = preparation
@@ -99,17 +105,12 @@ extension MomentsComposerModel {
         draft != nil && preparation == preparing
     }
 
-    /// Business Moments pin to the verified storefront on the server (never requiring staff GPS); personal Moments
-    /// resolve a fresh fix or capture pin unless `noLocationOn`.
+    /// Business Moments pin to the verified storefront on the server: where the staff member is goes along only with a
+    /// Live shot taken there, for the server to check. Personal Moments resolve a fresh fix or capture pin unless
+    /// `noLocationOn`.
     private func resolvePostPin(preparing: Task<[MomentsPreparedPart]?, Never>?) async -> (Bool, MomentLocationBody?) {
         if isBusinessMode {
-            guard let fix, Date().timeIntervalSince(fix.at) <= 290 else { return (true, nil) }
-            let gps = MomentLocationBody(
-                source: .gps,
-                latitude: fix.coordinate.latitude,
-                longitude: fix.coordinate.longitude,
-                at: fix.at
-            )
+            let gps = showsLive ? await pinLocation() : nil
             return (true, gps)
         }
         let located: MomentLocationBody? = noLocationOn ? .noLocation : await pinLocation()
@@ -187,9 +188,13 @@ extension MomentsComposerModel {
                 caption: kind == .text || caption.isEmpty ? nil : caption,
                 text: kind == .text ? text.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
                 background: kind == .text ? background : nil,
-                location: location,
-                clientRequestId: requestId
+                location: marks.takenHere == true ? location : nil,
+                clientRequestId: requestId,
+                // An old album photo or video says when it was taken, as a person's does.
+                takenAt: kind == .text ? nil : takenAt.map(MomentTime.string)
             )
+            body.takenHere = marks.takenHere
+            body.showWeather = marks.showWeather
             body.postAs = "business"
             body.businessUserId = biz.id
             body.businessLocationId = loc.id

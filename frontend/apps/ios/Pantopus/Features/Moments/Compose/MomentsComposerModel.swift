@@ -47,6 +47,9 @@ final class MomentsComposerModel {
         case needsLocation
         case needsAdult
         case open
+        /// Opened from a business's page: its storefront is still being read, or it can't post (`businessError`).
+        case openingBusiness
+        case businessUnavailable
     }
 
     var mode: Mode = .camera
@@ -121,7 +124,14 @@ final class MomentsComposerModel {
     var selectedBusinessLocationId: String?
     var selectedBusinessAction: MomentBusinessActionRefBody?
     var businessPreview: BusinessMomentPlacePreviewDTO?
-    @ObservationIgnored var initialBusinessId: String?
+    /// The business the composer was opened for (its owner page); nil once the person picks their own name.
+    var initialBusinessId: String?
+    /// Why that business can't post a Moment now.
+    var businessError: String?
+    /// "How long" for the person's own Moments, kept while a business is picked (it takes only 6 and 24 hours).
+    @ObservationIgnored var personalHours: Int?
+    /// A Post went through (the owner page says so once the composer closes).
+    @ObservationIgnored var hasPosted = false
     /// From the request that makes the Moment until that Post ends: Retake can't drop the draft then (`+Posting`).
     var isSending = false
     /// The place names' sheet over the Post sheet, kept here so a fold on the iPhone Duo leaves it as it was.
@@ -177,6 +187,8 @@ final class MomentsComposerModel {
     // MARK: - Opening
 
     var gate: Gate {
+        // Opened for a business, it never falls back to the person's own Moment by itself.
+        if initialBusinessId != nil, businessPreview == nil { return businessError == nil ? .openingBusiness : .businessUnavailable }
         if isBusinessMode, businessPreview != nil { return asksAdult ? .needsAdult : .open }
         switch locating {
         case .locating: return .locating
@@ -341,31 +353,6 @@ final class MomentsComposerModel {
                 return try await MomentsMediaExport.video(at: url, into: folder, part: part, overlay: overlay, placing: placing)
             }
         })
-    }
-
-    /// The one on the sheet has posted: the next of the ones picked together takes the sheet, with its own place and
-    /// words and the same "How long" and "Who sees it". False when none is left: the composer closes.
-    func moveOn() async -> Bool {
-        // The one that posted: the outbox has its files now, so its library copy or recording goes.
-        MomentsDraftFiles.drop(draft?.video)
-        guard !waiting.isEmpty else { return false }
-        isPosting = true
-        defer { isPosting = false }
-        let wasElsewhere = capture != nil
-        (caption, venue, placeKey) = ("", nil, nil)
-        while !waiting.isEmpty {
-            (capture, takenAt) = (nil, nil)
-            await use(asset: waiting.removeFirst())
-            // One that can't be opened is passed over; the next takes its turn.
-            guard error == nil else { continue }
-            // It never said where it was taken, and the one before it did: the sheet is back where you are.
-            if capture == nil, wasElsewhere, let here = fix?.coordinate {
-                await preview(latitude: here.latitude, longitude: here.longitude)
-            }
-            return true
-        }
-        pickedTogether = 0
-        return false
     }
 
     /// Exports in the background while the Post sheet is open: one outbox folder for each of `works`, in order.

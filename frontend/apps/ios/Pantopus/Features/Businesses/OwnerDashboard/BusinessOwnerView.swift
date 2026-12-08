@@ -33,6 +33,8 @@ public struct BusinessOwnerView: View {
     @State private var wasInBackground = false
     @State private var claimFlags = BusinessClaimFlags.shared
     @State private var momentComposer: MomentsComposerModel?
+    /// The server lists this business among those the person may post Moments for (verified, with a public storefront).
+    @State private var canShareMoment = false
 
     private let businessId: String
     private let onBack: @MainActor () -> Void
@@ -110,7 +112,10 @@ public struct BusinessOwnerView: View {
                 set: { if !$0 { momentComposer = nil } }
             )) {
                 if let composer = momentComposer {
-                    MomentsComposer(model: composer) { momentComposer = nil }
+                    MomentsComposer(model: composer) {
+                        momentComposer = nil
+                        if composer.hasPosted { viewModel.toast = "Your Business Moment is on its way to the map." }
+                    }
                 }
             }
             // Preview, catalog and inbox draw over the dashboard, and their Back
@@ -118,6 +123,7 @@ public struct BusinessOwnerView: View {
             .swipeBackDisabled(mode != .owner)
             .task { await viewModel.load() }
             .task { await claimFlags.refreshCurrent() }
+            .task(id: isDashboardLoaded) { if isDashboardLoaded { await readMomentOption() } }
             .onAppear { isVisible = true }
             .onDisappear { isVisible = false }
             // Access can change while the app is away (a removed teammate), so coming
@@ -165,7 +171,7 @@ public struct BusinessOwnerView: View {
                         onPreview: { mode = .preview },
                         onManageCatalog: { mode = .catalog },
                         onOpenInbox: { mode = .inbox },
-                        onShareMoment: { momentComposer = MomentsComposerModel(initialBusinessId: payload.businessId) },
+                        onShareMoment: shareMoment,
                         onSubmitReply: { reviewId, text in
                             viewModel.submitReply(reviewId: reviewId, text: text)
                         },
@@ -210,6 +216,24 @@ public struct BusinessOwnerView: View {
                 onBack: onBack
             ) { Task { await viewModel.refresh() } }
         }
+    }
+
+    private var isDashboardLoaded: Bool {
+        if case .loaded = viewModel.state { return true }
+        return false
+    }
+
+    /// Opens the Moments composer for this business; nil (no row) where it can't post Moments.
+    private var shareMoment: (@MainActor () -> Void)? {
+        guard canShareMoment else { return nil }
+        return { momentComposer = MomentsComposerModel(initialBusinessId: businessId) }
+    }
+
+    /// Whether "Share a Business Moment" shows; a failed read keeps the last answer.
+    private func readMomentOption() async {
+        guard let reply = try? await MomentsAPI.send(MomentsEndpoints.businessOptions, as: BusinessMomentsOptionsResponse.self)
+        else { return }
+        canShareMoment = reply.enabled && reply.businesses.contains { $0.id == businessId }
     }
 
     /// Founding-claim confirmation / error copy. RN raises an `Alert`;
@@ -279,8 +303,8 @@ struct OwnerEditFrame: View {
     var onManageCatalog: @MainActor () -> Void = {}
     /// Opens the business inbox frame (Messages + Mentions).
     var onOpenInbox: @MainActor () -> Void = {}
-    /// Wave B: opens the Moments composer pre-selected to this verified storefront business.
-    var onShareMoment: @MainActor () -> Void = {}
+    /// Wave B: opens the Moments composer pre-selected to this verified storefront business; nil hides its row.
+    var onShareMoment: (@MainActor () -> Void)?
     let onSubmitReply: @MainActor (String, String) -> Void
     /// Founding-business offer banner actions.
     var onClaimFounding: @MainActor () -> Void = {}
@@ -336,18 +360,16 @@ struct OwnerEditFrame: View {
         return status.isOpen ? .open(status.chipLabel) : .closed(status.chipLabel)
     }
 
-    private var shareMomentSection: some View {
-        Group {
-            if content.isVerified && content.allows("moments.post") {
-                OwnerSectionHeader(title: "Moments", actionLabel: "Share", actionIcon: .camera, onAction: onShareMoment)
-                OwnerNavRow(
-                    icon: .camera,
-                    title: "Share a Business Moment",
-                    subtitle: "Pin a 6h or 24h update at your verified storefront",
-                    identifier: "businessOwner.shareMomentRow",
-                    onOpen: onShareMoment
-                )
-            }
+    @ViewBuilder private var shareMomentSection: some View {
+        if let onShareMoment {
+            OwnerSectionHeader(title: "Moments", actionLabel: "Share", actionIcon: .camera, onAction: onShareMoment)
+            OwnerNavRow(
+                icon: .camera,
+                title: "Share a Business Moment",
+                subtitle: "Pin a 6h or 24h update at your storefront",
+                identifier: "businessOwner.shareMomentRow",
+                onOpen: onShareMoment
+            )
         }
     }
 

@@ -206,6 +206,21 @@ extension MomentsComposerModel {
         return businessOptions.first { $0.id == selectedBusinessId }
     }
 
+    /// The business as the Moment's author, for the face on the small map's pin.
+    var selectedBusinessAuthor: MomentAuthorDTO? {
+        selectedBusiness.map { business in
+            MomentAuthorDTO(
+                id: business.id,
+                name: business.name,
+                firstName: nil,
+                avatarURL: business.avatarURL,
+                initials: nil,
+                verified: business.verified,
+                kind: .business
+            )
+        }
+    }
+
     var selectedBusinessLocation: BusinessMomentLocationDTO? {
         guard let biz = selectedBusiness else { return nil }
         if let selectedBusinessLocationId,
@@ -233,24 +248,33 @@ extension MomentsComposerModel {
     }
 
     func loadBusinessOptions() async {
+        businessError = nil
         do {
             let reply: BusinessMomentsOptionsResponse = try await MomentsAPI.send(MomentsEndpoints.businessOptions)
-            guard reply.enabled else { return }
-            businessOptions = reply.businesses
-            if let initialBusinessId,
-               reply.businesses.contains(where: { $0.id == initialBusinessId }) {
+            businessOptions = reply.enabled ? reply.businesses : []
+            guard let initialBusinessId else { return }
+            if businessOptions.contains(where: { $0.id == initialBusinessId }) {
                 await selectBusiness(initialBusinessId)
+            } else {
+                businessError = "This business can't post Moments right now. It needs to be verified, with a public storefront."
             }
-        } catch {}
+        } catch {
+            businessError = (error as? MomentsFailure)?.message ?? MomentsFailure.offline.message
+        }
     }
 
     func selectBusiness(_ id: String?) async {
+        if id != nil, selectedBusinessId == nil { personalHours = hours }
         selectedBusinessId = id
         selectedBusinessAction = nil
         businessPreview = nil
         error = nil
         guard let id, let biz = businessOptions.first(where: { $0.id == id }) else {
             selectedBusinessLocationId = nil
+            // Their own name was picked: "How long" goes back to what it was.
+            initialBusinessId = nil
+            if let personalHours { hours = personalHours }
+            personalHours = nil
             return
         }
         selectedBusinessLocationId = biz.locations.first?.id
@@ -272,13 +296,16 @@ extension MomentsComposerModel {
             let reply: BusinessMomentPlacePreviewDTO = try await MomentsAPI.send(
                 MomentsEndpoints.businessPlacePreview(businessUserId: bizId, locationId: locId)
             )
+            // Another name or storefront was picked meanwhile.
+            guard bizId == selectedBusiness?.id, locId == selectedBusinessLocation?.id else { return }
             businessPreview = reply
             if !reply.allowedHours.contains(hours) {
                 hours = reply.allowedHours.contains(24) ? 24 : (reply.allowedHours.first ?? 24)
             }
             if reply.adultConfirmed == false { asksAdult = true }
-            previewSettled = true
-        } catch {}
+        } catch {
+            businessError = (error as? MomentsFailure)?.message ?? MomentsFailure.offline.message
+        }
     }
 }
 

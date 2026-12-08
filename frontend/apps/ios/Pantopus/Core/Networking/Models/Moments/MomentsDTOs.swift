@@ -96,10 +96,16 @@ public struct MomentAuthorDTO: Codable, Sendable, Hashable {
         avatarURL.flatMap { $0.isEmpty ? nil : URL(string: $0) }
     }
 
-    /// "Priya" for "Reply to Priya": the first name, else the name's first word.
+    /// "Priya" for "Reply to Priya": the first name, else the name's first word; a business's whole name.
     public var shortName: String {
+        if kind == .business { return name }
         if let firstName, !firstName.isEmpty { return firstName }
         return name.split(separator: " ").first.map(String.init) ?? name
+    }
+
+    /// What the check beside the name says, for VoiceOver.
+    public var verifiedWords: String {
+        kind == .business ? "verified business" : "verified resident"
     }
 
     /// The initials the server sent, else the name's first two initials.
