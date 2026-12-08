@@ -116,11 +116,18 @@ async function eligibleHostIds(booking, eventType) {
   return ids;
 }
 
-/** True when a business's booking can be given to someone else: several people share the service, and another of them still does it. */
+/**
+ * True when a business's booking can be given to someone else: several people share the service, and another of them
+ * still does it; or whoever it is with is no longer on the team (they left, or it is an older one hosted by the business
+ * itself), and someone is.
+ */
 async function canReassign(booking, eventType) {
-  if (eventType?.assignment_mode !== 'round_robin') return false;
   try {
-    return (await availabilityService.businessHosts(booking.owner_id, eventType)).some((id) => id !== booking.host_user_id);
+    if (eventType?.assignment_mode === 'round_robin') {
+      return (await availabilityService.businessHosts(booking.owner_id, eventType)).some((id) => id !== booking.host_user_id);
+    }
+    const team = await eligibleHostIds(booking, eventType);
+    return team.size > 0 && !team.has(booking.host_user_id);
   } catch (err) {
     logger.warn('[bookingService] unread who else could take a booking', { bookingId: booking.id, error: err.message });
     return false;

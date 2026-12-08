@@ -30,8 +30,12 @@ const isHeldOrCharged = (payment) => HELD.has(payment?.payment_status) || CHARGE
 /** The booking's whole price, as it was when it was booked. */
 const priceOf = (booking) => booking.policy_snapshot?.total_cents ?? booking.policy_snapshot?.price_cents ?? 0;
 
-/** True when a paid bill was paid by the booking's own customer. A pay-link is paid by whoever opens it. */
-const isTheirs = (booking, invoice) => Boolean(booking.invitee_user_id) && invoice?.recipient_user_id === booking.invitee_user_id;
+/**
+ * True when a booking's bill is its own customer's to hear about: the one sent to their account, or, for a guest with no
+ * account, the pay-link the business made its bill. A pay-link on a booking that has an account is paid by whoever opens it.
+ */
+const isTheirs = (booking, invoice) => (booking.invitee_user_id
+  ? invoice?.recipient_user_id === booking.invitee_user_id : Boolean(invoice?.pay_link_token));
 
 // A booking that waits to be paid for holds its time this long.
 const CHECKOUT_HOLD_MS = 30 * 60 * 1000;
@@ -353,7 +357,7 @@ const cancelRequestId = (booking) => invoicePayments().uuidFrom(`booking-cancel:
 /** A booking's bill and the payment it was paid with, or null when nobody paid it. */
 async function paidBillOf(booking) {
   if (!booking.balance_invoice_id) return null;
-  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, recipient_user_id, payment:payment_id(*)')
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, recipient_user_id, pay_link_token, payment:payment_id(*)')
     .eq('id', booking.balance_invoice_id).maybeSingle();
   if (error) throw error;
   if (!CHARGED.has(data?.payment?.payment_status)) return null;
@@ -562,19 +566,25 @@ const isAhead = (booking) => ['pending', 'confirmed'].includes(booking.status) &
  */
 async function saleOfBill(invoiceId) {
   if (!schedulingOn()) return null;
-  const { data, error } = await supabaseAdmin.from('Booking').select('id, status, start_at, end_at, payment:payment_id(fee_basis)')
+  const read = () => supabaseAdmin.from('Booking').select('id, status, start_at, end_at, payment:payment_id(fee_basis)')
     .eq('balance_invoice_id', invoiceId).maybeSingle();
+  let { data, error } = await read();
+  // Read once more before a booking's bill is sold as any other: a read that failed the once would cost it its rate.
+  if (error) ({ data, error } = await read());
   if (error) logger.warn('[bookingMoney] bill sold as an invoice: its booking is unread', { invoiceId, error: error.message });
   if (!data) return null;
   return { ...(data.payment ? { soldType: 'booking', basis: data.payment.fee_basis || null } : {}), payoutAfter: isAhead(data) ? payoutAfter(data) : null };
 }
 
-/** When what a business is about to ask for one of its bookings is paid out, in words; null when as any invoice is. */
+/**
+ * When what a business is about to ask for one of its bookings is paid out, in words; null when as any invoice is, or
+ * when the booking can't be read: the price it is said beside is shown all the same.
+ */
 async function billPayoutText(businessId, bookingId) {
   if (!schedulingOn()) return null;
   const { data, error } = await supabaseAdmin.from('Booking').select('status, end_at')
     .eq('id', bookingId).eq('owner_type', 'business').eq('owner_id', businessId).maybeSingle();
-  if (error) throw error;
+  if (error) logger.warn('[bookingMoney] a bill priced without when it is paid out', { bookingId, error: error.message });
   return data && isAhead(data) ? "Paid out 48 hours after the visit, or after they pay if that's later." : null;
 }
 

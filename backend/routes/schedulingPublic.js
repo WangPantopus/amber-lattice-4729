@@ -301,6 +301,9 @@ function bookingDetails(eventType, req, inviteeUserId) {
   };
 }
 
+// A one-off link used up this recently may be one whose booking the other of two taps is still making.
+const JUST_USED_MS = 10 * 1000;
+
 /** The booking a used-up one-off link made, when it is this signed-in person's; `wait`: it may still be being made. */
 async function usedByThem(eventType, req, inviteeUserId, { wait = false } = {}) {
   const startMs = Date.parse(req.body.start_at);
@@ -391,7 +394,8 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     await bookingService.assertMayBook(eventType, req.user);
     // A link that is used up may have been used by this very person, whose answer was lost.
     if (tok.single_use && tok.consumed_at) {
-      const made = await usedByThem(eventType, req, inviteeUserId);
+      // Used up a moment ago, its booking may still be being made, by the other of two taps.
+      const made = await usedByThem(eventType, req, inviteeUserId, { wait: Date.now() - Date.parse(tok.consumed_at) < JUST_USED_MS });
       if (made) return await answer(made);
       return res.status(404).json({ error: 'NOT_FOUND', message: takenWords({ code: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' }, eventType, inviteeUserId) });
     }
