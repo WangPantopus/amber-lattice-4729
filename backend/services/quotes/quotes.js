@@ -460,7 +460,9 @@ const UNABLE_TO_ACCEPT = () => fail(422, 'UNABLE_TO_QUOTE', "You can't accept th
 /** Whether these two may still deal with each other: no block either way, and the customer isn't on the team. */
 async function checkCustomer(quote) {
   const [blocked, insider] = await Promise.all([
-    require('../blockService').isBlocked(quote.customer_user_id, quote.business_user_id),
+    // The invoice rail asks this too, and knows a refusal by its statusCode.
+    require('../blockService').isBlocked(quote.customer_user_id, quote.business_user_id)
+      .catch((err) => { throw fail(503, err.code, "Couldn't check this right now. Please try again."); }),
     shared.isBusinessInsider(quote.business_user_id, quote.customer_user_id),
   ]);
   if (blocked || insider) throw UNABLE_TO_ACCEPT();
