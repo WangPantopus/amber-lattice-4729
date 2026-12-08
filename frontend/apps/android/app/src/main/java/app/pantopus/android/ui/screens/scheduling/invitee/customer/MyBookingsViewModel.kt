@@ -14,6 +14,7 @@ import app.pantopus.android.ui.screens.scheduling.invitee.edge.formatDate
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.formatWhenRange
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.parseInstant
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,9 +30,8 @@ import javax.inject.Inject
  * across all hosts via `GET /my-bookings` (authed, not owner-gated). Splits into
  * Upcoming / Past, surfaces pending approvals under a "Needs attention" group,
  * and tints each row by the host's pillar. Tapping a row opens the manage
- * surface using the one-time `manageToken` persisted at booking time
- * ([ManageTokenStore]); rows whose token isn't on this device are still listed
- * but explain where to manage them.
+ * surface, with the `manageToken` persisted at booking time ([ManageTokenStore])
+ * or, for a booking made elsewhere, the one the server answers.
  */
 @HiltViewModel
 class MyBookingsViewModel
@@ -55,6 +55,7 @@ class MyBookingsViewModel
 
         private var all: List<BookingDto> = emptyList()
         private var started = false
+        private var openJob: Job? = null
 
         fun start() {
             if (started) {
@@ -92,15 +93,21 @@ class MyBookingsViewModel
             rebuild()
         }
 
+        /** Opens with what this phone kept when it booked, or else asks: the booking may have been made on another. */
         fun onRowTap(bookingId: String) {
-            viewModelScope.launch {
-                val token = runCatching { manageTokens.manageToken(bookingId).first() }.getOrNull()
-                if (token != null) {
-                    _openManage.value = token
-                } else {
-                    _toast.value = "Manage this booking from your confirmation email link."
+            if (openJob?.isActive == true) return
+            openJob =
+                viewModelScope.launch {
+                    val kept = runCatching { manageTokens.manageToken(bookingId).first() }.getOrNull()
+                    if (kept != null) {
+                        _openManage.value = kept
+                        return@launch
+                    }
+                    when (val result = repo.openMyBooking(bookingId)) {
+                        is NetworkResult.Success -> _openManage.value = result.data
+                        is NetworkResult.Failure -> _toast.value = result.error.message
+                    }
                 }
-            }
         }
 
         fun openManageConsumed() {

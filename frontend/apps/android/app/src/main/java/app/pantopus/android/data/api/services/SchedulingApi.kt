@@ -52,6 +52,7 @@ import app.pantopus.android.data.api.models.scheduling.HostRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.InvoiceResponse
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.MessageTemplateResponse
+import app.pantopus.android.data.api.models.scheduling.MyBookingTokenDto
 import app.pantopus.android.data.api.models.scheduling.MyPackagesResponse
 import app.pantopus.android.data.api.models.scheduling.NoShowReportResponse
 import app.pantopus.android.data.api.models.scheduling.NotificationPrefsResponse
@@ -658,6 +659,12 @@ interface SchedulingApi {
     /** `GET /api/scheduling/my-bookings`. */
     @GET("api/scheduling/my-bookings")
     suspend fun getMyBookings(): GetBookingsResponse
+
+    /** `POST /api/scheduling/my-bookings/:id/manage` — the same token each time, so it isn't kept. */
+    @POST("api/scheduling/my-bookings/{id}/manage")
+    suspend fun openMyBooking(
+        @Path("id") id: String,
+    ): MyBookingTokenDto
 
     // ─── Home coordination (home-only) / business team availability ─────────
 

@@ -487,6 +487,9 @@ open class SchedulingRepository
 
         open suspend fun getMyBookings(): NetworkResult<GetBookingsResponse> = safeApiCall { api.getMyBookings() }
 
+        /** Opens one's own booking on any phone (Wave C): what its manage screen is read with. */
+        open suspend fun openMyBooking(id: String): NetworkResult<String> = safeApiCall { api.openMyBooking(id).manageToken }
+
         // ─── Home coordination / business team availability ──────────────────
 
         open suspend fun findATime(

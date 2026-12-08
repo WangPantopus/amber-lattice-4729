@@ -46,3 +46,9 @@ data class CollectBalanceDto(
     @Json(name = "invoice_id") val invoiceId: String? = null,
     val money: BookingMoneyDto? = null,
 )
+
+/** `POST /api/scheduling/my-bookings/{id}/manage`: what opens one's own booking, on any phone. */
+@JsonClass(generateAdapter = true)
+data class MyBookingTokenDto(
+    val manageToken: String,
+)
