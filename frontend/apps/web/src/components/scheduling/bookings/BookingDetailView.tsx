@@ -350,7 +350,9 @@ function buildTimeline(
   ];
 
   if (booking.status === "pending") {
-    steps.push({ label: "Awaiting approval", done: false });
+    // One that needs no yes is waiting for its customer to pay.
+    const unpaid = detail.actions?.cancel || booking.policy_snapshot?.requires_approval === false;
+    steps.push({ label: unpaid ? "Waiting to be paid for" : "Awaiting approval", done: false });
   } else if (booking.status === "declined") {
     steps.push({ label: "Declined", done: true, tone: "error" });
     return steps;

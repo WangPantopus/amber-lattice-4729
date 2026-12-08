@@ -315,6 +315,9 @@ export default function BookingDetailPage() {
         danger: true,
         onClick: () => openApprove("decline"),
       });
+    } else if (s === "pending" && may("cancel", false)) {
+      // Waiting to be paid for: there's nothing to say yes to.
+      menuItems.push({ label: "Cancel booking", icon: XCircle, danger: true, onClick: () => openSheet("cancel") });
     } else if (s === "confirmed" && !elapsed) {
       if (may("reschedule", true)) {
         menuItems.push({
@@ -389,6 +392,8 @@ export default function BookingDetailPage() {
           Approve
         </DockButton>,
       );
+    } else if (s === "pending") {
+      dock.push(say("primary"));
     } else if (s === "confirmed" && !elapsed) {
       const talk = say("primary");
       dock.push(
