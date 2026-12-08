@@ -99,17 +99,14 @@ private fun QuoteLines(
                 .padding(Spacing.s4),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
+        Text(text = "What's included", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary)
         detail.lines.forEach { line -> QuoteLine(line.words(), line.totalText ?: line.amountText.orEmpty()) }
         detail.taxText?.takeIf { it.isNotBlank() && (detail.taxCents ?: 1) > 0 }?.let { QuoteLine("Sales tax", it) }
         card.totalText?.takeIf { it.isNotBlank() }?.let { total ->
             HorizontalDivider(color = PantopusColors.appBorder)
             QuoteLine("Total", total, bold = true)
         }
-        val deposit = card.depositText?.takeIf { it.isNotBlank() && (card.depositCents ?: 0) > 0 }
-        if (deposit != null) {
-            QuoteLine("Deposit", deposit)
-            card.balanceText?.takeIf { it.isNotBlank() && (card.balanceCents ?: 0) > 0 }?.let { QuoteLine("Balance", it) }
-        }
+        DepositLines(card)
     }
     detail.note?.trim()?.takeIf { it.isNotEmpty() }?.let { Words(heading = "Note", body = it) }
     // The card's own line already gives a declined quote's reason to the business.
@@ -117,6 +114,16 @@ private fun QuoteLines(
         ?.trim()
         ?.takeIf { it.isNotEmpty() && it != card.detailText }
         ?.let { Words(heading = "Why they declined", body = it) }
+}
+
+@Composable
+private fun DepositLines(card: BusinessQuoteCardDto) {
+    val deposit = card.depositText?.takeIf { it.isNotBlank() && (card.depositCents ?: 0) > 0 } ?: return
+    // Now and later only while the customer still has both to pay.
+    val ahead = !card.viewerIsBusiness && card.depositState == "to_pay" && card.standing
+    QuoteLine(if (ahead) "Deposit now" else "Deposit", deposit)
+    val balance = card.balanceText?.takeIf { it.isNotBlank() && (card.balanceCents ?: 0) > 0 } ?: return
+    QuoteLine(if (ahead) "Balance later" else "Balance", balance)
 }
 
 private fun BusinessQuoteLineDto.words(): String {
