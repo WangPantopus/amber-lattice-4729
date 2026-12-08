@@ -1619,13 +1619,16 @@ router.get('/my-bookings', asyncHandler(async (req, res) => {
     for (const p of pages || []) if (p.is_live) liveSlugs.set(p.id, p.slug);
   }
   const [money, described, blocked] = schedulingOn()
-    ? await Promise.all([moneyShown(merged, 'customer'), describeBookings(merged, { viewer: 'customer', viewerId: req.user.id }), blocksOf(req.user.id, merged)]) : [];
+    ? await Promise.all([moneyShown(merged, 'customer', req.user.id), describeBookings(merged, { viewer: 'customer', viewerId: req.user.id }), blocksOf(req.user.id, merged)]) : [];
   res.json({ bookings: merged.map((b) => ({
     ...customerBookingView(b, req.user.id),
     page_slug: blocked?.(b) ? null : liveSlugs.get(b.page_id) || null,
-    ...(money && b.owner_type === 'business' ? { money: money.get(b.id) || null, ...described.get(b.id) } : {}),
+    ...(money && b.owner_type === 'business' ? { money: payable(money.get(b.id), blocked(b)), ...described.get(b.id) } : {}),
   })) });
 }));
+
+/** A booking's money without the way to pay it, across a block. */
+const payable = (money, blocked) => (money && blocked ? { ...money, pay_now_text: null } : money || null);
 
 /** Whether each of someone's bookings is with a business across a block, which can't be booked again. Unread, none can. */
 async function blocksOf(userId, bookings) {

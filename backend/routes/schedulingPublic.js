@@ -537,6 +537,13 @@ async function businessToMessage(booking, viewerId) {
   }
 }
 
+/** The money of a business's booking, for whoever opened its link: the way to pay it only for its customer, and not across a block. */
+async function ownMoney(booking, viewerId) {
+  const money = (await moneyShown([booking], 'customer', viewerId)).get(booking.id) || null;
+  if (money?.pay_now_text && await isBlocked(viewerId, booking.owner_id).catch(() => true)) money.pay_now_text = null;
+  return money;
+}
+
 // Anyone with the link opens this; the customer's own address is only for them, signed in.
 router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
@@ -575,7 +582,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
     cancellation_payment: (await cancelOutcome(booking)).answer,
     payment,
     ...(booking.owner_type === 'business' && schedulingOn() ? {
-      money: (await moneyShown([booking], 'customer')).get(booking.id) || null,
+      money: await ownMoney(booking, req.user?.id),
       where_text: await whereTextFor(booking, eventType, req.user?.id),
       business: await businessToMessage(booking, req.user?.id),
     } : {}),
@@ -644,6 +651,25 @@ router.post('/booking/:token/confirm-payment', previewLimiter, asyncHandler(asyn
       message: open ? "This payment hasn't gone through yet." : 'This booking was cancelled.' });
   }
   res.json({ booking, paid: true });
+}));
+
+// "Finish paying": the way to pay for a booking left unpaid. A manage link alone can't: only the customer, signed in.
+router.post('/booking/:token/pay', requireSchedulingOn, optionalAuth, bookingWriteLimiter, asyncHandler(async (req, res) => {
+  const unchecked = { error: 'PAYMENT_CHECK_FAILED', message: "We couldn't check this payment. Please try again in a moment." };
+  const ctx = await loadByManageToken(req.params.token);
+  if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
+  if (req.authUnavailable) return res.status(503).json(unchecked);
+  try {
+    const { booking, paid, clientSecret } = await bookingService.finishPaying(ctx.booking, req.user);
+    return res.json({ booking: { id: booking.id, status: booking.status }, paid, clientSecret });
+  } catch (err) {
+    if (err.code === 'BOOKING_IN_PROGRESS') {
+      return res.status(409).json({ error: 'PAYMENT_IN_PROGRESS', message: 'Your payment is still going through. Please try again in a moment.' });
+    }
+    if (err instanceof bookingService.BookingError && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.code, message: err.message });
+    logger.warn('[schedulingPublic] way to pay unchecked', { bookingId: ctx.booking.id, error: err.message });
+    return res.status(503).json(unchecked);
+  }
 }));
 
 const tokenRescheduleSchema = Joi.object({ start_at: Joi.string().isoDate().required() });

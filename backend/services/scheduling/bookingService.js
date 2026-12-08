@@ -564,6 +564,60 @@ async function giveBackTime(booking, reason) {
   if (closed) await syncCohostSiblings(booking.id, { status: 'cancelled' });
 }
 
+/** True for a booking that takes a payment which was never begun. */
+const isUnstarted = (b) => b.status === 'pending' && !b.payment_id && !b.package_credit_id && b.policy_snapshot?.price_cents > 0;
+
+/**
+ * Where a business's booking that waits to be paid for stands. Stripe says first whether it was paid.
+ * @returns {Promise<{ booking: Object, paid?: boolean, clientSecret?: string, closed?: boolean }>} clientSecret: the way to
+ *   pay it; closed: its time was let go. Throws BOOKING_IN_PROGRESS while it is being made, or paid.
+ */
+async function payingFor(booking) {
+  if (isUnstarted(booking)) {
+    if (Date.now() - Date.parse(booking.created_at) < NEVER_STARTED_MS) throw stillBooking();
+    await giveBackTime(booking, 'Payment was not started.');
+    return { booking, closed: true };
+  }
+  const settled = await settlePaidBooking(booking.id);
+  const now = settled?.booking || booking;
+  if (!OPEN.includes(now.status)) return { booking: now, closed: true };
+  if (now.status !== 'pending' || settled?.paid) return { booking: now, paid: true };
+  const pay = await payments.wayToPay(now.payment_id);
+  if (pay.closed) {
+    await giveBackTime(now, 'Payment was not completed in time.');
+    return { booking: now, closed: true };
+  }
+  if (!pay.clientSecret) throw stillBooking();
+  return { booking: now, clientSecret: pay.clientSecret };
+}
+
+/**
+ * "Finish paying": the way to pay for a business's booking its customer left unpaid, for that customer, signed in. Throws
+ * BookingErrors; anything else is a payment that couldn't be checked.
+ * @returns {Promise<{ booking: Object, paid: boolean, clientSecret: string|null }>} paid: it was already, or the card is held
+ */
+async function finishPaying(booking, user) {
+  if (!user || booking.invitee_user_id !== user.id) throw new BookingError('Sign in with the account you booked with to pay.', 403, 'NOT_YOUR_BOOKING');
+  const letGo = () => new BookingError("This time wasn't paid for, so it was let go. You can book again.", 409, 'BOOKING_CLOSED');
+  if (['cancelled', 'declined'].includes(booking.status)) throw new BookingError('This booking was cancelled.', 409, 'BOOKING_CLOSED');
+  if (booking.owner_type !== 'business' || !(booking.payment_id || isUnstarted(booking))) {
+    throw new BookingError("There's nothing to pay for this booking.", 409, 'NOTHING_TO_PAY');
+  }
+  if (booking.status !== 'pending') return { booking, paid: true, clientSecret: null };
+  await assertMayBook(booking, user);
+  const pay = await payingFor(booking);
+  if (pay.closed) throw letGo();
+  if (pay.clientSecret && Date.now() >= bookingMoney.payUntilMs(pay.booking)) {
+    try {
+      await letGoUnpaid(pay.booking.id);
+    } catch (err) {
+      throw err.code === 'BAD_STATE' ? stillBooking() : err; // paid, or let go, this moment
+    }
+    throw letGo();
+  }
+  return { booking: pay.booking, paid: !pay.clientSecret, clientSecret: pay.clientSecret || null };
+}
+
 /**
  * A booking nobody has paid for yet, with the details its customer has just sent: they may have gone back from paying to
  * correct them. Checked as createBooking checks them; the same ones change nothing. Throws when they can't be saved.
@@ -617,34 +671,18 @@ async function alreadyBooked(eventType, startMs, user, details = null) {
     return data;
   };
   let booking = await read();
-  const unstarted = () => booking && booking.status === 'pending' && !booking.payment_id && !booking.package_credit_id && booking.policy_snapshot?.price_cents > 0;
-  for (const until = Date.now() + STARTING_MS; unstarted() && Date.now() < until;) {
+  for (const until = Date.now() + STARTING_MS; booking && isUnstarted(booking) && Date.now() < until;) {
     await new Promise((resolve) => setTimeout(resolve, 500));
     booking = await read();
   }
   if (!booking) return null;
-  if (unstarted()) {
-    if (Date.now() - Date.parse(booking.created_at) < NEVER_STARTED_MS) throw stillBooking();
-    await giveBackTime(booking, 'Payment was not started.');
-    return null;
-  }
   let clientSecret = null;
-  if (booking.status === 'pending' && booking.payment_id) {
+  if (booking.status === 'pending' && (booking.payment_id || isUnstarted(booking))) {
     try {
-      // Stripe says first whether it was paid.
-      const settled = await settlePaidBooking(booking.id);
-      booking = settled?.booking || booking;
-      if (!OPEN.includes(booking.status)) return null;
-      if (booking.status === 'pending' && !settled?.paid) {
-        const pay = await payments.wayToPay(booking.payment_id);
-        if (pay.closed) {
-          await giveBackTime(booking, 'Payment was not completed in time.');
-          return null; // booked afresh
-        }
-        if (!pay.clientSecret) throw stillBooking();
-        if (details) booking = await withDetails(booking, eventType, details());
-        ({ clientSecret } = pay);
-      }
+      const pay = await payingFor(booking);
+      if (pay.closed) return null; // booked afresh
+      ({ booking, clientSecret = null } = pay);
+      if (clientSecret && details) booking = await withDetails(booking, eventType, details());
     } catch (err) {
       if (err instanceof BookingError || err.statusCode === 422) throw err;
       logger.warn('[bookingService] payment of a repeated booking unchecked', { bookingId: booking.id, error: err.message });
@@ -870,8 +908,10 @@ async function wasRequested(bookingId) {
   return Boolean(data);
 }
 
-// A checkout left open holds its time this long.
-const CHECKOUT_HOLD_MS = 30 * 60 * 1000;
+/** A booking nobody paid for in time gives its time back, quietly unless the business had heard of it. */
+async function letGoUnpaid(bookingId) {
+  await cancelBooking(bookingId, null, 'Payment was not completed in time.', 'system', { quiet: !(await wasRequested(bookingId)) });
+}
 
 /**
  * A business's bookings whose checkout nobody finished, run every few minutes: Stripe is asked first (an app that
@@ -897,8 +937,8 @@ async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100 } 
         const settled = await settlePaidBooking(row.id);
         if (!settled || settled.paid || settled.booking.status !== 'pending') continue;
       }
-      if (Date.now() - Date.parse(row.created_at) < CHECKOUT_HOLD_MS) continue;
-      await cancelBooking(row.id, null, 'Payment was not completed in time.', 'system', { quiet: !(await wasRequested(row.id)) });
+      if (Date.now() - Date.parse(row.created_at) < bookingMoney.CHECKOUT_HOLD_MS) continue;
+      await letGoUnpaid(row.id);
       released += 1;
     } catch (err) {
       if (err.code !== 'BAD_STATE') logger.warn('[bookingService] unpaid sweep item failed', { bookingId: row.id, error: err.message });
@@ -1293,6 +1333,7 @@ module.exports = {
   manageTokenFor,
   bookOnce,
   alreadyBooked,
+  finishPaying,
   guestMayCancel,
   assertNoBlock,
   assertMayBook,
