@@ -230,6 +230,7 @@ fun BusinessProfileScreen(
                         onAskForQuote = viewModel::askForQuote.takeIf { current.content.canAskForQuote },
                         onWriteReview = reviewCheck?.eligible?.firstOrNull()?.let { about -> { review.open(about) } },
                         onReportReview = { reportedReview = it },
+                        ownReviewId = reviewCheck?.myReview?.id,
                     )
                 }
         }
@@ -390,6 +391,8 @@ internal fun BusinessProfileLoadedFrame(
     // "Write a review" (Wave C), while the server says there is one to write.
     onWriteReview: (() -> Unit)? = null,
     onReportReview: ((reviewId: String) -> Unit)? = null,
+    // The viewer's own review has nothing to report.
+    ownReviewId: String? = null,
 ) {
     // The page ends clear of the dock: 132dp as designed, more once large text makes the dock taller.
     var dockHeightPx by remember { mutableIntStateOf(0) }
@@ -431,6 +434,7 @@ internal fun BusinessProfileLoadedFrame(
                     onAskForQuote = onAskForQuote,
                     onWriteReview = onWriteReview,
                     onReportReview = onReportReview,
+                    ownReviewId = ownReviewId,
                 )
             }
         }
@@ -486,6 +490,7 @@ private fun Sections(
     onAskForQuote: ((serviceId: String?) -> Unit)? = null,
     onWriteReview: (() -> Unit)? = null,
     onReportReview: ((reviewId: String) -> Unit)? = null,
+    ownReviewId: String? = null,
 ) {
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
@@ -610,6 +615,7 @@ private fun Sections(
         onRetry = onRetryReviews,
         onWriteReview = onWriteReview,
         onReportReview = onReportReview,
+        ownReviewId = ownReviewId,
     )
 
     // Footer
@@ -633,6 +639,7 @@ private fun ReviewsSection(
     onRetry: () -> Unit,
     onWriteReview: (() -> Unit)? = null,
     onReportReview: ((reviewId: String) -> Unit)? = null,
+    ownReviewId: String? = null,
 ) {
     val summary = content.reviewSummary?.takeIf { it.count > 0 }
     val read = content.reviewsRead
@@ -647,7 +654,7 @@ private fun ReviewsSection(
         )
         if (summary.paidCustomers > 0) {
             Text(
-                text = "${summary.paidCustomers} from paid customers",
+                text = if (summary.paidCustomers == 1) "1 from a paid customer" else "${summary.paidCustomers} from paid customers",
                 color = PantopusColors.appTextSecondary,
                 fontSize = 12.5.sp,
                 modifier = Modifier.padding(top = Spacing.s2),
@@ -681,7 +688,7 @@ private fun ReviewsSection(
                 ReviewCard(
                     card = review,
                     businessName = content.header.displayName,
-                    onReport = review.reportId?.let { id -> onReportReview?.let { report -> { report(id) } } },
+                    onReport = review.reportId?.takeIf { it != ownReviewId }?.let { id -> onReportReview?.let { send -> { send(id) } } },
                     modifier = Modifier.padding(top = Spacing.s2),
                 )
             }
