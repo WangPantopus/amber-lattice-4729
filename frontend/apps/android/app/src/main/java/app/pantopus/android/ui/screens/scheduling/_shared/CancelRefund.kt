@@ -19,7 +19,14 @@ data class CancelRefund(
 
 /** Null where there's no money to speak of, or it can't be cancelled. */
 fun ManageBookingResponse.cancelRefund(): CancelRefund? =
-    actions?.takeIf { it.canCancel == true }?.let { if (page?.ownerType == OWNER_BUSINESS) businessRefund(it) else ownRefund(it) }
+    actions?.takeIf { it.canCancel == true }?.let { if (isOfBusiness(it)) businessRefund(it) else ownRefund(it) }
+
+/**
+ * A business's booking, whose words about money are the server's. Its page may not come with it (a booking with none,
+ * or whose page is gone); the server's words, and the money it says only of a business's booking, tell as well.
+ */
+private fun ManageBookingResponse.isOfBusiness(actions: ManageActions): Boolean =
+    page?.ownerType == OWNER_BUSINESS || money != null || !actions.cancelText.isNullOrBlank()
 
 private fun businessRefund(actions: ManageActions): CancelRefund? {
     val said = actions.cancelText?.takeIf { it.isNotBlank() }
