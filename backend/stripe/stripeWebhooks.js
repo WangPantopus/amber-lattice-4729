@@ -835,23 +835,11 @@ async function handlePaymentIntentFailed(paymentIntent, req) {
   if (!payment) return;
   if (await reconcileLegacyAuthorization(payment, req)) return;
 
-  // An invoice is paid at a card form: the decline shows there, and the same payment goes on when the payer tries
-  // another card (the PaymentIntent stays open). charge.failed has already marked it authorization_failed by the time
-  // this event arrives, so the generic branch below would cancel it, and the next card would be charged against a
-  // canceled payment. Keep it recoverable; no notice, the payer is looking at the error.
-  if (isInvoicePayment(payment)
-    && [PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.READY_TO_AUTHORIZE, PAYMENT_STATES.AUTHORIZATION_FAILED].includes(payment.payment_status)) {
-    const failureFields = {
+  if (takesAnotherCard(payment)) {
+    await recordDeclinedCard(payment, {
       failure_code: paymentIntent.last_payment_error?.code,
       failure_message: paymentIntent.last_payment_error?.message,
-    };
-    if (payment.payment_status === PAYMENT_STATES.AUTHORIZATION_FAILED) {
-      assertSupabaseOk(await supabaseAdmin.from('Payment')
-        .update({ ...failureFields, updated_at: new Date().toISOString() })
-        .eq('id', payment.id), 'Invoice payment failure record failed', { paymentId: payment.id });
-    } else {
-      await transitionPaymentStatus(payment.id, PAYMENT_STATES.AUTHORIZATION_FAILED, failureFields);
-    }
+    });
     return;
   }
 
@@ -1011,6 +999,32 @@ async function handlePaymentIntentRequiresAction(paymentIntent, req) {
 /** A payment for a business's booking (services/scheduling/schedulingPaymentsService.js). */
 function isBusinessBooking(payment) {
   return payment?.payment_type === 'booking_payment' && Boolean(payment.metadata?.business_user_id);
+}
+
+/** A business's invoice or booking is paid at a card form: after a declined card, the next one goes on the same PaymentIntent. */
+function takesAnotherCard(payment) {
+  return isInvoicePayment(payment) || isBusinessBooking(payment);
+}
+
+/**
+ * A card was declined on such a payment, which stays open for the next one; no notice, the payer is looking at the error.
+ * Stripe sends charge.failed and payment_intent.payment_failed, in either order and sometimes late: one that comes after
+ * another card worked, or after the payment was let go, changes nothing.
+ */
+async function recordDeclinedCard(payment, failureFields) {
+  const untried = [PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.READY_TO_AUTHORIZE];
+  if (untried.includes(payment.payment_status)) {
+    try {
+      await transitionPaymentStatus(payment.id, PAYMENT_STATES.AUTHORIZATION_FAILED, failureFields);
+    } catch (err) {
+      // The other event may have been first.
+      const now = await findPaymentByField('id', payment.id);
+      if (untried.includes(now?.payment_status)) throw err;
+    }
+  } else if (payment.payment_status === PAYMENT_STATES.AUTHORIZATION_FAILED) {
+    assertSupabaseOk(await supabaseAdmin.from('Payment').update({ ...failureFields, updated_at: new Date().toISOString() })
+      .eq('id', payment.id).eq('payment_status', PAYMENT_STATES.AUTHORIZATION_FAILED), 'Declined card record failed', { paymentId: payment.id });
+  }
 }
 
 /** Charges and confirms the booking a payment is for. While someone else is mid-capture it throws, and the event comes back. */
@@ -1197,10 +1211,8 @@ async function handleChargeFailed(charge) {
     PAYMENT_STATES.DISPUTED,
   ];
 
-  if (isInvoicePayment(payment) && payment.payment_status === PAYMENT_STATES.AUTHORIZATION_FAILED) {
-    // A second declined card on the same invoice payment: it stays recoverable, only the reason is recorded.
-    assertSupabaseOk(await supabaseAdmin.from('Payment').update({ ...failureFields, updated_at: nowIso })
-      .eq('id', payment.id), 'Invoice payment failure record failed', { paymentId: payment.id });
+  if (takesAnotherCard(payment)) {
+    await recordDeclinedCard(payment, failureFields);
     return;
   }
 
