@@ -48,12 +48,6 @@ final class RescheduleReassignViewModel {
     private(set) var selectedDate: Date
     private(set) var selectedSlot: SlotDTO?
 
-    /// Reassign the booking to an available teammate (home/business). The named
-    /// roster isn't in this stream's data (whos-free / team-availability return
-    /// ids only, booking detail returns host_user_id only), so reassignment
-    /// targets the first eligible host for the chosen slot; the named member
-    /// picker awaits a roster source (cross-stream gap).
-    var reassign = false
     /// The teammate id the host picked from the "Assign to" avatar rail
     /// (FrameMemberPicker). `nil` = keep the original host (the "All" affordance).
     /// Ids only — the named roster awaits a cross-stream source, so the rail
@@ -202,11 +196,11 @@ final class RescheduleReassignViewModel {
     /// primary to "Try again" / `rotate-cw` (reschedule-frames.jsx FrameError);
     /// otherwise it moves the booking.
     var ctaTitle: String {
-        error == nil ? "Reschedule" : "Try again"
+        error == nil || selectedSlot == nil ? "Reschedule" : "Try again"
     }
 
     var ctaIcon: PantopusIcon {
-        error == nil ? .calendarCheck : .rotateCw
+        error == nil || selectedSlot == nil ? .calendarCheck : .rotateCw
     }
 
     var canSubmit: Bool {
@@ -257,27 +251,16 @@ final class RescheduleReassignViewModel {
     func selectSlot(_ slot: SlotDTO) {
         selectedSlot = slot
         error = nil
-        if eligibleHostCount == 0 {
-            reassign = false
+        // The teammate picked for the previous slot may not be free here.
+        if let picked = selectedReassignHostId, !(slot.eligibleHosts ?? []).contains(picked) {
             selectedReassignHostId = nil
-        } else if let picked = selectedReassignHostId,
-                  !(slot.eligibleHosts ?? []).contains(picked) {
-            // The teammate picked for the previous slot isn't free here.
-            selectedReassignHostId = nil
-            reassign = false
         }
     }
 
     /// Pick (or clear, when re-tapped / "All") the reassign teammate from the rail.
     func selectReassignHost(_ id: String?) {
         guard canReassign else { return }
-        if selectedReassignHostId == id || id == nil {
-            selectedReassignHostId = nil
-            reassign = false
-        } else {
-            selectedReassignHostId = id
-            reassign = true
-        }
+        selectedReassignHostId = selectedReassignHostId == id ? nil : id
     }
 
     func changeMonth(_ delta: Int) async {
@@ -349,10 +332,11 @@ final class RescheduleReassignViewModel {
         guard let slot = selectedSlot else { return false }
         submitting = true
         error = nil
-        let host = reassignHostUserId(for: slot)
         do {
-            _ = try await actions.reschedule(id: booking.id, startAt: slot.start, hostUserId: host)
+            _ = try await actions.reschedule(id: booking.id, startAt: slot.start, hostUserId: hostUserId)
             succeeded = true
+        } catch let SchedulingError.slotConflict(_, _, alternatives) where alternatives.isEmpty {
+            await timeIsGone()
         } catch let scheduling as SchedulingError {
             handle(scheduling)
         } catch {
@@ -377,12 +361,22 @@ final class RescheduleReassignViewModel {
         showSlotTaken = false
     }
 
-    private func reassignHostUserId(for slot: SlotDTO) -> String? {
-        guard reassign, canReassign else { return nil }
-        let eligible = (slot.eligibleHosts ?? []).filter { $0 != booking.hostUserId }
-        // Honor the rail's explicit pick; otherwise take the first free teammate.
-        if let picked = selectedReassignHostId, eligible.contains(picked) { return picked }
-        return eligible.first
+    /// The picked time went to someone else: the times are read again, to pick another.
+    private func timeIsGone() async {
+        selectedSlot = nil
+        await fetchRange()
+        error = "That time was just taken. Pick another."
+    }
+
+    /// Whoever was picked, or whoever has it: with nobody named, the server gives it to whoever is next.
+    private var hostUserId: String? {
+        canReassign ? selectedReassignHostId ?? booking.hostUserId : nil
+    }
+
+    /// Whoever has the booking is free at the picked time.
+    var keepsHost: Bool {
+        guard let host = booking.hostUserId, let free = selectedSlot?.eligibleHosts else { return true }
+        return free.contains(host)
     }
 
     private func handle(_ scheduling: SchedulingError) {

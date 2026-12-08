@@ -306,6 +306,8 @@ final class BookingsInboxViewModel {
                 self?.presentDecline(booking)
             })
         case .confirmed, .active:
+            // A business's visit that has started is neither moved nor cancelled.
+            if owner.businessIdValue != nil, let start = booking.startAt.flatMap(SchedulingTime.parseUTC), start <= Date() { break }
             items.append(BookingRowAction(title: "Reschedule", icon: .calendarClock) { [weak self] in
                 self?.presentReschedule(booking)
             })

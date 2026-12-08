@@ -236,7 +236,8 @@ extension BookingsInboxView {
             .closesKeyboardFirst(searchFocused)
         }
         .scrollDismissesKeyboard(.immediately)
-        .refreshable { await viewModel.refresh() }
+        // Its own task: a redraw cancels the pull's, and with it the read.
+        .refreshable { await Task { await viewModel.refresh() }.value }
         .overlay(alignment: .bottomTrailing) {
             // Never over Approve, and only for whoever may change the page it opens.
             if viewModel.canManage, viewModel.selectedTab != .pending { fab }

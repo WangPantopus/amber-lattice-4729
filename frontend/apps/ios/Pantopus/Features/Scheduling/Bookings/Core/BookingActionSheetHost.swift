@@ -16,6 +16,8 @@ enum BookingActionSheet: Identifiable, Equatable {
     case review(BookingDTO)
     case decline(BookingDTO)
     case reschedule(BookingDTO)
+    /// A business's: someone else on its team, at the time it has.
+    case reassign(BookingDTO)
     case cancel(BookingDTO)
 
     var id: String {
@@ -23,13 +25,14 @@ enum BookingActionSheet: Identifiable, Equatable {
         case let .review(b): "review-\(b.id)"
         case let .decline(b): "decline-\(b.id)"
         case let .reschedule(b): "reschedule-\(b.id)"
+        case let .reassign(b): "reassign-\(b.id)"
         case let .cancel(b): "cancel-\(b.id)"
         }
     }
 
     var booking: BookingDTO {
         switch self {
-        case let .review(b), let .decline(b), let .reschedule(b), let .cancel(b): b
+        case let .review(b), let .decline(b), let .reschedule(b), let .reassign(b), let .cancel(b): b
         }
     }
 }
@@ -80,6 +83,17 @@ struct BookingActionSheetView: View {
             RescheduleReassignSheet(
                 viewModel: RescheduleReassignViewModel(
                     owner: owner, booking: booking, actions: actions, tz: BookingsTime.displayTimeZone
+                ),
+                onCompleted: onCompleted
+            )
+        case let .reassign(booking):
+            ReassignSheet(
+                viewModel: ReassignViewModel(
+                    owner: owner,
+                    businessId: booking.ownerId ?? owner.businessIdValue ?? "",
+                    booking: booking,
+                    eventName: eventName,
+                    actions: actions
                 ),
                 onCompleted: onCompleted
             )

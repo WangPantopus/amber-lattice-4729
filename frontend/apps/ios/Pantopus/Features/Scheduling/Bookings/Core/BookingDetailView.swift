@@ -43,6 +43,12 @@ struct BookingDetailView: View {
             )
         }
         .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0) }
+        .alert("Mark as a no-show?", isPresented: $viewModel.asksNoShow) {
+            Button("Mark no-show", role: .destructive) { Task { await viewModel.markNoShow() } }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text(viewModel.noShowQuestion)
+        }
         .accessibilityIdentifier("scheduling.bookingDetail")
     }
 
@@ -128,7 +134,8 @@ struct BookingDetailView: View {
                 .padding(.top, Spacing.s4)
                 .padding(.bottom, viewModel.hasDock ? 110 : Spacing.s8)
             }
-            .refreshable { await viewModel.refresh() }
+            // Its own task: a redraw cancels the pull's, and with it the read.
+            .refreshable { await Task { await viewModel.refresh() }.value }
             .task(id: booking.hostUserId) { await viewModel.readAssigned() }
             .task { await viewModel.readAccess() }
             if viewModel.hasDock || viewModel.hasConflict {

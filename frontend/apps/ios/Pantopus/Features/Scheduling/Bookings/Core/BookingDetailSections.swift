@@ -17,7 +17,7 @@ extension BookingDetailView {
         switch viewModel.status {
         case .cancelled, .declined:
             VStack(spacing: Spacing.s2) {
-                // Design frame 4: "Cancelled by host on Jun 11 · '<reason>'"
+                // Design frame 4: "Cancelled on Jun 11 · '<reason>'"
                 // (circle-slash, neutral sunken chip).
                 banner(viewModel.cancelledBannerText, icon: .circleSlash, tone: .neutral)
                 if booking.refundIssued == true {
@@ -84,10 +84,28 @@ extension BookingDetailView {
                             .foregroundStyle(Theme.Color.appTextMuted)
                             .lineLimit(1)
                     }
+                    if let phone = booking.inviteePhone { phoneLink(phone) }
                 }
                 Spacer(minLength: Spacing.s0)
                 if viewModel.canMessage { messageButton }
             }
+        }
+    }
+
+    /// The number they booked with: a tap calls it.
+    @ViewBuilder
+    private func phoneLink(_ phone: String) -> some View {
+        let digits = phone.filter { $0.isASCII && ($0.isNumber || $0 == "+") }
+        if let url = URL(string: "tel:\(digits)"), !digits.isEmpty {
+            Link(destination: url) {
+                Text(phone)
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .lineLimit(1)
+                    .hitArea(vertical: 6)
+            }
+            .accessibilityLabel("Call \(phone)")
+            .accessibilityIdentifier("scheduling.bookingDetail.phone")
         }
     }
 
@@ -136,7 +154,7 @@ extension BookingDetailView {
                         .foregroundStyle(Theme.Color.appText)
                     Spacer()
                     if viewModel.may(\.reassign) {
-                        Button { viewModel.presentReschedule() } label: {
+                        Button { viewModel.presentReassign() } label: {
                             Text("Reassign")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(viewModel.accent)

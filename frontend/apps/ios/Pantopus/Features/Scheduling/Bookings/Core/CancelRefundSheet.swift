@@ -21,9 +21,9 @@ final class CancelRefundViewModel {
     let owner: SchedulingOwner
     let booking: BookingDTO
     let eventName: String?
-    /// What cancelling gives back, in the server's words (business Wave C). It stands in for the refund choices: a
-    /// business that cancels gives everything back.
-    let cancelText: String?
+    /// What cancelling gives back, in the server's words (business Wave C): all the money there is to choose or to say
+    /// at a business, which gives everything back.
+    private(set) var cancelText: String?
     private let actions: BookingActions
 
     var reason: CancelReason?
@@ -55,19 +55,30 @@ final class CancelRefundViewModel {
 
     /// Paid surfaces stay behind the flag + Stripe TEST mode.
     var isPaid: Bool {
-        booking.paymentId != nil && SchedulingFeatureFlags.paidEnabled
+        booking.paymentId != nil && SchedulingFeatureFlags.paidEnabled && !isBusiness
+    }
+
+    private var isBusiness: Bool {
+        booking.ownerType == "business" || owner.businessIdValue != nil
+    }
+
+    /// From a list, what cancelling gives back isn't known yet.
+    func readCancelText() async {
+        guard isBusiness, cancelText == nil, !alreadyCancelled else { return }
+        let detail = try? await actions.detail(id: booking.id)
+        cancelText = detail?.cancelText
     }
 
     /// Package-credit bookings (E5 frame 5) show the "Restore credit" switch in
     /// place of the money refund section. Driven by the real `package_credit_id`.
     var creditRedeemed: Bool {
-        booking.packageCreditId != nil && SchedulingFeatureFlags.paidEnabled
+        booking.packageCreditId != nil && SchedulingFeatureFlags.paidEnabled && !isBusiness
     }
 
     /// Whether to render the money/preset refund section (E5 frames 2–4). A
     /// credit booking takes the restore-credit switch instead.
     var showsRefundSection: Bool {
-        isPaid && !creditRedeemed && cancelText == nil
+        isPaid && !creditRedeemed
     }
 
     /// Non-refundable deposit (E5 frame 4) dims the whole refund section, disables
@@ -200,6 +211,7 @@ struct CancelRefundSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .background(Theme.Color.appSurface)
+        .task { await viewModel.readCancelText() }
         .accessibilityIdentifier("scheduling.cancelSheet")
     }
 
@@ -429,7 +441,7 @@ struct CancelRefundSheet: View {
             }
             return "No refund was due per your cancellation policy. The invitee has been notified."
         }
-        return "The invitee has been notified."
+        return [viewModel.cancelText, "The invitee has been notified."].compactMap { $0 }.joined(separator: " ")
     }
 }
 
