@@ -29,29 +29,8 @@ extension MomentsComposerModel {
         error = nil
         // Retake while Post only waits (for the fix, or for the file below) cancels it: no Moment is made.
         let preparing = preparation
-        // Business Moments pin to the verified storefront on the server (never requiring staff GPS).
-        var pinAt: MomentLocationBody?
-        if isBusinessMode {
-            if let fix, Date().timeIntervalSince(fix.at) <= 290 {
-                pinAt = MomentLocationBody(
-                    source: .gps,
-                    latitude: fix.coordinate.latitude,
-                    longitude: fix.coordinate.longitude,
-                    at: fix.at
-                )
-            }
-        } else {
-            // No location: nothing to locate (connections only, no pin).
-            var located: MomentLocationBody? = .noLocation
-            if !noLocationOn { located = await pinLocation() }
-            guard stillOn(preparing) else { return false }
-            guard let resolved = located else {
-                error = "Turn on location to post a Moment."
-                return false
-            }
-            pinAt = resolved
-        }
-        guard stillOn(preparing) else { return false }
+        let (pinOk, pinAt) = await resolvePostPin(preparing: preparing)
+        guard pinOk, stillOn(preparing) else { return false }
         let trimmedCaption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
         let kind = draft.kind
         guard kind != .text else {
@@ -118,6 +97,28 @@ extension MomentsComposerModel {
     /// The draft Post was tapped on is still on the sheet: Retake drops its export (a new pick replaces it).
     private func stillOn(_ preparing: Task<[MomentsPreparedPart]?, Never>?) -> Bool {
         draft != nil && preparation == preparing
+    }
+
+    /// Business Moments pin to the verified storefront on the server (never requiring staff GPS); personal Moments
+    /// resolve a fresh fix or capture pin unless `noLocationOn`.
+    private func resolvePostPin(preparing: Task<[MomentsPreparedPart]?, Never>?) async -> (Bool, MomentLocationBody?) {
+        if isBusinessMode {
+            guard let fix, Date().timeIntervalSince(fix.at) <= 290 else { return (true, nil) }
+            let gps = MomentLocationBody(
+                source: .gps,
+                latitude: fix.coordinate.latitude,
+                longitude: fix.coordinate.longitude,
+                at: fix.at
+            )
+            return (true, gps)
+        }
+        let located: MomentLocationBody? = noLocationOn ? .noLocation : await pinLocation()
+        guard stillOn(preparing) else { return (false, nil) }
+        guard let resolved = located else {
+            error = "Turn on location to post a Moment."
+            return (false, nil)
+        }
+        return (true, resolved)
     }
 
     /// The request that makes the Moment goes out: from here to the end of this Post, Retake does nothing

@@ -313,37 +313,6 @@ public final class BusinessInboxViewModel {
         )
     }
 
-    /// Wave B: sends a verified business reply to a matched Pulse post directly from Business Inbox Mentions.
-    public func submitBusinessReply(
-        postId: String,
-        text: String,
-        attachment: BusinessReplyAttachmentRequest?
-    ) async -> String? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "Write a reply first." }
-        if trimmed.count > 600 { return "Replies can be up to 600 characters." }
-        if PulsePostDetailViewModel.containsExternalURL(trimmed) {
-            return "External links aren't allowed. Attach an item or message chip instead."
-        }
-        let body = PostCommentRequest(
-            comment: trimmed,
-            clientRequestId: UUID().uuidString,
-            postAs: "business",
-            businessId: businessId,
-            attachment: attachment
-        )
-        do {
-            _ = try await client.request(
-                PostsEndpoints.createComment(id: postId, body: body),
-                as: PostCommentCreateResponse.self
-            )
-            await fetchMentions()
-            return nil
-        } catch {
-            return PulsePostDetailViewModel.refusal(in: error) ?? "Couldn't send reply. Try again."
-        }
-    }
-
     static func project(post: BusinessMatchedPostDTO) -> BusinessInboxMention {
         let likes = post.likeCount ?? 0
         let comments = post.commentCount ?? 0
@@ -414,5 +383,36 @@ extension BusinessInboxViewModel {
     private var savedScope: String? {
         guard client === APIClient.shared, case let .signedIn(user) = AuthManager.shared.state else { return nil }
         return ChatLocalStore.scope(server: client.apiBaseURL.absoluteString, account: user.id)
+    }
+
+    /// Wave B: sends a verified business reply to a matched Pulse post directly from Business Inbox Mentions.
+    public func submitBusinessReply(
+        postId: String,
+        text: String,
+        attachment: BusinessReplyAttachmentRequest?
+    ) async -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Write a reply first." }
+        if trimmed.count > 600 { return "Replies can be up to 600 characters." }
+        if PulsePostDetailViewModel.containsExternalURL(trimmed) {
+            return "External links aren't allowed. Attach an item or message chip instead."
+        }
+        let body = PostCommentRequest(
+            comment: trimmed,
+            clientRequestId: UUID().uuidString,
+            postAs: "business",
+            businessId: businessId,
+            attachment: attachment
+        )
+        do {
+            _ = try await client.request(
+                PostsEndpoints.createComment(id: postId, body: body),
+                as: PostCommentCreateResponse.self
+            )
+            await fetchMentions()
+            return nil
+        } catch {
+            return PulsePostDetailViewModel.refusal(in: error) ?? "Couldn't send reply. Try again."
+        }
     }
 }

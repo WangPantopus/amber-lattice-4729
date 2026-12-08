@@ -336,6 +336,21 @@ struct OwnerEditFrame: View {
         return status.isOpen ? .open(status.chipLabel) : .closed(status.chipLabel)
     }
 
+    private var shareMomentSection: some View {
+        Group {
+            if content.isVerified && content.allows("moments.post") {
+                OwnerSectionHeader(title: "Moments", actionLabel: "Share", actionIcon: .camera, onAction: onShareMoment)
+                OwnerNavRow(
+                    icon: .camera,
+                    title: "Share a Business Moment",
+                    subtitle: "Pin a 6h or 24h update at your verified storefront",
+                    identifier: "businessOwner.shareMomentRow",
+                    onOpen: onShareMoment
+                )
+            }
+        }
+    }
+
     private func scrollBody(in profile: BusinessProfileContent) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             if let onOpenClaim {
@@ -404,16 +419,7 @@ struct OwnerEditFrame: View {
             PagesSummaryRow(onOpen: onOpenPages)
                 .disabled(!content.allows("pages.edit"))
 
-            if content.isVerified && content.allows("moments.post") {
-                OwnerSectionHeader(title: "Moments", actionLabel: "Share", actionIcon: .camera, onAction: onShareMoment)
-                OwnerNavRow(
-                    icon: .camera,
-                    title: "Share a Business Moment",
-                    subtitle: "Pin a 6h or 24h update at your verified storefront",
-                    identifier: "businessOwner.shareMomentRow",
-                    onOpen: onShareMoment
-                )
-            }
+            shareMomentSection
 
             if content.allows("mail.view") {
                 OwnerSectionHeader(title: "Inbox", actionLabel: "Open", actionIcon: .inbox, onAction: onOpenInbox)

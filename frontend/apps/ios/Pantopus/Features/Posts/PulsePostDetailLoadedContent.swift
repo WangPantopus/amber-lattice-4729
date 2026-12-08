@@ -280,10 +280,11 @@ public struct PulsePostDetailLoadedContent: View {
                         } else if let bizId = attachment.businessId ?? comment.businessAuthorId {
                             onOpenBusiness(bizId)
                         }
+                    },
+                    onCommentAvatarTap: { userId in
+                        onOpenProfile(userId)
                     }
-                ) { userId in
-                    onOpenProfile(userId)
-                }
+                )
                 .focused($composerFocused)
             },
             cta: { InlineReplyCTA() }

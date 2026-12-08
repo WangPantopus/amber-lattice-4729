@@ -231,7 +231,7 @@ public struct BusinessInboxView: View {
         if mention.canReply {
             BusinessInboxMentionCard(mention: mention, onOpen: { onOpenPost(mention.id) }, onReply: { openReply(for: mention) })
         } else {
-            BusinessInboxMentionCard(mention: mention, onOpen: { onOpenPost(mention.id) })
+            BusinessInboxMentionCard(mention: mention) { onOpenPost(mention.id) }
         }
     }
 
@@ -276,7 +276,9 @@ public struct BusinessInboxView: View {
             Text("\(mention.authorName): \(mention.body)")
                 .font(.system(size: 13)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(2)
             TextField("Write a helpful reply (no external links)", text: $replyDraft, axis: .vertical)
-                .lineLimit(3...6).font(.system(size: 15)).padding(12)
+                .lineLimit(3...6)
+                .font(.system(size: 15))
+                .padding(12)
                 .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.appSurface))
                 .overlay(RoundedRectangle(cornerRadius: Radii.md).stroke(Theme.Color.appBorder, lineWidth: 1))
                 .accessibilityIdentifier("businessInbox.replyDraft")
@@ -306,7 +308,8 @@ public struct BusinessInboxView: View {
                 }
             } label: {
                 Text(isSendingReply ? "Sending…" : "Post business reply")
-                    .font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(Capsule().fill(Theme.Color.businessSolid))
             }
@@ -314,14 +317,18 @@ public struct BusinessInboxView: View {
             .disabled(isSendingReply || replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier("businessInbox.replySubmit")
         }
-        .padding(Spacing.s4).background(Theme.Color.appBg)
+        .padding(Spacing.s4)
+        .background(Theme.Color.appBg)
     }
 
     private func replyAttachPill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12, weight: selected ? .semibold : .medium))
+            Text(title)
+                .font(.system(size: 12, weight: selected ? .semibold : .medium))
                 .foregroundStyle(selected ? Theme.Color.business : Theme.Color.appTextSecondary)
-                .lineLimit(1).padding(.horizontal, 10).frame(height: 28)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(height: 28)
                 .background(Capsule().fill(selected ? Theme.Color.businessBg : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(selected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1))
         }

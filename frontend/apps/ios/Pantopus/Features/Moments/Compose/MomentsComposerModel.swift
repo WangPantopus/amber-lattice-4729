@@ -343,31 +343,6 @@ final class MomentsComposerModel {
         })
     }
 
-    /// P2's Next: the text card goes to the Post sheet.
-    func finishText() {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        textRequestId = UUID().uuidString
-        takenAt = nil
-        draft = .text
-    }
-
-    /// Retake (P3) or Edit (P4): back to the camera, or to the text. While Post only waits (for the fix, or for the
-    /// file to be made ready) it cancels that Post, and no Moment is made; once the request that makes the Moment has
-    /// gone out it does nothing until the Post ends, so the Moment never loses its file.
-    func retake() {
-        guard !isSending else { return }
-        preparation?.cancel()
-        if case .text = draft {} else { discardPrepared() }
-        MomentsDraftFiles.drop(draft?.video)
-        draft = nil
-        error = nil
-        if capture != nil, let fix { Task { await preview(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude) } }
-        capture = nil
-        takenAt = nil
-        (waiting, pickedTogether) = ([], 0)
-        live.clear()
-    }
-
     /// The one on the sheet has posted: the next of the ones picked together takes the sheet, with its own place and
     /// words and the same "How long" and "Who sees it". False when none is left: the composer closes.
     func moveOn() async -> Bool {
@@ -441,6 +416,35 @@ final class MomentsComposerModel {
     var basePin: CLLocationCoordinate2D? {
         if let capture { return CLLocationCoordinate2D(latitude: capture.latitude, longitude: capture.longitude) }
         return fix.map { CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) }
+    }
+}
+
+// MARK: - Media lifecycle
+
+extension MomentsComposerModel {
+    /// P2's Next: the text card goes to the Post sheet.
+    func finishText() {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        textRequestId = UUID().uuidString
+        takenAt = nil
+        draft = .text
+    }
+
+    /// Retake (P3) or Edit (P4): back to the camera, or to the text. While Post only waits (for the fix, or for the
+    /// file to be made ready) it cancels that Post, and no Moment is made; once the request that makes the Moment has
+    /// gone out it does nothing until the Post ends, so the Moment never loses its file.
+    func retake() {
+        guard !isSending else { return }
+        preparation?.cancel()
+        if case .text = draft {} else { discardPrepared() }
+        MomentsDraftFiles.drop(draft?.video)
+        draft = nil
+        error = nil
+        if capture != nil, let fix { Task { await preview(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude) } }
+        capture = nil
+        takenAt = nil
+        (waiting, pickedTogether) = ([], 0)
+        live.clear()
     }
 }
 

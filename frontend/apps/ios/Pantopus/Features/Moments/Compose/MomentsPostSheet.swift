@@ -458,8 +458,10 @@ struct MomentsPostSheet: View {
         .typesInFieldOnTap()
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
     }
+}
 
-    private var postButton: some View {
+private extension MomentsPostSheet {
+    var postButton: some View {
         Button {
             Keyboard.close()
             Task {
