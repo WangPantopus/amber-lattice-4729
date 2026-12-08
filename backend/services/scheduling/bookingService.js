@@ -1064,7 +1064,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   }
 
   // A business is paid 48 hours after the visit, so the payout moves with it.
-  if (updated.payment_id) await payments.movePayout(updated);
+  await payments.movePayout(updated);
 
   // Round-robin fairness: count the rotation against the newly-assigned host.
   if (mode === 'round_robin' && nextHost && nextHost !== booking.host_user_id) {

@@ -30,6 +30,7 @@ const moneyRequests = require('../services/moneyRequests');
 const logger = require('../utils/logger');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const moneyCards = require('../services/moneyCards');
+const { isStripeFault } = require('../services/businessMoney/shared');
 const moneyEmails = require('../services/moneyEmails');
 const { actingForBusiness } = require('../services/businessActing');
 
@@ -99,12 +100,12 @@ router.post('/emails/stop', stopEmails);
 
 /** Errors from the money services carry their status, code and message (safe to show). */
 function sendError(res, err, fallback, logLine) {
-  if (err?.statusCode && err.statusCode < 500) {
+  if (err?.statusCode && err.statusCode < 500 && !isStripeFault(err)) {
     return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}),
       ...(err.setup_path ? { setup_path: err.setup_path } : {}), ...(err.business_path ? { business_path: err.business_path } : {}),
       ...(err.quote ? { quote: err.quote } : {}) });
   }
-  if (err?.statusCode === 503) return res.status(503).json({ error: err.message, code: err.code || 'UNAVAILABLE' });
+  if (err?.statusCode === 503 && !isStripeFault(err)) return res.status(503).json({ error: err.message, code: err.code || 'UNAVAILABLE' });
   if (err?.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: "Couldn't check this right now. Please try again.", code: err.code });
   logger.error(logLine, { error: err?.message });
   return res.status(500).json({ error: fallback, code: 'INTERNAL_ERROR' });

@@ -222,7 +222,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   }
   const person = isPersonWay(invoice);
   // A quote's deposit: the quote is still open.
-  if (isDeposit(invoice)) await quotes().checkDepositPayable(invoice);
+  const depositOf = isDeposit(invoice) ? await quotes().checkDepositPayable(invoice) : null;
   // A person's request: the payer may still pay it (no block since, an adult, the person can take payments).
   if (person && wayOf(invoice) === 'person_request') await require('../moneyRequests').checkPayable(invoice, viewer.id);
   const tip = checkedTip(invoice, tipCents);
@@ -324,7 +324,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     description: (person ? `Payment to ${businessName} via Pantopus` : `${businessName} via Pantopus`).slice(0, 200),
     statementDescriptorSuffix: suffix,
     idempotencyKey: `invoice-pay:${invoice.id}:${viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}`,
-    sale: { soldType: booked?.soldType || soldTypeOf(invoice), soldId: invoice.id, basis: saleBasis, tipCents: tip, taxCents: priced.tax_cents },
+    sale: { soldType: booked?.soldType || soldTypeOf(invoice), soldId: invoice.id, basis: saleBasis, tipCents: tip, taxCents: priced.tax_cents,
+      payoutAfter: depositOf ? quotes().depositPayoutAfter(depositOf) : null },
   });
   if (!made?.success) throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
 

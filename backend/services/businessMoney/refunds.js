@@ -321,7 +321,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
     // the request's row, or 10 minutes without one, says which.
     const refused = Boolean(err.statusCode && err.statusCode < 500);
     if (hold?.state === 'held') await settleHold(payment.id, requestId, { giveBackNow: refused });
-    if (refused) {
+    if (refused && !shared.isStripeFault(err)) {
       const map = { DISPUTED: [409, 'disputed', 'This payment was disputed, so a refund goes through Pantopus support.'],
         PAID_OUT: [409, 'refund_window_closed', 'This payment has already been paid out. Contact Pantopus support to issue a post-payout refund.'],
         REFUND_ACTIVE: [409, 'refund_in_progress', 'Another refund of this payment is still going through. Try again in a moment.'],
