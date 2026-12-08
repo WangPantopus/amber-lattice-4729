@@ -39,8 +39,10 @@ function buildPolicySnapshot(et) {
     deposit_cents: et.deposit_cents,
     deposit_refundable: et.deposit_refundable,
     no_show_fee_cents: et.no_show_fee_cents,
-    price_cents: et.price_cents,
+    // What booking it charges. A business's service paid for after the visit charges nothing; its price is total_cents.
+    price_cents: et.pay_when === 'visit' ? 0 : et.price_cents,
     currency: et.currency,
+    ...(et.owner_type === 'business' ? { total_cents: et.price_cents } : {}),
   };
 }
 

@@ -9,6 +9,8 @@
 //       collective  = intersect required members' free time
 //       round_robin = union of members; per-slot we return the eligible host SET
 //                     (the fair-rotation PICK happens at booking-create time, not here).
+//   - A business's opening hours count too (Wave C, EventType.availability_source): its people are free while it is
+//     open, so a business with hours is bookable before anyone sets up a schedule.
 //   - Wall-clock rules ("9:00") are resolved to instants in the schedule's timezone via luxon,
 //     so a 9:00 rule stays 9:00 across a DST boundary. Slots are returned as UTC instants plus
 //     a viewer-timezone rendering.
@@ -26,6 +28,7 @@ const { DateTime } = require('luxon');
 const { rrulestr } = require('rrule');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { loadBusinessHours, openWindows } = require('./businessHours');
 
 const MIN_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -235,12 +238,19 @@ function buildWeeklyWindows(schedule, fromMs, toMs) {
   return mergeIntervals(windows);
 }
 
+/** When a member works: their schedule, or (a business's) its opening hours, or the time that is in both. */
+function memberWindows(schedule, fromMs, toMs) {
+  if (!schedule.openHours) return buildWeeklyWindows(schedule, fromMs, toMs);
+  const open = openWindows(schedule.openHours, fromMs, toMs);
+  return schedule.rules ? intersectTwo(open, buildWeeklyWindows(schedule, fromMs, toMs)) : mergeIntervals(open);
+}
+
 // ------------------------------------------------------------
 // Per-member free intervals = windows − padded busy.
 // ------------------------------------------------------------
 
 function memberFreeIntervals({ schedule, busy, eventType }, fromMs, toMs) {
-  const windows = buildWeeklyWindows(schedule, fromMs, toMs);
+  const windows = memberWindows(schedule, fromMs, toMs);
   const bufBefore = (eventType.buffer_before_min || 0) * MIN_MS;
   const bufAfter = (eventType.buffer_after_min || 0) * MIN_MS;
   const paddedBusy = (busy || []).map((b) => ({
@@ -258,20 +268,24 @@ function gridStartsInInterval(iv, intervalMin, durationMin, refTz, out) {
   const durMs = durationMin * MIN_MS;
   // Align to slot_interval boundaries in WALL-CLOCK minutes (refTz) and step the cursor in
   // wall-clock units too. Elapsed-ms math breaks on DST-change days: after spring-forward,
-  // 9:00 AM is 480 wall minutes but 420 elapsed ms-minutes past midnight, so every slot that
-  // day landed off the designed grid (e.g. :20/:50 for a 30-min interval).
+  // 9:00 AM is 540 wall minutes but 480 elapsed minutes past midnight. (Luxon's plus({ minutes })
+  // is elapsed time, so each start is set on the clock instead: adding 540 minutes to that day's
+  // midnight lands on 10:00, and the day lost its first hour.)
   const startDt = DateTime.fromMillis(iv.start, { zone: refTz });
   const midnight = startDt.startOf('day');
+  const onTheClock = (minutes) => midnight.plus({ days: Math.floor(minutes / 1440) })
+    .set({ hour: Math.floor((minutes % 1440) / 60), minute: minutes % 60 }).toMillis();
   const minutesIn = startDt.hour * 60 + startDt.minute + (startDt.second > 0 || startDt.millisecond > 0 ? 1 : 0);
-  const alignedMinutes = Math.ceil(minutesIn / intervalMin) * intervalMin;
-  let cursorDt = midnight.plus({ minutes: alignedMinutes });
+  let minutes = Math.ceil(minutesIn / intervalMin) * intervalMin;
+  let cursor = onTheClock(minutes);
   let guard = 0;
-  while (cursorDt.toMillis() + durMs <= iv.end && guard < 5000) {
+  while (cursor + durMs <= iv.end && guard < 5000) {
     guard += 1;
     // A nonexistent wall time (inside the spring-forward gap) shifts; only emit real instants
     // that still sit inside the free interval.
-    if (cursorDt.toMillis() >= iv.start) out.push(cursorDt.toMillis());
-    cursorDt = cursorDt.plus({ minutes: intervalMin });
+    if (cursor >= iv.start) out.push(cursor);
+    minutes += intervalMin;
+    cursor = onTheClock(minutes);
   }
 }
 
@@ -292,7 +306,7 @@ function gridStartsInInterval(iv, intervalMin, durationMin, refTz, out) {
  * @param {number}   args.nowMs
  * @returns {Array<{startMs,endMs,eligibleHosts:string[]}>}
  */
-function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eventType, refTz, fromMs, toMs, nowMs, durationMin, groupSeatCounts, cappedDays }) {
+function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eventType, refTz, fromMs, toMs, nowMs, durationMin, groupSeatCounts, cappedDays, groupTimes }) {
   // Honour the invitee's chosen duration when the event type offers several
   // (`durations[]`); fall back to the default. Without this, booking any non-default
   // duration can never match a generated slot and always 409s SLOT_UNAVAILABLE.
@@ -340,6 +354,8 @@ function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eve
       const taken = groupSeatCounts.get(s) || 0;
       if (taken >= Math.max(1, eventType.seat_cap || 1)) continue;
     }
+    // A business's class already booked at another start holds its person's time: no second one begins during it.
+    if (groupTimes && groupTimes.some((t) => t.startAt !== s && t.start < e && t.end > s)) continue;
 
     // Days already at the event type's daily_cap never render bookable slots — booking one
     // would only 409 DAILY_CAP_REACHED (assertBookingLimits + booking_daily_cap_trg).
@@ -399,11 +415,13 @@ async function loadScheduleForUser(userId, scheduleId) {
 /**
  * The people who can host a business's event type, in the order they were assigned: its active assignees who are on
  * the business's team today (someone who left keeps an assignee row). A business is never its own host, so a row that
- * names the business stands for its first owner. `hostUserId` is the host of the booking being moved: a one-to-one or
- * group event type is hosted by the first of these, so a teammate who was given a booking comes first for it. Throws
- * when it can't be read: an empty list would say "no one".
+ * names the business stands for its first owner, who also hosts when nobody is assigned and the business is booked by
+ * its opening hours (`byHours`). `hostUserId` is the host of the booking being moved: a one-to-one or group event type
+ * is hosted by the first of these, so a teammate who was given a booking comes first for it. Throws when it can't be
+ * read: an empty list would say "no one".
+ * @returns {Promise<(byHours: boolean) => string[]>}
  */
-async function businessHostIds(businessId, eventType, hostUserId = null) {
+async function readBusinessHosts(businessId, eventType, hostUserId) {
   const [assignees, team] = await Promise.all([
     supabaseAdmin.from('EventTypeAssignee').select('subject_id').eq('event_type_id', eventType.id).eq('is_active', true)
       .order('priority', { ascending: true }).order('subject_id', { ascending: true }),
@@ -413,9 +431,55 @@ async function businessHostIds(businessId, eventType, hostUserId = null) {
   if (assignees.error || team.error) throw (assignees.error || team.error);
   const onTeam = new Set((team.data || []).map((m) => m.user_id));
   const firstOwner = (team.data || []).find((m) => m.role_base === 'owner')?.user_id;
-  const ids = (assignees.data || []).map((a) => (a.subject_id === businessId ? firstOwner : a.subject_id));
-  const hostFirst = ['one_on_one', 'group'].includes(eventType.assignment_mode || 'one_on_one');
-  return [...new Set(hostFirst ? [hostUserId, ...ids] : ids)].filter((id) => onTeam.has(id));
+  const assigned = (assignees.data || []).map((a) => (a.subject_id === businessId ? firstOwner : a.subject_id)).filter((id) => onTeam.has(id));
+  const hostFirst = ['one_on_one', 'group'].includes(eventType.assignment_mode || 'one_on_one') && onTeam.has(hostUserId);
+  return (byHours) => {
+    const ids = !assigned.length && byHours && firstOwner ? [firstOwner] : assigned;
+    return [...new Set(hostFirst ? [hostUserId, ...ids] : ids)];
+  };
+}
+
+// Opening the availability screen makes everyone a schedule: weekdays 9 to 5, Eastern. One nobody has touched is not a
+// schedule they chose, so it never narrows a business's hours.
+function isUntouchedSchedule(schedule) {
+  const made = Date.parse(schedule.created_at);
+  return schedule.timezone === 'America/New_York' && schedule.updated_at === schedule.created_at
+    && schedule.overrides.length === 0 && schedule.rules.length === 5
+    && schedule.rules.every((r) => r.weekday >= 1 && r.weekday <= 5 && r.start_time === '09:00:00' && r.end_time === '17:00:00'
+      && Math.abs(Date.parse(r.created_at) - made) < 60 * 1000);
+}
+
+/**
+ * Who can host a business's event type, and when each of them works (EventType.availability_source):
+ *   staff_schedules  their own schedule
+ *   business_hours   the business's opening hours
+ *   hybrid           the opening hours, narrowed by their own schedule when they have set one; or just the one there is
+ */
+async function resolveBusinessMembers(businessId, eventType, hostUserId) {
+  const source = eventType.availability_source || 'hybrid';
+  const [found, hostsWhen] = await Promise.all([
+    source === 'staff_schedules' ? null : loadBusinessHours(businessId, eventType.location_id),
+    readBusinessHosts(businessId, eventType, hostUserId),
+  ]);
+  const hours = found && found.timezone ? found : null; // hours with no time zone can't be turned into times
+  const memberIds = hostsWhen(!!hours);
+  const own = new Map();
+  if (memberIds.length && source !== 'business_hours') {
+    const { data, error } = await supabaseAdmin.from('AvailabilitySchedule')
+      .select('id, user_id, timezone, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), '
+        + 'overrides:AvailabilityOverride(date, is_unavailable, start_time, end_time)')
+      .in('user_id', memberIds).eq('is_default', true);
+    if (error) throw error;
+    for (const schedule of data || []) own.set(schedule.user_id, schedule);
+  }
+  const schedules = {};
+  for (const id of memberIds) {
+    const schedule = own.get(id);
+    if (!hours) schedules[id] = schedule || null;
+    else if (!schedule || isUntouchedSchedule(schedule)) schedules[id] = { timezone: hours.timezone, openHours: hours };
+    else schedules[id] = { ...schedule, openHours: hours };
+  }
+  return { memberIds, schedules, requiredMemberIds: memberIds };
 }
 
 async function resolveMembers(ownerType, ownerId, eventType, memberOverride, hostUserId = null) {
@@ -423,14 +487,15 @@ async function resolveMembers(ownerType, ownerId, eventType, memberOverride, hos
     const schedule = await loadScheduleForUser(ownerId, eventType.schedule_id);
     return { memberIds: [ownerId], schedules: { [ownerId]: schedule }, requiredMemberIds: [ownerId] };
   }
-  // home / business — explicit members (ephemeral find-a-time) or active assignees of the event type.
+  if (ownerType === 'business' && !(memberOverride && memberOverride.length)) {
+    return resolveBusinessMembers(ownerId, eventType, hostUserId);
+  }
+  // home — explicit members (ephemeral find-a-time) or active assignees of the event type.
   // Deterministic ordering matters: one_on_one picks memberIds[0] as the slot's host, so an
   // unordered SELECT made host assignment (and round-robin tie-breaks) vary run to run.
   let memberIds;
   if (memberOverride && memberOverride.length) {
     memberIds = [...new Set(memberOverride)].sort();
-  } else if (ownerType === 'business') {
-    memberIds = await businessHostIds(ownerId, eventType, hostUserId);
   } else {
     const { data: assignees } = await supabaseAdmin
       .from('EventTypeAssignee')
@@ -461,8 +526,9 @@ async function resolveMembers(ownerType, ownerId, eventType, memberOverride, hos
 async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, excludeBookingId, groupEventTypeId = null }) {
   const busy = {};
   const groupSeatCounts = new Map();
+  const groupTimes = ownerType === 'business' && groupEventTypeId ? [] : null;
   for (const id of memberIds) busy[id] = [];
-  if (!memberIds.length) return { busy, groupSeatCounts };
+  if (!memberIds.length) return { busy, groupSeatCounts, groupTimes };
 
   const fromIso = new Date(fromMs).toISOString();
   const toIso = new Date(toMs).toISOString();
@@ -495,6 +561,7 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
     if (groupEventTypeId && b.event_type_id === groupEventTypeId && b.enforce_exclusive === false) {
       const startMs = Date.parse(b.start_at);
       groupSeatCounts.set(startMs, (groupSeatCounts.get(startMs) || 0) + 1);
+      if (groupTimes) groupTimes.push({ startAt: startMs, start: startMs - (b.buffer_before_min || 0) * MIN_MS, end: Date.parse(b.end_at) + (b.buffer_after_min || 0) * MIN_MS });
       continue;
     }
     for (const id of b.host_user_id === businessHostId ? memberIds : [b.host_user_id]) {
@@ -559,7 +626,7 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
     }
   }
 
-  return { busy, groupSeatCounts };
+  return { busy, groupSeatCounts, groupTimes };
 }
 
 /**
@@ -584,7 +651,7 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   if (!activeMemberIds.length) return [];
 
   const mode = eventType.assignment_mode || 'one_on_one';
-  const { busy, groupSeatCounts } = await fetchBusyByMember({
+  const { busy, groupSeatCounts, groupTimes } = await fetchBusyByMember({
     memberIds: activeMemberIds,
     ownerType,
     ownerId,
@@ -622,7 +689,9 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   }
 
   // Reference tz for the candidate grid: single-owner -> their schedule tz; multi -> first member's tz.
-  const refTz = (schedules[activeMemberIds[0]] && schedules[activeMemberIds[0]].timezone) || viewerTimezone || 'UTC';
+  // A business's opening hours set its grid, wherever its people keep their own schedules.
+  const firstSchedule = schedules[activeMemberIds[0]];
+  const refTz = firstSchedule?.openHours?.timezone || firstSchedule?.timezone || viewerTimezone || 'UTC';
 
   const slots = computeSlotsCore({
     membersFree,
@@ -637,6 +706,7 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
     durationMin,
     groupSeatCounts,
     cappedDays,
+    groupTimes,
   });
 
   const vtz = viewerTimezone || refTz;
