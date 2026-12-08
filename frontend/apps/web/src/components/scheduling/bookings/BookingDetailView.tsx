@@ -6,6 +6,7 @@
 // page; this is the read surface.
 
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   ChevronDown,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import clsx from "clsx";
+import { businessIam } from "@pantopus/api";
 import type { BookingDetail, EventTypeLocationMode } from "@pantopus/types";
 import {
   pillarTokens,
@@ -208,10 +210,9 @@ export default function BookingDetailView({
           icon={UserRound}
           accentClass={tk.text}
         >
-          <InfoRow
-            icon={UserRound}
-            value="Team member"
-            label="Assigned"
+          <AssignedMember
+            businessId={booking.owner_type === "business" ? booking.owner_id : null}
+            userId={booking.host_user_id}
             accentClass={tk.text}
           />
         </SectionCard>
@@ -244,6 +245,34 @@ export default function BookingDetailView({
         <Timeline steps={buildTimeline(detail, tz, past)} />
       </SectionCard>
     </div>
+  );
+}
+
+/** Who does it, from the business's own team list; someone whose role can't read that sees "Team member". */
+function AssignedMember({
+  businessId,
+  userId,
+  accentClass,
+}: {
+  businessId: string | null;
+  userId: string;
+  accentClass: string;
+}) {
+  const members = useQuery({
+    queryKey: ["business-members", businessId],
+    queryFn: async () => (await businessIam.getTeamMembers(businessId!)).members,
+    enabled: businessId !== null,
+    staleTime: 60_000,
+    retry: false,
+  }).data;
+  const user = members?.find((m) => m.user?.id === userId)?.user;
+  return (
+    <InfoRow
+      icon={UserRound}
+      value={user?.name || user?.username || "Team member"}
+      label="Assigned"
+      accentClass={accentClass}
+    />
   );
 }
 

@@ -179,10 +179,10 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
             showManageHint();
           }
         }}
-        className="flex cursor-pointer items-center gap-3"
+        className="flex cursor-pointer flex-wrap items-center gap-3"
       >
         <HostAvatar pillar={pillar} initials={initials} dim={past && !hasBalance} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[min(9rem,100%)] flex-1">
           {/* A business's says what and with whom; the others' rows don't carry that, so they start with the day. */}
           <p className="truncate text-[13.5px] font-bold text-app-text">
             {booking.service_name || formatDay(booking.start_at, tz)}
@@ -203,7 +203,7 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
             <p className="mt-0.5 text-xs text-app-text-secondary">{booking.money.text}</p>
           )}
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
+        <div className="ml-auto flex shrink-0 flex-col items-end gap-1.5">
           <BookingStatusPill status={booking.status} />
           {!hasFooter && (
             <span className="text-app-text-muted" aria-hidden>

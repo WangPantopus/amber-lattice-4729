@@ -59,7 +59,7 @@ function Choices({ name, label, choices, value, onPick }: {
   onPick: (key: string) => void;
 }) {
   return (
-    <fieldset>
+    <fieldset className="min-w-0">
       <legend className="mb-1.5 text-xs text-app-text-secondary">{label}</legend>
       <div className="space-y-2">
         {choices.map((c) => (
@@ -199,7 +199,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
           </div>
         ) : <div className="h-40 animate-pulse rounded-xl bg-app-surface-sunken" role="status" aria-label="Loading online booking" />
       ) : (
-        <fieldset disabled={readOnly || busy} className="space-y-4" data-testid="service-booking">
+        <fieldset disabled={readOnly || busy} className="min-w-0 space-y-4" data-testid="service-booking">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p id="service-booking-switch" className="text-sm font-semibold text-app-text">Allow online booking</p>
