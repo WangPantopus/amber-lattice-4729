@@ -80,11 +80,14 @@ fun RescheduleCancelPolicyScreen(
     onBack: () -> Unit,
     onNavigate: (String) -> Unit = {},
     onMessage: (BookedBusiness) -> Unit = {},
+    /** Opened to pay for it. */
+    payAtOnce: Boolean = false,
     viewModel: RescheduleCancelPolicyViewModel = hiltViewModel(key = "manage-$manageToken"),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val rescheduleState by viewModel.reschedule.collectAsStateWithLifecycle()
     val cancelState by viewModel.cancel.collectAsStateWithLifecycle()
+    var startPaying by remember(manageToken) { mutableStateOf(payAtOnce) }
 
     // Each time it comes back into view: a bill may have been paid meanwhile.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -120,7 +123,15 @@ fun RescheduleCancelPolicyScreen(
                             onKeep = onBack,
                             onMessage = onMessage,
                             onPay = rememberOpenBill(onNavigate),
-                            finishPaying = { FinishPaying(manageToken, payNowText = it, onChanged = viewModel::refresh) },
+                            finishPaying = { payNowText ->
+                                FinishPaying(
+                                    manageToken = manageToken,
+                                    payNowText = payNowText,
+                                    onChanged = viewModel::refresh,
+                                    startNow = startPaying,
+                                    onStarted = { startPaying = false },
+                                )
+                            },
                         )
                     else -> Unit
                 }

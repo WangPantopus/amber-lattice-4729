@@ -12,7 +12,7 @@ data class BookingMoneyDto(
     /** "$60.00 deposit paid · $160.00 to pay after". */
     val text: String? = null,
     @Json(name = "balance_text") val balanceText: String? = null,
-    /** On the customer's own booking while it waits to be paid for: what they pay now. */
+    /** On the customer's own booking, only while they can pay to make it: what they pay now. */
     @Json(name = "pay_now_text") val payNowText: String? = null,
     /** `none` · `not_billed` · `billed` · `paid`. */
     @Json(name = "balance_state") val balanceState: String? = null,
@@ -57,9 +57,10 @@ data class BookingPaymentConfirmedDto(
     val paid: Boolean = false,
 )
 
-/** `POST /api/public/booking/{manageToken}/pay`: the way to pay for a booking left unpaid; null when nothing is left to pay. */
+/** `POST /api/public/booking/{manageToken}/pay`: the way to pay for a booking left unpaid. */
 @JsonClass(generateAdapter = true)
 data class BookingPayDto(
+    /** Null: it's paid already, or the card is held until the business says yes. After a declined card it can be a new one. */
     val clientSecret: String? = null,
 )
 

@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.BookingMoneyDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.ManageTokenStore
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
@@ -29,7 +30,7 @@ import javax.inject.Inject
 
 /**
  * D11 — My bookings (booker-side). Lists every booking the signed-in user made
- * across all hosts via `GET /my-bookings` (authed, not owner-gated). A bill to
+ * across all hosts via `GET /my-bookings` (authed, not owner-gated). What's to
  * pay is above both lists, wherever its visit is. Splits the rest into
  * Upcoming / Past, surfaces pending approvals under a "Needs attention" group,
  * and tints each row by the host's pillar. Tapping a row opens the manage
@@ -42,6 +43,7 @@ class MyBookingsViewModel
     constructor(
         private val repo: SchedulingRepository,
         private val manageTokens: ManageTokenStore,
+        private val flags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
     ) : ViewModel() {
         private val _tab = MutableStateFlow(MyBookingsTab.Upcoming)
         val tab: StateFlow<MyBookingsTab> = _tab.asStateFlow()
@@ -141,7 +143,7 @@ class MyBookingsViewModel
             }
             val now = Instant.now()
             val zone = ZoneId.systemDefault()
-            val (toPay, rest) = bookings.partition { it.money?.payableBill != null }
+            val (toPay, rest) = bookings.partition { it.money?.payFooter() != null }
             val (upcoming, past) = rest.partition { it.isUpcoming(now) }
             val groups =
                 when (_tab.value) {
@@ -249,14 +251,17 @@ class MyBookingsViewModel
             )
         }
 
-        private fun BookingMoneyDto.payFooter(): BookingRowFooter.Pay? =
-            payableBill?.let { bill ->
-                BookingRowFooter.Pay(
-                    text = text?.takeIf { it.isNotBlank() } ?: "To pay",
-                    label = listOfNotNull("Pay", balanceText).joinToString(" "),
-                    bill = bill,
-                )
-            }
+        private fun BookingMoneyDto.payFooter(): BookingRowFooter.Pay? {
+            // While paying to book isn't in the app, a booking left unpaid isn't paid for here either.
+            val now = payNowText?.takeIf { it.isNotBlank() && flags.paidSchedulingEnabled }
+            val bill = payableBill
+            if (now == null && bill == null) return null
+            return BookingRowFooter.Pay(
+                text = text?.takeIf { it.isNotBlank() } ?: "To pay",
+                label = listOfNotNull("Pay", now ?: balanceText).joinToString(" "),
+                bill = bill.takeIf { now == null },
+            )
+        }
 
         private fun pillarFor(ownerType: String?): SchedulingPillar =
             when (ownerType?.lowercase()) {

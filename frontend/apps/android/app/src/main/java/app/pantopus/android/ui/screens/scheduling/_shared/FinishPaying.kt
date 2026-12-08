@@ -36,7 +36,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -73,10 +72,10 @@ class FinishPayingViewModel
             viewModelScope.launch {
                 when (val result = repo.payForBooking(manageToken)) {
                     is NetworkResult.Success -> {
+                        _ui.value = FinishPayingUi()
                         val secret = result.data.clientSecret
                         // Nothing left to pay: it went through the first time.
-                        if (secret == null) settle(manageToken) else _checkout.emit(secret)
-                        _ui.update { it.copy(busy = false) }
+                        if (secret == null) _changed.emit(Unit) else _checkout.emit(secret)
                     }
                     is NetworkResult.Failure -> refused(result.error)
                 }
@@ -109,7 +108,8 @@ class FinishPayingViewModel
 
         /** Why, in the server's words; the page is read again, since the time may have been let go. */
         private suspend fun refused(error: NetworkError) {
-            _ui.value = FinishPayingUi(error = (errors.decode(error) as? SchedulingError.Generic)?.message ?: CANNOT_CHECK)
+            val said = (error as? NetworkError.Forbidden)?.reason ?: (errors.decode(error) as? SchedulingError.Generic)?.message
+            _ui.value = FinishPayingUi(error = said ?: CANNOT_CHECK)
             _changed.emit(Unit)
         }
 
@@ -125,6 +125,9 @@ internal fun FinishPaying(
     payNowText: String,
     onChanged: () -> Unit,
     modifier: Modifier = Modifier,
+    /** They tapped Pay to get here: the card sheet comes up at once, this one time. */
+    startNow: Boolean = false,
+    onStarted: () -> Unit = {},
     viewModel: FinishPayingViewModel = hiltViewModel(key = "finishPaying-$manageToken"),
 ) {
     if (!viewModel.offered) return
@@ -142,6 +145,12 @@ internal fun FinishPaying(
         }
     }
     LaunchedEffect(viewModel) { viewModel.changed.collect { changed() } }
+    LaunchedEffect(startNow) {
+        if (startNow) {
+            onStarted()
+            viewModel.pay(manageToken)
+        }
+    }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         PrimaryButton(
             title = "Pay $payNowText",
