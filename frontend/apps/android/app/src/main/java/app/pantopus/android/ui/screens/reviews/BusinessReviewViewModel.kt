@@ -121,6 +121,7 @@ class BusinessReviewViewModel
                     "ALREADY_REVIEWED",
                     "REVIEWED_RECENTLY",
                     "OWN_BUSINESS",
+                    "REVIEW_NOT_ALLOWED",
                     "REVIEW_NOT_FOUND",
                     "NOT_PAID",
                     "NOT_COMPLETED",
