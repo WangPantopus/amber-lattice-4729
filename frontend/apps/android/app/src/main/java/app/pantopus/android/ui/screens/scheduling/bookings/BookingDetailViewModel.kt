@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.chats.ChatRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
@@ -43,6 +45,7 @@ class BookingDetailViewModel
         ownerRelay: BookingsOwnerRelay,
         private val savedStateHandle: SavedStateHandle,
         private val team: BusinessTeamRepository? = null,
+        private val chats: ChatRepository? = null,
     ) : ViewModel() {
         private val bookingId: String =
             savedStateHandle.get<String>(
@@ -264,6 +267,33 @@ class BookingDetailViewModel
                         }
                 }
             }
+        }
+
+        private val _openChat = MutableStateFlow<BookingChat?>(null)
+
+        /** The chat Message asks the screen to open, once. */
+        val openChat: StateFlow<BookingChat?> = _openChat.asStateFlow()
+        private var chatJob: Job? = null
+
+        /** Opens the chat with the customer: as the business for a business's booking, the one its quotes are sent in. */
+        fun messageCustomer() {
+            val data = loaded() ?: return
+            val customerId = data.requesterUserId ?: return
+            if (chatJob?.isActive == true) return
+            chatJob =
+                viewModelScope.launch {
+                    val business = businessId.ifEmpty { null }
+                    when (val result = chats?.createDirectChat(customerId, business)) {
+                        is NetworkResult.Success ->
+                            _openChat.value = BookingChat(result.data.roomId, customerId, data.requesterName, business)
+                        is NetworkResult.Failure -> _toast.value = result.error.moneyMessage("Couldn't open the chat. Try again.")
+                        null -> Unit
+                    }
+                }
+        }
+
+        fun openChatConsumed() {
+            _openChat.value = null
         }
 
         fun showToast(message: String) {

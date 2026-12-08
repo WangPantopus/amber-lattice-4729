@@ -22,6 +22,14 @@ data class LocationInfo(val icon: PantopusIcon, val value: String, val sub: Stri
  */
 data class TimelineStep(val label: String, val time: String?, val done: Boolean)
 
+/** A chat with a booking's customer, as its business or as oneself. */
+data class BookingChat(
+    val roomId: String,
+    val customerId: String,
+    val customerName: String,
+    val asBusinessUserId: String?,
+)
+
 /** The mapped detail view model the E2 screen renders. */
 data class BookingDetailData(
     val id: String,
@@ -38,6 +46,8 @@ data class BookingDetailData(
     val requesterFirstName: String,
     val requesterInitials: String,
     val requesterSub: String,
+    /** Who to message, when they have an account. */
+    val requesterUserId: String? = null,
     val location: LocationInfo?,
     val intakeAnswers: List<IntakeAnswer>,
     /** Who on a business's team goes to it. */
@@ -158,6 +168,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         requesterInitials = initialsOf(name),
         requesterSub = sub,
         location = placeFor(pillar),
+        requesterUserId = booking.inviteeUserId?.takeIf { it.isNotBlank() },
         intakeAnswers = answers,
         assignedUserId = booking.hostUserId?.takeIf { pillar == SchedulingPillar.Business },
         timeline = timelineFor(status, booking.createdAt, booking.updatedAt, booking.startAt, ended),

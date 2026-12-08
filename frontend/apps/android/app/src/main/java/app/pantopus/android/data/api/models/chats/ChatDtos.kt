@@ -371,6 +371,8 @@ data class EditChatMessageBody(
 @JsonClass(generateAdapter = true)
 data class CreateDirectChatBody(
     val otherUserId: String,
+    /** The business its team member writes as. */
+    val asBusinessUserId: String? = null,
 )
 
 /**

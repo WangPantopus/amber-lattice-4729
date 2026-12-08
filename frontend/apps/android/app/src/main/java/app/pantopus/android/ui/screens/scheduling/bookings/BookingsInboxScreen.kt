@@ -798,7 +798,7 @@ private fun ShareFab(
 }
 
 @Composable
-private fun Toast(
+internal fun Toast(
     text: String,
     modifier: Modifier = Modifier,
 ) {

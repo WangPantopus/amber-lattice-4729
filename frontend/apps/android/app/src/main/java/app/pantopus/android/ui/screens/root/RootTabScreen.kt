@@ -5052,6 +5052,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         bookingId = entry.arguments?.getString(SchedulingRoutes.ARG_BOOKING_ID).orEmpty(),
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
+                        onOpenChat = { chat ->
+                            val initials = initialsFromName(chat.customerName)
+                            navController.navigate(
+                                if (chat.asBusinessUserId == null) {
+                                    ChildRoutes.chatConversationFromPicker(chat.customerId, chat.customerName, initials, false, null)
+                                } else {
+                                    ChildRoutes.chatConversationRoom(chat.roomId, chat.customerName, initials, false, chat.asBusinessUserId)
+                                },
+                            )
+                        },
                     )
                 }
                 composable(SchedulingRoutes.BOOKING_SEARCH) {
