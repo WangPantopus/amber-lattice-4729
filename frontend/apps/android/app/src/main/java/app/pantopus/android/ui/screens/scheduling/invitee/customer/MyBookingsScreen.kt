@@ -107,6 +107,7 @@ fun MyBookingsScreen(
     LaunchedEffect(openManage) {
         openManage?.let {
             manageToken = it
+            payAtOnce = viewModel.opensToPay
             viewModel.openManageConsumed()
         }
     }
@@ -147,16 +148,13 @@ fun MyBookingsScreen(
             tab = tab,
             onBack = onBack,
             onTab = viewModel::selectTab,
-            onRow = {
-                payAtOnce = false
-                viewModel.onRowTap(it)
-            },
-            onPayNow = {
-                payAtOnce = true
-                viewModel.onRowTap(it)
-            },
+            onRow = { viewModel.onRowTap(it) },
+            onPayNow = { viewModel.onRowTap(it, toPay = true) },
             onRetry = viewModel::load,
-            onBookAgain = { slug -> onNavigate(SchedulingRoutes.publicBooking(slug)) },
+            onBookAgain = { slug ->
+                viewModel.bookingAgain()
+                onNavigate(SchedulingRoutes.publicBooking(slug))
+            },
             onPay = rememberOpenBill(onNavigate),
         )
         toastText?.let { ToastBar(it, modifier = Modifier.align(Alignment.BottomCenter)) }
