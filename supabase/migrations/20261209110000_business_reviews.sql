@@ -13,6 +13,7 @@
 --   "Review".paid_customer  the reviewer paid the business through Pantopus. Set only by create_business_review, from
 --                           the captured payment; no client role can write the table.
 --   "BusinessCustomer".review_asked_at  when the customer was last asked "How was your visit?" (once in 30 days).
+--   "UserNotificationPreferences".review_reminders_enabled  the person's switch for that question. On by default.
 --   "UserReport".review_id  the review a report of its writer is about.
 --
 --   reviewable_jobs         a person's invoices and bookings with a business, and why each can't be reviewed (or null).
@@ -50,6 +51,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS review_booking_reviewer_uidx
   ON public."Review" (booking_id, reviewer_id) WHERE booking_id IS NOT NULL;
 
 ALTER TABLE public."BusinessCustomer" ADD COLUMN IF NOT EXISTS review_asked_at timestamptz;
+ALTER TABLE public."UserNotificationPreferences" ADD COLUMN IF NOT EXISTS review_reminders_enabled boolean NOT NULL DEFAULT true;
 
 ALTER TABLE public."UserReport" ADD COLUMN IF NOT EXISTS review_id uuid REFERENCES public."Review"(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS user_report_review_idx ON public."UserReport" (review_id) WHERE review_id IS NOT NULL;
@@ -63,6 +65,7 @@ COMMENT ON COLUMN public."Review".paid_customer IS 'Wave C: the reviewer paid th
 COMMENT ON COLUMN public."Review".invoice_id IS 'Wave C: the paid invoice reviewed. Never sent to anyone but the reviewer.';
 COMMENT ON COLUMN public."Review".booking_id IS 'Wave C: the completed booking reviewed. Never sent to anyone but the reviewer.';
 COMMENT ON COLUMN public."BusinessCustomer".review_asked_at IS 'Wave C: when this customer was last asked for a review of this business.';
+COMMENT ON COLUMN public."UserNotificationPreferences".review_reminders_enabled IS 'Wave C: "Review reminders" in Settings: the one notice asking for a review of a business. On by default.';
 COMMENT ON COLUMN public."UserReport".review_id IS 'Wave C: the review reported; null on every other report, and once the review is removed.';
 
 -- ── The rating ──────────────────────────────────────────────
@@ -259,8 +262,8 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
 $$;
 
 -- Customers to ask "How was your visit?": a day after they paid or came (and not once three more have passed), once a
--- business in 30 days. Never one who can't review it, reviewed it lately, hid from the business, or turned these
--- notices off. The stamp is the claim, so two runs at once never ask someone twice, and asking again never depends on
+-- business in 30 days. Never one who can't review it, reviewed it lately, hid from the business, or turned
+-- review reminders off. The stamp is the claim, so two runs at once never ask someone twice, and asking again never depends on
 -- the notice still being there.
 CREATE OR REPLACE FUNCTION public.claim_review_nudges(p_limit integer DEFAULT 100)
 RETURNS TABLE(user_id uuid, business_user_id uuid, source text, source_id uuid, business_name text, business_username text)
@@ -283,7 +286,7 @@ LANGUAGE sql SET search_path = public, pg_temp AS $$
       JOIN LATERAL public.reviewable_jobs(d.user_id, d.business_user_id, d.source, d.source_id) j ON j.refusal IS NULL
      WHERE public.may_review_business(d.user_id, d.business_user_id)
        AND public.recent_business_review(d.user_id, d.business_user_id) IS NULL
-       AND NOT EXISTS (SELECT 1 FROM "UserNotificationPreferences" n WHERE n.user_id = d.user_id AND n.gig_updates_enabled = false)
+       AND NOT EXISTS (SELECT 1 FROM "UserNotificationPreferences" n WHERE n.user_id = d.user_id AND n.review_reminders_enabled = false)
      ORDER BY d.user_id, d.business_user_id, d.at DESC
      LIMIT greatest(1, least(p_limit, 500))
   ), claimed AS (

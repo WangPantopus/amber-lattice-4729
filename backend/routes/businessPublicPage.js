@@ -17,6 +17,7 @@ const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const businessReviews = require('../services/businessReviews');
 const optionalAuth = require('../middleware/optionalAuth');
 const { clientIpKey } = require('../utils/clientIpKey');
 const { trustFor } = require('../services/businessClaim/trust');
@@ -191,17 +192,12 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
     };
 
     if (bizUser.review_count > 0) {
-      const { data: distRows } = await supabaseAdmin
-        .from('Review')
-        .select('rating')
-        .eq('reviewee_id', bizUser.id);
-
-      for (const r of (distRows || [])) {
-        const star = Math.round(r.rating);
-        if (star >= 1 && star <= 5) {
-          reviewSummary.distribution[star] = (reviewSummary.distribution[star] || 0) + 1;
-        }
-      }
+      // Counted in the database: reading the rows stops at the Data API's 1,000.
+      const numbers = await businessReviews.summary(bizUser.id).catch((err) => {
+        logger.warn('Public business page: review stars unread', { businessId: bizUser.id, error: err.message });
+        return null;
+      });
+      if (numbers) reviewSummary = { ...reviewSummary, distribution: numbers.distribution, paid_customer_count: numbers.paid_customer_count };
     }
 
     const completedGigs = bizUser.gigs_completed || 0;
@@ -391,17 +387,12 @@ router.get('/:username', optionalAuth, async (req, res) => {
     };
 
     if (bizUser.review_count > 0) {
-      const { data: distRows } = await supabaseAdmin
-        .from('Review')
-        .select('rating')
-        .eq('reviewee_id', bizUser.id);
-
-      for (const r of (distRows || [])) {
-        const star = Math.round(r.rating);
-        if (star >= 1 && star <= 5) {
-          reviewSummary.distribution[star] = (reviewSummary.distribution[star] || 0) + 1;
-        }
-      }
+      // Counted in the database: reading the rows stops at the Data API's 1,000.
+      const numbers = await businessReviews.summary(bizUser.id).catch((err) => {
+        logger.warn('Public business page: review stars unread', { businessId: bizUser.id, error: err.message });
+        return null;
+      });
+      if (numbers) reviewSummary = { ...reviewSummary, distribution: numbers.distribution, paid_customer_count: numbers.paid_customer_count };
     }
 
     // 7. New business status
