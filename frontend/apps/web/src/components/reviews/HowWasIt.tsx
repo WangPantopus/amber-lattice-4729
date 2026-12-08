@@ -9,15 +9,17 @@ import { useReviewOpeningFor } from './useReviewOpening';
 const ReviewSheet = dynamic(() => import('./ReviewSheet'), { ssr: false });
 
 /** "How was it?" and five stars, where something was paid, while the server says it can still be reviewed. */
-export default function HowWasIt({ businessId, invoiceId, quoteId, className = '', onOpen }: {
+export default function HowWasIt({ businessId, invoiceId, quoteId, className = '', onOpen, expected = false }: {
   businessId: string;
   invoiceId?: string;
   quoteId?: string;
   className?: string;
   /** Where the sheet is drawn by someone else (a conversation, whose rows come and go). */
   onOpen?: (opening: businessReviews.ReviewOpening, stars: number) => void;
+  /** The server already says this can be reviewed now (a quote's card): what was read before that is read again. */
+  expected?: boolean;
 }) {
-  const opening = useReviewOpeningFor(businessId, { invoice_id: invoiceId, quote_id: quoteId });
+  const opening = useReviewOpeningFor(businessId, { invoice_id: invoiceId, quote_id: quoteId }, true, expected);
   const [sheet, setSheet] = useState<{ opening: businessReviews.ReviewOpening; stars: number } | null>(null);
   if (!opening && !sheet) return null;
   return (

@@ -35,17 +35,25 @@ const SEND = 'h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-wh
 
 // ── The quote ─────────────────────────────────────────────────────────────
 
+/** A line filled in from one of the business's services remembers which, for as long as the line is there. */
+type QuoteLine = LineDraft & { serviceId?: string };
+
 interface Draft {
   title?: string;
-  lines: LineDraft[];
+  lines: QuoteLine[];
   // An optional field that isn't open is null.
   deposit: string | null;
   when: { date: string; time: string; minutes: string } | null;
   note: string | null;
   goodUntil: string | null;
   tax: string | null;
+  /** The service of the quote being changed (its lines don't say which of them it was). */
   serviceId: string | null;
 }
+
+// Refusals that nothing typed in the form can fix: Send stays off. The team's role can change back; the others can't.
+const ROLE_REFUSALS = new Set(['not_allowed', 'not_your_business']);
+const FINAL_REFUSALS = new Set(['UNABLE_TO_QUOTE', 'NOT_PUBLISHED', ...ROLE_REFUSALS]);
 
 const newDraft = (): Draft => ({ lines: [emptyLine()], deposit: null, when: null, note: null, goodUntil: null, tax: null, serviceId: null });
 
@@ -78,14 +86,17 @@ function ChangeQuote({ card, ...rest }: FormProps & { card: businessQuotes.Busin
     if (!data) return null;
     const startAt = data.change ? data.change.start_at : data.card.start_at;
     const start = startAt ? wallTime(new Date(startAt), data.card.time_zone) : null;
+    // A quote never outlasts its time, so the last day of one with a time may be only that time's own day, which
+    // nobody chose: it isn't carried over, or a job moved later would keep the old day as its quote's last.
+    const endsWithItsTime = Boolean(data.card.start_at) && Date.parse(data.card.expires_at) >= Date.parse(data.card.start_at as string);
     return {
-      // The title is the first line's words unless someone gave it others.
-      title: data.card.title && data.card.title !== data.lines[0]?.description ? data.card.title : undefined,
+      // The title is the first line's words (the server keeps the first 120 characters) unless someone gave it others.
+      title: data.card.title && data.card.title !== data.lines[0]?.description.slice(0, 120) ? data.card.title : undefined,
       lines: data.lines.map((line) => ({ description: line.description, amount: dollarsText(line.amount_cents), quantity: String(line.quantity) })),
       deposit: data.card.deposit_cents > 0 ? dollarsText(data.card.deposit_cents) : null,
       when: start ? { ...start, minutes: data.card.duration_min ? String(data.card.duration_min) : '' } : null,
       note: data.note || null,
-      goodUntil: data.change?.expires_at ?? null,
+      goodUntil: endsWithItsTime ? null : data.change?.expires_at ?? null,
       tax: data.tax_cents > 0 ? dollarsText(data.tax_cents) : null,
       serviceId: data.change?.catalog_item_id ?? null,
     };
@@ -125,7 +136,11 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
   // Set once it is sent (or can't be), so nothing that happens on the way out keeps it again.
   const finished = useRef(false);
   useEffect(() => { if (!finished.current) kept.set(keepKey, { draft, pending: pending.current }); }, [kept, keepKey, draft]);
-  const patch = (change: Partial<Draft>) => { setProblem(null); setDraft((now) => ({ ...now, ...change })); };
+  // A refusal that typing can't fix stays up whatever is typed next.
+  const patch = (change: Partial<Draft>) => {
+    setProblem((now) => (now?.code && FINAL_REFUSALS.has(now.code) ? now : null));
+    setDraft((now) => ({ ...now, ...change }));
+  };
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ message: string; field?: string | null; code?: string } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -145,8 +160,9 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
   }).data;
   const blankIndex = draft.lines.findIndex(isBlank);
   const pickService = (item: { id: string; name: string; price_cents?: number | null }) => {
-    const filled: LineDraft = { description: item.name, amount: item.price_cents ? dollarsText(item.price_cents) : '', quantity: '1' };
-    patch({ lines: draft.lines.map((line, i) => (i === blankIndex ? filled : line)), serviceId: draft.serviceId || item.id });
+    // The service goes with its line: a line cleared, removed or filled in again takes its service with it.
+    const filled: QuoteLine = { description: item.name, amount: item.price_cents ? dollarsText(item.price_cents) : '', quantity: '1', serviceId: item.id };
+    patch({ lines: draft.lines.map((line, i) => (i === blankIndex ? filled : line)) });
     setJustOpened(null);
     if (!item.price_cents) window.setTimeout(() => focusField(bodyRef.current, `line-${blankIndex}-price`), 0);
   };
@@ -154,6 +170,10 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
   // What the customer pays and what the business gets, from the server, asked again as the form changes.
   const [preview, setPreview] = useState<businessQuotes.BusinessQuotePreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  // Where the business is, once any answer has said: a later preview that fails doesn't take it away again.
+  const [zone, setZone] = useState<string | null>(replacing?.time_zone || null);
+  // The send itself was refused for payouts (said in the deposit's own block), whatever the last preview held.
+  const [payoutsRefused, setPayoutsRefused] = useState(false);
   const previewKey = JSON.stringify([draft.lines, draft.deposit, draft.tax]);
   useEffect(() => {
     const [lines, deposit, tax] = JSON.parse(previewKey) as [LineDraft[], string | null, string | null];
@@ -167,7 +187,14 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
         line_items: pricedLines(lines),
         ...(depositCents ? { deposit_cents: depositCents } : {}),
         ...(taxCents ? { tax_cents: taxCents } : {}),
-      }).then((result) => { if (live) setPreview(result); })
+      }).then((result) => {
+        if (!live) return;
+        setPreview(result);
+        if (result.time_zone) setZone(result.time_zone);
+        setPayoutsRefused(false);
+        // Allowed again: the role's refusal goes.
+        setProblem((now) => (now?.code && ROLE_REFUSALS.has(now.code) ? null : now));
+      })
         .catch((error: unknown) => {
           if (!live) return;
           setPreview(null);
@@ -182,8 +209,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
 
   const hasPrice = pricedLines(draft.lines).length > 0;
   const hasDeposit = draft.deposit !== null && Boolean(parseDollars(draft.deposit));
-  const zone = preview?.time_zone || replacing?.time_zone || null;
-  const payoutsMissing = hasDeposit && preview !== null && !preview.payouts_ready;
+  const payoutsMissing = hasDeposit && (payoutsRefused || (preview !== null && !preview.payouts_ready));
   const depositError = problem?.field === 'deposit' ? problem.message : hasDeposit && !previewing ? preview?.deposit_error : null;
 
   const fail = (field: string, message: string) => { setProblem({ field, message }); focusField(bodyRef.current, field); };
@@ -198,12 +224,25 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
     const tax = draft.tax?.trim() ? parseDollars(draft.tax) : 0;
     if (tax === null) return fail('tax', 'Enter the sales tax as a dollar amount, or remove it.');
     let startAt: string | null = null;
+    let where = zone;
     if (draft.when) {
-      startAt = zonedIso(draft.when.date, draft.when.time, zone);
+      if (!where) {
+        // No answer has said where the business is yet (the first preview is on its way, or failed): it is asked now,
+        // so a time is never sent as the browser's own. A server that doesn't say leaves it the browser's, as before.
+        setBusy(true);
+        const read = await api.businessQuotes.previewQuote(businessId, { customer_user_id: customer.id, line_items: [] }).catch(() => null);
+        setBusy(false);
+        if (!read) return fail('when', 'We couldn’t check the time where the business is. Check your connection and try again.');
+        where = read.time_zone || null;
+        if (where) setZone(where);
+      }
+      startAt = zonedIso(draft.when.date, draft.when.time, where);
       if (!startAt) return fail('when', 'Pick a day and a time, or remove it.');
     }
     // A day: the quote lasts to the end of it where the business is.
-    if (draft.goodUntil !== null && draft.goodUntil < dateFromToday(0, zone)) return fail('goodUntil', 'Pick a day from today on, or remove it.');
+    if (draft.goodUntil !== null && draft.goodUntil < dateFromToday(0, where)) return fail('goodUntil', 'Pick a day from today on, or remove it.');
+    // The service of the first line that still has one; a changed quote keeps the one it had.
+    const serviceId = draft.lines.find((line) => !isBlank(line) && line.serviceId)?.serviceId || draft.serviceId;
     const body = {
       customer_user_id: customer.id,
       line_items: checked.lines,
@@ -213,7 +252,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
       ...(startAt ? { start_at: startAt, ...(draft.when?.minutes ? { duration_min: Number(draft.when.minutes) } : {}) } : {}),
       ...(draft.note?.trim() ? { note: draft.note.trim() } : {}),
       ...(draft.goodUntil ? { expires_at: draft.goodUntil } : {}),
-      ...(draft.serviceId ? { catalog_item_id: draft.serviceId } : {}),
+      ...(serviceId ? { catalog_item_id: serviceId } : {}),
       ...(replacing ? { replaces_quote_id: replacing.id } : {}),
     };
     const signature = JSON.stringify(body);
@@ -239,9 +278,11 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
         return;
       }
       // A service since deleted has no field to take it out of: the next send goes without it.
-      if (refused.field === 'catalog_item_id') setDraft((now) => ({ ...now, serviceId: null }));
-      // Set up payouts is said in its own block, under the deposit.
-      if (refused.code === 'PAYOUTS_NOT_READY') setPreview((now) => (now ? { ...now, payouts_ready: false } : now));
+      if (refused.field === 'catalog_item_id') {
+        setDraft((now) => ({ ...now, serviceId: null, lines: now.lines.map((line) => ({ ...line, serviceId: undefined })) }));
+      }
+      // Set up payouts is said in its own block, under the deposit (with or without a preview to hand).
+      if (refused.code === 'PAYOUTS_NOT_READY') setPayoutsRefused(true);
       else setProblem({ message: refused.message, code: refused.code, field: refused.field === 'deposit_cents' ? 'deposit' : refused.field });
     } finally {
       setBusy(false);
@@ -250,7 +291,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
   };
 
   // A refusal that typing can't fix.
-  const refused = problem?.code === 'UNABLE_TO_QUOTE' || problem?.code === 'NOT_PUBLISHED' || problem?.code === 'not_allowed' || problem?.code === 'not_your_business';
+  const refused = Boolean(problem?.code && FINAL_REFUSALS.has(problem.code));
   const minutes = Number(draft.when?.minutes || 0);
 
   return (
@@ -387,7 +428,9 @@ function FinalBill({ card, onClose, onSent }: FormProps & { card: businessQuotes
         .catch((error: unknown) => {
           if (!live) return;
           const refused = quoteProblem(queryClient, error);
-          if (refused.card && !refused.card.actions.bill) { toast.error(refused.message); onClose(); } else setLoadError(refused.message);
+          if (refused.card && !refused.card.actions.bill) { toast.error(refused.message); onClose(); return; }
+          // The server's own sentence when it refused; otherwise it didn't answer.
+          setLoadError(refused.status && refused.status < 500 ? refused.message : 'We couldn’t work out the total. Check your connection.');
         })
         .finally(() => { if (live) setPreviewing(false); });
     }, firstLoad.current ? 0 : 300);
@@ -436,7 +479,7 @@ function FinalBill({ card, onClose, onSent }: FormProps & { card: businessQuotes
       footer={(
         <div className="space-y-2">
           {problem && <p role="alert" className="text-sm text-red-600">{problem.message}</p>}
-          <button type="button" onClick={() => void send()} disabled={busy || !bill || payoutsMissing} data-testid="quote-bill-send" className={SEND}>{busy ? 'Sending…' : 'Send final bill'}</button>
+          <button type="button" onClick={() => void send()} disabled={busy || !bill || payoutsMissing || Boolean(loadError)} data-testid="quote-bill-send" className={SEND}>{busy ? 'Sending…' : 'Send final bill'}</button>
         </div>
       )}>
       <div ref={bodyRef} className="space-y-4" data-testid="quote-bill-sheet">
@@ -491,7 +534,14 @@ function FinalBill({ card, onClose, onSent }: FormProps & { card: businessQuotes
             )}
             {payoutsMissing
               ? <PayoutsFirst businessId={businessId} text="Customers pay by card, and Stripe pays the business." />
-              : preview?.result.quote && <SenderLines quote={preview.result.quote} stale={previewing} />}
+              : loadError ? (
+                // The total on hand is for the bill as it was: it isn't shown as this one's, and nothing is sent until it is known.
+                <div role="alert" className="rounded-lg border border-app-border bg-app-surface-sunken px-3 py-3" data-testid="quote-bill-reprice">
+                  <p className="text-sm text-app-text-secondary">{loadError}</p>
+                  <button type="button" onClick={() => setAttempt((n) => n + 1)} disabled={previewing}
+                    className="mt-1 text-sm font-semibold text-violet-700 hover:underline disabled:opacity-50">{previewing ? 'Checking…' : 'Try again'}</button>
+                </div>
+              ) : preview?.result.quote && <SenderLines quote={preview.result.quote} stale={previewing} />}
           </>
         )}
       </div>
