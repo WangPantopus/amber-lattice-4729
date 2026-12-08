@@ -221,6 +221,8 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
     public let icon: PantopusIcon
     /// "Ask for a quote" shows on it (business Wave C).
     public let asksQuote: Bool
+    /// "Book" shows on it instead: a time can be picked online.
+    public let booking: BusinessServiceBooking?
 
     public init(
         id: String,
@@ -229,7 +231,8 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
         priceLabel: String,
         unit: String? = nil,
         icon: PantopusIcon = .tag,
-        asksQuote: Bool = false
+        asksQuote: Bool = false,
+        booking: BusinessServiceBooking? = nil
     ) {
         self.id = id
         self.name = name
@@ -238,6 +241,7 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
         self.unit = unit
         self.icon = icon
         self.asksQuote = asksQuote
+        self.booking = booking
     }
 }
 

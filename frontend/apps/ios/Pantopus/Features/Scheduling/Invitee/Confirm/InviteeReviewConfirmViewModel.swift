@@ -33,10 +33,12 @@ final class InviteeReviewConfirmViewModel {
 
     private(set) var bookingStart: String
 
-    private let push: @MainActor (SchedulingRoute) -> Void
-    private let client: SchedulingClient
+    let push: @MainActor (SchedulingRoute) -> Void
+    let client: SchedulingClient
 
-    private(set) var state: State = .loading
+    var state: State = .loading
+    /// Made and waiting to be paid for (`InviteeReviewConfirmViewModel+Pay.swift`).
+    var unpaid: UnpaidBooking?
     private(set) var eventType: PublicEventTypeView?
     private(set) var page: PublicPageView?
     private(set) var draft = InviteeBookingDraft()
@@ -45,7 +47,7 @@ final class InviteeReviewConfirmViewModel {
     var showSlotTakenSheet = false
     private(set) var slotTakenAlternatives: [SchedulingSlotAlternative] = []
     private(set) var slotTakenActive = false
-    private(set) var inlineBanner: InlineBanner?
+    var inlineBanner: InlineBanner?
     var showPolicySheet = false
 
     /// A transient inline banner shown above the summary.
@@ -84,9 +86,10 @@ final class InviteeReviewConfirmViewModel {
         DiscoveryTheme.avatarColors(forOwnerType: page?.ownerType)
     }
 
-    /// Paid surfaces only appear when the event is priced AND the flag is on.
+    /// Paid surfaces appear when the server says what is paid now (a business's service, Wave C), or when the event
+    /// is priced AND the flag is on.
     var showsPaidSurfaces: Bool {
-        (eventType?.isPriced ?? false) && SchedulingFeatureFlags.paidEnabled
+        eventType?.payNowText != nil || ((eventType?.isPriced ?? false) && SchedulingFeatureFlags.paidEnabled)
     }
 
     var isDeposit: Bool {
@@ -149,6 +152,7 @@ final class InviteeReviewConfirmViewModel {
     }
 
     var ctaLabel: String {
+        if let payNow = eventType?.payNowText { return unpaid == nil ? "Pay \(payNow) & book" : "Pay \(payNow)" }
         guard showsPaidSurfaces, let cents = chargeCents else { return "Confirm booking" }
         return "Pay \(ConfirmFormat.money(cents: cents, currency: eventType?.currency)) & book"
     }
@@ -223,6 +227,12 @@ final class InviteeReviewConfirmViewModel {
         await load()
     }
 
+    /// A booking is tied to the account only when its token goes with it.
+    private var isSignedIn: Bool {
+        if case .signedIn = AuthManager.shared.state { return true }
+        return false
+    }
+
     var needsDetails: Bool {
         draft.fullName.isEmpty || draft.email.isEmpty
     }
@@ -233,6 +243,8 @@ final class InviteeReviewConfirmViewModel {
         guard let event = eventType, !needsDetails else { return }
         inlineBanner = nil
         slotTakenActive = false
+        // Already made, and only waiting to be paid for.
+        if let unpaid { return await pay(unpaid) }
         state = .confirming
         let request = PublicBookingCreateRequest(
             startAt: bookingStart,
@@ -245,15 +257,15 @@ final class InviteeReviewConfirmViewModel {
         )
         do {
             let response: PublicBookingCreateResponse = try await client.request(
-                SchedulingPublicEndpoints.createBooking(slug: slug, eventTypeSlug: eventTypeSlug, request)
+                SchedulingPublicEndpoints.createBooking(slug: slug, eventTypeSlug: eventTypeSlug, request, signedIn: isSignedIn)
             )
-            InviteeBookingDraftStore.shared.clear(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart)
-            // Restore .ready BEFORE pushing D3: its Done/X pops back onto this
-            // screen, which otherwise stays frozen in the .confirming shimmer.
-            state = .ready
-            // Paid path: settlement is deferred server-side (Stripe TEST). The
-            // booking is created; D3 reflects the processing/pending receipt.
-            push(.inviteeConfirmed(manageToken: response.manageToken))
+            if let secret = response.clientSecret, !secret.isEmpty {
+                let booking = UnpaidBooking(manageToken: response.manageToken, clientSecret: secret)
+                unpaid = booking
+                await pay(booking)
+            } else {
+                finish(manageToken: response.manageToken)
+            }
         } catch let error as SchedulingError {
             handle(error)
         } catch {
@@ -323,6 +335,7 @@ final class InviteeReviewConfirmViewModel {
 
     func selectAlternative(_ alternative: SchedulingSlotAlternative) async {
         bookingStart = alternative.start
+        unpaid = nil
         showSlotTakenSheet = false
         slotTakenActive = false
         await confirm()

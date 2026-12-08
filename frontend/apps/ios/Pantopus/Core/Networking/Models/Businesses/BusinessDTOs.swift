@@ -505,9 +505,14 @@ public struct BusinessCatalogItemDTO: Decodable, Sendable, Hashable, Identifiabl
     public let isFeatured: Bool?
     /// "Ask for a quote" shows on this item (business Wave C); absent means it doesn't.
     public let canAskQuote: Bool?
+    /// A time can be picked for it online, and where (business Wave C); both or neither.
+    public let bookUrl: String?
+    public let booking: CatalogItemBookingDTO?
 
     private enum CodingKeys: String, CodingKey {
         case canAskQuote = "can_ask_quote"
+        case bookUrl = "book_url"
+        case booking
         case id, name, description, kind
         case priceCents = "price_cents"
         case priceMaxCents = "price_max_cents"

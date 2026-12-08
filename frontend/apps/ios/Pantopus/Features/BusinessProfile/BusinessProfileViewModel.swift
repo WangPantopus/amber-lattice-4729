@@ -845,7 +845,8 @@ extension BusinessProfileViewModel {
             priceLabel: priceLabel(for: item),
             unit: nil,
             icon: .tag,
-            asksQuote: mayAsk && item.canAskQuote == true
+            asksQuote: mayAsk && item.canAskQuote == true,
+            booking: mayAsk ? BusinessServiceBooking(item) : nil
         )
     }
 

@@ -15,13 +15,17 @@ struct ServicesList: View {
     let services: [BusinessServiceRow]
     /// "Ask for a quote" on a service; nil where nothing can be asked (the owner's preview).
     var onAskQuote: (@MainActor (BusinessServiceRow) -> Void)?
+    /// "Book" on a service a time can be picked for online.
+    var onBook: (@MainActor (BusinessServiceBooking) -> Void)?
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ForEach(Array(services.enumerated()), id: \.element.id) { index, service in
                 VStack(alignment: .leading, spacing: Spacing.s0) {
                     row(service)
-                    if service.asksQuote, let onAskQuote {
+                    if let booking = service.booking, let onBook {
+                        book(service, booking, onBook)
+                    } else if service.asksQuote, let onAskQuote {
                         askQuote(service, onAskQuote)
                     }
                 }
@@ -41,6 +45,34 @@ struct ServicesList: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("businessProfile.services")
+    }
+
+    private func book(
+        _ service: BusinessServiceRow,
+        _ booking: BusinessServiceBooking,
+        _ book: @escaping @MainActor (BusinessServiceBooking) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            if let pay = booking.payText {
+                Text(pay)
+                    .scaledFont(11)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            Button { book(booking) } label: {
+                Text("Book")
+                    .scaledFont(12.5, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appTextInverse)
+                    .padding(.horizontal, Spacing.s4)
+                    .frame(minHeight: 32)
+                    .background(Theme.Color.businessSolid, in: Capsule())
+                    .hitArea(vertical: 6)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Book \(service.name)")
+            .accessibilityIdentifier("businessProfile.service.book")
+        }
+        .padding(.leading, 14 + 34 + Spacing.s3)
+        .padding(.bottom, Spacing.s3)
     }
 
     /// Under the service's words, in line with them.

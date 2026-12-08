@@ -109,6 +109,11 @@ struct BookingDetailView: View {
                         participantCard(participant, booking: booking)
                     } else {
                         statusBanner(booking)
+                        if let detail = viewModel.detail, detail.money != nil || detail.actions != nil {
+                            BookingHostMoney(bookingId: booking.id, money: detail.money, actions: detail.actions) {
+                                await viewModel.refresh()
+                            }
+                        }
                         requesterCard(booking)
                         locationCard
                         assignedMemberCard(booking)

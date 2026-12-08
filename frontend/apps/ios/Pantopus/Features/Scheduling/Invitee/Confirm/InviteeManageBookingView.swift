@@ -72,6 +72,12 @@ struct InviteeManageBookingView: View {
                     hostPrefix: false,
                     showPillar: true
                 )
+                if let money = viewModel.response?.money {
+                    BookingMoneyCard(money: money) { invoiceId in
+                        guard let url = URL(string: "pantopus://invoices/\(invoiceId)") else { return }
+                        DeepLinkRouter.shared.handle(url: url)
+                    }
+                }
 
                 switch viewModel.lifecycle {
                 case .confirmed:

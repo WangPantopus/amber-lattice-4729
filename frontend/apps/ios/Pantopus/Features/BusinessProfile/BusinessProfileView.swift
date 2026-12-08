@@ -26,6 +26,8 @@ public struct BusinessProfileView: View {
     @State private var showsReportSheet = false
     /// Writing, seeing and reporting reviews (business Wave C).
     @State private var reviewing = BusinessReviewPresenter()
+    /// The service a time is being picked for.
+    @State private var bookingService: BusinessServiceBooking?
     private let onBack: @MainActor () -> Void
     /// Host pushes the chat conversation after Contact resolves a room.
     private let onOpenMessages: @MainActor (InboxConversationDestination) -> Void
@@ -101,6 +103,9 @@ public struct BusinessProfileView: View {
         // POST /api/users/:id/report cover them.
         .sheet(isPresented: $showsReportSheet) { reportSheet }
         .modifier(BusinessReviewSheets(presenter: reviewing, viewModel: viewModel))
+        .fullScreenCover(item: $bookingService) { service in
+            ServiceBookingFlow(service: service) { bookingService = nil }
+        }
         .sheet(item: $savedBindable.pendingSave) { pending in
             SavePlaceSheet(
                 pending: pending,
@@ -225,6 +230,7 @@ public struct BusinessProfileView: View {
                 onCall: callBusiness,
                 onReport: openReport,
                 onAskQuote: { service in Task { await askQuote(service) } },
+                onBookService: { bookingService = $0 },
                 reviews: reviewing.actions(for: payload, viewModel: viewModel),
                 onRetryReviews: retryReviews
             )
@@ -292,6 +298,8 @@ struct BusinessProfileLoadedView: View {
     var onReport: @MainActor () -> Void = {}
     /// "Ask for a quote", for one service or (nil) for the business. The owner preview leaves it inert.
     var onAskQuote: @MainActor (BusinessServiceRow?) -> Void = { _ in }
+    /// "Book" on a service. The owner preview leaves it inert.
+    var onBookService: @MainActor (BusinessServiceBooking) -> Void = { _ in }
     /// Writing, seeing and reporting reviews (business Wave C). The owner preview offers none of it.
     var reviews = BusinessReviewActions()
     /// Reads the reviews again. The owner preview has none, so its Reviews section offers no retry.
@@ -328,6 +336,7 @@ struct BusinessProfileLoadedView: View {
                         onReport: onReport,
                         onRetryReviews: onRetryReviews,
                         onAskQuote: onAskQuote,
+                        onBookService: onBookService,
                         reviews: reviews
                     )
                     .padding(.horizontal, Spacing.s4)
@@ -379,6 +388,7 @@ private struct BusinessProfileSections: View {
     let onReport: @MainActor () -> Void
     let onRetryReviews: (@MainActor () -> Void)?
     let onAskQuote: @MainActor (BusinessServiceRow?) -> Void
+    let onBookService: @MainActor (BusinessServiceBooking) -> Void
     let reviews: BusinessReviewActions
 
     var body: some View {
@@ -503,7 +513,7 @@ private struct BusinessProfileSections: View {
                 message: "Services and prices show up here once they're listed."
             )
         } else {
-            ServicesList(services: content.services) { onAskQuote($0) }
+            ServicesList(services: content.services, onAskQuote: { onAskQuote($0) }, onBook: onBookService)
         }
     }
 

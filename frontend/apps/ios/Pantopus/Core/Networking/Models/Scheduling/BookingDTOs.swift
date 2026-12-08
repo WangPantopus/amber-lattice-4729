@@ -109,6 +109,9 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
     public let attendees: [BookingAttendeeDTO]?
     public let eventType: BookingEventTypeMetaDTO?
     public var participant: BookingParticipantDTO?
+    /// What was paid and what is left, and what this person may do (business Wave C).
+    public var money: BookingMoneyDTO?
+    public var actions: BookingHostActionsDTO?
 }
 
 /// A signed-in participant's own capability, separate from the full owner response.

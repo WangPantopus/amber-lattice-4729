@@ -57,6 +57,8 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
     public let rescheduleCutoffMin: Int?
     public let requiresApproval: Bool?
     public let questions: [EventTypeQuestionDTO]?
+    /// What is paid when booking, in the server's words (business Wave C); nil when nothing is.
+    public var payNowText: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -77,6 +79,7 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
         case rescheduleCutoffMin = "reschedule_cutoff_min"
         case requiresApproval = "requires_approval"
         case questions
+        case payNowText = "pay_now_text"
     }
 }
 
@@ -249,6 +252,8 @@ public struct ManageBookingResponse: Decodable, Sendable, Hashable {
     public let payment: ManagePayment?
     public let eventType: PublicEventTypeView?
     public let page: PublicPageView?
+    /// What was paid and what is left (business Wave C); nil when no money is involved.
+    public var money: BookingMoneyDTO?
 }
 
 /// Envelope for the public reschedule / cancel / accept / decline mutations →

@@ -46,16 +46,18 @@ public enum SchedulingPublicEndpoints {
 
     /// `POST /api/public/book/:slug/:eventTypeSlug` — invitee commit. Returns the
     /// one-time `manageToken` (PERSIST it). 409 alternatives on conflict.
+    /// With someone signed in the token goes too: a booking is theirs, and can be paid for, only then.
     public static func createBooking(
         slug: String,
         eventTypeSlug: String,
-        _ request: PublicBookingCreateRequest
+        _ request: PublicBookingCreateRequest,
+        signedIn: Bool = false
     ) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/public/book/\(Endpoint.pathSegment(slug))/\(Endpoint.pathSegment(eventTypeSlug))",
             body: request,
-            authenticated: false
+            authenticated: signedIn
         )
     }
 

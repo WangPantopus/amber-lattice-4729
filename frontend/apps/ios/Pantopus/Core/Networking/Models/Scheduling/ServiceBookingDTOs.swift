@@ -1,0 +1,199 @@
+//
+//  ServiceBookingDTOs.swift
+//  Pantopus
+//
+//  Booking a business's service online (business Wave C, behind
+//  `public_scheduling`): what its public page says about one, the owner's
+//  switch for it, and the money on a booking. Every amount and line of words
+//  is the server's.
+//
+
+import Foundation
+
+/// `booking` on a catalog item: on the public page, where a time is picked and what is paid. Its other shape, on the
+/// owner's own list, has none of these.
+public struct CatalogItemBookingDTO: Decodable, Sendable, Hashable {
+    public let pageSlug: String?
+    public let eventTypeSlug: String?
+    /// "$60.00 deposit now, $160.00 after"; nil when nothing is paid online.
+    public let payText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case pageSlug = "page_slug"
+        case eventTypeSlug = "event_type_slug"
+        case payText = "pay_text"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        // Never the reason a whole page can't be read.
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        pageSlug = c?.lenient(String.self, forKey: .pageSlug)
+        eventTypeSlug = c?.lenient(String.self, forKey: .eventTypeSlug)
+        payText = c?.lenient(String.self, forKey: .payText)
+    }
+}
+
+// MARK: - The owner's switch
+
+/// `GET` and `POST /api/businesses/:id/catalog/items/:itemId/booking` → `{ booking }`.
+public struct ServiceBookingResponse: Decodable, Sendable, Hashable {
+    public let booking: ServiceBookingDTO
+}
+
+public struct ServiceBookingDTO: Decodable, Sendable, Hashable {
+    /// One way the customer can pay.
+    public struct PayChoice: Decodable, Sendable, Hashable, Identifiable {
+        public let key: String
+        public let label: String
+        public let detail: String?
+        public let available: Bool
+        public let whyNot: String?
+        public let minCents: Int?
+        public let maxCents: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case key, label, detail, available
+            case whyNot = "why_not"
+            case minCents = "min_cents"
+            case maxCents = "max_cents"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            key = try c.decode(String.self, forKey: .key)
+            label = try c.decode(String.self, forKey: .label)
+            detail = c.lenient(String.self, forKey: .detail)
+            available = c.lenient(Bool.self, forKey: .available) ?? true
+            whyNot = c.lenient(String.self, forKey: .whyNot)
+            minCents = c.lenient(Int.self, forKey: .minCents)
+            maxCents = c.lenient(Int.self, forKey: .maxCents)
+        }
+
+        public var id: String {
+            key
+        }
+    }
+
+    /// Why it can't be switched on now.
+    public struct Blocked: Decodable, Sendable, Hashable {
+        public let text: String
+        /// `hours` · `location` · `payouts` · `service`: what mends it.
+        public let fix: String?
+    }
+
+    public let on: Bool
+    public let canChange: Bool
+    public let blocked: Blocked?
+    public let pay: String?
+    public let payChoices: [PayChoice]
+    public let depositCents: Int?
+    public let requiresApproval: Bool
+    public let hoursText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case on, blocked, pay
+        case canChange = "can_change"
+        case payChoices = "pay_choices"
+        case depositCents = "deposit_cents"
+        case requiresApproval = "requires_approval"
+        case hoursText = "hours_text"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        on = c.lenient(Bool.self, forKey: .on) ?? false
+        canChange = c.lenient(Bool.self, forKey: .canChange) ?? false
+        blocked = c.lenient(Blocked.self, forKey: .blocked)
+        pay = c.lenient(String.self, forKey: .pay)
+        payChoices = c.lossyList(PayChoice.self, forKey: .payChoices)
+        depositCents = c.lenient(Int.self, forKey: .depositCents)
+        requiresApproval = c.lenient(Bool.self, forKey: .requiresApproval) ?? false
+        hoursText = c.lenient(String.self, forKey: .hoursText)
+    }
+}
+
+/// `POST …/booking` body. A field left out keeps its value.
+public struct ServiceBookingRequest: Encodable, Sendable, Hashable {
+    public let on: Bool
+    public let pay: String?
+    public let depositCents: Int?
+    public let requiresApproval: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case on, pay
+        case depositCents = "deposit_cents"
+        case requiresApproval = "requires_approval"
+    }
+}
+
+// MARK: - The money on a booking
+
+/// `money` on a booking, worded for whoever reads it; nil when no money is involved.
+public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
+    /// "$60.00 deposit paid · $160.00 to pay after"
+    public let text: String?
+    public let balanceText: String?
+    /// `none` · `not_billed` · `billed` · `paid`.
+    public let balanceState: String?
+    public let balanceInvoiceId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case text
+        case balanceText = "balance_text"
+        case balanceState = "balance_state"
+        case balanceInvoiceId = "balance_invoice_id"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        text = c?.lenient(String.self, forKey: .text)
+        balanceText = c?.lenient(String.self, forKey: .balanceText)
+        balanceState = c?.lenient(String.self, forKey: .balanceState)
+        balanceInvoiceId = c?.lenient(String.self, forKey: .balanceInvoiceId)
+    }
+
+    /// The bill for what's left, while it waits to be paid.
+    public var billToPay: String? {
+        balanceState == "billed" ? balanceInvoiceId : nil
+    }
+}
+
+/// `actions` on the business's booking: a button shows only when true.
+public struct BookingHostActionsDTO: Decodable, Sendable, Hashable {
+    public let complete: Bool
+    public let collectBalance: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case complete
+        case collectBalance = "collect_balance"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        complete = c?.lenient(Bool.self, forKey: .complete) ?? false
+        collectBalance = c?.lenient(Bool.self, forKey: .collectBalance) ?? false
+    }
+}
+
+/// `POST /api/scheduling/bookings/:id/collect-balance` body.
+public struct CollectBalanceRequest: Encodable, Sendable, Hashable {
+    public let clientRequestId: String
+
+    private enum CodingKeys: String, CodingKey {
+        case clientRequestId = "client_request_id"
+    }
+}
+
+/// `POST …/collect-balance` → `{ invoice_id, money }`.
+public struct CollectBalanceResponse: Decodable, Sendable, Hashable {
+    public let invoiceId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case invoiceId = "invoice_id"
+    }
+}
+
+/// `POST /api/public/booking/:manageToken/confirm-payment` → `{ booking, paid }`.
+public struct BookingPaymentConfirmResponse: Decodable, Sendable, Hashable {
+    public let paid: Bool?
+}
