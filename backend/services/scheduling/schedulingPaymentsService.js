@@ -278,10 +278,10 @@ function cancelRefundCents(booking, amountTotal, nowMs = Date.now(), { byOwner =
   return computeRefundCents({ policy: booking.policy_snapshot || {}, amountTotal, startAtMs: Date.parse(booking.start_at), nowMs });
 }
 
-/** "24 hours", "2 days", "1 hour and 30 minutes". */
+/** "48 hours", "3 days", "1 hour and 30 minutes". */
 function spanText(minutes) {
   const count = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
-  if (minutes >= 2880 && minutes % 1440 === 0) return count(minutes / 1440, 'day');
+  if (minutes >= 4320 && minutes % 1440 === 0) return count(minutes / 1440, 'day');
   return [[Math.floor(minutes / 60), 'hour'], [minutes % 60, 'minute']].filter(([n]) => n).map(([n, unit]) => count(n, unit)).join(' and ');
 }
 
@@ -404,6 +404,7 @@ module.exports = {
   computeRefundCents,
   cancelRefundCents,
   freeCancelUntilMs,
+  spanText,
   refundText,
   cancelPaidBooking,
   cancellationPayment,

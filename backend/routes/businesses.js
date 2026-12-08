@@ -2927,6 +2927,7 @@ const serviceBookingSchema = Joi.object({
   staff_user_ids: Joi.array().items(Joi.string().uuid()).max(50),
   location_id: Joi.string().uuid().allow(null),
   where: Joi.string().valid('business', 'customer'),
+  cancel: Joi.string().valid('24h', '48h', 'always', 'custom'),
 });
 
 /** Runs one of the two routes below for someone on the team with `permission`; sends every refusal they can make. */

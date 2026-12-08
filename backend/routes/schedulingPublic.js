@@ -83,6 +83,11 @@ function publicPageView(page) {
   };
 }
 
+/** What a page says about cancelling. Not a business's: its refunds follow each service's own rule, which refund_text says. */
+function pagePolicy(page) {
+  return page.owner_type === 'business' && schedulingOn() ? null : page.cancellation_policy || null;
+}
+
 /**
  * Attach the host's intake questions to a public event-type payload. Custom questions are a
  * real feature (B3 editor, PUT /event-types/:id/questions) but the public flow never sent
@@ -190,7 +195,7 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
     .eq('visibility', 'public')
     .order('sort_order');
   res.json({
-    page: { ...publicPageView(page), cancellation_policy: page.cancellation_policy || null },
+    page: { ...publicPageView(page), cancellation_policy: pagePolicy(page) },
     status: page.is_paused ? 'paused' : 'active',
     eventTypes: await publicEventTypeViews(eventTypes || []),
   });
@@ -561,7 +566,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
     } : {}),
     // What this booking gives back is in its actions: its terms are from when it was booked, and the service's may have changed.
     eventType: eventType ? { ...await publicEventType(eventType), refund_text: undefined } : null,
-    page: page ? { ...publicPageView(page), cancellation_policy: page.cancellation_policy || null } : null,
+    page: page ? { ...publicPageView(page), cancellation_policy: pagePolicy(page) } : null,
   });
 }));
 

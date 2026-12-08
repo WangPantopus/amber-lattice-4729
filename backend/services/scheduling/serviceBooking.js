@@ -54,6 +54,37 @@ function payOf(eventType) {
 const ownerPayText = (eventType) => payments.payText(eventType, { forBusiness: true });
 const depositOf = (eventType) => (payOf(eventType) === 'deposit' ? eventType.deposit_cents : null);
 
+// What a customer who cancels gets back of what they paid when they booked: the business's choices, in order, each a rule
+// the event type has fields for. A service newly switched on has the first.
+const CANCEL_RULES = {
+  '24h': { cancellation_window_min: 24 * 60, refund_policy: 'none' },
+  '48h': { cancellation_window_min: 48 * 60, refund_policy: 'partial' },
+  always: { cancellation_window_min: 0, refund_policy: 'full' },
+};
+const [FIRST_CANCEL] = Object.keys(CANCEL_RULES);
+const KEPT_AFTER = { none: 'you keep what they paid', partial: 'they get half back', deposit_only: 'you keep the deposit' };
+
+/** Nothing is kept from a customer who cancels before the visit. */
+const givesAllBack = (rule) => rule.refund_policy === 'full' || !rule.cancellation_window_min || (rule.refund_policy === 'deposit_only' && rule.deposit_refundable);
+
+/** Which of those rules a linked event type has; 'custom' for another, which its owner made in Scheduling. */
+function cancelOf(link) {
+  if (link.allow_invitee_cancel === false) return 'custom';
+  if (givesAllBack(link)) return 'always';
+  return Object.keys(CANCEL_RULES).find((key) => CANCEL_RULES[key].refund_policy === link.refund_policy
+    && CANCEL_RULES[key].cancellation_window_min === link.cancellation_window_min) || 'custom';
+}
+
+function cancelChoice(key, rule) {
+  const words = rule.allow_invitee_cancel === false ? { label: "They can't cancel", detail: 'If you cancel, they get everything back' }
+    : givesAllBack(rule) ? { label: 'Always a full refund', detail: 'Any time before the visit' }
+      : { label: `Free until ${payments.spanText(rule.cancellation_window_min)} before`, detail: `After that, ${KEPT_AFTER[rule.refund_policy]}` };
+  return { key, ...words, available: true, why_not: null };
+}
+
+const cancelChoices = (link) => [...Object.entries(CANCEL_RULES), ...(link && cancelOf(link) === 'custom' ? [['custom', link]] : [])]
+  .map(([key, rule]) => cancelChoice(key, rule));
+
 // ── Reads ────────────────────────────────────────────────────
 
 async function readItem(businessId, itemId) {
@@ -104,6 +135,7 @@ function pageBlocked(link) {
   return null;
 }
 
+/** How its customers can pay. asks_cancel: something is paid when they book, so what cancelling gives back (cancelChoices) matters. */
 function payChoices(item, payoutsReady) {
   const price = oneAmount(item);
   const whyNot = !price ? (item.price_cents > 0 ? "This service's price isn't one amount." : 'Add a price to this service first.')
@@ -112,10 +144,10 @@ function payChoices(item, payoutsReady) {
   const most = price ? price - MIN_CARD_CENTS : 0;
   const noDeposit = whyNot || (most < MIN_CARD_CENTS ? "This price is too small to split." : null);
   return [
-    { key: 'full', label: 'Full price', detail: price ? `${money(price)} when they book` : 'When they book', available: !whyNot, why_not: whyNot },
-    { key: 'deposit', label: 'A deposit', detail: 'The rest after the visit', available: !noDeposit, why_not: noDeposit,
+    { key: 'full', label: 'Full price', detail: price ? `${money(price)} when they book` : 'When they book', available: !whyNot, why_not: whyNot, asks_cancel: true },
+    { key: 'deposit', label: 'A deposit', detail: 'The rest after the visit', available: !noDeposit, why_not: noDeposit, asks_cancel: true,
       min_cents: noDeposit ? null : MIN_CARD_CENTS, max_cents: noDeposit ? null : most },
-    { key: 'visit', label: 'Nothing now', detail: 'They pay you after the visit', available: true, why_not: null },
+    { key: 'visit', label: 'Nothing now', detail: 'They pay you after the visit', available: true, why_not: null, asks_cancel: false },
   ];
 }
 
@@ -145,6 +177,8 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     deposit_cents: link ? depositOf(link) : null,
     deposit_text: link && depositOf(link) ? money(depositOf(link)) : null,
     pay_text: ownerPayText({ owner_type: 'business', ...shown }),
+    cancel: link ? cancelOf(link) : FIRST_CANCEL,
+    cancel_choices: cancelChoices(link),
     duration_min: bookableMinutes(item.duration_minutes) || link?.default_duration || DEFAULT_DURATION_MIN,
     requires_approval: Boolean(link?.requires_approval),
     staff_user_ids: staff,
@@ -303,6 +337,8 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
     if (!choice.available) throw fail(422, 'WHERE_INVALID', choice.why_not, { fix: 'location' });
     locationMode = MODE_OF_WHERE[where];
   }
+  // What cancelling gives back: what was asked for, or kept; a new link, the first choice.
+  const cancel = CANCEL_RULES[body.cancel] ? body.cancel : link ? null : FIRST_CANCEL;
   const duration = body.duration_min || bookableMinutes(item.duration_minutes) || link?.default_duration || DEFAULT_DURATION_MIN;
   const { page, closed } = await livePage({ businessId, actorUserId, timezone: hours?.timezone });
   const eventTypeId = await saveLink({
@@ -310,6 +346,7 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
     fields: {
       ...serviceFields(item, { pay, deposit, duration, link }),
       requires_approval: body.requires_approval ?? link?.requires_approval ?? false,
+      ...(cancel && !(link && cancelOf(link) === cancel) ? { ...CANCEL_RULES[cancel], allow_invitee_cancel: true } : {}),
       location_id: locationId,
       ...(locationMode ? { location_mode: locationMode } : {}),
       // A place its owner wrote in Scheduling goes when the service is done elsewhere.
