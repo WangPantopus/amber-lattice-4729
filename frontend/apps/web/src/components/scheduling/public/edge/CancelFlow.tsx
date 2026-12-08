@@ -212,7 +212,7 @@ export default function CancelFlow({ token }: { token: string }) {
 
   const policy = deriveCancelPolicy(actions, Boolean(payment));
   const currency = payment?.currency || eventType?.currency || "USD";
-  const copy = cancelPolicyCopy(policy, currency, tz);
+  const copy = cancelPolicyCopy(policy, currency, tz, Boolean(payment || view.money?.paid_cents));
   const canCancelOnline =
     policy.kind === "open_free" ||
     policy.kind === "open_partial" ||

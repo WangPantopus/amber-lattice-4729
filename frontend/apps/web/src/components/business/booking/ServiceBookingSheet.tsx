@@ -10,11 +10,12 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, parseDollars } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
+import { decodeError } from '@/components/scheduling/decodeError';
 import { webFeatureFlags } from '@/lib/featureFlags';
 
 export const serviceBookingKey = (businessId: string, itemId?: string) => ['service-booking', businessId, ...(itemId ? [itemId] : [])] as const;
 
-// On, but customers can't book: the switch still works (off and on again opens the page).
+// On, but the page customers book on is off or paused: the switch still works, and one press opens the page.
 const STILL_ON = new Set(['PAGE_PAUSED', 'PAGE_OFF']);
 // The card isn't asked for anything until the visit.
 const FREE_TO_BOOK = 'visit';
@@ -30,7 +31,6 @@ function fixHref(businessId: string, itemId: string, fix: string | null | undefi
   if (fix === 'hours' || fix === 'location') return { href: businessTabHref(businessId, 'locations'), label: fix === 'hours' ? 'Add your hours' : 'Add your address' };
   if (fix === 'payouts') return { href: `${businessTabHref(businessId, 'money')}&section=payouts`, label: 'Set up payouts' };
   if (fix === 'service') return { href: `/app/business/${businessId}/catalog/${itemId}/edit`, label: 'Edit the service' };
-  if (fix === 'booking_page') return { href: '/app/scheduling/booking-page', label: 'Open your booking page' };
   return null;
 }
 
@@ -88,7 +88,8 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   const choice = choices.find((c) => c.key === draft?.pay);
   const cantSwitchOn = Boolean(booking && !booking.on && booking.blocked && !STILL_ON.has(booking.blocked.code));
   const readOnly = booking ? !booking.can_change : true;
-  const changed = Boolean(booking && draft && JSON.stringify(draft) !== JSON.stringify(draftOf(booking)));
+  // With the page off, saving it "on" again is itself the change: that opens the page.
+  const changed = Boolean(booking && draft && (JSON.stringify(draft) !== JSON.stringify(draftOf(booking)) || (draft.on && booking.blocked?.code === 'PAGE_OFF')));
 
   const toggle = () => {
     if (!draft) return;
@@ -121,6 +122,26 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
     } catch (error) {
       const refused = apiError(error);
       setProblem({ message: refused.message, fix: (error as { data?: { fix?: string } } | null)?.data?.fix });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Opens the page itself; what was changed here and not saved stays as it is.
+  const reopen = async () => {
+    const paused = booking?.blocked?.code === 'PAGE_PAUSED';
+    setBusy(true);
+    setProblem(null);
+    try {
+      if (paused) await api.scheduling.updateBookingPage({ is_paused: false }, { ownerType: 'business', ownerId: businessId });
+      const opened = paused ? null : (await api.serviceBooking.setServiceBooking(businessId, item.id, { on: true })).booking;
+      if (opened) queryClient.setQueryData(serviceBookingKey(businessId, item.id), opened);
+      const now = opened ?? (await query.refetch()).data;
+      if (now && !now.blocked) toast.success('Customers can book again.');
+      if (opened?.note) toast.info(opened.note);
+      onChanged?.();
+    } catch (error) {
+      setProblem({ message: paused ? decodeError(error).message : apiError(error).message });
     } finally {
       setBusy(false);
     }
@@ -166,6 +187,11 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
           {booking.blocked && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" data-testid="service-booking-blocked">
               {booking.blocked.text} {fix && <Link href={fix.href} className="font-semibold underline">{fix.label}</Link>}
+              {booking.on && !readOnly && STILL_ON.has(booking.blocked.code) && (
+                <button type="button" onClick={() => void reopen()} data-testid="service-booking-reopen" className="font-semibold underline disabled:opacity-50">
+                  {booking.blocked.code === 'PAGE_PAUSED' ? 'Unpause it' : 'Open it now'}
+                </button>
+              )}
             </div>
           )}
 

@@ -1,6 +1,6 @@
 // W6 · D2 — the money block on the review/checkout step. Mirrors the A09.4
 // Invoice totals: a line-item row, a hero total in the host pillar accent, and
-// (for deposits) a "Due now / Balance at your visit" split. The public payload
+// (for deposits) a "Due now / After the visit" split. The public payload
 // only exposes price_cents + deposit_cents, so we render those honestly — no
 // fabricated service-fee / tax rows. Free event types render no money block
 // (the parent shows the refund/policy line only).
@@ -75,7 +75,7 @@ export default function ReviewSummary({
               </div>
               <div className="flex items-baseline justify-between">
                 <span className="text-[11.5px] font-medium text-app-text-secondary">
-                  Balance at your visit
+                  After the visit
                 </span>
                 <span className="text-[13px] font-semibold tabular-nums text-app-text-strong">
                   {balanceText(eventType)}
@@ -86,13 +86,14 @@ export default function ReviewSummary({
         </div>
       </div>
 
-      {mode === "deposit" && (
+      {/* A card that is only held until the business says yes has its own line below. */}
+      {mode === "deposit" && !eventType.requires_approval && (
         <p className="mt-2 text-[11px] leading-4 text-app-text-secondary">
           You pay a{" "}
           <b className="font-bold text-app-text-strong">
             {payNowText(eventType)} deposit
           </b>{" "}
-          now. The rest is due at your visit.
+          now. The rest is after the visit.
         </p>
       )}
     </section>

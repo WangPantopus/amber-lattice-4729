@@ -406,7 +406,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
             />
             <div className="min-w-0">
               <p className="text-[12px] font-bold text-app-error">
-                This booking was cancelled
+                {status === "declined" ? "This booking was declined" : "This booking was cancelled"}
               </p>
               <p className="mt-0.5 text-[11px] leading-[15px] text-app-error">
                 {view.cancellation_payment?.message ||
@@ -451,13 +451,13 @@ export default function ManageBookingPanel({ token }: { token: string }) {
           // D10: window is closed — derive the policy state and show PolicyCard +
           // state-specific dock CTAs. The disabled ActionRow fallback is replaced.
           (() => {
-            const hasPaid = !!(booking as { payment_id?: string }).payment_id;
+            const hasPaid = Boolean(view.payment || view.money?.paid_cents);
             const currency =
               (booking as { currency?: string }).currency ?? "usd";
             const reschedulePolicy = deriveReschedulePolicy(actions);
             const cancelPolicy = deriveCancelPolicy(actions, hasPaid);
             const rCopy = reschedulePolicyCopy(reschedulePolicy, tz);
-            const cCopy = cancelPolicyCopy(cancelPolicy, currency, tz);
+            const cCopy = cancelPolicyCopy(cancelPolicy, currency, tz, hasPaid);
             // Choose the most relevant policy card: cancel policy when it has
             // its own message (not generic), otherwise reschedule policy.
             const primaryCopy = cCopy ?? rCopy;

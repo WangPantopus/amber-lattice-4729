@@ -512,7 +512,9 @@ export default function ConfirmFlow({
             {paidEnabled && (
               <p className="flex items-center justify-center gap-1.5 text-[10px] text-app-text-muted">
                 <RefreshCw className="h-3 w-3" aria-hidden />
-                We&rsquo;ll confirm once payment clears.
+                {eventType.requires_approval
+                  ? `Your card isn't charged until ${hostName} says yes.`
+                  : <>We&rsquo;ll confirm once payment clears.</>}
               </p>
             )}
           </>
