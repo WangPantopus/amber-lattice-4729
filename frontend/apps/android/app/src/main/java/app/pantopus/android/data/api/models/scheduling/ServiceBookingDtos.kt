@@ -16,7 +16,7 @@ data class ServiceBookingBlockDto(
     val fix: String? = null,
 )
 
-/** One way to pay (`full`, `deposit`, `visit`) or one place (`business`, `customer`), drawn in the order it comes. */
+/** One way to pay (`full`, `deposit`, `visit`), one place or one rule for cancelling, drawn in the order it comes. */
 @JsonClass(generateAdapter = true)
 data class ServiceChoiceDto(
     val key: String = "",
@@ -24,6 +24,8 @@ data class ServiceChoiceDto(
     val detail: String? = null,
     val available: Boolean = true,
     @Json(name = "why_not") val whyNot: String? = null,
+    /** Of a way to pay: whether it asks what a customer who cancels gets back. */
+    @Json(name = "asks_cancel") val asksCancel: Boolean = false,
 )
 
 /** A service's online booking as it is set now. */
@@ -35,6 +37,9 @@ data class ServiceBookingDto(
     val pay: String? = null,
     @Json(name = "pay_choices") val payChoices: List<ServiceChoiceDto> = emptyList(),
     @Json(name = "deposit_cents") val depositCents: Int? = null,
+    /** What a customer who cancels gets back: the key of one of the choices. */
+    val cancel: String? = null,
+    @Json(name = "cancel_choices") val cancelChoices: List<ServiceChoiceDto> = emptyList(),
     @Json(name = "duration_min") val durationMin: Int? = null,
     @Json(name = "requires_approval") val requiresApproval: Boolean = false,
     @Json(name = "staff_user_ids") val staffUserIds: List<String> = emptyList(),
@@ -64,4 +69,5 @@ data class ServiceBookingRequest(
     @Json(name = "requires_approval") val requiresApproval: Boolean? = null,
     @Json(name = "staff_user_ids") val staffUserIds: List<String>? = null,
     val where: String? = null,
+    val cancel: String? = null,
 )

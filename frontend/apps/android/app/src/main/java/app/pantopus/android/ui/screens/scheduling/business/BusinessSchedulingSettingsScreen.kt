@@ -161,18 +161,6 @@ private fun SettingsBody(
             }
         }
 
-        if (!gated) {
-            SettingsGroup(title = "Policy") {
-                SettingsRow(
-                    icon = PantopusIcon.Shield,
-                    label = "Cancellation & no-show policy",
-                    sub = content.cancellationValue,
-                    showDivider = false,
-                    gated = false,
-                ) { onNavigate(viewModel.cancellationPolicyRoute()) }
-            }
-        }
-
         SettingsGroup(title = "Notifications", dim = gated) {
             ToggleRow(
                 icon = PantopusIcon.Bell,

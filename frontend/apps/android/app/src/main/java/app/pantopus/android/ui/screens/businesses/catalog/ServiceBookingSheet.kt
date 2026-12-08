@@ -57,7 +57,7 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
-/** Online booking for one service (Wave C): one switch, then how customers pay, where it is and who does it. */
+/** Online booking for one service (Wave C): one switch, then how customers pay, what they get back, where it is and who does it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ServiceBookingSheet(
@@ -151,6 +151,9 @@ private fun ServiceBookingForm(
         if (ui.on) {
             Choices("When they book, customers pay", ui.payChoices, ui.pay, editable, "serviceBooking.pay", viewModel::setPay)
             if (ui.pay == ServiceBookingViewModel.PAY_DEPOSIT) DepositField(viewModel, ui, editable)
+            if (ui.asksCancel) {
+                Choices("If they cancel", saved.cancelChoices, ui.cancel, editable, "serviceBooking.cancel", viewModel::setCancel)
+            }
             Choices("Where", saved.whereChoices, ui.where, editable, "serviceBooking.where", viewModel::setWhere)
             HowLong(viewModel, ui, editable)
             MoneySwitchRow(

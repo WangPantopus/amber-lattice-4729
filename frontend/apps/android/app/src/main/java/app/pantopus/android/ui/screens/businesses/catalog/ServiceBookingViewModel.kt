@@ -45,13 +45,18 @@ data class ServiceBookingUi(
     val where: String? = null,
     /** Dollars as typed. */
     val deposit: String = "",
+    /** What a customer who cancels gets back. */
+    val cancel: String? = null,
     val durationMin: Int? = null,
     val requiresApproval: Boolean = false,
     val staff: Set<String> = emptySet(),
     val team: List<ServiceBookingPerson> = emptyList(),
     val saving: Boolean = false,
     val error: String? = null,
-)
+) {
+    /** The way to pay that is picked, saved or not, takes money that can go back. */
+    val asksCancel: Boolean get() = payChoices.any { it.key == pay && it.asksCancel }
+}
 
 /**
  * "Allow online booking" on one of the business's services (Wave C). The server says what can be chosen and why not;
@@ -118,6 +123,7 @@ class ServiceBookingViewModel
                     payChoices = booking.payChoices.map(::asTaken),
                     where = booking.where,
                     deposit = booking.depositCents?.takeIf { cents -> cents > 0 }?.let(MoneyText::dollarsField).orEmpty(),
+                    cancel = booking.cancel,
                     durationMin = booking.durationMin,
                     requiresApproval = booking.requiresApproval,
                     staff = booking.staffUserIds.toSet(),
@@ -147,6 +153,8 @@ class ServiceBookingViewModel
         fun setWhere(key: String) = _ui.update { it.copy(where = key, error = null) }
 
         fun setDeposit(value: String) = _ui.update { it.copy(deposit = value, error = null) }
+
+        fun setCancel(key: String) = _ui.update { it.copy(cancel = key, error = null) }
 
         fun setDuration(minutes: Int) = _ui.update { it.copy(durationMin = minutes, error = null) }
 
@@ -199,6 +207,7 @@ class ServiceBookingViewModel
                         requiresApproval = ui.requiresApproval,
                         staffUserIds = ui.staff.toList(),
                         where = ui.where,
+                        cancel = ui.cancel.takeIf { ui.asksCancel },
                     )
                 } else {
                     ServiceBookingRequest(on = false)
