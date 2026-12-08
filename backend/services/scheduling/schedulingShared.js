@@ -60,8 +60,8 @@ function resolveOwner(req) {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Who runs a business's bookings. Until a database has Wave C's bookings.manage (wc-quotes adds it), the permission to
-// edit the business's pages, held by the same roles.
+// Who runs a business's bookings. Until bookings.manage is a permission here, the one to edit the business's pages, which
+// the same roles hold.
 const bookingsPermission = () => (ALL_PERMS.includes('bookings.manage') ? 'bookings.manage' : 'pages.edit');
 
 /**

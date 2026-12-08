@@ -2958,8 +2958,8 @@ router.get('/:businessId/catalog/items/:itemId/booking', verifyToken, (req, res)
 /** POST /:businessId/catalog/items/:itemId/booking — switch it on or off, or change how it is booked */
 router.post('/:businessId/catalog/items/:itemId/booking', verifyToken, validate(serviceBookingSchema), (req, res) => withServiceBooking(req, res, 'catalog.edit',
   async ({ businessId, itemId, actorUserId }) => {
-    await serviceBooking.setServiceBooking({ businessId, itemId, actorUserId, body: req.body });
-    return serviceBooking.readServiceBooking({ businessId, itemId, canChange: true });
+    const { note } = await serviceBooking.setServiceBooking({ businessId, itemId, actorUserId, body: req.body });
+    return { ...await serviceBooking.readServiceBooking({ businessId, itemId, canChange: true }), note };
   }));
 
 

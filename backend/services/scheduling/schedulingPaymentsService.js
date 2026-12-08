@@ -256,21 +256,21 @@ async function refundForBooking({ booking, initiatedBy, reason = 'booking_cancel
 }
 
 /**
- * The refund a cancel now gives: the policy's, except that a business's booking it hasn't accepted yet took nothing it
- * can keep, so all of it goes back.
+ * The refund a cancel now gives: the policy's, which is for guests who change their mind. A business that cancels gives
+ * back all of it (`byOwner`), as does cancelling a booking it hasn't accepted yet: it took nothing it can keep.
  */
-function cancelRefundCents(booking, amountTotal, nowMs = Date.now()) {
-  if (booking.owner_type === 'business' && booking.status === 'pending') return amountTotal;
+function cancelRefundCents(booking, amountTotal, nowMs = Date.now(), { byOwner = false } = {}) {
+  if (booking.owner_type === 'business' && (byOwner || booking.status === 'pending')) return amountTotal;
   return computeRefundCents({ policy: booking.policy_snapshot || {}, amountTotal, startAtMs: Date.parse(booking.start_at), nowMs });
 }
 
 /** Cancel and reserve the existing refund together, before any provider effect. */
-async function cancelPaidBooking({ booking, initiatedBy, reason }) {
+async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false }) {
   const { data: payment, error } = await supabaseAdmin.from('Payment').select('*')
     .eq('id', booking.payment_id).maybeSingle();
   if (error || !payment) throw Object.assign(new Error('Payment details are unavailable. Your booking has not been cancelled. Please retry.'), { statusCode: 503, code: 'CANCEL_PAYMENT_UNAVAILABLE' });
   const decidedAt = new Date();
-  const policyAmount = cancelRefundCents(booking, payment.amount_total, decidedAt.getTime());
+  const policyAmount = cancelRefundCents(booking, payment.amount_total, decidedAt.getTime(), { byOwner });
   const amount = Math.max(0, policyAmount - (payment.refunded_amount || 0));
   const { data, error: saveError } = await supabaseAdmin.rpc('cancel_booking_with_refund', {
     p_booking_id: booking.id, p_actor_id: initiatedBy || null, p_reason: reason || null,

@@ -92,6 +92,14 @@ function blockedBecause(item, hours, staffScheduled) {
   return { code: 'HOURS_NEEDED', status: 409, text: 'Add your opening hours first.', fix: 'hours' };
 }
 
+/** Why customers can't book a service that is switched on: the page it is on isn't taking bookings. Null when it is. */
+function pageBlocked(link) {
+  if (!link?.is_active) return null;
+  if (!link.page?.is_live) return { code: 'PAGE_OFF', text: "Your booking page is off, so customers can't book. Switch this on again to open it.", fix: null };
+  if (link.page.is_paused) return { code: 'PAGE_PAUSED', text: "Your booking page is paused, so customers can't book.", fix: 'booking_page' };
+  return null;
+}
+
 function payChoices(item, payoutsReady) {
   const price = oneAmount(item);
   const whyNot = !price ? (item.price_cents > 0 ? "This service's price isn't one amount." : 'Add a price to this service first.')
@@ -117,7 +125,7 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
   const [item, link, payouts] = await Promise.all([readItem(businessId, itemId), readLink(itemId), payoutAccountReady(businessId)]);
   const staff = staffOf(link);
   const [hours, scheduled] = await Promise.all([loadBusinessHours(businessId, link?.location_id), anyoneScheduled(staff)]);
-  const blocked = blockedBecause(item, hours, scheduled);
+  const blocked = blockedBecause(item, hours, scheduled) || pageBlocked(link);
   const price = oneAmount(item);
   const pay = link ? payOf(link) : price && payouts ? 'full' : 'visit';
   const on = Boolean(link?.is_active);
@@ -136,7 +144,7 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     staff_user_ids: staff,
     hours_text: hoursText(hours, staff),
     location_id: link?.location_id || null,
-    book_url: on && link.page?.is_live ? bookUrl(link.page.slug, link.slug) : null,
+    book_url: on && !pageBlocked(link) ? bookUrl(link.page.slug, link.slug) : null,
     page_slug: link?.page?.slug || null,
     event_type_slug: link?.slug || null,
     event_type_id: link?.id || null,
@@ -145,14 +153,23 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
 
 // ── Switching it on and off ──────────────────────────────────
 
-/** The booking page customers land on: the business's one page, put online the first time, where the business is. */
+/**
+ * The booking page customers land on: the business's one page, put online the first time, where the business is. Only
+ * services are opened by it: other kinds of booking the business set up while the page was off are closed first, so
+ * switching on one service never opens something its owner isn't looking at.
+ * @returns {Promise<{ page: object, closed: string[] }>} closed: the names of those, for the owner
+ */
 async function livePage({ businessId, actorUserId, timezone }) {
   const owner = { ownerType: 'business', ownerId: businessId, oc: ownerColumns('business', businessId) };
   const page = await ensurePage(owner, actorUserId);
-  if (page.is_live) return page;
+  if (page.is_live) return { page, closed: [] };
   if (!(await canManageOwner('business', businessId, actorUserId, 'edit'))) {
     throw fail(403, 'not_allowed', "Your role on this business's team doesn't allow that.");
   }
+  const { data: others, error: closeError } = await supabaseAdmin.from('EventType').update({ is_active: false, updated_at: new Date().toISOString() })
+    .eq('page_id', page.id).eq('is_active', true).is('catalog_item_id', null).select('name');
+  if (closeError) throw closeError;
+  const closed = others.map((t) => t.name);
   const { data: business } = await supabaseAdmin.from('User').select('name, username').eq('id', businessId).maybeSingle();
   const patch = { is_live: true, title: page.title || business?.name || null, updated_at: new Date().toISOString(), ...(timezone ? { timezone } : {}) };
   // A page nobody has seen yet takes the business's own name in its link, when that is free.
@@ -160,12 +177,19 @@ async function livePage({ businessId, actorUserId, timezone }) {
   const save = (fields) => supabaseAdmin.from('BookingPage').update(fields).eq('id', page.id).select('*').single();
   if (/^business-[0-9a-f]{8}(-[a-z0-9]+)?$/.test(page.slug) && named.length >= 3) {
     const first = await save({ ...patch, slug: named });
-    if (!first.error) return first.data;
+    if (!first.error) return { page: first.data, closed };
     if (!uniqueViolation(first.error)) throw first.error;
   }
   const { data, error } = await save(patch);
   if (error) throw error;
-  return data;
+  return { page: data, closed };
+}
+
+/** "Consultation and Intro call stay closed. …", for the owner; null when nothing was closed. */
+function closedNote(names) {
+  if (!names.length) return null;
+  const listed = names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  return `${listed} ${names.length > 1 ? 'stay' : 'stays'} closed. You can open ${names.length > 1 ? 'them' : 'it'} in Scheduling.`;
 }
 
 /** The people who do the service, exactly these: added, kept and let go without starting anyone's rotation over. */
@@ -224,6 +248,7 @@ async function saveLink({ link, page, item, businessId, fields }) {
 /**
  * Switches a service's online booking on or off, or changes how it is booked. Doing it twice changes nothing.
  * Throws errors that carry { statusCode, code, safe }.
+ * @returns {Promise<{ note: string|null }>} a sentence for the owner about what else happened
  */
 async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
   const [item, link] = await Promise.all([readItem(businessId, itemId), readLink(itemId)]);
@@ -232,7 +257,7 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
       .eq('catalog_item_id', item.id).eq('is_active', true).select('id');
     if (error) throw error;
     if (data.length) void audit({ businessUserId: businessId, actorUserId, action: 'catalog.booking_off', targetType: 'BusinessCatalogItem', targetId: item.id });
-    return;
+    return { note: null };
   }
 
   const staff = body.staff_user_ids ? [...new Set(body.staff_user_ids.map((id) => id.toLowerCase()))] : staffOf(link);
@@ -261,7 +286,7 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
     }
   }
   const duration = body.duration_min || bookableMinutes(item.duration_minutes) || link?.default_duration || DEFAULT_DURATION_MIN;
-  const page = await livePage({ businessId, actorUserId, timezone: hours?.timezone });
+  const { page, closed } = await livePage({ businessId, actorUserId, timezone: hours?.timezone });
   const eventTypeId = await saveLink({
     link, page, item, businessId,
     fields: {
@@ -279,6 +304,7 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
     if (error) throw error;
   }
   if (!link?.is_active) void audit({ businessUserId: businessId, actorUserId, action: 'catalog.booking_on', targetType: 'BusinessCatalogItem', targetId: item.id, metadata: { pay } });
+  return { note: closedNote(closed) };
 }
 
 /** What an event type takes from the service it books. */
@@ -365,7 +391,7 @@ async function attachOwnerBooking(items) {
     const link = links.get(item.id);
     return {
       ...item,
-      booking: link ? { on: link.is_active, pay_text: ownerPayText(link), book_url: link.is_active && link.page?.is_live ? bookUrl(link.page.slug, link.slug) : null } : null,
+      booking: link ? { on: link.is_active, pay_text: ownerPayText(link), book_url: link.is_active && !pageBlocked(link) ? bookUrl(link.page.slug, link.slug) : null } : null,
     };
   });
 }

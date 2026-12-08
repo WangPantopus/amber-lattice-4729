@@ -661,8 +661,8 @@ async function declineBooking(bookingId, actorUserId, reason) {
   await syncCohostSiblings(bookingId, { status: 'declined' });
   // Side effects only for the transition winner; refundForBooking never throws (logs and
   // returns {refunded:false} on gateway failure), so ordering after the flip loses nothing.
-  // A business that turns a request down keeps none of its payment.
-  if (ctx.booking.payment_id) await payments.refundForBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason: 'booking_declined', inFull: ctx.booking.owner_type === 'business' });
+  // A request turned down gives back all of its payment, whatever the policy: they paid for something nobody agreed to.
+  if (ctx.booking.payment_id) await payments.refundForBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason: 'booking_declined', inFull: true });
   if (ctx.booking.package_credit_id) await packages.restoreForBooking(ctx.booking);
   await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'declined' });
   return updated;
@@ -670,7 +670,7 @@ async function declineBooking(bookingId, actorUserId, reason) {
 
 /**
  * Cancel a booking.
- * @param {string} actorRole  'host' | 'invitee' | 'system' — gates invitee-side rules.
+ * @param {string} actorRole  'host' | 'invitee' | 'system' — gates invitee-side rules, and what a business gives back.
  * @param {{ quiet?: boolean }} [options]  quiet: tells nobody (a checkout nobody finished)
  */
 async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host', { quiet = false } = {}) {
@@ -684,7 +684,7 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
     throw new BookingError('This booking cannot be cancelled by the guest.', 403, 'INVITEE_CANCEL_DISABLED');
   }
   const result = ctx.booking.payment_id
-    ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason })
+    ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason, byOwner: actorRole !== 'invitee' })
     : { booking: await transitionBooking(bookingId, ['pending', 'confirmed'], {
     status: 'cancelled', cancel_reason: reason || null, cancelled_by: actorUserId || null,
     ics_sequence: (ctx.booking.ics_sequence || 0) + 1, // iTIP CANCEL must outrank prior REQUESTs
