@@ -791,6 +791,10 @@ const manualBookingSchema = Joi.object({
   address: Joi.string().allow('', null), // the customer's, for a business's service done there
 });
 
+// A business's service as its own team books it for someone: nothing is charged, and its price is collected after the
+// visit, as for one that is always paid then. A person's or a Home's is booked as it always was.
+const bookedByHand = (eventType) => (eventType.owner_type === 'business' && schedulingOn() ? { ...eventType, pay_when: 'visit', deposit_cents: 0 } : eventType);
+
 router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
@@ -799,7 +803,7 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
   }
   try {
     const result = await bookingService.createBooking({
-      eventType: et,
+      eventType: bookedByHand(et),
       startIso: req.body.start_at,
       durationMin: req.body.duration_min,
       invitee: {
@@ -1671,7 +1675,7 @@ router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema),
   if (!et || et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
   try {
     const result = await bookingService.createRecurringBookings({
-      eventType: et, sessions: req.body.sessions,
+      eventType: bookedByHand(et), sessions: req.body.sessions,
       invitee: { name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null, timezone: req.body.invitee_timezone },
       createdVia: 'manual', actorUserId: req.user.id, address: customerAddress(et, req.body.address, { required: false }),
     });
