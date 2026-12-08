@@ -207,7 +207,7 @@ class ManageBookingViewModel
             val location =
                 ConfirmUtils.placeLabel(
                     page?.ownerType,
-                    whereText,
+                    response.whereText,
                     booking.locationMode ?: et?.locationMode,
                     booking.locationDetail ?: et?.locationDetail,
                 )
