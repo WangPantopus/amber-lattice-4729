@@ -115,6 +115,7 @@ fun BookingDetailScreen(
     val rsvp by viewModel.rsvp.collectAsStateWithLifecycle()
     val reschedule by rescheduleViewModel.state.collectAsStateWithLifecycle()
     val rescheduleCommitted by rescheduleViewModel.committed.collectAsStateWithLifecycle()
+    val rescheduleNotice by rescheduleViewModel.notice.collectAsStateWithLifecycle()
     val cancel by cancelViewModel.state.collectAsStateWithLifecycle()
     val cancelCommitted by cancelViewModel.committed.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
@@ -143,6 +144,12 @@ fun BookingDetailScreen(
         if (rescheduleCommitted) {
             viewModel.refresh()
             rescheduleViewModel.committedConsumed()
+        }
+    }
+    LaunchedEffect(rescheduleNotice) {
+        rescheduleNotice?.let {
+            viewModel.showToast(it)
+            rescheduleViewModel.noticeConsumed()
         }
     }
     LaunchedEffect(cancelCommitted) {

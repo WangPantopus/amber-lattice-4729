@@ -94,6 +94,11 @@ class RescheduleReassignViewModel
         private val _committed = MutableStateFlow(false)
         val committed: StateFlow<Boolean> = _committed.asStateFlow()
 
+        private val _notice = MutableStateFlow<String?>(null)
+
+        /** Something to say once the sheet has closed: it moved, and the person picked couldn't take it. */
+        val notice: StateFlow<String?> = _notice.asStateFlow()
+
         private var owner: SchedulingOwner = SchedulingOwner.Personal
 
         fun open(
@@ -126,6 +131,10 @@ class RescheduleReassignViewModel
 
         fun committedConsumed() {
             _committed.value = false
+        }
+
+        fun noticeConsumed() {
+            _notice.value = null
         }
 
         private fun fetchSlots(tz: String) {
@@ -240,10 +249,29 @@ class RescheduleReassignViewModel
                             HostRescheduleRequest(startAt = start, hostUserId = host),
                         )
                 ) {
-                    is NetworkResult.Success -> commit()
+                    is NetworkResult.Success -> handOver(current, movedWith = r.data.booking.hostUserId)
                     is NetworkResult.Failure -> applyError(r.error, reassign = false)
                 }
             }
+        }
+
+        /**
+         * A move takes the person picked only where the team shares the service round; elsewhere it stays with whoever
+         * had it. So when it came back with someone else, the one picked is asked for by name. It has moved either way.
+         */
+        private suspend fun handOver(
+            current: RescheduleSheetUiState,
+            movedWith: String?,
+        ) {
+            val picked = current.selectedMemberId?.takeIf { movedWith != null && it != movedWith }
+            if (picked != null) {
+                val handed = repo.reassignBooking(owner, bookingId, ReassignRequest(hostUserId = picked))
+                if (handed is NetworkResult.Failure) {
+                    val name = current.members.firstOrNull { it.id == picked }?.label ?: "them"
+                    _notice.value = listOfNotNull("Moved, but it couldn't go to $name.", refusal(handed.error)).joinToString(" ")
+                }
+            }
+            commit()
         }
 
         private fun applyError(
