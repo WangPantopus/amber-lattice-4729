@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { Copy, FileText, Link2, Plus, X, Trash2 } from 'lucide-react';
+import { Copy, FileText, Link2, Plus, X } from 'lucide-react';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
 import type { BusinessInvoice, InvoiceLineItem, InvoiceRecipient } from '@pantopus/api';
@@ -12,6 +12,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
 import QRCode from '@/components/ui/QRCode';
 import { apiError, parseDollars } from '@/components/money/money';
+import LineItemRows, { emptyLine } from '@/components/money/LineItemRows';
 import { takeChatInvoicePerson } from '@/components/business/money/invoiceFromChat';
 
 const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
@@ -106,7 +107,7 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
   const [recipientRetry, setRecipientRetry] = useState(0);
   const [memo, setMemo] = useState('');
   const [dueDate, setDueDate] = useState('');
-  const [lineItems, setLineItems] = useState([{ description: '', amount: '', quantity: '1' }]);
+  const [lineItems, setLineItems] = useState([emptyLine()]);
   const [creating, setCreating] = useState(false);
   // Wave A: who it is for (someone you know, or a payment link anyone signed in can pay), tips and a tax line.
   const [mode, setMode] = useState<'named' | 'link'>('named');
@@ -327,14 +328,10 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
   const closeCreate = () => {
     setShowCreate(false); setMadeLink(null); setMode('named');
     setRecipient(null); setRecipientQuery(''); setMemo(''); setDueDate(''); setTipsOn(false); setTaxText(''); setLabel(''); setEmail('');
-    setLineItems([{ description: '', amount: '', quantity: '1' }]);
+    setLineItems([emptyLine()]);
     const back = chatReturn.current;
     chatReturn.current = null;
     if (back) router.push(back);
-  };
-
-  const updateLineItem = (index: number, field: string, value: string) => {
-    setLineItems(prev => prev.map((item, i) => i === index ? { ...item, [field]: value } : item));
   };
 
   const listError = loadError && (
@@ -579,20 +576,8 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
 
               <div>
                 <label className="text-xs text-app-text-secondary mb-1 block">Line Items</label>
-                {lineItems.map((item, i) => (
-                  <div key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-2 mb-2">
-                    <input type="text" value={item.description} onChange={e => updateLineItem(i, 'description', e.target.value)} placeholder="Description" aria-label={`Line ${i + 1} description`}
-                      className="w-full min-w-0 sm:flex-[2] text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text placeholder:text-app-text-muted focus:outline-none focus:ring-1 focus:ring-violet-500" />
-                    <input type="text" value={item.amount} onChange={e => updateLineItem(i, 'amount', e.target.value)} placeholder="$0.00" inputMode="decimal" aria-label={`Line ${i + 1} unit amount`}
-                      className="min-w-0 flex-1 text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text placeholder:text-app-text-muted focus:outline-none focus:ring-1 focus:ring-violet-500" />
-                    <input type="text" value={item.quantity} onChange={e => updateLineItem(i, 'quantity', e.target.value)} placeholder="1" inputMode="numeric" aria-label={`Line ${i + 1} quantity`}
-                      className="w-12 shrink-0 text-sm px-2 py-2 border border-app-border rounded-lg bg-app-surface text-app-text text-center focus:outline-none focus:ring-1 focus:ring-violet-500" />
-                    {lineItems.length > 1 && (
-                      <button aria-label="Remove line item" onClick={() => setLineItems(prev => prev.filter((_, j) => j !== i))} className="shrink-0 text-red-500 hover:text-red-700"><Trash2 className="w-4 h-4" /></button>
-                    )}
-                  </div>
-                ))}
-                <button onClick={() => setLineItems(prev => [...prev, { description: '', amount: '', quantity: '1' }])}
+                <LineItemRows lines={lineItems} onChange={setLineItems} idPrefix="invoice" />
+                <button onClick={() => setLineItems(prev => [...prev, emptyLine()])}
                   className="flex items-center gap-1 text-xs text-violet-600 font-medium hover:underline">
                   <Plus className="w-3.5 h-3.5" /> Add line item
                 </button>
