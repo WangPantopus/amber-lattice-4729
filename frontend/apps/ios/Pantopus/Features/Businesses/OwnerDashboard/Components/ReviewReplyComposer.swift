@@ -195,10 +195,10 @@ struct ReviewReplyBox: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: Spacing.s1) {
-                Icon(.reply, size: 11, color: Theme.Color.businessDark)
+                Icon(.reply, size: 11, color: Theme.Color.business)
                 Text(title)
                     .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(Theme.Color.businessDark)
+                    .foregroundStyle(Theme.Color.business)
             }
             Text(reply)
                 .pantopusTextStyle(.caption)

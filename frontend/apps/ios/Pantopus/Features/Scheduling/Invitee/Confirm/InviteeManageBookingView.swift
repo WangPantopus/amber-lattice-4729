@@ -16,7 +16,6 @@ import SwiftUI
 struct InviteeManageBookingView: View {
     @State private var viewModel: InviteeManageBookingViewModel
     @State private var showAddToCalendar = false
-    @State private var shareItem: ICSShareItem?
     @Environment(\.openURL) private var openURL
 
     init(viewModel: InviteeManageBookingViewModel) {
@@ -40,8 +39,7 @@ struct InviteeManageBookingView: View {
                 )
             }
             .sheet(isPresented: $viewModel.showCancelSheet) { cancelSheet }
-            .sheet(isPresented: $showAddToCalendar) { addToCalendarSheet }
-            .sheet(item: $shareItem) { item in ICSShareSheet(item: item) }
+            .bookingCalendar(isPresented: $showAddToCalendar, event: viewModel.calendarEvent)
     }
 
     @ViewBuilder
@@ -170,7 +168,7 @@ struct InviteeManageBookingView: View {
             }
             .padding(Spacing.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Color.appSurface)
+            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(border, lineWidth: 1.5)
@@ -251,16 +249,19 @@ struct InviteeManageBookingView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .fixedSize(horizontal: false, vertical: true)
-                Button { viewModel.contactHost(openURL) } label: {
-                    HStack(spacing: Spacing.s1) {
-                        Icon(.mail, size: 12, strokeWidth: 2.2, color: viewModel.accent)
-                        Text("Contact \(viewModel.hostContactName)")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(viewModel.accent)
+                // A business is written to in its chat, not through its booking page.
+                if !viewModel.isBusiness {
+                    Button { viewModel.contactHost(openURL) } label: {
+                        HStack(spacing: Spacing.s1) {
+                            Icon(.mail, size: 12, strokeWidth: 2.2, color: viewModel.accent)
+                            Text("Contact \(viewModel.hostContactName)")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundStyle(viewModel.accent)
+                        }
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("scheduling.inviteeManageBooking.contactHost")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("scheduling.inviteeManageBooking.contactHost")
             }
             Spacer(minLength: Spacing.s0)
         }
@@ -321,24 +322,7 @@ struct InviteeManageBookingView: View {
         .padding(.horizontal, Spacing.s5)
     }
 
-    // MARK: - Add to calendar
-
-    private var addToCalendarSheet: some View {
-        AddToCalendarSheet(
-            viewModel: AddToCalendarViewModel(manageToken: viewModel.token, client: APIClient.shared),
-            eventRecap: viewModel.eventRecap,
-            onAppleCalendar: { showAddToCalendar = false },
-            onGoogle: { showAddToCalendar = false },
-            onOutlook: { showAddToCalendar = false },
-            onICSReady: { data in
-                showAddToCalendar = false
-                shareItem = ICSShareItem(data: data)
-            },
-            onDone: { showAddToCalendar = false }
-        )
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
-    }
+    // MARK: - Cancel
 
     private var cancelSheet: some View {
         CancelBookingSheet(
@@ -348,7 +332,7 @@ struct InviteeManageBookingView: View {
             onConfirm: { reason in Task { await viewModel.cancel(reason: reason) } },
             onKeep: { viewModel.showCancelSheet = false }
         )
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(0.65), .large])
         .presentationDragIndicator(.visible)
     }
 

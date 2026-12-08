@@ -182,6 +182,14 @@ final class InviteeManageBookingViewModel {
         DiscoveryTheme.firstName(from: page?.title)
     }
 
+    var isBusiness: Bool {
+        page?.ownerType?.lowercased() == "business"
+    }
+
+    var calendarEvent: BookingCalendarEvent? {
+        BookingCalendarEvent(response, manageToken: token, recap: eventRecap)
+    }
+
     /// Display name for the host used in "Contact <host>" affordances.
     var hostContactName: String {
         let first = hostFirstName

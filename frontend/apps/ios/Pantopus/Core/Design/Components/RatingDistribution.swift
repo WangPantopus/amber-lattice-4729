@@ -27,10 +27,13 @@ public struct RatingDistribution: View {
     private let average: Double
     private let count: Int
     private let distribution: [Double]
+    /// Reviews whose stars aren't known one by one have no bars: five empty ones would say nobody gave any.
+    private let showsBars: Bool
 
     public init(average: Double, count: Int, distribution: [Double]) {
         self.average = max(0, min(5, average))
         self.count = max(0, count)
+        showsBars = count < 1 || !distribution.isEmpty
         let padded = (distribution + Array(repeating: 0, count: 5)).prefix(5)
         self.distribution = padded.map { max(0, min(1, $0)) }
     }
@@ -43,8 +46,10 @@ public struct RatingDistribution: View {
         HStack(alignment: .center, spacing: 14) {
             summaryColumn
                 .frame(width: 84)
-            histogramColumn
-                .frame(maxWidth: .infinity)
+            Group {
+                if showsBars { histogramColumn } else { Spacer(minLength: 0) }
+            }
+            .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 13)

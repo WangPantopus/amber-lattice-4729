@@ -881,7 +881,13 @@ extension BusinessProfileViewModel {
         let reviewTotal = business.reviewCount ?? reviewsResponse?.reviewCount ?? 0
         guard reviewTotal > 0 else { return nil }
         let average = business.averageRating ?? reviewsResponse?.averageRating ?? 0
-        return BusinessReviewSummary(average: average, count: reviewTotal, distribution: [])
+        return BusinessReviewSummary(average: average, count: reviewTotal, distribution: starBars(reviewsResponse, of: reviewTotal))
+    }
+
+    /// How many gave five stars, four and so on, once every review is here to count.
+    private func starBars(_ answer: PublicProfile?, of total: Int) -> [Double] {
+        guard let listed = answer?.reviews, listed.count == total else { return [] }
+        return (1...5).reversed().map { stars in Double(listed.filter { $0.rating == stars }.count) / Double(total) }
     }
 
     private func buildReview(_ raw: PublicProfileReview) -> BusinessReviewCard {

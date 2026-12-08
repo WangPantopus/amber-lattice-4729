@@ -50,9 +50,10 @@ struct BizReviewCard: View {
                 }
                 Spacer(minLength: canReport ? Spacing.s10 : Spacing.s2)
             }
-            HStack(spacing: Spacing.s2) {
-                stars
-                if card.paidCustomer { PaidCustomerPill() }
+            // Side by side, or one under the other when the text is large.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Spacing.s2) { marks }
+                VStack(alignment: .leading, spacing: Spacing.s1) { marks }
             }
             if !card.body.isEmpty {
                 Text(card.body)
@@ -68,6 +69,11 @@ struct BizReviewCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
+    }
+
+    @ViewBuilder private var marks: some View {
+        stars
+        if card.paidCustomer { PaidCustomerPill() }
     }
 
     private var canReport: Bool {

@@ -62,6 +62,8 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
     public var payNowCents: Int?
     /// What is left to pay after a deposit; nil when it is all paid now.
     public var balanceText: String?
+    /// What is paid and when, in one line ("Pay after the visit").
+    public var payText: String?
     /// Where it happens, in the server's words, for a business's service; nil or missing draws no place.
     public var whereText: String?
     /// The customer's address goes with the booking: it is done at theirs.
@@ -89,6 +91,7 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
         case payNowText = "pay_now_text"
         case payNowCents = "pay_now_cents"
         case balanceText = "balance_text"
+        case payText = "pay_text"
         case whereText = "where_text"
         case addressNeeded = "address_needed"
     }

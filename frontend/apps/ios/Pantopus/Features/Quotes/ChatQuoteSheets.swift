@@ -8,8 +8,6 @@
 //  `ChatMoneySheets`.
 //
 
-import EventKit
-import EventKitUI
 import SwiftUI
 
 /// What the conversation's quote sheets show.
@@ -216,41 +214,18 @@ struct ChatQuoteSheets: ViewModifier {
 }
 
 /// The job in the system's event editor (no calendar access needed).
-private struct QuoteCalendarEditor: UIViewControllerRepresentable {
+private struct QuoteCalendarEditor: View {
     let card: BusinessQuoteCardDTO
     let onDone: @MainActor () -> Void
 
-    func makeUIViewController(context: Context) -> EKEventEditViewController {
-        let store = EKEventStore()
-        let event = EKEvent(eventStore: store)
+    var body: some View {
         let start = QuoteTime.date(card.startAt) ?? Date()
         let other = card.isCustomer ? card.business?.displayName : card.customer?.displayName
-        event.title = [card.title, other].compactMap { $0 }.joined(separator: " · ")
-        event.startDate = start
-        event.endDate = start.addingTimeInterval(TimeInterval((card.durationMin ?? 60) * 60))
-        let controller = EKEventEditViewController()
-        controller.eventStore = store
-        controller.event = event
-        controller.editViewDelegate = context.coordinator
-        return controller
-    }
-
-    func updateUIViewController(_: EKEventEditViewController, context _: Context) {}
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onDone: onDone)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, @preconcurrency EKEventEditViewDelegate {
-        let onDone: @MainActor () -> Void
-
-        init(onDone: @escaping @MainActor () -> Void) {
-            self.onDone = onDone
-        }
-
-        func eventEditViewController(_: EKEventEditViewController, didCompleteWith _: EKEventEditViewAction) {
-            onDone()
-        }
+        CalendarEventEditor(
+            title: [card.title, other].compactMap { $0 }.joined(separator: " · "),
+            start: start,
+            end: start.addingTimeInterval(TimeInterval((card.durationMin ?? 60) * 60)),
+            onDone: onDone
+        )
     }
 }

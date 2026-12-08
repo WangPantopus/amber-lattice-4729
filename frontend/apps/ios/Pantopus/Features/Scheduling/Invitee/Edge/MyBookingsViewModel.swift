@@ -57,8 +57,8 @@ final class MyBookingsViewModel {
 
     func load() async {
         guard !didLoad else {
-            // Back from paying: a bill that is paid goes.
-            if !toPay.isEmpty { await fetch(quietly: true) }
+            // Back from a booking that may have been moved, cancelled or paid for.
+            if state != .loading { await fetch(quietly: true) }
             return
         }
         didLoad = true

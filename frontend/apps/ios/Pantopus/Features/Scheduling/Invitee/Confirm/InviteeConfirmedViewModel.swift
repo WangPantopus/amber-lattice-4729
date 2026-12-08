@@ -197,6 +197,10 @@ final class InviteeConfirmedViewModel {
         return "\(name) · \(ConfirmFormat.dayAndTime(startUTC: start, endUTC: booking?.endAt, tz: bookingTz))"
     }
 
+    var calendarEvent: BookingCalendarEvent? {
+        BookingCalendarEvent(response, manageToken: manageToken, recap: eventRecap)
+    }
+
     /// Receipt capsule shown only for paid bookings when the flag is on. Where the server words the money itself
     /// (`money`), that line is drawn instead; one that isn't booked has no receipt.
     var showsReceipt: Bool {

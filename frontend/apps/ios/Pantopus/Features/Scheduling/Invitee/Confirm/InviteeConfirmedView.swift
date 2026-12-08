@@ -11,11 +11,9 @@
 
 import SwiftUI
 
-// swiftlint:disable:next type_body_length
 struct InviteeConfirmedView: View {
     @State private var viewModel: InviteeConfirmedViewModel
     @State private var showAddToCalendar = false
-    @State private var shareItem: ICSShareItem?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -43,8 +41,7 @@ struct InviteeConfirmedView: View {
             }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("scheduling.inviteeConfirmed")
-            .sheet(isPresented: $showAddToCalendar) { addToCalendarSheet }
-            .sheet(item: $shareItem) { item in ICSShareSheet(item: item) }
+            .bookingCalendar(isPresented: $showAddToCalendar, event: viewModel.calendarEvent)
     }
 
     @ViewBuilder
@@ -317,25 +314,6 @@ struct InviteeConfirmedView: View {
                 .frame(height: 38)
         }
         .buttonStyle(.plain)
-    }
-
-    // MARK: - Add to calendar
-
-    private var addToCalendarSheet: some View {
-        AddToCalendarSheet(
-            viewModel: AddToCalendarViewModel(manageToken: viewModel.manageToken, client: APIClient.shared),
-            eventRecap: viewModel.eventRecap,
-            onAppleCalendar: { showAddToCalendar = false },
-            onGoogle: { showAddToCalendar = false },
-            onOutlook: { showAddToCalendar = false },
-            onICSReady: { data in
-                showAddToCalendar = false
-                shareItem = ICSShareItem(data: data)
-            },
-            onDone: { showAddToCalendar = false }
-        )
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
     }
 
     // MARK: - States

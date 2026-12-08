@@ -61,7 +61,11 @@ struct InviteeReviewConfirmView: View {
                 if viewModel.slotTakenActive { slotTakenBanner }
                 Group {
                     BookingSummaryCard(summary: viewModel.summary, showAnswers: true)
-                    if viewModel.showsPaidSurfaces { priceSection }
+                    if viewModel.showsPaidSurfaces {
+                        priceSection
+                    } else if let pay = viewModel.eventType?.payText {
+                        payLine(pay)
+                    }
                     refundLink
                     // ApplyCreditRow: dashed-border tappable button (design Frames 1–5).
                     // Backend doesn't expose credit/promo data yet; rendered as a
@@ -106,6 +110,20 @@ struct InviteeReviewConfirmView: View {
     }
 
     // MARK: - Price block
+
+    /// Nothing is paid now: when it is, in the server's words.
+    private func payLine(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(.creditCard, size: 14, color: Theme.Color.appTextSecondary)
+                .accessibilityHidden(true)
+            Text(text)
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("scheduling.inviteeReviewConfirm.pay")
+    }
 
     private var priceSection: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
