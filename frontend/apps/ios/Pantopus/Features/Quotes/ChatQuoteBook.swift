@@ -92,7 +92,13 @@ final class ChatQuoteBook {
         guard let id = Self.quoteId(of: message) else { return nil }
         if let fresh = message.quote, embedded[message.id] != fresh {
             embedded[message.id] = fresh
-            cards[id] = fresh
+            if shownAsk[id] == nil {
+                cards[id] = fresh
+            } else if cards[id] != fresh {
+                // An answer about this quote is already drawn, and a message's copy can be older than it (a read
+                // sent before the answer): the known card stays, and the server says which it is.
+                read([id])
+            }
         }
         if let known = cards[id] { return known }
         if !misses.contains(id) { read([id]) }
@@ -127,8 +133,8 @@ final class ChatQuoteBook {
         return true
     }
 
-    /// Reads the thread's newest quotes that can still change: back on screen,
-    /// or when a notice says money moved.
+    /// Reads the thread's newest quotes that can still change: a kept thread
+    /// opened again, back on screen, or when a notice says money moved.
     func refresh(in messages: [ChatMessageDTO]) {
         let ids = messages.reversed().compactMap(Self.quoteId(of:)).filter { cards[$0]?.isSettled != true }
         read(Array(ids.prefix(5)))

@@ -77,6 +77,8 @@ final class QuoteSendViewModel: Identifiable {
     var duration: Int?
     var goodUntil: Date
     private(set) var serviceId: String?
+    /// The words the picked service put in the first line: the quote is for that service while they are still there.
+    @ObservationIgnored private var serviceWords: String?
     private var title: String?
 
     /// The business's services, to fill the line with one tap.
@@ -137,7 +139,10 @@ final class QuoteSendViewModel: Identifiable {
         if let replacing {
             await loadQuote(replacing.id)
         } else {
-            await loadServices()
+            async let zone: Void = loadTimeZone()
+            // Cut short, or it failed: the next opening reads the services again.
+            if await !loadServices() { hasLoaded = false }
+            await zone
         }
     }
 
@@ -156,7 +161,7 @@ final class QuoteSendViewModel: Identifiable {
                 return
             }
             // Its days and times are the business's.
-            if let zone = sent.card.timeZone.flatMap(TimeZone.init(identifier:)) { timeZone = zone }
+            if let zone = sent.card.timeZone.flatMap(TimeZone.init(identifier:)) { adopt(zone) }
             fill(from: change)
             phase = .ready
         } catch {
@@ -170,8 +175,11 @@ final class QuoteSendViewModel: Identifiable {
         lines = change.lineItems.map {
             QuoteDraftLine(what: $0.description, price: QuoteDraft.typed($0.amountCents), quantity: $0.quantity)
         }
-        // A title of its own stays; one that is only the first line's words follows that line.
-        title = change.title == lines[0].what ? nil : change.title
+        // A title of its own stays; one that is only the first line's words (the server keeps 120 of them) follows
+        // that line.
+        let first = lines[0].what
+        let isFirstLine = change.title == first || change.title.map { $0.utf16.count >= 120 && first.hasPrefix($0) } == true
+        title = isFirstLine ? nil : change.title
         serviceId = change.catalogItemId
         if let cents = change.depositCents, cents > 0 {
             depositText = QuoteDraft.typed(cents)
@@ -196,19 +204,6 @@ final class QuoteSendViewModel: Identifiable {
         }
     }
 
-    /// Best effort: without them the line is typed.
-    private func loadServices() async {
-        do {
-            let answer: BusinessCatalogItemsResponse = try await api.request(
-                BusinessesEndpoints.catalogItems(businessId: businessId, status: "active")
-            )
-            let named = answer.items.filter { !$0.name.isEmpty && $0.kind != "donation" }
-            services = Array((named.filter { $0.isFeatured == true } + named.filter { $0.isFeatured != true }).prefix(6))
-        } catch {
-            logger.debug("services not read: \(error)")
-        }
-    }
-
     // MARK: - The draft
 
     /// Services fill the first line while nothing is typed in it.
@@ -222,6 +217,7 @@ final class QuoteSendViewModel: Identifiable {
         lines[0].what = service.name
         lines[0].price = hasOnePrice ? service.priceCents.map(QuoteDraft.typed) ?? "" : ""
         serviceId = service.id
+        serviceWords = service.name
     }
 
     func addLine() {
@@ -311,7 +307,7 @@ final class QuoteSendViewModel: Identifiable {
                 preview = answer
                 previewError = nil
                 isPreviewing = false
-                if let zone = answer.timeZone.flatMap(TimeZone.init(identifier:)) { timeZone = zone }
+                if let zone = answer.timeZone.flatMap(TimeZone.init(identifier:)) { adopt(zone) }
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 // No figures rather than another draft's.
@@ -371,7 +367,7 @@ final class QuoteSendViewModel: Identifiable {
                 durationMin: hasTime ? duration : nil,
                 note: words.isEmpty ? nil : String(words.prefix(1000)),
                 expiresAt: extras.contains(.goodUntil) ? QuoteTime.dayText(goodUntil, in: timeZone) : nil,
-                catalogItemId: serviceId,
+                catalogItemId: quotedServiceId,
                 replacesQuoteId: replacing?.id,
                 clientRequestId: ""
             ))
@@ -380,5 +376,51 @@ final class QuoteSendViewModel: Identifiable {
         } catch {
             return .failure(DraftError("Check this quote and try again."))
         }
+    }
+}
+
+// MARK: - The business's services, and where it is
+
+private extension QuoteSendViewModel {
+    /// Best effort: without them the line is typed. False when they couldn't be read.
+    func loadServices() async -> Bool {
+        do {
+            let answer: BusinessCatalogItemsResponse = try await api.request(
+                BusinessesEndpoints.catalogItems(businessId: businessId, status: "active")
+            )
+            let named = answer.items.filter { !$0.name.isEmpty && $0.kind != "donation" }
+            services = Array((named.filter { $0.isFeatured == true } + named.filter { $0.isFeatured != true }).prefix(6))
+            return true
+        } catch {
+            logger.debug("services not read: \(error)")
+            return false
+        }
+    }
+
+    /// Where the business is, known before a price is typed: an empty preview says it. Best effort; until it
+    /// answers the sheet's times are the phone's.
+    func loadTimeZone() async {
+        let body = BusinessQuotePreviewRequest(customerUserId: customer.id, lineItems: [], taxCents: nil, depositCents: nil)
+        let answer: BusinessQuotePreviewResponse? = try? await api.request(
+            BusinessQuotesEndpoints.preview(businessId: businessId, body: body)
+        )
+        if let zone = answer?.timeZone.flatMap(TimeZone.init(identifier:)) { adopt(zone) }
+    }
+
+    /// The sheet's days and times are the business's. Until a time is asked for, the one offered is 9:00 AM tomorrow
+    /// there.
+    func adopt(_ zone: TimeZone) {
+        timeZone = zone
+        guard !extras.contains(.when) else { return }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+        startAt = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+    }
+
+    /// The service the quote is for: the one picked, unless the first line was rewritten for something else.
+    var quotedServiceId: String? {
+        guard let words = serviceWords else { return serviceId }
+        return lines.first?.what.localizedCaseInsensitiveContains(words) == true ? serviceId : nil
     }
 }
