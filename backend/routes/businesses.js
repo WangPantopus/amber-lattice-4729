@@ -96,6 +96,7 @@ const {
   internalBusinessEmail, isInternalBusinessEmail, businessContactEmail,
 } = require('../services/businessClaim/internalEmail');
 const { trustFor } = require('../services/businessClaim/trust');
+const askForQuote = require('../services/quotes/askForQuote');
 const { withoutServerKeys, keepServerKeys } = require('../services/businessClaim/attributes');
 const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
@@ -1356,6 +1357,8 @@ router.get('/:businessId', verifyToken, async (req, res) => {
         profile: publicProfile,
         locations: publicLocations,
         access: { hasAccess: false, isOwner: false, role_base: null },
+        // "Ask for a quote", for this signed-in person (the apps read the page's services signed out).
+        can_ask_quote: await askForQuote.canAskQuote({ businessId, businessType: profile.business_type, viewerId: userId }),
       });
     }
 
@@ -3100,7 +3103,7 @@ router.post('/:businessId/catalog/:itemId/purchase', verifyToken, validate(purch
 
 
 /**
- * POST /:businessId/catalog/:itemId/request — Create a booking request (gig) from a catalog item
+ * POST /:businessId/catalog/:itemId/request — Ask the business for a catalog item: the customer's message in their chat
  */
 router.post('/:businessId/catalog/:itemId/request', verifyToken, async (req, res) => {
   try {
@@ -3124,6 +3127,13 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, async (req, res
       return res.status(400).json({ error: 'Only service and class items support booking requests' });
     }
 
+    // The same gates as POST /:businessId/inbox/start: this writes in that conversation.
+    if (req.user.accountType === 'curator') return res.status(403).json({ error: 'This account cannot send messages' });
+    if (await isUnpublishedBusiness(businessId)) return res.status(404).json({ error: 'Catalog item not found' });
+    if (await require('../services/blockService').isBlocked(actorUserId, businessId)) {
+      return res.status(403).json({ error: 'Unable to message this user' });
+    }
+
     // Get business name
     const { data: bizUser } = await supabaseAdmin
       .from('User')
@@ -3138,41 +3148,27 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, async (req, res
       .eq('business_user_id', businessId)
       .single();
 
-    // Persist the booking request. item_name / price_cents are frozen on the
-    // row so the booking stays self-describing if the catalog item changes.
-    const bookingData = {
-      business_user_id: businessId,
-      requester_id: actorUserId,
-      catalog_item_id: itemId,
-      item_name: item.name,
-      price_cents: item.price_cents ?? null,
-      note: typeof req.body?.note === 'string' ? req.body.note.slice(0, 1000) : null,
-      status: 'pending',
-    };
+    // The request is a message in the two's conversation (Wave C): the business answers there, with a quote.
+    const { roomId, messageId } = await askForQuote.sayRequest({
+      businessId, customerId: actorUserId, item, note: typeof req.body?.note === 'string' ? req.body.note : null,
+      io: req.app.get('io'), requestId: req.requestId,
+    });
 
-    const { data: booking, error: bookingErr } = await supabaseAdmin
-      .from('BusinessBooking')
-      .insert(bookingData)
-      .select('id')
-      .single();
-
-    if (bookingErr) {
-      logger.error('Failed to create booking', { error: bookingErr.message, businessId, itemId });
-      return res.status(500).json({ error: 'Failed to create booking request' });
-    }
-
-    await writeAuditLog(businessId, actorUserId, 'catalog_booking_request', 'BusinessBooking', booking.id, {
+    await writeAuditLog(businessId, actorUserId, 'catalog_booking_request', 'BusinessCatalogItem', itemId, {
       item_id: itemId,
       item_name: item.name,
     });
 
     res.status(201).json({
-      booking_id: booking.id,
+      booking_id: messageId,
+      room_id: roomId,
       item_name: item.name,
       business_name: bizUser?.name || 'Business',
       avg_response_minutes: profile?.avg_response_minutes || null,
     });
   } catch (err) {
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
+    if (err.blocked) return res.status(403).json({ error: 'Unable to message this user' });
     logger.error('Catalog booking request error', { error: err.message });
     res.status(500).json({ error: 'Failed to create booking request' });
   }
@@ -3910,6 +3906,8 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       .eq('status', 'active')
       .order('sort_order')
       .limit(20);
+    // "Ask for a quote" (never throws); checked while the rest of the page is read.
+    const asking = askForQuote.canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: featuredItems || [], viewerId: req.user?.id });
 
     // Get founding slot number if this is a founding business
     let foundingSlot = null;
@@ -3927,7 +3925,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     // one is built, should be a server-computed boolean only (Stream 1, 2026-09-30).
 
     // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer).
-    const trust = await trustFor(bizUser.id, req.user || null);
+    const [trust, canAsk] = await Promise.all([trustFor(bizUser.id, req.user || null), asking]);
 
     res.json({
       business: bizUser,
@@ -3939,7 +3937,8 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
         ...defaultPage,
         blocks: defaultBlocks,
       } : null,
-      catalog: featuredItems || [],
+      catalog: askForQuote.withAskQuote(featuredItems, canAsk),
+      can_ask_quote: canAsk,
       founding_slot: foundingSlot,
       ...(trust || {}),
     });
@@ -4352,26 +4351,35 @@ router.post('/:businessId/views', optionalAuth, async (req, res) => {
 // ============ BUSINESS INBOX ============
 
 /**
- * POST /:businessId/inbox/start — Start an inquiry chat with a business
+ * POST /:businessId/inbox/start — Open (or start) the signed-in person's conversation with a business.
+ * Body: { subject?, catalog_item_id? }. Answers { roomId, existing, draft_text }: draft_text is what "Ask for a quote"
+ * puts in the message box, unsent, naming the service when there is one.
  */
 router.post('/:businessId/inbox/start', verifyToken, async (req, res) => {
   try {
     const { businessId } = req.params;
     const userId = req.user.id;
-    const { subject } = req.body;
+    const { subject, catalog_item_id: itemId } = req.body || {};
 
     // Same gates as POST /api/chat/direct, which this route parallels.
     if (req.user.accountType === 'curator') {
       return res.status(403).json({ error: 'This account cannot send messages' });
     }
 
+    const readItem = itemId && !Joi.string().uuid().validate(itemId).error
+      ? supabaseAdmin.from('BusinessCatalogItem').select('name').eq('id', itemId).eq('business_user_id', businessId)
+        .eq('status', 'active').maybeSingle()
+      : { data: null };
     // Verify business exists. A draft isn't public (its profile answers 404), so it takes no inquiries.
-    const { data: biz } = await supabaseAdmin
-      .from('User')
-      .select('id, name')
-      .eq('id', businessId)
-      .eq('account_type', 'business')
-      .single();
+    const [{ data: biz }, { data: item }] = await Promise.all([
+      supabaseAdmin
+        .from('User')
+        .select('id, name')
+        .eq('id', businessId)
+        .eq('account_type', 'business')
+        .maybeSingle(),
+      readItem,
+    ]);
     if (!biz || await isUnpublishedBusiness(businessId)) return res.status(404).json({ error: 'Business not found' });
 
     const { isBlocked } = require('../services/blockService');
@@ -4379,51 +4387,25 @@ router.post('/:businessId/inbox/start', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'Unable to message this user' });
     }
 
-    // Check if there's already a direct chat between this user and business
-    const { data: existingRooms } = await supabaseAdmin
-      .from('ChatParticipant')
-      .select('room_id')
-      .eq('user_id', userId);
-
-    if (existingRooms && existingRooms.length > 0) {
-      const roomIds = existingRooms.map(r => r.room_id);
-      const { data: bizRooms } = await supabaseAdmin
-        .from('ChatParticipant')
-        .select('room_id')
-        .eq('user_id', businessId)
-        .in('room_id', roomIds);
-
-      if (bizRooms && bizRooms.length > 0) {
-        // Check if any is a direct chat
-        const { data: directRoom } = await supabaseAdmin
-          .from('ChatRoom')
-          .select('id')
-          .in('id', bizRooms.map(r => r.room_id))
-          .eq('type', 'direct')
-          .limit(1)
-          .maybeSingle();
-
-        if (directRoom) {
-          return res.json({ roomId: directRoom.id, existing: true });
-        }
-      }
-    }
-
-    // Create it under the pair lock (get_or_create_direct_chat): inquiries sent at once (a double
-    // tap, a silent re-send) find one room instead of each making their own. A new room takes the
-    // inquiry's name.
+    // The conversation of exactly these two, found or made under the pair lock (get_or_create_direct_chat): inquiries
+    // sent at once (a double tap, a silent re-send) find one room, and it is the one the business's quotes and invoices
+    // come to. A new room takes the inquiry's name.
     const { data: roomId, error: roomErr } = await supabaseAdmin.rpc('get_or_create_direct_chat', {
       p_user_id_1: userId,
       p_user_id_2: businessId,
     });
     if (roomErr || !roomId) throw roomErr || new Error('No inquiry room returned');
-    await supabaseAdmin
-      .from('ChatRoom')
-      .update({ name: subject || `Inquiry to ${biz.name}` })
-      .eq('id', roomId)
-      .is('name', null);
+    const { data: room } = await supabaseAdmin.from('ChatRoom').select('name, message_count').eq('id', roomId).maybeSingle();
+    const existing = Boolean(room?.name) || Number(room?.message_count || 0) > 0;
+    if (!existing) {
+      await supabaseAdmin
+        .from('ChatRoom')
+        .update({ name: (typeof subject === 'string' && subject.trim().slice(0, 255)) || `Inquiry to ${biz.name}` })
+        .eq('id', roomId)
+        .is('name', null);
+    }
 
-    res.json({ roomId, existing: false });
+    res.json({ roomId, existing, draft_text: askForQuote.draftText(item?.name) });
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Business inbox start error', { error: err.message });
