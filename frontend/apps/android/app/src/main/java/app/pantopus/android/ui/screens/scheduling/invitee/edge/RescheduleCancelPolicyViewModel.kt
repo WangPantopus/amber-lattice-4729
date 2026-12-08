@@ -284,7 +284,9 @@ class RescheduleCancelPolicyViewModel
 
         /** What was said when it was cancelled or turned down. */
         private fun ManageBookingResponse.cancelReason(): String? =
-            booking.cancelReason?.takeIf { it.isNotBlank() && terminalForStatus(booking.status?.lowercase()) != null }?.let { "Reason: $it" }
+            booking.cancelReason
+                ?.takeIf { it.isNotBlank() && terminalForStatus(booking.status?.lowercase()) != null }
+                ?.let { "Reason: $it" }
 
         private fun pillarFor(ownerType: String?): SchedulingPillar =
             when (ownerType?.lowercase()) {
