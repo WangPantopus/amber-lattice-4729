@@ -555,8 +555,10 @@ object BusinessProfileMapper {
      * A review can carry a video or a document as well (a PDF, a Word, Excel or text file); only its pictures are shown.
      * The server keeps each file's own ending in its address.
      */
-    private fun isPhoto(url: String): Boolean =
-        url.substringBefore('?').substringBefore('#').substringAfterLast('.').lowercase() in PHOTOS
+    private fun isPhoto(url: String): Boolean {
+        val ending = url.substringBefore('?').substringBefore('#').substringAfterLast('.')
+        return ending.lowercase() in PHOTOS
+    }
 
     /** The summary with each star's share and the paid customers, once their own read has them (Wave C). */
     fun withNumbers(

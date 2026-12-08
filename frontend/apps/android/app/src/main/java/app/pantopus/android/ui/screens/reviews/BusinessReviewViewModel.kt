@@ -89,7 +89,7 @@ class BusinessReviewViewModel
         val posted: SharedFlow<String> = _posted.asSharedFlow()
 
         init {
-            viewModelScope.launch { _draft.collect(::keep) }
+            viewModelScope.launch { _draft.collect { keep(it) } }
         }
 
         /** Asks what can be reviewed at the business now. Asking again keeps what is shown until it answers. */
