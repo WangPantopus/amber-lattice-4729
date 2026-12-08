@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -23,6 +24,7 @@ import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.components.PrimaryButton
+import app.pantopus.android.ui.screens.mailbox.cards.activity
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.theme.PantopusColors
@@ -30,11 +32,9 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 import com.stripe.android.paymentsheet.rememberPaymentSheet
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -56,30 +56,55 @@ class FinishPayingViewModel
         private val _ui = MutableStateFlow(FinishPayingUi())
         val ui: StateFlow<FinishPayingUi> = _ui.asStateFlow()
 
-        private val _checkout = MutableSharedFlow<String>(extraBufferCapacity = 1)
+        private val _checkout = MutableStateFlow<String?>(null)
 
-        /** Asks the screen for the card sheet, with the payment's client secret. */
-        val checkout: SharedFlow<String> = _checkout.asSharedFlow()
+        /**
+         * The payment whose card sheet is to come up, by its client secret. It waits here until the screen has shown it,
+         * so an answer that lands while the phone is being turned isn't lost.
+         */
+        val checkout: StateFlow<String?> = _checkout.asStateFlow()
 
-        private val _changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        private val _changed = MutableStateFlow(false)
 
-        /** The booking isn't what it was: its page reads it again. */
-        val changed: SharedFlow<Unit> = _changed.asSharedFlow()
+        /** The booking isn't what it was: its page reads it again, once it is there to do so. */
+        val changed: StateFlow<Boolean> = _changed.asStateFlow()
+
+        private var payJob: Job? = null
+        private var settleJob: Job? = null
 
         fun pay(manageToken: String) {
             if (_ui.value.busy) return
             _ui.value = FinishPayingUi(busy = true)
-            viewModelScope.launch {
-                when (val result = repo.payForBooking(manageToken)) {
-                    is NetworkResult.Success -> {
-                        _ui.value = FinishPayingUi()
-                        val secret = result.data.clientSecret
-                        // Nothing left to pay: it went through the first time.
-                        if (secret == null) _changed.emit(Unit) else _checkout.emit(secret)
+            payJob =
+                viewModelScope.launch {
+                    when (val result = repo.payForBooking(manageToken)) {
+                        is NetworkResult.Success -> {
+                            _ui.value = FinishPayingUi()
+                            val secret = result.data.clientSecret
+                            // Nothing left to pay: it went through the first time.
+                            if (secret == null) _changed.value = true else _checkout.value = secret
+                        }
+                        is NetworkResult.Failure -> refused(result.error)
                     }
-                    is NetworkResult.Failure -> refused(result.error)
                 }
-            }
+        }
+
+        fun checkoutShown() {
+            _checkout.value = null
+        }
+
+        fun changeSeen() {
+            _changed.value = false
+        }
+
+        /**
+         * The page was left. An answer to Pay still on its way opens no card sheet the next time the page is up, and
+         * what went wrong isn't said again there. A payment that is being checked goes on being checked.
+         */
+        fun left() {
+            payJob?.cancel()
+            _checkout.value = null
+            _ui.value = FinishPayingUi(busy = settleJob?.isActive == true)
         }
 
         fun onCheckoutOutcome(
@@ -89,7 +114,7 @@ class FinishPayingViewModel
             when (outcome) {
                 CheckoutOutcome.Paid -> {
                     _ui.value = FinishPayingUi(busy = true)
-                    viewModelScope.launch { settle(manageToken) }
+                    settleJob = viewModelScope.launch { settle(manageToken) }
                 }
                 CheckoutOutcome.Canceled -> Unit
                 is CheckoutOutcome.Declined -> _ui.value = FinishPayingUi(error = outcome.message ?: "Your card was declined.")
@@ -100,17 +125,17 @@ class FinishPayingViewModel
             when (val result = repo.confirmBookingPayment(manageToken)) {
                 is NetworkResult.Success -> {
                     _ui.value = FinishPayingUi()
-                    _changed.emit(Unit)
+                    _changed.value = true
                 }
                 is NetworkResult.Failure -> refused(result.error)
             }
         }
 
         /** Why, in the server's words; the page is read again, since the time may have been let go. */
-        private suspend fun refused(error: NetworkError) {
+        private fun refused(error: NetworkError) {
             val said = (error as? NetworkError.Forbidden)?.reason ?: (errors.decode(error) as? SchedulingError.Generic)?.message
             _ui.value = FinishPayingUi(error = said ?: CANNOT_CHECK)
-            _changed.emit(Unit)
+            _changed.value = true
         }
 
         private companion object {
@@ -132,19 +157,32 @@ internal fun FinishPaying(
 ) {
     if (!viewModel.offered) return
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val checkout by viewModel.checkout.collectAsStateWithLifecycle()
+    val bookingChanged by viewModel.changed.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val changed by rememberUpdatedState(onChanged)
     val paymentSheet =
         rememberPaymentSheet { result -> viewModel.onCheckoutOutcome(manageToken, StripePaymentSheets.checkoutOutcome(result)) }
-    LaunchedEffect(viewModel) {
-        viewModel.checkout.collect { clientSecret ->
+    LaunchedEffect(checkout) {
+        checkout?.let { clientSecret ->
+            viewModel.checkoutShown()
             paymentSheet.presentWithPaymentIntent(
                 paymentIntentClientSecret = clientSecret,
                 configuration = StripePaymentSheets.paymentConfiguration(context = context, customerId = null, ephemeralKey = null),
             )
         }
     }
-    LaunchedEffect(viewModel) { viewModel.changed.collect { changed() } }
+    LaunchedEffect(bookingChanged) {
+        if (bookingChanged) {
+            viewModel.changeSeen()
+            changed()
+        }
+    }
+    // Turning the phone takes the page away for a moment; only leaving it does what leaving does.
+    val activity = context.activity()
+    DisposableEffect(viewModel) {
+        onDispose { if (activity?.isChangingConfigurations != true) viewModel.left() }
+    }
     LaunchedEffect(startNow) {
         if (startNow) {
             onStarted()
