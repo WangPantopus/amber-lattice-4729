@@ -20,6 +20,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.api.net.refusesStoredCopy
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.pennames.PenNameRefusal
 import app.pantopus.android.data.posts.BusinessReplyRules
 import app.pantopus.android.data.posts.MatchedBusinessesRepository
@@ -160,6 +161,8 @@ class PulsePostDetailViewModel
         savedStateHandle: SavedStateHandle,
         /** Pulse's own routes: the asker's keep-open and close (S7). */
         private val pulseRepo: PulseRepository,
+        /** Whether the reader is on a business's team at all, before asking which may reply (Wave B). */
+        private val businessesRepo: BusinessesRepository,
     ) : ViewModel() {
         private val postId: String =
             requireNotNull(savedStateHandle[PULSE_POST_DETAIL_ID_KEY]) {
@@ -786,6 +789,9 @@ class PulsePostDetailViewModel
         /** Wave B: load verified business reply options for this post. */
         fun loadBusinessReplyOptions() {
             viewModelScope.launch {
+                // Most people are on no business's team: only someone who is asks which of their businesses may reply
+                // here. Their teams come through the screens' store (fresh 10 minutes), not a request with every post.
+                if (businessesRepo.myBusinessesStored().data?.businesses?.isEmpty() == true) return@launch
                 when (val result = repo.businessReplyOptions(postId)) {
                     is NetworkResult.Success -> _businessReplyOptions.value = result.data.options
                     is NetworkResult.Failure -> Unit
