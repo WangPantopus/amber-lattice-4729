@@ -16,6 +16,8 @@ import SwiftUI
 struct InviteeManageBookingView: View {
     @State private var viewModel: InviteeManageBookingViewModel
     @State private var showAddToCalendar = false
+    /// The bill being paid.
+    @State private var bill: InvoiceSheetItem?
     @Environment(\.openURL) private var openURL
 
     init(viewModel: InviteeManageBookingViewModel) {
@@ -41,6 +43,7 @@ struct InviteeManageBookingView: View {
                 )
             }
             .sheet(isPresented: $viewModel.showCancelSheet) { cancelSheet }
+            .invoiceSheet($bill)
             .bookingCalendar(isPresented: $showAddToCalendar, event: viewModel.calendarEvent)
             .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0) }
     }
@@ -74,10 +77,14 @@ struct InviteeManageBookingView: View {
                     showPillar: true
                 )
                 if let money = viewModel.response?.money {
-                    BookingMoneyCard(money: money) { invoiceId in
-                        guard let url = URL(string: "pantopus://invoices/\(invoiceId)") else { return }
-                        DeepLinkRouter.shared.handle(url: url)
-                    }
+                    BookingMoneyCard(money: money, payNow: viewModel.payNow) { bill = InvoiceSheetItem(id: $0) }
+                }
+                if let error = viewModel.payError {
+                    Text(error)
+                        .scaledFont(13, weight: .semibold)
+                        .foregroundStyle(Theme.Color.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("scheduling.inviteeManageBooking.payError")
                 }
                 if let label = viewModel.messageLabel { messageRow(label) }
 
@@ -232,6 +239,25 @@ struct InviteeManageBookingView: View {
                     Text(viewModel.cancelledOnLabel ?? "This booking was cancelled")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Theme.Color.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let refund = viewModel.declinedRefund {
+                        Text(refund)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if viewModel.canRetryRefund {
+                        Button { Task { await viewModel.retryRefund() } } label: {
+                            Text(viewModel.actionInFlight ? "Trying again…" : "Try again")
+                                .scaledFont(13, weight: .bold)
+                                .foregroundStyle(viewModel.accent)
+                                .frame(minHeight: 32)
+                                .hitArea(vertical: 6)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(viewModel.actionInFlight)
+                        .accessibilityIdentifier("scheduling.inviteeManageBooking.retryRefund")
+                    }
                     if let reason = viewModel.cancelReason {
                         Text(reason)
                             .scaledFont(13)
@@ -360,7 +386,7 @@ struct InviteeManageBookingView: View {
     private var cancelSheet: some View {
         CancelBookingSheet(
             eventRecap: viewModel.eventRecap,
-            refund: viewModel.refund?.now,
+            refund: viewModel.cancelText,
             policySentence: viewModel.isBusiness ? nil : viewModel.policySentence,
             isCancelling: viewModel.actionInFlight,
             onConfirm: { reason in Task { await viewModel.cancel(reason: reason) } },

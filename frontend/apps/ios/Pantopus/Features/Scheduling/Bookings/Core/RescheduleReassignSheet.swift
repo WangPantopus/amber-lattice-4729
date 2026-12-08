@@ -41,7 +41,6 @@ struct RescheduleReassignSheet: View {
             }
             .sheet(isPresented: $viewModel.showSlotTaken) {
                 SlotTakenSheet(
-                    mode: viewModel.conflictAlternatives.isEmpty ? .fullyBooked : .alternatives,
                     alternatives: viewModel.conflictAlternatives,
                     takenTimeLabel: viewModel.newTimeLabel,
                     timeZoneIdentifier: viewModel.timezoneId,
@@ -359,7 +358,7 @@ struct RescheduleReassignSheet: View {
                 // JSX trailing `+`/`All` avatar — keep the original host.
                 avatarChip(
                     initials: "+",
-                    label: "Keep",
+                    label: viewModel.keepsHost ? "Keep" : "Anyone",
                     isOn: viewModel.selectedReassignHostId == nil,
                     isKeep: true
                 ) { viewModel.selectReassignHost(nil) }

@@ -36,7 +36,8 @@ struct MyBookingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .onBookingsChanged { await viewModel.reread() }
-        .refreshable { await viewModel.refresh() }
+        // Its own task: a redraw cancels the pull's, and with it the read.
+        .refreshable { await Task { await viewModel.refresh() }.value }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.myBookings")
     }
@@ -206,9 +207,7 @@ struct MyBookingsView: View {
             }
 
             // Pay footer (design: my-bookings-frames.jsx:191-196), in the server's words.
-            if isToPay, let money = booking.money {
-                BookingPayFooter(money: money, identifier: "scheduling.myBookings.pay.\(booking.id)")
-            }
+            if isToPay, let money = booking.money { payFooter(money, of: booking) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
@@ -220,6 +219,14 @@ struct MyBookingsView: View {
         .edgeShadow(.sm)
         .opacity(isPast ? 0.66 : 1)
         .accessibilityElement(children: .contain)
+    }
+
+    private func payFooter(_ money: BookingMoneyDTO, of booking: BookingDTO) -> some View {
+        BookingPayFooter(
+            money: money,
+            identifier: "scheduling.myBookings.pay.\(booking.id)",
+            payNow: money.payNow == nil ? nil : { Task { await viewModel.payNow(booking) } }
+        )
     }
 
     /// Status pill with a local "Approve pending" label for the pending-approval

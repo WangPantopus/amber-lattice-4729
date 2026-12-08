@@ -28,7 +28,7 @@ final class InviteeManageBookingViewModel {
 
     let token: String
     private let push: @MainActor (SchedulingRoute) -> Void
-    private let client: SchedulingClient
+    let client: SchedulingClient
 
     private(set) var state: State = .loading
     private(set) var response: ManageBookingResponse?
@@ -38,6 +38,10 @@ final class InviteeManageBookingViewModel {
     private var isOpeningChat = false
     private(set) var actionInFlight = false
     private(set) var inlineBanner: String?
+    /// Paying for one that was left unpaid (`InviteeManageBookingViewModel+Pay.swift`).
+    var isPaying = false
+    var payError: String?
+    var paysAgain = false
 
     // Local sheets
     var showCancelSheet = false
@@ -138,7 +142,8 @@ final class InviteeManageBookingViewModel {
 
     /// What a booking that isn't confirmed waits for.
     var pendingLine: String {
-        response?.asksApproval == true ? "Waiting for \(page?.businessName ?? "the host") to confirm." : "Not confirmed yet."
+        if response?.money?.payNowText != nil { return "Not paid yet." }
+        return response?.asksApproval == true ? "Waiting for \(page?.businessName ?? "the host") to confirm." : "Not confirmed yet."
     }
 
     var summary: BookingSummary {
@@ -176,26 +181,16 @@ final class InviteeManageBookingViewModel {
         return "\(name) · \(ConfirmFormat.dayAndTime(startUTC: start, endUTC: booking?.endAt, tz: bookingTz))"
     }
 
-    var cancelledOnLabel: String? {
-        guard lifecycle == .cancelled else { return nil }
-        return booking?.status.lowercased() == "declined" ? "This request was declined." : "This booking was cancelled."
-    }
-
     /// The note it was cancelled with.
     var cancelReason: String? {
         let reason = booking?.cancelReason?.trimmingCharacters(in: .whitespacesAndNewlines)
         return reason?.isEmpty == false ? reason : nil
     }
 
-    /// What a business's customer who cancels gets back.
-    var refund: BookingRefund? {
-        BookingRefund(response)
-    }
-
     /// Until when cancelling gives back all that was paid, at a business: the start time is all that limits a change. For
     /// anyone else, until when it can be changed.
     var policySentence: String? {
-        if isBusiness { return refund?.deadline(freeCancelUntil: actions?.freeCancelUntil, tz: bookingTz) }
+        if isBusiness { return BookingRefund.deadline(response, tz: bookingTz) }
         guard let window = eventType?.cancellationWindowMin, window > 0 else { return nil }
         return "You can reschedule or cancel up to \(max(1, window / 60)) hours before the start time."
     }
@@ -279,6 +274,11 @@ final class InviteeManageBookingViewModel {
         await fetch()
     }
 
+    /// Reads it again, keeping what is on screen meanwhile.
+    func reread() async {
+        await fetch(quietly: true)
+    }
+
     /// `quietly` keeps what is on screen while it reads, and when it can't.
     private func fetch(quietly: Bool = false) async {
         if !quietly { state = .loading }
@@ -309,7 +309,7 @@ final class InviteeManageBookingViewModel {
 
     func tapCancel() async {
         // What it gives back is said before they cancel, so it is never an old answer.
-        if refund?.isOutOfDate(readAt: readAt) == true { await fetch() }
+        if BookingRefund.isOutOfDate(response, readAt: readAt) { await fetch() }
         guard state == .loaded else { return }
         if canCancel {
             showCancelSheet = true

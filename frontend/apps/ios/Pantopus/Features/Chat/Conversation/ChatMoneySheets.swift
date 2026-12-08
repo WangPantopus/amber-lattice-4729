@@ -19,6 +19,8 @@ final class ChatMoneyPresenter {
     var invoiceSend: BusinessSendViewModel?
     /// "Request money" or "Pay" between two people.
     var personMoney: PersonMoneyViewModel?
+    /// An invoice, over the conversation.
+    var invoice: InvoiceSheetItem?
     var toast: ToastMessage?
     /// The thread has been on screen before: coming back (from paying) reads the cards again.
     var hasAppeared = false
@@ -32,7 +34,7 @@ private struct OpenMoneyInvoiceKey: EnvironmentKey {
 
 extension EnvironmentValues {
     /// Opens the invoice pay screen in the stack the conversation lives in
-    /// (Messages sets it); without it, the `/invoices/:id` link opens it in Place.
+    /// (Messages sets it); without it, the invoice opens over the conversation.
     var openMoneyInvoice: (@MainActor (String) -> Void)? {
         get { self[OpenMoneyInvoiceKey.self] }
         set { self[OpenMoneyInvoiceKey.self] = newValue }
@@ -84,6 +86,7 @@ struct ChatMoneySheets: ViewModifier {
                 )
                 .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
             }
+            .invoiceSheet($presenter.invoice)
             // A one-to-one chat between two people: may it offer "Request money" and "Pay"?
             .task { await chat.loadMoneyPeople() }
             .overlay(alignment: .bottom) {

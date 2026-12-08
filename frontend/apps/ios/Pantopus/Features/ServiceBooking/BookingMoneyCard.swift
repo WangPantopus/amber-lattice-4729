@@ -9,8 +9,16 @@
 
 import SwiftUI
 
+/// The customer's "Pay $60.00" for a booking that was left unpaid.
+struct BookingPayNow {
+    let title: String
+    let isPaying: Bool
+    let pay: @MainActor () async -> Void
+}
+
 struct BookingMoneyCard: View {
     let money: BookingMoneyDTO
+    var payNow: BookingPayNow?
     /// The customer's bill to pay, opened in the invoice screen.
     var onPay: (@MainActor (String) -> Void)?
 
@@ -27,7 +35,10 @@ struct BookingMoneyCard: View {
                         .foregroundStyle(Theme.Color.appText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let bill = money.billToPay, let onPay {
+                if let payNow {
+                    PrimaryButton(title: payNow.title, isLoading: payNow.isPaying) { await payNow.pay() }
+                        .accessibilityIdentifier("bookingMoney.payNow")
+                } else if let bill = money.billToPay, let onPay {
                     payButton { onPay(bill) }
                 } else if onPay != nil, let link = money.payPlace {
                     payButton { openURL(link) }
@@ -45,10 +56,12 @@ struct BookingMoneyCard: View {
     }
 }
 
-/// Under a booking in My bookings whose bill waits: what it is, and Pay.
+/// Under a booking in My bookings that waits to be paid: what it is, and Pay.
 struct BookingPayFooter: View {
     let money: BookingMoneyDTO
     let identifier: String
+    /// Pays to keep the time; nil for a bill.
+    var payNow: (@MainActor () -> Void)?
 
     @Environment(\.openURL) private var openURL
 
@@ -64,7 +77,7 @@ struct BookingPayFooter: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Spacing.s0)
                 Button { pay() } label: {
-                    Text(money.balanceText.map { "Pay \($0)" } ?? "Pay")
+                    Text((payNow == nil ? money.balanceText : money.payNow).map { "Pay \($0)" } ?? "Pay")
                         .scaledFont(13, weight: .bold)
                         .foregroundStyle(Theme.Color.appTextInverse)
                         .padding(.horizontal, Spacing.s4)
@@ -82,6 +95,7 @@ struct BookingPayFooter: View {
 
     /// The invoice opens in the app; a payment link in the browser.
     private func pay() {
+        if let payNow { return payNow() }
         guard let place = money.payPlace else { return }
         if place.scheme == "pantopus" {
             DeepLinkRouter.shared.handle(url: place)

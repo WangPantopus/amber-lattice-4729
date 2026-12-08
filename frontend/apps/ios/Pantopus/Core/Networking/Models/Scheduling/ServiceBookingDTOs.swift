@@ -175,9 +175,12 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
     public let paidCents: Int?
     public let paidText: String?
     public let refundedCents: Int?
+    /// "$60.00": what the customer who reads this can pay now to keep the time; nil when they can't.
+    public let payNowText: String?
 
     private enum CodingKeys: String, CodingKey {
         case text
+        case payNowText = "pay_now_text"
         case paidCents = "paid_cents"
         case paidText = "paid_text"
         case refundedCents = "refunded_cents"
@@ -197,6 +200,7 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
         paidCents = c?.lenient(Int.self, forKey: .paidCents)
         paidText = c?.lenient(String.self, forKey: .paidText)
         refundedCents = c?.lenient(Int.self, forKey: .refundedCents)
+        payNowText = c?.lenient(String.self, forKey: .payNowText)
     }
 
     /// The bill for what's left, while it waits to be paid.
@@ -304,6 +308,32 @@ public struct CollectBalanceResponse: Decodable, Sendable, Hashable {
 /// `POST /api/scheduling/my-bookings/:bookingId/manage` → `{ manageToken }`.
 public struct MyBookingManageResponse: Decodable, Sendable, Hashable {
     public let manageToken: String
+}
+
+/// `POST /api/public/booking/:manageToken/pay` → `{ booking, paid, clientSecret }`.
+public struct BookingPayResponse: Decodable, Sendable, Hashable {
+    /// Already paid, or the card is held until the business says yes.
+    public let paid: Bool?
+    public let clientSecret: String?
+}
+
+/// What a cancelled booking gives its customer back.
+public struct BookingCancellationDTO: Decodable, Sendable, Hashable {
+    /// "Your booking is cancelled. We sent $60.00 back to your card…"
+    public let message: String?
+    /// Still on its way: cancelling again tries again.
+    public let canRetry: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case message
+        case canRetry = "can_retry"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        message = c?.lenient(String.self, forKey: .message)
+        canRetry = c?.lenient(Bool.self, forKey: .canRetry) ?? false
+    }
 }
 
 /// `POST /api/public/booking/:manageToken/confirm-payment` → `{ booking, paid }`.

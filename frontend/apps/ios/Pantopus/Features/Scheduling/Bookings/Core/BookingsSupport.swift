@@ -217,8 +217,8 @@ enum BookingsCalendar {
             .sorted { $0.start < $1.start }
     }
 
-    /// `from`/`to` ISO day strings (in `tz`) covering the visible month, clamped
-    /// to today, never inverted.
+    /// When the visible month begins and ends in `tz`, clamped to today, never
+    /// inverted. Instants, not days: a day's end means the same to every server.
     static func monthRange(monthAnchor: Date, tz: String) -> (from: String, to: String) {
         let cal = calendar(tz: tz)
         let interval = cal.dateInterval(of: .month, for: monthAnchor)
@@ -227,16 +227,7 @@ enum BookingsCalendar {
         let today = cal.startOfDay(for: Date())
         let from = max(start, today)
         let to = max(end, from)
-        return (isoDay(from, tz: tz), isoDay(to, tz: tz))
-    }
-
-    static func isoDay(_ date: Date, tz: String) -> String {
-        let fmt = DateFormatter()
-        fmt.calendar = Calendar(identifier: .iso8601)
-        fmt.timeZone = TimeZone(identifier: tz) ?? .current
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.dateFormat = "yyyy-MM-dd"
-        return fmt.string(from: date)
+        return (from.formatted(.iso8601), to.formatted(.iso8601))
     }
 }
 

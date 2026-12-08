@@ -35,6 +35,8 @@ struct InviteeConfirmedView: View {
                 }
             }
             .task { await viewModel.load() }
+            // Moved, cancelled or paid for on the screen it opens: what it says here goes with it.
+            .onBookingsChanged { await viewModel.readAgain() }
             .refreshesBookingsOnClose()
             .task(id: viewModel.stage) { await viewModel.waitForPayment() }
             .onChange(of: scenePhase) { _, phase in

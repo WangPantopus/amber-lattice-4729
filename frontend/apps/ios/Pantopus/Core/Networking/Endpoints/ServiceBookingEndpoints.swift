@@ -25,6 +25,12 @@ public enum ServiceBookingEndpoints {
         Endpoint(method: .post, path: "/api/public/booking/\(Endpoint.pathSegment(manageToken))/confirm-payment")
     }
 
+    /// `POST /api/public/booking/:manageToken/pay` → `{ booking, paid, clientSecret }` — route
+    /// `backend/routes/schedulingPublic.js`: a booking its customer left unpaid. Safe to repeat.
+    public static func pay(manageToken: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/public/booking/\(Endpoint.pathSegment(manageToken))/pay")
+    }
+
     /// `POST /api/scheduling/my-bookings/:bookingId/manage` → `{ manageToken }` — route `backend/routes/scheduling.js`: the
     /// signed-in customer's own booking, on any device. Asked when a row is tapped; asking again answers the same token.
     public static func manageMine(bookingId: String) -> Endpoint {

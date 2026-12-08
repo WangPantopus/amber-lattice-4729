@@ -20,6 +20,7 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
     public let endAt: String?
     public let inviteeName: String?
     public let inviteeEmail: String?
+    public var inviteePhone: String?
     public let inviteeUserId: String?
     public let inviteeTimezone: String?
     public let hostUserId: String?
@@ -56,6 +57,7 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
         case endAt = "end_at"
         case inviteeName = "invitee_name"
         case inviteeEmail = "invitee_email"
+        case inviteePhone = "invitee_phone"
         case inviteeUserId = "invitee_user_id"
         case inviteeTimezone = "invitee_timezone"
         case hostUserId = "host_user_id"

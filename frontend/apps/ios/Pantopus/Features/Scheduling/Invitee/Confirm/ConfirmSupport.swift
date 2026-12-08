@@ -151,17 +151,19 @@ struct InviteeBookingDraft: Hashable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// The `answers` payload object for the create request.
-    func answersJSON() -> JSONValue {
+    /// The `answers` payload object for the create request: each under its question as the customer read it, which is
+    /// how whoever is booked reads them.
+    func answersJSON(_ questions: [EventTypeQuestionDTO]) -> JSONValue {
+        let labels = Dictionary(questions.map { ($0.id ?? $0.label, $0.label) }) { first, _ in first }
         var object: [String: JSONValue] = [:]
         for (key, value) in answers where value.isAnswered {
-            object[key] = value.jsonValue
+            object[labels[key] ?? key] = value.jsonValue
         }
         let cleanedGuests = guests
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         if !cleanedGuests.isEmpty {
-            object["guests"] = .array(cleanedGuests.map { .string($0) })
+            object["guest_emails"] = .array(cleanedGuests.map { .string($0) })
         }
         return .object(object)
     }
@@ -187,8 +189,18 @@ final class InviteeBookingDraftStore {
     static let shared = InviteeBookingDraftStore()
 
     private var contexts: [String: InviteeReviewContext] = [:]
+    /// Each service's own questions, as they came with its times.
+    private var questions: [String: [EventTypeQuestionDTO]] = [:]
 
     private init() {}
+
+    func keep(_ questions: [EventTypeQuestionDTO]?, slug: String, eventTypeSlug: String) {
+        self.questions["\(slug)|\(eventTypeSlug)"] = questions
+    }
+
+    func questions(slug: String, eventTypeSlug: String) -> [EventTypeQuestionDTO]? {
+        questions["\(slug)|\(eventTypeSlug)"]
+    }
 
     static func key(slug: String, eventTypeSlug: String, start: String) -> String {
         "\(slug)|\(eventTypeSlug)|\(start)"
@@ -676,6 +688,12 @@ extension PublicEventTypeView {
     /// False while money is asked for and this app takes none for bookings.
     var isBookableHere: Bool {
         SchedulingFeatureFlags.paidEnabled || (payNowText == nil && (payNowCents ?? 0) == 0)
+    }
+
+    /// What it costs and when that is paid: "$140.00 · Pay after the visit". What is paid when booking already says how much.
+    var priceLine: String? {
+        let parts = [payNowText == nil ? priceText : nil, payText].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// The booking duration in minutes (default → first listed → 30).

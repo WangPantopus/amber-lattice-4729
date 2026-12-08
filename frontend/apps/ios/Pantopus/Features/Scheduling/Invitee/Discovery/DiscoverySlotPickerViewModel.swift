@@ -175,6 +175,7 @@ final class DiscoverySlotPickerViewModel {
                 )
                 guard generation == fetchGeneration else { return }
                 eventType = response.eventType
+                InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
                 rangeSlots = response.slots
                 switch response.status {
                 case .paused:

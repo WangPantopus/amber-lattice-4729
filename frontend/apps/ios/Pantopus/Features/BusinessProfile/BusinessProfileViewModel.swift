@@ -66,6 +66,8 @@ public final class BusinessProfileViewModel {
     /// C4 — slug from `pantopus://b/:username/:slug` (RN's `?pageSlug=`).
     private let pageSlug: String?
     private let client: APIClient
+    /// The owner's preview: the page as a customer sees it, though its own team reads it.
+    private let isPreview: Bool
     private let logger = Logger(label: "app.pantopus.ios.BusinessProfile")
     private var isStartingInquiry = false
 
@@ -83,10 +85,11 @@ public final class BusinessProfileViewModel {
     private var reviewsRead: BusinessReviewsRead = .loading
     private var reviewsGeneration = 0
 
-    init(businessId: String, pageSlug: String? = nil, client: APIClient = .shared) {
+    init(businessId: String, pageSlug: String? = nil, client: APIClient = .shared, isPreview: Bool = false) {
         self.businessId = businessId
         self.pageSlug = pageSlug
         self.client = client
+        self.isPreview = isPreview
         if let pageSlug, !pageSlug.isEmpty {
             namedPage = .loading(title: pageSlug)
         }
@@ -481,9 +484,10 @@ extension BusinessProfileViewModel {
         let serviceArea = buildServiceArea(location: primaryLocation, profile: profile)
         let phoneNumber = profile?.publicPhone ?? primaryLocation?.phone
         // The server says which businesses and services a quote can be asked of. The business's answer is the signed-in
-        // one, which knows who is looking; the public page, read signed out, only says which services.
-        let isCustomer = detail.access?.isOnTeam != true
-        let mayAsk = isCustomer && detail.canAskQuote == true
+        // one, which knows who is looking; the public page, read signed out, says which services, and is all the owner's
+        // preview goes by.
+        let isCustomer = isPreview || detail.access?.isOnTeam != true
+        let mayAsk = isPreview ? publicResponse?.canAskQuote == true : isCustomer && detail.canAskQuote == true
         let pendingSavePlace = savedPlace(
             business: business,
             label: resolvedDisplayName,

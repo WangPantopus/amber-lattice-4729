@@ -70,7 +70,10 @@ struct QuoteDetailSheet: View {
         }
         .presentationDragIndicator(.visible)
         .accessibilityIdentifier("quoteDetail")
-        .task { await load() }
+        // Read again when the card changes (a deposit paid, accepted elsewhere): what is owed goes with it.
+        .task(id: card) {
+            if detail == nil || detail?.card != card { await load() }
+        }
     }
 
     private func load() async {
