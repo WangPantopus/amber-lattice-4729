@@ -15,8 +15,14 @@ function safeRedirectPath(redirectTo, fallback = '/app/place') {
     if (/[\s\u0000-\u001f\u007f%\\]/.test(path) || path.includes('//') || path.includes('..')) return fallback;
     const allowed = path.startsWith('/app/') ||
       /^\/(?:invite|persona|posts)\/[a-zA-Z0-9_-]+$/.test(path) ||
+      // A business's public page, or one of its pages (/b/:username/:slug).
+      /^\/b\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?$/.test(path) ||
       // A letter's claim page (/open/:mailId?token=…), opened from its email before signing in.
       /^\/open\/[a-fA-F0-9-]+$/.test(path) ||
+      // A business's payment link (/pay/:token) or counter QR (/pay/b/:username): sign in to pay and come back.
+      /^\/pay\/(?:b\/[a-zA-Z0-9_.-]{1,64}|[A-Za-z0-9_-]{32,128})$/.test(path) ||
+      // Booking a time (/book/:page, a service on it, its last step, or a one-off link): sign in to book and come back.
+      /^\/book\/[a-zA-Z0-9_-]{1,128}(?:\/[a-zA-Z0-9_-]{1,128}(?:\/confirm)?)?$/.test(path) ||
       // "List your business": make an account from a customer's invitation and come back to it.
       path === '/list-your-business' ||
       /^\/@[a-zA-Z0-9_-]+$/.test(path);
