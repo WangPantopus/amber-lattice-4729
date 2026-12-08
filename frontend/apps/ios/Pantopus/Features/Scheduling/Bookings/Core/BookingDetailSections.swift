@@ -27,10 +27,6 @@ extension BookingDetailView {
         case .noShow:
             // Design frame 5: "Marked no-show · <name> didn't attend" (user-x).
             banner(noShowBannerText, icon: .userX, tone: .error)
-        case .completed, .past:
-            // Design frame 3: blue "Send a follow-up" promo (sparkles), not a
-            // success "complete" line.
-            followUpPromoBanner
         default:
             EmptyView()
         }
@@ -47,38 +43,6 @@ extension BookingDetailView {
             return "Marked no-show · \(first) didn't attend"
         }
         return "Marked no-show · the invitee didn't attend"
-    }
-
-    /// Design frame 3 — blue `sparkles` promo above the past-booking dock.
-    var followUpPromoBanner: some View {
-        let first = (viewModel.booking?.inviteeName ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .split(separator: " ")
-            .first
-            .map(String.init)
-        let subject = first.flatMap { $0.isEmpty ? nil : $0 } ?? "them"
-        return HStack(alignment: .top, spacing: Spacing.s2) {
-            Icon(.sparkles, size: 16, color: Theme.Color.primaryInk)
-                .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Send a follow-up")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                Text("Thank \(subject) and offer a time to book again.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: Spacing.s0)
-        }
-        .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.primary50)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.primary200, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
 
     var refundLine: some View {

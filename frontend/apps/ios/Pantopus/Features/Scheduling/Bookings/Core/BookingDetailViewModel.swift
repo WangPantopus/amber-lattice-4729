@@ -141,11 +141,6 @@ final class BookingDetailViewModel {
                 time: BookingsTime.shortWhen(startUTC: booking.startAt),
                 done: eventEnded
             ))
-            // Design frame 3: a trailing not-done "Follow-up · Pending" node once
-            // the meeting has passed.
-            if eventEnded {
-                steps.append(BookingTimelineStep(label: "Follow-up", time: "Pending", done: false))
-            }
         case .noShow:
             steps.append(BookingTimelineStep(label: "Confirmed", time: nil, done: true))
             steps.append(BookingTimelineStep(label: "No-show", time: shortStamp(booking.updatedAt), done: true))
