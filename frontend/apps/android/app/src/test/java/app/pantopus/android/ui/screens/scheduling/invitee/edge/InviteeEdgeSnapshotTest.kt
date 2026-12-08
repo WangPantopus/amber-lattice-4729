@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import app.pantopus.android.data.api.models.scheduling.SlotDto
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingTerminalState
 import app.pantopus.android.ui.theme.PantopusColors
@@ -70,6 +71,8 @@ class InviteeEdgeSnapshotTest {
         location = null,
         timezone = "America/Los_Angeles",
         proposedWhenLabel = null,
+        // Named so that the pictures stay as they are: "Message host".
+        business = BookedBusiness(id = "b1", name = "host"),
     )
 
     @Composable

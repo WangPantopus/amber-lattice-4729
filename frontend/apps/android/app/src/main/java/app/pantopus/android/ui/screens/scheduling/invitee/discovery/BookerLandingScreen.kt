@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.ErrorState
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.PausedExpiredUnavailableState
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.TerminalAction
@@ -61,6 +62,7 @@ fun BookerLandingScreen(
     oneOffToken: String? = null,
     onBack: () -> Unit = {},
     onNavigate: (String) -> Unit = {},
+    onMessage: (BookedBusiness) -> Unit = {},
     viewModel: BookerLandingViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { viewModel.start() }
@@ -81,6 +83,7 @@ fun BookerLandingScreen(
             onClose = { confirming = null },
             onDone = onBack,
             onManage = { token -> onNavigate(SchedulingRoutes.manageBooking(token)) },
+            onMessage = onMessage,
         )
     } else if (activeArgs != null) {
         val leavePicker: () -> Unit = { if (straightToTimes) onBack() else pickerArgs = null }

@@ -55,7 +55,7 @@ class NavigationDrawerProjectionTest {
         val slugs = context.sections().flatMap { section -> section.items.map { it.slug } }
         assertEquals(
             listOf(
-                "to-pay",
+                "to-pay", "my-bookings",
                 "my-homes", "my-businesses", "connections", "mailbox", "profile-and-privacy",
                 "beacon-updates", "search", "discover-people",
                 "my-beacon", "my-listings", "my-pulse", "support-trains", "my-tasks", "my-bids",
@@ -132,14 +132,15 @@ class NavigationDrawerProjectionTest {
         assertTrue(context.showsBackToHub())
         // Until the person's access is read: the rows every member may open.
         assertEquals(listOf(null), context.sections().map { it.overline })
-        assertEquals(listOf("overview", "profile", "locations-and-hours", "catalog", "pages"), slugs(context.sections()))
+        assertEquals(listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "bookings"), slugs(context.sections()))
 
         // The owner, with the business file on and Money off: Invoices and Payments.
         val owner = NavigationDrawerAccess(hasAccess = true, isOwner = true, businessFileOn = true)
         assertEquals(listOf(null, "Manage", "Settings"), context.sections(access = owner).map { it.overline })
         assertEquals(
             listOf(
-                "overview", "profile", "business-file", "locations-and-hours", "catalog", "pages", "inbox", "post-task",
+                "overview", "profile", "business-file", "locations-and-hours", "catalog", "pages", "inbox", "bookings",
+                "post-task",
                 "team", "invoices", "payments",
                 "legal", "settings",
             ),
@@ -150,7 +151,7 @@ class NavigationDrawerProjectionTest {
         val withMoney = NavigationDrawerAccess(hasAccess = true, isOwner = true, moneyHubOn = true)
         assertEquals(
             listOf(
-                "overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "post-task",
+                "overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "post-task",
                 "team", "money",
                 "legal", "settings",
             ),
@@ -169,7 +170,7 @@ class NavigationDrawerProjectionTest {
                 businessFileOn = true,
             )
         assertEquals(
-            listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "team"),
+            listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "team"),
             slugs(context.sections(access = staff)),
         )
     }

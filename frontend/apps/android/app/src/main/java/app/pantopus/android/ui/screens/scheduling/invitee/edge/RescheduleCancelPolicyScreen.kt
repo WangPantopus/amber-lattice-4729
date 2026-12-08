@@ -43,6 +43,7 @@ import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingLoadingSkeleton
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
@@ -67,6 +68,7 @@ fun RescheduleCancelPolicyScreen(
     manageToken: String,
     onBack: () -> Unit,
     onNavigate: (String) -> Unit = {},
+    onMessage: (BookedBusiness) -> Unit = {},
     viewModel: RescheduleCancelPolicyViewModel = hiltViewModel(key = "manage-$manageToken"),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -99,6 +101,7 @@ fun RescheduleCancelPolicyScreen(
                             onAccept = viewModel::acceptProposed,
                             onDecline = viewModel::declineProposed,
                             onKeep = onBack,
+                            onMessage = onMessage,
                         )
                     else -> Unit
                 }
@@ -156,11 +159,12 @@ fun ManageContent(
     onKeep: () -> Unit,
     modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") onAddToCalendar: () -> Unit = {},
-    onMessageHost: () -> Unit = onKeep,
+    onMessage: (BookedBusiness) -> Unit = {},
 ) {
     // Within-policy (baseline) shows the Manage rows inline with no dock; every
     // blocked / proposed mode pins its CTAs in a fixed bottom dock (spec Dock).
-    val showDock = mode != ManagePolicyMode.FreeToChange
+    // One that's over has only Message, so a person's or a home's has none.
+    val showDock = mode != ManagePolicyMode.FreeToChange && (mode != ManagePolicyMode.Over || view.business != null)
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4),
@@ -226,7 +230,7 @@ fun ManageContent(
                 onDecline = onDecline,
                 onCancel = onCancel,
                 onKeep = onKeep,
-                onMessageHost = onMessageHost,
+                onMessage = onMessage,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -242,7 +246,7 @@ private fun ManageDock(
     onDecline: () -> Unit,
     onCancel: () -> Unit,
     onKeep: () -> Unit,
-    onMessageHost: () -> Unit,
+    onMessage: (BookedBusiness) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -264,19 +268,26 @@ private fun ManageDock(
                 DestructiveButton(title = label, onClick = onCancel)
                 GhostButton(title = "Keep my booking", onClick = onKeep)
             }
-            ManagePolicyMode.Over -> HostGhostButton(title = "Message host", pillar = view.pillar, onClick = onMessageHost)
+            ManagePolicyMode.Over -> view.business?.let { MessageButton(it, view.pillar, onMessage) }
             ManagePolicyMode.NotOnline -> {
-                PrimaryButton(title = "Message host", onClick = onMessageHost)
+                view.business?.let { PrimaryButton(title = "Message ${it.name}", onClick = { onMessage(it) }) }
                 GhostButton(title = "Keep my booking", onClick = onKeep)
             }
             else -> {
-                // Cancel/reschedule window closed: keep + message-host fallback.
+                // Cancel/reschedule window closed: keep + message fallback.
                 GhostButton(title = "Keep my booking", onClick = onKeep)
-                HostGhostButton(title = "Message host", pillar = view.pillar, onClick = onMessageHost)
+                view.business?.let { MessageButton(it, view.pillar, onMessage) }
             }
         }
     }
 }
+
+@Composable
+private fun MessageButton(
+    business: BookedBusiness,
+    pillar: SchedulingPillar,
+    onMessage: (BookedBusiness) -> Unit,
+) = HostGhostButton(title = "Message ${business.name}", pillar = pillar, onClick = { onMessage(business) })
 
 /** A pillar-tinted "host ghost" button (surface bg, pillar text, pillar-tint border) — spec hostGhost. */
 @Composable
@@ -296,7 +307,7 @@ private fun HostGhostButton(
                 .padding(vertical = Spacing.s3),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = title, style = PantopusTextStyle.body, color = pillar.accent)
+        Text(text = title, style = PantopusTextStyle.body, color = pillar.accent, textAlign = TextAlign.Center)
     }
 }
 

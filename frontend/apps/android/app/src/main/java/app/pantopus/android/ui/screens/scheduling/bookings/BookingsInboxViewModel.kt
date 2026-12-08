@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.bookings
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.BookingDto
@@ -39,8 +40,19 @@ class BookingsInboxViewModel
         private val homes: HomesRepository,
         private val auth: AuthRepository,
         private val ownerRelay: BookingsOwnerRelay,
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) : ViewModel() {
-        private val _scope = MutableStateFlow(ScopeId.All)
+        /** The one business whose bookings these are, from its side menu; null is everyone's the person runs. */
+        private val business: SchedulingOwner.Business? =
+            SchedulingOwner.fromRoute(
+                savedStateHandle[SchedulingRoutes.ARG_OWNER_KIND],
+                savedStateHandle[SchedulingRoutes.ARG_OWNER_ID],
+            ) as? SchedulingOwner.Business
+
+        /** The search with filters looks through everyone's, so one business's bookings don't offer it. */
+        val hasFilters: Boolean get() = business == null
+
+        private val _scope = MutableStateFlow(if (business == null) ScopeId.All else ScopeId.Business)
         val scope: StateFlow<ScopeId> = _scope.asStateFlow()
 
         private val _segment = MutableStateFlow(BookingSegment.Upcoming)
@@ -147,6 +159,10 @@ class BookingsInboxViewModel
         // ─── Owner resolution ────────────────────────────────────────────────
 
         private suspend fun resolveOwners() {
+            if (business != null) {
+                owners = listOf(OwnerContext(ScopeId.Business, business, SchedulingPillar.Business, "Business"))
+                return
+            }
             val resolved = mutableListOf<OwnerContext>()
             resolved +=
                 OwnerContext(

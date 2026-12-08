@@ -192,6 +192,13 @@ object SchedulingRoutes {
 
     // ── A8 Bookings inbox & core ──────────────────────────────────────────────
     const val BOOKINGS_INBOX = "scheduling/bookings"
+
+    /** [BOOKINGS_INBOX] as the nav graph declares it: an owner's bookings, or everyone's the person runs. */
+    const val BOOKINGS_INBOX_ROUTE = "$BOOKINGS_INBOX?$OWNER_ARGS"
+
+    /** One business's bookings, from its side menu. */
+    fun businessBookings(businessId: String) = BOOKINGS_INBOX + ownerQuery(OWNER_KIND_BUSINESS, businessId)
+
     const val BOOKING_DETAIL = "scheduling/bookings/{$ARG_BOOKING_ID}?$OWNER_ARGS"
 
     fun bookingDetail(

@@ -66,6 +66,13 @@ data class CollectBalanceDto(
     val money: BookingMoneyDto? = null,
 )
 
+/** The business a customer booked, for them to write to; absent for a person's or a home's booking. */
+@JsonClass(generateAdapter = true)
+data class BookedBusinessDto(
+    val id: String? = null,
+    val name: String? = null,
+)
+
 /** `POST /api/scheduling/my-bookings/{id}/manage`: what opens one's own booking, on any phone. */
 @JsonClass(generateAdapter = true)
 data class MyBookingTokenDto(

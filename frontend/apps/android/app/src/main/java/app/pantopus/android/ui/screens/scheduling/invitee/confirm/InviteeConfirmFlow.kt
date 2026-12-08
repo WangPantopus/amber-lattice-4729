@@ -38,10 +38,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSheet
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.TimezoneOption
@@ -75,6 +77,7 @@ fun InviteeConfirmFlow(
     modifier: Modifier = Modifier,
     /** Leaving once it's booked; before that [onClose] goes back to the times. */
     onDone: () -> Unit = onClose,
+    onMessage: (BookedBusiness) -> Unit = {},
     viewModel: InviteeConfirmViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { viewModel.start(args) }
@@ -187,6 +190,7 @@ fun InviteeConfirmFlow(
             onPrimary = { if (state.holdExpired) onClose() else viewModel.onPrimary() },
             onAddToCalendar = { addToCalendar(context, args, state) },
             onDone = onDone,
+            onMessage = onMessage,
         )
     }
 
@@ -281,7 +285,7 @@ private fun ConfirmFooter(
     onPrimary: () -> Unit,
     onAddToCalendar: () -> Unit,
     onDone: () -> Unit,
-    onMessageHost: () -> Unit = {},
+    onMessage: (BookedBusiness) -> Unit,
 ) {
     // Spec sticky dock: an elevated translucent bar with a top hairline. Compose
     // has no backdrop blur < API 31, so we approximate with a raised surface +
@@ -300,7 +304,7 @@ private fun ConfirmFooter(
             ConfirmStep.Confirmed -> {
                 val isPending = state.confirmed?.requiresApproval == true
                 if (isPending) {
-                    // FramePending dock: primary = 'Done' (check icon), secondary = 'Message host'
+                    // FramePending dock: primary = 'Done' (check icon), secondary = 'Message Marlow & Co.'
                     FilledCta(
                         label = "Done",
                         icon = PantopusIcon.Check,
@@ -308,16 +312,21 @@ private fun ConfirmFooter(
                         enabled = true,
                         onClick = onDone,
                     )
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(38.dp).clickableLabel("Message host", onMessageHost),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Message host",
-                            style = PantopusTextStyle.small,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PantopusColors.appTextStrong,
-                        )
+                    state.business?.let { business ->
+                        val label = "Message ${business.name}"
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(38.dp).clickableLabel(label) { onMessage(business) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = PantopusTextStyle.small,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PantopusColors.appTextStrong,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 } else {
                     FilledCta(

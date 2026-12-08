@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.data.api.models.scheduling.PublicPageView
 import app.pantopus.android.data.scheduling.SchedulingError
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 
 /**
  * Models shared by the A6 invitee commit flow (D1 intake → D2 review → D3
@@ -143,6 +144,8 @@ data class ConfirmFlowState(
     val confirmed: ConfirmedData? = null,
     /** Where the booking made is, in the server's words. */
     val whereText: String? = null,
+    /** The business that was booked, to write to. */
+    val business: BookedBusiness? = null,
     /** A booking to open on its own page: it was paid for and let go all the same, and the page says what became of the money. */
     val openBooking: String? = null,
     /** What the host says to someone who has booked. */

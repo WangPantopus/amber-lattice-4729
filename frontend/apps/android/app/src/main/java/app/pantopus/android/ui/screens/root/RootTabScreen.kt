@@ -489,6 +489,7 @@ import app.pantopus.android.ui.screens.profile.sources.rememberProfileMarksEntry
 import app.pantopus.android.ui.screens.review_claims.ReviewClaimDetailScreen
 import app.pantopus.android.ui.screens.review_claims.ReviewClaimsScreen
 import app.pantopus.android.ui.screens.saved_places.SavedPlacesScreen
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling.automations.MessageTemplateEditorScreen
 import app.pantopus.android.ui.screens.scheduling.automations.RemindersQuickSetupScreen
@@ -2456,6 +2457,14 @@ private fun EmailFallbackDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("OK") } },
     )
+}
+
+/** Opens the customer's chat with the business they booked; [leaving] is the booking page it was booked on, which is done with. */
+private fun NavHostController.openBookedBusinessChat(
+    business: BookedBusiness,
+    leaving: Int? = null,
+) = navigate(ChildRoutes.chatConversationFromPicker(business.id, business.name, initialsFromName(business.name), false, null)) {
+    leaving?.let { popUpTo(it) { inclusive = true } }
 }
 
 private fun NavHostController.isOnBackStack(route: String): Boolean = runCatching { getBackStackEntry(route) }.isSuccess
@@ -4982,6 +4991,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         slug = entry.arguments?.getString(SchedulingRoutes.ARG_SLUG).orEmpty(),
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
+                        onMessage = { navController.openBookedBusinessChat(it, leaving = entry.destination.id) },
                     )
                 }
                 composable(
@@ -4994,6 +5004,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         oneOffToken = entry.arguments?.getString(SchedulingRoutes.ARG_ONEOFF_TOKEN).orEmpty(),
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
+                        onMessage = { navController.openBookedBusinessChat(it, leaving = entry.destination.id) },
                     )
                 }
                 composable(
@@ -5014,6 +5025,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     MyBookingsScreen(
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
+                        onMessage = { navController.openBookedBusinessChat(it) },
                     )
                 }
                 composable(SchedulingRoutes.OPEN_IN_APP_INTERSTITIAL) {
@@ -5032,7 +5044,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onNavigate = { route -> navController.navigate(route) },
                     )
                 }
-                composable(SchedulingRoutes.BOOKINGS_INBOX) {
+                composable(route = SchedulingRoutes.BOOKINGS_INBOX_ROUTE, arguments = schedulingOwnerNavArgs()) {
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
                     BookingsInboxScreen(
@@ -9437,6 +9449,7 @@ private fun routeForDrawer(
     when (destination) {
         // "To pay": the received list, retitled (money loop, Dec 3).
         NavigationDrawerDestination.ToPay -> ChildRoutes.RECEIVED_INVOICES
+        NavigationDrawerDestination.MyBookings -> SchedulingRoutes.MY_BOOKINGS
         NavigationDrawerDestination.MyHomes -> ChildRoutes.MY_HOMES
         NavigationDrawerDestination.MyBusinesses -> ChildRoutes.MY_BUSINESSES
         NavigationDrawerDestination.Connections -> ChildRoutes.CONNECTIONS
@@ -9487,6 +9500,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.BusinessCatalog,
         NavigationDrawerDestination.BusinessPages,
         NavigationDrawerDestination.BusinessInbox,
+        NavigationDrawerDestination.BusinessBookings,
         NavigationDrawerDestination.BusinessPostTask,
         NavigationDrawerDestination.BusinessTeam,
         NavigationDrawerDestination.BusinessMoney,
@@ -9542,6 +9556,7 @@ private fun businessRouteForDrawer(
         // C4 — the custom-pages CMS (iOS and the web's Pages tab), not the profile-field editor.
         NavigationDrawerDestination.BusinessPages -> ChildRoutes.businessPages(businessId)
         NavigationDrawerDestination.BusinessInbox -> ChildRoutes.businessInbox(businessId)
+        NavigationDrawerDestination.BusinessBookings -> SchedulingRoutes.businessBookings(businessId)
         NavigationDrawerDestination.BusinessPostTask -> ChildRoutes.quickPostGig(GigsCategory.All.key)
         NavigationDrawerDestination.BusinessTeam -> ChildRoutes.businessTeam(businessId)
         NavigationDrawerDestination.BusinessMoney -> ChildRoutes.businessMoney(businessId)

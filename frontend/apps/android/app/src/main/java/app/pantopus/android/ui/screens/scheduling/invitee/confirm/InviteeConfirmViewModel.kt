@@ -15,6 +15,7 @@ import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.ManageTokenStore
+import app.pantopus.android.ui.screens.scheduling._shared.toBookedBusiness
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -257,7 +258,13 @@ class InviteeConfirmViewModel
             val pending =
                 data.booking.status?.let { it == STATUS_PENDING }
                     ?: data.booking.requiresApproval ?: a.eventType.requiresApproval ?: false
-            _state.update { it.copy(whereText = data.whereText, confirmationMessage = data.page?.confirmationMessage) }
+            _state.update {
+                it.copy(
+                    whereText = data.whereText,
+                    confirmationMessage = data.page?.confirmationMessage,
+                    business = data.business?.toBookedBusiness(),
+                )
+            }
             if (data.clientSecret != null && !flags.paidSchedulingEnabled) {
                 // The page says what is paid when booking, so this shouldn't come up; the app still takes no money for it.
                 _state.update { it.copy(submitting = false, errorMessage = NOT_IN_APP) }

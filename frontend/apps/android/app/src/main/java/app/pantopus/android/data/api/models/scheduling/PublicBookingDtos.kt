@@ -118,6 +118,7 @@ data class PublicBookingCreatedResponse(
     val manageToken: String? = null,
     val clientSecret: String? = null,
     @Json(name = "where_text") val whereText: String? = null,
+    val business: BookedBusinessDto? = null,
 )
 
 /** The booking row inside the manage view. */
@@ -168,6 +169,7 @@ data class ManageBookingResponse(
     /** The customer's own address only for the account that booked. */
     @Json(name = "where_text") val whereText: String? = null,
     val money: BookingMoneyDto? = null,
+    val business: BookedBusinessDto? = null,
 )
 
 /** `POST /api/public/booking/:token/{reschedule,cancel,accept,decline}` — `{ booking: … }`. */

@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillStatus
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
@@ -84,6 +86,7 @@ private val SEGMENT_BUTTON_RADIUS = 7.dp
 fun MyBookingsScreen(
     onBack: () -> Unit = {},
     onNavigate: (String) -> Unit = {},
+    onMessage: (BookedBusiness) -> Unit = {},
     viewModel: MyBookingsViewModel = hiltViewModel(),
 ) {
     val tab by viewModel.tab.collectAsStateWithLifecycle()
@@ -91,7 +94,8 @@ fun MyBookingsScreen(
     val openManage by viewModel.openManage.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-    var manageToken by remember { mutableStateOf<String?>(null) }
+    // Back from the business's chat is the booking it was opened from.
+    var manageToken by rememberSaveable { mutableStateOf<String?>(null) }
     var toastText by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(lifecycleOwner) {
@@ -129,6 +133,7 @@ fun MyBookingsScreen(
             manageToken = activeToken,
             onBack = backToList,
             onNavigate = onNavigate,
+            onMessage = onMessage,
         )
         return
     }

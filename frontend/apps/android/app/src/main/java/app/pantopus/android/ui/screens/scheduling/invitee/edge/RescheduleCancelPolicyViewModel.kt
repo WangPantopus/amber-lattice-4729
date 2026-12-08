@@ -12,9 +12,11 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingTerminalState
+import app.pantopus.android.ui.screens.scheduling._shared.toBookedBusiness
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -256,6 +258,7 @@ class RescheduleCancelPolicyViewModel
                 facts = listOfNotNull(whereText, money?.text).filter { it.isNotBlank() },
                 timezone = booking.inviteeTimezone,
                 proposedWhenLabel = booking.previousStartAt?.let { formatWhenRange(booking.startAt, booking.endAt, zone) },
+                business = business?.toBookedBusiness(),
             )
         }
 
@@ -314,6 +317,8 @@ data class ManageView(
     val facts: List<String> = emptyList(),
     val timezone: String?,
     val proposedWhenLabel: String?,
+    /** A business's booking: who "Message Marlow & Co." writes to. */
+    val business: BookedBusiness? = null,
 )
 
 sealed interface ManageUiState {
