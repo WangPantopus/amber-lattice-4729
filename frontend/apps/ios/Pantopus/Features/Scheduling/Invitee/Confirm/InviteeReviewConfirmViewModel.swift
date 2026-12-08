@@ -293,12 +293,7 @@ final class InviteeReviewConfirmViewModel {
             handle(error)
         } catch {
             state = .ready
-            inlineBanner = InlineBanner(
-                tone: .error,
-                icon: .alertTriangle,
-                title: "Couldn't confirm your booking",
-                message: "Something went wrong. Your time is still held — try again."
-            )
+            heardNothing()
         }
     }
 
@@ -309,14 +304,8 @@ final class InviteeReviewConfirmViewModel {
             slotTakenAlternatives = alternatives
             slotTakenMessage = message
             slotTakenActive = true
-        case .transport:
-            asksAgain = true
-            inlineBanner = InlineBanner(
-                tone: .error,
-                icon: .alertTriangle,
-                title: "Couldn't confirm your booking",
-                message: error.userMessage
-            )
+        case .transport, .decoding, .server:
+            heardNothing()
         case let .conflict(code, message):
             if code == "BOOKING_IN_PROGRESS" {
                 // Their own booking is still being made: never "that time was taken".
@@ -343,20 +332,29 @@ final class InviteeReviewConfirmViewModel {
                 )
             }
         case let .validation(message, _):
-            inlineBanner = InlineBanner(
-                tone: .error,
-                icon: .alertCircle,
-                title: "Check your details",
-                message: message ?? "Some required details are missing."
-            )
+            refuse(title: "Check your details", message: message ?? "Some required details are missing.")
+        case let .unknown(code, message) where ["ADDRESS_REQUIRED", "ADDRESS_TOO_LONG"].contains(code):
+            refuse(title: "Check your details", message: message)
         default:
-            inlineBanner = InlineBanner(
-                tone: .error,
-                icon: .alertTriangle,
-                title: "Couldn't confirm your booking",
-                message: error.userMessage
-            )
+            refuse(title: "Couldn't confirm your booking", message: error.userMessage)
         }
+    }
+}
+
+private extension InviteeReviewConfirmViewModel {
+    func refuse(title: String, message: String?) {
+        inlineBanner = InlineBanner(tone: .error, icon: .alertTriangle, title: title, message: message)
+    }
+
+    /// The answer was lost, so it isn't known whether it's booked. Signed in, sending it again finds the booking it made.
+    func heardNothing() {
+        asksAgain = true
+        refuse(
+            title: "Couldn't confirm your booking",
+            message: BookingPlace.isSignedIn
+                ? "We couldn't hear back. Try again: you won't be booked twice."
+                : "We couldn't hear back. If you've just booked it, it's in your email."
+        )
     }
 }
 
