@@ -27,6 +27,9 @@ final class BookingDetailViewModel {
     var activeSheet: BookingActionSheet?
     var actionError: String?
     private(set) var savingRsvp = false
+    /// The conversation with whoever booked, once Message opens it.
+    var chat: BookingChat?
+    private var isOpeningChat = false
     private var teamName: String?
     private var generation = 0
 
@@ -284,31 +287,6 @@ final class BookingDetailViewModel {
         activeSheet = .reschedule(booking)
     }
 
-    // MARK: - Dock CTAs awaiting backend wiring
-
-    //
-    // The per-state docks (design frames 3/4/5/8) surface Message, Follow up,
-    // Rebook, Send rebook link and a conflict-banner "View". None of these have
-    // an endpoint, route, or local sheet yet (`BookingActions`/`SchedulingRoute`/
-    // `BookingActionSheet` carry no message/follow-up/rebook/conflict member),
-    // so the buttons render JSX-faithfully and these handlers are intentional
-    // no-ops pending that wiring. (deferredBackend.)
-
-    /// Message the invitee (design confirmed/no-show/member docks + requester row).
-    func message() { /* deferredBackend: messaging route/endpoint */ }
-
-    /// Send a post-meeting follow-up (design past dock primary).
-    func followUp() { /* deferredBackend: follow-up composer sheet/endpoint */ }
-
-    /// Re-create this booking at a fresh time (design past/cancelled docks).
-    func rebook() { /* deferredBackend: rebook flow/endpoint */ }
-
-    /// Send the invitee a link to rebook (design no-show dock primary).
-    func sendRebookLink() { /* deferredBackend: rebook-link endpoint */ }
-
-    /// View the overlapping booking (design conflict banner "View").
-    func viewConflict() { /* deferredBackend: conflict target id */ }
-
     func markNoShow() async {
         guard participant == nil else { return }
         actionError = nil
@@ -338,6 +316,42 @@ final class BookingDetailViewModel {
 }
 
 extension BookingDetailViewModel {
+    // MARK: - Message
+
+    /// Whoever booked, when they have an account to write to.
+    private var guestId: String? {
+        guard participant == nil, let id = booking?.inviteeUserId, !id.isEmpty, id != actorId else { return nil }
+        return id
+    }
+
+    var canMessage: Bool {
+        guestId != nil
+    }
+
+    /// Opens the conversation with whoever booked: as the business for a business's booking, the one its quotes are
+    /// sent in.
+    func message() async {
+        guard let guestId, !isOpeningChat else { return }
+        let name = booking?.inviteeName ?? "Guest"
+        guard let businessId else {
+            chat = BookingChat(guestId: guestId, name: name)
+            return
+        }
+        isOpeningChat = true
+        actionError = nil
+        defer { isOpeningChat = false }
+        do {
+            let room: CreateDirectChatResponse = try await APIClient.shared.request(
+                ChatEndpoints.createDirectChat(otherUserId: guestId, asBusinessUserId: businessId)
+            )
+            chat = BookingChat(guestId: guestId, name: name, asBusiness: .init(roomId: room.roomId, businessId: businessId))
+        } catch {
+            actionError = MoneyErrorBody.message(for: error, fallback: "Couldn't open the chat. Try again.")
+        }
+    }
+
+    // MARK: - The business
+
     /// The business this booking is with; nil for a person's or a home's.
     var businessId: String? {
         booking?.ownerType == "business" ? booking?.ownerId : nil

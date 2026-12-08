@@ -122,24 +122,27 @@ extension BookingDetailView {
                     }
                 }
                 Spacer(minLength: Spacing.s0)
-                // Design `AttendeeRow`: trailing 36×36 outlined `message-circle`
-                // icon button in the brand blue. Routes to the (deferred) message
-                // handler.
-                Button { viewModel.message() } label: {
-                    Icon(.messageCircle, size: 17, color: Theme.Color.primaryInk)
-                        .frame(width: 36, height: 36)
-                        .background(Theme.Color.appSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Message")
-                .accessibilityIdentifier("scheduling.bookingDetail.message")
+                if viewModel.canMessage { messageButton }
             }
         }
+    }
+
+    /// Design `AttendeeRow`: trailing 36×36 outlined `message-circle` icon button in the brand blue.
+    private var messageButton: some View {
+        Button(action: openChat) {
+            Icon(.messageCircle, size: 17, color: Theme.Color.primaryInk)
+                .frame(width: 36, height: 36)
+                .background(Theme.Color.appSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .hitArea(horizontal: 4, vertical: 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Message")
+        .accessibilityIdentifier("scheduling.bookingDetail.message")
     }
 
     @ViewBuilder

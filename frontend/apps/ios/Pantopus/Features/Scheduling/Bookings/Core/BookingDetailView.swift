@@ -41,6 +41,7 @@ struct BookingDetailView: View {
                 onSwitchToReschedule: { booking in viewModel.switchToReschedule(booking) }
             )
         }
+        .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0) }
         .accessibilityIdentifier("scheduling.bookingDetail")
     }
 
@@ -147,12 +148,6 @@ struct BookingDetailView: View {
                 .foregroundStyle(Theme.Color.warning)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Spacing.s0)
-            Button { viewModel.viewConflict() } label: {
-                Text("View")
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(Theme.Color.warning)
-            }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s2)
@@ -170,12 +165,10 @@ struct BookingDetailView: View {
     private var hasDock: Bool {
         guard viewModel.participant == nil else { return false }
         return switch viewModel.status {
-        case .pending, .confirmed, .active,
-             .completed, .past, .noShow,
-             .cancelled, .declined:
-            true
-        default:
-            false
+        case .pending, .confirmed, .active: true
+        case .noShow: viewModel.canMessage
+        // Rebook and Follow up have nothing behind them yet, so they aren't drawn.
+        default: false
         }
     }
 
@@ -256,29 +249,22 @@ struct BookingDetailView: View {
             // Cancel lives in the overflow menu, not the dock.
             dockBar {
                 dockGhost(title: "Reschedule", icon: .calendarClock) { viewModel.presentReschedule() }
-                dockPrimary(title: "Message", icon: .messageCircle) { viewModel.message() }
-            }
-        case .completed, .past:
-            // Design frame 3: Rebook (ghost, rotate-ccw) + Follow up (primary, send).
-            dockBar {
-                dockGhost(title: "Rebook", icon: .rotateCcw) { viewModel.rebook() }
-                dockPrimary(title: "Follow up", icon: .send) { viewModel.followUp() }
+                if viewModel.canMessage {
+                    dockPrimary(title: "Message", icon: .messageCircle) { openChat() }
+                }
             }
         case .noShow:
-            // Design frame 5: Message (ghost, message-circle) + Send rebook link
-            // (primary, link).
+            // Design frame 5: Message (ghost, message-circle).
             dockBar {
-                dockGhost(title: "Message", icon: .messageCircle) { viewModel.message() }
-                dockPrimary(title: "Send rebook link", icon: .link) { viewModel.sendRebookLink() }
-            }
-        case .cancelled, .declined:
-            // Design frame 4: a single primary "Rebook this time" (rotate-ccw).
-            dockBar {
-                dockPrimary(title: "Rebook this time", icon: .rotateCcw) { viewModel.rebook() }
+                dockGhost(title: "Message", icon: .messageCircle) { openChat() }
             }
         default:
             EmptyView()
         }
+    }
+
+    func openChat() {
+        Task { await viewModel.message() }
     }
 
     private func dockBar(@ViewBuilder _ content: () -> some View) -> some View {
