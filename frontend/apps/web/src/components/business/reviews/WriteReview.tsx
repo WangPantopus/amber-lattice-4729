@@ -7,16 +7,20 @@ import { useReviewEligibility } from '@/components/reviews/useReviewOpening';
 const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { ssr: false });
 
 /** "Write a review" on a business's page, for someone the server says may; `openNow` (?review=1) opens it at once. */
-export default function WriteReview({ businessId, viewerId, openNow = false, onRated }: {
+export default function WriteReview({ businessId, viewerId, openNow = false, onShown, onRated }: {
   businessId: string;
   viewerId?: string | null;
   openNow?: boolean;
+  /** The sheet has opened: whoever asked for it (`openNow`) needn't ask again. */
+  onShown?: () => void;
   onRated?: (rating: { average_rating: number; review_count: number }) => void;
 }) {
   const eligibility = useReviewEligibility(businessId, Boolean(viewerId)).data;
   const opening = eligibility?.eligible[0];
   const [open, setOpen] = useState(openNow);
   useEffect(() => { if (openNow) setOpen(true); }, [openNow]);
+  const shown = open && Boolean(opening);
+  useEffect(() => { if (shown) onShown?.(); }, [shown, onShown]);
   if (!opening) {
     const mine = eligibility?.my_review;
     return mine ? <p className="mt-2 text-xs text-app-text-secondary">You reviewed this on {new Date(mine.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}.</p> : null;

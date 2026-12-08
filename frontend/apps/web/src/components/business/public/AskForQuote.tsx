@@ -13,11 +13,13 @@ import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
  * "Ask for a quote": the conversation with the business opens with the words already in the box, unsent; the person
  * adds what they like (and photos) and sends. Back returns to the business's page.
  */
-export function AskForQuoteButton({ businessId, itemId, signedIn, className }: {
+export function AskForQuoteButton({ businessId, itemId, signedIn, className, confirm }: {
   businessId: string;
   itemId?: string;
   signedIn: boolean;
   className: string;
+  /** Whether this viewer may ask, when the page isn't sure yet (it was first read signed out). Throws when it can't tell. */
+  confirm?: () => Promise<boolean>;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -25,6 +27,15 @@ export function AskForQuoteButton({ businessId, itemId, signedIn, className }: {
   const ask = async () => {
     if (!signedIn) { router.push(authPageHref('/login', pathname)); return; }
     setBusy(true);
+    if (confirm) {
+      const may = await confirm().catch(() => null);
+      if (!may) {
+        // Not for this viewer (the page takes the button away), or it couldn't be checked.
+        toast.error(may === null ? 'We couldn’t check that right now. Please try again.' : 'Asking for a quote isn’t available here.');
+        setBusy(false);
+        return;
+      }
+    }
     try {
       const { draft_text: words } = await api.businessQuotes.askForQuote(businessId, itemId);
       const params = new URLSearchParams({ ...(words ? { start: words } : {}), returnTo: pathname || '/app/chat' });
@@ -71,12 +82,13 @@ function bookPath(item: ServiceItem): string | null {
 }
 
 /** A service's one button: Book where it can be booked online, otherwise Ask for a quote, as the server says. */
-export function ServiceAction({ item, businessId, signedIn, canAskQuote }: {
+export function ServiceAction({ item, businessId, signedIn, canAskQuote, confirm }: {
   item: ServiceItem;
   businessId: string;
   signedIn: boolean;
   /** The business's own answer: a service's button needs both. */
   canAskQuote: boolean;
+  confirm?: () => Promise<boolean>;
 }) {
   const book = bookPath(item);
   if (book) {
@@ -90,7 +102,7 @@ export function ServiceAction({ item, businessId, signedIn, canAskQuote }: {
   }
   if (!item.can_ask_quote || !canAskQuote) return null;
   return (
-    <AskForQuoteButton businessId={businessId} itemId={item.id} signedIn={signedIn}
+    <AskForQuoteButton businessId={businessId} itemId={item.id} signedIn={signedIn} confirm={confirm}
       className="mt-3 flex h-10 w-full items-center justify-center rounded-lg border border-violet-200 bg-violet-50 text-sm font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-60" />
   );
 }

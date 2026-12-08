@@ -72,6 +72,9 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [trustKeysSent, setTrustKeysSent] = useState<boolean>(() => seeded && Array.isArray(initialData.trust_lines));
   // A business that does work for people: the server says where "Ask for a quote" goes (an older one says nothing).
   const [canAskQuote, setCanAskQuote] = useState<boolean>(() => seeded && Boolean(initialData.can_ask_quote ?? initialData.business?.can_ask_quote));
+  // The page the server drew was read signed out: its answer becomes this viewer's own only once a read made here, with
+  // their sign-in, has landed.
+  const askAnswered = useRef(!seeded);
   const [verifiedBadge, setVerifiedBadge] = useState<string | null>(() => (seeded ? initialData.trust?.verification_badge || null : null));
   const claimOn = useFeatureFlag('business_claim', { enabled: !!currentUser?.id });
 
@@ -93,6 +96,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   }, [catalog]);
   // "How was your visit?" notices link here with ?review=1: the Reviews tab opens, with the sheet when there's something to review.
   const [reviewAsked, setReviewAsked] = useState(false);
+  // Asked once: after the sheet has shown, coming back to the Reviews tab doesn't open it again.
+  const reviewShown = useCallback(() => setReviewAsked(false), []);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('review') !== '1') return;
     setReviewAsked(true);
@@ -124,6 +129,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       setTrustKeysSent(Array.isArray(official));
       setVerifiedBadge(res.trust?.verification_badge || null);
       setCanAskQuote(Boolean(res.can_ask_quote ?? res.business?.can_ask_quote));
+      askAnswered.current = true;
       if (initialSlug) {
         const hasSlug = Array.isArray(res.pages) && res.pages.some((p: { slug?: string }) => p.slug === initialSlug);
         if (!hasSlug) {
@@ -144,6 +150,17 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       setLoading(false);
     }
   }, [username, initialSlug]);
+
+  // A tap on "Ask for a quote" before this viewer's own answer is in (the read above hasn't landed, or failed) waits
+  // for that answer, so the business's own team, or someone blocked, never gets a conversation out of the first page.
+  const confirmCanAsk = useCallback(async (): Promise<boolean> => {
+    if (askAnswered.current || !api.getAuthToken()) return true;
+    const res = await api.businesses.getPublicBusinessPage(username);
+    const can = Boolean(res.can_ask_quote ?? res.business?.can_ask_quote);
+    askAnswered.current = true;
+    setCanAskQuote(can);
+    return can;
+  }, [username]);
 
   useEffect(() => {
     if (seeded) {
@@ -318,6 +335,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     canContact: !!currentUser,
     signedIn: !!currentUser,
     canAskQuote,
+    confirmCanAsk,
   };
   const websiteHref = safeHttpUrl(profile.website);
 
@@ -405,7 +423,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
             {/* CTAs */}
             <div className="flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0">
               {canAskQuote && (
-                <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser}
+                <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk}
                   className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-60" />
               )}
               {currentUser?.id !== business.id && (
@@ -569,12 +587,12 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} />
+          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} />
         )}
 
         {/* Reviews */}
         {activeTab === 'reviews' && (
-          <BusinessReviews business={business} viewerId={currentUser?.id} openWrite={reviewAsked}
+          <BusinessReviews business={business} viewerId={currentUser?.id} openWrite={reviewAsked} onWriteShown={reviewShown}
             onRated={({ average_rating, review_count }) => setBusiness((now) => (now ? { ...now, average_rating, review_count } : now))} />
         )}
 
@@ -684,7 +702,7 @@ function LocationsHoursTab({ locations, hours }: { locations: BusinessLocation[]
 
 /* ─── Catalog Tab ──────────────────────────── */
 
-function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean }) {
+function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean> }) {
   const linkedItem = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     linkedItem.current?.scrollIntoView({ block: 'center' });
@@ -743,7 +761,7 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
                   {item.duration_minutes && (
                     <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
                   )}
-                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} />
+                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} />
                 </div>
               </div>
             ))}

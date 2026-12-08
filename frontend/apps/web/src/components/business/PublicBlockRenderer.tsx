@@ -34,6 +34,8 @@ interface BusinessContext {
   /** On the live page only (the page editor's preview has no buttons that do things). */
   signedIn?: boolean;
   canAskQuote?: boolean;
+  /** This viewer's own answer, for a tap that comes before it is in. */
+  confirmCanAsk?: () => Promise<boolean>;
 }
 
 /**
@@ -273,7 +275,7 @@ function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; 
                 </div>
               )}
               {ctx.signedIn !== undefined && ctx.business?.id && (
-                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} />
+                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} />
               )}
             </div>
           </div>
