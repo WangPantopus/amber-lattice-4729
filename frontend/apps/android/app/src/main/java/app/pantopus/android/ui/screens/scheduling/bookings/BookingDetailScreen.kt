@@ -435,9 +435,7 @@ private fun DetailContent(
             RequesterCard(data)
             moneyCard()
             data.location?.let { LocationCard(it, data.pillar.accent) }
-            if (data.assignedHostInitials != null) {
-                AssignedMemberCard(data)
-            }
+            data.assignedName?.let { AssignedMemberCard(it, data.pillar.accent) }
             if (data.intakeAnswers.isNotEmpty()) {
                 IntakeCard(data.intakeAnswers)
             }
@@ -904,9 +902,12 @@ private fun ConflictBanner() {
 }
 
 @Composable
-private fun AssignedMemberCard(data: BookingDetailData) {
+private fun AssignedMemberCard(
+    name: String,
+    accent: Color,
+) {
     DetailCard {
-        CardOverline(PantopusIcon.UserRound, "Assigned member", data.pillar.accent)
+        CardOverline(PantopusIcon.UserRound, "Assigned member", accent)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -919,14 +920,14 @@ private fun AssignedMemberCard(data: BookingDetailData) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = data.assignedHostInitials.orEmpty(),
+                    text = initialsOf(name),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = PantopusColors.business,
                 )
             }
             Text(
-                text = "Team member",
+                text = name,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = PantopusColors.appText,

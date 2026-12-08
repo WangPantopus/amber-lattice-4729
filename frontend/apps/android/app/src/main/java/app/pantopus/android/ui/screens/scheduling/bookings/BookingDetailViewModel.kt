@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
@@ -41,6 +42,7 @@ class BookingDetailViewModel
         private val auth: AuthRepository,
         ownerRelay: BookingsOwnerRelay,
         private val savedStateHandle: SavedStateHandle,
+        private val team: BusinessTeamRepository? = null,
     ) : ViewModel() {
         private val bookingId: String =
             savedStateHandle.get<String>(
@@ -130,11 +132,11 @@ class BookingDetailViewModel
                     val result = repo.getBooking(owner, bookingId)
                     if (generation != requestGeneration || actorId() != actor) return@launch
                     when (result) {
-                        is NetworkResult.Success ->
-                            _state.value =
-                                BookingDetailUiState.Loaded(
-                                    result.data.toDetailData(owner),
-                                )
+                        is NetworkResult.Success -> {
+                            val data = result.data.toDetailData(owner)
+                            _state.value = BookingDetailUiState.Loaded(data)
+                            nameAssigned(data)
+                        }
                         is NetworkResult.Failure ->
                             _state.value =
                                 when (errors.decode(result.error)) {
@@ -149,6 +151,19 @@ class BookingDetailViewModel
                                 }
                     }
                 }
+        }
+
+        /** Puts a name to who goes to a business's booking; someone who can't read the team isn't shown one. */
+        private suspend fun nameAssigned(data: BookingDetailData) {
+            val userId = data.assignedUserId ?: return
+            val businessId = (owner as? SchedulingOwner.Business)?.businessUserId ?: return
+            val members = (team?.members(businessId) as? NetworkResult.Success)?.data?.members.orEmpty()
+            val user = members.firstOrNull { it.user?.id == userId }?.user ?: return
+            val name = user.name?.takeIf { it.isNotBlank() } ?: user.username ?: return
+            _state.update { now ->
+                val shown = (now as? BookingDetailUiState.Loaded)?.data?.takeIf { it.id == data.id }
+                if (shown == null) now else BookingDetailUiState.Loaded(shown.copy(assignedName = name))
+            }
         }
 
         fun respond(status: String) {

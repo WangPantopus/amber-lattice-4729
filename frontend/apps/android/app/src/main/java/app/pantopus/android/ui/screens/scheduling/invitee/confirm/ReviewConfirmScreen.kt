@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
+import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.PaidGate
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.theme.PantopusColors
@@ -235,10 +236,14 @@ private fun PriceBreakdown(
                 .padding(Spacing.s3),
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
-        if (balance == null) {
-            val lineLabel = listOfNotNull(et.name, ConfirmUtils.durationLabel(et.defaultDuration).ifEmpty { null }).joinToString(" · ")
-            LineRow(label = lineLabel.ifEmpty { "Booking" }, value = payNow, strong = true)
+        val lineLabel = listOfNotNull(et.name, ConfirmUtils.durationLabel(et.defaultDuration).ifEmpty { null }).joinToString(" · ")
+        // With a deposit, the service's own price; the two amounts under it are its parts.
+        val price = if (balance == null) payNow else et.priceText ?: et.priceCents?.let { MoneyAndFlag.formatPrice(it, et.currency) }
+        if (price != null) {
+            LineRow(label = lineLabel.ifEmpty { "Booking" }, value = price, strong = true)
             HorizontalDivider(color = PantopusColors.appBorder, modifier = Modifier.padding(vertical = Spacing.s1))
+        }
+        if (balance == null) {
             TotalRow(label = "Total", value = payNow, accent = accent)
         } else {
             TotalRow(label = "Deposit now", value = payNow, accent = accent)

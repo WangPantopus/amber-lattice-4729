@@ -459,6 +459,13 @@ interface SchedulingApi {
         @Body body: PublicCreateBookingRequest,
     ): PublicBookingCreatedResponse
 
+    /** `POST /api/public/book/o/:token`, a one-off link, with the sign-in token; for the same reason. */
+    @POST("api/public/book/o/{token}")
+    suspend fun createOneOffBooking(
+        @Path("token") token: String,
+        @Body body: PublicCreateBookingRequest,
+    ): PublicBookingCreatedResponse
+
     /** `GET /api/public/booking/:token` with the sign-in token: the customer's own address is only for them. */
     @GET("api/public/booking/{token}")
     suspend fun getManageBooking(

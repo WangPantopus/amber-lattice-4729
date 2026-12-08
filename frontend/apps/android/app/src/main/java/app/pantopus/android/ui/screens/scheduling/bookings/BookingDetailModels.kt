@@ -39,7 +39,10 @@ data class BookingDetailData(
     val requesterSub: String,
     val location: LocationInfo?,
     val intakeAnswers: List<IntakeAnswer>,
-    val assignedHostInitials: String?,
+    /** Who on a business's team goes to it. */
+    val assignedUserId: String? = null,
+    /** Their name, where the viewer may read the team. */
+    val assignedName: String? = null,
     val timeline: List<TimelineStep>,
     val cancelledNote: String?,
     val rescheduled: Boolean,
@@ -153,10 +156,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         requesterSub = sub,
         location = placeFor(pillar),
         intakeAnswers = answers,
-        assignedHostInitials =
-            booking.hostUserId?.takeIf {
-                pillar == SchedulingPillar.Business
-            }?.let { initialsOf(it.take(2)) },
+        assignedUserId = booking.hostUserId?.takeIf { pillar == SchedulingPillar.Business },
         timeline = timelineFor(status, booking.createdAt, booking.updatedAt, booking.startAt, ended),
         cancelledNote =
             booking.cancelReason?.takeIf {

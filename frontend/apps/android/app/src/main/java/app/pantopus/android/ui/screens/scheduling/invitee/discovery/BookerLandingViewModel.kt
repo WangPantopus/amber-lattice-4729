@@ -196,7 +196,8 @@ class BookerLandingViewModel
                 oneOffToken = selection.oneOffToken,
                 eventType = eventType,
                 page = page,
-                hostName = page?.title.orEmpty(),
+                // A one-off link doesn't say whose it is.
+                hostName = page?.title.orEmpty().ifBlank { "your host" },
                 ownerType = page?.ownerType,
                 startAtUtc = selection.startAtUtc,
                 endAtUtc = selection.durationMin?.let { minutes -> start?.plusSeconds(minutes * SECONDS_PER_MINUTE)?.toString() },

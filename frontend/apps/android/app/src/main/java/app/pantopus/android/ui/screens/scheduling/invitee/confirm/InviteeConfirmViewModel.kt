@@ -230,13 +230,13 @@ class InviteeConfirmViewModel
                         addressNeeded = addressNeeded,
                     )
                 val oneOff = a.oneOffToken
+                val signedIn = auth?.state?.value is AuthRepository.State.SignedIn
                 val result =
-                    if (oneOff != null) {
-                        repo.publicCreateOneOffBooking(oneOff, body)
-                    } else if (auth?.state?.value is AuthRepository.State.SignedIn) {
-                        repo.createBookingSignedIn(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
-                    } else {
-                        repo.publicCreateBooking(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
+                    when {
+                        oneOff != null && signedIn -> repo.createOneOffBookingSignedIn(oneOff, body)
+                        oneOff != null -> repo.publicCreateOneOffBooking(oneOff, body)
+                        signedIn -> repo.createBookingSignedIn(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
+                        else -> repo.publicCreateBooking(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
                     }
                 when (result) {
                     is NetworkResult.Success -> onCreated(result.data, a)

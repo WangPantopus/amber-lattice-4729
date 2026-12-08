@@ -41,6 +41,7 @@ data class PublicEventTypeView(
     @Json(name = "location_mode") val locationMode: String? = null,
     @Json(name = "location_detail") val locationDetail: String? = null,
     @Json(name = "price_cents") val priceCents: Int? = null,
+    @Json(name = "price_text") val priceText: String? = null,
     val currency: String? = null,
     @Json(name = "deposit_cents") val depositCents: Int? = null,
     @Json(name = "deposit_refundable") val depositRefundable: Boolean? = null,
