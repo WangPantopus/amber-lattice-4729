@@ -107,10 +107,10 @@ export default function BookingsInboxPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  // Someone else changed a booking: the list stays while it is read again.
+  // Someone else changed a booking: the list stays while it is read again. With no list on screen it loads as usual.
   const quietly = useRef(false);
   useBookingNews(() => {
-    quietly.current = true;
+    quietly.current = phase === "ready";
     setReloadKey((k) => k + 1);
   });
 
@@ -249,7 +249,9 @@ export default function BookingsInboxPage() {
           toast.success("Request declined.");
         }
         setRows((rs) => rs.filter((r) => r.booking.id !== row.booking.id));
-        setPendingCount((c) => Math.max(0, c - 1));
+        // The count is the server's: its own notice of this may have counted it already.
+        quietly.current = true;
+        setReloadKey((k) => k + 1);
       } catch (err) {
         toast.error(decodeError(err).message);
       } finally {

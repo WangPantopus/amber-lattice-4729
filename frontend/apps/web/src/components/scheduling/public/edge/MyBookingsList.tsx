@@ -333,10 +333,10 @@ export default function MyBookingsList() {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  // The business changed one: the list stays while it is read again.
+  // The business changed one: the list stays while it is read again. With no list on screen it loads as usual.
   const quietly = useRef(false);
   useBookingNews(() => {
-    quietly.current = true;
+    quietly.current = bookings !== null;
     setReloadKey((k) => k + 1);
   });
 
