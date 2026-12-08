@@ -35,8 +35,9 @@ jest.mock('../../services/badgeService', () => ({
 // ── Mock businessPermissions ─────────────────────────────────
 jest.mock('../../utils/businessPermissions', () => ({
   hasPermission: jest.fn().mockResolvedValue(false),
+  canReplyInInbox: jest.fn().mockResolvedValue(false),
 }));
-const { hasPermission } = require('../../utils/businessPermissions');
+const { canReplyInInbox } = require('../../utils/businessPermissions');
 const express = require('express');
 const request = require('supertest');
 
@@ -327,14 +328,8 @@ describe('Blocked user enforcement', () => {
 
 describe('Business identity — with permission', () => {
   test('team member with permission CAN send message as business identity', async () => {
-    // Grant gigs.manage permission to U_MEMBER for U_BIZ
-    hasPermission.mockImplementation(async (bizId, userId, perm) => {
-      if (String(bizId) === U_BIZ && String(userId) === U_MEMBER &&
-          (perm === 'gigs.manage' || perm === 'gigs.post')) {
-        return true;
-      }
-      return false;
-    });
+    // U_MEMBER may answer for U_BIZ
+    canReplyInInbox.mockImplementation(async (bizId, userId) => String(bizId) === U_BIZ && String(userId) === U_MEMBER);
 
     // Add U_MEMBER as participant in the business room
     getTable('ChatParticipant').push({
@@ -374,8 +369,7 @@ describe('Business identity — with permission', () => {
 
 describe('Business identity — without permission', () => {
   test('team member without permission CANNOT send message as business identity', async () => {
-    // hasPermission returns false (default mock)
-    hasPermission.mockResolvedValue(false);
+    canReplyInInbox.mockResolvedValue(false);
 
     // Add U_MEMBER as participant
     getTable('ChatParticipant').push({
@@ -726,7 +720,7 @@ describe('Message retry scope', () => {
   test('another authorized business actor cannot claim a colleague retry', async () => {
     saved({ room_id: ROOM_BIZ, user_id: U_BIZ, actor_user_id: U_MEMBER });
     getTable('ChatParticipant').push({ id: 'actor', room_id: ROOM_BIZ, user_id: U1, is_active: true });
-    hasPermission.mockResolvedValue(true);
+    canReplyInInbox.mockResolvedValue(true);
     const { app, mockIo } = createApp();
     const response = await request(app).post('/api/chat/messages').set('x-test-user-id', U1)
       .send({ roomId: ROOM_BIZ, asBusinessUserId: U_BIZ, messageText: 'Different actor', messageType: 'text', clientMessageId: key });
