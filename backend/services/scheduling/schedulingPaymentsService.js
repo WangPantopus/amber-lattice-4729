@@ -278,6 +278,30 @@ function cancelRefundCents(booking, amountTotal, nowMs = Date.now(), { byOwner =
   return computeRefundCents({ policy: booking.policy_snapshot || {}, amountTotal, startAtMs: Date.parse(booking.start_at), nowMs });
 }
 
+/** "24 hours", "2 days", "1 hour and 30 minutes". */
+function spanText(minutes) {
+  const count = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  if (minutes >= 2880 && minutes % 1440 === 0) return count(minutes / 1440, 'day');
+  return [[Math.floor(minutes / 60), 'hour'], [minutes % 60, 'minute']].filter(([n]) => n).map(([n, unit]) => count(n, unit)).join(' and ');
+}
+
+/**
+ * What a business's customer who cancels gets back of what booking it charges, read before they pay. Worked out by
+ * cancelRefundCents and freeCancelUntilMs themselves, for a visit at any time. Null when booking it charges nothing.
+ */
+function refundText(eventType) {
+  const { money } = require('../businessMoney/shared');
+  const paid = chargeNowCents(eventType);
+  if (!paid) return null;
+  if (eventType.allow_invitee_cancel === false) return `You can't cancel this after you book. If the business cancels, you get your ${money(paid)} back.`;
+  const visit = { owner_type: 'business', status: 'confirmed', start_at: new Date(0).toISOString(), policy_snapshot: eventType };
+  const late = cancelRefundCents(visit, paid, 0);
+  if (late >= paid) return `Cancel any time before your visit and get your ${money(paid)} back.`;
+  const inTime = `up to ${spanText(-freeCancelUntilMs(eventType, 0) / 60000)} before your visit${eventType.requires_approval ? ', or before the business accepts,' : ''}`;
+  const after = late > 0 ? `you get ${money(late)} back, or all of it if the business cancels` : "it isn't refunded unless the business cancels";
+  return `Cancel ${inTime} and get your ${money(paid)} back. After that, ${after}.`;
+}
+
 /** Cancel and reserve the existing refund together, before any provider effect. */
 async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false }) {
   const { data: payment, error } = await supabaseAdmin.from('Payment').select('*')
@@ -380,6 +404,7 @@ module.exports = {
   computeRefundCents,
   cancelRefundCents,
   freeCancelUntilMs,
+  refundText,
   cancelPaidBooking,
   cancellationPayment,
   backText,

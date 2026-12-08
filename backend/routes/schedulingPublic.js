@@ -143,6 +143,7 @@ function payTerms(et) {
     balance_cents: later || null,
     balance_text: later ? moneyText(later) : null,
     pay_text: payments.payText(et),
+    refund_text: payments.refundText(et),
   };
 }
 
@@ -558,7 +559,8 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       where_text: await whereTextFor(booking, eventType, req.user?.id),
       business: await businessToMessage(booking, req.user?.id),
     } : {}),
-    eventType: eventType ? await publicEventType(eventType) : null,
+    // What this booking gives back is in its actions: its terms are from when it was booked, and the service's may have changed.
+    eventType: eventType ? { ...await publicEventType(eventType), refund_text: undefined } : null,
     page: page ? { ...publicPageView(page), cancellation_policy: page.cancellation_policy || null } : null,
   });
 }));
