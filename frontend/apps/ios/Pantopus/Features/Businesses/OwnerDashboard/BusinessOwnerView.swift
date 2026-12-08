@@ -114,7 +114,8 @@ public struct BusinessOwnerView: View {
                 if let composer = momentComposer {
                     MomentsComposer(model: composer) {
                         momentComposer = nil
-                        if composer.hasPosted { viewModel.toast = "Your Business Moment is on its way to the map." }
+                        guard composer.hasPosted else { return }
+                        viewModel.toast = "Your \(composer.isBusinessMode ? "Business Moment" : "Moment") is on its way to the map."
                     }
                 }
             }

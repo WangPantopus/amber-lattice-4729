@@ -238,7 +238,7 @@ public struct BusinessInboxView: View {
         if viewModel.verificationRequired {
             HStack(spacing: Spacing.s2) {
                 Icon(.shieldAlert, size: 15, color: Theme.Color.warning)
-                Text("Verify your business to reply in Pulse.")
+                Text("Verify your business to reply in Pulse. Start in Legal & verification.")
                     .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.Color.warning)
                 Spacer(minLength: 0)
             }
