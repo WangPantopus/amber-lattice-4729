@@ -132,7 +132,7 @@ final class InviteeManageBookingViewModel {
             ownerType: page?.ownerType,
             mode: eventType?.locationMode ?? booking?.locationMode,
             detail: eventType?.locationDetail ?? booking?.locationDetail,
-            usualSub: "Join link is in your email and calendar invite."
+            usualSub: BookingPlace.isSignedIn ? nil : "Join link is in your email and calendar invite."
         )
         return BookingSummary(
             initials: ConfirmFormat.initials(from: page?.title),

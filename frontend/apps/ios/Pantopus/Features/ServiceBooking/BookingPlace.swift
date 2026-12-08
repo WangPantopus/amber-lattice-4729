@@ -17,7 +17,7 @@ enum BookingPlace {
     }
 
     /// `usualSub` goes under a video or phone call's own line.
-    static func line(whereText: String?, ownerType: String?, mode: String?, detail: String?, usualSub: String) -> Line {
+    static func line(whereText: String?, ownerType: String?, mode: String?, detail: String?, usualSub: String?) -> Line {
         if let whereText { return Line(title: whereText, sub: nil, icon: .mapPin) }
         let isBusiness = ownerType?.lowercased() == "business"
         if isBusiness, !["phone", "video", "custom"].contains((mode ?? "").lowercased()) {
