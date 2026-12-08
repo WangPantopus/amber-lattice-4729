@@ -72,11 +72,16 @@ final class InviteeConfirmedViewModel {
         ["cancelled", "declined"].contains(booking?.status.lowercased() ?? "")
     }
 
+    /// Waiting to hear about a payment, not for the host to say yes.
+    private var awaitsPayment: Bool {
+        isPending && booking?.requiresApproval != true && response?.money != nil
+    }
+
     /// Never "You're booked" unless the server says so.
     var heroTitle: String {
         if isOff { return "This isn't booked" }
         guard isPending else { return "You're booked" }
-        return booking?.requiresApproval == true ? "Request sent" : "Almost there"
+        return awaitsPayment ? "Almost there" : "Request sent"
     }
 
     /// The success-hero variant, derived from the payment shape. Each carries its
@@ -94,9 +99,7 @@ final class InviteeConfirmedViewModel {
 
     var heroBody: String {
         if isOff { return "The time was let go. Pick a time again if you still want one." }
-        if isPending, booking?.requiresApproval != true {
-            return response?.money?.text ?? "We're waiting to hear that it's confirmed. Nothing more to do here."
-        }
+        if awaitsPayment { return response?.money?.text ?? "We're waiting to hear that your payment went through." }
         if let money = response?.money?.text, !isPending { return money }
         if isPending {
             return "The host reviews each request before it's confirmed. We'll email you the moment it's set."
