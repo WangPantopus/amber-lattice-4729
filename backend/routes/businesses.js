@@ -4777,7 +4777,7 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
       .is('archived_at', null)
       .order('created_at', { ascending: false })
       .limit(20);
-    const extraQueries = page !== 1 ? [] : [
+    const extraQueries = page !== 1 || !repliesEnabled ? [] : [
       alsoRead((query) => query.contains('post_metadata', { mentioned_business_ids: [businessId] })),
       ...(placeRefList.length ? [alsoRead((query) => query.in('place_ref', placeRefList))] : []),
       ...(commentMentionPostIds.length ? [alsoRead((query) => query.in('id', commentMentionPostIds.slice(0, 30)))] : []),
@@ -4826,10 +4826,13 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
     const verificationRequired = !acting.business.verified;
 
     res.json({
-      weekly_replies: weeklyReplies,
-      can_reply_as_business: canReplyAsBusiness,
-      verification_required: verificationRequired,
-      attachment_choices: canReplyAsBusiness ? attachmentChoices : null,
+      // With business replies off, the list is the one from before them.
+      ...(repliesEnabled ? {
+        weekly_replies: weeklyReplies,
+        can_reply_as_business: canReplyAsBusiness,
+        verification_required: verificationRequired,
+        attachment_choices: canReplyAsBusiness ? attachmentChoices : null,
+      } : {}),
       posts: readable.map((post) => {
         const { id, title, content, post_type, like_count, comment_count, created_at, user_id, creator } = post;
         const postMentions = Array.isArray(post.post_metadata?.mentioned_business_ids) ? post.post_metadata.mentioned_business_ids.map(String) : [];
@@ -4850,9 +4853,7 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
           created_at,
           user_id,
           creator: chatPersonRow(creator, people),
-          reply_basis: replyBasis,
-          already_replied: alreadyReplied,
-          can_reply: canReply,
+          ...(repliesEnabled ? { reply_basis: replyBasis, already_replied: alreadyReplied, can_reply: canReply } : {}),
         };
       }),
       pagination: {
