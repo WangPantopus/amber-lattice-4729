@@ -325,7 +325,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
           {draft.tax === null && hub?.switches.invoice_tips && <AddChip label="Sales tax" testId="quote-add-tax" onClick={() => openField('tax', { tax: '' })} />}
         </div>
 
-        {payoutsMissing && <PayoutsFirst businessId={businessId} text={preview?.payouts_text || 'A deposit is paid by card, and Stripe pays the business. You can send this quote now without the deposit.'} />}
+        {payoutsMissing && <PayoutsFirst businessId={businessId} text="A deposit is paid by card, and Stripe pays the business. You can also send this quote without one." />}
         {hasPrice && preview?.quote && !payoutsMissing && (
           <SenderLines quote={preview.quote} stale={previewing}
             extra={hasDeposit && !preview.deposit_error && preview.quote.deposit_text && preview.quote.balance_text
@@ -481,7 +481,7 @@ function FinalBill({ card, onClose, onSent }: FormProps & { card: businessQuotes
               </label>
             )}
             {payoutsMissing
-              ? <PayoutsFirst businessId={businessId} text={preview?.result.payouts_text || 'Customers pay by card, and Stripe pays the business.'} />
+              ? <PayoutsFirst businessId={businessId} text="Customers pay by card, and Stripe pays the business." />
               : preview?.result.quote && <SenderLines quote={preview.result.quote} stale={previewing} />}
           </>
         )}

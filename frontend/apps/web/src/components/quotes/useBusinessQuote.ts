@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { businessQuotes } from '@pantopus/api';
@@ -54,8 +54,18 @@ export function useBusinessQuoteCard(quoteId: string, embedded: Card | null, ver
     else if (version !== before.version) void queryClient.invalidateQueries({ queryKey: quoteCardKey(quoteId) });
   }, [quoteId, embedded, version, queryClient]);
 
-  // A date passing touches no message: an open quote past its day is read once more, and says Expired.
   const card = query.data;
+  // The final bill's own card, further down, learns nothing by itself when the bill is paid or given back somewhere else
+  // (the server touches only the quote's message): it is read again when the quote says its bill moved.
+  const bill = card?.balance_invoice_id ? `${card.balance_invoice_id} ${card.balance_state} ${card.state} ${card.detail_text}` : null;
+  const drawnBill = useRef(bill);
+  useEffect(() => {
+    if (drawnBill.current === bill) return;
+    drawnBill.current = bill;
+    if (bill) void queryClient.invalidateQueries({ queryKey: ['money', 'card', bill.split(' ')[0]] });
+  }, [bill, queryClient]);
+
+  // A date passing touches no message: an open quote past its day is read once more, and says Expired.
   const overdue = Boolean(card && card.state === 'sent' && Date.parse(card.expires_at) < Date.now());
   useEffect(() => {
     if (overdue) void queryClient.invalidateQueries({ queryKey: quoteCardKey(quoteId) });
