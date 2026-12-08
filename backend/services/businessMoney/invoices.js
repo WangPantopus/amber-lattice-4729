@@ -130,10 +130,12 @@ async function feeEstimate(businessId, soldType, basis, subtotal, taxCents) {
 /**
  * Whether the business may send this person a price or a bill: someone the recipient picker could offer, a person it
  * already knows, not just anyone whose id the sender has, not someone who has blocked it or the sender (or whom either
- * has blocked), and never someone on its own team. Someone who agreed to a job can be billed for it without being in the
- * picker: hiding from a business doesn't undo what they accepted. Throws when it can't be checked.
+ * has blocked), and never someone on its own team. Throws when it can't be checked.
+ *
+ * Someone who hid from the business isn't in the picker, but `agreed`: they accepted the job this bills, and hiding
+ * doesn't undo that; `asking`: a quote can go to one who has written to the business since.
  */
-async function mayBeSentTo(businessId, senderId, recipient, { agreed = false } = {}) {
+async function mayBeSentTo(businessId, senderId, recipient, { agreed = false, asking = false } = {}) {
   const { isBlocked } = require('../blockService');
   const [known, blockedByCrew, blockedBySender, insider] = await Promise.all([
     agreed || knownInvoiceRecipients(businessId, senderId, recipient.id).then((people) => people.size > 0),
@@ -141,7 +143,22 @@ async function mayBeSentTo(businessId, senderId, recipient, { agreed = false } =
     isBlocked(recipient.id, senderId),
     shared.isBusinessInsider(businessId, recipient.id),
   ]);
-  return !(!known || recipient.account_type === 'business' || blockedByCrew || blockedBySender || insider);
+  if (recipient.account_type === 'business' || blockedByCrew || blockedBySender || insider) return false;
+  return known || (asking && wroteSinceHiding(businessId, recipient.id));
+}
+
+/** Whether someone who hid from the business has written to it since. Throws when it can't be checked. */
+async function wroteSinceHiding(businessId, personId) {
+  const { data: record, error } = await supabaseAdmin.from('BusinessCustomer').select('hidden_at')
+    .eq('business_user_id', businessId).eq('user_id', personId).maybeSingle();
+  if (error) throw error;
+  if (!record?.hidden_at) return false;
+  const { data: wrote, error: wroteError } = await supabaseAdmin.from('ChatMessage')
+    .select('id, room:room_id!inner(type, member:ChatParticipant!inner(user_id))')
+    .eq('user_id', personId).neq('type', 'system').gt('created_at', record.hidden_at)
+    .eq('room.type', 'direct').eq('room.member.user_id', businessId).limit(1);
+  if (wroteError) throw wroteError;
+  return wrote.length > 0;
 }
 
 /** The account an invoice or quote is for: { id, name, username, account_type }, or null. */
