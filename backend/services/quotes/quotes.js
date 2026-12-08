@@ -460,7 +460,9 @@ const UNABLE_TO_ACCEPT = () => fail(422, 'UNABLE_TO_QUOTE', "You can't accept th
 /** Whether these two may still deal with each other: no block either way, and the customer isn't on the team. */
 async function checkCustomer(quote) {
   const [blocked, insider] = await Promise.all([
-    require('../blockService').isBlocked(quote.customer_user_id, quote.business_user_id),
+    // The invoice rail asks this too, and knows a refusal by its statusCode.
+    require('../blockService').isBlocked(quote.customer_user_id, quote.business_user_id)
+      .catch((err) => { throw fail(503, err.code, "Couldn't check this right now. Please try again."); }),
     shared.isBusinessInsider(quote.business_user_id, quote.customer_user_id),
   ]);
   if (blocked || insider) throw UNABLE_TO_ACCEPT();
@@ -531,8 +533,33 @@ async function checkDepositCapture(invoice) {
   const open = quote?.status === 'sent' && Date.parse(quote.expires_at) + LATE_DEPOSIT_MS > Date.now();
   if (!open) {
     const refusal = closedError(!quote ? 'withdrawn' : quote.status === 'sent' ? 'expired' : quote.status, invoice.quote_id, 'customer');
-    throw Object.assign(refusal, { captureRefused: true, message: `${refusal.message} Your card was not charged.` });
+    throw Object.assign(refusal, { captureRefused: true });
   }
+}
+
+/**
+ * The answer to a customer whose deposit was called off while they were paying it: what became of the quote, and of their
+ * money. "You weren't charged" only when there is no payment, or its hold is let go: nothing can take it after that.
+ */
+async function depositCalledOff(invoice) {
+  const [quote, business, payment] = await Promise.all([
+    readQuote(invoice.quote_id).catch(() => null),
+    invoicePayments.businessNameOf(invoice.business_user_id).then((name) => name.replace(/^the business$/, 'The business')),
+    invoice.payment_id ? invoicePayments.readPayment(invoice.payment_id) : null,
+  ]);
+  const free = !payment || payment.payment_status === 'canceled';
+  // Only too late: the payment may still be let go, or have gone through in another's hands.
+  if (invoice.status !== 'void' && !free) return fail(409, 'PAYMENT_NOT_COMPLETE', "This payment hasn't gone through yet.");
+  const expired = quote?.status === 'sent' && Date.parse(quote.expires_at) <= Date.now();
+  const what = quote?.status === 'withdrawn' ? `${business} ${quote.accepted_at ? 'cancelled this job' : 'withdrew this quote'}.`
+    : quote?.status === 'replaced' ? `${business} changed this quote.`
+      : quote?.status === 'declined' ? 'You declined this quote.'
+        : expired ? 'This quote has expired.' : 'This payment was cancelled.';
+  // An accepted quote's deposit may have been paid another time: this payment says nothing of that one.
+  const taken = free ? (['accepted', 'done'].includes(quote?.status) ? '' : " You weren't charged.")
+    : payment.payment_status === 'refunded_full' ? ` Your ${money(payment.amount_total)} was refunded.`
+      : " If your card was charged, you'll get it all back.";
+  return fail(400, invoice.status === 'void' ? 'INVOICE_VOID' : 'PAYMENT_REFUSED', `${what}${taken}`);
 }
 
 /** Who brought the customer, for a quote's final bill: what its deposit was charged at, or null when there was none. */
@@ -687,5 +714,5 @@ async function markDone({ businessId, quoteId, actorId }) {
 
 module.exports = {
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
-  checkDepositPayable, checkDepositCapture, feeBasisOf, onInvoicePaid,
+  checkDepositPayable, checkDepositCapture, depositCalledOff, feeBasisOf, onInvoicePaid,
 };
