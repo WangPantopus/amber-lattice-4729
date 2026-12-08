@@ -97,6 +97,7 @@ const {
 } = require('../services/businessClaim/internalEmail');
 const { trustFor } = require('../services/businessClaim/trust');
 const { withoutServerKeys, keepServerKeys } = require('../services/businessClaim/attributes');
+const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
 
 
@@ -3971,23 +3972,14 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
     const offset = (page - 1) * limit;
     const ratingFilter = req.query.rating ? parseInt(req.query.rating) : null;
 
-    // For sole_proprietor: include reviews from personal gigs (reviewee_id = personal_user_id)
-    const { data: bizProfile } = await supabaseAdmin
-      .from('BusinessProfile')
-      .select('personal_user_id')
-      .eq('business_user_id', businessId)
-      .single();
-
-    const revieweeIds = [businessId];
-    if (bizProfile?.personal_user_id) {
-      revieweeIds.push(bizProfile.personal_user_id);
-    }
-
+    // The business's own reviews, as its customers see them: the list, the average and the stars agree. (An owner's
+    // personal task reviews are on their own profile, never here: they are not the business's to show or answer.)
     let query = supabaseAdmin
       .from('Review')
-      .select('*', { count: 'exact' })
-      .in('reviewee_id', revieweeIds)
+      .select(REVIEW_COLUMNS, { count: 'exact' })
+      .eq('reviewee_id', businessId)
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .range(offset, offset + limit - 1);
 
     if (ratingFilter && ratingFilter >= 1 && ratingFilter <= 5) {
