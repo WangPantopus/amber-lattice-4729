@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling._shared
 
+import app.pantopus.android.data.api.models.scheduling.ManageActions
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.parseInstant
 import java.time.Instant
@@ -17,25 +18,21 @@ data class CancelRefund(
 )
 
 /** Null where there's no money to speak of, or it can't be cancelled. */
-fun ManageBookingResponse.cancelRefund(): CancelRefund? {
-    val actions = actions?.takeIf { it.canCancel == true } ?: return null
-    val back = actions.refundEstimateCents
-    if (page?.ownerType == OWNER_BUSINESS) {
-        val said = actions.cancelText?.takeIf { it.isNotBlank() }
-        if (said == null && back == null) return null
-        val stillFree = parseInstant(actions.freeCancelUntil)?.isAfter(Instant.now()) == true
-        return CancelRefund(text = said, isFree = stillFree, isNone = (back ?: 0) <= 0)
-    }
-    val paid = payment?.amountTotal?.takeIf { it > 0 && back != null } ?: return null
-    return refundOf(back ?: 0, paid, payment?.currency)
+fun ManageBookingResponse.cancelRefund(): CancelRefund? =
+    actions?.takeIf { it.canCancel == true }?.let { if (page?.ownerType == OWNER_BUSINESS) businessRefund(it) else ownRefund(it) }
+
+private fun businessRefund(actions: ManageActions): CancelRefund? {
+    val said = actions.cancelText?.takeIf { it.isNotBlank() }
+    if (said == null && actions.refundEstimateCents == null) return null
+    val stillFree = parseInstant(actions.freeCancelUntil)?.isAfter(Instant.now()) == true
+    return CancelRefund(text = said, isFree = stillFree, isNone = (actions.refundEstimateCents ?: 0) <= 0)
 }
 
-/** A person's or a home's booking, whose own words are the app's. */
-private fun refundOf(
-    back: Int,
-    paid: Int,
-    currency: String?,
-): CancelRefund {
+/** A person's or a home's booking, where the words are the app's. */
+private fun ManageBookingResponse.ownRefund(actions: ManageActions): CancelRefund? {
+    val back = actions.refundEstimateCents ?: return null
+    val paid = payment?.amountTotal?.takeIf { it > 0 } ?: return null
+    val currency = payment?.currency
     val all = MoneyAndFlag.formatPrice(paid, currency)
     val text =
         when {

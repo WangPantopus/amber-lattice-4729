@@ -223,8 +223,7 @@ class ManageBookingViewModel
                 locationSub = location?.sub,
                 inviteeName = booking.inviteeName,
                 cancelReason = booking.cancelReason?.takeIf { status == ManageStatus.Cancelled && it.isNotBlank() },
-                cancelledMoneyText =
-                    response.cancellationPayment?.message?.takeIf { status == ManageStatus.Cancelled && it.isNotBlank() },
+                cancelledMoneyText = cancelledMoneyText(response, status),
                 cancellationPolicy = CancellationRefundPolicyViewModel.policySentence(page?.cancellationPolicy),
                 pageSlug = page?.slug,
                 canReschedule = canReschedule,
@@ -237,6 +236,11 @@ class ManageBookingViewModel
                 payNowText = response.money?.payNowText?.takeIf { it.isNotBlank() },
             )
         }
+
+        private fun cancelledMoneyText(
+            response: ManageBookingResponse,
+            status: ManageStatus,
+        ): String? = response.cancellationPayment?.message?.takeIf { status == ManageStatus.Cancelled && it.isNotBlank() }
 
         private fun resolveStatus(
             status: String?,
