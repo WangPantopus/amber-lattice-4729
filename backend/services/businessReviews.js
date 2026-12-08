@@ -8,7 +8,7 @@
  *    review a job, one a person and business in 30 days, within 60 days, never the business's own team, across a
  *    block, or after a full refund or a dispute. "Paid customer" comes from the captured payment there; nothing a
  *    client sends reaches it.
- *  - No reader ever gets the invoice or booking behind a review (REVIEW_COLUMNS), so nobody can tie one to a bill.
+ *  - No reader ever gets the invoice or booking behind a review (utils/reviewColumns.js), so nobody can tie one to a bill.
  *  - A business's rating is its account's average_rating and review_count, kept by the database as reviews come and
  *    go (update_user_rating): every page that shows a rating shows that one.
  */
@@ -17,10 +17,6 @@ const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { money } = require('./businessMoney/shared');
-
-// What anyone may read of a review. Never `*`: the row holds the invoice or booking it is about.
-const REVIEW_COLUMNS = 'id, gig_id, source, reviewer_id, reviewee_id, rating, comment, media_urls, owner_response, '
-  + 'owner_responded_at, paid_customer, created_at, updated_at';
 
 // The sources a review can be posted for besides a task: the body's field → the source's name.
 const SOURCES = { invoice_id: 'invoice', booking_id: 'booking' };
@@ -225,4 +221,4 @@ async function report({ reviewId, reporterId, reason, details }) {
   };
 }
 
-module.exports = { REVIEW_COLUMNS, SOURCES, create, eligible, notifyReceived, sendNudges, summary, report };
+module.exports = { SOURCES, create, eligible, notifyReceived, sendNudges, summary, report };

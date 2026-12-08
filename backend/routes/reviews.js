@@ -16,6 +16,7 @@ const businessReviews = require('../services/businessReviews');
 const blockService = require('../services/blockService');
 const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
+const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
 const {
   hydrateListingCreatorIdentities,
   serializeTaskPerson,
@@ -256,7 +257,7 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
       // Fallback: simpler query without join
       const { data: fallbackRows, error: fallbackErr } = await supabaseAdmin
         .from('Review')
-        .select(businessReviews.REVIEW_COLUMNS)
+        .select(REVIEW_COLUMNS)
         .eq('reviewee_id', userId)
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
@@ -369,7 +370,7 @@ router.get('/gig/:gigId', async (req, res) => {
 
     const { data: reviews, error } = await supabaseAdmin
       .from('Review')
-      .select(businessReviews.REVIEW_COLUMNS)
+      .select(REVIEW_COLUMNS)
       .eq('gig_id', gigId)
       .order('created_at', { ascending: false });
 

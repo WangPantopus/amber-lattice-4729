@@ -4138,7 +4138,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
   let reviewCount = 0;
 
   try {
-    const { REVIEW_COLUMNS } = require('../services/businessReviews');
+    const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
     const [{ data: reviewRows, count: revCount }, blocked] = await Promise.all([
       supabaseAdmin
         .from('Review')

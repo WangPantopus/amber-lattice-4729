@@ -98,6 +98,7 @@ const {
 const { trustFor } = require('../services/businessClaim/trust');
 const { withoutServerKeys, keepServerKeys } = require('../services/businessClaim/attributes');
 const businessReviews = require('../services/businessReviews');
+const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
 
 
@@ -3976,7 +3977,7 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
     // personal task reviews are on their own profile, never here: they are not the business's to show or answer.)
     let query = supabaseAdmin
       .from('Review')
-      .select(businessReviews.REVIEW_COLUMNS, { count: 'exact' })
+      .select(REVIEW_COLUMNS, { count: 'exact' })
       .eq('reviewee_id', businessId)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
