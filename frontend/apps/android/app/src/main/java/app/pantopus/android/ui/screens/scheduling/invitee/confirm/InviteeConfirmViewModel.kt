@@ -374,7 +374,7 @@ class InviteeConfirmViewModel
         private fun paymentAnswered(answer: BookingPaymentConfirmedDto) {
             val status = answer.booking.status
             when {
-                status in LET_GO_STATUSES -> letGo()
+                status in LET_GO_STATUSES -> letGo(openBooking = _state.value.manageToken.takeIf { answer.paid })
                 answer.paid && status in setOf(STATUS_PENDING, STATUS_CONFIRMED) -> paymentConfirmed(pending = status == STATUS_PENDING)
                 else -> _state.update { it.copy(submitting = false, errorMessage = CANNOT_CHECK) }
             }
@@ -390,7 +390,7 @@ class InviteeConfirmViewModel
         }
 
         /** They took too long and the time was let go: another one is picked, as when its hold runs out. */
-        private fun letGo() =
+        private fun letGo(openBooking: String? = null) =
             _state.update {
                 it.copy(
                     step = ConfirmStep.Review,
@@ -400,8 +400,11 @@ class InviteeConfirmViewModel
                     paymentTaken = false,
                     submitting = false,
                     errorMessage = TOO_LATE,
+                    openBooking = openBooking,
                 )
             }
+
+        fun bookingOpened() = _state.update { it.copy(openBooking = null) }
 
         private fun paymentConfirmed(pending: Boolean) {
             val eventType = args?.eventType ?: return
