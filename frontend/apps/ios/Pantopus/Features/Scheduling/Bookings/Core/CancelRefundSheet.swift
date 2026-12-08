@@ -62,6 +62,24 @@ final class CancelRefundViewModel {
         booking.ownerType == "business" || owner.businessIdValue != nil
     }
 
+    /// Reasons a business gives its customer.
+    var reasons: [CancelReason] {
+        isBusiness ? [.changedPlans, .emergency, .other] : CancelReason.allCases
+    }
+
+    /// Whoever booked it with the business, by first name.
+    private var customer: String? {
+        isBusiness ? booking.inviteeName?.split(separator: " ").first.map(String.init) : nil
+    }
+
+    var notePlaceholder: String {
+        customer.map { "Note to \($0) (optional)" } ?? "Note to the other party (optional)"
+    }
+
+    var toldText: String {
+        customer.map { "We've told \($0)." } ?? "The invitee has been notified."
+    }
+
     /// From a list, what cancelling gives back isn't known yet.
     func readCancelText() async {
         guard isBusiness, cancelText == nil, !alreadyCancelled else { return }
@@ -241,7 +259,7 @@ struct CancelRefundSheet: View {
                     if viewModel.refundFailed, let error = viewModel.error { inlineError(error) }
                     reasonSection($viewModel.reason, otherDetail: $viewModel.otherDetail)
                     BookingNoteField(
-                        placeholder: "Note to the other party (optional)",
+                        placeholder: viewModel.notePlaceholder,
                         text: $viewModel.note,
                         accessibilityID: "scheduling.cancel.note"
                     )
@@ -262,7 +280,7 @@ struct CancelRefundSheet: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Text("Reason", style: .overline)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            ReasonChipRow(reasons: CancelReason.allCases, label: { $0.label }, selected: selection)
+            ReasonChipRow(reasons: viewModel.reasons, label: { $0.label }, selected: selection)
             if selection.wrappedValue == .other {
                 BookingNoteField(
                     placeholder: "Tell us what happened",
@@ -441,7 +459,7 @@ struct CancelRefundSheet: View {
             }
             return "No refund was due per your cancellation policy. The invitee has been notified."
         }
-        return [viewModel.cancelText, "The invitee has been notified."].compactMap { $0 }.joined(separator: " ")
+        return [viewModel.cancelText, viewModel.toldText].compactMap { $0 }.joined(separator: " ")
     }
 }
 

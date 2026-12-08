@@ -12,7 +12,6 @@
 
 import SwiftUI
 
-// swiftlint:disable:next type_body_length
 struct InviteeReviewConfirmView: View {
     @State private var viewModel: InviteeReviewConfirmViewModel
     @Environment(\.dismiss) private var dismiss
@@ -68,7 +67,7 @@ struct InviteeReviewConfirmView: View {
                     }
                     if viewModel.asksApproval { approvalLine }
                     if viewModel.showsPaidSurfaces { refund }
-                    if viewModel.showsPaidSurfaces { paymentSection }
+                    if viewModel.showsPaidSurfaces { securedLine }
                     if viewModel.needsDetails { needDetailsNote }
                 }
                 .opacity(viewModel.state == .confirming ? 0.85 : 1)
@@ -243,44 +242,14 @@ struct InviteeReviewConfirmView: View {
 
     // MARK: - Payment
 
-    private var paymentSection: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            ConfirmOverline("Payment")
-            HStack(spacing: Spacing.s3) {
-                Icon(.creditCard, size: 16, strokeWidth: 2.1, color: viewModel.accent)
-                    .frame(width: 30, height: 30)
-                    .background(DiscoveryTheme.accentBg(forOwnerType: viewModel.page?.ownerType))
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Payment method")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                    Text("Choose a card or Apple Pay")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: Spacing.s0)
-                Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
-            }
-            .padding(Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .fill(Theme.Color.appSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                            .strokeBorder(Theme.Color.primary200, lineWidth: 1.5)
-                    )
-            )
-            HStack(spacing: Spacing.s1) {
-                Icon(.lock, size: 12, color: Theme.Color.appTextMuted)
-                Text("Payments secured by Stripe")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.Color.appTextMuted)
-            }
-            .frame(maxWidth: .infinity)
+    private var securedLine: some View {
+        HStack(spacing: Spacing.s1) {
+            Icon(.lock, size: 12, color: Theme.Color.appTextMuted)
+            Text("Payments secured by Stripe")
+                .font(.system(size: 10.5))
+                .foregroundStyle(Theme.Color.appTextMuted)
         }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Banners / states

@@ -140,9 +140,14 @@ final class InviteeManageBookingViewModel {
         lifecycle == .confirmed || lifecycle == .pending
     }
 
-    /// What a booking that isn't confirmed waits for.
-    var pendingLine: String {
-        if response?.money?.payNowText != nil { return "Not paid yet." }
+    /// The business or the person has to say yes first.
+    var isRequest: Bool {
+        lifecycle == .pending && response?.asksApproval == true
+    }
+
+    /// What a booking that isn't confirmed waits for; its Pay says it for one that isn't paid.
+    var pendingLine: String? {
+        guard response?.money?.payNowText == nil else { return nil }
         return response?.asksApproval == true ? "Waiting for \(page?.businessName ?? "the host") to confirm." : "Not confirmed yet."
     }
 

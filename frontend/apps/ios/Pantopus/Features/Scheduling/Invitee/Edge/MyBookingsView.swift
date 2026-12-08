@@ -221,12 +221,18 @@ struct MyBookingsView: View {
         .accessibilityElement(children: .contain)
     }
 
+    @ViewBuilder
     private func payFooter(_ money: BookingMoneyDTO, of booking: BookingDTO) -> some View {
-        BookingPayFooter(
-            money: money,
-            identifier: "scheduling.myBookings.pay.\(booking.id)",
-            payNow: money.payNow == nil ? nil : { Task { await viewModel.payNow(booking) } }
-        )
+        let identifier = "scheduling.myBookings.pay.\(booking.id)"
+        if money.payNow == nil {
+            BookingPayFooter(money: money, identifier: identifier)
+        } else {
+            BookingPayFooter(money: money, identifier: identifier) { startPaying(booking) }
+        }
+    }
+
+    private func startPaying(_ booking: BookingDTO) {
+        Task { await viewModel.payNow(booking) }
     }
 
     /// Status pill with a local "Approve pending" label for the pending-approval
