@@ -72,6 +72,7 @@ data class BookingDetailData(
     val canReschedule: Boolean,
     val canReassign: Boolean,
     val canCancel: Boolean,
+    val canMarkNoShow: Boolean = false,
     val participant: BookingParticipantDto? = null,
     /** "$60.00 deposit paid · $160.00 to collect", from the server (Wave C). */
     val moneyText: String? = null,
@@ -85,7 +86,7 @@ data class BookingDetailData(
     val isActive: Boolean get() = status == BookingStatus.Pending || status == BookingStatus.Confirmed
 
     /** Whether anything is in the "More actions" menu. */
-    val hasMenu: Boolean get() = canDecline || canReschedule || canReassign || canCancel
+    val hasMenu: Boolean get() = canDecline || canReschedule || canReassign || canCancel || canMarkNoShow
 }
 
 data class BookingRsvpUiState(val busy: Boolean = false, val error: String? = null)
@@ -198,6 +199,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         canReassign = isActive && pillar != SchedulingPillar.Personal && allows { reassign },
         // A request is declined; one that only waits to be paid for is cancelled.
         canCancel = (status == BookingStatus.Confirmed && allows { cancel }) || waitsForPayment(),
+        canMarkNoShow = participant == null && actions?.noShow == true,
         participant = participant,
         moneyText = moneyText(),
         cancelText = cancelText?.takeIf { it.isNotBlank() },

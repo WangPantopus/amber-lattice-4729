@@ -69,6 +69,7 @@ import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSh
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
+import app.pantopus.android.ui.screens.scheduling.bookings_extra.NoShowSheet
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -102,6 +103,7 @@ fun BookingDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val approveDecline by viewModel.approveDecline.collectAsStateWithLifecycle()
+    val noShow by viewModel.noShow.collectAsStateWithLifecycle()
     val rsvp by viewModel.rsvp.collectAsStateWithLifecycle()
     val reschedule by rescheduleViewModel.state.collectAsStateWithLifecycle()
     val rescheduleCommitted by rescheduleViewModel.committed.collectAsStateWithLifecycle()
@@ -169,6 +171,7 @@ fun BookingDetailScreen(
                         d.endUtc,
                         d.canReassign,
                         reassignOnly = false,
+                        currentHostId = d.assignedUserId,
                     )
                 },
                 onReassign = { d ->
@@ -179,6 +182,7 @@ fun BookingDetailScreen(
                         d.endUtc,
                         allowReassign = true,
                         reassignOnly = true,
+                        currentHostId = d.assignedUserId,
                     )
                 },
                 onCancel = { d ->
@@ -196,6 +200,7 @@ fun BookingDetailScreen(
                     )
                 },
                 onDecline = viewModel::openDecline,
+                onNoShow = viewModel::openNoShow,
             )
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (val s = state) {
@@ -237,6 +242,7 @@ fun BookingDetailScreen(
                             data.endUtc,
                             data.canReassign,
                             reassignOnly = false,
+                            currentHostId = data.assignedUserId,
                         )
                     },
                 )
@@ -257,6 +263,17 @@ fun BookingDetailScreen(
             },
             onOpenPayouts = { onNavigate(SchedulingRoutes.businessPayments(viewModel.businessId)) },
             onNotice = viewModel::showToast,
+        )
+    }
+    noShow?.let { asked ->
+        NoShowSheet(
+            state = asked,
+            onToggle = {},
+            onNoteChange = {},
+            onConfirm = viewModel::confirmNoShow,
+            onDismiss = viewModel::dismissNoShow,
+            body = "${data?.requesterName ?: "They"} didn't come. You can still message them.",
+            keepLabel = "Not now",
         )
     }
     approveDecline?.let { sheet ->
@@ -324,6 +341,7 @@ private fun DetailTopBar(
     onReassign: (BookingDetailData) -> Unit,
     onCancel: (BookingDetailData) -> Unit,
     onDecline: () -> Unit,
+    onNoShow: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
@@ -388,6 +406,12 @@ private fun DetailTopBar(
                         MenuItem(PantopusIcon.UserCheck, "Reassign") {
                             menuOpen = false
                             onReassign(data)
+                        }
+                    }
+                    if (data.canMarkNoShow) {
+                        MenuItem(PantopusIcon.UserX, "Mark no-show", danger = true) {
+                            menuOpen = false
+                            onNoShow()
                         }
                     }
                     if (data.canCancel) {

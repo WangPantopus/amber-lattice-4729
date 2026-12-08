@@ -38,6 +38,8 @@ data class BookingActionsDto(
     val reschedule: Boolean? = null,
     val reassign: Boolean? = null,
     val cancel: Boolean? = null,
+    /** Once it has started, the job that marks visits done having done so or not. */
+    @Json(name = "no_show") val noShow: Boolean? = null,
     @Json(name = "collect_balance") val collectBalance: Boolean? = null,
     /** The guest has no account to bill: they're sent a payment link instead. Never true with the other. */
     @Json(name = "pay_link") val payLink: Boolean? = null,
