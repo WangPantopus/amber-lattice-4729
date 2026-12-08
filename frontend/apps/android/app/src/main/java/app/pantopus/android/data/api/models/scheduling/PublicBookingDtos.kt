@@ -53,6 +53,8 @@ data class PublicEventTypeView(
     @Json(name = "pay_now_text") val payNowText: String? = null,
     /** What is left to pay after; null: nothing. */
     @Json(name = "balance_text") val balanceText: String? = null,
+    /** "$60.00 deposit now, $160.00 after". */
+    @Json(name = "pay_text") val payText: String? = null,
     /** Where a business does it, in words ("They come to you"). */
     @Json(name = "where_text") val whereText: String? = null,
     /** It's done at the customer's: booking asks where that is. */

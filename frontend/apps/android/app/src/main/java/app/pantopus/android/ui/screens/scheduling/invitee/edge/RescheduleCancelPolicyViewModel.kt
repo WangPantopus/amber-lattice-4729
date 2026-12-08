@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.scheduling.ManageActions
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -39,6 +40,7 @@ class RescheduleCancelPolicyViewModel
     constructor(
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
+        private val auth: AuthRepository? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<ManageUiState>(ManageUiState.Loading)
         val state: StateFlow<ManageUiState> = _state.asStateFlow()
@@ -62,11 +64,19 @@ class RescheduleCancelPolicyViewModel
             load()
         }
 
+        /** Signed in, it's read as that person: the address they gave is only for them. */
+        private suspend fun readBooking(): NetworkResult<ManageBookingResponse> =
+            if (auth?.state?.value is AuthRepository.State.SignedIn) {
+                repo.getManageBookingSignedIn(token)
+            } else {
+                repo.publicGetManageBooking(token)
+            }
+
         fun load() {
             viewModelScope.launch {
                 _state.value = ManageUiState.Loading
                 _state.value =
-                    when (val r = repo.publicGetManageBooking(token)) {
+                    when (val r = readBooking()) {
                         is NetworkResult.Success -> mapLoaded(r.data)
                         is NetworkResult.Failure -> {
                             when (val decoded = errors.decode(r.error, notFoundAs = SchedulingError.Expired)) {
@@ -238,7 +248,8 @@ class RescheduleCancelPolicyViewModel
                 hasPayment = payment != null,
                 startUtc = booking.startAt,
                 endUtc = booking.endAt,
-                location = booking.locationDetail,
+                location = whereText?.takeIf { it.isNotBlank() } ?: booking.locationDetail,
+                facts = listOfNotNull(whereText, money?.text).filter { it.isNotBlank() },
                 timezone = booking.inviteeTimezone,
                 proposedWhenLabel = booking.previousStartAt?.let { formatWhenRange(booking.startAt, booking.endAt, zone) },
             )
@@ -292,6 +303,8 @@ data class ManageView(
     val startUtc: String?,
     val endUtc: String?,
     val location: String?,
+    /** A business's booking in the server's words (Wave C): where it is, and its money. */
+    val facts: List<String> = emptyList(),
     val timezone: String?,
     val proposedWhenLabel: String?,
 )

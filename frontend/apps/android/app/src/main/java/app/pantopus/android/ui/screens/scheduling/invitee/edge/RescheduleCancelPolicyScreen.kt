@@ -174,6 +174,7 @@ fun ManageContent(
                 whenLabel = view.whenLabel,
                 tzLabel = view.tzLabel,
             )
+            view.facts.forEach { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.appText) }
             val note = policyNote(mode, view)
             PolicyNoteCard(tone = note.tone, icon = note.icon, title = note.title, body = note.body, still = note.still)
 

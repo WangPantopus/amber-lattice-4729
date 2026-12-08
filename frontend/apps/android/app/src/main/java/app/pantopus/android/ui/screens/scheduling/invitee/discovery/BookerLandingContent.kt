@@ -301,8 +301,9 @@ fun EventTypeRow(
                     )
                     Text(text = row.durationLabel, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
                 }
-                ModeChip(icon = row.locationIcon, label = row.locationLabel)
+                if (row.facts.isEmpty()) ModeChip(icon = row.locationIcon, label = row.locationLabel)
             }
+            row.facts.forEach { Text(text = it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
         }
         PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextMuted)
     }

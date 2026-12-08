@@ -66,6 +66,7 @@ fun ReviewConfirmBody(
             whenLabel = ConfirmUtils.formatSlotRange(state.slotStartUtc, state.slotEndUtc, state.tz),
             tzLabel = ConfirmUtils.tzChipLabel(state.tz, state.slotStartUtc),
             inviteeName = "${state.values.firstName} ${state.values.lastName}".trim(),
+            address = state.values.address.trim().takeIf { args.eventType.addressNeeded == true && it.isNotEmpty() },
             guests = state.values.guests.map { it.trim() }.filter { it.isNotEmpty() },
             answers = answers,
             answersExpanded = answersExpanded,
@@ -98,6 +99,8 @@ private fun ReviewSummaryCard(
     whenLabel: String,
     tzLabel: String,
     inviteeName: String,
+    /** Where the customer said it is. */
+    address: String?,
     guests: List<String>,
     answers: List<Pair<String, String>>,
     answersExpanded: Boolean,
@@ -136,7 +139,7 @@ private fun ReviewSummaryCard(
                     fontWeight = FontWeight.SemiBold,
                     color = PantopusColors.appText,
                 )
-                place.sub?.let { Text(text = it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
+                (address ?: place.sub)?.let { Text(text = it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
             }
         }
         SummaryDetailRow(icon = PantopusIcon.Users, divider = answers.isNotEmpty()) {
@@ -294,8 +297,11 @@ private fun RefundLine(
 ) {
     // Spec RefundLink: a shield-check + summary sentence + a primary-accent
     // "Refund policy" link that opens the cancellation-policy detail.
+    // A business that hasn't said what it does about cancelling gets nothing promised for it.
     val summary =
-        args.cancellationPolicy?.takeIf { it.isNotBlank() } ?: "Free cancellation up to 24h before."
+        args.cancellationPolicy?.takeIf { it.isNotBlank() }
+            ?: "Free cancellation up to 24h before.".takeIf { args.ownerType != ConfirmUtils.OWNER_BUSINESS }
+            ?: return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
         PantopusIconImage(icon = PantopusIcon.ShieldCheck, contentDescription = null, size = 13.dp, tint = PantopusColors.appTextMuted)
         Row(modifier = Modifier.weight(1f)) {
@@ -340,7 +346,7 @@ private fun PaymentMethodButton(accent: androidx.compose.ui.graphics.Color) {
                 fontWeight = FontWeight.SemiBold,
                 color = PantopusColors.appText,
             )
-            Text(text = "Choose a card or Apple Pay", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+            Text(text = "Choose a card or Google Pay", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
         }
         PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 15.dp, tint = PantopusColors.appTextMuted)
     }
