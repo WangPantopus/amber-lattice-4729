@@ -101,6 +101,8 @@ internal fun ChatMoneyCard.chipVariant(): StatusChipVariant =
 internal fun ChatMoneyCardRow(
     model: ChatMoneyCard,
     actions: ChatMoneyCardActions,
+    /** Drawn inside the card, under everything else ("How was it?", Wave C). */
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val card = model.card
     // A person's Pay is the payer's own message: it sits on their side, as their sent bubbles do.
@@ -224,6 +226,7 @@ internal fun ChatMoneyCardRow(
                     }
                 }
             }
+            footer?.invoke()
             ListBusinessOffer(card = card, onListBusiness = actions.onListBusiness)
         }
     }

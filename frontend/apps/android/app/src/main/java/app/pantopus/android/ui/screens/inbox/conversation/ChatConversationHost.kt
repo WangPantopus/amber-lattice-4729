@@ -56,6 +56,7 @@ fun ChatConversationHost(
     aiConversationId: String? = null,
     aiOpening: String? = null,
     sharedFile: File? = null,
+    draftText: String? = null,
     /** The person chat's "Send a Christmas card": the card flow with them chosen (user id, name); null leaves it out. */
     onSendCard: ((userId: String, name: String) -> Unit)? = null,
     /** "Set up payouts" in a business chat's send sheet: the business's Payments screen (business id). */
@@ -89,6 +90,7 @@ fun ChatConversationHost(
                 aiConversationId = aiConversationId,
                 aiOpening = aiOpening,
                 sharedFile = sharedFile,
+                draftText = draftText,
             ),
         chrome = chrome,
         onBack = onBack,

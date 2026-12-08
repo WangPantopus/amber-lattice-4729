@@ -30,7 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -47,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,14 +58,22 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.businesses.money.BookingPayLink
+import app.pantopus.android.ui.screens.businesses.money.SendMoneySheet
+import app.pantopus.android.ui.screens.businesses.money.SendMoneyViewModel
 import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSheet
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.delay
 
 object BookingDetailTags {
     const val SCREEN = "bookingDetail"
@@ -72,17 +83,18 @@ object BookingDetailTags {
     const val CANCEL = "bookingDetailCancel"
     const val REASSIGN = "bookingDetailReassign"
     const val MESSAGE = "bookingDetailMessage"
-    const val FOLLOW_UP = "bookingDetailFollowUp"
-    const val REBOOK = "bookingDetailRebook"
-    const val SEND_REBOOK = "bookingDetailSendRebook"
+    const val REQUESTER_MESSAGE = "bookingDetailRequesterMessage"
     const val CONFLICT_BANNER = "bookingDetailConflictBanner"
 }
+
+private const val TOAST_MS = 2_400L
 
 @Composable
 fun BookingDetailScreen(
     bookingId: String,
     onBack: () -> Unit = {},
     onNavigate: (String) -> Unit = {},
+    onOpenChat: (BookingChat) -> Unit = {},
     viewModel: BookingDetailViewModel = hiltViewModel(),
     rescheduleViewModel: RescheduleReassignViewModel = hiltViewModel(),
     cancelViewModel: CancelRefundViewModel = hiltViewModel(),
@@ -94,6 +106,20 @@ fun BookingDetailScreen(
     val rescheduleCommitted by rescheduleViewModel.committed.collectAsStateWithLifecycle()
     val cancel by cancelViewModel.state.collectAsStateWithLifecycle()
     val cancelCommitted by cancelViewModel.committed.collectAsStateWithLifecycle()
+    val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val openChat by viewModel.openChat.collectAsStateWithLifecycle()
+    LaunchedEffect(toast) {
+        toast?.let {
+            delay(toastDurationMillis(it, minimumMillis = TOAST_MS))
+            viewModel.toastConsumed()
+        }
+    }
+    LaunchedEffect(openChat) {
+        openChat?.let {
+            viewModel.openChatConsumed()
+            onOpenChat(it)
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -116,6 +142,7 @@ fun BookingDetailScreen(
     }
 
     val data = (state as? BookingDetailUiState.Loaded)?.data
+    var payLink by remember { mutableStateOf<BookingPayLink?>(null) }
     LaunchedEffect(data == null, data?.participant != null) {
         if (data == null || data.participant != null) {
             rescheduleViewModel.dismiss()
@@ -157,8 +184,9 @@ fun BookingDetailScreen(
                     cancelViewModel.open(
                         d.owner,
                         d.pillar,
-                        "${d.eventName} · ${d.requesterName} · ${d.whenRange}",
-                        hasPayment = d.hasPayment,
+                        listOfNotNull("${d.eventName} · ${d.requesterName} · ${d.whenRange}", d.cancelText).joinToString("\n"),
+                        // A business that cancels gives everything back; the server's line above says how much.
+                        hasPayment = d.hasPayment && d.cancelText == null,
                         creditRedeemed = d.creditRedeemed,
                         alreadyCancelled =
                             d.status == BookingStatus.Cancelled ||
@@ -183,7 +211,12 @@ fun BookingDetailScreen(
                             tint = PantopusColors.errorBg,
                             accent = PantopusColors.error,
                         )
-                    is BookingDetailUiState.Loaded -> DetailContent(s.data, rsvp, viewModel::respond)
+                    is BookingDetailUiState.Loaded -> {
+                        val collecting by viewModel.collecting.collectAsStateWithLifecycle()
+                        DetailContent(s.data, rsvp, viewModel::respond, viewModel::messageCustomer) {
+                            BookingMoneyCard(s.data, collecting, viewModel::collectBalance, onPayLink = { payLink = it })
+                        }
+                    }
                 }
             }
             if (data != null && data.participant == null) {
@@ -192,6 +225,7 @@ fun BookingDetailScreen(
                 }
                 DetailDock(
                     data = data,
+                    onMessage = viewModel::messageCustomer,
                     onApprove = viewModel::openApprove,
                     onDecline = viewModel::openDecline,
                     onReschedule = {
@@ -207,9 +241,23 @@ fun BookingDetailScreen(
                 )
             }
         }
+        toast?.let { Toast(text = it, modifier = Modifier.align(Alignment.TopCenter)) }
     }
 
     // ─── Sheets ───────────────────────────────────────────────────────────────
+    payLink?.let { link ->
+        BookingPayLinkSheet(
+            businessId = viewModel.businessId,
+            prefill = link,
+            onDismiss = {
+                payLink = null
+                // The link is the booking's bill now, or someone else's was first.
+                viewModel.refresh()
+            },
+            onOpenPayouts = { onNavigate(SchedulingRoutes.businessPayments(viewModel.businessId)) },
+            onNotice = viewModel::showToast,
+        )
+    }
     approveDecline?.let { sheet ->
         ApproveDeclineSheet(
             state = sheet,
@@ -220,26 +268,6 @@ fun BookingDetailScreen(
             onSelectReason = viewModel::selectReason,
             onSetNote = viewModel::setNote,
             onDecline = viewModel::declineConfirm,
-            // Design FrameDeclineExpanded: "Propose another time" link (approve-decline-frames.jsx:153-155).
-            // Dismiss the approve/decline sheet then open the reschedule flow.
-            onProposeTime =
-                data?.let { d ->
-                    if (d.canReschedule) {
-                        {
-                            viewModel.dismissApproveDecline()
-                            rescheduleViewModel.open(
-                                d.owner,
-                                d.pillar,
-                                d.startUtc,
-                                d.endUtc,
-                                d.canReassign,
-                                reassignOnly = false,
-                            )
-                        }
-                    } else {
-                        null
-                    }
-                },
         )
     }
 
@@ -264,13 +292,7 @@ fun BookingDetailScreen(
                 onSelectDay = rescheduleViewModel::selectDay,
                 onSelectSlot = rescheduleViewModel::selectSlot,
                 onSelectMember = rescheduleViewModel::selectMember,
-                onSetAuthority = rescheduleViewModel::setAuthority,
-                onToggleNotify = rescheduleViewModel::toggleNotify,
                 onConfirm = rescheduleViewModel::confirm,
-                onProposedDone = {
-                    rescheduleViewModel.dismiss()
-                    viewModel.refresh()
-                },
             )
         }
     }
@@ -330,7 +352,7 @@ private fun DetailTopBar(
         if (data != null) {
             SchedulingStatusPill(status = data.pillStatus)
         }
-        if (data != null && data.isActive && data.participant == null) {
+        if (data != null && data.hasMenu) {
             Box {
                 Box(
                     modifier =
@@ -349,7 +371,7 @@ private fun DetailTopBar(
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (data.status == BookingStatus.Pending) {
+                    if (data.canDecline) {
                         MenuItem(PantopusIcon.X, "Decline", danger = true) {
                             menuOpen = false
                             onDecline()
@@ -414,6 +436,8 @@ private fun DetailContent(
     data: BookingDetailData,
     rsvp: BookingRsvpUiState,
     onRespond: (String) -> Unit,
+    onMessage: () -> Unit,
+    moneyCard: @Composable () -> Unit = {},
 ) {
     Column(
         modifier =
@@ -426,11 +450,10 @@ private fun DetailContent(
             ParticipantCard(data, rsvp, onRespond)
         } else {
             StatusBanner(data)
-            RequesterCard(data)
+            RequesterCard(data, onMessage)
+            moneyCard()
             data.location?.let { LocationCard(it, data.pillar.accent) }
-            if (data.assignedHostInitials != null) {
-                AssignedMemberCard(data)
-            }
+            data.assignedName?.let { AssignedMemberCard(it, data.pillar.accent) }
             if (data.intakeAnswers.isNotEmpty()) {
                 IntakeCard(data.intakeAnswers)
             }
@@ -481,8 +504,8 @@ private fun ParticipantCard(
 /**
  * The status-contextual banner above the cards (design frames 3/4/5).
  * Cancelled/declined → neutral circle-slash + optional refund line; no-show →
- * error user-x with the requester's first name; completed/past → blue sparkles
- * follow-up promo. Mirrors iOS `statusBanner`.
+ * error user-x with the requester's first name; completed → nothing to say.
+ * Mirrors iOS `statusBanner`.
  */
 @Composable
 private fun StatusBanner(data: BookingDetailData) {
@@ -509,8 +532,7 @@ private fun StatusBanner(data: BookingDetailData) {
                 bg = PantopusColors.errorBg,
                 text = "Marked no-show · ${data.requesterFirstName} didn't attend",
             )
-        data.status == BookingStatus.Completed ->
-            FollowUpPromo(data.requesterFirstName)
+        data.status == BookingStatus.Completed -> Unit
         data.rescheduled ->
             Banner(
                 icon = PantopusIcon.CalendarClock,
@@ -518,44 +540,6 @@ private fun StatusBanner(data: BookingDetailData) {
                 bg = PantopusColors.primary50,
                 text = "This booking was rescheduled",
             )
-    }
-}
-
-/** Design frame 3 · blue sparkles "Send a follow-up" promo (completed/past). */
-@Composable
-private fun FollowUpPromo(firstName: String) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.s4)
-                .padding(bottom = Spacing.s3)
-                .clip(RoundedCornerShape(Radii.lg))
-                .background(PantopusColors.primary50)
-                .border(1.dp, PantopusColors.primary200, RoundedCornerShape(Radii.lg))
-                .padding(Spacing.s3),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        PantopusIconImage(
-            icon = PantopusIcon.Sparkles,
-            contentDescription = null,
-            size = 16.dp,
-            tint = PantopusColors.primary600,
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Send a follow-up",
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.appText,
-            )
-            Text(
-                text = "Thank $firstName and offer a time to book again.",
-                fontSize = 11.sp,
-                color = PantopusColors.appTextSecondary,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
     }
 }
 
@@ -665,6 +649,65 @@ private fun DetailCard(content: @Composable () -> Unit) {
     }
 }
 
+/** The payment link form every business has, filled in for a guest's booking (Wave C). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BookingPayLinkSheet(
+    businessId: String,
+    prefill: BookingPayLink,
+    onDismiss: () -> Unit,
+    onOpenPayouts: () -> Unit,
+    onNotice: (String) -> Unit,
+    send: SendMoneyViewModel = hiltViewModel(key = "bookingPayLink"),
+) {
+    val canOpenPayouts by send.boundCanOpenPayouts.collectAsStateWithLifecycle()
+    LaunchedEffect(businessId, prefill) {
+        send.bind(businessId)
+        send.openForBooking(prefill)
+    }
+    ModalBottomSheet(
+        modifier = Modifier.sheetKeyboardRules(),
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PantopusColors.appBg,
+    ) {
+        SendMoneySheet(
+            viewModel = send,
+            canOpenPayouts = canOpenPayouts,
+            onOpenPayouts = onOpenPayouts,
+            onDismiss = onDismiss,
+            onCopied = { onNotice("Link copied.") },
+        )
+    }
+}
+
+/** What was paid and what's left, and the one button that sends the bill for it. */
+@Composable
+private fun BookingMoneyCard(
+    data: BookingDetailData,
+    collecting: Boolean,
+    onCollect: () -> Unit,
+    onPayLink: (BookingPayLink) -> Unit,
+) {
+    if (data.moneyText == null && data.collectText == null && data.payLink == null) return
+    DetailCard {
+        CardOverline(icon = PantopusIcon.ReceiptText, text = "Payment", accent = data.pillar.accent)
+        data.moneyText?.let { Text(text = it, fontSize = 14.sp, color = PantopusColors.appText) }
+        data.collectText?.let {
+            Spacer(Modifier.height(Spacing.s3))
+            PrimaryButton(title = it, onClick = onCollect, isLoading = collecting, modifier = Modifier.testTag("bookingDetail.collect"))
+        }
+        data.payLink?.takeIf { data.collectText == null }?.let { link ->
+            Spacer(Modifier.height(Spacing.s3))
+            PrimaryButton(
+                title = "Send a payment link",
+                onClick = { onPayLink(link) },
+                modifier = Modifier.testTag("bookingDetail.payLink"),
+            )
+        }
+    }
+}
+
 @Composable
 private fun CardOverline(
     icon: PantopusIcon,
@@ -688,7 +731,10 @@ private fun CardOverline(
 }
 
 @Composable
-private fun RequesterCard(data: BookingDetailData) {
+private fun RequesterCard(
+    data: BookingDetailData,
+    onMessage: () -> Unit,
+) {
     // The design uses "Attendee" once the booking is terminal/past, "Requester"
     // while it's live — mirrors iOS requesterOverline.
     val overline =
@@ -718,24 +764,26 @@ private fun RequesterCard(data: BookingDetailData) {
                 )
             }
             // Design AttendeeRow trailing 36x36 outlined message-circle button
-            // (brand blue). Messaging has no route yet, so it's a no-op affordance.
-            Box(
-                modifier =
-                    Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(Radii.lg))
-                        .background(PantopusColors.appSurface)
-                        .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
-                        .clickable(onClickLabel = "Message") {}
-                        .testTag(BookingDetailTags.MESSAGE),
-                contentAlignment = Alignment.Center,
-            ) {
-                PantopusIconImage(
-                    icon = PantopusIcon.MessageCircle,
-                    contentDescription = "Message",
-                    size = 17.dp,
-                    tint = PantopusColors.primary600,
-                )
+            // (brand blue). A guest with no account can't be messaged.
+            if (data.requesterUserId != null) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(Radii.lg))
+                            .background(PantopusColors.appSurface)
+                            .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                            .clickable(onClickLabel = "Message", role = Role.Button, onClick = onMessage)
+                            .testTag(BookingDetailTags.REQUESTER_MESSAGE),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PantopusIconImage(
+                        icon = PantopusIcon.MessageCircle,
+                        contentDescription = "Message",
+                        size = 17.dp,
+                        tint = PantopusColors.primary600,
+                    )
+                }
             }
         }
     }
@@ -879,9 +927,12 @@ private fun ConflictBanner() {
 }
 
 @Composable
-private fun AssignedMemberCard(data: BookingDetailData) {
+private fun AssignedMemberCard(
+    name: String,
+    accent: Color,
+) {
     DetailCard {
-        CardOverline(PantopusIcon.UserRound, "Assigned member", data.pillar.accent)
+        CardOverline(PantopusIcon.UserRound, "Assigned member", accent)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -894,14 +945,14 @@ private fun AssignedMemberCard(data: BookingDetailData) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = data.assignedHostInitials.orEmpty(),
+                    text = initialsOf(name),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = PantopusColors.business,
                 )
             }
             Text(
-                text = "Team member",
+                text = name,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = PantopusColors.appText,
@@ -943,12 +994,14 @@ private fun LocationCard(
                     fontWeight = FontWeight.SemiBold,
                     color = PantopusColors.appText,
                 )
-                Text(
-                    text = location.sub,
-                    fontSize = 11.sp,
-                    color = PantopusColors.appTextMuted,
-                    modifier = Modifier.padding(top = 1.dp),
-                )
+                location.sub?.let { sub ->
+                    Text(
+                        text = sub,
+                        fontSize = 11.sp,
+                        color = PantopusColors.appTextMuted,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                }
             }
         }
     }
@@ -1025,13 +1078,22 @@ private fun IntakeCard(answers: List<IntakeAnswer>) {
 @Composable
 private fun DetailDock(
     data: BookingDetailData,
+    onMessage: () -> Unit,
     onApprove: () -> Unit,
     onDecline: () -> Unit,
     onReschedule: () -> Unit,
 ) {
-    // Deferred dock CTAs (Message / Follow up / Rebook / Send rebook link) have no
-    // route or endpoint yet, so they render faithfully as no-op affordances —
-    // mirrors iOS's intentionally-stubbed dock handlers.
+    // The design's Follow up, Rebook and Send rebook link have nothing behind them yet, so they aren't drawn; with no
+    // button left there's no bar.
+    val canMessage = data.requesterUserId != null
+    val hasButtons =
+        when (data.status) {
+            BookingStatus.Pending -> data.canApprove || data.canDecline
+            BookingStatus.Confirmed -> data.canReschedule || canMessage
+            BookingStatus.NoShow -> canMessage
+            BookingStatus.Completed, BookingStatus.Cancelled, BookingStatus.Declined -> false
+        }
+    if (!hasButtons) return
     Column(
         modifier =
             Modifier
@@ -1047,72 +1109,51 @@ private fun DetailDock(
         when (data.status) {
             BookingStatus.Pending ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    DockGhostButton(
-                        label = "Decline",
-                        leadingIcon = PantopusIcon.X,
-                        danger = true,
-                        onClick = onDecline,
-                        modifier = Modifier.weight(1f).testTag(BookingDetailTags.DECLINE),
-                    )
-                    DockPrimaryButton(
-                        label = "Approve",
-                        leadingIcon = PantopusIcon.Check,
-                        onClick = onApprove,
-                        modifier = Modifier.weight(1f).testTag(BookingDetailTags.APPROVE),
-                    )
+                    if (data.canDecline) {
+                        DockGhostButton(
+                            label = "Decline",
+                            leadingIcon = PantopusIcon.X,
+                            danger = true,
+                            onClick = onDecline,
+                            modifier = Modifier.weight(1f).testTag(BookingDetailTags.DECLINE),
+                        )
+                    }
+                    if (data.canApprove) {
+                        DockPrimaryButton(
+                            label = "Approve",
+                            leadingIcon = PantopusIcon.Check,
+                            onClick = onApprove,
+                            modifier = Modifier.weight(1f).testTag(BookingDetailTags.APPROVE),
+                        )
+                    }
                 }
             BookingStatus.Confirmed ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    DockGhostButton(
-                        label = "Reschedule",
-                        leadingIcon = PantopusIcon.CalendarClock,
-                        onClick = onReschedule,
-                        modifier = Modifier.weight(1f).testTag(BookingDetailTags.RESCHEDULE),
-                    )
-                    DockPrimaryButton(
-                        label = "Message",
-                        leadingIcon = PantopusIcon.MessageCircle,
-                        onClick = {},
-                        modifier = Modifier.weight(1f).testTag(BookingDetailTags.MESSAGE),
-                    )
-                }
-            BookingStatus.Completed ->
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    DockGhostButton(
-                        label = "Rebook",
-                        leadingIcon = PantopusIcon.RefreshCw,
-                        onClick = {},
-                        modifier = Modifier.weight(1f).testTag(BookingDetailTags.REBOOK),
-                    )
-                    DockPrimaryButton(
-                        label = "Follow up",
-                        leadingIcon = PantopusIcon.Send,
-                        onClick = {},
-                        modifier = Modifier.weight(1f).testTag(BookingDetailTags.FOLLOW_UP),
-                    )
+                    if (data.canReschedule) {
+                        DockGhostButton(
+                            label = "Reschedule",
+                            leadingIcon = PantopusIcon.CalendarClock,
+                            onClick = onReschedule,
+                            modifier = Modifier.weight(1f).testTag(BookingDetailTags.RESCHEDULE),
+                        )
+                    }
+                    if (canMessage) {
+                        DockPrimaryButton(
+                            label = "Message",
+                            leadingIcon = PantopusIcon.MessageCircle,
+                            onClick = onMessage,
+                            modifier = Modifier.weight(1f).testTag(BookingDetailTags.MESSAGE),
+                        )
+                    }
                 }
             BookingStatus.NoShow ->
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    DockGhostButton(
-                        label = "Message",
-                        leadingIcon = PantopusIcon.MessageCircle,
-                        onClick = {},
-                        modifier = Modifier.weight(1f).testTag(BookingDetailTags.MESSAGE),
-                    )
-                    DockPrimaryButton(
-                        label = "Send rebook link",
-                        leadingIcon = PantopusIcon.Link,
-                        onClick = {},
-                        modifier = Modifier.weight(1f).testTag(BookingDetailTags.SEND_REBOOK),
-                    )
-                }
-            BookingStatus.Cancelled, BookingStatus.Declined ->
-                DockPrimaryButton(
-                    label = "Rebook this time",
-                    leadingIcon = PantopusIcon.RefreshCw,
-                    onClick = {},
-                    modifier = Modifier.testTag(BookingDetailTags.REBOOK),
+                DockGhostButton(
+                    label = "Message",
+                    leadingIcon = PantopusIcon.MessageCircle,
+                    onClick = onMessage,
+                    modifier = Modifier.fillMaxWidth().testTag(BookingDetailTags.MESSAGE),
                 )
+            BookingStatus.Completed, BookingStatus.Cancelled, BookingStatus.Declined -> Unit
         }
     }
 }

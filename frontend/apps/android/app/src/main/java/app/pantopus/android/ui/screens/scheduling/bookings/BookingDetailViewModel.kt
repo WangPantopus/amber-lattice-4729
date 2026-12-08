@@ -7,6 +7,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.chats.ChatRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 import javax.inject.Inject
 
 /**
@@ -40,6 +44,8 @@ class BookingDetailViewModel
         private val auth: AuthRepository,
         ownerRelay: BookingsOwnerRelay,
         private val savedStateHandle: SavedStateHandle,
+        private val team: BusinessTeamRepository? = null,
+        private val chats: ChatRepository? = null,
     ) : ViewModel() {
         private val bookingId: String =
             savedStateHandle.get<String>(
@@ -62,6 +68,9 @@ class BookingDetailViewModel
                 savedStateHandle[OWNER_TOKEN_KEY] = resolved.toToken()
                 resolved
             }
+
+        /** The business whose booking this is; empty for a personal or home one. */
+        val businessId: String get() = (owner as? SchedulingOwner.Business)?.businessUserId.orEmpty()
 
         private val _state = MutableStateFlow<BookingDetailUiState>(BookingDetailUiState.Loading)
         val state: StateFlow<BookingDetailUiState> = _state.asStateFlow()
@@ -129,11 +138,11 @@ class BookingDetailViewModel
                     val result = repo.getBooking(owner, bookingId)
                     if (generation != requestGeneration || actorId() != actor) return@launch
                     when (result) {
-                        is NetworkResult.Success ->
-                            _state.value =
-                                BookingDetailUiState.Loaded(
-                                    result.data.toDetailData(owner),
-                                )
+                        is NetworkResult.Success -> {
+                            val data = result.data.toDetailData(owner)
+                            _state.value = BookingDetailUiState.Loaded(data)
+                            nameAssigned(data)
+                        }
                         is NetworkResult.Failure ->
                             _state.value =
                                 when (errors.decode(result.error)) {
@@ -148,6 +157,19 @@ class BookingDetailViewModel
                                 }
                     }
                 }
+        }
+
+        /** Puts a name to who goes to a business's booking; someone who can't read the team isn't shown one. */
+        private suspend fun nameAssigned(data: BookingDetailData) {
+            val userId = data.assignedUserId ?: return
+            if (businessId.isEmpty()) return
+            val members = (team?.members(businessId) as? NetworkResult.Success)?.data?.members.orEmpty()
+            val user = members.firstOrNull { it.user?.id == userId }?.user ?: return
+            val name = user.name?.takeIf { it.isNotBlank() } ?: user.username ?: return
+            _state.update { now ->
+                val shown = (now as? BookingDetailUiState.Loaded)?.data?.takeIf { it.id == data.id }
+                if (shown == null) now else BookingDetailUiState.Loaded(shown.copy(assignedName = name))
+            }
         }
 
         fun respond(status: String) {
@@ -247,8 +269,64 @@ class BookingDetailViewModel
             }
         }
 
+        private val _openChat = MutableStateFlow<BookingChat?>(null)
+
+        /** The chat Message asks the screen to open, once. */
+        val openChat: StateFlow<BookingChat?> = _openChat.asStateFlow()
+        private var chatJob: Job? = null
+
+        /** Opens the chat with the customer: as the business for a business's booking, the one its quotes are sent in. */
+        fun messageCustomer() {
+            val data = loaded() ?: return
+            val customerId = data.requesterUserId ?: return
+            if (chatJob?.isActive == true) return
+            chatJob =
+                viewModelScope.launch {
+                    val business = businessId.ifEmpty { null }
+                    when (val result = chats?.createDirectChat(customerId, business)) {
+                        is NetworkResult.Success ->
+                            _openChat.value = BookingChat(result.data.roomId, customerId, data.requesterName, business)
+                        is NetworkResult.Failure -> _toast.value = result.error.moneyMessage("Couldn't open the chat. Try again.")
+                        null -> Unit
+                    }
+                }
+        }
+
+        fun openChatConsumed() {
+            _openChat.value = null
+        }
+
+        fun showToast(message: String) {
+            _toast.value = message
+        }
+
+        private val _collecting = MutableStateFlow(false)
+        val collecting: StateFlow<Boolean> = _collecting.asStateFlow()
+
+        /** One per booking, so a lost reply and a second tap never send two bills. */
+        private val collectRequestId = UUID.randomUUID().toString()
+
+        /** "Collect $160.00": the bill for what's left goes to the customer (Wave C). */
+        fun collectBalance() {
+            if (_collecting.value || loaded()?.collectText == null) return
+            _collecting.value = true
+            viewModelScope.launch {
+                when (val result = repo.collectBalance(owner, bookingId, collectRequestId)) {
+                    is NetworkResult.Success -> {
+                        _toast.value = "Bill sent."
+                        refresh()
+                    }
+                    is NetworkResult.Failure -> {
+                        val said = (errors.decode(result.error) as? SchedulingError.Generic)?.message
+                        _toast.value = said ?: "Couldn't send the bill. Try again."
+                    }
+                }
+                _collecting.value = false
+            }
+        }
+
         fun declineConfirm() {
-            if (loaded()?.canApprove != true) return
+            if (loaded()?.canDecline != true) return
             val sheet = _approveDecline.value ?: return
             val reason = sheet.note.ifBlank { sheet.selectedReason }
             _approveDecline.update { it?.copy(submitting = true, errorMessage = null) }

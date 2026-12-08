@@ -137,9 +137,10 @@ fun BookingsInboxScreen(
                 onBack = onBack,
                 onToggleSearch = viewModel::toggleSearch,
                 onQueryChange = viewModel::setQuery,
-                onFilter = { onNavigate(SchedulingRoutes.BOOKING_SEARCH) },
+                onFilter = { onNavigate(SchedulingRoutes.BOOKING_SEARCH) }.takeIf { viewModel.hasFilters },
             )
-            ScopePillRow(scopes = scopes, active = scope, onSelect = viewModel::selectScope)
+            // One business's bookings have no scopes to choose between.
+            if (viewModel.hasFilters) ScopePillRow(scopes = scopes, active = scope, onSelect = viewModel::selectScope)
             // Design Frame 9: member-gated banner shown when viewer is a team member.
             val isMember = (state as? BookingsInboxUiState.Content)?.isMember ?: false
             if (isMember) {
@@ -205,7 +206,7 @@ private fun InboxTopBar(
     onBack: () -> Unit,
     onToggleSearch: () -> Unit,
     onQueryChange: (String) -> Unit,
-    onFilter: () -> Unit,
+    onFilter: (() -> Unit)?,
 ) {
     Row(
         modifier =
@@ -249,12 +250,14 @@ private fun InboxTopBar(
                 tint = PantopusColors.appTextSecondary,
                 onClick = onToggleSearch,
             )
-            TopBarIcon(
-                icon = PantopusIcon.SlidersHorizontal,
-                label = "Filter bookings",
-                tint = PantopusColors.appTextSecondary,
-                onClick = onFilter,
-            )
+            if (onFilter != null) {
+                TopBarIcon(
+                    icon = PantopusIcon.SlidersHorizontal,
+                    label = "Filter bookings",
+                    tint = PantopusColors.appTextSecondary,
+                    onClick = onFilter,
+                )
+            }
         }
     }
 }
@@ -798,7 +801,7 @@ private fun ShareFab(
 }
 
 @Composable
-private fun Toast(
+internal fun Toast(
     text: String,
     modifier: Modifier = Modifier,
 ) {

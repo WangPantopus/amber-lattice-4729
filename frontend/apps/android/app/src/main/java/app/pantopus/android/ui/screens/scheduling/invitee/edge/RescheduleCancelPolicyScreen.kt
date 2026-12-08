@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,23 +32,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.ui.components.DestructiveButton
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
+import app.pantopus.android.ui.screens.scheduling._shared.MOVE_SHEET_HEIGHT
+import app.pantopus.android.ui.screens.scheduling._shared.MoveTimePicker
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingLoadingSkeleton
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
-import app.pantopus.android.ui.screens.scheduling._shared.SlotTimeList
+import app.pantopus.android.ui.screens.scheduling._shared.rememberOpenBill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -67,13 +76,20 @@ fun RescheduleCancelPolicyScreen(
     manageToken: String,
     onBack: () -> Unit,
     onNavigate: (String) -> Unit = {},
+    onMessage: (BookedBusiness) -> Unit = {},
     viewModel: RescheduleCancelPolicyViewModel = hiltViewModel(key = "manage-$manageToken"),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val rescheduleState by viewModel.reschedule.collectAsStateWithLifecycle()
     val cancelState by viewModel.cancel.collectAsStateWithLifecycle()
 
-    androidx.compose.runtime.LaunchedEffect(manageToken) { viewModel.start(manageToken) }
+    // Each time it comes back into view: a bill may have been paid meanwhile.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, manageToken) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) viewModel.start(manageToken) }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag(MANAGE_POLICY_TAG)) {
         when (val s = state) {
@@ -99,6 +115,8 @@ fun RescheduleCancelPolicyScreen(
                             onAccept = viewModel::acceptProposed,
                             onDecline = viewModel::declineProposed,
                             onKeep = onBack,
+                            onMessage = onMessage,
+                            onPay = rememberOpenBill(onNavigate),
                         )
                     else -> Unit
                 }
@@ -111,7 +129,8 @@ fun RescheduleCancelPolicyScreen(
         RescheduleSheet(
             state = rescheduleState,
             pillar = view?.pillar ?: SchedulingPillar.Personal,
-            onPick = viewModel::confirmReschedule,
+            current = view?.whenLabel,
+            onMove = viewModel::confirmReschedule,
             onDismiss = viewModel::closeReschedule,
         )
     }
@@ -156,11 +175,13 @@ fun ManageContent(
     onKeep: () -> Unit,
     modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") onAddToCalendar: () -> Unit = {},
-    onMessageHost: () -> Unit = onKeep,
+    onMessage: (BookedBusiness) -> Unit = {},
+    onPay: (bill: String) -> Unit = {},
 ) {
     // Within-policy (baseline) shows the Manage rows inline with no dock; every
     // blocked / proposed mode pins its CTAs in a fixed bottom dock (spec Dock).
-    val showDock = mode != ManagePolicyMode.FreeToChange
+    // One that's over has only Message, so a person's or a home's has none.
+    val showDock = mode != ManagePolicyMode.FreeToChange && (mode != ManagePolicyMode.Over || view.business != null)
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4),
@@ -174,8 +195,13 @@ fun ManageContent(
                 whenLabel = view.whenLabel,
                 tzLabel = view.tzLabel,
             )
-            val note = policyNote(mode, view)
-            PolicyNoteCard(tone = note.tone, icon = note.icon, title = note.title, body = note.body, still = note.still)
+            view.facts.forEach { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.appText) }
+            view.bill?.let { bill ->
+                PrimaryButton(title = listOfNotNull("Pay", view.billText).joinToString(" "), onClick = { onPay(bill) })
+            }
+            policyNote(mode, view)?.let { note ->
+                PolicyNoteCard(tone = note.tone, icon = note.icon, title = note.title, body = note.body, still = note.still)
+            }
 
             // Spec FrameRescheduleClosed adds an inline "Cancel instead" link below the note.
             if (mode == ManagePolicyMode.RescheduleClosed && view.canCancel) {
@@ -224,7 +250,7 @@ fun ManageContent(
                 onDecline = onDecline,
                 onCancel = onCancel,
                 onKeep = onKeep,
-                onMessageHost = onMessageHost,
+                onMessage = onMessage,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -240,7 +266,7 @@ private fun ManageDock(
     onDecline: () -> Unit,
     onCancel: () -> Unit,
     onKeep: () -> Unit,
-    onMessageHost: () -> Unit,
+    onMessage: (BookedBusiness) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -262,18 +288,26 @@ private fun ManageDock(
                 DestructiveButton(title = label, onClick = onCancel)
                 GhostButton(title = "Keep my booking", onClick = onKeep)
             }
+            ManagePolicyMode.Over -> view.business?.let { MessageButton(it, view.pillar, onMessage) }
             ManagePolicyMode.NotOnline -> {
-                PrimaryButton(title = "Message host", onClick = onMessageHost)
+                view.business?.let { PrimaryButton(title = "Message ${it.name}", onClick = { onMessage(it) }) }
                 GhostButton(title = "Keep my booking", onClick = onKeep)
             }
             else -> {
-                // Cancel/reschedule window closed: keep + message-host fallback.
+                // Cancel/reschedule window closed: keep + message fallback.
                 GhostButton(title = "Keep my booking", onClick = onKeep)
-                HostGhostButton(title = "Message host", pillar = view.pillar, onClick = onMessageHost)
+                view.business?.let { MessageButton(it, view.pillar, onMessage) }
             }
         }
     }
 }
+
+@Composable
+private fun MessageButton(
+    business: BookedBusiness,
+    pillar: SchedulingPillar,
+    onMessage: (BookedBusiness) -> Unit,
+) = HostGhostButton(title = "Message ${business.name}", pillar = pillar, onClick = { onMessage(business) })
 
 /** A pillar-tinted "host ghost" button (surface bg, pillar text, pillar-tint border) — spec hostGhost. */
 @Composable
@@ -293,7 +327,7 @@ private fun HostGhostButton(
                 .padding(vertical = Spacing.s3),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = title, style = PantopusTextStyle.body, color = pillar.accent)
+        Text(text = title, style = PantopusTextStyle.body, color = pillar.accent, textAlign = TextAlign.Center)
     }
 }
 
@@ -383,10 +417,11 @@ private data class PolicyNote(
 private fun policyNote(
     mode: ManagePolicyMode,
     view: ManageView,
-): PolicyNote {
+): PolicyNote? {
     val freeUntil = view.freeCancelUntilLabel?.let { " until $it" } ?: ""
     val rescheduleBy = view.rescheduleDeadlineLabel?.let { " ended $it" } ?: " has ended"
     return when (mode) {
+        ManagePolicyMode.Over -> null
         ManagePolicyMode.FreeToChange ->
             PolicyNote(
                 EdgeTone.Success,
@@ -455,21 +490,31 @@ private fun policyNote(
 private fun RescheduleSheet(
     state: RescheduleSheetState,
     pillar: SchedulingPillar,
-    onPick: (app.pantopus.android.data.api.models.scheduling.SlotDto) -> Unit,
+    current: String?,
+    onMove: (SlotDto) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheet = rememberModalBottomSheetState()
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.sheetKeyboardRules(),
     ) {
+        val picking = state !is RescheduleSheetState.Error && state !is RescheduleSheetState.NoSlots
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(bottom = Spacing.s6),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (picking) Modifier.fillMaxHeight(MOVE_SHEET_HEIGHT) else Modifier)
+                    .padding(horizontal = Spacing.s4)
+                    .padding(bottom = Spacing.s6),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
-            Text(text = "Pick a new time", style = PantopusTextStyle.h3, color = PantopusColors.appText)
+            Column {
+                Text(text = "Pick a new time", style = PantopusTextStyle.h3, color = PantopusColors.appText)
+                current?.let { Text(text = "Now $it", style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary) }
+            }
             when (state) {
                 is RescheduleSheetState.Loading, is RescheduleSheetState.Saving -> SchedulingLoadingSkeleton(rows = 3)
                 is RescheduleSheetState.NoSlots ->
@@ -479,20 +524,15 @@ private fun RescheduleSheet(
                         title = "No open times in this range",
                         body = "Widen the window or check back soon — availability changes often.",
                     )
-                is RescheduleSheetState.Slots ->
-                    SlotTimeList(slots = state.slots, selectedStart = null, onSelect = onPick, accent = pillar.accent)
+                is RescheduleSheetState.Slots -> MoveTimePicker(state.slots, pillar.accent, onMove, Modifier.weight(1f))
                 is RescheduleSheetState.Conflict -> {
                     EdgeHalo(
                         tone = EdgeTone.Warn,
                         icon = PantopusIcon.CalendarX,
                         title = "That time was just taken",
-                        body = "Here are the closest open times — these are still open.",
+                        body = "These are still open.",
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                        state.alternatives.forEachIndexed { index, slot ->
-                            AlternativeSlotRow(slot = slot, soonest = index == 0, accent = pillar.accent, onClick = { onPick(slot) })
-                        }
-                    }
+                    MoveTimePicker(state.alternatives, pillar.accent, onMove, Modifier.weight(1f))
                 }
                 is RescheduleSheetState.Error ->
                     Text(text = state.message, style = PantopusTextStyle.small, color = PantopusColors.error)

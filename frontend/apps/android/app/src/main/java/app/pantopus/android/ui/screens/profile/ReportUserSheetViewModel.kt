@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.profile.UserReportRequest
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.profile.UserReportsRepository
+import app.pantopus.android.data.reviews.ReviewsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +59,7 @@ class ReportUserSheetViewModel
     @Inject
     constructor(
         private val repo: UserReportsRepository,
+        private val reviews: ReviewsRepository? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<ReportSheetUiState>(ReportSheetUiState.Idle)
         val state: StateFlow<ReportSheetUiState> = _state.asStateFlow()
@@ -107,6 +109,23 @@ class ReportUserSheetViewModel
                         _state.value = ReportSheetUiState.Failed(friendlyMessage(result.error))
                     }
                 }
+            }
+        }
+
+        /** "Report this review" (Wave C): the same reasons, about that one review. */
+        fun submitReview(reviewId: String) {
+            val reason = _selectedReason.value ?: return
+            val reviewsRepo = reviews ?: return
+            val current = _state.value
+            if (current is ReportSheetUiState.Submitting || current is ReportSheetUiState.Succeeded || !canSubmit()) return
+            _state.value = ReportSheetUiState.Submitting
+            viewModelScope.launch {
+                val result = reviewsRepo.report(reviewId, reason.backendKey, composeDetails(reason, _details.value.trim()))
+                _state.value =
+                    when (result) {
+                        is NetworkResult.Success -> ReportSheetUiState.Succeeded
+                        is NetworkResult.Failure -> ReportSheetUiState.Failed(friendlyMessage(result.error))
+                    }
             }
         }
 

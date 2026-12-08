@@ -2,10 +2,12 @@
 
 package app.pantopus.android.ui.screens.businesses.catalog
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -18,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -30,6 +33,8 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.shared.form.FormFieldGroup
 import app.pantopus.android.ui.screens.shared.form.FormShell
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
@@ -60,6 +65,8 @@ internal fun BusinessCatalogItemEditor(
     onSave: (BusinessCatalogItemDraft) -> Unit,
     canSave: Boolean = true,
     accessNotice: @Composable () -> Unit = {},
+    /** Opens online booking for this service (Wave C, launch cut #5); null leaves it out. */
+    onOnlineBooking: (() -> Unit)? = null,
 ) {
     val original = initialDraft
     var draft by remember(initialDraft) { mutableStateOf(initialDraft) }
@@ -147,6 +154,10 @@ internal fun BusinessCatalogItemEditor(
                 }
             }
 
+            if (onOnlineBooking != null) {
+                FormFieldGroup(title = "Booking") { OnlineBookingRow(onClick = onOnlineBooking) }
+            }
+
             FormFieldGroup(title = "Placement") {
                 if (categories.isNotEmpty()) {
                     FieldLabel("Category")
@@ -178,6 +189,31 @@ internal fun BusinessCatalogItemEditor(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun OnlineBookingRow(onClick: () -> Unit) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .testTag("businessCatalog.editor.onlineBooking"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = "Online booking", color = PantopusColors.appText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = "Let customers pick a time themselves.", color = PantopusColors.appTextSecondary, fontSize = 11.sp)
+        }
+        PantopusIconImage(
+            icon = PantopusIcon.ChevronRight,
+            contentDescription = null,
+            size = 18.dp,
+            tint = PantopusColors.appTextMuted,
+        )
     }
 }
 

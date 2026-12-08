@@ -60,6 +60,8 @@ data class BusinessCatalogCategoryRow(
     val detail: String? = null,
 )
 
+private val BOOKED_KINDS = setOf(BusinessCatalogKind.Service, BusinessCatalogKind.ClassSession, BusinessCatalogKind.Rental)
+
 /**
  * One catalog item row. Carries both the rendered strings and the raw
  * values the editor seeds from, so the sheet never re-parses labels.
@@ -79,13 +81,20 @@ data class BusinessCatalogItemRow(
     val suggestedAmounts: List<Int> = emptyList(),
     val categoryId: String? = null,
     val categoryName: String? = null,
+    /** Customers can book it online (Wave C). */
+    val booksOnline: Boolean = false,
 ) {
+    /** Online booking is for services, classes and rentals that are on the page. */
+    val canBeBooked: Boolean
+        get() = status == BusinessCatalogStatus.Active && kind in BOOKED_KINDS
+
     /** "Service · 60 min" — the RN sub-line. */
     val metaLabel: String
         get() =
             buildList {
                 add(kind.label)
                 durationMinutes?.takeIf { it > 0 }?.let { add("$it min") }
+                if (booksOnline) add("Books online")
             }.joinToString(" · ")
 
     /**

@@ -36,7 +36,6 @@ data class CancelSheetUiState(
     val selectedReason: String? = null,
     val otherText: String = "",
     val note: String = "",
-    val notify: Boolean = true,
     val showRefund: Boolean = false,
     val refundPreset: RefundPreset = RefundPreset.Full,
     val creditRedeemed: Boolean = false,
@@ -139,10 +138,6 @@ class CancelRefundViewModel
 
         fun setNote(value: String) {
             _state.update { it?.copy(note = value) }
-        }
-
-        fun toggleNotify() {
-            _state.update { it?.copy(notify = !it.notify) }
         }
 
         fun selectPreset(preset: RefundPreset) {

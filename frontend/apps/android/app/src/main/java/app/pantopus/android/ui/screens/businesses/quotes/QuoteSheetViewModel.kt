@@ -1,0 +1,299 @@
+@file:Suppress("TooManyFunctions")
+
+package app.pantopus.android.ui.screens.businesses.quotes
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteDepositChoiceDto
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewRequest
+import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequest
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessQuotesRepository
+import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.businesses.money.SendQuoteUi
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.UUID
+import javax.inject.Inject
+
+/** The quote sheet as it draws. */
+data class QuoteSheetUi(
+    val customerName: String = "",
+    /** A change to a quote already sent. */
+    val changing: Boolean = false,
+    /** Reading the quote being changed. */
+    val loading: Boolean = false,
+    val loadError: String? = null,
+    val draft: QuoteDraft = QuoteDraft(),
+    /** The server's lines: what the customer pays, what reaches the business. */
+    val money: SendQuoteUi = SendQuoteUi(),
+    val payoutsReady: Boolean = true,
+    /** Why the deposit typed can't be sent as it is. */
+    val depositError: String? = null,
+    /** Deposits to pick with one tap. */
+    val depositChoices: List<BusinessQuoteDepositChoiceDto> = emptyList(),
+    /** The business's: the When picker's times are there. */
+    val timeZone: String? = null,
+    val sending: Boolean = false,
+    val error: String? = null,
+) {
+    /** A deposit needs a payout account first; a quote without one doesn't. */
+    val needsPayouts: Boolean
+        get() = !payoutsReady && QuoteExtra.Deposit in draft.shown && draft.deposit.isNotBlank()
+}
+
+/**
+ * The quote sheet in a business's chat with a customer (Wave C): one line and Send, the rest a tap away. The server
+ * prices the draft about 300 ms after each change. One `client_request_id` per draft, kept across retries, so a lost
+ * reply never sends twice. An unsent draft waits for the next opening in the same chat.
+ */
+@HiltViewModel
+class QuoteSheetViewModel
+    @Inject
+    constructor(
+        private val quotes: BusinessQuotesRepository,
+    ) : ViewModel() {
+        private val _ui = MutableStateFlow(QuoteSheetUi())
+        val ui: StateFlow<QuoteSheetUi> = _ui.asStateFlow()
+
+        private var businessId = ""
+        private var customerId = ""
+        private var replaces: BusinessQuoteCardDto? = null
+        private var opened: Any? = null
+        private var nextKey = FIRST_NEW_KEY
+        private var previewJob: Job? = null
+        private var loadJob: Job? = null
+        private var pendingRequest: Pair<SendBusinessQuoteRequest, String>? = null
+
+        fun open(
+            businessId: String,
+            customerId: String,
+            customerName: String,
+            change: BusinessQuoteCardDto?,
+        ) {
+            val target = listOf(businessId, customerId, change?.id)
+            if (target == opened) {
+                _ui.update { it.copy(customerName = customerName, error = null) }
+                if (_ui.value.loadError != null) retryLoad()
+                return
+            }
+            opened = target
+            this.businessId = businessId
+            this.customerId = customerId
+            replaces = change
+            pendingRequest = null
+            previewJob?.cancel()
+            _ui.value = QuoteSheetUi(customerName = customerName, changing = change != null)
+            if (change != null) retryLoad()
+        }
+
+        /** Reads the quote being changed into the sheet. */
+        fun retryLoad() {
+            val quote = replaces ?: return
+            _ui.update { it.copy(loading = true, loadError = null) }
+            loadJob?.cancel()
+            loadJob =
+                viewModelScope.launch {
+                    when (val result = quotes.quote(quote.id)) {
+                        is NetworkResult.Success -> {
+                            _ui.update {
+                                it.copy(loading = false, draft = QuoteDraft.from(result.data), timeZone = result.data.card.timeZone)
+                            }
+                            preview(wait = false)
+                        }
+                        is NetworkResult.Failure ->
+                            _ui.update { it.copy(loading = false, loadError = result.error.moneyMessage("Couldn't load this quote.")) }
+                    }
+                }
+        }
+
+        // ─── The draft ────────────────────────────────────────────────
+
+        fun setDescription(
+            key: Long,
+            value: String,
+        ) = editLine(key) { it.copy(description = value.take(MAX_DESCRIPTION)) }
+
+        fun setAmount(
+            key: Long,
+            value: String,
+        ) = editLine(key) { it.copy(amount = value) }
+
+        fun addLine() = edit { it.copy(lines = it.lines + QuoteLineDraft(key = nextKey++)) }
+
+        fun removeLine(key: Long) = edit { draft -> draft.copy(lines = draft.lines.filterNot { it.key == key }) }
+
+        private fun editLine(
+            key: Long,
+            change: (QuoteLineDraft) -> QuoteLineDraft,
+        ) = edit { draft -> draft.copy(lines = draft.lines.map { if (it.key == key) change(it) else it }) }
+
+        fun show(extra: QuoteExtra) =
+            edit { draft ->
+                val until = if (extra == QuoteExtra.GoodUntil) LocalDate.now().plusDays(GOOD_FOR_DAYS) else draft.goodUntil
+                draft.copy(shown = draft.shown + extra, goodUntil = until)
+            }
+
+        /** Puts an extra away again, with what was in it. */
+        fun hide(extra: QuoteExtra) =
+            edit { draft ->
+                val without = draft.copy(shown = draft.shown - extra)
+                when (extra) {
+                    QuoteExtra.Deposit -> without.copy(deposit = "")
+                    QuoteExtra.When -> without.copy(startAt = null, durationMin = null)
+                    QuoteExtra.Note -> without.copy(note = "")
+                    QuoteExtra.GoodUntil -> without.copy(goodUntil = null)
+                    QuoteExtra.Tax -> without.copy(tax = "")
+                }
+            }
+
+        fun setDeposit(value: String) = edit { it.copy(deposit = value) }
+
+        fun chooseDeposit(cents: Int) = setDeposit(MoneyText.dollarsField(cents))
+
+        fun setTax(value: String) = edit { it.copy(tax = value) }
+
+        fun setNote(value: String) = edit { it.copy(note = value.take(MAX_NOTE)) }
+
+        fun setStart(value: LocalDateTime) = edit { it.copy(startAt = value, shown = it.shown + QuoteExtra.When) }
+
+        fun setDuration(minutes: Int?) = edit { it.copy(durationMin = minutes) }
+
+        fun setGoodUntil(value: LocalDate) = edit { it.copy(goodUntil = value) }
+
+        private fun edit(change: (QuoteDraft) -> QuoteDraft) {
+            val before = _ui.value.draft
+            _ui.update { it.copy(draft = change(it.draft), error = null) }
+            val after = _ui.value.draft
+            val priceMoved = before.lines != after.lines || before.deposit != after.deposit || before.tax != after.tax
+            if (priceMoved) preview(wait = true)
+        }
+
+        // ─── The price ────────────────────────────────────────────────
+
+        private fun preview(wait: Boolean) {
+            previewJob?.cancel()
+            val draft = _ui.value.draft
+            val items = draft.lines.priceable()
+            if (items.isEmpty()) {
+                _ui.update { it.copy(money = SendQuoteUi(), depositError = null) }
+                return
+            }
+            _ui.update { it.copy(money = it.money.copy(loading = true, error = null)) }
+            previewJob =
+                viewModelScope.launch {
+                    if (wait) delay(PREVIEW_WAIT_MILLIS)
+                    val result =
+                        quotes.preview(
+                            businessId,
+                            BusinessQuotePreviewRequest(
+                                customerUserId = customerId,
+                                lineItems = items,
+                                taxCents = cents(draft.tax),
+                                depositCents = cents(draft.deposit),
+                            ),
+                        )
+                    _ui.update { ui ->
+                        when (result) {
+                            is NetworkResult.Success ->
+                                ui.copy(
+                                    money = SendQuoteUi(quote = result.data.quote),
+                                    payoutsReady = result.data.payoutsReady,
+                                    depositError = result.data.depositError?.takeIf { it.isNotBlank() },
+                                    depositChoices = result.data.depositChoices.filter { (it.cents ?: 0) > 0 },
+                                    timeZone = result.data.timeZone ?: ui.timeZone,
+                                )
+                            is NetworkResult.Failure ->
+                                ui.copy(money = SendQuoteUi(error = result.error.moneyMessage(NO_PRICE)))
+                        }
+                    }
+                }
+        }
+
+        private fun cents(dollars: String): Int? = MoneyText.centsFromDollars(dollars.trim())?.takeIf { it > 0 }
+
+        // ─── Send ─────────────────────────────────────────────────────
+
+        fun send(onSent: () -> Unit) {
+            if (_ui.value.sending || _ui.value.needsPayouts) return
+            val request = checkedRequest() ?: return
+            val requestId = requestIdFor(request)
+            _ui.update { it.copy(sending = true, error = null) }
+            viewModelScope.launch {
+                when (val result = quotes.send(businessId, request.copy(clientRequestId = requestId))) {
+                    is NetworkResult.Success -> {
+                        opened = null
+                        pendingRequest = null
+                        _ui.value = QuoteSheetUi()
+                        onSent()
+                    }
+                    is NetworkResult.Failure ->
+                        _ui.update { it.copy(sending = false, error = result.error.moneyMessage("Couldn't send the quote. Try again.")) }
+                }
+            }
+        }
+
+        private fun checkedRequest(): SendBusinessQuoteRequest? {
+            val draft = _ui.value.draft
+            val problem = problemWith(draft)
+            if (problem != null) {
+                _ui.update { it.copy(error = problem) }
+                return null
+            }
+            val items = (draft.lines.checked() as? CheckedLines.Ready)?.items.orEmpty()
+            return SendBusinessQuoteRequest(
+                customerUserId = customerId,
+                title = draft.title,
+                lineItems = items,
+                taxCents = cents(draft.tax),
+                depositCents = cents(draft.deposit),
+                startAt = draft.startAt?.atZone(zoneOf(_ui.value.timeZone))?.toInstant()?.toString(),
+                durationMin = draft.durationMin.takeIf { draft.startAt != null },
+                note = draft.note.trim().ifEmpty { null },
+                expiresAt = draft.goodUntil?.toString(),
+                catalogItemId = draft.catalogItemId,
+                replacesQuoteId = replaces?.id,
+            )
+        }
+
+        /** The first thing to fix before sending, in a sentence, or null. */
+        private fun problemWith(draft: QuoteDraft): String? {
+            val lines = draft.lines.checked()
+            return when {
+                lines is CheckedLines.Fix -> lines.message
+                lines is CheckedLines.Ready && lines.items.isEmpty() -> "Say what it's for and the price."
+                draft.deposit.isNotBlank() && cents(draft.deposit) == null -> "Enter the deposit in dollars, like 50.00, or remove it."
+                draft.tax.isNotBlank() && MoneyText.centsFromDollars(draft.tax.trim()) == null ->
+                    "Enter the sales tax in dollars, like 4.30, or remove it."
+                draft.startAt?.isBefore(LocalDateTime.now(zoneOf(_ui.value.timeZone))) == true -> "Pick a time that hasn't passed."
+                else -> _ui.value.depositError
+            }
+        }
+
+        private fun requestIdFor(request: SendBusinessQuoteRequest): String {
+            val pending = pendingRequest
+            if (pending != null && pending.first == request) return pending.second
+            return UUID.randomUUID().toString().also { pendingRequest = request to it }
+        }
+
+        private companion object {
+            const val PREVIEW_WAIT_MILLIS = 300L
+            const val NO_PRICE = "Couldn't work out the fees. They'll show again in a moment."
+            const val GOOD_FOR_DAYS = 14L
+            const val MAX_DESCRIPTION = 255
+            const val MAX_NOTE = 1000
+
+            /** Above any key a changed quote's lines are read in with. */
+            const val FIRST_NEW_KEY = 1_000L
+        }
+    }

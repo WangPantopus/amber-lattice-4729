@@ -76,6 +76,15 @@ data class SendQuoteUi(
     val error: String? = null,
 )
 
+/** What a pay-link for a guest's booking starts with (Wave C). */
+data class BookingPayLink(
+    val bookingId: String,
+    val label: String,
+    val amountCents: Int,
+    val guestName: String? = null,
+    val guestEmail: String? = null,
+)
+
 /** A pay-link the business just made, to copy, share or show as a QR. */
 data class MadePayLink(
     val url: String,
@@ -173,6 +182,11 @@ class SendMoneyViewModel
 
         private val _recipientEmail = MutableStateFlow("")
         val recipientEmail: StateFlow<String> = _recipientEmail.asStateFlow()
+
+        private val _bookingId = MutableStateFlow<String?>(null)
+
+        /** The booking a pay-link is being made for (Wave C): that link is its bill, so the sheet offers nothing else. */
+        val bookingId: StateFlow<String?> = _bookingId.asStateFlow()
 
         private val _madeLink = MutableStateFlow<MadePayLink?>(null)
         val madeLink: StateFlow<MadePayLink?> = _madeLink.asStateFlow()
@@ -286,6 +300,24 @@ class SendMoneyViewModel
             loadHub()
             // The counter's link is read once the switches say it exists (now, or when the hub answers).
             if (_tab.value == SendTab.Counter && known?.switches?.payLinks == true) loadCounter()
+        }
+
+        /** Opens the sheet on a pay-link for a guest's booking, filled in and theirs to change. */
+        fun openForBooking(prefill: BookingPayLink) {
+            if (_isSending.value) return
+            resetDraft()
+            _bookingId.value = prefill.bookingId
+            _lineItems.value =
+                listOf(
+                    InvoiceLineItemDraft(
+                        key = nextLineItemKey++,
+                        description = prefill.label,
+                        amount = MoneyText.dollarsField(prefill.amountCents),
+                    ),
+                )
+            _customerLabel.value = prefill.guestName.orEmpty()
+            _recipientEmail.value = prefill.guestEmail.orEmpty()
+            open(SendTab.PayLink)
         }
 
         fun retryHub() = loadHub()
@@ -441,6 +473,7 @@ class SendMoneyViewModel
             _memo.value = ""
             _customerLabel.value = ""
             _recipientEmail.value = ""
+            _bookingId.value = null
             _madeLink.value = null
             _sendError.value = null
             pendingRequest = null
@@ -552,6 +585,7 @@ class SendMoneyViewModel
                     dueDate = bill.dueDate,
                     customerLabel = _customerLabel.value.trim().ifEmpty { null },
                     recipientEmail = email.ifEmpty { null },
+                    bookingId = _bookingId.value,
                 )
             val requestId = requestIdFor(draft)
             _isSending.value = true

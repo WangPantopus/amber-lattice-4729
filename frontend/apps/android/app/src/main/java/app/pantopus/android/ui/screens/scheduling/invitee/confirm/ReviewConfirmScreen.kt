@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
+import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.PaidGate
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.theme.PantopusColors
@@ -36,8 +37,9 @@ import app.pantopus.android.ui.theme.Spacing
 /**
  * D2 — Review & confirm (the scrollable body). A who/what/when/where summary
  * card with a collapsible "Your answers" disclosure, an optional price
- * breakdown (full vs deposit) behind the paid flag, the refund-policy line, and
- * a represented payment region (the real Stripe PaymentSheet lives behind A14).
+ * breakdown (full vs deposit) behind the paid flag, and a represented payment
+ * region (the real Stripe PaymentSheet lives behind A14). What cancelling gives
+ * back is said only in the server's words, to someone about to pay.
  */
 @Composable
 fun ReviewConfirmBody(
@@ -49,7 +51,6 @@ fun ReviewConfirmBody(
     answersExpanded: Boolean,
     onToggleAnswers: () -> Unit,
     modifier: Modifier = Modifier,
-    onRefundPolicy: () -> Unit = {},
 ) {
     val et = args.eventType
     val answers = answeredPairs(state.values, questions)
@@ -66,6 +67,7 @@ fun ReviewConfirmBody(
             whenLabel = ConfirmUtils.formatSlotRange(state.slotStartUtc, state.slotEndUtc, state.tz),
             tzLabel = ConfirmUtils.tzChipLabel(state.tz, state.slotStartUtc),
             inviteeName = "${state.values.firstName} ${state.values.lastName}".trim(),
+            address = state.values.address.trim().takeIf { args.eventType.addressNeeded == true && it.isNotEmpty() },
             guests = state.values.guests.map { it.trim() }.filter { it.isNotEmpty() },
             answers = answers,
             answersExpanded = answersExpanded,
@@ -76,10 +78,16 @@ fun ReviewConfirmBody(
             Column {
                 ConfirmOverline("Price")
                 PriceBreakdown(et = et, accent = pillar.accent)
+                et.refundText?.takeIf { it.isNotBlank() }?.let { refund ->
+                    Text(
+                        text = refund,
+                        style = PantopusTextStyle.caption,
+                        color = PantopusColors.appTextSecondary,
+                        modifier = Modifier.padding(top = Spacing.s2),
+                    )
+                }
             }
         }
-
-        RefundLine(args = args, accent = pillar.accent, onRefundPolicy = onRefundPolicy)
 
         PaidGate(enabled = paidEnabled) {
             Column(modifier = Modifier.padding(top = Spacing.s1)) {
@@ -98,12 +106,15 @@ private fun ReviewSummaryCard(
     whenLabel: String,
     tzLabel: String,
     inviteeName: String,
+    /** Where the customer said it is. */
+    address: String?,
     guests: List<String>,
     answers: List<Pair<String, String>>,
     answersExpanded: Boolean,
     onToggleAnswers: () -> Unit,
 ) {
-    val location = ConfirmUtils.locationLabel(args.eventType.locationMode, args.eventType.locationDetail)
+    val eventType = args.eventType
+    val location = ConfirmUtils.placeLabel(args.ownerType, eventType.whereText, eventType.locationMode, eventType.locationDetail)
     ConfirmCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HostAvatar(pillar = pillar, initials = ConfirmUtils.initials(args.hostName), diameter = 38.dp)
@@ -126,9 +137,17 @@ private fun ReviewSummaryCard(
             Text(text = whenLabel, style = PantopusTextStyle.caption, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
             TimezoneChip(label = tzLabel, accent = pillar.accent, modifier = Modifier.padding(top = Spacing.s1))
         }
-        SummaryDetailRow(icon = locationIcon(args.eventType.locationMode)) {
-            Text(text = location.label, style = PantopusTextStyle.caption, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-            if (location.sub != null) Text(text = location.sub, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+        location?.let { place ->
+            val icon = if (eventType.whereText.isNullOrBlank()) locationIcon(eventType.locationMode) else PantopusIcon.MapPin
+            SummaryDetailRow(icon = icon) {
+                Text(
+                    text = place.label,
+                    style = PantopusTextStyle.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
+                )
+                (address ?: place.sub)?.let { Text(text = it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
+            }
         }
         SummaryDetailRow(icon = PantopusIcon.Users, divider = answers.isNotEmpty()) {
             Row {
@@ -211,8 +230,8 @@ private fun PriceBreakdown(
     et: PublicEventTypeView,
     accent: androidx.compose.ui.graphics.Color,
 ) {
-    val mode = ConfirmUtils.priceMode(et.priceCents, et.depositCents)
-    val currency = et.currency
+    val payNow = et.payNowText.orEmpty()
+    val balance = et.balanceText?.takeIf { it.isNotBlank() }
     Column(
         modifier =
             Modifier
@@ -224,26 +243,25 @@ private fun PriceBreakdown(
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
         val lineLabel = listOfNotNull(et.name, ConfirmUtils.durationLabel(et.defaultDuration).ifEmpty { null }).joinToString(" · ")
-        LineRow(label = lineLabel.ifEmpty { "Booking" }, value = ConfirmUtils.formatCents(et.priceCents ?: 0, currency), strong = true)
-        HorizontalDivider(color = PantopusColors.appBorder, modifier = Modifier.padding(vertical = Spacing.s1))
-        when (mode) {
-            PriceMode.Deposit -> {
-                TotalRow(
-                    label = "Due now",
-                    value = ConfirmUtils.formatCents(ConfirmUtils.dueNowCents(et.priceCents, et.depositCents), currency),
-                    accent = accent,
+        // With a deposit, the service's own price; the two amounts under it are its parts.
+        val price = if (balance == null) payNow else et.priceText ?: et.priceCents?.let { MoneyAndFlag.formatPrice(it, et.currency) }
+        if (price != null) {
+            LineRow(label = lineLabel.ifEmpty { "Booking" }, value = price, strong = true)
+            HorizontalDivider(color = PantopusColors.appBorder, modifier = Modifier.padding(vertical = Spacing.s1))
+        }
+        if (balance == null) {
+            TotalRow(label = "Total", value = payNow, accent = accent)
+        } else {
+            TotalRow(label = "Deposit now", value = payNow, accent = accent)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(text = "Balance after the visit", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+                Text(
+                    text = balance,
+                    style = PantopusTextStyle.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appTextStrong,
                 )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(text = "Balance at your visit", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
-                    Text(
-                        text = ConfirmUtils.formatCents(ConfirmUtils.balanceCents(et.priceCents, et.depositCents), currency),
-                        style = PantopusTextStyle.caption,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PantopusColors.appTextStrong,
-                    )
-                }
             }
-            else -> TotalRow(label = "Total", value = ConfirmUtils.formatCents(et.priceCents ?: 0, currency), accent = accent)
         }
     }
 }
@@ -283,35 +301,6 @@ private fun TotalRow(
 }
 
 @Composable
-private fun RefundLine(
-    args: InviteeConfirmArgs,
-    accent: androidx.compose.ui.graphics.Color,
-    onRefundPolicy: () -> Unit,
-) {
-    // Spec RefundLink: a shield-check + summary sentence + a primary-accent
-    // "Refund policy" link that opens the cancellation-policy detail.
-    val summary =
-        args.cancellationPolicy?.takeIf { it.isNotBlank() } ?: "Free cancellation up to 24h before."
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-        PantopusIconImage(icon = PantopusIcon.ShieldCheck, contentDescription = null, size = 13.dp, tint = PantopusColors.appTextMuted)
-        Row(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "$summary ",
-                style = PantopusTextStyle.caption,
-                color = PantopusColors.appTextSecondary,
-            )
-            Text(
-                text = "Refund policy",
-                style = PantopusTextStyle.caption,
-                fontWeight = FontWeight.SemiBold,
-                color = accent,
-                modifier = Modifier.clickable(onClick = onRefundPolicy),
-            )
-        }
-    }
-}
-
-@Composable
 private fun PaymentMethodButton(accent: androidx.compose.ui.graphics.Color) {
     Row(
         modifier =
@@ -336,7 +325,7 @@ private fun PaymentMethodButton(accent: androidx.compose.ui.graphics.Color) {
                 fontWeight = FontWeight.SemiBold,
                 color = PantopusColors.appText,
             )
-            Text(text = "Choose a card or Apple Pay", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+            Text(text = "Choose a card or Google Pay", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
         }
         PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 15.dp, tint = PantopusColors.appTextMuted)
     }

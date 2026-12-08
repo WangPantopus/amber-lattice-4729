@@ -41,6 +41,7 @@ data class PublicEventTypeView(
     @Json(name = "location_mode") val locationMode: String? = null,
     @Json(name = "location_detail") val locationDetail: String? = null,
     @Json(name = "price_cents") val priceCents: Int? = null,
+    @Json(name = "price_text") val priceText: String? = null,
     val currency: String? = null,
     @Json(name = "deposit_cents") val depositCents: Int? = null,
     @Json(name = "deposit_refundable") val depositRefundable: Boolean? = null,
@@ -48,6 +49,19 @@ data class PublicEventTypeView(
     @Json(name = "cancellation_window_min") val cancellationWindowMin: Int? = null,
     @Json(name = "reschedule_cutoff_min") val rescheduleCutoffMin: Int? = null,
     @Json(name = "requires_approval") val requiresApproval: Boolean? = null,
+    /** What is paid when booking; null or 0: nothing (Wave C). */
+    @Json(name = "pay_now_cents") val payNowCents: Int? = null,
+    @Json(name = "pay_now_text") val payNowText: String? = null,
+    /** What cancelling gives back of it, in the server's words; null when nothing is paid now. */
+    @Json(name = "refund_text") val refundText: String? = null,
+    /** What is left to pay after; null: nothing. */
+    @Json(name = "balance_text") val balanceText: String? = null,
+    /** "$60.00 deposit now, $160.00 after". */
+    @Json(name = "pay_text") val payText: String? = null,
+    /** Where a business does it, in words ("They come to you"). */
+    @Json(name = "where_text") val whereText: String? = null,
+    /** It's done at the customer's: booking asks where that is. */
+    @Json(name = "address_needed") val addressNeeded: Boolean? = null,
 )
 
 /** `GET /api/public/book/:slug` — page + status + bookable event types. */
@@ -105,6 +119,7 @@ data class PublicBookingCreatedResponse(
     val page: PublicConfirmPage? = null,
     val manageToken: String? = null,
     val clientSecret: String? = null,
+    @Json(name = "where_text") val whereText: String? = null,
 )
 
 /** The booking row inside the manage view. */
@@ -152,6 +167,11 @@ data class ManageBookingResponse(
     val payment: ManagePayment? = null,
     val eventType: PublicEventTypeView? = null,
     val page: PublicPageView? = null,
+    /** The customer's own address only for the account that booked. */
+    @Json(name = "where_text") val whereText: String? = null,
+    val money: BookingMoneyDto? = null,
+    /** Only for the account that booked. */
+    val business: BookedBusinessDto? = null,
 )
 
 /** `POST /api/public/booking/:token/{reschedule,cancel,accept,decline}` — `{ booking: … }`. */
@@ -172,6 +192,8 @@ data class PublicCreateBookingRequest(
     val phone: String? = null,
     val timezone: String? = null,
     val answers: Map<String, Any?>? = null,
+    /** Where the customer is, for a service done there. */
+    val address: String? = null,
 )
 
 /** Body for `POST /api/public/booking/:token/reschedule`. */

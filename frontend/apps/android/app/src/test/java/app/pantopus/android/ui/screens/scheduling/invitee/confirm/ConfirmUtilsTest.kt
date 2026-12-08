@@ -74,26 +74,10 @@ class ConfirmUtilsTest {
     }
 
     @Test
-    fun `priceMode resolves free, full and deposit`() {
-        assertEquals(PriceMode.Free, ConfirmUtils.priceMode(0, 0))
-        assertEquals(PriceMode.Free, ConfirmUtils.priceMode(null, null))
-        assertEquals(PriceMode.Full, ConfirmUtils.priceMode(4800, 0))
-        assertEquals(PriceMode.Deposit, ConfirmUtils.priceMode(6000, 2000))
-    }
-
-    @Test
-    fun `dueNow and balance follow the price mode`() {
-        assertEquals(2000, ConfirmUtils.dueNowCents(6000, 2000))
-        assertEquals(4000, ConfirmUtils.balanceCents(6000, 2000))
-        assertEquals(4800, ConfirmUtils.dueNowCents(4800, 0))
-        assertEquals(0, ConfirmUtils.balanceCents(4800, 0))
-    }
-
-    @Test
     fun `reviewCtaLabel reflects paid flag and price`() {
-        assertEquals("Confirm booking", ConfirmUtils.reviewCtaLabel(0, 0, "USD", paidEnabled = true))
-        assertEquals("Confirm booking", ConfirmUtils.reviewCtaLabel(4800, 0, "USD", paidEnabled = false))
-        assertTrue(ConfirmUtils.reviewCtaLabel(4800, 0, "USD", paidEnabled = true).startsWith("Pay "))
+        assertEquals("Confirm booking", ConfirmUtils.reviewCtaLabel(null, paidEnabled = true))
+        assertEquals("Confirm booking", ConfirmUtils.reviewCtaLabel("$48.00", paidEnabled = false))
+        assertEquals("Pay $48.00 & book", ConfirmUtils.reviewCtaLabel("$48.00", paidEnabled = true))
     }
 
     @Test
