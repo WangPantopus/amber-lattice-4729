@@ -826,9 +826,10 @@ const CHECKOUT_HOLD_MS = 30 * 60 * 1000;
  * A business's bookings whose checkout nobody finished, run every few minutes: Stripe is asked first (an app that
  * closed, a webhook that never came), and one still unpaid after half an hour gives its time back, quietly: the
  * business never heard of it. One whose time has come (booked minutes before) is let go too, unless a card is held for
- * it. Answers how many were let go.
+ * it. The bills of cancelled bookings that weren't settled with them are settled too. Answers how many were let go.
  */
 async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100 } = {}) {
+  if (schedulingOn()) await bookingMoney.sweepCancelledBills();
   const { data, error } = await supabaseAdmin.from('Booking').select('id, created_at, start_at, payment_id').eq('owner_type', 'business').eq('status', 'pending')
     .not('payment_id', 'is', null).gte('start_at', new Date(Date.now() - DAY_MS).toISOString())
     .lte('created_at', new Date(Date.now() - olderThanMs).toISOString()).order('start_at').limit(limit);
