@@ -1,6 +1,8 @@
 'use strict';
 
 const openData = require('./openDataRegistries');
+const federalLists = require('./federalLists');
+const localPublic = require('./localPublicRegistries');
 
 /** The reader for each source key (config/publicRecordSources.js). A source with no reader here is refused. */
 module.exports = {
@@ -18,4 +20,6 @@ module.exports = {
   wa_del_childcare: require('./waTrades').wa_del_childcare,
   wa_lcb_liquor: require('./waTrades').wa_lcb_liquor,
   ...openData,
+  ...federalLists,
+  ...localPublic,
 };

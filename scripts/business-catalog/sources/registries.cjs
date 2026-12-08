@@ -97,18 +97,47 @@ const DEFAULT_ID_KEY = {
   kcmo_biz: 'licence',
   brla_biz: 'licence',
   dc_bbl: 'licence',
+  fdic_banks: 'licence',
+  ncua_cu: 'licence',
+  usda_snap: 'licence',
+  sec_adv: 'licence',
+  usda_fsis: 'licence',
+  cms_providers: 'licence',
+  cms_clia: 'licence',
+  cms_pos: 'licence',
+  king_health: 'licence',
+  nola_biz: 'licence',
+  co_liquor: 'licence',
+  tx_mixed_bev: 'licence',
+  buffalo_biz: 'licence',
+  ct_auto: 'licence',
+  moco_food: 'licence',
+  austin_food: 'licence',
+  cambridge_food: 'licence',
+  boston_food: 'licence',
+  pgh_food: 'licence',
 };
 
 const COMPACT_REG_SOURCES = new Set([
   'co_sos', 'ct_sos', 'pa_dos', 'pa_sales_tax', 'tx_franchise', 'tx_sales_tax',
   'la_businesses', 'sf_businesses', 'seattle_biz', 'de_biz', 'co_tradenames',
   'denver_biz', 'kcmo_biz', 'brla_biz', 'dc_bbl',
+  'fdic_banks', 'ncua_cu', 'usda_snap', 'sec_adv', 'usda_fsis',
+  'nola_biz', 'buffalo_biz', 'cambridge_food', 'boston_food',
 ]);
 
-const COMPACT_LIC_SOURCES = new Set(['co_dora', 'ct_dcp', 'de_prof', 'or_bcd', 'wa_cpa']);
+const COMPACT_LIC_SOURCES = new Set(['co_dora', 'ct_dcp', 'de_prof', 'or_bcd', 'wa_cpa', 'ct_auto']);
+
+const INSPECTION_SOURCES = new Set(['king_health', 'moco_food', 'austin_food', 'pgh_food']);
 
 function slimFacts(sourceKey, facts) {
   if (!facts || typeof facts !== 'object') return {};
+  if (INSPECTION_SOURCES.has(sourceKey)) {
+    const out = {};
+    if (facts.registration?.entity_type) out.registration = { entity_type: facts.registration.entity_type };
+    if (facts.inspection) out.inspection = normalize.compact(facts.inspection);
+    return out;
+  }
   if (sourceKey === 'nppes' && facts.health) {
     // NPPES carries taxonomy codes without labels; keep credential (and any labelled taxonomy) only, saving ~600 MB.
     const out = {};
@@ -382,26 +411,28 @@ async function fetchOneRegistry({ key, meta, reader, given, states, rawDir, work
     await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
 
     const partial = `${file}.part`;
-    if (kept === 0) {
-      await duck(`COPY (
-        SELECT NULL::VARCHAR AS source, NULL::VARCHAR AS source_id, NULL::VARCHAR AS kind, NULL::VARCHAR AS name,
-          NULL::VARCHAR AS category, NULL::VARCHAR AS street, NULL::VARCHAR AS city, NULL::VARCHAR AS state,
-          NULL::VARCHAR AS postcode, NULL::VARCHAR AS phone, NULL::VARCHAR AS website, NULL::VARCHAR AS status,
-          NULL::VARCHAR AS open_status, NULL::INTEGER AS since_year, NULL::VARCHAR AS source_date,
-          NULL::BOOLEAN AS is_individual, NULL::BOOLEAN AS is_home_like, NULL::BOOLEAN AS individual_credential,
-          NULL::VARCHAR AS not_commercial_kind, NULL::VARCHAR AS licence, NULL::VARCHAR AS identifiers_json,
-          NULL::VARCHAR AS facts_json, NULL::VARCHAR AS tie_ein, NULL::VARCHAR AS tie_ubi,
-          NULL::VARCHAR AS tie_npi, NULL::VARCHAR AS tie_usdot, []::VARCHAR[] AS numbers
-        WHERE false
-      ) TO ${literal(partial)} (FORMAT PARQUET, COMPRESSION ZSTD)`);
-    } else {
-      await duck(`COPY (
-        SELECT * FROM read_json(${literal(ndjson)}, format='newline_delimited', columns=${PARQUET_COLUMNS})
-        QUALIFY row_number() OVER (PARTITION BY source_id ORDER BY name) = 1
-      ) TO ${literal(partial)} (FORMAT PARQUET, COMPRESSION ZSTD)`, {
-        settings: { temp_directory: path.join(workDir, 'duck-tmp') },
-      });
-    }
+    await runDuckLocked(async () => {
+      if (kept === 0) {
+        await duck(`COPY (
+          SELECT NULL::VARCHAR AS source, NULL::VARCHAR AS source_id, NULL::VARCHAR AS kind, NULL::VARCHAR AS name,
+            NULL::VARCHAR AS category, NULL::VARCHAR AS street, NULL::VARCHAR AS city, NULL::VARCHAR AS state,
+            NULL::VARCHAR AS postcode, NULL::VARCHAR AS phone, NULL::VARCHAR AS website, NULL::VARCHAR AS status,
+            NULL::VARCHAR AS open_status, NULL::INTEGER AS since_year, NULL::VARCHAR AS source_date,
+            NULL::BOOLEAN AS is_individual, NULL::BOOLEAN AS is_home_like, NULL::BOOLEAN AS individual_credential,
+            NULL::VARCHAR AS not_commercial_kind, NULL::VARCHAR AS licence, NULL::VARCHAR AS identifiers_json,
+            NULL::VARCHAR AS facts_json, NULL::VARCHAR AS tie_ein, NULL::VARCHAR AS tie_ubi,
+            NULL::VARCHAR AS tie_npi, NULL::VARCHAR AS tie_usdot, []::VARCHAR[] AS numbers
+          WHERE false
+        ) TO ${literal(partial)} (FORMAT PARQUET, COMPRESSION ZSTD)`);
+      } else {
+        await duck(`COPY (
+          SELECT * FROM read_json(${literal(ndjson)}, format='newline_delimited', columns=${PARQUET_COLUMNS})
+          QUALIFY row_number() OVER (PARTITION BY source_id ORDER BY name) = 1
+        ) TO ${literal(partial)} (FORMAT PARQUET, COMPRESSION ZSTD)`, {
+          settings: { temp_directory: path.join(workDir, 'duck-tmp') },
+        });
+      }
+    });
     fs.renameSync(partial, file);
     log(`${key}: ${kept} rows (${individuals} individuals) -> ${(fs.statSync(file).size / 1e6).toFixed(1)} MB in ${Math.round((Date.now() - started) / 1000)} s`);
     return { key, file, date: today, label: meta.label, kind: meta.kind, rows: kept, individuals };
@@ -411,14 +442,51 @@ async function fetchOneRegistry({ key, meta, reader, given, states, rawDir, work
   }
 }
 
+// Core national registries must succeed for a monthly build; secondary state/municipal portals retry 3 times and degrade
+// with a warning on transient upstream portal outages so one flaky city server never aborts a 50-registry run.
+const CORE_REGISTRIES = new Set(['irs_eo_bmf', 'nppes', 'fmcsa']);
+const FETCH_CONCURRENCY = 4;
+
+let duckQueue = Promise.resolve();
+function runDuckLocked(fn) {
+  const next = duckQueue.then(fn, fn);
+  duckQueue = next.catch(() => {});
+  return next;
+}
+
+async function fetchWithRetries(opts) {
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      return await fetchOneRegistry(opts);
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 3) {
+        opts.log(`${opts.key}: attempt ${attempt} failed (${err.message}); retrying in ${attempt * 5} s`);
+        await new Promise((r) => setTimeout(r, attempt * 5000));
+      }
+    }
+  }
+  if (CORE_REGISTRIES.has(opts.key)) throw lastErr;
+  opts.log(`${opts.key}: skipped after 3 failed attempts (${lastErr.message})`);
+  return null;
+}
+
 /** Fetches every eligible registry for `states` (null = whole US), returning [{ key, file, date, label, kind, ... }]. */
 async function fetchRegistries({ states, rawDir, workDir, today, givenFiles = {}, allowUnverifiedTerms = false, log }) {
   const selected = selectSources({ states, givenFiles, allowUnverifiedTerms, log });
-  const results = [];
-  for (const item of selected) {
-    results.push(await fetchOneRegistry({ ...item, states, rawDir, workDir, today, log }));
-  }
-  return results;
+  const results = new Array(selected.length).fill(null);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(FETCH_CONCURRENCY, Math.max(1, selected.length)) }, async () => {
+    while (true) {
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= selected.length) return;
+      results[idx] = await fetchWithRetries({ ...selected[idx], states, rawDir, workDir, today, log });
+    }
+  });
+  await Promise.all(workers);
+  return results.filter(Boolean);
 }
 
 module.exports = {
