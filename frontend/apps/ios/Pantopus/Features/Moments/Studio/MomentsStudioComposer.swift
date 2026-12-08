@@ -26,7 +26,8 @@ import SwiftUI
 /// The composer + opens: the Studio when the switch was on as + was tapped, today's `MomentsComposer` otherwise. Should
 /// the switch go off while the Studio is open (read again on foreground, or the server saying so), today's composer
 /// takes over at once with the same model, so the picture, its marks and the caption are all still there (lead,
-/// 2026-11-27). A switch that comes on meanwhile changes nothing until the next +.
+/// 2026-11-27). A switch that comes on meanwhile changes nothing until the next +. A business's Moment takes the same
+/// way.
 struct MomentsComposerChoice: View {
     let request: MomentsComposeRequest
     let onClose: @MainActor () -> Void
@@ -36,7 +37,7 @@ struct MomentsComposerChoice: View {
 
     var body: some View {
         Group {
-            if request.studio, reinvented.isOn {
+            if showsStudio {
                 MomentsStudioComposer(model: request.model, onClose: onClose)
             } else {
                 MomentsComposer(model: request.model, onClose: onClose)
@@ -57,36 +58,8 @@ struct MomentsComposerChoice: View {
             request.model.wholeByDefault = !(request.studio && reinvented.isOn)
             Task { await request.model.use(shared: shared.file, isVideo: shared.isVideo) }
         }
-        // Today's composer knows nothing of a made-up name: going back, the Moment is the person's own again.
-        .onChange(of: reinvented.isOn) { _, isOn in
-            if !isOn {
-                request.model.postsUnderMadeUpName = false
-                // Nor stamps: today's server refuses them while the switch is off.
-                request.model.studioStamps = []
-                // Nor the Studio's pens and letterings: today's Text and Draw make lines and labels as before. What was
-                // already drawn or written stays on the picture, and cutouts are drawn into it.
-                request.model.drawInStudioCutouts()
-                // Nor today's post kinds: a picked kind's words go back to the caption.
-                request.model.clearStudioKind()
-                request.model.dropStudioFiles()
-                request.model.marking.studio = nil
-                // Nor a video's place in the request: one moved on the Studio's first screen kept its own file, so it is
-                // made ready on its canvas now, as Resize's Done makes it. Left as it was, today's sheet showed it
-                // placed and posted it as taken.
-                let marking = request.model.marking
-                if case let .video(url) = request.model.draft, let video = marking.video, marking.placement != nil,
-                   marking.marks.isEmpty, !marking.isOpen {
-                    request.model.use(marked: url, video: video, marking.marks, placement: marking.placement)
-                }
-                // Nor text anywhere (PHASE-6 F2): today's bounds, and a label outside them brought back in once.
-                labelsOwed = request.model.marking.isOpen
-                request.model.studioTextClosed(goingBack: true)
-                // Nor Guess the spot or a step deck: they live beside the Studio's tools, and today's server refuses
-                // both keys while the switch is off. The refusal's words go too: today's sheet starts clean.
-                request.model.studioGuess = false
-                request.model.studioDeck = nil
-                if request.model.error == Self.switchedOffWords { request.model.error = nil }
-            }
+        .onChange(of: showsStudio) { _, shows in
+            if !shows { leaveStudio() }
         }
         // Text's wider bounds last only while its editor is open in the Studio (PHASE-6 F2).
         .onChange(of: request.model.marking.isOpen) { _, open in
@@ -101,6 +74,43 @@ struct MomentsComposerChoice: View {
             guard words == Self.switchedOffWords, request.studio, reinvented.isOn else { return }
             Task { await PulseReinventedFlags.shared.recheck() }
         }
+    }
+
+    /// The Studio, unless the switch went off or the Moment is a business's ("As Wave B Cafe" in the Studio's details):
+    /// that one has none of the Studio's parts, and today's Post sheet makes it. Picking their own name there comes back.
+    private var showsStudio: Bool {
+        request.studio && reinvented.isOn && !request.model.isBusinessMode
+    }
+
+    /// Today's composer takes the draft: what only the Studio makes goes, or is drawn into the picture.
+    private func leaveStudio() {
+        // Today's composer knows nothing of a made-up name: going back, the Moment is the person's own again.
+        request.model.postsUnderMadeUpName = false
+        // Nor stamps: today's server refuses them while the switch is off.
+        request.model.studioStamps = []
+        // Nor the Studio's pens and letterings: today's Text and Draw make lines and labels as before. What was
+        // already drawn or written stays on the picture, and cutouts are drawn into it.
+        request.model.drawInStudioCutouts()
+        // Nor today's post kinds: a picked kind's words go back to the caption.
+        request.model.clearStudioKind()
+        request.model.dropStudioFiles()
+        request.model.marking.studio = nil
+        // Nor a video's place in the request: one moved on the Studio's first screen kept its own file, so it is
+        // made ready on its canvas now, as Resize's Done makes it. Left as it was, today's sheet showed it
+        // placed and posted it as taken.
+        let marking = request.model.marking
+        if case let .video(url) = request.model.draft, let video = marking.video, marking.placement != nil,
+           marking.marks.isEmpty, !marking.isOpen {
+            request.model.use(marked: url, video: video, marking.marks, placement: marking.placement)
+        }
+        // Nor text anywhere (PHASE-6 F2): today's bounds, and a label outside them brought back in once.
+        labelsOwed = request.model.marking.isOpen
+        request.model.studioTextClosed(goingBack: true)
+        // Nor Guess the spot or a step deck: they live beside the Studio's tools, and today's server refuses
+        // both keys while the switch is off. The refusal's words go too: today's sheet starts clean.
+        request.model.studioGuess = false
+        request.model.studioDeck = nil
+        if request.model.error == Self.switchedOffWords { request.model.error = nil }
     }
 
     /// The server's words for `403 PULSE_REINVENTED_OFF` (CONTRACT 1).

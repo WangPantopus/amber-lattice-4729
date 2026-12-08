@@ -135,6 +135,8 @@ export default function ProfileToggle({
         }
 
         if (bizRes.status === 'fulfilled') {
+          // The same read a post's reply box asks for (CommentThread): kept, so it isn't made twice.
+          queryClient.setQueryData(queryKeys.myBusinesses(), bizRes.value);
           const list = (bizRes.value as Record<string, unknown>)?.businesses as Record<string, unknown>[] ?? [];
           setBusinesses(
             list.map((m: Record<string, unknown>) => {
@@ -171,7 +173,7 @@ export default function ProfileToggle({
         setLoading(false);
       }
     })();
-  }), []);
+  }), [queryClient]);
 
   // A rename saved elsewhere in the app reads the Homes again; a failed read keeps the last list.
   useEffect(() => {

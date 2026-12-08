@@ -80,6 +80,17 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       ? `page:${initialSlug}`
       : 'overview'
   ));
+  // "View item" on a business's reply or Moment links here with ?item=: its tab opens at that item, once.
+  const [linkedItemId, setLinkedItemId] = useState<string | null>(null);
+  const itemLinkRead = useRef(false);
+  useEffect(() => {
+    if (itemLinkRead.current || catalog.length === 0) return;
+    itemLinkRead.current = true;
+    const itemId = new URLSearchParams(window.location.search).get('item');
+    if (!itemId || !catalog.some((item) => item.id === itemId)) return;
+    setLinkedItemId(itemId);
+    setActiveTab('catalog');
+  }, [catalog]);
   const businessPlans = useFeatureFlag('plans_business', { enabled: !!currentUser?.id });
   const upcoming = useQuery({
     queryKey: ['plans', 'business', business?.id],
@@ -553,7 +564,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={catalog} />
+          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} />
         )}
 
         {/* Reviews */}
@@ -681,7 +692,11 @@ function LocationsHoursTab({ locations, hours }: { locations: BusinessLocation[]
 
 /* ─── Catalog Tab ──────────────────────────── */
 
-function CatalogTab({ catalog }: { catalog: CatalogItem[] }) {
+function CatalogTab({ catalog, linkedItemId = null }: { catalog: CatalogItem[]; linkedItemId?: string | null }) {
+  const linkedItem = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    linkedItem.current?.scrollIntoView({ block: 'center' });
+  }, [linkedItemId]);
   // Group by kind
   const grouped: Record<string, CatalogItem[]> = {};
   for (const item of catalog) {
@@ -707,7 +722,11 @@ function CatalogTab({ catalog }: { catalog: CatalogItem[] }) {
           <h3 className="text-lg font-semibold text-app-text mb-3">{kindLabels[kind] || kind}</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {items.map((item: CatalogItem) => (
-              <div key={item.id} className="rounded-xl border border-app-border bg-app-surface overflow-hidden hover:shadow-md transition">
+              <div
+                key={item.id}
+                ref={item.id === linkedItemId ? linkedItem : undefined}
+                className={`rounded-xl border bg-app-surface overflow-hidden hover:shadow-md transition ${item.id === linkedItemId ? 'border-violet-500 ring-2 ring-violet-500/40' : 'border-app-border'}`}
+              >
                 {item.image_url ? (
                   <Image src={item.image_url} alt={item.name} className="w-full h-36 object-cover" width={400} height={144} sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" quality={80} />
                 ) : (

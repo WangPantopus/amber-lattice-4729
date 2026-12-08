@@ -149,7 +149,15 @@ export default function PostDetailPanel({
     return () => document.removeEventListener('keydown', handler);
   }, [open, onClose, lightboxIndex, post?.media_urls]);
 
-  const handleAddComment = async ({ text, parentId, files = [], clientRequestId, postAs }: { text: string; parentId?: string; files?: File[]; clientRequestId: string; postAs?: 'pen_name' }) => {
+  const handleAddComment = async ({ text, parentId, files = [], clientRequestId, postAs, businessId, attachment }: {
+    text: string;
+    parentId?: string;
+    files?: File[];
+    clientRequestId: string;
+    postAs?: 'pen_name' | 'business';
+    businessId?: string;
+    attachment?: api.posts.BusinessReplyAttachmentInput | null;
+  }) => {
     if (!postId) return false;
     const target = targetVersion.current;
     setCommentPosting(true);
@@ -159,6 +167,8 @@ export default function PostDetailPanel({
         parentCommentId: parentId,
         clientRequestId,
         ...(postAs ? { postAs } : {}),
+        ...(businessId ? { businessId } : {}),
+        ...(attachment ? { attachment } : {}),
       });
 
       let nextComment = res.comment;

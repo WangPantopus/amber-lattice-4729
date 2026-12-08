@@ -123,6 +123,7 @@ public enum NotificationCategory: Sendable, Hashable {
     private static let rawTypeMap: [String: NotificationCategory] = [
         "reply": .reply,
         "comment": .reply,
+        "comment_replied": .reply,
         "chat": .reply,
         "chat_message": .reply,
         "business_message": .reply,

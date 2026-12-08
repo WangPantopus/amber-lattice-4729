@@ -35,9 +35,13 @@ public struct PostCreatorDTO: Decodable, Sendable, Hashable, Identifiable {
     public let badges: [String]
     /// Sent only to the person who wrote it under their made-up name: the card says "(you)".
     public let isYou: Bool
+    /// Wave B: business comment author metadata (`kind == "business"`, `verified`, `href`).
+    public let kind: String?
+    public let verified: Bool?
+    public let href: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, username, name, handle
+        case id, username, name, handle, kind, verified, href
         case identityType = "type"
         case displayName, credential
         case displayNameSnake = "display_name"
@@ -78,6 +82,9 @@ public struct PostCreatorDTO: Decodable, Sendable, Hashable, Identifiable {
         madeUp = identityType == "pen_name"
         badges = []
         isYou = false
+        kind = nil
+        verified = nil
+        href = nil
     }
 
     /// Tolerant (Pulse S2): a field that is missing, null or of another shape
@@ -105,6 +112,9 @@ public struct PostCreatorDTO: Decodable, Sendable, Hashable, Identifiable {
         madeUp = c.lenient(Bool.self, forKey: .madeUp) ?? (identityType == "pen_name")
         badges = c.lenient([String].self, forKey: .badges) ?? []
         isYou = c.lenient(Bool.self, forKey: .isYou) ?? false
+        kind = c.lenient(String.self, forKey: .kind)
+        verified = c.lenient(Bool.self, forKey: .verified)
+        href = c.lenient(String.self, forKey: .href)
     }
 
     /// The made-up name's id, when this author is one; nil for a person, a business or a home.
@@ -165,6 +175,30 @@ public struct CommentAttachmentDTO: Decodable, Sendable, Hashable, Identifiable 
     }
 }
 
+/// Wave B: single server-hydrated action chip on a verified business Pulse comment.
+public struct PostCommentBusinessAttachmentDTO: Decodable, Sendable, Hashable {
+    public let type: String
+    public let id: String?
+    public let planId: String?
+    public let eventTypeId: String?
+    public let businessId: String?
+    public let label: String
+    public let sublabel: String?
+    public let status: String?
+    public let href: String?
+
+    public var isInactive: Bool {
+        status == "ended" || status == "sold_out"
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type, id, label, sublabel, status, href
+        case planId = "plan_id"
+        case eventTypeId = "event_type_id"
+        case businessId = "business_id"
+    }
+}
+
 /// A single comment on a post. Route reference:
 /// `backend/routes/posts.js:2157`.
 public struct PostCommentDTO: Decodable, Sendable, Hashable, Identifiable {
@@ -185,6 +219,11 @@ public struct PostCommentDTO: Decodable, Sendable, Hashable, Identifiable {
     public let madeUpName: Bool
     /// The viewer wrote it (sent only to them on a made-up-name reply): the row says "(you)".
     public let viewerIsAuthor: Bool
+    /// Wave B: `'business'` when written by a verified business.
+    public let identityContextType: String?
+    public let replyBasis: String?
+    public let canDelete: Bool
+    public let attachment: PostCommentBusinessAttachmentDTO?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -201,6 +240,10 @@ public struct PostCommentDTO: Decodable, Sendable, Hashable, Identifiable {
         case attachments
         case madeUpName = "made_up_name"
         case viewerIsAuthor = "viewer_is_author"
+        case identityContextType = "identity_context_type"
+        case replyBasis = "reply_basis"
+        case canDelete = "can_delete"
+        case attachment
     }
 
     /// Tolerant (Pulse S2): only `id` is required; a field that is missing,
@@ -221,6 +264,10 @@ public struct PostCommentDTO: Decodable, Sendable, Hashable, Identifiable {
         attachments = c.lenient(LossyList<CommentAttachmentDTO>.self, forKey: .attachments)?.items
         madeUpName = c.lenient(Bool.self, forKey: .madeUpName) ?? (author?.penNameId != nil)
         viewerIsAuthor = c.lenient(Bool.self, forKey: .viewerIsAuthor) ?? (author?.isYou == true)
+        identityContextType = c.lenient(String.self, forKey: .identityContextType)
+        replyBasis = c.lenient(String.self, forKey: .replyBasis)
+        canDelete = c.lenient(Bool.self, forKey: .canDelete) ?? false
+        attachment = c.lenient(PostCommentBusinessAttachmentDTO.self, forKey: .attachment)
     }
 
     /// The made-up name's id, on a reply written under one.

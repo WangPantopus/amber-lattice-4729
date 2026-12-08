@@ -34,7 +34,7 @@ const {
 } = require('../utils/moduleSchemas');
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
-const { canActAsBusiness } = require('../services/chatBusinessAccess');
+const { canActAsBusiness, canReplyAsBusiness } = require('../services/chatBusinessAccess');
 const { ilikeContains } = require('../utils/escapeIlike');
 const { publicPayment, payeePayment, publicGigFee } = require('../stripe/gigPaymentProof');
 const paidGigAcceptance = require('../services/gigPaymentAcceptance');
@@ -7954,8 +7954,12 @@ router.get('/:gigId/chat-room', verifyToken, async (req, res) => {
 
     if (gigErr || !gig) return res.status(404).json({ error: 'Gig not found' });
 
-    const ownerAccess = await getGigOwnerAccess(gig.user_id, userId, 'gigs.manage');
-    const isOwner = ownerAccess.allowed;
+    // The owner's side: whoever runs the business's tasks, and whoever answers its conversations.
+    const [ownerAccess, answersForOwner] = await Promise.all([
+      getGigOwnerAccess(gig.user_id, userId, 'gigs.manage'), canReplyAsBusiness(gig.user_id, userId),
+    ]);
+    const isOwner = ownerAccess.allowed || answersForOwner;
+    const viaBusiness = ownerAccess.viaBusiness || (answersForOwner && String(gig.user_id) !== String(userId));
     const isAcceptedWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
 
     // Check if user has a bid on this gig
@@ -8074,7 +8078,7 @@ router.get('/:gigId/chat-room', verifyToken, async (req, res) => {
     // ─── Unified conversation: also create direct room + task topic ───
     // Not for the owner's staff: theirs would be a conversation with their own business.
     const { topicId } = isOwner ? { topicId: null } : await openOwnerConversation(userId, gig);
-    const businessContext = ownerAccess.viaBusiness && !isAcceptedWorker ? await taskBusinessChatContext(gig) : {};
+    const businessContext = viaBusiness && !isAcceptedWorker ? await taskBusinessChatContext(gig) : {};
 
     return res.json({ roomId, preBidInfo, topicId, gigOwnerId: gig.user_id, ...businessContext });
   } catch (err) {
