@@ -9,6 +9,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const notify = require('../services/scheduling/bookingNotifyService');
 const bookingService = require('../services/scheduling/bookingService');
+const bookingMoney = require('../services/scheduling/bookingMoney');
 const notifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const { skipForLaunchCut } = require('../utils/featureFlags');
 
@@ -68,6 +69,7 @@ async function runBookingReminders() {
   // Launch cut #5 (Public scheduling): booking reminders are off for the first
   // launch; the engine's completion sweep above keeps running.
   if (skipForLaunchCut('public_scheduling', 'bookingReminders')) return;
+  await bookingMoney.sweepCancelledBills();
   const fromIso = new Date(now - CATCHUP_MIN * MIN).toISOString();
   const toIso = new Date(now + SCAN_AHEAD_MIN * MIN).toISOString();
 

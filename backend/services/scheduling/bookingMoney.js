@@ -11,11 +11,12 @@ const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const { businessTimeZone, money, payerShortName, readByIds } = require('../businessMoney/shared');
-const { MIN_CARD_CENTS } = require('./schedulingPaymentsService');
+const { MIN_CARD_CENTS, backText, cancelRefundCents, cancellationPayment } = require('./schedulingPaymentsService');
 const { schedulingOn } = require('./schedulingShared');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
 const payLinks = () => require('../businessMoney/payLinks');
+const businessRefunds = () => require('../businessMoney/refunds');
 const fail = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
 
 // Charged at some point, whatever was given back since.
@@ -29,6 +30,9 @@ const isHeldOrCharged = (payment) => HELD.has(payment?.payment_status) || CHARGE
 /** The booking's whole price, as it was when it was booked. */
 const priceOf = (booking) => booking.policy_snapshot?.total_cents ?? booking.policy_snapshot?.price_cents ?? 0;
 
+/** True when a paid bill was paid by the booking's own customer. A pay-link is paid by whoever opens it. */
+const isTheirs = (booking, invoice) => Boolean(booking.invitee_user_id) && invoice?.recipient_user_id === booking.invitee_user_id;
+
 /** One booking's money, for its customer or its business (pure). Null when there is none to speak of. */
 function describe(booking, payment, invoice, viewer) {
   const price = priceOf(booking);
@@ -38,7 +42,6 @@ function describe(booking, payment, invoice, viewer) {
   const mine = viewer === 'business';
   const charged = payment ? payment.amount_total : 0;
   const paid = payment && CHARGED.has(payment.payment_status) ? charged : 0;
-  const refunded = payment?.refunded_amount || 0;
   const closed = ['cancelled', 'declined', 'no_show'].includes(booking.status);
   const bill = invoice && invoice.status !== 'void' ? invoice : null;
   const left = Math.max(0, price - charged);
@@ -48,8 +51,15 @@ function describe(booking, payment, invoice, viewer) {
   else if (!closed && left >= MIN_CARD_CENTS) balanceState = 'not_billed';
   const balance = bill ? bill.total_cents : balanceState === 'not_billed' ? left : 0;
 
+  // A bill given back in full is void. On a booking that won't happen, it still says it was paid.
+  const wasPaid = closed && !bill && CHARGED.has(invoice?.payment?.payment_status);
+  const billPaid = balanceState === 'paid' ? balance : wasPaid ? invoice.payment.amount_total : 0;
+  const billBack = billPaid ? invoice.payment?.refunded_amount || 0 : 0;
+  const refunded = (payment?.refunded_amount || 0) + billBack;
+  // What its reader is told they paid: a customer, not what someone else paid for them.
+  const own = mine || isTheirs(booking, invoice) ? { paid: paid + billPaid, refunded } : { paid, refunded: refunded - billBack };
+
   const parts = [];
-  const billPaid = balanceState === 'paid' ? balance : 0;
   if (paid && left >= MIN_CARD_CENTS && !billPaid) parts.push(`${money(paid)} deposit paid`);
   else if (paid + billPaid > 0) parts.push(`${money(paid + billPaid)} paid`);
   else if (payment && !closed) {
@@ -64,10 +74,10 @@ function describe(booking, payment, invoice, viewer) {
   return {
     price_cents: price,
     price_text: money(price),
-    paid_cents: paid,
-    paid_text: money(paid),
-    refunded_cents: refunded,
-    refunded_text: refunded > 0 ? money(refunded) : null,
+    paid_cents: own.paid,
+    paid_text: money(own.paid),
+    refunded_cents: own.refunded,
+    refunded_text: own.refunded > 0 ? money(own.refunded) : null,
     balance_cents: balance,
     balance_text: money(balance),
     balance_state: balanceState,
@@ -88,7 +98,8 @@ async function moneyFor(bookings, viewer) {
   const rows = (bookings || []).filter((b) => b.owner_type === 'business' && !b.cohost_of_booking_id);
   const [payments, invoices] = await Promise.all([
     readByIds(rows.map((b) => b.payment_id), (ids) => supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, payment_status').in('id', ids)),
-    readByIds(rows.map((b) => b.balance_invoice_id), (ids) => supabaseAdmin.from('BusinessInvoice').select('id, status, total_cents, pay_link_token').in('id', ids)),
+    readByIds(rows.map((b) => b.balance_invoice_id), (ids) => supabaseAdmin.from('BusinessInvoice')
+      .select('id, status, total_cents, pay_link_token, recipient_user_id, payment:payment_id(payment_status, amount_total, refunded_amount)').in('id', ids)),
   ]);
   const paymentOf = new Map(payments.map((p) => [p.id, p]));
   const invoiceOf = new Map(invoices.map((i) => [i.id, i]));
@@ -294,57 +305,218 @@ async function payLinkBill({ businessId, bookingId }) {
   return { standing };
 }
 
+// ── Cancelling ───────────────────────────────────────────────
+
+/** The business cancelled it; otherwise its customer did. */
+const businessCancelled = (booking) => Boolean(booking.cancelled_by) && booking.cancelled_by !== booking.invitee_user_id;
+
+/**
+ * True while a business's customer who cancels gets back all they paid for a booking: its free time isn't over, or
+ * nothing was taken to book it, and so they were never told that cancelling costs anything.
+ * @param {Object|null} payment  what was taken to book it
+ */
+function isFreeToCancel(booking, payment, atMs = Date.now()) {
+  if (!booking.payment_id) return true;
+  return Boolean(payment) && cancelRefundCents(booking, payment.amount_total, atMs) >= payment.amount_total;
+}
+
+/** True when a cancelled booking's paid bill goes back: the business cancelled it, or its customer did while that was free. */
+async function givesBillBack(booking) {
+  if (businessCancelled(booking)) return true;
+  if (!schedulingOn()) return false;
+  if (!booking.payment_id) return true;
+  const { data: payment, error } = await supabaseAdmin.from('Payment').select('amount_total, metadata').eq('id', booking.payment_id).maybeSingle();
+  if (error) throw error;
+  return isFreeToCancel(booking, payment, Date.parse(payment?.metadata?.booking_cancellation?.decided_at));
+}
+
+/** The one refund of its bill that a cancelled booking makes, however often it is asked for. */
+const cancelRequestId = (booking) => invoicePayments().uuidFrom(`booking-cancel:${booking.id}`);
+
+/** A booking's bill and the payment it was paid with, or null when nobody paid it. */
+async function paidBillOf(booking) {
+  if (!booking.balance_invoice_id) return null;
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, recipient_user_id, payment:payment_id(*)')
+    .eq('id', booking.balance_invoice_id).maybeSingle();
+  if (error) throw error;
+  if (!CHARGED.has(data?.payment?.payment_status)) return null;
+  return { invoice: data, payment: data.payment, left: data.payment.amount_total - (data.payment.refunded_amount || 0) };
+}
+
+const billStands = (cents) => `The ${money(cents)} bill you paid is between you and the business.`;
+
+/**
+ * What a business's customer gets back if they cancel now, the bill they paid included: read before they do.
+ * @param {Object|null} payment  what was taken to book it
+ * @returns {Promise<{ refund_estimate_cents?: number, cancel_text?: string }>} neither, when they paid nothing or it can't be read
+ */
+async function ifCancelled(booking, payment) {
+  try {
+    const found = await paidBillOf(booking);
+    const bill = found?.left > 0 && isTheirs(booking, found.invoice) ? found : null;
+    const taken = isHeldOrCharged(payment) ? payment : null;
+    if (!taken && !bill) return {};
+    const left = taken ? Math.max(0, taken.amount_total - (taken.refunded_amount || 0)) : 0;
+    const back = taken ? Math.max(0, cancelRefundCents(booking, taken.amount_total) - (taken.refunded_amount || 0)) : 0;
+    const billBack = bill && isFreeToCancel(booking, taken) && businessRefunds().refundableOf(bill.payment).can_refund ? bill.left : 0;
+    const total = back + billBack;
+
+    const parts = [];
+    if (HELD.has(taken?.payment_status)) parts.push("Your card won't be charged.");
+    else if (total > 0) parts.push(total === left + (bill?.left || 0) ? `You get your ${money(total)} back.` : `You get ${money(total)} back.`);
+    else if (left > 0) parts.push(`Your ${money(left)} isn't refunded.`);
+    if (bill && !billBack) parts.push(billStands(bill.left));
+    return { refund_estimate_cents: total, ...(parts.length ? { cancel_text: parts.join(' ') } : {}) };
+  } catch (err) {
+    logger.warn('[bookingMoney] what cancelling gives back is unread', { bookingId: booking.id, error: err.message });
+    return {};
+  }
+}
+
+/**
+ * What a cancelled booking's bill gives its customer back. Null when there is nothing to say: no bill, one nobody paid,
+ * one that someone else paid.
+ * @returns {Promise<{ cents: number, state: 'sent'|'sending'|'stands' }|null>} stands: it is the business's to settle
+ */
+async function billAfterCancel(booking) {
+  if (booking.owner_type !== 'business' || booking.status !== 'cancelled') return null;
+  try {
+    const bill = await paidBillOf(booking);
+    if (!bill || !isTheirs(booking, bill.invoice)) return null;
+    const id = businessRefunds().requestIdFor(bill.payment.id, cancelRequestId(booking));
+    const { data: request, error } = await supabaseAdmin.from('PaymentRefundRequest').select('status, amount_cents').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (request?.status === 'succeeded') return { cents: request.amount_cents, state: 'sent' };
+    if (['pending', 'requires_action'].includes(request?.status)) return { cents: request.amount_cents, state: 'sending' };
+    if (bill.left <= 0) return null;
+    const onItsWay = !request && businessRefunds().refundableOf(bill.payment).can_refund && await givesBillBack(booking);
+    return { cents: bill.left, state: onItsWay ? 'sending' : 'stands' };
+  } catch (err) {
+    logger.warn('[bookingMoney] a cancelled booking shown without its bill', { bookingId: booking.id, error: err.message });
+    return null;
+  }
+}
+
+/**
+ * What a cancelled or declined booking gives its customer back: what was taken to book it, and the bill they paid.
+ * @param {{ retry?: boolean }} [options]  retry: a refund still on its way is tried again. Without it, Stripe isn't asked.
+ * @returns {Promise<{ answer: Object|null, back: string|null }>} answer: the booking's cancellation_payment; back: the same
+ *   for a notice, "$220.00 comes back to your card."
+ */
+async function cancelOutcome(booking, { retry = false } = {}) {
+  const taken = await cancellationPayment(booking, retry);
+  const bill = await billAfterCancel(booking);
+  if (!bill) return { answer: taken, back: backText(taken) };
+  if (!schedulingOn()) return { answer: taken, back: backText(taken, bill.state === 'sent' ? bill.cents : 0) };
+  if (bill.state === 'stands') {
+    const said = taken || { status: 'not_required', can_retry: false, message: 'Your booking is cancelled.' };
+    const stands = billStands(bill.cents);
+    return { answer: { ...said, message: `${said.message} ${stands}` }, back: [backText(taken), stands].filter(Boolean).join(' ') };
+  }
+  const back = backText(taken, bill.cents);
+  // What was taken to book it has a problem of its own, which is said first.
+  if (['needs_review', 'unavailable'].includes(taken?.status)) {
+    return { answer: { ...taken, message: `${taken.message} The ${money(bill.cents)} bill you paid comes back to your card.` }, back };
+  }
+  const cents = bill.cents + (taken?.operation === 'refund' ? taken.amount_cents || 0 : 0);
+  const sending = bill.state === 'sending' || taken?.status === 'pending';
+  return { back, answer: {
+    status: sending ? 'pending' : 'succeeded', operation: 'refund', amount_cents: cents, can_retry: sending,
+    message: sending ? `Your booking is cancelled. We're still sending your ${money(cents)} refund. We'll keep trying, and you can try again here.`
+      : `Your booking is cancelled. We sent ${money(cents)} back to your card. Your bank can take a few days to show it.`,
+  } };
+}
+
 /**
  * A booking was cancelled: nobody owes for it. Its unpaid bill is cancelled. A paid one is given back when the business
- * cancelled (`byOwner`); a customer who paid for the visit and then cancels is the business's to settle. Never fails the
- * cancel: a refund that can't be made (already paid out, Stripe down) is put to whoever handles the business's money.
- * @returns {Promise<number>} the cents this gives back to the booking's customer; 0 when none, or someone else had paid
+ * cancelled, or its customer did while that was free; otherwise it is the business's to settle, and whoever handles its
+ * money hears so. Never fails the cancel, and can be done again: a refund is made once. One that can't be made (already
+ * paid out) is put to whoever handles the business's money.
+ * @param {{ patient?: boolean }} [options]  patient: one that only wasn't made yet isn't put to them; sweepCancelledBills asks again
  */
-async function settleBillOnCancel(booking, { byOwner = false, actorId = null } = {}) {
-  if (!booking?.balance_invoice_id) return 0;
+async function settleBillOnCancel(booking, { patient = true } = {}) {
+  if (!booking?.balance_invoice_id) return;
   const id = booking.balance_invoice_id;
   try {
-    let { data: bill, error } = await supabaseAdmin.from('BusinessInvoice').select('status, payment_id, total_cents, refunded_cents, recipient_user_id').eq('id', id).maybeSingle();
+    let { data: bill, error } = await supabaseAdmin.from('BusinessInvoice').select('status, payment_id, total_cents, refunded_cents, recipient_user_id')
+      .eq('id', id).maybeSingle();
     if (error || !bill) throw error || new Error('bill not found');
     // Stripe says first whether it was just paid.
-    if (UNPAID.includes(bill.status) && bill.payment_id && (await invoicePayments().finalize(id, { source: 'void_check' })).outcome === 'paid') {
-      bill = { ...bill, status: 'paid' };
+    if (UNPAID.includes(bill.status) && bill.payment_id) {
+      const asked = await invoicePayments().finalize(id, { source: 'void_check' });
+      if (asked.outcome === 'paid') bill = asked.invoice;
     }
     if (UNPAID.includes(bill.status)) {
       const { data: voided, error: voidError } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void', checkout_hold_until: null }).eq('id', id).in('status', UNPAID).select('payment_id');
       if (voidError) throw voidError;
-      if (!voided.length) return 0;
+      if (!voided.length) return;
       await require('../invoiceBills').onInvoiceVoid(id);
       // A payment under way is let go; one that lands anyway is given back in full.
       if (voided[0].payment_id) await invoicePayments().finalize(id, { paymentId: voided[0].payment_id, source: 'void' });
-      return 0;
+      return;
     }
-    if (bill.status !== 'paid' || !byOwner || !bill.payment_id) return 0;
-    try {
-      await require('../businessMoney/refunds').refundBusinessPayment({
-        businessId: booking.owner_id, paymentId: bill.payment_id, reason: 'other', note: 'The booking was cancelled',
-        clientRequestId: invoicePayments().uuidFrom(`booking-cancel:${booking.id}`), actorId,
+    if (bill.status !== 'paid' || !bill.payment_id) return;
+    const byBusiness = businessCancelled(booking);
+    const left = bill.total_cents - (bill.refunded_cents || 0);
+    const link = `/app/businesses/${booking.owner_id}/dashboard?tab=money`;
+    if (!(await givesBillBack(booking))) {
+      if (!schedulingOn() || left <= 0) return;
+      await tellMoneyPeople(booking, {
+        key: 'booking-cancelled-paid',
+        title: (who) => `${who} cancelled a visit that was paid in full`,
+        body: `It was too late to cancel free. Whether the ${money(left)} bill goes back is up to you: refund it from Money, or keep it.`,
+        link,
       });
-      return booking.invitee_user_id && bill.recipient_user_id === booking.invitee_user_id ? bill.total_cents - (bill.refunded_cents || 0) : 0;
+      return;
+    }
+    try {
+      await businessRefunds().refundBusinessPayment({
+        businessId: booking.owner_id, paymentId: bill.payment_id, reason: 'other', clientRequestId: cancelRequestId(booking),
+        note: byBusiness ? 'The booking was cancelled' : 'The customer cancelled the booking in time',
+        actorId: byBusiness ? booking.cancelled_by : booking.owner_id,
+      });
     } catch (err) {
-      if (err.code === 'refunded') return 0;
+      if (err.code === 'refunded') return;
+      // Not made yet: Stripe or the database didn't answer, or another refund is going through.
+      const notYet = !(err.statusCode < 500) || ['refund_in_progress', 'payment_changed'].includes(err.code);
+      if (schedulingOn() && ((patient && notYet) || err.refundRequest?.providerRefundId)) return;
       logger.warn('[bookingMoney] paid bill not refunded with its cancel', { bookingId: booking.id, invoiceId: id, code: err.code });
       await tellMoneyPeople(booking, {
         key: 'booking-refund',
-        title: (who) => `Give ${who} ${money(bill.total_cents - (bill.refunded_cents || 0))} back`,
-        body: 'You cancelled their booking, and the rest of what they paid couldn\'t be refunded by itself. Refund it from Money.',
-        link: `/app/businesses/${booking.owner_id}/dashboard?tab=money`,
+        who: bill.recipient_user_id,
+        title: (who) => `Give ${who} ${money(left)} back`,
+        body: byBusiness ? 'You cancelled their booking, and the rest of what they paid couldn\'t be refunded by itself. Refund it from Money.'
+          : 'The booking was cancelled in time to get it all back, and this bill couldn\'t be refunded by itself. Refund it from Money.',
+        link,
       });
     }
   } catch (err) {
     logger.error('[bookingMoney] bill not settled with its cancel', { bookingId: booking.id, invoiceId: id, error: err.message });
   }
-  return 0;
+}
+
+/**
+ * Cancelled bookings whose bill wasn't settled with them, because the server stopped, or Stripe or the database didn't
+ * answer: settled now. Run every few minutes; looks back a day.
+ */
+async function sweepCancelledBills({ olderThanMs = 5 * 60 * 1000, sinceMs = 24 * 60 * 60 * 1000, limit = 100 } = {}) {
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  const { data, error } = await supabaseAdmin.from('Booking').select('*, bill:balance_invoice_id!inner(status)')
+    .eq('owner_type', 'business').eq('status', 'cancelled').in('bill.status', [...UNPAID, 'paid'])
+    .gte('updated_at', ago(sinceMs)).lte('updated_at', ago(olderThanMs)).order('updated_at', { ascending: false }).limit(limit);
+  if (error) {
+    logger.warn('[bookingMoney] cancelled bills unread', { error: error.message });
+    return;
+  }
+  for (const booking of data || []) await settleBillOnCancel(booking, { patient: false });
 }
 
 /** A notice to whoever handles the business's money (finance.manage), once for each booking and kind. */
-async function tellMoneyPeople(booking, { key, title, body, link, amountCents = null }) {
-  const [who, people] = await Promise.all([payerShortName(booking.invitee_user_id), getTeamMembersWithPermissions(booking.owner_id, ['finance.manage'])]);
+async function tellMoneyPeople(booking, { key, who: whoId = booking.invitee_user_id, title, body, link, amountCents = null }) {
+  const [who, people] = await Promise.all([
+    whoId ? payerShortName(whoId) : booking.invitee_name || 'A customer',
+    getTeamMembersWithPermissions(booking.owner_id, ['finance.manage']),
+  ]);
   const { createNotification } = require('../notificationService');
   await Promise.all(people.map((userId) => createNotification({
     userId,
@@ -389,4 +561,5 @@ async function remindToCollect(booking) {
   }
 }
 
-module.exports = { moneyFor, moneyShown, isHeldOrCharged, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance, settleBillOnCancel, saleOfBill, remindToCollect };
+module.exports = { moneyFor, moneyShown, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance,
+  ifCancelled, cancelOutcome, settleBillOnCancel, sweepCancelledBills, saleOfBill, remindToCollect };

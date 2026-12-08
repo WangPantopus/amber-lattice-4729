@@ -868,7 +868,8 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   if (ctx.booking.status === 'cancelled') {
-    return { ...ctx.booking, cancellation_payment: await payments.cancellationPayment(ctx.booking, true) };
+    if (schedulingOn()) await bookingMoney.settleBillOnCancel(ctx.booking); // as it may not have been with the cancel
+    return { ...ctx.booking, cancellation_payment: (await bookingMoney.cancelOutcome(ctx.booking, { retry: true })).answer };
   }
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'cancel');
   if (actorRole === 'invitee' && ctx.eventType && ctx.eventType.allow_invitee_cancel === false) {
@@ -883,19 +884,18 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
     }), transitioned: true };
   const updated = result.booking;
   if (!updated) throw new BookingError("This booking can't be cancelled any more.", 409, 'BAD_STATE');
-  let billCents = 0;
   if (result.transitioned) {
     await syncCohostSiblings(bookingId, { status: 'cancelled' });
     if (ctx.booking.package_credit_id) await packages.restoreForBooking(ctx.booking);
-    billCents = await bookingMoney.settleBillOnCancel(updated, { byOwner: actorRole !== 'invitee', actorId: actorUserId });
+    await bookingMoney.settleBillOnCancel(updated);
   }
   // Before its customer is told, so they are told what comes back.
-  const outcome = await payments.cancellationPayment(updated, true);
+  const { answer, back } = await bookingMoney.cancelOutcome(updated, { retry: true });
   if (result.transitioned && !quiet) {
     await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'cancelled',
-      by: { host: 'business', invitee: 'customer' }[actorRole], back: payments.backText(outcome, billCents) });
+      by: { host: 'business', invitee: 'customer' }[actorRole], back });
   }
-  return { ...updated, cancellation_payment: outcome };
+  return { ...updated, cancellation_payment: answer };
 }
 
 /** True for a business's booking "moved" to the time, and the person, it has: nothing changes, and nobody is told. */

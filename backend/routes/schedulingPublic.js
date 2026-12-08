@@ -29,7 +29,7 @@ const availabilityService = require('../services/scheduling/availabilityService'
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { buildIcs } = require('../services/scheduling/icsService');
-const { isHeldOrCharged, moneyShown } = require('../services/scheduling/bookingMoney');
+const { cancelOutcome, ifCancelled, moneyShown } = require('../services/scheduling/bookingMoney');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
 const { isBlocked } = require('../services/blockService');
 const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
@@ -153,11 +153,12 @@ function payTerms(et) {
 }
 
 // Computed reschedule/cancel availability for the Manage / Policy-Blocked screens.
-function bookingActionState(booking, eventType, payment) {
+async function bookingActionState(booking, eventType, payment) {
   const policy = booking.policy_snapshot || {};
   const startMs = Date.parse(booking.start_at);
   const now = Date.now();
   const isActive = ['pending', 'confirmed'].includes(booking.status);
+  const ofBusiness = booking.owner_type === 'business' && schedulingOn();
   const inviteeCancelAllowed = eventType ? eventType.allow_invitee_cancel !== false : true;
   // A home's room or car has no times to pick from: it is cancelled and booked again.
   const inviteeReschedAllowed = eventType ? eventType.allow_invitee_reschedule !== false : false;
@@ -168,14 +169,12 @@ function bookingActionState(booking, eventType, payment) {
     invitee_cancel_allowed: inviteeCancelAllowed,
     invitee_reschedule_allowed: inviteeReschedAllowed,
     reschedule_deadline: Number.isFinite(reschedDeadlineMs) ? new Date(reschedDeadlineMs).toISOString() : null,
-    free_cancel_until: new Date(payments.freeCancelUntilMs(policy, startMs)).toISOString(),
+    // A business's that nothing was taken to book is free to cancel until it starts.
+    free_cancel_until: new Date(ofBusiness && !booking.payment_id ? startMs : payments.freeCancelUntilMs(policy, startMs)).toISOString(),
   };
-  // What cancelling now gives back. A business's, only of a card that was held or charged, less what already came back.
-  const ofBusiness = booking.owner_type === 'business' && schedulingOn();
-  if (payment && (!ofBusiness || (state.can_cancel && isHeldOrCharged(payment)))) {
-    const back = payments.cancelRefundCents(booking, payment.amount_total, now);
-    state.refund_estimate_cents = ofBusiness ? Math.max(0, back - (payment.refunded_amount || 0)) : back;
-  }
+  // What cancelling now gives back. A business's, only of what its customer paid, less what already came back.
+  if (ofBusiness && state.can_cancel) return { ...state, ...await ifCancelled(booking, payment) };
+  if (!ofBusiness && payment) state.refund_estimate_cents = payments.cancelRefundCents(booking, payment.amount_total, now);
   return state;
 }
 
@@ -561,8 +560,8 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       cancel_reason: booking.cancel_reason,
       policy_snapshot: booking.policy_snapshot || null,
     },
-    actions: bookingActionState(booking, eventType, taken),
-    cancellation_payment: await payments.cancellationPayment(booking),
+    actions: await bookingActionState(booking, eventType, taken),
+    cancellation_payment: (await cancelOutcome(booking)).answer,
     payment,
     ...(booking.owner_type === 'business' && schedulingOn() ? {
       money: (await moneyShown([booking], 'customer')).get(booking.id) || null,
