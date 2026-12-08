@@ -63,6 +63,8 @@ export default function MomentComposer({
     ? eligibleBusinesses.find((b) => b.id === selectedBusinessId) || null
     : null;
   const isBusinessMode = Boolean(activeBusiness);
+  // Opened for a business that isn't read yet, or can't post: never the person's own Moment instead.
+  const businessWaiting = Boolean(selectedBusinessId) && !activeBusiness;
   useEffect(() => {
     if (!activeBusiness) {
       setSelectedLocationId('');
@@ -351,6 +353,7 @@ export default function MomentComposer({
         await deliver(retry, controller.signal);
         return;
       }
+      if (businessWaiting) throw new Error('Your storefront isn’t ready yet.');
       if (isBusinessMode) {
         if (!attested) throw new Error('Confirm you are 18 or older to post.');
         if (!activeBusiness || !activeBusinessLocation) throw new Error('Select a verified storefront location.');
@@ -745,7 +748,20 @@ export default function MomentComposer({
                       />
                     </label>
                   )}
-                  {isBusinessMode && activeBusiness && activeBusinessLocation ? (
+                  {businessWaiting ? (
+                    businessOptionsQuery.isPending ? (
+                      <p role="status">Getting your storefront ready…</p>
+                    ) : (
+                      <p className="mo-error" role="alert">
+                        {businessOptionsQuery.isError
+                          ? 'Couldn’t load your storefront.'
+                          : 'This business can’t post Moments right now. It needs to be verified, with a public storefront.'}{' '}
+                        <button type="button" className="mo-link" onClick={() => void businessOptionsQuery.refetch()}>
+                          Try again
+                        </button>
+                      </p>
+                    )
+                  ) : isBusinessMode && activeBusiness && activeBusinessLocation ? (
                     <>
                       <label>
                         <span>
@@ -1025,6 +1041,7 @@ export default function MomentComposer({
                     !!busy ||
                     reading ||
                     !attested ||
+                    businessWaiting ||
                     (isBusinessMode
                       ? !activeBusinessLocation || businessCapped || businessPreview.isPending
                       : !p || (!point && !noPlace) || (noPlace && p.has_connections === false) || (!!homeWarning && !homeAck)) ||
