@@ -243,8 +243,8 @@ async function cardsForMessages(messages, identityUserId, actorUserId = identity
 }
 
 /**
- * One of the quote's invoices changed (refunded, voided): open conversations read its card again. The message's revision
- * is the database's own to set. Never throws, never waited for.
+ * One of the quote's invoices changed (refunded, voided), or its visit (booked, moved, cancelled): open conversations
+ * read its card again. The message's revision is the database's own to set. Never throws, never waited for.
  */
 function wakeCard(quoteId) {
   if (!quoteId) return;
