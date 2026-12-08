@@ -3,7 +3,7 @@
 // ============================================================
 // Where a business's booking happens (Wave C): at the business, whose public address is read each time it is shown, so
 // a move follows; or at the customer's, whose address is for that customer, whoever runs the business's bookings and
-// whoever is assigned to that one. It is never in a push, an email, a chat or an answer anyone else can open. Personal
+// whoever goes to that one. It is never in a push, an email, a chat or an answer anyone else can open. Personal
 // and Home bookings are none of this.
 // ============================================================
 
@@ -55,13 +55,19 @@ function withoutAddress(booking, viewerId) {
 }
 
 /**
- * A business's booking as one of its team may read it: the customer's address only for those who run its bookings, and
- * for the person assigned to this one.
+ * A business's bookings as one of its team may read them: a customer's address only for those who run its bookings, and
+ * for whoever goes to that one: the person it is assigned to, and the co-hosts, whose time its copies hold. One read, and
+ * only for someone who may not see them all; when it fails, they don't.
  * @param {boolean} runsBookings  has the 'edit' level (schedulingShared.canManageOwner)
  */
-function forTeam(booking, viewerId, runsBookings) {
-  const assigned = Boolean(viewerId) && String(booking.host_user_id) === String(viewerId);
-  return runsBookings || assigned ? booking : withoutAddress(booking, viewerId);
+async function forTeam(bookings, viewerId, runsBookings) {
+  if (runsBookings) return bookings;
+  const kept = (b) => !b.location_detail || withoutAddress(b, viewerId) === b || String(b.host_user_id) === String(viewerId);
+  const others = bookings.filter((b) => !kept(b)).map((b) => b.id);
+  const copies = await readByIds(others, (ids) => supabaseAdmin.from('Booking').select('cohost_of_booking_id')
+    .eq('host_user_id', viewerId).in('cohost_of_booking_id', ids)).catch(unread);
+  const going = new Set(copies.map((c) => c.cohost_of_booking_id));
+  return bookings.map((b) => (kept(b) || going.has(b.id) ? b : withoutAddress(b, viewerId)));
 }
 
 /**
@@ -147,7 +153,7 @@ function eventTypeWhere(eventType, places) {
 /**
  * One line saying where a business's booking is; null when there's nothing to say.
  * @param {'business'|'customer'|'anyone'} viewer  'customer': the one who booked it, signed in. 'business': one of its
- *   team, with the booking as forTeam answers it
+ *   team, with the booking as forTeam answered it
  */
 function bookingWhere(booking, eventType, places, viewer) {
   if (whereOf(booking) !== 'customer') return places(booking, eventType?.location_id)?.text || null;
@@ -162,7 +168,7 @@ async function whereTextFor(booking, eventType, viewerId) {
 
 /**
  * A list of bookings, each of a business's with `where_text`; for customers also what it is and who with. One round of
- * reads, however many. Never throws: what couldn't be read is null. For the team, pass the bookings forTeam answers.
+ * reads, however many. Never throws: what couldn't be read is null. For the team, pass the bookings forTeam answered.
  * @param {{ viewer: 'business'|'customer', viewerId?: string }} who
  * @returns {Promise<Map<string, { where_text: string|null, service_name?: string|null, with_name?: string|null }>>}
  */

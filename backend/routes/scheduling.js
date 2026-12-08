@@ -649,7 +649,7 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
     ownerType === 'business' ? canManageOwner('business', ownerId, req.user.id, 'edit') : false,
   ]);
   if (error) throw error;
-  const bookings = (data || []).map((b) => forTeam(b, req.user.id, runsBookings));
+  const bookings = await forTeam(data || [], req.user.id, runsBookings);
   if (ownerType !== 'business' || !schedulingOn()) return res.json({ bookings });
   const [money, described] = await Promise.all([moneyFor(bookings, 'business'), describeBookings(bookings, { viewer: 'business' })]);
   res.json({ bookings: bookings.map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id) })) });
@@ -719,8 +719,8 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   }
   const business = booking.owner_type === 'business' && schedulingOn();
   const changing = booking.owner_type === 'business' ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : Promise.resolve(false);
-  const seen = changing.then((canChange) => forTeam(booking, req.user.id, canChange));
-  const [{ data: attendees }, { data: et }, money, canChange, cancelling, canBill, shown, described] = await Promise.all([
+  const seen = changing.then((canChange) => forTeam([booking], req.user.id, canChange));
+  const [{ data: attendees }, { data: et }, money, canChange, cancelling, canBill, [shown], described] = await Promise.all([
     supabaseAdmin.from('BookingAttendee').select('*').eq('booking_id', booking.id),
     supabaseAdmin.from('EventType').select('id, name, location_mode').eq('id', booking.event_type_id).maybeSingle(),
     business ? moneyFor([booking], 'business') : null,
@@ -728,7 +728,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     business ? cancelText(booking) : null,
     business ? canManageOwner('business', booking.owner_id, req.user.id, 'finance.manage') : false,
     seen,
-    business ? seen.then((b) => describeBookings([b], { viewer: 'business' })) : null,
+    business ? seen.then((rows) => describeBookings(rows, { viewer: 'business' })) : null,
   ]);
   const owed = money?.get(booking.id) || null;
   res.json({
