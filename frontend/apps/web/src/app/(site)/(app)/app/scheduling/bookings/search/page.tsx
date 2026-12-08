@@ -8,6 +8,7 @@
 // the URL; the no-show facet is refined client-side over the past bucket.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import {
@@ -254,12 +255,13 @@ export default function BookingsSearchPage() {
                 key={b.id}
                 booking={b}
                 title={nameOf(b)}
+                href={`/app/scheduling/bookings/${b.id}${ownerQueryString(owner)}`}
                 pillar={pillar}
                 onNudge={() =>
                   setNudge({
                     id: b.id,
                     title: nameOf(b),
-                    subtitle: `${b.invitee_name ?? "Invitee"} · ${fmtDateTime(b.start_at, b.invitee_timezone)}`,
+                    subtitle: `${b.invitee_name ?? "Invitee"} · ${fmtDateTime(b.start_at)}`,
                     inviteeName: b.invitee_name,
                   })
                 }
@@ -268,7 +270,7 @@ export default function BookingsSearchPage() {
                     id: b.id,
                     eventTypeId: b.event_type_id,
                     title: nameOf(b),
-                    subtitle: `${b.invitee_name ?? "Invitee"} · ${fmtDateTime(b.start_at, b.invitee_timezone)}`,
+                    subtitle: `${b.invitee_name ?? "Invitee"} · ${fmtDateTime(b.start_at)}`,
                     inviteeName: b.invitee_name,
                   })
                 }
@@ -350,6 +352,7 @@ export default function BookingsSearchPage() {
 function BookingRow({
   booking,
   title,
+  href,
   pillar,
   onNudge,
   onFollowUp,
@@ -358,6 +361,7 @@ function BookingRow({
 }: {
   booking: Booking;
   title: string;
+  href: string;
   pillar: ReturnType<typeof pillarForOwner>;
   onNudge: () => void;
   onFollowUp: () => void;
@@ -369,15 +373,19 @@ function BookingRow({
 
   return (
     <li className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-3 py-3 shadow-sm">
-      <Avatar name={booking.invitee_name} pillar={pillar} size={40} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-bold text-app-text">
-          {booking.invitee_name || booking.invitee_email || "Guest"}
-        </p>
-        <p className="truncate text-xs text-app-text-muted">
-          {title} · {fmtDateTime(booking.start_at, booking.invitee_timezone)}
-        </p>
-      </div>
+      <Link href={href} className="flex min-w-0 flex-1 items-center gap-3">
+        <Avatar name={booking.invitee_name} pillar={pillar} size={40} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-bold text-app-text">
+            {booking.invitee_name || booking.invitee_email || "Guest"}
+          </p>
+          <p className="truncate text-xs text-app-text-muted">{title}</p>
+          <p className="text-xs text-app-text-muted">
+            {fmtDateTime(booking.start_at)}
+          </p>
+          <BookingStatusPill status={booking.status} className="mt-1 sm:hidden" />
+        </div>
+      </Link>
       <BookingStatusPill
         status={booking.status}
         className="hidden sm:inline-flex"
