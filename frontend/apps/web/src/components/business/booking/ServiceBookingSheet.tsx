@@ -202,6 +202,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
           </div>
         ) : <div className="h-40 animate-pulse rounded-xl bg-app-surface-sunken" role="status" aria-label="Loading online booking" />
       ) : (
+        <>
         <fieldset disabled={readOnly || busy} className="min-w-0 space-y-4" data-testid="service-booking">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
@@ -283,14 +284,16 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
             </>
           )}
 
-          {booking.on && booking.book_url && (
-            <div className="flex items-center gap-2 rounded-lg border border-app-border px-3 py-2">
-              <span className="min-w-0 flex-1 truncate text-sm text-app-text-secondary">{booking.book_url.replace(/^https?:\/\//, '')}</span>
-              <button type="button" onClick={() => void navigator.clipboard?.writeText(booking.book_url!).then(() => toast.success('Link copied'))}
-                className="flex shrink-0 items-center gap-1 text-sm font-semibold text-violet-700 hover:underline"><Copy className="h-3.5 w-3.5" aria-hidden /> Copy</button>
-            </div>
-          )}
         </fieldset>
+        {/* Outside the fieldset: someone who can read this and not change it can still copy the link. */}
+        {booking.on && booking.book_url && (
+          <div className="mt-4 flex items-center gap-2 rounded-lg border border-app-border px-3 py-2">
+            <span className="min-w-0 flex-1 truncate text-sm text-app-text-secondary">{booking.book_url.replace(/^https?:\/\//, '')}</span>
+            <button type="button" onClick={() => void navigator.clipboard?.writeText(booking.book_url!).then(() => toast.success('Link copied'))}
+              className="flex shrink-0 items-center gap-1 text-sm font-semibold text-violet-700 hover:underline"><Copy className="h-3.5 w-3.5" aria-hidden /> Copy</button>
+          </div>
+        )}
+        </>
       )}
     </BottomSheet>
   );

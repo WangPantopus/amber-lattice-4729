@@ -288,7 +288,8 @@ export default function ManageBookingPanel({ token }: { token: string }) {
         if (getAuthToken() !== null && res.page?.owner_type === "business" && !res.business) {
           const renewed = await renewSignIn().catch(() => false);
           const again = renewed ? await publicBooking.getBookingByToken(token).catch(() => null) : null;
-          if (active && again?.business) setView(again);
+          // The signed-in answer has more than the business: their own address, and what is theirs to pay.
+          if (active && again) setView(again);
         }
       } catch (err) {
         const decoded = decodeError(err);

@@ -281,8 +281,13 @@ export default function BookingDetailPage() {
   // A business writes to its customer in the chat they share; a guest with no account has none, so there is no Message.
   // A person's or a home's guest is written to by email.
   const businessId = owner.ownerType === "business" ? owner.ownerId ?? null : null;
-  const access = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: businessId !== null && phase === "ready" }).data;
-  const role = (permission: string) => Boolean(access?.hasAccess && (access.isOwner || access.permissions?.includes(permission)));
+  const accessRead = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: businessId !== null && phase === "ready" });
+  const access = accessRead.data;
+  // Message and Rebook wait on what this person may do for the business. When that couldn't be read, the page says so
+  // instead of leaving them out; a refusal is an answer, and asking again wouldn't change it.
+  const accessUnread = businessId !== null && access === undefined && accessRead.isError
+    && (accessRead.error as { statusCode?: number } | null)?.statusCode !== 403;
+  const role =(permission: string) => Boolean(access?.hasAccess && (access.isOwner || access.permissions?.includes(permission)));
   const customerId = booking?.invitee_user_id ?? null;
   const message = async () => {
     if (!businessId || !customerId || busy) return;
@@ -556,6 +561,16 @@ export default function BookingDetailPage() {
             ownerLabel={PILLAR_LABEL[pillar]}
             onMessage={onMessage}
           />
+
+          {accessUnread && (
+            <p role="alert" className="mt-6 text-center text-sm text-app-text-secondary" data-testid="booking-access-unread">
+              We couldn&rsquo;t load everything you can do here.{" "}
+              <button type="button" onClick={() => void accessRead.refetch()} disabled={accessRead.isFetching}
+                className="font-semibold text-app-text underline disabled:opacity-60">
+                Try again
+              </button>
+            </p>
+          )}
 
           {dock.some(Boolean) && <Dock>{dock}</Dock>}
 

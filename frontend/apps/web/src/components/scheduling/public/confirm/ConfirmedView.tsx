@@ -7,7 +7,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CalendarClock,
@@ -215,6 +215,8 @@ export default function ConfirmedView({ token }: { token: string }) {
   const [secret, setSecret] = useState<string | null>(null);
   // Why the payment couldn't be had just now.
   const [payProblem, setPayProblem] = useState<string | null>(null);
+  // The card form on this page took a payment, and the booking hasn't been read since.
+  const justPaid = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -250,13 +252,18 @@ export default function ConfirmedView({ token }: { token: string }) {
           }
         }
         if (active) {
+          justPaid.current = false;
           setCheck(found);
           setSecret(payment);
           setPayProblem(problem);
           setView(res);
         }
       } catch (err) {
-        if (active) setError(decodeError(err).message);
+        if (active) {
+          setError(decodeError(err).message);
+          // Paid a moment ago and the booking couldn't be read: it isn't to be paid again, only looked at again.
+          if (justPaid.current) setCheck({ state: "unknown", message: "" });
+        }
       } finally {
         if (active) {
           setLoading(false);
@@ -334,6 +341,8 @@ export default function ConfirmedView({ token }: { token: string }) {
   const isPending = outcome === "requested";
   const isBooked = outcome === "booked";
   const canPay = outcome === "unpaid" && Boolean(secret && eventType) && webFeatureFlags.schedulingPaid;
+  // What this booking takes now is its own, from when it was made; the service's is read only where the server doesn't say.
+  const payNow = view.money?.pay_now_text || (eventType ? payNowText(eventType) : "");
   const pickAgain = page ? (eventType?.slug ? buildBookingEventPath(page.slug, eventType.slug) : buildBookingPagePath(page.slug)) : null;
   const title = {
     booked: "You're booked",
@@ -345,7 +354,7 @@ export default function ConfirmedView({ token }: { token: string }) {
   const words = {
     booked: confirmationMessage || "Your booking is confirmed.",
     requested: confirmationMessage || `${hostName} reviews each request before it's confirmed. We'll let you know the moment it's set.`,
-    unpaid: canPay && eventType ? `Pay ${payNowText(eventType)} to book this time.` : payProblem || "It wasn't paid for, so this time isn't yours yet.",
+    unpaid: canPay && eventType ? `Pay ${payNow} to book this time.` : payProblem || "It wasn't paid for, so this time isn't yours yet.",
     checking: check?.message || "This can take a moment.",
     closed: view.cancellation_payment?.message || "This time is no longer reserved.",
   }[outcome];
@@ -389,12 +398,13 @@ export default function ConfirmedView({ token }: { token: string }) {
         {canPay && secret && eventType && (
           <CheckoutPanel
             clientSecret={secret}
-            payLabel={reviewCtaLabel(eventType, true)}
+            payLabel={view.money?.pay_now_text ? `Pay ${payNow} & book` : reviewCtaLabel(eventType, true)}
             pillar={pillar}
             returnUrl={bankReturnUrl(token)}
             onPaid={async () => {
               const now = await checkPayment(token);
               if (now.state === "unpaid" || now.state === "unknown") throw new Error(now.message);
+              justPaid.current = true;
               setTries((n) => n + 1);
             }}
           />
