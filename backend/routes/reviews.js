@@ -354,6 +354,10 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
       limit,
     });
   } catch (err) {
+    // The viewer's blocks couldn't be read: nothing is listed, and the app is told it can ask again.
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') {
+      return res.status(503).json({ error: "We couldn't load reviews right now. Please try again.", code: err.code });
+    }
     logger.error('Reviews fetch error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch reviews' });
   }

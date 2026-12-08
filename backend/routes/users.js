@@ -4139,18 +4139,19 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
 
   try {
     const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
-    const [{ data: reviewRows, count: revCount }, blocked] = await Promise.all([
-      supabaseAdmin
-        .from('Review')
-        .select(REVIEW_COLUMNS, { count: 'exact' })
-        .eq('reviewee_id', userData.id)
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: false })
-        .limit(20),
-      // Nobody reads the reviews of someone they blocked, or who blocked them.
-      audience ? new Set() : require('../services/blockService').blockedUserIds(viewerId),
-    ]);
+    // Nobody reads the reviews of someone they blocked, or who blocked them. Read beside the reviews; awaited below.
+    const blockedRead = audience ? Promise.resolve(new Set()) : require('../services/blockService').blockedUserIds(viewerId);
+    blockedRead.catch(() => {});
+    const { data: reviewRows, count: revCount } = await supabaseAdmin
+      .from('Review')
+      .select(REVIEW_COLUMNS, { count: 'exact' })
+      .eq('reviewee_id', userData.id)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(20);
+    // The count is the account's own, whoever reads: it stands when the blocks can't be read and no review is listed.
     reviewCount = revCount || 0;
+    const blocked = await blockedRead;
     const reviewData = (reviewRows || []).filter((r) => !blocked.has(r.reviewer_id));
 
     if (reviewData && reviewData.length > 0) {
