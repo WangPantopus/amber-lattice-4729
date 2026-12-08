@@ -137,6 +137,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import app.pantopus.android.data.api.models.moments.MomentAuthorDto
+import app.pantopus.android.data.api.models.moments.MomentBusinessActionDto
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentViewerDto
 import app.pantopus.android.data.moments.MomentGallerySaver
@@ -144,6 +145,9 @@ import app.pantopus.android.ui.components.CutoutBand
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.businesses.BusinessActionLink
+import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
+import app.pantopus.android.ui.screens.businesses.rememberBusinessActionOpener
 import app.pantopus.android.ui.screens.feed.pulseReportReasons
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentKeepThis
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentPinsOverlay
@@ -216,6 +220,8 @@ fun MomentsViewerScreen(
     onClose: () -> Unit,
     /** Opens a person's profile, or a business's page (`business`), over the viewer: Back returns to the Moment. */
     onOpenProfile: (userId: String, business: Boolean) -> Unit = { _, _ -> },
+    /** Where a Business Moment's action chip leads (Wave B), over the viewer too. */
+    businessActions: BusinessActionRoutes = BusinessActionRoutes(),
     // "Pulse, reinvented" (its switch on for the person): the Moment's stamps over its picture.
     studio: Boolean = false,
     viewModel: MomentsViewerViewModel = hiltViewModel(),
@@ -228,6 +234,7 @@ fun MomentsViewerScreen(
     val toast = remember { ToastController() }
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(Unit) { viewModel.messages.collect { toast.show(it) } }
+    val openAction = rememberBusinessActionOpener(businessActions, onProblem = { toast.show(it) })
     // After a mute, a note with Undo (MOMLEAD 22:10Z), gone after a few seconds.
     var mutedNote by remember { mutableStateOf<MutedAuthor?>(null) }
     LaunchedEffect(Unit) { viewModel.muted.collect { mutedNote = it } }
@@ -244,7 +251,7 @@ fun MomentsViewerScreen(
     val ring = state.ring
     val brief = state.brief
     val moment = state.moment
-    val mine = ring?.ring?.mine == true
+    val mine = ring?.ring?.mine == true || moment?.viewerCount != null
     // The gestures below are set up once (their pointerInput has a fixed key), so they read this through a state.
     val mineNow by rememberUpdatedState(mine)
     val curator = ring?.ring?.author?.kind == "pantopus"
@@ -826,8 +833,8 @@ fun MomentsViewerScreen(
                         confirmingBlock = true
                     },
                     onPlace = if (ring?.ring?.noLocation == false) viewModel::showPlace else null,
-                    // The face and the name open the author's profile; your own Moment's header opens nothing.
-                    onAuthor = ring?.ring?.author?.takeIf { !mine }?.profileOpener(onOpenProfile),
+                    // The face and the name open the author's profile (including a Business Moment's storefront).
+                    onAuthor = ring?.ring?.author?.takeIf { !mine || it.kind == "business" }?.profileOpener(onOpenProfile),
                     onCopyLink =
                         moment?.takeIf { it.state == "live" }?.let { live ->
                             {
@@ -907,6 +914,26 @@ fun MomentsViewerScreen(
                     Spacer(Modifier.height(2.dp))
                 } else {
                     Spacer(Modifier.height(Spacing.s6))
+                }
+            }
+            if (!typing && !reacting) {
+                moment?.action?.takeIf { state.load is ViewerLoad.Ready }?.let { action ->
+                    BusinessMomentActionPill(
+                        action = action,
+                        onOpen = {
+                            viewModel.recordActionTap(moment.id)
+                            openAction(
+                                BusinessActionLink(
+                                    type = action.type,
+                                    id = action.id,
+                                    businessId = moment.business?.id ?: moment.author.id,
+                                    businessName = moment.author.name ?: "this business",
+                                    href = action.href,
+                                ),
+                            )
+                        },
+                        modifier = Modifier.padding(horizontal = Spacing.s4).padding(bottom = Spacing.s2),
+                    )
                 }
             }
             Box(modifier = Modifier.fillMaxWidth().height(BOTTOM_BAR), contentAlignment = Alignment.TopCenter) {
@@ -1412,8 +1439,9 @@ private fun ViewerHeader(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
+                        val isBusinessAuthor = ring.author.kind == "business"
                         Text(
-                            text = if (mine) "Your Moment" else ring.author.name ?: ring.author.firstName ?: "",
+                            text = if (mine && !isBusinessAuthor) "Your Moment" else ring.author.name ?: ring.author.firstName ?: "",
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1421,11 +1449,14 @@ private fun ViewerHeader(
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(shadow = STAGE_SHADOW),
                         )
-                        if (ring.author.verified && !mine) {
+                        if (ring.author.verified && (!mine || isBusinessAuthor)) {
                             MomentVerifiedCheck(
                                 size = 14.dp,
                                 ring = 0.dp,
-                                modifier = Modifier.semantics { contentDescription = "Verified resident" },
+                                modifier =
+                                    Modifier.semantics {
+                                        contentDescription = if (isBusinessAuthor) "Verified business" else "Verified resident"
+                                    },
                             )
                         }
                     }
@@ -1911,7 +1942,13 @@ private fun SeenBySheet(
                     )
                 (viewers?.viewers.isNullOrEmpty()) ->
                     Text(
-                        text = "When someone watches it, they show up here.",
+                        // A business sees how many watched, never who (Wave B).
+                        text =
+                            if (moment.author.kind == "business") {
+                                "Businesses see how many people watched, never who."
+                            } else {
+                                "When someone watches it, they show up here."
+                            },
                         fontSize = 14.sp,
                         color = PantopusColors.appTextSecondary,
                         modifier = Modifier.padding(Spacing.s5),
@@ -2254,3 +2291,46 @@ private const val POP_MS = 550
 
 /** How fast a card's words fade for the quick reactions and the reply. */
 private const val WORDS_FADE_MS = 150
+
+/** Wave B: Action chip attached to a verified Business Moment. */
+@Composable
+private fun BusinessMomentActionPill(
+    action: MomentBusinessActionDto,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val inactive = action.isInactive
+    val bg = if (inactive) PantopusColors.momentCaptionPill else PantopusColors.business
+    val fg = if (inactive) Color.White.copy(alpha = 0.72f) else Color.White
+    val ctaText = action.cta?.takeIf { it.isNotBlank() }
+    val title =
+        when {
+            inactive -> listOf(action.label, action.endedWord).filter { it.isNotBlank() }.joinToString(" · ")
+            // "Message Wave B Nursery" already says what it does.
+            action.label.isNotBlank() && ctaText != null && !action.label.startsWith(ctaText, ignoreCase = true) ->
+                "${action.label} · $ctaText"
+            action.label.isNotBlank() -> action.label
+            else -> ctaText ?: "View business"
+        }
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.pill))
+                .background(bg)
+                .then(if (!inactive) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
+                .padding(horizontal = Spacing.s4, vertical = 10.dp)
+                .testTag("moments.viewer.businessAction"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = title,
+            color = fg,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

@@ -13,8 +13,12 @@ export function opensProfile(author: Author): boolean {
   return author.kind !== 'pantopus' && !author.made_up_name && !!author.id;
 }
 
-/** The author's profile page, at their username; at their account id (which the page also reads) if it can't be read. */
+/** The author's profile page, at their username; business authors route to `/b/:username`. */
 export async function momentAuthorPath(author: Author): Promise<string> {
+  if (author.kind === 'business') {
+    const username = author.username || (await users.getProfileById(author.id).catch(() => null))?.username;
+    return `/b/${encodeURIComponent(username || author.id)}`;
+  }
   const profile = await users.getProfileById(author.id).catch(() => null);
   return buildUserProfilePath(profile?.username || author.id);
 }

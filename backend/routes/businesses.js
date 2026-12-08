@@ -4745,30 +4745,41 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(Math.max(parseInt(req.query.page_size, 10) || 20, 1), 50);
 
-    const [replyAccess, repliesEnabled, weeklyReplies, attachmentChoices, locationsRes, commentMentionRes, teamRes] = await Promise.all([
-      actingForBusiness({ businessUserId: businessId, actorUserId: userId, permission: 'pulse.reply', needsVerified: true }),
-      isFeatureEnabled('business_pulse_replies', userId),
-      businessPulseReplies.getWeeklyReplyQuota(businessId),
-      businessPulseReplies.getReplyAttachmentChoices(businessId),
-      supabaseAdmin
-        .from('BusinessLocation')
-        .select('place_ref')
-        .eq('business_user_id', businessId)
-        .eq('is_active', true)
-        .not('place_ref', 'is', null),
-      supabaseAdmin
-        .from('PostComment')
-        .select('post_id, user_id')
-        .eq('is_deleted', false)
-        .contains('mentioned_business_ids', [businessId])
-        .order('created_at', { ascending: false })
-        .limit(50),
-      supabaseAdmin
-        .from('BusinessTeam')
-        .select('user_id')
-        .eq('business_user_id', businessId)
-        .eq('is_active', true),
-    ]);
+    // With business replies off, the list is the one from before them: none of their reads are made. On, a quota or
+    // attachment read that fails leaves that part unknown (null), and the list still answers.
+    const repliesEnabled = await isFeatureEnabled('business_pulse_replies', userId);
+    const unknown = (what) => (err) => {
+      logger.warn(`Business reply ${what} not read`, { businessId, error: err.message });
+      return null;
+    };
+    const [replyAccess, weeklyReplies, attachmentChoices, locationsRes, commentMentionRes, teamRes] = !repliesEnabled
+      ? [{ hasAccess: false }, null, null, { data: [] }, { data: [] }, { data: [] }]
+      : await Promise.all([
+        // The team seat and the verified page were checked above: only the permission is left to ask.
+        acting.business.verified
+          ? checkBusinessPermission(businessId, userId, 'pulse.reply').catch(() => ({ hasAccess: false }))
+          : { hasAccess: false },
+        businessPulseReplies.getWeeklyReplyQuota(businessId).catch(unknown('quota')),
+        businessPulseReplies.getReplyAttachmentChoices(businessId).catch(unknown('attachments')),
+        supabaseAdmin
+          .from('BusinessLocation')
+          .select('place_ref')
+          .eq('business_user_id', businessId)
+          .eq('is_active', true)
+          .not('place_ref', 'is', null),
+        supabaseAdmin
+          .from('PostComment')
+          .select('post_id, user_id')
+          .eq('is_deleted', false)
+          .contains('mentioned_business_ids', [businessId])
+          .order('created_at', { ascending: false })
+          .limit(50),
+        supabaseAdmin
+          .from('BusinessTeam')
+          .select('user_id')
+          .eq('business_user_id', businessId)
+          .eq('is_active', true),
+      ]);
 
     const placeRefList = [...new Set((locationsRes.data || []).map((l) => l.place_ref).filter(Boolean))];
     // A team member's own mention of the business isn't one (businessPulseReplies.evaluateReplyEligibility).
@@ -4841,7 +4852,7 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
     );
     const mentionIdSet = new Set(commentMentionPostIds.map(String));
     const placeRefSet = new Set(placeRefList);
-    const canReplyAsBusiness = Boolean(repliesEnabled && replyAccess.ok);
+    const canReplyAsBusiness = Boolean(repliesEnabled && replyAccess.hasAccess);
     const verificationRequired = !acting.business.verified;
 
     res.json({
@@ -4859,7 +4870,7 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
         const isPlaceTag = Boolean(post.place_ref && placeRefSet.has(post.place_ref));
         const replyBasis = isMention ? 'mention' : isPlaceTag ? 'place_tag' : 'organic_match';
         const alreadyReplied = repliedPostIds.has(String(id));
-        const capped = replyBasis === 'organic_match' && weeklyReplies.remaining <= 0;
+        const capped = replyBasis === 'organic_match' && weeklyReplies != null && weeklyReplies.remaining <= 0;
         const canReply = canReplyAsBusiness && !alreadyReplied && !capped && businessPulseReplies.isPostPubliclyEligible(post);
 
         return {

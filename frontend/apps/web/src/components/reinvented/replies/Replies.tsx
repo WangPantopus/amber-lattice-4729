@@ -97,6 +97,11 @@ export function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: 
   useEffect(() => {
     if (list.error && isSwitchedOff(list.error)) void reread();
   }, [list.error, reread]);
+  const canReplyAsBusiness = moment.author.kind === 'business' && moment.viewer_count != null;
+  const [replyAsBusiness, setReplyAsBusiness] = useState(canReplyAsBusiness);
+  useEffect(() => {
+    setReplyAsBusiness(canReplyAsBusiness);
+  }, [canReplyAsBusiness, moment.id]);
   const [text, setText] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -131,6 +136,7 @@ export function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: 
       const { reply } = await post<{ reply: Reply }>(`/api/reinvented/moments/${encodeURIComponent(moment.id)}/replies`, {
         text: words,
         client_request_id: mine.id,
+        ...(canReplyAsBusiness && replyAsBusiness ? { acting_as_business_id: moment.author.id } : {}),
       });
       attempt.current = null;
       // Nothing was read yet (the read failed): the list is read now, and the reply comes with it.
@@ -271,6 +277,19 @@ export function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: 
         </p>
       )}
       {info.can_reply ? (
+        <>
+        {canReplyAsBusiness && (
+          <div className="mb-1.5 flex items-center gap-2 px-1 text-xs">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={replyAsBusiness}
+                onChange={(e) => setReplyAsBusiness(e.target.checked)}
+              />
+              <span>Reply as {moment.author.name}</span>
+            </label>
+          </div>
+        )}
         <form
           className="rl-compose"
           onSubmit={(e) => {
@@ -297,6 +316,7 @@ export function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: 
             {busy ? 'Sending…' : 'Send'}
           </button>
         </form>
+        </>
       ) : (
         <p className="rl-note">Replies are read-only now.</p>
       )}

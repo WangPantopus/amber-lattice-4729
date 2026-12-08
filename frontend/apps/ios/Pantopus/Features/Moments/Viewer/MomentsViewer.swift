@@ -406,6 +406,7 @@ extension MomentsViewer {
                     .padding(.bottom, Spacing.s3)
                     .transition(.opacity)
             }
+            businessActionChip
             bottomBar(floating: floating, showsReact: showsReact)
                 // Send is a composer's button: tapping it sends, it doesn't just close the keyboard.
                 .keepsKeyboardOnTap()
