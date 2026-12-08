@@ -176,7 +176,7 @@ enum BookingsTime {
         format(date, tz: tz) { fmt in
             fmt.locale = Locale(identifier: "en_US_POSIX")
             // 12-hour clock without the trailing AM/PM (shown once on the range end).
-            fmt.dateFormat = date.minute(in: tz) == 0 ? "h" : "h:mm"
+            fmt.dateFormat = "h:mm"
         }
     }
 
@@ -189,14 +189,6 @@ enum BookingsTime {
         fmt.timeZone = TimeZone(identifier: tz) ?? .current
         configure(fmt)
         return fmt.string(from: date)
-    }
-}
-
-private extension Date {
-    func minute(in tz: String) -> Int {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: tz) ?? .current
-        return cal.component(.minute, from: self)
     }
 }
 

@@ -82,7 +82,11 @@ final class BookingsInboxViewModel {
     var sections: [BookingSection] {
         if selectedTab == .pending {
             return bookings.isEmpty ? [] : [
-                BookingSection(title: "Needs your approval", showsApprovalDot: true, bookings: bookings)
+                BookingSection(
+                    title: canManage ? "Needs your approval" : "Waiting for approval",
+                    showsApprovalDot: canManage,
+                    bookings: bookings
+                )
             ]
         }
         let grouped = Dictionary(grouping: bookings) { booking in

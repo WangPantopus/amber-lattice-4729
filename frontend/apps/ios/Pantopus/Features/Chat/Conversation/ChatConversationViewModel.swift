@@ -3846,7 +3846,7 @@ public final class ChatConversationViewModel {
                 id: message.id,
                 side: message.userId == sendingIdentityId ? .outgoing : .incoming,
                 card: card,
-                stamp: Self.stampLabel(for: message, currentUserId: sendingIdentityId),
+                stamp: Self.stampLabel(for: message, currentUserId: sendingIdentityId, sent: true),
                 isBusy: quotes.busyQuoteId == card.id
             ))
         }
@@ -3857,7 +3857,7 @@ public final class ChatConversationViewModel {
             id: message.id,
             side: message.userId == sendingIdentityId ? .outgoing : .incoming,
             card: card,
-            stamp: Self.stampLabel(for: message, currentUserId: sendingIdentityId),
+            stamp: Self.stampLabel(for: message, currentUserId: sendingIdentityId, sent: true),
             isBusy: moneyActionInFlight == invoiceId
         ))
     }
@@ -5292,9 +5292,10 @@ public final class ChatConversationViewModel {
         return dayLabelFormatter.string(from: date).uppercased()
     }
 
-    private static func stampLabel(for message: ChatMessageDTO, currentUserId: String) -> String? {
+    /// `sent` is for a card, whose time stands alone: when it was sent, read or not.
+    private static func stampLabel(for message: ChatMessageDTO, currentUserId: String, sent: Bool = false) -> String? {
         let isOutgoing = message.userId == currentUserId
-        let timestamp = isOutgoing ? (message.readAt ?? message.createdAt) : message.createdAt
+        let timestamp = isOutgoing && !sent ? (message.readAt ?? message.createdAt) : message.createdAt
         guard let date = parseISO(timestamp) else { return nil }
         let time = stampFormatter.string(from: date)
         let sender = senderName(of: message)

@@ -236,7 +236,10 @@ extension BookingsInboxView {
         }
         .scrollDismissesKeyboard(.immediately)
         .refreshable { await viewModel.refresh() }
-        .overlay(alignment: .bottomTrailing) { fab }
+        .overlay(alignment: .bottomTrailing) {
+            // Never over Approve, and only for whoever may change the page it opens.
+            if viewModel.canManage, viewModel.selectedTab != .pending { fab }
+        }
     }
 
     private func sectionHeader(_ section: BookingSection) -> some View {
@@ -353,7 +356,7 @@ extension BookingsInboxView {
     }
 
     private var emptyCTA: EmptyState.CTA? {
-        guard viewModel.selectedTab == .upcoming else { return nil }
+        guard viewModel.canManage, viewModel.selectedTab == .upcoming else { return nil }
         return .init(title: "Share your booking link") {
             await MainActor.run { viewModel.shareBookingLink() }
         }

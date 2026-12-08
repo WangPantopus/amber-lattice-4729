@@ -129,6 +129,7 @@ struct BookingDetailView: View {
             }
             .refreshable { await viewModel.refresh() }
             .task(id: booking.hostUserId) { await viewModel.readAssigned() }
+            .task { await viewModel.readAccess() }
             if viewModel.hasDock || viewModel.hasConflict {
                 VStack(spacing: Spacing.s0) {
                     if viewModel.hasConflict { conflictBanner }
@@ -251,8 +252,10 @@ struct BookingDetailView: View {
             }
         case .noShow:
             // Design frame 5: Message (ghost, message-circle).
-            dockBar {
-                dockGhost(title: "Message", icon: .messageCircle) { openChat() }
+            if viewModel.canMessage {
+                dockBar {
+                    dockGhost(title: "Message", icon: .messageCircle) { openChat() }
+                }
             }
         default:
             EmptyView()

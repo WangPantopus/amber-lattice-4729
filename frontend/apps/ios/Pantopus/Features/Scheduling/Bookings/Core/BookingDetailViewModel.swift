@@ -31,6 +31,7 @@ final class BookingDetailViewModel {
     var chat: BookingChat?
     private var isOpeningChat = false
     private var teamName: String?
+    private var mayWrite = false
     private var generation = 0
 
     private var didLoad = false
@@ -338,8 +339,16 @@ extension BookingDetailViewModel {
         return id
     }
 
+    /// At a business: for whoever may write as it, the rule its Inbox has.
     var canMessage: Bool {
-        guestId != nil
+        guestId != nil && (businessId == nil || mayWrite)
+    }
+
+    func readAccess() async {
+        guard let businessId else { return }
+        let access = await NavigationDrawerAccess.read(for: .business(id: businessId, title: "", subtitle: ""))
+        // Not known: offered, and the server says no to whoever may not.
+        mayWrite = access.map { NavigationDrawerDestination.businessInbox.isAllowed(by: $0) } ?? true
     }
 
     /// Opens the conversation with whoever booked: as the business for a business's booking, the one its quotes are

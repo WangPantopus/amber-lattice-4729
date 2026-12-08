@@ -61,7 +61,7 @@ struct RescheduleReassignSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     // JSX SectionTitle: 16.5pt/700 (not the shared 17pt SheetTitle).
-                    Text(viewModel.canReassign ? "Reschedule & reassign" : "Pick a new time")
+                    Text(viewModel.canReassign && viewModel.eligibleHostCount > 0 ? "Reschedule & reassign" : "Pick a new time")
                         .font(.system(size: 16.5, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,7 +77,6 @@ struct RescheduleReassignSheet: View {
                     if viewModel.canReassign, viewModel.selectedReassignHostId != nil {
                         reassignExplainer
                     }
-                    if let error = viewModel.error { inlineError(error) }
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s4)
@@ -93,6 +92,26 @@ struct RescheduleReassignSheet: View {
     @ViewBuilder
     private var slotSection: some View {
         tzChip
+        monthHeader
+        if case let .error(message) = viewModel.phase {
+            loadError(message)
+        } else {
+            days
+        }
+    }
+
+    private func loadError(_ message: String) -> some View {
+        VStack(spacing: Spacing.s2) {
+            inlineError(message)
+            Button("Try again") { Task { await viewModel.refresh() } }
+                .scaledFont(15, weight: .semibold)
+                .foregroundStyle(viewModel.accent)
+                .frame(minHeight: 44)
+        }
+    }
+
+    @ViewBuilder
+    private var days: some View {
         switch viewModel.slotPickerState {
         // Reschedule is single-owner, so the team-compose states (.composing /
         // .composedEmpty) and the .noAvailabilityAnywhere terminal don't arise;
@@ -132,6 +151,36 @@ struct RescheduleReassignSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.reschedule.timezone")
+    }
+
+    /// The month the days are in, and the way to the next.
+    private var monthHeader: some View {
+        HStack(spacing: Spacing.s1) {
+            Text(viewModel.monthLabel)
+                .scaledFont(15, weight: .bold)
+                .foregroundStyle(Theme.Color.appText)
+            Spacer(minLength: Spacing.s2)
+            monthButton(icon: .chevronLeft, label: "Previous month", isEnabled: viewModel.canGoBackAMonth) {
+                await viewModel.changeMonth(-1)
+            }
+            monthButton(icon: .chevronRight, label: "Next month", isEnabled: true) { await viewModel.changeMonth(1) }
+        }
+    }
+
+    private func monthButton(
+        icon: PantopusIcon,
+        label: String,
+        isEnabled: Bool,
+        action: @escaping @MainActor () async -> Void
+    ) -> some View {
+        Button { Task { await action() } } label: {
+            Icon(icon, size: 18, color: isEnabled ? Theme.Color.appText : Theme.Color.appTextMuted)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .accessibilityLabel(label)
     }
 
     /// JSX DayStrip: a horizontal 48×58 weekday-chip strip (radius 13), accent
@@ -228,10 +277,10 @@ struct RescheduleReassignSheet: View {
                 Icon(.calendarX, size: 28, color: Theme.Color.appTextSecondary)
             }
             VStack(spacing: Spacing.s1) {
-                Text("No open times in this range")
+                Text("No open times this month")
                     .font(.system(size: 14.5, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text("Widen the window or message the invitee.")
+                Text("Look at the next month, or message them.")
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .multilineTextAlignment(.center)
@@ -362,14 +411,18 @@ struct RescheduleReassignSheet: View {
     }
 
     private var footer: some View {
-        SheetCTAButton(
-            title: viewModel.ctaTitle,
-            icon: viewModel.ctaIcon,
-            tone: .accent(viewModel.accent),
-            isLoading: viewModel.submitting,
-            isEnabled: viewModel.canSubmit
-        ) {
-            if await viewModel.submit() { await onCompleted() }
+        VStack(spacing: Spacing.s2) {
+            // By the button, so it shows wherever the times are scrolled to.
+            if let error = viewModel.error { inlineError(error) }
+            SheetCTAButton(
+                title: viewModel.ctaTitle,
+                icon: viewModel.ctaIcon,
+                tone: .accent(viewModel.accent),
+                isLoading: viewModel.submitting,
+                isEnabled: viewModel.canSubmit
+            ) {
+                if await viewModel.submit() { await onCompleted() }
+            }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)

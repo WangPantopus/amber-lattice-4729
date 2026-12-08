@@ -45,14 +45,7 @@ struct BusinessReviewSheet: View {
                     .disabled(model.posted != nil)
                     ReviewPhotoPicker(model: model)
                     if model.ask.paidCustomer {
-                        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
-                            PaidCustomerPill()
-                            Text("shows on your review.")
-                                .scaledFont(13)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                        }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Paid customer shows on your review.")
+                        paidCustomerLine
                     }
                 }
                 .padding(Spacing.s4)
@@ -128,6 +121,27 @@ struct ReviewStarPicker: View {
             }
         }
         .accessibilityIdentifier("reviewSheet.stars")
+    }
+}
+
+private extension BusinessReviewSheet {
+    /// On one line, or on two where the text is too big for it.
+    var paidCustomerLine: some View {
+        let words = Text("shows on your review.")
+            .scaledFont(13)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                PaidCustomerPill()
+                words.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                PaidCustomerPill()
+                words.fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Paid customer shows on your review.")
     }
 }
 

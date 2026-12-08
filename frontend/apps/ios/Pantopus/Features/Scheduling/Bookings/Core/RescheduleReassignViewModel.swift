@@ -105,6 +105,20 @@ final class RescheduleReassignViewModel {
         BookingsCalendar.slots(rangeSlots, on: selectedDate, tz: timezoneId)
     }
 
+    /// "December 2026"
+    var monthLabel: String {
+        let formatter = DateFormatter()
+        formatter.calendar = BookingsCalendar.calendar(tz: timezoneId)
+        formatter.timeZone = formatter.calendar.timeZone
+        formatter.locale = .current
+        formatter.setLocalizedDateFormatFromTemplate("MMMMyyyy")
+        return formatter.string(from: monthAnchor)
+    }
+
+    var canGoBackAMonth: Bool {
+        !BookingsCalendar.calendar(tz: timezoneId).isDate(monthAnchor, equalTo: Date(), toGranularity: .month)
+    }
+
     /// The horizontal weekday strip (JSX DayStrip): every day with at least one
     /// open slot in the visible range, soonest-first, with the selected flag.
     var dayStripEntries: [DayStripEntry] {
@@ -241,6 +255,7 @@ final class RescheduleReassignViewModel {
 
     func selectSlot(_ slot: SlotDTO) {
         selectedSlot = slot
+        error = nil
         if eligibleHostCount == 0 {
             reassign = false
             selectedReassignHostId = nil
