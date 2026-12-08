@@ -37,8 +37,9 @@ import app.pantopus.android.ui.theme.Spacing
 /**
  * D2 — Review & confirm (the scrollable body). A who/what/when/where summary
  * card with a collapsible "Your answers" disclosure, an optional price
- * breakdown (full vs deposit) behind the paid flag, the refund-policy line, and
- * a represented payment region (the real Stripe PaymentSheet lives behind A14).
+ * breakdown (full vs deposit) behind the paid flag, and a represented payment
+ * region (the real Stripe PaymentSheet lives behind A14). What cancelling gives
+ * back isn't said here: only the server knows it.
  */
 @Composable
 fun ReviewConfirmBody(
@@ -50,7 +51,6 @@ fun ReviewConfirmBody(
     answersExpanded: Boolean,
     onToggleAnswers: () -> Unit,
     modifier: Modifier = Modifier,
-    onRefundPolicy: () -> Unit = {},
 ) {
     val et = args.eventType
     val answers = answeredPairs(state.values, questions)
@@ -80,8 +80,6 @@ fun ReviewConfirmBody(
                 PriceBreakdown(et = et, accent = pillar.accent)
             }
         }
-
-        RefundLine(args = args, accent = pillar.accent, onRefundPolicy = onRefundPolicy)
 
         PaidGate(enabled = paidEnabled) {
             Column(modifier = Modifier.padding(top = Spacing.s1)) {
@@ -291,38 +289,6 @@ private fun TotalRow(
         Text(text = label, style = PantopusTextStyle.small, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
         // Use pillar accent so Home/Business hosts show correct green/violet instead of sky blue.
         Text(text = value, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = accent)
-    }
-}
-
-@Composable
-private fun RefundLine(
-    args: InviteeConfirmArgs,
-    accent: androidx.compose.ui.graphics.Color,
-    onRefundPolicy: () -> Unit,
-) {
-    // Spec RefundLink: a shield-check + summary sentence + a primary-accent
-    // "Refund policy" link that opens the cancellation-policy detail.
-    // A business that hasn't said what it does about cancelling gets nothing promised for it.
-    val summary =
-        args.cancellationPolicy?.takeIf { it.isNotBlank() }
-            ?: "Free cancellation up to 24h before.".takeIf { args.ownerType != ConfirmUtils.OWNER_BUSINESS }
-            ?: return
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-        PantopusIconImage(icon = PantopusIcon.ShieldCheck, contentDescription = null, size = 13.dp, tint = PantopusColors.appTextMuted)
-        Row(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "$summary ",
-                style = PantopusTextStyle.caption,
-                color = PantopusColors.appTextSecondary,
-            )
-            Text(
-                text = "Refund policy",
-                style = PantopusTextStyle.caption,
-                fontWeight = FontWeight.SemiBold,
-                color = accent,
-                modifier = Modifier.clickable(onClick = onRefundPolicy),
-            )
-        }
     }
 }
 

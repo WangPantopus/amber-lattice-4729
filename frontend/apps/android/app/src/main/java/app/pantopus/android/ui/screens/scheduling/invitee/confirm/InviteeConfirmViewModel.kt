@@ -18,8 +18,6 @@ import app.pantopus.android.ui.screens.scheduling._shared.ManageTokenStore
 import app.pantopus.android.ui.screens.scheduling._shared.toBookedBusiness
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -63,7 +61,6 @@ class InviteeConfirmViewModel
         val checkout: SharedFlow<String> = _checkout.asSharedFlow()
 
         private var args: InviteeConfirmArgs? = null
-        private var holdJob: Job? = null
 
         val questions: List<IntakeQuestion> get() = args?.questions.orEmpty()
 
@@ -78,7 +75,7 @@ class InviteeConfirmViewModel
 
         /** A time was picked. Another one (or this one again, once it was let go) keeps what the person already typed. */
         fun start(newArgs: InviteeConfirmArgs) {
-            if (args == newArgs && !_state.value.holdExpired) return
+            if (args == newArgs && !_state.value.timeLetGo) return
             val typed = _state.value.values.takeIf { args != null }
             args = newArgs
             _state.value =
@@ -89,7 +86,6 @@ class InviteeConfirmViewModel
                     slotEndUtc = newArgs.endAtUtc,
                     tz = newArgs.tz.ifBlank { ConfirmUtils.deviceTimezone() },
                 )
-            startHoldCountdown()
             if (addressNeeded && _state.value.values.address.isBlank()) fillInHome()
         }
 
@@ -123,20 +119,6 @@ class InviteeConfirmViewModel
             }
         }
 
-        private fun startHoldCountdown() {
-            holdJob?.cancel()
-            holdJob =
-                viewModelScope.launch {
-                    while (true) {
-                        delay(ONE_SECOND_MS)
-                        val current = _state.value
-                        if (current.step == ConfirmStep.Payment || current.step == ConfirmStep.Confirmed) break
-                        if (current.holdSecondsLeft <= 0) break
-                        _state.update { it.copy(holdSecondsLeft = (it.holdSecondsLeft - 1).coerceAtLeast(0)) }
-                    }
-                }
-        }
-
         // ─── Intake editing ──────────────────────────────────────────────────
 
         fun updateValues(values: IntakeValues) {
@@ -168,7 +150,7 @@ class InviteeConfirmViewModel
 
         fun onPrimary() {
             val current = _state.value
-            if (current.holdExpired) return // composable routes "pick another time" via onPickAnother
+            if (current.timeLetGo) return // composable routes "pick another time" via onPickAnother
             when (current.step) {
                 ConfirmStep.Details -> {
                     val live = ConfirmUtils.validateIntake(current.values, questions, addressNeeded)
@@ -400,12 +382,12 @@ class InviteeConfirmViewModel
             _state.update { it.copy(submitting = false, paymentTaken = !notPaid, errorMessage = if (notPaid) NOT_PAID else CANNOT_CHECK) }
         }
 
-        /** They took too long and the time was let go: another one is picked, as when its hold runs out. */
+        /** They took too long and the time was let go: another one is picked. */
         private fun letGo(openBooking: String? = null) =
             _state.update {
                 it.copy(
                     step = ConfirmStep.Review,
-                    holdSecondsLeft = 0,
+                    timeLetGo = true,
                     clientSecret = null,
                     manageToken = null,
                     paymentTaken = false,
@@ -460,7 +442,6 @@ class InviteeConfirmViewModel
             }.toMap()
 
         private companion object {
-            const val ONE_SECOND_MS = 1000L
             const val HTTP_CONFLICT = 409
             const val STATUS_PENDING = "pending"
             const val STATUS_CONFIRMED = "confirmed"

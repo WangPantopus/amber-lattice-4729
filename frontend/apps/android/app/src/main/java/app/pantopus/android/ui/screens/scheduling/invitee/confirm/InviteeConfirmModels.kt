@@ -80,7 +80,6 @@ data class InviteeConfirmArgs(
     val page: PublicPageView? = null,
     val hostName: String,
     val ownerType: String? = null,
-    val cancellationPolicy: String? = null,
     val questions: List<IntakeQuestion> = emptyList(),
     val startAtUtc: String,
     val endAtUtc: String? = null,
@@ -130,7 +129,8 @@ data class ConfirmFlowState(
     val submitting: Boolean = false,
     val conflict: SchedulingError.Conflict? = null,
     val errorMessage: String? = null,
-    val holdSecondsLeft: Int = HOLD_SECONDS,
+    /** The server let the time go before it was paid for, and another is picked. Nothing is held until it's booked. */
+    val timeLetGo: Boolean = false,
     val clientSecret: String? = null,
     /** The card sheet took the payment; only the server's word is missing. */
     val paymentTaken: Boolean = false,
@@ -156,13 +156,7 @@ data class ConfirmFlowState(
      * so this stays false today (deferred backend signal).
      */
     val existingAccount: Boolean = false,
-) {
-    val holdExpired: Boolean get() = holdSecondsLeft <= 0
-
-    companion object {
-        const val HOLD_SECONDS = 5 * 60
-    }
-}
+)
 
 // ─── D4 manage state ─────────────────────────────────────────────────────────
 

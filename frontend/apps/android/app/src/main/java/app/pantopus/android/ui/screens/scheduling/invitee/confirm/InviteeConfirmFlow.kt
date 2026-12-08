@@ -181,13 +181,13 @@ fun InviteeConfirmFlow(
             isValid = isValid,
             ctaLabel =
                 when {
-                    state.holdExpired -> "Pick another time"
+                    state.timeLetGo -> "Pick another time"
                     state.step == ConfirmStep.Details -> "Review booking"
                     else ->
                         // The card sheet took it: only the server's word is missing.
                         if (state.paymentTaken) "Check again" else ConfirmUtils.reviewCtaLabel(args.eventType.payNowText, paidEnabled)
                 },
-            onPrimary = { if (state.holdExpired) onClose() else viewModel.onPrimary() },
+            onPrimary = { if (state.timeLetGo) onClose() else viewModel.onPrimary() },
             onAddToCalendar = { addToCalendar(context, args, state) },
             onDone = onDone,
             onMessage = onMessage,
@@ -365,10 +365,10 @@ private fun ConfirmFooter(
                         )
                     }
                 } else {
-                    val enabled = !(state.step == ConfirmStep.Details && !state.holdExpired && !isValid)
+                    val enabled = !(state.step == ConfirmStep.Details && !state.timeLetGo && !isValid)
                     val icon =
                         when {
-                            state.holdExpired -> PantopusIcon.CalendarClock
+                            state.timeLetGo -> PantopusIcon.CalendarClock
                             state.step == ConfirmStep.Review && !paidEnabled -> PantopusIcon.Check
                             paidEnabled && state.step != ConfirmStep.Details -> PantopusIcon.Lock
                             else -> null

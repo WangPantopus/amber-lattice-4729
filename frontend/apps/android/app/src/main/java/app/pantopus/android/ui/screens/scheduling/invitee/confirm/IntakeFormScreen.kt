@@ -69,16 +69,16 @@ fun IntakeFormBody(
 ) {
     val values = state.values
     val errors = state.shownErrors
-    val disabled = state.holdExpired || state.submitting
+    val disabled = state.timeLetGo || state.submitting
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
         // FrameExpired: the warn banner stays at full opacity above the dimmed body.
-        if (state.holdExpired) {
+        if (state.timeLetGo) {
             ConfirmBanner(
                 tone = BannerTone.Warning,
                 icon = PantopusIcon.Timer,
-                title = "This held time just expired",
-                body = "Someone else can book it now. Pick another time to keep going.",
+                title = "That time was let go",
+                body = "Pick a time again to keep going.",
             )
         }
 
@@ -86,7 +86,7 @@ fun IntakeFormBody(
         // opacity 0.5/0.85 and disable it; iOS wraps the same group.
         val bodyDim =
             when {
-                state.holdExpired -> 0.5f
+                state.timeLetGo -> 0.5f
                 state.submitting -> 0.85f
                 else -> 1f
             }
@@ -100,29 +100,8 @@ fun IntakeFormBody(
                 whenLabel = ConfirmUtils.formatSlotRange(state.slotStartUtc, state.slotEndUtc, state.tz),
                 tzLabel = ConfirmUtils.tzChipLabel(state.tz, state.slotStartUtc),
                 onEdit = onEditSlot,
-                onChangeTz = if (state.holdExpired) null else onChangeTz,
+                onChangeTz = if (state.timeLetGo) null else onChangeTz,
             )
-
-            if (!state.holdExpired) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.Clock,
-                        contentDescription = null,
-                        size = 13.dp,
-                        tint = PantopusColors.appTextSecondary,
-                        modifier = Modifier.padding(end = Spacing.s1),
-                    )
-                    Text(
-                        text = "We're holding this time for ${holdLabel(state.holdSecondsLeft)}",
-                        style = PantopusTextStyle.caption,
-                        color = PantopusColors.appTextSecondary,
-                    )
-                }
-            }
 
             // Your info — collapses into the "Booking as" chip when prefilled.
             Column {
@@ -697,10 +676,4 @@ fun ConfirmTextInput(
             )
         }
     }
-}
-
-private fun holdLabel(secondsLeft: Int): String {
-    val m = secondsLeft / 60
-    val s = (secondsLeft % 60).toString().padStart(2, '0')
-    return "$m:$s"
 }

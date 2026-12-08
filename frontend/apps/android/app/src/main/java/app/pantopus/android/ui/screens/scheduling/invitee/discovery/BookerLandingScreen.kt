@@ -97,7 +97,6 @@ fun BookerLandingScreen(
         BookerLandingBody(
             state = state,
             onShare = { url -> context.shareLink(url) },
-            onOpenInApp = { onNavigate(SchedulingRoutes.OPEN_IN_APP_INTERSTITIAL) },
             onPickEventType = { row ->
                 (state as? BookerLandingUiState.Landing)?.let { pickerArgs = viewModel.pickerArgsFor(row, it) }
             },
@@ -121,7 +120,6 @@ fun BookerLandingScreen(
 private fun BookerLandingBody(
     state: BookerLandingUiState,
     onShare: (String) -> Unit,
-    onOpenInApp: () -> Unit,
     onPickEventType: (EventTypeRowUi) -> Unit,
     onRetry: () -> Unit,
     onTerminalBack: () -> Unit,
@@ -142,7 +140,7 @@ private fun BookerLandingBody(
             LandingLoadingSkeleton(modifier = Modifier.fillMaxSize())
         }
         is BookerLandingUiState.Landing ->
-            LandingLoaded(state = state, onShare = onShare, onOpenInApp = onOpenInApp, onPickEventType = onPickEventType)
+            LandingLoaded(state = state, onShare = onShare, onPickEventType = onPickEventType)
     }
 }
 
@@ -150,7 +148,6 @@ private fun BookerLandingBody(
 private fun LandingLoaded(
     state: BookerLandingUiState.Landing,
     onShare: (String) -> Unit,
-    onOpenInApp: () -> Unit,
     onPickEventType: (EventTypeRowUi) -> Unit,
 ) {
     Column(
@@ -174,12 +171,6 @@ private fun LandingLoaded(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s3),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
-            // The open-in-app nudge only belongs on the multi-type default frame —
-            // never on the single / paused / empty variants (mirrors the spec).
-            val isEventList = !state.isPaused && state.eventTypes.isNotEmpty()
-            if (isEventList && state.eventTypes.size > 1) {
-                OpenInAppBanner(onOpen = onOpenInApp)
-            }
             when {
                 state.isPaused -> LandingPausedCard(hostName = state.hostName)
                 state.eventTypes.isEmpty() -> LandingEmptyCard(hostName = state.hostName)
@@ -196,18 +187,10 @@ private fun LandingLoaded(
                 }
             }
         }
-        LandingFooter(
-            // The spec footer surfaces a "View {name}'s profile" link. A5 has no
-            // host-profile route (the stream stops at slot selection), so the link
-            // renders for parity but stays non-navigating until that route lands.
-            profileName = state.hostName.firstName(),
-            onViewProfile = null,
-        )
+        // The design's "Open in the app" and "View profile" have nothing to open from here, so they aren't drawn.
+        LandingFooter()
     }
 }
-
-/** The first whitespace-delimited token of a host's display name ("Maria Kessler" → "Maria"). */
-private fun String.firstName(): String = trim().substringBefore(' ').ifBlank { trim() }
 
 /** The "going straight to pick a time" note shown for a single-type page. */
 @Composable
