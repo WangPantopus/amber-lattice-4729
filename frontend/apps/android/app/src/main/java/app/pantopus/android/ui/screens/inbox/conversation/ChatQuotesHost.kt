@@ -233,7 +233,12 @@ private fun QuoteConfirmDialog(
             is QuoteConfirm.Accept ->
                 Triple(total?.let { "Accept this quote for $it?" } ?: "Accept this quote?", "Accept", "Not yet")
             is QuoteConfirm.Decline -> Triple("Decline this quote?", "Decline", "Keep it")
-            is QuoteConfirm.Withdraw -> Triple("Withdraw this quote?", "Withdraw", "Keep it")
+            is QuoteConfirm.Withdraw ->
+                if (confirm.card.cancelsTheJob) {
+                    Triple("Cancel this job?", "Cancel the job", "Keep it")
+                } else {
+                    Triple("Withdraw this quote?", "Withdraw", "Keep it")
+                }
         }
     AlertDialog(
         onDismissRequest = onDismiss,

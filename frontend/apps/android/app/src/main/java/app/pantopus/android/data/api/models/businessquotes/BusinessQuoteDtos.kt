@@ -68,6 +68,8 @@ data class BusinessQuoteCardDto(
     @Json(name = "detail_text") val detailText: String? = null,
     /** The Accept button's words ("Accept and pay $96.00 deposit"). */
     @Json(name = "accept_text") val acceptText: String? = null,
+    /** The business's quiet button: "Withdraw" while it's sent, "Cancel the job" once accepted and unpaid. */
+    @Json(name = "withdraw_text") val withdrawText: String? = null,
     /** The replaced quote's price, when it was different. */
     @Json(name = "previous_total_text") val previousTotalText: String? = null,
     /** `none` · `to_pay` · `paid` · `refunded`. */
@@ -117,14 +119,21 @@ data class BusinessQuoteLineDto(
     @Json(name = "total_text") val totalText: String? = null,
 )
 
-/** `GET /api/quotes/{id}`: the card and every line. */
+/** A row under the lines, in the server's words for this viewer and moment: "Total", "Deposit now", "Balance later". */
+@JsonClass(generateAdapter = true)
+data class BusinessQuoteRowDto(
+    val key: String? = null,
+    val label: String? = null,
+    val text: String? = null,
+)
+
+/** `GET /api/quotes/{id}`: the card, every line and the rows under them. */
 @JsonClass(generateAdapter = true)
 data class BusinessQuoteDetailDto(
     val card: BusinessQuoteCardDto,
     val lines: List<BusinessQuoteLineDto> = emptyList(),
-    @Json(name = "subtotal_text") val subtotalText: String? = null,
+    val rows: List<BusinessQuoteRowDto> = emptyList(),
     @Json(name = "tax_cents") val taxCents: Int? = null,
-    @Json(name = "tax_text") val taxText: String? = null,
     val note: String? = null,
     /** Only ever told to the business. */
     @Json(name = "decline_reason") val declineReason: String? = null,
@@ -145,6 +154,14 @@ data class BusinessQuotePreviewRequest(
     @Json(name = "deposit_cents") val depositCents: Int? = null,
 )
 
+/** A deposit to send with one tap ("25%", "$80.00"). */
+@JsonClass(generateAdapter = true)
+data class BusinessQuoteDepositChoiceDto(
+    val label: String? = null,
+    val cents: Int? = null,
+    val text: String? = null,
+)
+
 /** The quote sheet's money block: what the customer pays, what reaches the business. */
 @JsonClass(generateAdapter = true)
 data class BusinessQuotePreviewDto(
@@ -154,6 +171,9 @@ data class BusinessQuotePreviewDto(
     @Json(name = "payouts_text") val payoutsText: String? = null,
     /** Why the deposit asked for can't be sent as it is, to show under its field. */
     @Json(name = "deposit_error") val depositError: String? = null,
+    @Json(name = "deposit_choices") val depositChoices: List<BusinessQuoteDepositChoiceDto> = emptyList(),
+    /** The business's: "9:00 AM" in the sheet means 9:00 AM there. */
+    @Json(name = "time_zone") val timeZone: String? = null,
 )
 
 /** Body for `POST /api/businesses/{id}/quotes`. */
@@ -167,6 +187,7 @@ data class SendBusinessQuoteRequest(
     @Json(name = "start_at") val startAt: String? = null,
     @Json(name = "duration_min") val durationMin: Int? = null,
     val note: String? = null,
+    /** A day (`YYYY-MM-DD`): it lasts to the end of it where the business is. */
     @Json(name = "expires_at") val expiresAt: String? = null,
     /** The quote this one takes the place of; the old card then says "Replaced". */
     @Json(name = "replaces_quote_id") val replacesQuoteId: String? = null,
@@ -240,6 +261,15 @@ data class BusinessQuotePayDto(
 data class AcceptedBusinessQuoteDto(
     val card: BusinessQuoteCardDto,
     val pay: BusinessQuotePayDto? = null,
+)
+
+/**
+ * Body for `POST …/quotes/{id}/withdraw`: the state the person saw. Without it the server never undoes an accept that got
+ * in a moment before.
+ */
+@JsonClass(generateAdapter = true)
+data class WithdrawBusinessQuoteRequest(
+    @Json(name = "expected_state") val expectedState: String? = null,
 )
 
 /** Body for `POST /api/quotes/{id}/decline`. */

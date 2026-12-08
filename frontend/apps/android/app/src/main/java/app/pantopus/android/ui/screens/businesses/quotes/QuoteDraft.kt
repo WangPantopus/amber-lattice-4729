@@ -42,7 +42,7 @@ data class QuoteDraft(
             val tax = detail.taxCents?.takeIf { it > 0 }
             val start =
                 card.startAt?.let { at ->
-                    runCatching { OffsetDateTime.parse(at).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime() }.getOrNull()
+                    runCatching { OffsetDateTime.parse(at).atZoneSameInstant(zoneOf(card.timeZone)).toLocalDateTime() }.getOrNull()
                 }
             val note = detail.note?.trim().orEmpty()
             val lines =
@@ -72,6 +72,9 @@ data class QuoteDraft(
         }
     }
 }
+
+/** The business's time zone, where the server has said it; the phone's until then. */
+internal fun zoneOf(id: String?): ZoneId = id?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
 
 /** The lines that are complete, or the sentence that says what one still needs. Blank lines are left out. */
 internal sealed interface CheckedLines {

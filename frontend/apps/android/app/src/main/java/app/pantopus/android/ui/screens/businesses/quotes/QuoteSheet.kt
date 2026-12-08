@@ -39,11 +39,13 @@ import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.businesses.money.PayoutsFirst
 import app.pantopus.android.ui.screens.businesses.money.SenderFeeLines
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -123,7 +125,7 @@ private fun QuoteForm(
             )
         }
         if (QuoteExtra.Deposit in draft.shown) DepositField(viewModel, ui)
-        if (QuoteExtra.When in draft.shown) WhenField(viewModel, draft)
+        if (QuoteExtra.When in draft.shown) WhenField(viewModel, draft, ui.timeZone)
         if (QuoteExtra.Note in draft.shown) NoteField(viewModel, draft)
         if (QuoteExtra.GoodUntil in draft.shown) GoodUntilField(viewModel, draft)
         if (QuoteExtra.Tax in draft.shown) TaxField(viewModel, draft)
@@ -185,22 +187,36 @@ private fun ExtraChips(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DepositField(
     viewModel: QuoteSheetViewModel,
     ui: QuoteSheetUi,
 ) {
-    QuoteExtraField(removeLabel = "Remove the deposit", onRemove = { viewModel.hide(QuoteExtra.Deposit) }) { fill ->
-        PantopusTextField(
-            label = "Deposit, paid when they accept",
-            value = ui.draft.deposit,
-            onValueChange = viewModel::setDeposit,
-            placeholder = "$0.00",
-            state = ui.depositError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
-            modifier = fill,
-            fieldTestTag = "quoteSheet.deposit.field",
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        QuoteExtraField(removeLabel = "Remove the deposit", onRemove = { viewModel.hide(QuoteExtra.Deposit) }) { fill ->
+            PantopusTextField(
+                label = "Deposit, paid when they accept",
+                value = ui.draft.deposit,
+                onValueChange = viewModel::setDeposit,
+                placeholder = "$0.00",
+                state = ui.depositError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
+                modifier = fill,
+                fieldTestTag = "quoteSheet.deposit.field",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            )
+        }
+        val typed = MoneyText.centsFromDollars(ui.draft.deposit.trim())
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+        ) {
+            ui.depositChoices.forEach { choice ->
+                val cents = choice.cents ?: return@forEach
+                val words = listOfNotNull(choice.label, choice.text).joinToString(" · ")
+                QuoteChoiceChip(words, typed == cents, "quoteSheet.deposit.$cents") { viewModel.chooseDeposit(cents) }
+            }
+        }
     }
 }
 
@@ -209,6 +225,7 @@ private fun DepositField(
 private fun WhenField(
     viewModel: QuoteSheetViewModel,
     draft: QuoteDraft,
+    timeZone: String?,
 ) {
     var picking by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -220,6 +237,9 @@ private fun WhenField(
                 tag = "quoteSheet.when.field",
                 modifier = fill,
             ) { picking = true }
+        }
+        if (zoneOf(timeZone) != ZoneId.systemDefault()) {
+            Text(text = "The time where the business is.", color = PantopusColors.appTextSecondary, fontSize = 12.sp)
         }
         Text(text = "How long (optional)", color = PantopusColors.appTextSecondary, fontSize = 12.sp)
         FlowRow(

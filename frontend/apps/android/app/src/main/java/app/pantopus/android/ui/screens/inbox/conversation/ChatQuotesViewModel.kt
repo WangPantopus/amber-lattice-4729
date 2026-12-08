@@ -237,9 +237,9 @@ class ChatQuotesViewModel
 
         fun withdraw(card: BusinessQuoteCardDto) =
             act(card.id) {
-                when (val result = quotes.withdraw(businessOf(card), card.id)) {
-                    is NetworkResult.Success -> notice("Quote withdrawn.")
-                    is NetworkResult.Failure -> refused(card.id, result.error, "Couldn't withdraw the quote. Try again.")
+                when (val result = quotes.withdraw(businessOf(card), card.id, card.state)) {
+                    is NetworkResult.Success -> notice(if (card.cancelsTheJob) "Job cancelled." else "Quote withdrawn.")
+                    is NetworkResult.Failure -> refused(card.id, result.error, "That didn't go through. Try again.")
                 }
             }
 

@@ -61,6 +61,9 @@ data class ChatQuoteCardActions(
 
 internal val BusinessQuoteCardDto.viewerIsBusiness: Boolean get() = viewerRole == "business"
 
+/** Withdrawing an accepted quote calls the job off. */
+internal val BusinessQuoteCardDto.cancelsTheJob: Boolean get() = state == "accepted"
+
 /** "Quote from Marlow & Co." to the customer, "Quote for Priya" to the business. */
 internal fun BusinessQuoteCardDto.headline(): String =
     if (viewerIsBusiness) {
@@ -233,7 +236,7 @@ internal fun QuoteButtons(
             QuoteButton("Mark as done", "done", main = allowed?.bill != true, onClick = actions.onDone).takeIf { allowed?.done == true },
             QuoteButton("Add to calendar", "calendar", onClick = actions.onCalendar).takeIf { allowed?.addToCalendar == true },
             QuoteButton("Change quote", "revise", onClick = actions.onRevise).takeIf { allowed?.revise == true },
-            QuoteButton("Withdraw", "withdraw", onClick = actions.onWithdraw).takeIf { allowed?.withdraw == true },
+            QuoteButton(card.withdrawWords(), "withdraw", onClick = actions.onWithdraw).takeIf { allowed?.withdraw == true },
             QuoteButton("Decline", "decline", onClick = actions.onDecline).takeIf { allowed?.decline == true },
             card.replacedByMessageId
                 ?.takeIf { it.isNotBlank() }
@@ -265,3 +268,6 @@ private fun BusinessQuoteCardDto.acceptWords(): String {
     val deposit = depositText?.takeIf { it.isNotBlank() && actions?.payDeposit == true }
     return fromServer ?: deposit?.let { "Accept and pay $it deposit" } ?: "Accept"
 }
+
+private fun BusinessQuoteCardDto.withdrawWords(): String =
+    withdrawText?.takeIf { it.isNotBlank() } ?: if (cancelsTheJob) "Cancel the job" else "Withdraw"
