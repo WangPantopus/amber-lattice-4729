@@ -450,10 +450,12 @@ struct CancelRefundSheet: View {
         }
         return "The invitee has been notified."
     }
+}
 
+private extension CancelRefundSheet {
     // MARK: - Already cancelled (read-only)
 
-    private var terminalView: some View {
+    var terminalView: some View {
         terminalScaffold(
             icon: .circleSlash,
             iconTint: Theme.Color.appTextSecondary,
@@ -464,7 +466,7 @@ struct CancelRefundSheet: View {
         )
     }
 
-    private func terminalScaffold(
+    func terminalScaffold(
         icon: PantopusIcon,
         iconTint: Color,
         iconBg: Color,
@@ -514,7 +516,7 @@ struct CancelRefundSheet: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func inlineError(_ message: String) -> some View {
+    func inlineError(_ message: String) -> some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.alertCircle, size: 16, color: Theme.Color.error)
             Text(message)
