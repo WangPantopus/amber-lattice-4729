@@ -9,7 +9,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { toPublicBusinessLocation } = require('../businessAddressService');
-const { readByIds } = require('../businessMoney/shared');
+const { readAllRows, readByIds } = require('../businessMoney/shared');
 const { hasOpenTimes } = require('./businessHours');
 const { schedulingOn } = require('./schedulingShared');
 
@@ -51,6 +51,26 @@ const isCustomer = (booking, viewerId) => Boolean(viewerId) && String(booking.in
 /** The booking as anyone but its business may read it: the customer's address only for that customer, signed in. */
 function withoutAddress(booking, viewerId) {
   return whereOf(booking) === 'customer' && !isCustomer(booking, viewerId) ? { ...booking, location_detail: null } : booking;
+}
+
+/**
+ * Someone is deleting their account: their address goes from every booking done at theirs, past and coming (booked by
+ * the account, or by its own email with nobody signed in), and from the copies that hold a co-host's time. For before
+ * the account goes: the bookings stop naming it then. Throws when it can't; doing it again is harmless.
+ * @returns {Promise<number>} how many bookings were theirs
+ */
+async function forgetAddresses(userId, email) {
+  const theirs = (by) => readAllRows((from, to) => by(supabaseAdmin.from('Booking').select('id', { count: 'exact' })
+    .eq('owner_type', 'business').eq('location_mode', MODE_OF_WHERE.customer)).order('id').range(from, to));
+  const found = await Promise.all([
+    theirs((q) => q.eq('invitee_user_id', userId)),
+    email ? theirs((q) => q.is('invitee_user_id', null).eq('invitee_email', email)) : [],
+  ]);
+  const ids = found.flat().map((b) => b.id);
+  const clear = (column) => readByIds(ids, (some) => supabaseAdmin.from('Booking')
+    .update({ location_detail: null, updated_at: new Date().toISOString() }).in(column, some).not('location_detail', 'is', null));
+  await Promise.all([clear('id'), clear('cohost_of_booking_id')]);
+  return ids.length;
 }
 
 // ── The business's address ───────────────────────────────────
@@ -197,6 +217,6 @@ async function whereChoices(businessId, locationId) {
 }
 
 module.exports = {
-  MODE_OF_WHERE, whereOf, customerAddress, withoutAddress, placesFor, eventTypeWhere, bookingWhere, whereTextFor,
+  MODE_OF_WHERE, whereOf, customerAddress, withoutAddress, forgetAddresses, placesFor, eventTypeWhere, bookingWhere, whereTextFor,
   describeBookings, placeForGuest, placeForHost, whereChoices,
 };
