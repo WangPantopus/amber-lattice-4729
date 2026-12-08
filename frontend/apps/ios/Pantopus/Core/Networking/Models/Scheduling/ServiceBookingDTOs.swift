@@ -52,7 +52,7 @@ public struct ServiceBookingResponse: Decodable, Sendable, Hashable {
 }
 
 public struct ServiceBookingDTO: Decodable, Sendable, Hashable {
-    /// One way the customer can pay.
+    /// One way the customer can pay, or one place it can be done.
     public struct PayChoice: Decodable, Sendable, Hashable, Identifiable {
         public let key: String
         public let label: String
@@ -87,6 +87,8 @@ public struct ServiceBookingDTO: Decodable, Sendable, Hashable {
 
     /// Why it can't be switched on now.
     public struct Blocked: Decodable, Sendable, Hashable {
+        /// `PAGE_PAUSED` and `PAGE_OFF`: it is on, and customers can't book.
+        public let code: String?
         public let text: String
         /// `hours` · `location` · `payouts` · `service`: what mends it.
         public let fix: String?
@@ -100,9 +102,14 @@ public struct ServiceBookingDTO: Decodable, Sendable, Hashable {
     public let depositCents: Int?
     public let requiresApproval: Bool
     public let hoursText: String?
+    /// `business` · `customer`: where it is done; nil for a phone or video call.
+    public let place: String?
+    public let placeChoices: [PayChoice]
 
     private enum CodingKeys: String, CodingKey {
         case on, blocked, pay
+        case place = "where"
+        case placeChoices = "where_choices"
         case canChange = "can_change"
         case payChoices = "pay_choices"
         case depositCents = "deposit_cents"
@@ -120,6 +127,8 @@ public struct ServiceBookingDTO: Decodable, Sendable, Hashable {
         depositCents = c.lenient(Int.self, forKey: .depositCents)
         requiresApproval = c.lenient(Bool.self, forKey: .requiresApproval) ?? false
         hoursText = c.lenient(String.self, forKey: .hoursText)
+        place = c.lenient(String.self, forKey: .place)
+        placeChoices = c.lossyList(PayChoice.self, forKey: .placeChoices)
     }
 }
 
@@ -129,9 +138,11 @@ public struct ServiceBookingRequest: Encodable, Sendable, Hashable {
     public let pay: String?
     public let depositCents: Int?
     public let requiresApproval: Bool?
+    public var place: String?
 
     private enum CodingKeys: String, CodingKey {
         case on, pay
+        case place = "where"
         case depositCents = "deposit_cents"
         case requiresApproval = "requires_approval"
     }

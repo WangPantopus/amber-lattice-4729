@@ -62,12 +62,21 @@ final class InviteeConfirmedViewModel {
     }
 
     /// Pending host approval → info hero + timeline; else success hero.
+    /// Only what the server says now: a booking that asked for approval and has it isn't pending.
     var isPending: Bool {
-        (booking?.status.lowercased() == "pending") || (booking?.requiresApproval ?? false)
+        booking?.status.lowercased() == "pending"
     }
 
+    /// Let go, cancelled or turned down while this screen was on its way.
+    var isOff: Bool {
+        ["cancelled", "declined"].contains(booking?.status.lowercased() ?? "")
+    }
+
+    /// Never "You're booked" unless the server says so.
     var heroTitle: String {
-        isPending ? "Request sent" : "You're booked"
+        if isOff { return "This isn't booked" }
+        guard isPending else { return "You're booked" }
+        return booking?.requiresApproval == true ? "Request sent" : "Almost there"
     }
 
     /// The success-hero variant, derived from the payment shape. Each carries its
@@ -84,6 +93,11 @@ final class InviteeConfirmedViewModel {
     }
 
     var heroBody: String {
+        if isOff { return "The time was let go. Pick a time again if you still want one." }
+        if isPending, booking?.requiresApproval != true {
+            return response?.money?.text ?? "We're waiting to hear that it's confirmed. Nothing more to do here."
+        }
+        if let money = response?.money?.text, !isPending { return money }
         if isPending {
             return "The host reviews each request before it's confirmed. We'll email you the moment it's set."
         }
@@ -111,9 +125,12 @@ final class InviteeConfirmedViewModel {
             SchedulingTime.parseUTC(start).map { endISO(for: $0, durationMin: duration) }
         }
         let tz = bookingTz
-        let location = DiscoveryLocation.label(
+        let place = BookingPlace.line(
+            whereText: response?.whereText,
+            ownerType: page?.ownerType,
             mode: eventType?.locationMode ?? booking?.locationMode,
-            detail: eventType?.locationDetail ?? booking?.locationDetail
+            detail: eventType?.locationDetail ?? booking?.locationDetail,
+            usualSub: "Join link is in your email and calendar invite."
         )
         return BookingSummary(
             initials: ConfirmFormat.initials(from: page?.title),
@@ -124,10 +141,9 @@ final class InviteeConfirmedViewModel {
             pillarTitle: nil,
             dateLine: booking?.startAt.map { ConfirmFormat.dayAndTime(startUTC: $0, endUTC: endAtISO, tz: tz) },
             tzLabel: ConfirmFormat.tzChipLabel(tz: tz),
-            locationTitle: location ?? "Details to follow",
-            locationSub: isPending
-                ? "Join link is sent once the host confirms."
-                : (location == nil ? nil : "Join link is in your email and calendar invite.")
+            locationTitle: place.title,
+            locationSub: isPending && place.sub != nil ? "Join link is sent once the host confirms." : place.sub,
+            locationIcon: place.icon
         )
     }
 
@@ -213,7 +229,7 @@ final class InviteeConfirmedViewModel {
         state = .loading
         do {
             let response: ManageBookingResponse = try await client.request(
-                SchedulingPublicEndpoints.manage(token: manageToken)
+                SchedulingPublicEndpoints.manage(token: manageToken, signedIn: BookingPlace.isSignedIn)
             )
             self.response = response
             state = .loaded

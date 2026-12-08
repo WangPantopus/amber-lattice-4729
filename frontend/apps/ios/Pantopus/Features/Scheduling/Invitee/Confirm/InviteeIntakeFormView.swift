@@ -74,6 +74,18 @@ struct InviteeIntakeFormView: View {
                     summaryHeader
                     if !viewModel.holdExpired { holdRow }
                     if viewModel.isPrefilled { bookingAsChip } else { yourInfoSection }
+                    if viewModel.needsAddress {
+                        IntakeField(
+                            label: "Your address",
+                            required: true,
+                            value: bind(\.address, touch: "address"),
+                            placeholder: "Street, city",
+                            helper: viewModel.eventType?.whereText,
+                            error: viewModel.addressError,
+                            textContentType: .fullStreetAddress
+                        )
+                        .accessibilityIdentifier("scheduling.inviteeIntakeForm.address")
+                    }
                     questionsSection
                     addGuestsSection
                 }

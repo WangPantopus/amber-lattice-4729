@@ -35,9 +35,16 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
     public let updatedAt: String?
     /// `GET /my-bookings` only: the booking page's slug while it is live, for "Book again".
     public let pageSlug: String?
+    /// A business's booking (Wave C): the service, the business and the place, each only when the server says.
+    public var serviceName: String?
+    public var withName: String?
+    public var whereText: String?
 
     enum CodingKeys: String, CodingKey {
         case id
+        case serviceName = "service_name"
+        case withName = "with_name"
+        case whereText = "where_text"
         case ownerType = "owner_type"
         case ownerId = "owner_id"
         case eventTypeId = "event_type_id"
@@ -114,9 +121,12 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
     public var actions: BookingHostActionsDTO?
     /// What cancelling gives back, in the server's words ("Priya gets $60.00 back.").
     public var cancelText: String?
+    /// Where it happens, in the server's words.
+    public var whereText: String?
 
     private enum CodingKeys: String, CodingKey {
         case booking, attendees, eventType, participant, money, actions
+        case whereText = "where_text"
         case cancelText = "cancel_text"
     }
 }

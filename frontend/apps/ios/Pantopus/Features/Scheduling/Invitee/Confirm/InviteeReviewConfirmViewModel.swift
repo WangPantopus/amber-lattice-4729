@@ -130,7 +130,13 @@ final class InviteeReviewConfirmViewModel {
     var summary: BookingSummary {
         let duration = eventType?.bookingDuration ?? 30
         let endAtISO = SchedulingTime.parseUTC(bookingStart).map { endISO(for: $0, durationMin: duration) }
-        let location = DiscoveryLocation.label(mode: eventType?.locationMode, detail: eventType?.locationDetail)
+        let place = BookingPlace.line(
+            whereText: eventType?.whereText,
+            ownerType: page?.ownerType,
+            mode: eventType?.locationMode,
+            detail: eventType?.locationDetail,
+            usualSub: "Join details are sent after you book."
+        )
         let guests = draft.guests
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
@@ -143,8 +149,9 @@ final class InviteeReviewConfirmViewModel {
             pillarTitle: ConfirmPillar.title(forOwnerType: page?.ownerType),
             dateLine: ConfirmFormat.dayAndTime(startUTC: bookingStart, endUTC: endAtISO, tz: tz),
             tzLabel: ConfirmFormat.tzChipLabel(tz: tz),
-            locationTitle: location ?? "Details to follow",
-            locationSub: location == nil ? nil : "Join details are sent after you book.",
+            locationTitle: place.title,
+            locationSub: draft.address.isEmpty ? place.sub : draft.address,
+            locationIcon: place.icon,
             attendeePrimary: "\(draft.fullName) (you)",
             attendeeSecondary: guests.isEmpty ? nil : "+ \(guests.joined(separator: ", "))",
             answers: answerPairs()
@@ -248,11 +255,17 @@ final class InviteeReviewConfirmViewModel {
             durationMin: event.bookingDuration,
             phone: draft.phone(forPhoneQuestionId: phoneQuestionKey()),
             timezone: tz,
-            answers: draft.answersJSON()
+            answers: draft.answersJSON(),
+            address: event.addressNeeded == true ? draft.address : nil
         )
         do {
             let response: PublicBookingCreateResponse = try await client.request(
-                SchedulingPublicEndpoints.createBooking(slug: slug, eventTypeSlug: eventTypeSlug, request, signedIn: isSignedIn)
+                SchedulingPublicEndpoints.createBooking(
+                    slug: slug,
+                    eventTypeSlug: eventTypeSlug,
+                    request,
+                    signedIn: BookingPlace.isSignedIn
+                )
             )
             if SchedulingFeatureFlags.paidEnabled, let secret = response.clientSecret, !secret.isEmpty {
                 let booking = UnpaidBooking(manageToken: response.manageToken, clientSecret: secret)
@@ -348,10 +361,12 @@ final class InviteeReviewConfirmViewModel {
         }
         return "Someone booked it before you finished. Nothing was charged."
     }
+}
 
+private extension InviteeReviewConfirmViewModel {
     // MARK: - Helpers
 
-    private func answerPairs() -> [(question: String, answer: String)] {
+    func answerPairs() -> [(question: String, answer: String)] {
         let questions = (eventType?.questions ?? []).sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
         return questions.compactMap { question -> (String, String)? in
             let key = question.id ?? question.label
@@ -364,14 +379,14 @@ final class InviteeReviewConfirmViewModel {
         }
     }
 
-    private func phoneQuestionKey() -> String? {
+    func phoneQuestionKey() -> String? {
         guard let phone = (eventType?.questions ?? []).first(where: { ($0.fieldType ?? "").lowercased() == "phone" }) else {
             return nil
         }
         return phone.id ?? phone.label
     }
 
-    private func refundCopy(for policy: String?) -> String? {
+    func refundCopy(for policy: String?) -> String? {
         switch (policy ?? "").lowercased() {
         case "full": "Full refund before the cutoff"
         case "partial": "Partial refund before the cutoff"
@@ -381,7 +396,7 @@ final class InviteeReviewConfirmViewModel {
         }
     }
 
-    private func endISO(for start: Date, durationMin: Int) -> String {
+    func endISO(for start: Date, durationMin: Int) -> String {
         let end = start.addingTimeInterval(TimeInterval(durationMin * 60))
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]

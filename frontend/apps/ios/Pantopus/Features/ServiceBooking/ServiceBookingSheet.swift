@@ -26,6 +26,8 @@ final class ServiceBookingModel {
     var pay: String?
     var depositText = ""
     var requiresApproval = false
+    /// Where it is done.
+    var place: String?
     private(set) var isSaving = false
     private(set) var error: String?
     /// The server's sentence after a save, shown once.
@@ -61,6 +63,7 @@ final class ServiceBookingModel {
         pay = booking.pay
         depositText = booking.depositCents.map(QuoteDraft.typed) ?? ""
         requiresApproval = booking.requiresApproval
+        place = booking.place
     }
 
     var canChange: Bool {
@@ -75,6 +78,50 @@ final class ServiceBookingModel {
     /// The switch is off and stays off for now; one that is on always works.
     var cannotSwitchOn: Bool {
         saved?.on != true && saved?.blocked != nil
+    }
+
+    /// It is on and the booking page is paused or off: one button opens it again.
+    var reopenLabel: String? {
+        guard saved?.on == true, canChange else { return nil }
+        switch saved?.blocked?.code {
+        case "PAGE_PAUSED": return "Take bookings again"
+        case "PAGE_OFF": return "Open bookings"
+        default: return nil
+        }
+    }
+
+    func reopen() async {
+        guard !isSaving, reopenLabel != nil else { return }
+        isSaving = true
+        error = nil
+        defer { isSaving = false }
+        do {
+            if saved?.blocked?.code == "PAGE_PAUSED" {
+                _ = try await api.request(
+                    SchedulingEndpoints.updateBookingPage(
+                        owner: .business(id: businessId),
+                        BookingPageUpdateRequest(isPaused: false)
+                    ),
+                    as: JSONValue.self
+                )
+            } else {
+                _ = try await api.request(
+                    ServiceBookingEndpoints.setBooking(
+                        businessId: businessId,
+                        itemId: itemId,
+                        body: ServiceBookingRequest(on: true, pay: nil, depositCents: nil, requiresApproval: nil)
+                    ),
+                    as: ServiceBookingResponse.self
+                )
+            }
+            let answer: ServiceBookingResponse = try await api.request(
+                ServiceBookingEndpoints.booking(businessId: businessId, itemId: itemId)
+            )
+            // Only what opening changes; whatever else was picked here stays.
+            saved = answer.booking
+        } catch {
+            self.error = MoneyErrorBody.message(for: error, fallback: "Couldn't open bookings. Try again.")
+        }
     }
 
     var asksDeposit: Bool {
@@ -104,7 +151,8 @@ final class ServiceBookingModel {
                     on: isOn,
                     pay: isOn ? pay : nil,
                     depositCents: deposit,
-                    requiresApproval: isOn ? requiresApproval : nil
+                    requiresApproval: isOn ? requiresApproval : nil,
+                    place: isOn ? place : nil
                 )
             ))
             take(answer.booking)
@@ -183,16 +231,10 @@ struct ServiceBookingSheet: View {
                     .foregroundStyle(Theme.Color.appText)
                 onSwitch
                 if let blocked = model.blocked {
-                    Text(blocked.text)
-                        .scaledFont(14)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(Spacing.s3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.Color.warningBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                        .accessibilityIdentifier("serviceBookingSheet.blocked")
+                    blockedNote(blocked)
                 }
                 if model.isOn {
+                    if let choices = model.saved?.placeChoices, !choices.isEmpty { places(choices) }
                     payment
                     approval
                 }
@@ -246,7 +288,7 @@ struct ServiceBookingSheet: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             ForEach(model.saved?.payChoices ?? []) { choice in
-                row(choice)
+                row(choice, isPicked: model.pay == choice.key, group: "pay") { model.pay = choice.key }
                 if choice.key == "deposit", model.asksDeposit {
                     PantopusTextField(
                         "Deposit",
@@ -262,9 +304,51 @@ struct ServiceBookingSheet: View {
         .quotePanel()
     }
 
-    private func row(_ choice: ServiceBookingDTO.PayChoice) -> some View {
-        let isPicked = model.pay == choice.key
-        return Button { model.pay = choice.key } label: {
+    private func places(_ choices: [ServiceBookingDTO.PayChoice]) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text("Where it's done")
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(choices) { choice in
+                row(choice, isPicked: model.place == choice.key, group: "where") { model.place = choice.key }
+            }
+        }
+        .quotePanel()
+    }
+
+    private func blockedNote(_ blocked: ServiceBookingDTO.Blocked) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text(blocked.text)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+            if let label = model.reopenLabel {
+                Button { Task { await model.reopen() } } label: {
+                    Text(label)
+                        .scaledFont(14, weight: .semibold)
+                        .foregroundStyle(Theme.Color.business)
+                        .hitArea(horizontal: 4, vertical: 12)
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isSaving)
+                .accessibilityIdentifier("serviceBookingSheet.reopen")
+            }
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.warningBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("serviceBookingSheet.blocked")
+    }
+
+    private func row(
+        _ choice: ServiceBookingDTO.PayChoice,
+        isPicked: Bool,
+        group: String,
+        pick: @escaping @MainActor () -> Void
+    ) -> some View {
+        Button { pick() } label: {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
                 Icon(
                     isPicked ? .checkCircle : .circle,
@@ -291,7 +375,7 @@ struct ServiceBookingSheet: View {
         .buttonStyle(.plain)
         .disabled(!choice.available)
         .accessibilityAddTraits(isPicked ? .isSelected : [])
-        .accessibilityIdentifier("serviceBookingSheet.pay.\(choice.key)")
+        .accessibilityIdentifier("serviceBookingSheet.\(group).\(choice.key)")
     }
 
     private var approval: some View {

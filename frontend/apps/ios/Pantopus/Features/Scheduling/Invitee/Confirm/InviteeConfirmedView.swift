@@ -83,8 +83,8 @@ struct InviteeConfirmedView: View {
     private var hero: some View {
         VStack(spacing: Spacing.s4) {
             HaloBadge(
-                icon: viewModel.isPending ? .hourglass : .checkCircle2,
-                tone: viewModel.isPending ? .info : .success,
+                icon: viewModel.isOff ? .calendarX : viewModel.isPending ? .hourglass : .checkCircle2,
+                tone: viewModel.isPending || viewModel.isOff ? .info : .success,
                 animated: !reduceMotion
             )
             VStack(spacing: Spacing.s2) {
@@ -279,7 +279,9 @@ struct InviteeConfirmedView: View {
 
     private var dock: some View {
         ConfirmFooter {
-            if viewModel.isPending {
+            if viewModel.isOff {
+                ConfirmPrimaryButton(label: "Done", icon: .check, accent: viewModel.accent) { dismiss() }
+            } else if viewModel.isPending {
                 ConfirmPrimaryButton(label: "Done", icon: .check, accent: viewModel.accent) { dismiss() }
                 secondaryButton("Message host") {
                     if let url = viewModel.messageHostURL { openURL(url) }

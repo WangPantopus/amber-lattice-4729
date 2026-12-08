@@ -25,12 +25,6 @@ extension InviteeReviewConfirmViewModel {
         case unknown
     }
 
-    /// A booking is tied to the account only when its token goes with it.
-    var isSignedIn: Bool {
-        if case .signedIn = AuthManager.shared.state { return true }
-        return false
-    }
-
     /// Money is asked for and this app takes none for bookings: it isn't booked here, so nobody holds a time they
     /// can't pay for.
     var cannotBePaidHere: Bool {

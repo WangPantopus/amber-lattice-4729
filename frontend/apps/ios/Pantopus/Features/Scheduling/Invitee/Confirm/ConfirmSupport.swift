@@ -91,10 +91,12 @@ enum ConfirmFormat {
 
 /// Maps the page `owner_type` wire string to the pillar display name.
 enum ConfirmPillar {
-    static func title(forOwnerType ownerType: String?) -> String {
+    /// Nil when the server doesn't say whose it is: a business's booking is never called Personal.
+    static func title(forOwnerType ownerType: String?) -> String? {
         switch (ownerType ?? "").lowercased() {
         case "home": "Home"
         case "business": "Business"
+        case "": nil
         default: "Personal"
         }
     }
@@ -134,6 +136,8 @@ struct InviteeBookingDraft: Hashable {
     /// Answers keyed by question id (falls back to the question label).
     var answers: [String: InviteeAnswer] = [:]
     var guests: [String] = []
+    /// Where they should come, for a service done at the customer's.
+    var address = ""
 
     var fullName: String {
         "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces)
@@ -523,6 +527,7 @@ struct BookingSummary {
     var tzLabel: String?
     var locationTitle: String?
     var locationSub: String?
+    var locationIcon: PantopusIcon = .video
     var attendeePrimary: String?
     var attendeeSecondary: String?
     var answers: [(question: String, answer: String)] = []
@@ -629,7 +634,7 @@ struct BookingSummaryCard: View {
     }
 
     private func locationRow(_ title: String) -> some View {
-        summaryRow(icon: .video) {
+        summaryRow(icon: summary.locationIcon) {
             Text(title)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)

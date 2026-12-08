@@ -135,22 +135,30 @@ struct MyBookingsView: View {
         return VStack(spacing: 0) {
             // Main row content
             HStack(spacing: 11) {
-                EdgePillarAvatar(name: booking.inviteeName, ownerType: booking.ownerType, size: 42)
+                EdgePillarAvatar(name: booking.withName ?? booking.inviteeName, ownerType: booking.ownerType, size: 42)
                 VStack(alignment: .leading, spacing: 2) {
                     // Design primary line is the event-type name. The lean
                     // /my-bookings payload omits it, so we fall back to the
                     // pillar label as the title (event name is deferredBackend).
-                    Text(titleLabel(booking.ownerType))
+                    Text(booking.serviceName ?? booking.withName ?? titleLabel(booking.ownerType))
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
                         .tracking(-0.1)
                         .lineLimit(1)
-                    // Design secondary line is "with {host} · {when}". The host
-                    // name is deferredBackend, so we render the {when} alone.
-                    Text(EdgeFormat.dayTime(booking.startAt, tz: tz) ?? "Time to be confirmed")
+                    // Design secondary line is "with {host} · {when}": a business's booking names its business.
+                    Text([
+                        booking.serviceName == nil ? nil : booking.withName.map { "with \($0)" },
+                        EdgeFormat.dayTime(booking.startAt, tz: tz) ?? "Time to be confirmed"
+                    ].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                    if let place = booking.whereText {
+                        Text(place)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: Spacing.s2)
                 VStack(alignment: .trailing, spacing: 6) {

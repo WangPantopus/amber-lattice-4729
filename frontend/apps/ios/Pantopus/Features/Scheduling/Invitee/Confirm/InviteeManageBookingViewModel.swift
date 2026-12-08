@@ -127,9 +127,12 @@ final class InviteeManageBookingViewModel {
             SchedulingTime.parseUTC(start).map { endISO(for: $0, durationMin: duration) }
         }
         let tz = bookingTz
-        let location = DiscoveryLocation.label(
+        let place = BookingPlace.line(
+            whereText: response?.whereText,
+            ownerType: page?.ownerType,
             mode: eventType?.locationMode ?? booking?.locationMode,
-            detail: eventType?.locationDetail ?? booking?.locationDetail
+            detail: eventType?.locationDetail ?? booking?.locationDetail,
+            usualSub: "Join link is in your email and calendar invite."
         )
         return BookingSummary(
             initials: ConfirmFormat.initials(from: page?.title),
@@ -140,8 +143,9 @@ final class InviteeManageBookingViewModel {
             pillarTitle: ConfirmPillar.title(forOwnerType: page?.ownerType),
             dateLine: booking?.startAt.map { ConfirmFormat.dayAndTime(startUTC: $0, endUTC: endAtISO, tz: tz) },
             tzLabel: ConfirmFormat.tzChipLabel(tz: tz),
-            locationTitle: location ?? "Details to follow",
-            locationSub: location == nil ? nil : "Join link is in your email and calendar invite.",
+            locationTitle: place.title,
+            locationSub: place.sub,
+            locationIcon: place.icon,
             attendeePrimary: booking?.inviteeName.map { "\($0) (you)" }
         )
     }
@@ -207,7 +211,7 @@ final class InviteeManageBookingViewModel {
         state = .loading
         do {
             let response: ManageBookingResponse = try await client.request(
-                SchedulingPublicEndpoints.manage(token: token)
+                SchedulingPublicEndpoints.manage(token: token, signedIn: BookingPlace.isSignedIn)
             )
             self.response = response
             state = .loaded

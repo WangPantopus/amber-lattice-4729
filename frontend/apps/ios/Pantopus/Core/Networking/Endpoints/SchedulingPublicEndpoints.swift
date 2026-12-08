@@ -109,8 +109,9 @@ public enum SchedulingPublicEndpoints {
     // MARK: - Manage (manage token)
 
     /// `GET /api/public/booking/:token` — booking + actions + payment + page.
-    public static func manage(token: String) -> Endpoint {
-        Endpoint(method: .get, path: "/api/public/booking/\(Endpoint.pathSegment(token))", authenticated: false)
+    /// With someone signed in the token goes too: the customer's own address is there only for the account that booked.
+    public static func manage(token: String, signedIn: Bool = false) -> Endpoint {
+        Endpoint(method: .get, path: "/api/public/booking/\(Endpoint.pathSegment(token))", authenticated: signedIn)
     }
 
     /// `GET /api/public/booking/:token/available-slots?from&to&tz` — reschedule

@@ -62,6 +62,7 @@ final class InviteeIntakeFormViewModel {
     var firstName = ""
     var lastName = ""
     var email = ""
+    var address = ""
     var answers: [String: InviteeAnswer] = [:]
     var guests: [GuestEntry] = []
     var showGuests = false
@@ -367,7 +368,23 @@ final class InviteeIntakeFormViewModel {
         return answered ? nil : "This question is required"
     }
 
+    /// The service is done at the customer's: they say where.
+    var needsAddress: Bool {
+        eventType?.addressNeeded == true
+    }
+
+    private var trimmedAddress: String {
+        address.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var addressError: String? {
+        guard needsAddress, touched.contains("address") else { return nil }
+        if trimmedAddress.count < 5 { return "Enter the address they should come to" }
+        return trimmedAddress.count > 300 ? "Keep the address under 300 characters" : nil
+    }
+
     var isValid: Bool {
+        if needsAddress, !(5...300).contains(trimmedAddress.count) { return false }
         if !isPrefilled {
             let trimmedEmail = email.trimmingCharacters(in: .whitespaces)
             guard !firstName.trimmingCharacters(in: .whitespaces).isEmpty,
@@ -406,7 +423,8 @@ final class InviteeIntakeFormViewModel {
             lastName: lastName.trimmingCharacters(in: .whitespaces),
             email: (isPrefilled ? (prefill?.email ?? email) : email).trimmingCharacters(in: .whitespaces),
             answers: answers,
-            guests: guests.map(\.email)
+            guests: guests.map(\.email),
+            address: needsAddress ? trimmedAddress : ""
         )
         if isPrefilled, let prefill {
             let parts = prefill.name.split(separator: " ", maxSplits: 1).map(String.init)

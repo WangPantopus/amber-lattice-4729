@@ -184,6 +184,12 @@ final class BookingDetailViewModel {
         return items
     }
 
+    /// A place the app words itself: never an in-person one for a business's booking, where only the server's words
+    /// (`where_text`) say where.
+    var makesOwnPlace: Bool {
+        detail?.booking.ownerType != "business" || ["phone", "video", "custom"].contains((locationMode ?? "").lowercased())
+    }
+
     // MARK: - Loading
 
     func load() async {

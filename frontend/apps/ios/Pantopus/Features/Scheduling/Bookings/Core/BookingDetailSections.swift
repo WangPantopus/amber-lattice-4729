@@ -144,7 +144,11 @@ extension BookingDetailView {
 
     @ViewBuilder
     var locationCard: some View {
-        if let label = locationLabel {
+        if let place = viewModel.detail?.whereText {
+            detailCard(overline: "Location", icon: .mapPin) {
+                infoRow(icon: .mapPin, value: place, sub: nil)
+            }
+        } else if let label = locationLabel, viewModel.makesOwnPlace {
             detailCard(overline: "Location", icon: locationIcon) {
                 infoRow(icon: locationIcon, value: label.title, sub: label.detail)
             }
