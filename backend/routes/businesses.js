@@ -98,7 +98,7 @@ const {
 const { trustFor } = require('../services/businessClaim/trust');
 const { withoutServerKeys, keepServerKeys } = require('../services/businessClaim/attributes');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
-const { actingForBusiness } = require('../services/businessActing');
+const businessActing = require('../services/businessActing');
 const serviceBooking = require('../services/scheduling/serviceBooking');
 const { schedulingOn } = require('../services/scheduling/schedulingShared');
 
@@ -2930,7 +2930,7 @@ async function withServiceBooking(req, res, permission, run) {
     if (!schedulingOn()) return res.status(403).json({ error: "Online booking isn't available yet.", code: 'SCHEDULING_UNAVAILABLE' });
     const { businessId, itemId } = req.params;
     if (Joi.string().uuid().validate(itemId).error) return res.status(404).json({ error: "That service isn't in this business's catalog.", code: 'ITEM_NOT_FOUND' });
-    const acting = await actingForBusiness({ businessUserId: businessId, actorUserId: req.user.id, permission });
+    const acting = await businessActing.actingForBusiness({ businessUserId: businessId, actorUserId: req.user.id, permission });
     if (!acting.ok) return res.status(acting.status).json({ error: acting.error, code: acting.code });
     return res.json({ booking: await run({ businessId, itemId, actorUserId: req.user.id }) });
   } catch (err) {
