@@ -29,7 +29,7 @@ const availabilityService = require('../services/scheduling/availabilityService'
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { buildIcs } = require('../services/scheduling/icsService');
-const { moneyFor } = require('../services/scheduling/bookingMoney');
+const { moneyShown } = require('../services/scheduling/bookingMoney');
 const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
 const { money: moneyText } = require('../services/businessMoney/shared');
 const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
@@ -537,7 +537,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
     cancellation_payment: await payments.cancellationPayment(booking),
     payment,
     ...(booking.owner_type === 'business' && schedulingOn() ? {
-      money: (await moneyFor([booking], 'customer')).get(booking.id) || null,
+      money: (await moneyShown([booking], 'customer')).get(booking.id) || null,
       where_text: await whereTextFor(booking, eventType, req.user?.id),
     } : {}),
     eventType: eventType ? await publicEventType(eventType) : null,

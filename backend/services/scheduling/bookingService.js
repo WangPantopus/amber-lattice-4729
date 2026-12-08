@@ -240,6 +240,14 @@ async function assertNoBlock(owned, personId, words, actorId = null) {
 /** The customer, signed in, may book this. */
 const assertMayBook = (eventType, user) => assertNoBlock(eventType, user?.id, "You can't book with this business.");
 
+/** The business's team may book this person in: known, for a block and nothing else, by the email they typed. */
+async function assertMayBookFor(eventType, email, actorId) {
+  if (eventType.owner_type !== 'business' || !email || !schedulingOn()) return;
+  const { data, error } = await supabaseAdmin.from('User').select('id').eq('email', normalizeEmail(email)).limit(1).maybeSingle();
+  if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+  await assertNoBlock(eventType, data?.id, "You can't book this person.", actorId);
+}
+
 /**
  * Whose account a booking the business makes by hand is for: that of an earlier booking of its own which it is booking
  * again, and only while the email is the one that had. An email by itself never finds an account, which would tell a
@@ -1182,6 +1190,7 @@ module.exports = {
   alreadyBooked,
   assertNoBlock,
   assertMayBook,
+  assertMayBookFor,
   accountToRebook,
   otherTimes,
   getBookingContext,
