@@ -4140,7 +4140,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
   try {
     const { data: reviewData, count: revCount } = await supabaseAdmin
       .from('Review')
-      .select('*', { count: 'exact' })
+      .select(require('../utils/reviewColumns').REVIEW_COLUMNS, { count: 'exact' })
       .eq('reviewee_id', userData.id)
       .order('created_at', { ascending: false })
       .limit(20);

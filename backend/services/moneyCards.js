@@ -259,13 +259,22 @@ async function writeCard(invoice) {
     if (existing) return { roomId, messageId: existing.id };
     const { people, accounts } = await partiesFor([invoice]);
     const sender = partyOf(senderId, people, accounts);
+    // The card's id comes from the invoice's, so two writes at once (a double tap, a retry that overlaps) make one card:
+    // the second finds the id taken. The look-up above still comes first: cards sent before this have ids of their own.
+    const id = require('./businessMoney/invoicePayments').uuidFrom(`money-card:${String(invoice.id).toLowerCase()}`);
     const { data: message, error } = await supabaseAdmin.from('ChatMessage').insert({
+      id,
       room_id: roomId,
       user_id: senderId,
       type: 'system',
       message: readableLine(invoice, sender.name),
       metadata: { kind: CARD_KIND, invoice_id: invoice.id, v: 1 },
     }).select('id').single();
+    if (error?.code === '23505') {
+      const { data: first, error: firstError } = await supabaseAdmin.from('ChatMessage').select('id, room_id').eq('id', id).maybeSingle();
+      if (firstError || !first) throw firstError || error;
+      return { roomId: first.room_id, messageId: first.id };
+    }
     if (error) throw error;
     // The conversation moves up both people's lists.
     await supabaseAdmin.from('ChatRoom').update({ updated_at: new Date().toISOString() }).eq('id', roomId)
