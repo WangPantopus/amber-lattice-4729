@@ -162,7 +162,55 @@ function decodeCursor(text, { reach, miles, chip, circle = null, filters = null,
   if (!(posts == null || posts === 'done' || (typeof posts?.createdAt === 'string' && typeof posts?.id === 'string'))) {
     throw fail(400, 'INVALID_CURSOR', 'This list has changed. Pull to refresh.');
   }
-  return { band, posts, mark };
+  return { band, posts, mark, business: businessMark(state.bz) };
+}
+
+// ─── Business Moments among people's things ────────────────────────────────
+
+// At most one Business Moment for this many things people posted, and never ahead of all of them.
+const PEOPLE_PER_BUSINESS = 5;
+
+const isBusinessItem = (item) => item.type === 'moment' && businessMoments.isBusinessMomentRow(item.row);
+
+/** Where the Business Moments go on, from a cursor: things by people since the last one (`n`) and the last one (`k`). */
+function businessMark(state) {
+  const n = Number.isInteger(state?.n) && state.n > 0 ? Math.min(state.n, PEOPLE_PER_BUSINESS) : 0;
+  const k = state?.k;
+  return { n, k: Number.isInteger(k?.b) && Number.isFinite(k?.at) && typeof k?.id === 'string' ? { b: k.b, at: k.at, id: k.id } : null };
+}
+
+/**
+ * `items` (what people posted, in the list's order) with the Business Moments set in among them: one after every
+ * PEOPLE_PER_BUSINESS, in the order given. Business Moments are kept out of the reads that page by time and band, and
+ * set in only here, so moving one down never moves where the list goes on. A list that ends with fewer than that many
+ * things, and no Business Moment yet, ends with one.
+ *
+ * `n`: things by people since the last Business Moment; `placed`: whether the list has one already; `done`: whether the
+ * list ends here; `fits(business, item)`: whether a Business Moment may follow that item; `set(business, item)`: the
+ * Business Moment as listed after it (`item` null: first in a list that holds nothing else).
+ */
+function amongPeople(items, business, { n = 0, placed = false, done = true, fits = () => true, set }) {
+  const left = [...business];
+  const out = [];
+  const taken = [];
+  let since = n;
+  let last = null;
+  const take = () => {
+    const item = left.shift();
+    out.push(set(item, last));
+    taken.push(item);
+    since = 0;
+  };
+  for (const item of items) {
+    out.push(item);
+    // A Pantopus-wide notice isn't a person's.
+    if (item.post?.is_global_pin) continue;
+    last = item;
+    since += 1;
+    if (since >= PEOPLE_PER_BUSINESS && left.length && fits(left[0], item)) take();
+  }
+  if (done && left.length && (since >= PEOPLE_PER_BUSINESS || (!placed && !taken.length))) take();
+  return { items: out, taken, n: Math.min(since, PEOPLE_PER_BUSINESS) };
 }
 
 // ─── Bands ─────────────────────────────────────────────────────────────────
@@ -240,7 +288,7 @@ async function partPage({ readPosts, moments, posts: postCursor, mark, room, pin
       }
     }
     const momentItems = moments.filter((item) => below(item.key, momentMark) && (!floor || !below(item.key, floor)));
-    const merged = businessMoments.enforceListDensity([...postItems, ...momentItems].sort(newerFirst)).slice(0, room - taken.length);
+    const merged = [...postItems, ...momentItems].sort(newerFirst).slice(0, room - taken.length);
     taken.push(...merged);
 
     // A global pin is never where the posts go on: the read after it starts from the top again (without the pins).
@@ -575,7 +623,8 @@ async function listPage(userId, {
       readAhead(0);
     }
   }
-  const allMoments = await momentsRead;
+  const everyMoment = await momentsRead;
+  const allMoments = everyMoment.filter((item) => !isBusinessItem(item));
 
   const items = [];
   let band = startBand;
@@ -614,6 +663,21 @@ async function listPage(userId, {
     posts = null;
     mark = null;
     if (!ahead && shape.posts && band < bands.length && items.length < limit) readAhead(band);
+  }
+  // The Business Moments, nearest band first, from where the last page left off. One is listed with the things it
+  // follows: under their band, or its own if that is farther.
+  const { n, k } = from?.business || businessMark(null);
+  const business = everyMoment.filter(isBusinessItem).sort((a, b) => (a.bandIndex - b.bandIndex) || newerFirst(a, b))
+    .filter((item) => !k || item.bandIndex > k.b || (item.bandIndex === k.b && below(item.key, k)));
+  const mixed = amongPeople(items, business, {
+    n, placed: Boolean(k), done: !next,
+    fits: (moment, item) => moment.bandIndex <= item.bandIndex,
+    set: (moment, item) => ({ ...moment, bandIndex: Math.max(moment.bandIndex, item?.bandIndex ?? 0) }),
+  });
+  items.splice(0, items.length, ...mixed.items);
+  if (next) {
+    const lastTaken = mixed.taken[mixed.taken.length - 1];
+    next = { ...next, bz: { n: mixed.n, k: lastTaken ? { b: lastTaken.bandIndex, at: lastTaken.key.at, id: lastTaken.key.id } : k } };
   }
   if (chipsFromReads) {
     // The bands the page didn't need were read too (all at once, above): what they saw counts for the chips.
@@ -753,12 +817,16 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   // Place and Connections together can be more than the map draws: the list keeps the ones the map keeps.
   const passing = placedPosts.filter((post) => postPasses(post, { shape, filtered, chip }));
   const overCap = passing.length > MAP_CAP;
-  const all = [
+  const byPeople = [
     ...(overCap ? keptByMap(passing, box, userId) : passing).map((post) => ({
       type: 'post', key: { d: distance(post), at: micros(post.created_at), id: post.id }, post,
     })),
-    ...listed,
+    ...listed.filter((item) => !isBusinessItem(item)),
   ].sort(nearerFirst);
+  // Business Moments set in among them, each with the place in the order of the item it follows: just after its id.
+  const all = amongPeople(byPeople, listed.filter(isBusinessItem), {
+    set: (moment, item) => (item ? { ...moment, key: { ...item.key, id: String(item.key.id).slice(0, -1) } } : moment),
+  }).items;
   const left = all.filter((item) => afterKey(item.key, from?.key ?? null));
   const items = left.slice(0, limit).map((item) => ({ ...item, bandIndex: null }));
   let next = left.length > limit ? { z: 'box', k: items[items.length - 1].key, ...askMarks } : null;

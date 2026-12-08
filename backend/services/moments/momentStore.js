@@ -874,7 +874,9 @@ const KEEP_OFFER_MS = 2 * HOUR_MS;
 /** Whether "Keep this?" may be asked about the author's own Moment now, before looking for replies. */
 function keepOfferable(row, now = Date.now()) {
   const m = meta(row);
-  return momentState(row, now) === 'live' && !penName.isPenNameRow(row) && !m.kept_post_at && !m.keep_answered_at
+  // A Business Moment never stays as a post: it ends within the day, and businesses don't post to Pulse.
+  return momentState(row, now) === 'live' && !penName.isPenNameRow(row) && !businessMoments.isBusinessMomentRow(row)
+    && !m.kept_post_at && !m.keep_answered_at
     && Date.parse(row.story_expires_at) - now <= KEEP_OFFER_MS;
 }
 

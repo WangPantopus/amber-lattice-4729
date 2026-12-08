@@ -27,14 +27,16 @@ function fail(status, code, message) {
 
 /**
  * Whether a Moment would show its replies by its own settings: never under a made-up name; else its author's choice, or
- * Friends by default. `shownNow` adds the author's switch.
+ * Friends and a business's own by default. `shownNow` adds the author's switch.
  */
 function shownOn(row) {
   const store = momentStore();
   // eslint-disable-next-line global-require
   if (require('../penName').isPenNameRow(row)) return false;
   const chosen = store.meta(row).replies_shown;
-  return typeof chosen === 'boolean' ? chosen : row.audience === 'connections';
+  // A business answers its customers' questions where everyone can read them, unless its team chose otherwise.
+  // eslint-disable-next-line global-require
+  return typeof chosen === 'boolean' ? chosen : row.audience === 'connections' || require('../moments/businessMoments').isBusinessMomentRow(row);
 }
 
 /**
@@ -162,7 +164,7 @@ function replyIdOf(momentId, userId, requestId, code = 'REPLY_INVALID') {
 async function create(id, user, text, requestId = null, actingAsBusinessId = null) {
   const store = momentStore();
   const businessMoments = require('../moments/businessMoments');
-  const { actingForBusiness } = require('../businessActing');
+  const { actingForBusiness, audit } = require('../businessActing');
   const { notifyBusinessTeam } = require('../businessNotifications');
 
   const words = typeof text === 'string' ? text.trim() : '';
@@ -230,6 +232,12 @@ async function create(id, user, text, requestId = null, actingAsBusinessId = nul
   const replyAuthor = authors.get(String(authorId)) || null;
   if (added) {
     logger.info('moments.reply_shown_added', { momentId: row.id, as_business: Boolean(actingAsBusinessId) });
+    if (actingAsBusinessId) {
+      await audit({
+        businessUserId: authorId, actorUserId: user.id, action: 'moments.reply',
+        targetType: 'PostComment', targetId: data.id, metadata: { moment_id: row.id },
+      });
+    }
     if (isBusinessMoment && momentBusinessId && !actingAsBusinessId) {
       const replierName = replyAuthor?.name || 'Someone nearby';
       const preview = words.length > 100 ? `${words.substring(0, 100)}…` : words;
@@ -237,10 +245,11 @@ async function create(id, user, text, requestId = null, actingAsBusinessId = nul
         permissions: ['moments.post', 'pulse.reply'],
         excludeUserId: user.id,
         type: 'comment_replied',
-        title: `${replierName} replied to your Moment`,
+        title: (business) => `${replierName} replied to ${business}'s Moment`,
         body: preview,
         icon: '💬',
-        link: `/posts/${row.id}`,
+        // The Moment itself: a post's link never opens one.
+        link: `/app/moments/${row.id}`,
         metadata: { post_id: row.id, moment_id: row.id, comment_id: data.id },
         idempotencyKeyPrefix: `biz-moment-reply:${data.id}`,
       }).catch((notifyErr) => logger.warn('moments.business_reply_notify_failed', { momentId: row.id, error: notifyErr.message }));

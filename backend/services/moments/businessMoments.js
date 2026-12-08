@@ -25,6 +25,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { actingForBusiness, isVerifiedAndPublished } = require('../businessActing');
+const { planIsOpen } = require('../businessPulseReplies');
 const { adultStatus } = require('../adultAttestation');
 const placeRefs = require('../placeRefs');
 const { getBusinessIdsWithPermissions } = require('../../utils/businessPermissions');
@@ -41,6 +42,14 @@ const FIX_MAX_AGE_MS = 5 * 60 * 1000;
 const CLOCK_SKEW_MS = 2 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PUBLIC_LOCATION_TYPES = new Set(['storefront', 'office', 'warehouse']);
+
+// A pay-link still to be paid.
+const OPEN_PAY_LINK = ['sent', 'viewed', 'overdue'];
+
+/** Whether a pay-link was made for one customer (named, emailed, or a plan's bill), so it is theirs alone to see. */
+function madeForSomeone(invoice) {
+  return Boolean(invoice.recipient_user_id || invoice.recipient_email || invoice.customer_label || invoice.plan_post_id);
+}
 
 function fail(status, code, message, extra = null) {
   return Object.assign(new Error(message), { status, code, ...(extra ? { extra } : {}) });
@@ -73,7 +82,8 @@ async function getDailyCapForLocation(locationId, excludeSeriesId = null) {
     .select('id, created_at, post_metadata')
     .eq('is_story', true)
     .eq('post_as', 'business')
-    .is('archived_at', null)
+    // One its team deleted doesn't count; one that ended does (the 6-hour ones are archived within the day).
+    .or('archive_reason.is.null,archive_reason.neq.manual')
     .eq('post_metadata->moment->business->>location_id', String(locationId))
     .gte('created_at', sinceIso)
     .order('created_at', { ascending: true })
@@ -193,7 +203,12 @@ async function getActionChoices(businessUserId, availableTypes) {
         .select('id, total_cents, memo, status')
         .eq('business_user_id', businessUserId)
         .not('pay_link_token', 'is', null)
-        .in('status', ['sent', 'viewed', 'overdue'])
+        // Never one made for a customer: a Moment would show everyone what they owe.
+        .is('recipient_user_id', null)
+        .is('recipient_email', null)
+        .is('customer_label', null)
+        .is('plan_post_id', null)
+        .in('status', OPEN_PAY_LINK)
         .order('created_at', { ascending: false })
         .limit(10)
       : Promise.resolve({ data: [] }),
@@ -222,12 +237,12 @@ async function getActionChoices(businessUserId, availableTypes) {
   const planIds = (plansRes.data || []).map((p) => p.post_id).filter(Boolean);
   let planPostMap = new Map();
   if (planIds.length) {
-    const { data: posts } = await supabaseAdmin.from('Post').select('id, title, event_date').in('id', planIds);
+    const { data: posts } = await supabaseAdmin.from('Post').select('id, title, event_date, event_end_date').in('id', planIds);
     planPostMap = new Map((posts || []).map((p) => [String(p.id), p]));
   }
 
   return {
-    plans: (plansRes.data || []).map((p) => ({
+    plans: (plansRes.data || []).filter((p) => planIsOpen(p, planPostMap.get(String(p.post_id)))).map((p) => ({
       id: p.post_id,
       label: planPostMap.get(String(p.post_id))?.title || p.place_name || 'Upcoming plan',
       event_date: planPostMap.get(String(p.post_id))?.event_date || null,
@@ -357,7 +372,11 @@ async function validateMomentAction(businessUserId, action) {
       .eq('business_user_id', businessUserId)
       .maybeSingle();
     if (error) throw new Error(`Failed to verify plan action: ${error.message}`);
-    if (!plan || plan.status !== 'open') throw fail(400, 'ACTION_INVALID', 'That plan is no longer open.');
+    const { data: planPost, error: planPostError } = plan
+      ? await supabaseAdmin.from('Post').select('event_date, event_end_date').eq('id', plan.post_id).maybeSingle()
+      : { data: null, error: null };
+    if (planPostError) throw new Error(`Failed to verify plan action: ${planPostError.message}`);
+    if (!plan || !planIsOpen(plan, planPost)) throw fail(400, 'ACTION_INVALID', 'That plan is no longer open.');
     return { type: 'plan', id: plan.post_id };
   }
   if (type === 'catalog_item') {
@@ -381,12 +400,15 @@ async function validateMomentAction(businessUserId, action) {
     if (!UUID_RE.test(id)) throw fail(400, 'MOMENT_INVALID', 'Choose a valid pay-link for the action chip.');
     const { data: inv, error } = await supabaseAdmin
       .from('BusinessInvoice')
-      .select('id, status, pay_link_token')
+      .select('id, status, pay_link_token, recipient_user_id, recipient_email, customer_label, plan_post_id')
       .eq('id', id)
       .eq('business_user_id', businessUserId)
       .maybeSingle();
     if (error) throw new Error(`Failed to verify pay-link action: ${error.message}`);
-    if (!inv || !inv.pay_link_token || !['sent', 'viewed', 'overdue'].includes(inv.status)) {
+    if (inv && madeForSomeone(inv)) {
+      throw fail(400, 'ACTION_INVALID', "That pay-link is for one customer, so it can't go on a Moment.");
+    }
+    if (!inv || !inv.pay_link_token || !OPEN_PAY_LINK.includes(inv.status)) {
       throw fail(400, 'ACTION_INVALID', 'That pay-link is no longer open.');
     }
     return { type: 'pay_link', id: inv.id };
@@ -597,7 +619,7 @@ async function hydrateBusinessMoments(rows) {
       ? supabaseAdmin.from('Plan').select('post_id, business_user_id, status, place_name').in('post_id', [...new Set(planIds)])
       : Promise.resolve({ data: [] }),
     planIds.length
-      ? supabaseAdmin.from('Post').select('id, title, event_date').in('id', [...new Set(planIds)])
+      ? supabaseAdmin.from('Post').select('id, title, event_date, event_end_date').in('id', [...new Set(planIds)])
       : Promise.resolve({ data: [] }),
     payLinkIds.length
       ? supabaseAdmin.from('BusinessInvoice').select('id, business_user_id, total_cents, memo, status, pay_link_token').in('id', [...new Set(payLinkIds)])
@@ -641,14 +663,14 @@ async function hydrateBusinessMoments(rows) {
       } else if (rawAct.type === 'plan') {
         const plan = planMap.get(String(rawAct.id || ''));
         const planPost = planPostMap.get(String(rawAct.id || ''));
-        const active = Boolean(plan && String(plan.business_user_id) === bizId && plan.status === 'open');
+        const active = Boolean(plan && String(plan.business_user_id) === bizId && planIsOpen(plan, planPost));
         hydratedAction = {
           type: 'plan',
           id: rawAct.id,
           label: planPost?.title || plan?.place_name || 'Upcoming plan',
           cta: active ? 'Join plan' : 'Ended',
           status: active ? 'active' : 'ended',
-          href: active ? `/posts/${rawAct.id}` : null,
+          href: active ? `/plans/${rawAct.id}` : null,
         };
       } else if (rawAct.type === 'catalog_item') {
         const item = catalogMap.get(String(rawAct.id || ''));
@@ -665,7 +687,7 @@ async function hydrateBusinessMoments(rows) {
       } else if (rawAct.type === 'pay_link') {
         const inv = payLinkMap.get(String(rawAct.id || ''));
         const owned = Boolean(inv && String(inv.business_user_id) === bizId && inv.pay_link_token);
-        const active = owned && ['sent', 'viewed', 'overdue'].includes(inv.status);
+        const active = owned && OPEN_PAY_LINK.includes(inv.status);
         const paid = owned && inv.status === 'paid';
         const label = inv
           ? (inv.memo ? `${inv.memo} · ${money(inv.total_cents)}` : `Pay ${money(inv.total_cents)}`)
@@ -741,38 +763,6 @@ async function recordActionTap(momentRow) {
   return true;
 }
 
-/**
- * Reinvented Pulse List density guard (locked B2):
- *  - Never puts a Business Moment at slot 0 ahead of a person post/Moment.
- *  - Interleaves at most 1 Business Moment per 5 person items (never 2 back-to-back).
- */
-function enforceListDensity(items) {
-  if (!Array.isArray(items) || items.length === 0) return items;
-  const isBizItem = (item) => item?.type === 'moment' && isBusinessMomentRow(item.row || item.moment);
-  const businessItems = items.filter(isBizItem);
-  if (businessItems.length === 0) return items;
-  const personItems = items.filter((item) => !isBizItem(item));
-  if (personItems.length === 0) return businessItems.slice(0, 1);
-
-  const out = [];
-  let bIdx = 0;
-  let personSinceLastBiz = 0;
-  for (let pIdx = 0; pIdx < personItems.length; pIdx++) {
-    out.push(personItems[pIdx]);
-    personSinceLastBiz += 1;
-    if (personSinceLastBiz >= 5 && bIdx < businessItems.length) {
-      out.push(businessItems[bIdx++]);
-      personSinceLastBiz = 0;
-    }
-  }
-  // If we had 1..4 person items (not enough for a 5-step gap) and a business Moment waiting,
-  // place at most 1 Business Moment after the person items (never at slot 0!).
-  if (bIdx === 0 && businessItems.length > 0 && personItems.length >= 1) {
-    out.push(businessItems[0]);
-  }
-  return out;
-}
-
 module.exports = {
   ALLOWED_BUSINESS_HOURS,
   DAILY_CAP_PER_LOCATION,
@@ -789,5 +779,4 @@ module.exports = {
   prepareBusinessMomentCreate,
   hydrateBusinessMoments,
   recordActionTap,
-  enforceListDensity,
 };

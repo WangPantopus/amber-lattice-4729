@@ -1074,7 +1074,9 @@ router.get('/:id/viewers', async (req, res) => {
     const row = await store.ownMoment(momentId(req), req.user.id);
     if (!row) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
     if (store.momentState(row) === 'ended') throw store.fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
-    res.json(await store.viewersOf(row, req.user.id, { signals: await store.reinventedOn(req.user) }));
+    const seen = await store.viewersOf(row, req.user.id, { signals: await store.reinventedOn(req.user) });
+    // A business reads how many watched, never who: no one's visit is the business's to know.
+    res.json(businessMoments.isBusinessMomentRow(row) ? { count: seen.count, viewers: [] } : seen);
   } catch (error) {
     sendError(res, error, 'viewers');
   }
@@ -1203,6 +1205,9 @@ router.patch('/:id', reinventedOnly, actionLimiter, async (req, res) => {
     if (changes.caption !== undefined && m.kind === 'text') throw store.fail(400, 'MOMENT_INVALID', 'A text card has no caption.');
     if (changes.audience === 'nearby' && row.latitude == null) {
       throw store.fail(400, 'MOMENT_INVALID', 'A Moment with no location goes only to your connections.');
+    }
+    if (businessMoments.isBusinessMomentRow(row) && (changes.audience === 'connections' || mentionIds?.length)) {
+      throw store.fail(400, 'MOMENT_INVALID', 'A Business Moment goes to everyone nearby and mentions no one.');
     }
     if (changes.audience === 'connections' && underPenName) {
       throw store.fail(400, 'PEN_NAME_AUDIENCE', 'A made-up name can post to people nearby only. The fewer people who see a Moment, the easier it is to guess who made it.');
