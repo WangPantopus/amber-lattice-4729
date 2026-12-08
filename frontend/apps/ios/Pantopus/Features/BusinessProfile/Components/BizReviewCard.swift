@@ -17,6 +17,25 @@ struct BizReviewCard: View {
     var onReport: (@MainActor (BusinessReviewCard) -> Void)?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            words
+            if !card.photos.isEmpty {
+                ReviewPhotoRow(photos: card.photos, reviewerName: card.reviewerName)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
+        .overlay(alignment: .topTrailing) { menu }
+    }
+
+    private var words: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: Spacing.s2) {
                 avatar
@@ -46,18 +65,9 @@ struct BizReviewCard: View {
                 ReviewReplyBox(title: "Response from \(businessName)", reply: reply)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
-        .overlay(alignment: .topTrailing) { menu }
     }
 
     private var canReport: Bool {

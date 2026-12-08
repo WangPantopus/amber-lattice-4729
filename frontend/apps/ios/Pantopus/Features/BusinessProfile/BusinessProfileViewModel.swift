@@ -895,7 +895,8 @@ extension BusinessProfileViewModel {
             verified: false,
             ownerReply: raw.ownerResponse.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
             paidCustomer: raw.paidCustomer ?? false,
-            reviewerId: raw.reviewerId
+            reviewerId: raw.reviewerId,
+            photoURLs: raw.mediaUrls
         )
     }
 

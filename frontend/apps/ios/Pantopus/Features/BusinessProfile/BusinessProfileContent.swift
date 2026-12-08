@@ -312,6 +312,7 @@ public struct BusinessReviewCard: Sendable, Hashable, Identifiable {
     public let paidCustomer: Bool
     /// Who wrote it, for a report.
     public let reviewerId: String?
+    public let photos: [PostMediaItem]
 
     public init(
         id: String,
@@ -323,8 +324,10 @@ public struct BusinessReviewCard: Sendable, Hashable, Identifiable {
         verified: Bool = false,
         ownerReply: String? = nil,
         paidCustomer: Bool = false,
-        reviewerId: String? = nil
+        reviewerId: String? = nil,
+        photoURLs: [String]? = nil
     ) {
+        photos = PostMediaItem.items(urls: photoURLs ?? []).filter { $0.url.pathExtension.lowercased() != "pdf" }
         self.id = id
         self.reviewerName = reviewerName
         self.reviewerAvatarURL = reviewerAvatarURL

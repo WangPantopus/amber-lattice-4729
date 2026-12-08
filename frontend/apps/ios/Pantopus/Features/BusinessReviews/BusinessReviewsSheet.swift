@@ -85,7 +85,8 @@ final class BusinessReviewsModel {
             timestamp: BusinessProfileViewModel.reviewTime(dto.createdAt),
             ownerReply: reply?.isEmpty == false ? reply : nil,
             paidCustomer: dto.paidCustomer ?? false,
-            reviewerId: dto.reviewerID
+            reviewerId: dto.reviewerID,
+            photoURLs: dto.mediaURLs
         )
     }
 }

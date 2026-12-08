@@ -41,6 +41,7 @@ struct BusinessReviewSheet: View {
                         identifier: "reviewSheet.comment",
                         axis: .vertical
                     )
+                    ReviewPhotoPicker(model: model)
                     if model.ask.paidCustomer {
                         HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
                             PaidCustomerPill()
@@ -62,17 +63,19 @@ struct BusinessReviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { onClose(nil) }
-                        .disabled(model.isPosting)
-                        .accessibilityIdentifier("reviewSheet.cancel")
+                    Button(model.posted == nil ? "Cancel" : "Done") {
+                        if let posted = model.posted { onPosted(posted) } else { onClose(nil) }
+                    }
+                    .disabled(model.isPosting)
+                    .accessibilityIdentifier("reviewSheet.cancel")
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 QuoteSendBar(
-                    title: "Post review",
+                    title: model.posted == nil ? "Post review" : "Send the photos again",
                     error: model.error,
                     isSending: model.isPosting,
-                    isEnabled: model.rating > 0,
+                    isEnabled: model.rating > 0 && !model.isReadingPhotos,
                     identifier: "reviewSheet"
                 ) {
                     Keyboard.close()
@@ -84,7 +87,7 @@ struct BusinessReviewSheet: View {
                 }
             }
         }
-        .interactiveDismissDisabled(model.isPosting)
+        .interactiveDismissDisabled(model.isPosting || model.posted != nil)
         .presentationDragIndicator(.visible)
         .accessibilityIdentifier("reviewSheet")
     }

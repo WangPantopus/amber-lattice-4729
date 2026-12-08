@@ -109,14 +109,21 @@ public struct BusinessReviewPostedResponse: Decodable, Sendable, Hashable {
         }
     }
 
+    private struct Saved: Decodable {
+        let id: String?
+    }
+
     public let business: Rating?
+    /// The saved review, for its photos.
+    public let reviewId: String?
 
     private enum CodingKeys: String, CodingKey {
-        case business
+        case business, review
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         business = try? c.decodeIfPresent(Rating.self, forKey: .business)
+        reviewId = (try? c.decodeIfPresent(Saved.self, forKey: .review))?.id
     }
 }

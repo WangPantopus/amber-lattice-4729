@@ -61,11 +61,25 @@ final class BusinessReviewModel: Identifiable {
         didSet { keep() }
     }
 
+    /// Up to five on a review.
+    private(set) var photos: [ReviewPhoto] {
+        didSet { keep() }
+    }
+
+    private(set) var isReadingPhotos = false
     private(set) var isPosting = false
     private(set) var error: String?
+    /// The review is posted; only its photos may be left to send.
+    private(set) var posted: BusinessReviewPostedResponse?
     private let api: APIClient
     /// Written and not posted yet, by what it is about: closing the sheet loses nothing.
-    private static var kept: [String: (rating: Int, comment: String)] = [:]
+    private static var kept: [String: Draft] = [:]
+
+    private struct Draft {
+        let rating: Int
+        let comment: String
+        let photos: [ReviewPhoto]
+    }
 
     /// `rating` is the star tapped to get here, if one was.
     init(ask: EligibleReviewDTO, businessName: String, rating: Int = 0, api: APIClient = .shared) {
@@ -75,21 +89,47 @@ final class BusinessReviewModel: Identifiable {
         let before = Self.kept[ask.id]
         self.rating = rating > 0 ? rating : before?.rating ?? 0
         comment = before?.comment ?? ""
+        photos = before?.photos ?? []
     }
 
     private func keep() {
-        Self.kept[ask.id] = (rating, comment)
+        guard posted == nil else { return }
+        Self.kept[ask.id] = Draft(rating: rating, comment: comment, photos: photos)
     }
+
+    // MARK: - Photos
+
+    /// How many more photos it can have.
+    var photoRoom: Int {
+        max(0, 5 - photos.count)
+    }
+
+    func addPhotos(_ read: @MainActor () async -> [ReviewPhoto]) async {
+        guard !isReadingPhotos else { return }
+        isReadingPhotos = true
+        error = nil
+        let picked = await read()
+        photos += picked.prefix(photoRoom)
+        isReadingPhotos = false
+        if picked.isEmpty { error = "That photo couldn't be added. Try another." }
+    }
+
+    func removePhoto(_ id: UUID) {
+        photos.removeAll { $0.id == id }
+    }
+
+    // MARK: - Posting
 
     var title: String {
         ask.prompt ?? "How was \(businessName)?"
     }
 
     func post() async -> Outcome {
-        guard (1...5).contains(rating), !isPosting else { return .stay }
+        guard (1...5).contains(rating), !isPosting, !isReadingPhotos else { return .stay }
         isPosting = true
         error = nil
         defer { isPosting = false }
+        if let posted { return await sendPhotos(of: posted) }
         let words = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let body = CreateBusinessReviewBody(
@@ -99,7 +139,8 @@ final class BusinessReviewModel: Identifiable {
             )
             let answer: BusinessReviewPostedResponse = try await api.request(ReviewsEndpoints.createForBusiness(body))
             Self.kept[ask.id] = nil
-            return .posted(answer)
+            posted = answer
+            return await sendPhotos(of: answer)
         } catch {
             let message = MoneyErrorBody.message(for: error, fallback: "Couldn't post your review. Try again.")
             let over = [
@@ -110,6 +151,21 @@ final class BusinessReviewModel: Identifiable {
             if let code = MoneyErrorBody.from(error)?.code, over.contains(code) { return .closed(message: message) }
             // The words stay for another try.
             self.error = message
+            return .stay
+        }
+    }
+
+    /// The review is there either way; photos that didn't go can be sent again, the same ones.
+    private func sendPhotos(of answer: BusinessReviewPostedResponse) async -> Outcome {
+        guard !photos.isEmpty, let reviewId = answer.reviewId else { return .posted(answer) }
+        do {
+            try await MultipartUploader.shared.uploadReviewPhotos(reviewId: reviewId, jpegs: photos.map(\.jpeg))
+            return .posted(answer)
+        } catch {
+            let code = MoneyErrorBody.from(error)
+            self.error = code?.code == "TOO_MANY_REVIEW_FILES"
+                ? MoneyErrorBody.message(for: error, fallback: "A review can have up to 5 photos.")
+                : "Your review is posted, but its photos didn't upload."
             return .stay
         }
     }

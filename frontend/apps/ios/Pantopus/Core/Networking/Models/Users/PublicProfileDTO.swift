@@ -28,9 +28,12 @@ public struct PublicProfileReview: Decodable, Sendable, Hashable, Identifiable {
     public let ownerResponse: String?
     /// From someone who paid the business through Pantopus (business Wave C).
     public let paidCustomer: Bool?
+    /// The reviewer's photos.
+    public let mediaUrls: [String]?
 
     private enum CodingKeys: String, CodingKey {
         case id
+        case mediaUrls = "media_urls"
         case paidCustomer = "paid_customer"
         case reviewerId = "reviewer_id"
         case revieweeId = "reviewee_id"
