@@ -2,8 +2,9 @@
 
 // ============================================================
 // Where a business's booking happens (Wave C): at the business, whose public address is read each time it is shown, so
-// a move follows; or at the customer's, whose address is for that customer and the business alone. It is never in a
-// push, an email, a chat or an answer anyone else can open. Personal and Home bookings are none of this.
+// a move follows; or at the customer's, whose address is for that customer, whoever runs the business's bookings and
+// whoever is assigned to that one. It is never in a push, an email, a chat or an answer anyone else can open. Personal
+// and Home bookings are none of this.
 // ============================================================
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -51,6 +52,16 @@ const isCustomer = (booking, viewerId) => Boolean(viewerId) && String(booking.in
 /** The booking as anyone but its business may read it: the customer's address only for that customer, signed in. */
 function withoutAddress(booking, viewerId) {
   return whereOf(booking) === 'customer' && !isCustomer(booking, viewerId) ? { ...booking, location_detail: null } : booking;
+}
+
+/**
+ * A business's booking as one of its team may read it: the customer's address only for those who run its bookings, and
+ * for the person assigned to this one.
+ * @param {boolean} runsBookings  has the 'edit' level (schedulingShared.canManageOwner)
+ */
+function forTeam(booking, viewerId, runsBookings) {
+  const assigned = Boolean(viewerId) && String(booking.host_user_id) === String(viewerId);
+  return runsBookings || assigned ? booking : withoutAddress(booking, viewerId);
 }
 
 /**
@@ -135,7 +146,8 @@ function eventTypeWhere(eventType, places) {
 
 /**
  * One line saying where a business's booking is; null when there's nothing to say.
- * @param {'business'|'customer'|'anyone'} viewer  'customer': the one who booked it, signed in
+ * @param {'business'|'customer'|'anyone'} viewer  'customer': the one who booked it, signed in. 'business': one of its
+ *   team, with the booking as forTeam answers it
  */
 function bookingWhere(booking, eventType, places, viewer) {
   if (whereOf(booking) !== 'customer') return places(booking, eventType?.location_id)?.text || null;
@@ -150,7 +162,7 @@ async function whereTextFor(booking, eventType, viewerId) {
 
 /**
  * A list of bookings, each of a business's with `where_text`; for customers also what it is and who with. One round of
- * reads, however many. Never throws: what couldn't be read is null.
+ * reads, however many. Never throws: what couldn't be read is null. For the team, pass the bookings forTeam answers.
  * @param {{ viewer: 'business'|'customer', viewerId?: string }} who
  * @returns {Promise<Map<string, { where_text: string|null, service_name?: string|null, with_name?: string|null }>>}
  */
@@ -217,6 +229,6 @@ async function whereChoices(businessId, locationId) {
 }
 
 module.exports = {
-  MODE_OF_WHERE, whereOf, customerAddress, withoutAddress, forgetAddresses, placesFor, eventTypeWhere, bookingWhere, whereTextFor,
+  MODE_OF_WHERE, whereOf, customerAddress, withoutAddress, forTeam, forgetAddresses, placesFor, eventTypeWhere, bookingWhere, whereTextFor,
   describeBookings, placeForGuest, placeForHost, whereChoices,
 };
