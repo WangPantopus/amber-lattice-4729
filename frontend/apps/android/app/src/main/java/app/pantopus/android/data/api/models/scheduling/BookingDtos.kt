@@ -35,6 +35,7 @@ data class BookingDto(
     @Json(name = "end_at") val endAt: String? = null,
     @Json(name = "invitee_name") val inviteeName: String? = null,
     @Json(name = "invitee_email") val inviteeEmail: String? = null,
+    @Json(name = "invitee_phone") val inviteePhone: String? = null,
     @Json(name = "invitee_user_id") val inviteeUserId: String? = null,
     @Json(name = "invitee_timezone") val inviteeTimezone: String? = null,
     @Json(name = "host_user_id") val hostUserId: String? = null,

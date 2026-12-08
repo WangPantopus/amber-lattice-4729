@@ -11,6 +11,9 @@
 
 package app.pantopus.android.ui.screens.scheduling.bookings
 
+import android.content.Intent
+import android.net.Uri
+import android.telephony.PhoneNumberUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,8 +25,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -76,6 +82,7 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 object BookingDetailTags {
     const val SCREEN = "bookingDetail"
@@ -86,6 +93,7 @@ object BookingDetailTags {
     const val REASSIGN = "bookingDetailReassign"
     const val MESSAGE = "bookingDetailMessage"
     const val REQUESTER_MESSAGE = "bookingDetailRequesterMessage"
+    const val REQUESTER_CALL = "bookingDetailRequesterCall"
     const val CONFLICT_BANNER = "bookingDetailConflictBanner"
 }
 
@@ -783,6 +791,37 @@ private fun RequesterCard(
                 }
             }
         }
+        data.requesterPhone?.let { CallRow(phone = it, name = data.requesterName) }
+    }
+}
+
+/** Their number: a tap opens the phone's dialer with it, and calling is theirs to press. */
+@Composable
+private fun CallRow(
+    phone: String,
+    name: String,
+) {
+    val context = LocalContext.current
+    val shown = remember(phone) { PhoneNumberUtils.formatNumber(phone, Locale.getDefault().country) ?: phone }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = Spacing.s2)
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(Radii.lg))
+                .clickable(onClickLabel = "Call $name", role = Role.Button) {
+                    // A device with no phone does nothing.
+                    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))) }
+                }.testTag(BookingDetailTags.REQUESTER_CALL),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        // Under the picture, so the number lines up with the name.
+        Box(modifier = Modifier.width(40.dp), contentAlignment = Alignment.Center) {
+            PantopusIconImage(icon = PantopusIcon.Phone, contentDescription = null, size = 17.dp, tint = PantopusColors.primary600)
+        }
+        Text(text = shown, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary600)
     }
 }
 

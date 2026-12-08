@@ -48,6 +48,8 @@ data class BookingDetailData(
     val requesterFirstName: String,
     val requesterInitials: String,
     val requesterSub: String,
+    /** The number they gave when they booked, as they typed it. */
+    val requesterPhone: String? = null,
     /** Who to message, when they have an account. */
     val requesterUserId: String? = null,
     val location: LocationInfo?,
@@ -175,6 +177,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         requesterFirstName = name.split(" ").firstOrNull()?.takeIf { it.isNotBlank() } ?: name,
         requesterInitials = initialsOf(name),
         requesterSub = sub,
+        requesterPhone = booking.inviteePhone?.trim()?.takeIf { phone -> phone.any(Char::isDigit) },
         location = placeFor(pillar),
         requesterUserId = booking.inviteeUserId?.takeIf { it.isNotBlank() },
         intakeAnswers = answers,
