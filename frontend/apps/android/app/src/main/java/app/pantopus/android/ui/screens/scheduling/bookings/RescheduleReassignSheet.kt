@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.scheduling._shared.DayStrip
 import app.pantopus.android.ui.screens.scheduling._shared.SlotTimeList
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -286,49 +287,7 @@ private fun DayStripAndSlots(
 ) {
     val days = state.slots.mapNotNull { slotLocalDate(it)?.toEpochDay() }.distinct().sorted()
     val selectedDay = state.selectedDayEpoch ?: days.firstOrNull()
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        days.forEach { epoch ->
-            val on = epoch == selectedDay
-            val (weekday, dayNum) = dayChipLabels(epoch)
-            Column(
-                modifier =
-                    Modifier
-                        .size(width = 48.dp, height = 58.dp)
-                        .clip(RoundedCornerShape(Radii.lg))
-                        .background(if (on) accent else PantopusColors.appSurface)
-                        .then(
-                            if (on) {
-                                Modifier
-                            } else {
-                                Modifier.border(
-                                    1.dp,
-                                    PantopusColors.appBorder,
-                                    RoundedCornerShape(Radii.lg),
-                                )
-                            },
-                        )
-                        .clickable { onSelectDay(epoch) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = weekday,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (on) PantopusColors.appTextInverse else PantopusColors.appTextSecondary,
-                )
-                Text(
-                    text = dayNum,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (on) PantopusColors.appTextInverse else PantopusColors.appText,
-                )
-            }
-        }
-    }
+    DayStrip(days = days, selected = selectedDay, accent = accent, onSelect = onSelectDay)
     Spacer(Modifier.height(Spacing.s3))
     val daySlots = state.slots.filter { slotLocalDate(it)?.toEpochDay() == selectedDay }
     SlotTimeList(

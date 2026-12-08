@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.scheduling.ReassignRequest
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
@@ -17,6 +18,7 @@ import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,7 +28,7 @@ import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
 
-/** A reassign candidate host (id-only — names need a team roster the A8 contract doesn't expose). */
+/** Someone who can take the booking: by name on a business's team, where the viewer may read it. */
 data class MemberOption(
     val id: String,
     val initials: String,
@@ -66,6 +68,7 @@ class RescheduleReassignViewModel
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
         savedStateHandle: SavedStateHandle,
+        private val team: BusinessTeamRepository? = null,
     ) : ViewModel() {
         private val bookingId: String =
             savedStateHandle.get<String>(
@@ -112,6 +115,7 @@ class RescheduleReassignViewModel
 
         private fun fetchSlots(tz: String) {
             viewModelScope.launch {
+                val names = async { teamNames() }
                 val from = Instant.now().toString()
                 val to = Instant.now().plusSeconds(WINDOW_SECONDS).toString()
                 when (
@@ -129,7 +133,7 @@ class RescheduleReassignViewModel
                         val members =
                             slots.flatMap { it.eligibleHosts.orEmpty() }
                                 .distinct()
-                                .map { MemberOption(it, it.take(2).uppercase(), "Member") }
+                                .map { id -> memberOption(id, names.await()[id]) }
                         val firstDay = slots.firstOrNull()?.let { slotLocalDate(it)?.toEpochDay() }
                         _state.update {
                             it?.copy(
@@ -145,6 +149,19 @@ class RescheduleReassignViewModel
                 }
             }
         }
+
+        private suspend fun teamNames(): Map<String, String> {
+            val businessId = (owner as? SchedulingOwner.Business)?.businessUserId ?: return emptyMap()
+            val members = (team?.members(businessId) as? NetworkResult.Success)?.data?.members.orEmpty()
+            return members.mapNotNull { it.user }
+                .mapNotNull { user -> (user.name?.takeIf { it.isNotBlank() } ?: user.username)?.let { user.id to it } }
+                .toMap()
+        }
+
+        private fun memberOption(
+            id: String,
+            name: String?,
+        ) = if (name == null) MemberOption(id, "·", "Member") else MemberOption(id, initialsOf(name), name)
 
         fun selectDay(epochDay: Long) {
             _state.update { it?.copy(selectedDayEpoch = epochDay) }

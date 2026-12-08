@@ -58,12 +58,25 @@ class RescheduleCancelPolicyViewModel
         val toast: StateFlow<String?> = _toast.asStateFlow()
 
         private var token: String = ""
+
+        /** The times offered, for when the one picked turns out to be taken. */
+        private var openSlots: List<SlotDto> = emptyList()
         private var zone: ZoneId = ZoneId.systemDefault()
 
         fun start(manageToken: String) {
-            if (token == manageToken && _state.value !is ManageUiState.Loading) return
+            if (token == manageToken && _state.value !is ManageUiState.Loading) {
+                refresh()
+                return
+            }
             token = manageToken
             load()
+        }
+
+        /** Reads it again behind what shows, which stays if it can't be read. */
+        private fun refresh() {
+            viewModelScope.launch {
+                (readBooking() as? NetworkResult.Success)?.let { _state.value = mapLoaded(it.data) }
+            }
         }
 
         /** Signed in, it's read as that person: the address they gave is only for them. */
@@ -109,8 +122,10 @@ class RescheduleCancelPolicyViewModel
                 val to = now.plus(RESCHEDULE_WINDOW_DAYS, ChronoUnit.DAYS).toString()
                 _reschedule.value =
                     when (val r = repo.publicGetManageSlots(token, from = from, to = to, tz = zone.id)) {
-                        is NetworkResult.Success ->
-                            if (r.data.slots.isEmpty()) RescheduleSheetState.NoSlots else RescheduleSheetState.Slots(r.data.slots)
+                        is NetworkResult.Success -> {
+                            openSlots = r.data.slots
+                            if (openSlots.isEmpty()) RescheduleSheetState.NoSlots else RescheduleSheetState.Slots(openSlots)
+                        }
                         is NetworkResult.Failure -> RescheduleSheetState.Error("Couldn't load open times.")
                     }
             }
@@ -132,7 +147,10 @@ class RescheduleCancelPolicyViewModel
                     is NetworkResult.Failure ->
                         _reschedule.value =
                             when (val decoded = errors.decode(r.error)) {
-                                is SchedulingError.Conflict -> RescheduleSheetState.Conflict(decoded.alternatives)
+                                is SchedulingError.Conflict -> {
+                                    val open = decoded.alternatives.ifEmpty { openSlots.filterNot { it.start == slot.start } }
+                                    if (open.isEmpty()) RescheduleSheetState.NoSlots else RescheduleSheetState.Conflict(open)
+                                }
                                 // Why it was refused, in the server's words.
                                 is SchedulingError.Generic -> RescheduleSheetState.Error(decoded.message)
                                 else -> RescheduleSheetState.Error("Couldn't save the new time — try again.")
@@ -259,6 +277,8 @@ class RescheduleCancelPolicyViewModel
                 timezone = booking.inviteeTimezone,
                 proposedWhenLabel = booking.previousStartAt?.let { formatWhenRange(booking.startAt, booking.endAt, zone) },
                 business = business?.toBookedBusiness(),
+                bill = money?.payableBill,
+                billText = money?.balanceText?.takeIf { it.isNotBlank() },
             )
         }
 
@@ -319,6 +339,9 @@ data class ManageView(
     val proposedWhenLabel: String?,
     /** A business's booking: who "Message Marlow & Co." writes to. */
     val business: BookedBusiness? = null,
+    /** The bill they can pay now, and what it comes to. */
+    val bill: String? = null,
+    val billText: String? = null,
 )
 
 sealed interface ManageUiState {

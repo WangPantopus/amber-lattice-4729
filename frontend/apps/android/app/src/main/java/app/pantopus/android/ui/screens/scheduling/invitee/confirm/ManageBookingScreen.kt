@@ -45,17 +45,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.sheetKeyboardRules
-import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSheet
+import app.pantopus.android.ui.screens.scheduling._shared.MoveTimePicker
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingLoadingSkeleton
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillStatus
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
-import app.pantopus.android.ui.screens.scheduling._shared.SlotTimeList
 import app.pantopus.android.ui.screens.scheduling._shared.rememberOpenBill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -86,7 +86,6 @@ fun ManageBookingScreen(
     val rescheduleSheet by viewModel.reschedule.collectAsStateWithLifecycle()
     val cancelSheet by viewModel.cancel.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val conflictSheetState = rememberModalBottomSheetState()
 
     LaunchedEffect(manageToken) { viewModel.start() }
 
@@ -111,17 +110,14 @@ fun ManageBookingScreen(
     }
 
     rescheduleSheet?.let { sheet ->
-        if (sheet.conflict != null) {
-            ConflictAlternativesSheet(
-                conflict = sheet.conflict,
-                onPick = { slot -> viewModel.confirmReschedule(slot.start) },
-                onPickAnotherTime = viewModel::dismissRescheduleConflict,
-                onDismiss = viewModel::dismissRescheduleConflict,
-                sheetState = conflictSheetState,
-            )
-        } else {
-            RescheduleSheet(sheet = sheet, onPick = { viewModel.confirmReschedule(it) }, onDismiss = viewModel::dismissReschedule)
-        }
+        val data = (state as? ManageBookingUiState.Loaded)?.data
+        RescheduleSheet(
+            sheet = sheet,
+            current = data?.whenLabel,
+            accent = pillarForOwner(data?.ownerType).accent,
+            onMove = { viewModel.confirmReschedule(it.start) },
+            onDismiss = viewModel::dismissReschedule,
+        )
     }
 
     cancelSheet?.let { sheet ->
@@ -630,10 +626,13 @@ private fun ManageLoadingSkeleton() {
 @Composable
 private fun RescheduleSheet(
     sheet: RescheduleSheetState,
-    onPick: (String) -> Unit,
+    current: String?,
+    accent: Color,
+    onMove: (SlotDto) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val conflict = sheet.conflict
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -644,7 +643,12 @@ private fun RescheduleSheet(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(bottom = Spacing.s6),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
-            Text(text = "Pick a new time", style = PantopusTextStyle.h3, color = PantopusColors.appText)
+            Column {
+                Text(text = "Pick a new time", style = PantopusTextStyle.h3, color = PantopusColors.appText)
+                current?.let { Text(text = "Now $it", style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary) }
+            }
+            val problem = if (conflict != null) "That time was just taken. These are still open." else sheet.errorMessage
+            problem?.let { ConfirmBanner(tone = BannerTone.Error, icon = PantopusIcon.AlertCircle, title = it) }
             when {
                 sheet.loading -> SchedulingLoadingSkeleton(rows = 2)
                 sheet.slots.isEmpty() ->
@@ -654,22 +658,13 @@ private fun RescheduleSheet(
                         color = PantopusColors.appTextSecondary,
                     )
                 else ->
-                    SlotTimeList(
-                        slots = sheet.slots,
-                        selectedStart = null,
-                        onSelect = { onPick(it.start) },
+                    MoveTimePicker(
+                        slots = conflict?.alternatives?.takeIf { it.isNotEmpty() } ?: sheet.slots,
+                        accent = accent,
+                        onMove = onMove,
+                        modifier = Modifier.weight(1f, fill = false),
+                        moving = sheet.submitting,
                     )
-            }
-            sheet.errorMessage?.let {
-                ConfirmBanner(tone = BannerTone.Error, icon = PantopusIcon.AlertCircle, title = it)
-            }
-            if (sheet.submitting) {
-                Text(
-                    text = "Rescheduling…",
-                    style = PantopusTextStyle.small,
-                    color = PantopusColors.appTextMuted,
-                    modifier = Modifier.padding(top = Spacing.s1),
-                )
             }
         }
     }

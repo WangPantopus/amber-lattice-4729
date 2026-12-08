@@ -129,7 +129,7 @@ class ManageBookingViewModel
 
         fun confirmReschedule(startUtc: String) {
             val current = _reschedule.value ?: return
-            _reschedule.value = current.copy(submitting = true, conflict = null)
+            _reschedule.value = current.copy(submitting = true, conflict = null, errorMessage = null)
             viewModelScope.launch {
                 when (val r = repo.publicReschedule(token, startUtc)) {
                     is NetworkResult.Success -> {
@@ -156,10 +156,6 @@ class ManageBookingViewModel
                         }
                 }
             }
-        }
-
-        fun dismissRescheduleConflict() {
-            _reschedule.update { it?.copy(conflict = null) }
         }
 
         // ─── Cancel ─────────────────────────────────────────────────────────--
