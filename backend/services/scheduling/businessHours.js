@@ -86,4 +86,4 @@ function openWindows(hours, fromMs, toMs) {
   return windows;
 }
 
-module.exports = { loadBusinessHours, openWindows };
+module.exports = { loadBusinessHours, openWindows, hasOpenTimes };

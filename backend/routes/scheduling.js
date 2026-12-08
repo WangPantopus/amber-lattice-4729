@@ -21,6 +21,7 @@ const validate = require('../middleware/validate');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
 const availabilityService = require('../services/scheduling/availabilityService');
+const { customerAddress, describeBookings, withoutAddress } = require('../services/scheduling/bookingPlace');
 const { moneyFor, cancelText, canCollect, collectBalance } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
@@ -647,8 +648,8 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
   if (error) throw error;
   const bookings = data || [];
   if (ownerType !== 'business' || !schedulingOn()) return res.json({ bookings });
-  const money = await moneyFor(bookings, 'business');
-  res.json({ bookings: bookings.map((b) => ({ ...b, money: money.get(b.id) || null })) });
+  const [money, described] = await Promise.all([moneyFor(bookings, 'business'), describeBookings(bookings, { viewer: 'business' })]);
+  res.json({ bookings: bookings.map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id) })) });
 }));
 
 // Stats card for the Scheduling Hub / Summary Card. Registered BEFORE /bookings/:id so 'summary'
@@ -714,19 +715,21 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     });
   }
   const business = booking.owner_type === 'business' && schedulingOn();
-  const [{ data: attendees }, { data: et }, money, canChange, cancelling, canBill] = await Promise.all([
+  const [{ data: attendees }, { data: et }, money, canChange, cancelling, canBill, described] = await Promise.all([
     supabaseAdmin.from('BookingAttendee').select('*').eq('booking_id', booking.id),
     supabaseAdmin.from('EventType').select('id, name, location_mode').eq('id', booking.event_type_id).maybeSingle(),
     business ? moneyFor([booking], 'business') : null,
     business ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : false,
     business ? cancelText(booking) : null,
     business ? canManageOwner('business', booking.owner_id, req.user.id, 'finance.manage') : false,
+    business ? describeBookings([booking], { viewer: 'business' }) : null,
   ]);
   const owed = money?.get(booking.id) || null;
   res.json({
     booking, attendees: attendees || [], eventType: et || null,
     ...(business ? {
       money: owed,
+      ...described.get(booking.id),
       actions: { ...bookingActions(booking, canChange), collect_balance: canBill && canCollect(booking, owed) },
       cancel_text: canChange ? cancelling : null,
     } : {}),
@@ -779,6 +782,7 @@ const manualBookingSchema = Joi.object({
   invitee_phone: Joi.string().max(40).allow('', null),
   invitee_timezone: Joi.string().max(64).allow('', null),
   intake_answers: Joi.object().unknown(true).default({}),
+  address: Joi.string().allow('', null), // the customer's, for a business's service done there
 });
 
 router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), asyncHandler(async (req, res) => {
@@ -801,6 +805,7 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
       intakeAnswers: req.body.intake_answers,
       createdVia: 'manual',
       actorUserId: req.user.id,
+      address: customerAddress(et, req.body.address, { required: false }),
     });
     res.status(201).json(result);
   } catch (err) {
@@ -1552,7 +1557,7 @@ function customerBookingView(booking, viewerId) {
   if (!booking || booking.owner_type !== 'business') return booking;
   const asBusiness = (id) => (id == null ? null : String(id) === String(viewerId) ? id : booking.owner_id);
   return {
-    ...booking,
+    ...withoutAddress(booking, viewerId),
     host_user_id: asBusiness(booking.host_user_id),
     created_by: asBusiness(booking.created_by),
     cancelled_by: asBusiness(booking.cancelled_by),
@@ -1584,11 +1589,12 @@ router.get('/my-bookings', asyncHandler(async (req, res) => {
     const { data: pages } = await supabaseAdmin.from('BookingPage').select('id, slug, is_live').in('id', pageIds);
     for (const p of pages || []) if (p.is_live) liveSlugs.set(p.id, p.slug);
   }
-  const money = schedulingOn() ? await moneyFor(merged, 'customer') : null;
+  const [money, described] = schedulingOn()
+    ? await Promise.all([moneyFor(merged, 'customer'), describeBookings(merged, { viewer: 'customer', viewerId: req.user.id })]) : [];
   res.json({ bookings: merged.map((b) => ({
     ...customerBookingView(b, req.user.id),
     page_slug: liveSlugs.get(b.page_id) || null,
-    ...(money && b.owner_type === 'business' ? { money: money.get(b.id) || null } : {}),
+    ...(money && b.owner_type === 'business' ? { money: money.get(b.id) || null, ...described.get(b.id) } : {}),
   })) });
 }));
 
@@ -1655,6 +1661,7 @@ const recurringSchema = Joi.object({
   invitee_name: Joi.string().max(200).allow('', null),
   invitee_email: Joi.string().email().max(320).allow('', null),
   invitee_timezone: Joi.string().max(64).allow('', null),
+  address: Joi.string().allow('', null), // as for one booking
 });
 router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
@@ -1663,7 +1670,7 @@ router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema),
     const result = await bookingService.createRecurringBookings({
       eventType: et, sessions: req.body.sessions,
       invitee: { name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null, timezone: req.body.invitee_timezone },
-      createdVia: 'manual', actorUserId: req.user.id,
+      createdVia: 'manual', actorUserId: req.user.id, address: customerAddress(et, req.body.address, { required: false }),
     });
     res.status(201).json(result);
   } catch (err) {
