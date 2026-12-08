@@ -20,21 +20,19 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
-import type { BusinessUser, BusinessProfile, BusinessLocation, BusinessHours, BusinessPage, CatalogItem, BusinessReview, PageBlock } from '@pantopus/types';
+import type { BusinessUser, BusinessProfile, BusinessLocation, BusinessHours, BusinessPage, CatalogItem, PageBlock } from '@pantopus/types';
 import { compareHoursRows, formatHoursInterval, PublicBlock } from './PublicBlockRenderer';
-import UserAvatarLink from '@/components/user/UserAvatarLink';
-import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { EndorsementSummary, EndorsementButton } from '@/components/endorsement';
 import { CATEGORY_MAP } from '@/components/discover/constants';
 import { toast } from '@/components/ui/toast-store';
 import { authPageHref } from '@/lib/auth-utils';
-import { queryKeys } from '@/lib/query-keys';
 import ErrorState from '@/components/ui/ErrorState';
-import { chosenUsername } from '@pantopus/utils';
 import { streetLine } from './shared/streetLine';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ShieldCheck } from 'lucide-react';
 import TrustLinesList from './claim/TrustLines';
+import { AskForQuoteButton, ServiceAction } from './public/AskForQuote';
+import BusinessReviews from './reviews/BusinessReviews';
 import type { TrustLine } from './claim/claimApi';
 
 interface BusinessPublicProfileProps {
@@ -72,6 +70,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   // The "Verified business" mark (board P1) shows only with business_claim on for the viewer. A signed-in viewer reads
   // the switch; for anyone, an answer that carries trust_lines means the server has it on for them.
   const [trustKeysSent, setTrustKeysSent] = useState<boolean>(() => seeded && Array.isArray(initialData.trust_lines));
+  // A business that does work for people: the server says where "Ask for a quote" goes (an older one says nothing).
+  const [canAskQuote, setCanAskQuote] = useState<boolean>(() => seeded && Boolean(initialData.can_ask_quote ?? initialData.business?.can_ask_quote));
   const [verifiedBadge, setVerifiedBadge] = useState<string | null>(() => (seeded ? initialData.trust?.verification_badge || null : null));
   const claimOn = useFeatureFlag('business_claim', { enabled: !!currentUser?.id });
 
@@ -91,21 +91,18 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     setLinkedItemId(itemId);
     setActiveTab('catalog');
   }, [catalog]);
+  // "How was your visit?" notices link here with ?review=1: the Reviews tab opens, with the sheet when there's something to review.
+  const [reviewAsked, setReviewAsked] = useState(false);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('review') !== '1') return;
+    setReviewAsked(true);
+    setActiveTab('reviews');
+  }, []);
   const businessPlans = useFeatureFlag('plans_business', { enabled: !!currentUser?.id });
   const upcoming = useQuery({
     queryKey: ['plans', 'business', business?.id],
     queryFn: () => api.plans.forBusiness(business!.id),
     enabled: activeTab === 'overview' && !!business?.id && !!currentUser?.id && businessPlans,
-    retry: false,
-  });
-
-  // Keep each business's reviews separate. A return visit shows the last read
-  // immediately while checking for replies saved by the owner in another view.
-  const reviewsQuery = useQuery({
-    queryKey: queryKeys.personReviews(business?.id || ''),
-    queryFn: () => api.reviews.getUserReviews(business!.id, { limit: 50 }),
-    enabled: activeTab === 'reviews' && !!business?.id && !loading,
-    staleTime: 0,
     retry: false,
   });
 
@@ -126,6 +123,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       setTrustLines(Array.isArray(official) ? (official as TrustLine[]) : []);
       setTrustKeysSent(Array.isArray(official));
       setVerifiedBadge(res.trust?.verification_badge || null);
+      setCanAskQuote(Boolean(res.can_ask_quote ?? res.business?.can_ask_quote));
       if (initialSlug) {
         const hasSlug = Array.isArray(res.pages) && res.pages.some((p: { slug?: string }) => p.slug === initialSlug);
         if (!hasSlug) {
@@ -134,7 +132,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
         }
         // A background refresh keeps the tab the viewer has open.
         if (!background) setActiveTab(`page:${initialSlug}`);
-      } else if (!background) {
+      } else if (!background && new URLSearchParams(window.location.search).get('review') !== '1') {
         setActiveTab('overview');
       }
     } catch (e: unknown) {
@@ -318,6 +316,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     onContact: handleOpenInquiry,
     onSendMessage: handleSendContactMessage,
     canContact: !!currentUser,
+    signedIn: !!currentUser,
+    canAskQuote,
   };
   const websiteHref = safeHttpUrl(profile.website);
 
@@ -403,7 +403,11 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
             </div>
 
             {/* CTAs */}
-            <div className="flex sm:flex-col gap-2 flex-shrink-0">
+            <div className="flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0">
+              {canAskQuote && (
+                <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser}
+                  className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-60" />
+              )}
               {currentUser?.id !== business.id && (
                 <button
                   onClick={handleFollow}
@@ -428,7 +432,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               <button
                 onClick={handleOpenInquiry}
                 disabled={openingChat}
-                className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition"
+                // One filled button: Ask for a quote where there is one, otherwise Message.
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${canAskQuote ? 'border border-app-border text-app-text-strong hover:bg-app-hover' : 'bg-violet-600 text-white hover:bg-violet-700'}`}
               >
                 {openingChat ? 'Opening…' : 'Message'}
               </button>
@@ -564,26 +569,13 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} />
+          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} />
         )}
 
         {/* Reviews */}
         {activeTab === 'reviews' && (
-          <>
-            {reviewsQuery.isPending && (
-              <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Loading reviews...</p>
-            )}
-            {reviewsQuery.isError && !reviewsQuery.isFetching && (
-              <ErrorState
-                title={reviewsQuery.data ? "Couldn't refresh reviews" : "Couldn't load reviews"}
-                message="Please try again."
-                onRetry={() => void reviewsQuery.refetch()}
-              />
-            )}
-            {reviewsQuery.data && (
-              <ReviewsTab business={business} reviews={reviewsQuery.data.reviews || []} />
-            )}
-          </>
+          <BusinessReviews business={business} viewerId={currentUser?.id} openWrite={reviewAsked}
+            onRated={({ average_rating, review_count }) => setBusiness((now) => (now ? { ...now, average_rating, review_count } : now))} />
         )}
 
         {/* Custom pages */}
@@ -692,7 +684,7 @@ function LocationsHoursTab({ locations, hours }: { locations: BusinessLocation[]
 
 /* ─── Catalog Tab ──────────────────────────── */
 
-function CatalogTab({ catalog, linkedItemId = null }: { catalog: CatalogItem[]; linkedItemId?: string | null }) {
+function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean }) {
   const linkedItem = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     linkedItem.current?.scrollIntoView({ block: 'center' });
@@ -751,89 +743,13 @@ function CatalogTab({ catalog, linkedItemId = null }: { catalog: CatalogItem[]; 
                   {item.duration_minutes && (
                     <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
                   )}
+                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} />
                 </div>
               </div>
             ))}
           </div>
         </div>
       ))}
-    </div>
-  );
-}
-
-
-/* ─── Reviews Tab ──────────────────────────── */
-
-function ReviewsTab({ business, reviews }: { business: BusinessUser; reviews: BusinessReview[] }) {
-  const rating = business?.average_rating || 0;
-  const count = business?.review_count || 0;
-
-  return (
-    <div className="space-y-4">
-      {/* Summary */}
-      <div className="rounded-xl border border-app-border bg-app-surface p-6 flex items-center gap-6">
-        <div className="text-center">
-          <div className="text-4xl font-bold text-app-text">{rating ? rating.toFixed(1) : '—'}</div>
-          <div className="text-yellow-500 text-lg mt-1">
-            {'★'.repeat(Math.round(rating))}{'☆'.repeat(5 - Math.round(rating))}
-          </div>
-          <div className="text-xs text-app-text-secondary mt-1">{count} review{count !== 1 ? 's' : ''}</div>
-        </div>
-      </div>
-
-      {/* Individual reviews */}
-      {reviews.length > 0 ? (
-        reviews.map((review: BusinessReview) => (
-          <div key={review.id} className="rounded-xl border border-app-border bg-app-surface p-5">
-            <div className="flex items-center gap-3 mb-2">
-              <UserAvatarLink href={review.reviewer?.username ? `/${review.reviewer.username}` : null}>
-                <div className="w-8 h-8 rounded-full bg-app-surface-sunken flex items-center justify-center text-xs font-semibold text-app-text-secondary">
-                  {(review.reviewer?.name || chosenUsername(review.reviewer?.username) || '?')[0].toUpperCase()}
-                </div>
-              </UserAvatarLink>
-              <div>
-                {review.reviewer?.username ? (
-                  <UserIdentityLink
-                    userId={review.reviewer?.id || null}
-                    username={review.reviewer.username}
-                    displayName={review.reviewer?.name || chosenUsername(review.reviewer.username) || 'Pantopus member'}
-                    avatarUrl={review.reviewer?.profile_picture_url || null}
-                    city={review.reviewer?.city || null}
-                    state={review.reviewer?.state || null}
-                    textClassName="text-sm font-medium text-app-text hover:underline"
-                  />
-                ) : (
-                  <div className="text-sm font-medium text-app-text">
-                    {review.reviewer?.name || 'Anonymous'}
-                  </div>
-                )}
-                <div className="flex items-center gap-1">
-                  <span className="text-yellow-500 text-xs">
-                    {'★'.repeat(review.rating || 0)}{'☆'.repeat(5 - (review.rating || 0))}
-                  </span>
-                  <span className="text-[10px] text-app-text-muted">
-                    {review.created_at ? new Date(review.created_at).toLocaleDateString() : ''}
-                  </span>
-                </div>
-              </div>
-            </div>
-            {review.comment && (
-              <p className="text-sm text-app-text-secondary leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{review.comment}</p>
-            )}
-            {review.owner_response && (
-              <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3 [overflow-wrap:anywhere]">
-                <div className="text-[11px] font-semibold text-violet-700 mb-1">Response from {business.name}</div>
-                <p className="text-sm text-app-text-secondary whitespace-pre-wrap">{review.owner_response}</p>
-              </div>
-            )}
-          </div>
-        ))
-      ) : (
-        <div className="text-center py-8 text-app-text-muted text-sm">
-          {/* Reviews come from completed jobs, not from this page (the same words as the iOS and Android pages). */}
-          No reviews yet. Be the first to hire {business?.name || 'this business'}. Your review helps the next person decide.
-        </div>
-      )}
     </div>
   );
 }

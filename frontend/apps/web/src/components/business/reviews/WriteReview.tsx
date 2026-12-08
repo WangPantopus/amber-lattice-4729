@@ -1,0 +1,34 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { useReviewEligibility } from '@/components/reviews/useReviewOpening';
+
+const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { ssr: false });
+
+/** "Write a review" on a business's page, for someone the server says may; `openNow` (?review=1) opens it at once. */
+export default function WriteReview({ businessId, viewerId, openNow = false, onRated }: {
+  businessId: string;
+  viewerId?: string | null;
+  openNow?: boolean;
+  onRated?: (rating: { average_rating: number; review_count: number }) => void;
+}) {
+  const eligibility = useReviewEligibility(businessId, Boolean(viewerId)).data;
+  const opening = eligibility?.eligible[0];
+  const [open, setOpen] = useState(openNow);
+  useEffect(() => { if (openNow) setOpen(true); }, [openNow]);
+  if (!opening) {
+    const mine = eligibility?.my_review;
+    return mine ? <p className="mt-2 text-xs text-app-text-secondary">You reviewed this on {new Date(mine.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}.</p> : null;
+  }
+  return (
+    <>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        {opening.detail_text && <p className="text-sm text-app-text-secondary">{opening.detail_text}</p>}
+        <button type="button" onClick={() => setOpen(true)} data-testid="write-review"
+          className="h-10 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700">Write a review</button>
+      </div>
+      {open && <ReviewSheet businessId={businessId} opening={opening} onClose={() => setOpen(false)} onPosted={(result) => onRated?.(result.business)} />}
+    </>
+  );
+}

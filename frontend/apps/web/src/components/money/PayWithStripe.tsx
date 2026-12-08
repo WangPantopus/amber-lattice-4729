@@ -14,9 +14,11 @@ interface FormProps<T> {
   confirm: () => Promise<T>;
   onPaid: (result: T) => void;
   onCancel?: () => void;
+  /** True from the tap on Pay until Stripe and the server have answered: whatever holds the form stays open. */
+  onBusy?: (busy: boolean) => void;
 }
 
-function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel }: FormProps<T>) {
+function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel, onBusy }: FormProps<T>) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -28,6 +30,7 @@ function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel }: FormProps<T>) 
       event.preventDefault();
       if (busy || !stripe || !elements) return;
       setBusy(true);
+      onBusy?.(true);
       setMessage('');
       try {
         if (!accepted) {
@@ -43,10 +46,12 @@ function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel }: FormProps<T>) 
         setMessage(apiError(error).message);
       } finally {
         setBusy(false);
+        onBusy?.(false);
       }
     }}>
       {accepted ? <p className="text-sm text-app-text">Your card was accepted.</p>
-        : <PaymentElement options={{ wallets: { applePay: 'auto', googlePay: 'auto' } }} />}
+        : <PaymentElement options={{ wallets: { applePay: 'auto', googlePay: 'auto' } }}
+            onLoadError={() => setMessage('The card form didn’t load. Check your connection, go back and try again.')} />}
       {message && <p role="alert" className="text-sm text-red-600">{message}</p>}
       <div className="flex gap-3">
         {!accepted && onCancel && (

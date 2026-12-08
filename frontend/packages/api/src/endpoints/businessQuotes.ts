@@ -1,0 +1,197 @@
+// ============================================================
+// QUOTES IN CHAT (Wave C): a business sends a price, the customer accepts it (paying a deposit if it asks for one), and
+// the business sends the final bill. backend/routes/quotes.js. Every amount, state and word is the server's; clients
+// never add amounts up or work a state out. A deposit and a final bill are ordinary invoices (businessMoney).
+// ============================================================
+
+import { get, post } from '../client';
+import type { LineItem } from './businessMoney';
+import type { SendQuote } from './money';
+
+const quotePath = (quoteId: string) => `/api/quotes/${encodeURIComponent(quoteId)}`;
+const businessPath = (businessId: string, quoteId?: string) =>
+  `/api/businesses/${encodeURIComponent(businessId)}/quotes${quoteId ? `/${encodeURIComponent(quoteId)}` : ''}`;
+
+export type BusinessQuoteState = 'sent' | 'accepted' | 'declined' | 'expired' | 'withdrawn' | 'replaced' | 'done';
+
+export interface BusinessQuoteActions {
+  accept: boolean;
+  decline: boolean;
+  /** Accepting asks for a card. */
+  pay_deposit: boolean;
+  revise: boolean;
+  withdraw: boolean;
+  bill: boolean;
+  done: boolean;
+  add_to_calendar: boolean;
+  review: boolean;
+}
+
+/** The live card for a quote, for the viewer (a chat message's `quote`; its id is the message's id). */
+export interface BusinessQuoteCard {
+  id: string;
+  viewer_role: 'customer' | 'business';
+  business: { id: string; name: string; username: string | null; avatar_url: string | null };
+  customer: { id: string; name: string; avatar_url: string | null };
+  title: string;
+  /** "Deep clean and 1 more"; null when it would only repeat the title. */
+  lines_text: string | null;
+  line_count: number;
+  total_cents: number;
+  total_text: string;
+  deposit_cents: number;
+  deposit_text: string | null;
+  balance_cents: number;
+  balance_text: string;
+  start_at: string | null;
+  duration_min: number | null;
+  when_text: string | null;
+  time_zone: string;
+  expires_at: string;
+  /** One of BusinessQuoteState; a later server may send one this client doesn't know. */
+  state: BusinessQuoteState | (string & {});
+  /** The pill's words, for this viewer. */
+  label: string;
+  detail_text: string | null;
+  /** The Accept button's words; null when there is no such button. */
+  accept_text: string | null;
+  /** The business's quiet button: "Withdraw" on a sent quote, "Cancel the job" on an accepted one nobody has paid for. */
+  withdraw_text?: string | null;
+  /** The replaced quote's price, when it was different. */
+  previous_total_text: string | null;
+  deposit_state: 'none' | 'to_pay' | 'paid' | 'refunded';
+  balance_state: 'none' | 'not_billed' | 'billed' | 'paid';
+  balance_invoice_id: string | null;
+  replaced_by_message_id: string | null;
+  actions: BusinessQuoteActions;
+}
+
+export interface BusinessQuoteLine {
+  description: string;
+  quantity: number;
+  amount_cents: number;
+  amount_text: string;
+  total_cents: number;
+  total_text: string;
+}
+
+export interface BusinessQuoteDetail {
+  card: BusinessQuoteCard;
+  lines: BusinessQuoteLine[];
+  /** Ready to draw under the lines: subtotal, tax, total, deposit, balance, in this viewer's words. */
+  rows?: { key: string; label: string; cents: number; text: string }[];
+  subtotal_cents: number;
+  subtotal_text: string;
+  tax_cents: number;
+  tax_text: string | null;
+  note: string | null;
+  /** Filled for the business only. */
+  decline_reason: string | null;
+}
+
+// ---- Reading ----
+
+export const getQuote = (quoteId: string) => get<BusinessQuoteDetail>(quotePath(quoteId));
+
+export const listQuotes = (businessId: string, params?: { status?: BusinessQuoteState | 'open'; cursor?: string; limit?: number }) =>
+  get<{ quotes: BusinessQuoteCard[]; next_cursor: string | null }>(businessPath(businessId), params);
+
+// ---- The business ----
+
+export interface BusinessQuotePreviewInput {
+  customer_user_id: string;
+  line_items: LineItem[];
+  tax_cents?: number;
+  deposit_cents?: number;
+}
+
+export interface BusinessQuotePreview {
+  /** The invoice form's lines (what the customer pays, the fees, what the business gets), for the whole quote. */
+  quote: SendQuote & { deposit_cents?: number; deposit_text?: string | null; balance_cents?: number; balance_text?: string };
+  payouts_ready: boolean;
+  payouts_text: string | null;
+  deposit_max_cents: number;
+  /** Why the deposit can't be sent as it is, to show under its field. */
+  deposit_error: string | null;
+  /** The business's time zone, when the server says it: a time typed in the form is meant there. */
+  time_zone?: string | null;
+  deposit_choices?: { label: string; cents: number; text: string }[];
+}
+
+export const previewQuote = (businessId: string, data: BusinessQuotePreviewInput) =>
+  post<BusinessQuotePreview>(`${businessPath(businessId)}/preview`, data);
+
+export interface BusinessQuoteDraft extends BusinessQuotePreviewInput {
+  /** Reuse it for a retry of the same draft: the server answers the quote it already sent. */
+  client_request_id: string;
+  title?: string;
+  start_at?: string | null;
+  duration_min?: number | null;
+  note?: string | null;
+  /** A day, "2026-12-22": it lasts to the end of it where the business is. */
+  expires_at?: string | null;
+  catalog_item_id?: string | null;
+  /** "Change quote": the quote this one replaces. */
+  replaces_quote_id?: string | null;
+}
+
+export const sendQuote = (businessId: string, data: BusinessQuoteDraft) =>
+  post<{ card: BusinessQuoteCard; room_id: string; message_id: string }>(businessPath(businessId), data);
+
+/** `expectedState` is the card's state: one sent as "sent" never undoes an accept that got in a moment before. */
+export const withdrawQuote = (businessId: string, quoteId: string, expectedState: string) =>
+  post<{ card: BusinessQuoteCard }>(`${businessPath(businessId, quoteId)}/withdraw`, { expected_state: expectedState });
+
+export const markQuoteDone = (businessId: string, quoteId: string) =>
+  post<{ card: BusinessQuoteCard }>(`${businessPath(businessId, quoteId)}/done`, {});
+
+export interface BusinessQuoteBillInput {
+  extra_lines?: LineItem[];
+  tax_cents?: number;
+  tips_on?: boolean;
+  due_date?: string | null;
+  memo?: string | null;
+}
+
+export interface BusinessQuoteBillPreview {
+  bill: {
+    lines: BusinessQuoteLine[];
+    subtotal_cents: number;
+    subtotal_text: string;
+    tax_cents: number;
+    tax_text: string | null;
+    total_cents: number;
+    total_text: string;
+    deposit_paid_cents: number;
+    deposit_paid_text: string | null;
+    tips_on: boolean;
+    tips_available: boolean;
+  };
+  quote: SendQuote;
+  payouts_ready: boolean;
+  payouts_text: string | null;
+}
+
+export const previewFinalBill = (businessId: string, quoteId: string, data: BusinessQuoteBillInput) =>
+  post<BusinessQuoteBillPreview>(`${businessPath(businessId, quoteId)}/bill/preview`, data);
+
+export const sendFinalBill = (businessId: string, quoteId: string, data: BusinessQuoteBillInput & { client_request_id: string }) =>
+  post<{ card: BusinessQuoteCard; invoice_id: string }>(`${businessPath(businessId, quoteId)}/bill`, data);
+
+// ---- The customer ----
+
+/** `pay` set: the deposit is an invoice to pay now (businessMoney.payInvoice, then confirmInvoice). */
+export const acceptQuote = (quoteId: string, expectedTotalCents: number) =>
+  post<{ card: BusinessQuoteCard; pay: null | { invoice_id: string; amount_cents: number; amount_text: string } }>(
+    `${quotePath(quoteId)}/accept`, { expected_total_cents: expectedTotalCents });
+
+export const declineQuote = (quoteId: string, reason?: string) =>
+  post<{ card: BusinessQuoteCard }>(`${quotePath(quoteId)}/decline`, reason ? { reason } : {});
+
+/**
+ * "Ask for a quote": opens (or finds) the conversation with the business. `draft_text` ("Hi! I'd like a quote for Deep
+ * clean.") goes in the message box, unsent.
+ */
+export const askForQuote = (businessId: string, catalogItemId?: string) =>
+  post<{ roomId: string; existing: boolean; draft_text?: string }>(
+    `/api/businesses/${encodeURIComponent(businessId)}/inbox/start`, catalogItemId ? { catalog_item_id: catalogItemId } : {});
