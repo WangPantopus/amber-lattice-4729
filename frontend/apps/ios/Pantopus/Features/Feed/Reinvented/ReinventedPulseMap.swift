@@ -62,6 +62,13 @@ final class ReinventedMapModel {
         didSet { if focused != oldValue { regroup() } }
     }
 
+    /// A newly published Moment or Post id: it leads its group and is lit for a while (`ReinventedPulsePosting`).
+    var spotlightId: String? {
+        didSet { if spotlightId != oldValue { regroup() } }
+    }
+
+    @ObservationIgnored var spotlightTask: Task<Void, Never>?
+
     /// PHASE-6 L: the pins as drawn, those that overlap at this zoom as one group, worked out when the map rests.
     private(set) var groups: [ReinventedPinGroup] = []
     /// The groups whose pins draw their pictures: the 40 nearest the map's middle; the rest show faces.
@@ -163,10 +170,32 @@ final class ReinventedMapModel {
         reading = Task { [weak self] in await self?.read() }
     }
 
-    /// Reads the box again (a kept Moment deleted for good).
-    func reread() {
+    /// Reads the box again (or `overrideRegion` when prefetching a flight destination).
+    func reread(in overrideRegion: MKCoordinateRegion? = nil) {
         reading?.cancel()
-        reading = Task { [weak self] in await self?.read() }
+        reading = Task { [weak self] in await self?.read(in: overrideRegion) }
+    }
+
+    /// Reads the box again (or `overrideRegion` during a flight) and waits for the answer before clearing a posting ring.
+    func rereadAndAwait(in overrideRegion: MKCoordinateRegion? = nil) async {
+        reading?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await read(in: overrideRegion)
+        }
+        reading = task
+        await task.value
+    }
+
+    /// Switches off forward-only times (`tonight`/`weekend`) without launching a separate read (caller reads once).
+    func ensureShowingNow() {
+        guard time == "tonight" || time == "weekend" else { return }
+        time = Self.defaultTime
+        keep(time: Self.defaultTime, persist: false)
+    }
+
+    func containsMoment(_ momentId: String) -> Bool {
+        items.contains { $0.matches(spotlight: momentId) }
     }
 
     /// The filters changed: the map reads again with them.
@@ -210,10 +239,10 @@ final class ReinventedMapModel {
         if MapGlobe.widest(target.span) <= MapGlobe.leaveSpan { globe.coverLanding(in: seconds) }
     }
 
-    private func read() async {
-        guard let region else { return }
+    private func read(in overrideRegion: MKCoordinateRegion? = nil) async {
+        guard let targetRegion = overrideRegion ?? region else { return }
         // Held inside the world (`ReinventedMapBox`): out at the globe, the server answers it.
-        let box = ReinventedMapBox(region)
+        let box = ReinventedMapBox(targetRegion)
         if atlas { return await readAtlas(box) }
         let endpoint = ReinventedEndpoints.map(
             south: box.south,
@@ -233,13 +262,13 @@ final class ReinventedMapModel {
             let read = await Task.detached(priority: .userInitiated) {
                 try? JSONDecoder().decode(ReinventedMapResponse.self, from: data)
             }.value
-            guard !Task.isCancelled, let read, let map = answer(read, in: region) else { return }
+            guard !Task.isCancelled, let read, let map = answer(read, in: targetRegion) else { return }
             readAgain = false
             items = map.rings.filter { !$0.noLocation }.map(Item.ring) + map.marks.map(Item.mark)
                 + map.kept.map(Item.kept) + map.tickets.map(Item.ticket)
             regroup()
             MomentsGuessSpots.shared.spots = map.guessSpots
-            ReinventedLivingMap.shared.answered(floats: map.floats, region: region, time: time) // phase 4: floating, sun, beams
+            ReinventedLivingMap.shared.answered(floats: map.floats, region: targetRegion, time: time) // phase 4: floating, sun, beams
         case 404:
             ReinventedServer.shared.markBehind()
         case 403:
@@ -278,12 +307,26 @@ final class ReinventedMapModel {
         if let region, mapSize.width > 0, mapSize.height > 0 {
             let apart = (region.span.latitudeDelta * 76 / Double(mapSize.height), region.span.longitudeDelta * 76 / Double(mapSize.width))
             let alone = focused == stack ? nil : focused
-            made = ReinventedPinGroup.make(items, apart: apart, alone: alone, closeZoom: region.span.latitudeDelta < 0.08)
+            made = ReinventedPinGroup.make(
+                items,
+                apart: apart,
+                alone: alone,
+                spotlight: spotlightId,
+                closeZoom: region.span.latitudeDelta < 0.08
+            )
         } else {
             made = items.map { ReinventedPinGroup(lead: $0, members: [$0]) }
         }
         // Published only when they change: the same groups set again drew every pin again at each rest.
-        let ordered = made.filter { !Self.isHeadsUp($0.lead) } + made.filter { Self.isHeadsUp($0.lead) }
+        let ordered: [ReinventedPinGroup]
+        if let spotlightId {
+            let base = made.filter { !Self.isHeadsUp($0.lead) && !$0.lead.matches(spotlight: spotlightId) }
+            let alerts = made.filter { Self.isHeadsUp($0.lead) && !$0.lead.matches(spotlight: spotlightId) }
+            let lit = made.filter { $0.lead.matches(spotlight: spotlightId) }
+            ordered = base + alerts + lit
+        } else {
+            ordered = made.filter { !Self.isHeadsUp($0.lead) } + made.filter { Self.isHeadsUp($0.lead) }
+        }
         if ordered != groups { groups = ordered }
         let pictured: Set<String>
         if let center = region?.center {
@@ -318,6 +361,13 @@ final class ReinventedMapModel {
 struct ReinventedPulseMap: View {
     let model: ReinventedMapModel
     let onOpen: (ReinventedMapModel.Item, [ReinventedMapModel.Item]) -> Void
+    @State private var uploads = MomentsUploader.shared
+    @Environment(AuthManager.self) private var auth
+
+    private var me: MomentAuthorDTO? {
+        guard case let .signedIn(user) = auth.state else { return nil }
+        return MomentAuthorDTO(me: user)
+    }
 
     var body: some View {
         // Zoomed far out, the satellite globe you can turn, as today's Pulse and Moments maps (`MapGlobe`; founder,
@@ -329,6 +379,27 @@ struct ReinventedPulseMap: View {
             ForEach(model.groups) { group in
                 Annotation("", coordinate: group.lead.coordinate, anchor: .bottom) {
                     pin(group)
+                }
+            }
+            if !model.atlas {
+                ForEach(
+                    uploads.postings.filter {
+                        !$0.noLocation && uploads.showsPin($0) && !($0.phase == .live && $0.momentId.map(model.containsMoment) == true)
+                    }
+                ) { posting in
+                    Annotation(
+                        "",
+                        coordinate: CLLocationCoordinate2D(latitude: posting.latitude, longitude: posting.longitude),
+                        anchor: MomentRingPin.anchor
+                    ) {
+                        MomentsPostingPinButton(
+                            posting: posting,
+                            me: me,
+                            onRetry: uploads.retry,
+                            onDiscard: uploads.discard
+                        ).accessibilityIdentifier("reinventedPulse.posting")
+                    }
+                    .annotationTitles(.hidden)
                 }
             }
             ReinventedBeamsContent(beams: model.atlas ? [] : ReinventedLivingMap.shared.beams, night: ReinventedLivingMap.shared.night)
@@ -359,7 +430,8 @@ struct ReinventedPulseMap: View {
 
     @ViewBuilder
     private func pin(_ group: ReinventedPinGroup) -> some View {
-        let drawn = ReinventedMapPin(lead: group, focused: model.focused == group.id, pictures: model.picturing.contains(group.id))
+        let lit = model.focused == group.id || group.lead.matches(spotlight: model.spotlightId)
+        let drawn = ReinventedMapPin(lead: group, focused: lit, pictures: model.picturing.contains(group.id))
         if group.count > 1 {
             drawn
                 .scaleEffect(group.clusterScale, anchor: .bottom)

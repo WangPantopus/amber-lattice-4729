@@ -63,6 +63,10 @@ export function openMagicTaskComposer(): void {
  */
 export interface FeedPostCreatedDetail {
   lists: 'close' | 'around' | null;
+  /** The new post's id and displayed point (when it has a location), so the map can bring it into view and spotlight it. */
+  postId?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 /** Which of the new Pulse's lists a new post is in, from where the server sent it. */

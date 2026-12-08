@@ -32,7 +32,9 @@ import app.pantopus.android.data.api.models.reinvented.ReinventedListItemDto
 import app.pantopus.android.data.api.models.reinvented.ReinventedListResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.posts.PostsRepository
+import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.data.pulse.ReinventedRepository
@@ -90,6 +92,8 @@ class ReinventedFollowViewModel
     constructor(
         private val repository: ReinventedRepository,
         posts: PostsRepository,
+        private val moments: MomentsRepository,
+        private val postsRefresh: PulsePostsRefreshNotifier,
         private val auth: AuthRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow(ReinventedFollowState())
@@ -150,6 +154,22 @@ class ReinventedFollowViewModel
 
         /** The first page of each area read in this visit, by area, chip and filters. */
         private val kept = LinkedHashMap<String, ReinventedListResponse>()
+
+        init {
+            viewModelScope.launch {
+                moments.changes.collect {
+                    kept.clear()
+                    if (on) refresh()
+                }
+            }
+            // A new post only (`ticks` also fires for each reaction and save on a post's page).
+            viewModelScope.launch {
+                postsRefresh.created.collect {
+                    kept.clear()
+                    if (on) refresh()
+                }
+            }
+        }
 
         fun dismissToast() {
             _toast.value = null

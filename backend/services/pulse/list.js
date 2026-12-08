@@ -512,7 +512,7 @@ async function listPage(userId, {
   studioInBox?.catch(() => {});
   // The Moments are read when the chip shows them, or on the first page to say whether `live` has any.
   const shownRead = shape.moments || firstPage
-    ? withKept(store.shownInBox(userId, boxAround(place.latitude, place.longitude, reachM)),
+    ? withKept(store.shownInBox(userId, boxAround(place.latitude, place.longitude, reachM), null, { allowWide: true }),
       store.shownKept(userId, { box: boxAround(place.latitude, place.longitude, reachM) })).then((entries) => entries
       .map((entry) => {
         const meters = haversineMeters(place.latitude, place.longitude, entry.point.latitude, entry.point.longitude);
@@ -650,6 +650,20 @@ function postPasses(post, { shape, filtered, chip }) {
   return chip === 'all' || inChip(chip, post);
 }
 
+/**
+ * Of more posts than the map draws (MAP_CAP), the ones it keeps: map.js's own pick (balanceMarks: Heads-ups and the
+ * reader's own first, then spread over the box), from the map's order (Heads-ups, then newest), so no row lacks its pin.
+ */
+function keptByMap(posts, box, userId) {
+  // eslint-disable-next-line global-require
+  const { balanceMarks } = require('./map');
+  const marks = posts.map((post) => ({
+    id: post.id, latitude: post.latitude, longitude: post.longitude, heads_up: post.post_type === 'alert', post,
+    ms: Date.parse(post.created_at || '') || 0,
+  })).sort((a, b) => Number(b.heads_up) - Number(a.heads_up) || b.ms - a.ms);
+  return balanceMarks(marks, box, MAP_CAP, userId).map((mark) => mark.post);
+}
+
 function inBox(point, box) {
   return point && point.latitude != null && point.longitude != null
     && point.latitude >= box.south && point.latitude <= box.north && point.longitude >= box.west && point.longitude <= box.east;
@@ -703,7 +717,7 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   // With the time row (`time`), as the map draws them: the live ones, then the kept ones that ended (a live kept one is
   // a ring on the map).
   const keptRead = store.shownKept(userId, { box });
-  const momentsRead = withKept(store.shownInBox(userId, box), filters?.time
+  const momentsRead = withKept(store.shownInBox(userId, box, null, { allowWide: true }), filters?.time
     ? keptRead.then((kept) => kept.filter((entry) => store.momentState(entry.row) === 'ended')) : keptRead);
   // The page's Moments are among the `limit` nearest Moments after the cursor: they are made ready as soon as the
   // Moments are read, beside the posts' read, not after it (the opening time, as 6a's prepare).
@@ -717,22 +731,29 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   });
   const readyRead = prepare(userId, placedMomentsRead.then(({ listed }) => listed
     .filter((item) => afterKey(item.key, from?.key ?? null)).slice(0, limit)));
-  const [posts, { placed: placedMoments, listed }, filtered] = await Promise.all([
-    // Tonight and This weekend on the time row keep only events: only events are read then, as the map reads them.
-    feedService.getMapFeed({
-      userId, surface: 'place', ...box, limit: MAP_CAP,
-      ...(filtersOf.FORWARD_TIMES.includes(filters?.time) ? { postType: 'event' } : {}),
-      // With the time row, read from before its start (Today's midnight is the place's own, never more than a day
-      // back; two days hold it anywhere): the filters' own time test below is the rule, this only spares older posts.
-      ...(BOX_READ_BACK_MS[filters?.time] ? { createdAfter: new Date(Date.now() - BOX_READ_BACK_MS[filters.time]).toISOString() } : {}),
-    }),
+  const connectionsOnly = filters?.shared === 'connections';
+  const boxPostOpts = {
+    userId, ...box, limit: MAP_CAP, allowWide: true,
+    includePlace: !connectionsOnly, includeConnections: true,
+    ...(filtersOf.FORWARD_TIMES.includes(filters?.time) ? { postType: 'event' } : {}),
+    // With the time row, read from before its start (Today's midnight is the place's own, never more than a day
+    // back; two days hold it anywhere): the filters' own time test below is the rule, this only spares older posts.
+    ...(BOX_READ_BACK_MS[filters?.time] ? { createdAfter: new Date(Date.now() - BOX_READ_BACK_MS[filters.time]).toISOString() } : {}),
+  };
+  const [postFeed, { placed: placedMoments, listed }, filtered] = await Promise.all([
+    // Place + readable Connections posts in one shared enrichment pass, matching GET /api/reinvented/map.
+    feedService.getCombinedMapFeed(boxPostOpts),
     placedMomentsRead,
     filteredRead,
   ]);
+  const { posts, capped: postsCapped } = postFeed;
   const shape = filtered ? filtered.shape : CHIPS[chip];
   const placedPosts = posts.filter((post) => inBox(post, box));
+  // Place and Connections together can be more than the map draws: the list keeps the ones the map keeps.
+  const passing = placedPosts.filter((post) => postPasses(post, { shape, filtered, chip }));
+  const overCap = passing.length > MAP_CAP;
   const all = [
-    ...placedPosts.filter((post) => postPasses(post, { shape, filtered, chip })).map((post) => ({
+    ...(overCap ? keptByMap(passing, box, userId) : passing).map((post) => ({
       type: 'post', key: { d: distance(post), at: micros(post.created_at), id: post.id }, post,
     })),
     ...listed,
@@ -764,7 +785,7 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
     userId, reach: 'around', miles, chip, chipsRead, readyRead, place: null, bands, items, next, studioInBox, recentPasses,
     filters, endLine: BOX_END,
     extra: {
-      count: firstPage ? all.length : null, ...(firstPage && posts.length >= MAP_CAP ? { count_more: true } : {}),
+      count: firstPage ? all.length : null, ...(firstPage && (postsCapped || overCap) ? { count_more: true } : {}),
       ...(await noPlaceCountRead),
     },
   });
