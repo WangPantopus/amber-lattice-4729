@@ -1264,13 +1264,18 @@ async function handleChargeRefunded(charge) {
  * so nobody reads its notices.
  */
 async function payeeNoticeTarget(payment) {
-  const businessId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.business_user_id : null;
+  const businessId = payment.metadata?.type === 'invoice_payment' || isBusinessBooking(payment) ? payment.metadata.business_user_id : null;
   // A person paid by a person (money loop) reads their own notices, in their wallet.
   const personWay = ['person_request', 'person_pay'].includes(payment.metadata?.way_in);
   if (!businessId || payment.payee_id !== businessId || personWay) return { userId: payment.payee_id, walletLink: undefined };
   const { getBusinessPrimaryOwnerId } = require('../utils/businessPermissions');
   const ownerId = await getBusinessPrimaryOwnerId(businessId).catch(() => null);
   return { userId: ownerId || payment.payee_id, walletLink: `/app/businesses/${businessId}/dashboard?tab=payments` };
+}
+
+/** The booking a payment is for, or null. Like an invoice's, its dispute notices have no gig to name or open. */
+function bookingIdOf(payment) {
+  return payment.payment_type === 'booking_payment' ? payment.booking_id || payment.metadata?.booking_id || null : null;
 }
 
 async function handleDisputeCreated(dispute) {
@@ -1376,6 +1381,7 @@ async function handleDisputeCreated(dispute) {
 
   // An invoice payment has no gig, so its notices name the invoice.
   const invoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
+  const bookingId = bookingIdOf(payment);
 
   // Notify requester (payer)
   notifyDisputeCreated({
@@ -1384,6 +1390,7 @@ async function handleDisputeCreated(dispute) {
     gigTitle,
     role: 'requester',
     invoiceId,
+    bookingId,
   });
 
   // Notify provider (payee)
@@ -1394,6 +1401,7 @@ async function handleDisputeCreated(dispute) {
     gigTitle,
     role: 'provider',
     invoiceId,
+    bookingId,
     walletLink: payeeTarget.walletLink,
   });
 
@@ -1428,18 +1436,19 @@ async function handleDisputeCreated(dispute) {
         })
         .eq('id', payment.id);
 
-      // Notify the payer so a human is aware. An invoice payment has no gig: like the other dispute
-      // notices, this one names and opens the invoice (it opened /gigs/null).
+      // Notify the payer so a human is aware. An invoice or booking payment has no gig: like the other
+      // dispute notices, this one names and opens the invoice or the booking (it opened /gigs/null).
       await createNotification({
         userId: payment.payer_id,
         type: 'dispute_evidence_failed',
         title: 'Action may be needed on your dispute',
-        body: `A dispute was filed on your payment for ${invoiceId ? 'an invoice' : `"${gigTitle}"`}. Our team has been alerted, but you may want to check your email for any communication from your bank.`,
+        body: `A dispute was filed on your payment for ${invoiceId ? 'an invoice' : bookingId ? 'a booking' : `"${gigTitle}"`}. Our team has been alerted, but you may want to check your email for any communication from your bank.`,
         icon: '⚠️',
-        link: invoiceId ? `/app/invoice/${invoiceId}` : `/gigs/${payment.gig_id}`,
-        metadata: invoiceId
-          ? { payment_id: payment.id, dispute_id: dispute.id, invoice_id: invoiceId }
-          : { payment_id: payment.id, dispute_id: dispute.id, gig_id: payment.gig_id },
+        link: invoiceId ? `/app/invoice/${invoiceId}` : bookingId ? '/app/scheduling/my-bookings' : `/gigs/${payment.gig_id}`,
+        metadata: {
+          payment_id: payment.id, dispute_id: dispute.id,
+          ...(invoiceId ? { invoice_id: invoiceId } : bookingId ? { booking_id: bookingId } : { gig_id: payment.gig_id }),
+        },
       });
     } catch (fallbackErr) {
       logger.error('Failed to record dispute evidence fallback', {
@@ -1555,9 +1564,9 @@ async function handleDisputeClosed(dispute) {
 
     // Notify both parties — dispute won
     const wonInvoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
-    notifyDisputeResolved({ userId: payment.payer_id, gigId: payment.gig_id, gigTitle, won: false, invoiceId: wonInvoiceId });
+    notifyDisputeResolved({ userId: payment.payer_id, gigId: payment.gig_id, gigTitle, won: false, invoiceId: wonInvoiceId, bookingId: bookingIdOf(payment) });
     const wonPayeeTarget = await payeeNoticeTarget(payment);
-    notifyDisputeResolved({ userId: wonPayeeTarget.userId, gigId: payment.gig_id, gigTitle, won: true, invoiceId: wonInvoiceId, isProvider: true, walletLink: wonPayeeTarget.walletLink });
+    notifyDisputeResolved({ userId: wonPayeeTarget.userId, gigId: payment.gig_id, gigTitle, won: true, invoiceId: wonInvoiceId, bookingId: bookingIdOf(payment), isProvider: true, walletLink: wonPayeeTarget.walletLink });
 
   } else if (status === 'lost') {
     logger.error('Dispute LOST — funds are gone', {
@@ -1630,9 +1639,9 @@ async function handleDisputeClosed(dispute) {
 
     // Notify both parties — dispute lost
     const lostInvoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
-    notifyDisputeResolved({ userId: payment.payer_id, gigId: payment.gig_id, gigTitle, won: true, invoiceId: lostInvoiceId });
+    notifyDisputeResolved({ userId: payment.payer_id, gigId: payment.gig_id, gigTitle, won: true, invoiceId: lostInvoiceId, bookingId: bookingIdOf(payment) });
     const lostPayeeTarget = await payeeNoticeTarget(payment);
-    notifyDisputeResolved({ userId: lostPayeeTarget.userId, gigId: payment.gig_id, gigTitle, won: false, invoiceId: lostInvoiceId, isProvider: true, owedCents, collectedCents, walletLink: lostPayeeTarget.walletLink });
+    notifyDisputeResolved({ userId: lostPayeeTarget.userId, gigId: payment.gig_id, gigTitle, won: false, invoiceId: lostInvoiceId, bookingId: bookingIdOf(payment), isProvider: true, owedCents, collectedCents, walletLink: lostPayeeTarget.walletLink });
 
   } else {
     // warning_closed or other status

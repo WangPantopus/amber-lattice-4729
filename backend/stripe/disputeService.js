@@ -121,7 +121,7 @@ async function gatherBusinessEvidence(payment) {
   }
   if (payment.payment_type === 'booking_payment' && (payment.booking_id || payment.metadata?.booking_id)) {
     const { data: booking, error } = await supabaseAdmin.from('Booking')
-      .select('id, start_at, end_at, status, created_at, created_via, policy_snapshot, event_type_id, cancelled_at')
+      .select('id, start_at, end_at, status, created_at, created_via, policy_snapshot, event_type_id')
       .eq('id', payment.booking_id || payment.metadata.booking_id).maybeSingle();
     if (error) throw new Error(`Unable to load dispute booking: ${error.message}`);
     if (!booking) return null;
@@ -357,7 +357,6 @@ function buildStripeEvidence(evidence) {
       docParts.push('BOOKING RECORD');
       docParts.push(`Booked: ${new Date(bk.created_at).toISOString()} (${bk.created_via === 'in_app' ? 'in the Pantopus app' : 'through the business\'s booking link'}) by the signed-in customer`);
       docParts.push(`Appointment: ${new Date(bk.start_at).toISOString()} to ${new Date(bk.end_at).toISOString()}; status ${bk.status}`);
-      if (bk.cancelled_at) docParts.push(`Cancelled: ${new Date(bk.cancelled_at).toISOString()}`);
       const policy = bk.policy_snapshot || {};
       if (policy.refund_policy) docParts.push(`Cancellation terms shown at booking: refund policy "${policy.refund_policy}", free cancellation until ${policy.cancellation_window_min || 0} minutes before the start`);
     } else if (b.credit) {
