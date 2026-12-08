@@ -5,11 +5,12 @@
 // the apps draw as they are; and the bill for what is left, an ordinary invoice (Booking.balance_invoice_id).
 // ============================================================
 
+const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
-const { money, payerShortName, readByIds } = require('../businessMoney/shared');
+const { businessTimeZone, money, payerShortName, readByIds } = require('../businessMoney/shared');
 const { MIN_CARD_CENTS } = require('./schedulingPaymentsService');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
@@ -111,9 +112,26 @@ async function cancelText(booking) {
 
 // ── The bill for what is left ────────────────────────────────
 
+const isOwing = (booking, described) => described?.balance_state === 'not_billed' && ['confirmed', 'completed'].includes(booking.status);
+
 /** True when the business can bill what is left of this booking now. */
 function canCollect(booking, described) {
-  return described?.balance_state === 'not_billed' && ['confirmed', 'completed'].includes(booking.status) && Boolean(booking.invitee_user_id);
+  return isOwing(booking, described) && Boolean(booking.invitee_user_id);
+}
+
+/**
+ * What a pay-link would ask for, when the business can't bill what is left only because its guest has no account: for
+ * filling in the form the apps already have. Null when there is nothing to ask for, or this business has no pay-links.
+ * @returns {Promise<{ amount_cents: number, label: string }|null>} label: "Deep clean, Dec 14", what the payer reads
+ */
+async function payLinkFor(booking, described, serviceName) {
+  if (!isOwing(booking, described) || booking.invitee_user_id) return null;
+  const { PAY_LINK_MIN, PAY_LINK_MAX } = require('../businessMoney/payLinks');
+  const cents = described.balance_cents;
+  if (cents < PAY_LINK_MIN || cents > PAY_LINK_MAX) return null;
+  const [on, zone] = await Promise.all([isFeatureEnabled('business_pay_links', String(booking.owner_id)), businessTimeZone(booking.owner_id)]);
+  if (!on) return null;
+  return { amount_cents: cents, label: `${(serviceName || 'Visit').slice(0, 200)}, ${DateTime.fromISO(booking.start_at, { zone }).toFormat('LLL d')}` };
 }
 
 /** Puts the bill on its booking, in place of none or a cancelled one, while it stands. Answers the id of the bill it has. */
@@ -301,4 +319,4 @@ async function remindToCollect(booking) {
   }
 }
 
-module.exports = { moneyFor, priceOf, cancelText, canCollect, collectBalance, settleBillOnCancel, saleOfBill, remindToCollect };
+module.exports = { moneyFor, priceOf, cancelText, canCollect, payLinkFor, collectBalance, settleBillOnCancel, saleOfBill, remindToCollect };

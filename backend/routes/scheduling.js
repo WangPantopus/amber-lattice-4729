@@ -22,7 +22,7 @@ const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
 const availabilityService = require('../services/scheduling/availabilityService');
 const { customerAddress, describeBookings, forTeam, withoutAddress } = require('../services/scheduling/bookingPlace');
-const { moneyFor, cancelText, canCollect, collectBalance } = require('../services/scheduling/bookingMoney');
+const { moneyFor, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
 const { hostBookingLink } = require('../services/scheduling/bookingNotifyService');
@@ -731,12 +731,14 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     business ? seen.then((rows) => describeBookings(rows, { viewer: 'business' })) : null,
   ]);
   const owed = money?.get(booking.id) || null;
+  const payLink = canBill ? await payLinkFor(booking, owed, et?.name) : null;
   res.json({
     booking: shown, attendees: attendees || [], eventType: et || null,
     ...(business ? {
       money: owed,
       ...described.get(booking.id),
-      actions: { ...bookingActions(booking, canChange), collect_balance: canBill && canCollect(booking, owed) },
+      actions: { ...bookingActions(booking, canChange), collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
+      pay_link: payLink,
       cancel_text: canChange ? cancelling : null,
     } : {}),
   });
