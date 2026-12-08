@@ -72,9 +72,9 @@ class InviteeConfirmViewModel
 
         private val paysNow: Boolean get() = (args?.eventType?.payNowCents ?: 0) > 0
 
-        /** A time was picked. Another one picked later keeps what the person already typed. */
+        /** A time was picked. Another one (or this one again, once it was let go) keeps what the person already typed. */
         fun start(newArgs: InviteeConfirmArgs) {
-            if (args == newArgs) return
+            if (args == newArgs && !_state.value.holdExpired) return
             val typed = _state.value.values.takeIf { args != null }
             args = newArgs
             _state.value =
