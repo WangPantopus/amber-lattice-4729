@@ -75,13 +75,15 @@ function businessAuthorIdOf(row) {
  * Rolling 24-hour count of business-authored Moments at one storefront location.
  * Video series parts sharing `series.id` count as 1 Moment.
  */
-async function getDailyCapForLocation(locationId, excludeSeriesId = null) {
+async function getDailyCapForLocation(businessUserId, locationId, excludeSeriesId = null) {
   const sinceIso = new Date(Date.now() - DAY_MS).toISOString();
   const { data, error } = await supabaseAdmin
     .from('Post')
     .select('id, created_at, post_metadata')
     .eq('is_story', true)
     .eq('post_as', 'business')
+    // The location's business: the count's index (idx_post_business_moment_cap) starts with it.
+    .eq('business_author_id', businessUserId)
     // One its team deleted doesn't count; one that ended does (the 6-hour ones are archived within the day).
     .or('archive_reason.is.null,archive_reason.neq.manual')
     .eq('post_metadata->moment->business->>location_id', String(locationId))
@@ -323,7 +325,7 @@ async function listEligibleBusinessesForMoments(actorUserId) {
 
     const locationsWithCaps = await Promise.all(eligibleLocs.map(async (loc) => {
       const pt = parsePostGISPoint(loc.location);
-      const dailyCap = await getDailyCapForLocation(loc.id);
+      const dailyCap = await getDailyCapForLocation(bizId, loc.id);
       return {
         id: loc.id,
         label: loc.label || 'Main',
@@ -474,7 +476,7 @@ async function placePreviewForBusiness({
   ]);
 
   const [dailyCap, actionChoices, weather] = await Promise.all([
-    getDailyCapForLocation(location.id),
+    getDailyCapForLocation(businessUserId, location.id),
     getActionChoices(businessUserId, availableTypes),
     weatherRequested && weatherReader ? weatherReader(point.latitude, point.longitude).catch(() => null) : null,
   ]);
@@ -513,6 +515,27 @@ async function placePreviewForBusiness({
   };
 }
 
+/** Refuses a later part of a video that isn't one of a video this business is posting at this storefront. */
+async function checkSeriesPart(businessUserId, locationId, series) {
+  // eslint-disable-next-line global-require
+  const { MAX_PARTS, PARTS_WINDOW_MS } = require('./momentStore');
+  const { data: parts, error } = await supabaseAdmin.from('Post').select('id, series:post_metadata->moment->series')
+    .eq('is_story', true)
+    .eq('post_as', 'business')
+    .eq('business_author_id', businessUserId)
+    .eq('post_metadata->moment->business->>location_id', String(locationId))
+    .eq('post_metadata->moment->series->>id', series.id)
+    // Not after its first part was deleted.
+    .is('archived_at', null)
+    .gte('created_at', new Date(Date.now() - PARTS_WINDOW_MS).toISOString())
+    .limit(MAX_PARTS * 2);
+  if (error) throw new Error(`Failed to read the video's parts: ${error.message}`);
+  const made = (parts || []).map((part) => Number(part.series?.index));
+  if (!made.includes(1) || made.includes(series.index) || made.length >= MAX_PARTS) {
+    throw fail(400, 'MOMENT_INVALID', 'This part does not belong to a video being posted.');
+  }
+}
+
 /**
  * Validate and prepare all storefront, privacy, cap, and action fields for
  * `POST /api/moments` with `post_as === 'business'`.
@@ -547,8 +570,13 @@ async function prepareBusinessMomentCreate({ actorUser, body }) {
 
   // Check rolling 24h cap (max 2 per storefront location; multi-part video series counts as 1).
   const seriesId = body.series?.id || null;
-  const dailyCap = await getDailyCapForLocation(location.id, seriesId);
-  if (!(body.series && body.series.index > 1) && dailyCap.used >= DAILY_CAP_PER_LOCATION) {
+  const dailyCap = await getDailyCapForLocation(businessUserId, location.id, seriesId);
+  if (body.series && body.series.index > 1) {
+    // A later part of a video posted in parts counts with its first part, so it must be one: the first part made by
+    // this business at this storefront a little while ago, this part not made yet, and room left (as a person's parts
+    // are checked, momentStore.checkPostingRules). Without that, any video sent as "part 2" went past the cap.
+    await checkSeriesPart(businessUserId, location.id, body.series);
+  } else if (dailyCap.used >= DAILY_CAP_PER_LOCATION) {
     throw fail(
       429,
       'BUSINESS_MOMENT_DAILY_CAP',
