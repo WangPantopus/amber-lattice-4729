@@ -1,7 +1,7 @@
 // ============================================================
 // REVIEW ROUTES
-// Create and read reviews: of a person or business after a completed gig, and of a business after a paid invoice or a
-// completed booking (services/businessReviews.js)
+// Create and read reviews: of a person or business after a completed gig, and of a business after a paid invoice, a
+// completed booking or a finished quote (services/businessReviews.js)
 // ============================================================
 
 const express = require('express');
@@ -28,7 +28,8 @@ const createReviewSchema = Joi.object({
   gig_id: Joi.string().uuid(),
   invoice_id: Joi.string().uuid(),
   booking_id: Joi.string().uuid(),
-  // Who a task's review is about; a business's is whoever sent the invoice or holds the booking.
+  quote_id: Joi.string().uuid(),
+  // Who a task's review is about; a business's is whoever sent the invoice or quote, or holds the booking.
   reviewee_id: Joi.string().uuid().when('gig_id', { is: Joi.exist(), then: Joi.required() }),
   rating: Joi.number().integer().min(1).max(5).required(),
   comment: Joi.string().max(2000).allow('', null),
@@ -45,8 +46,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * POST /api/reviews
- * Leave a review: with `gig_id`, for someone after a completed gig (below); with `invoice_id` or `booking_id`, for the
- * business that was paid or visited (services/businessReviews.js).
+ * Leave a review: with `gig_id`, for someone after a completed gig (below); with `invoice_id`, `booking_id` or
+ * `quote_id`, for the business that was paid, visited or did the job (services/businessReviews.js).
  * Rules for a gig:
  *   - The gig must be in 'completed' status
  *   - Reviewer must be gig owner OR accepted worker

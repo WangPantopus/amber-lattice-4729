@@ -186,7 +186,8 @@ function cardFromRow(row, role, now = Date.now()) {
       bill: staff && row.can_bill && state === 'accepted' && balanceState === 'not_billed',
       done: staff && row.can_quote && state === 'accepted' && balanceState === 'none',
       add_to_calendar: state === 'accepted' && Date.parse(quote.start_at) > now,
-      review: open && role === 'customer' && state === 'done',
+      // Only while the customer can really post one (can_review_job); a business's own block doesn't stop it.
+      review: role === 'customer' && state === 'done' && row.can_review === true,
     },
   };
 }
