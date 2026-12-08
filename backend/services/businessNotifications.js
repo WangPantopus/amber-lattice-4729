@@ -12,6 +12,7 @@
  * callers never fail a user action over a notification lookup error.
  */
 
+const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { getTeamMembersWithPermissions } = require('../utils/businessPermissions');
 const notificationService = require('./notificationService');
@@ -25,7 +26,8 @@ const notificationService = require('./notificationService');
  * @param {string[]} opts.permissions - IAM permissions eligible to receive this notice (e.g. ['pulse.reply'])
  * @param {string|null} [opts.excludeUserId] - Optional actor user ID to exclude (never notify the sender)
  * @param {string} opts.type - Notification type (e.g. 'comment_replied')
- * @param {string} opts.title - Notification title
+ * @param {string|((businessName: string) => string)} opts.title - Notification title. A function is given the business's
+ *   name: "your comment" reads as the member's own, and they may be on several teams.
  * @param {string|null} [opts.body] - Notification body
  * @param {string} [opts.icon] - Emoji icon
  * @param {string|null} [opts.link] - In-app link
@@ -60,12 +62,18 @@ async function notifyBusinessTeam(businessUserId, {
 
     if (uniqueRecipients.length === 0) return [];
 
+    let shownTitle = title;
+    if (typeof title === 'function') {
+      const { data: business } = await supabaseAdmin.from('User').select('name').eq('id', businessUserId).maybeSingle();
+      shownTitle = title(business?.name || 'your business');
+    }
+
     const results = await Promise.all(uniqueRecipients.map(async (recipientId) => {
       try {
         await notificationService.createNotification({
           userId: recipientId,
           type,
-          title,
+          title: shownTitle,
           body,
           icon,
           link,

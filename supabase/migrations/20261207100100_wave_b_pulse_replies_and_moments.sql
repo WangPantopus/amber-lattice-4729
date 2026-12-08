@@ -55,6 +55,11 @@ CREATE INDEX IF NOT EXISTS idx_post_comment_business_post
   WHERE identity_context_type = 'business'
     AND is_deleted = false;
 
+-- A business's inbox finds the replies that mention it (mentioned_business_ids, written since Wave B).
+CREATE INDEX IF NOT EXISTS idx_post_comment_mentioned_businesses
+  ON public."PostComment" USING gin (mentioned_business_ids)
+  WHERE is_deleted = false;
+
 COMMENT ON COLUMN public."PostComment".actor_user_id IS 'Wave B: acting staff member for a business reply. Internal audit/retry only; never returned to viewers.';
 COMMENT ON COLUMN public."PostComment".reply_basis IS 'Wave B: eligibility basis for a business Pulse reply (mention | place_tag | organic_match | thread_followup).';
 COMMENT ON COLUMN public."PostComment".attachment IS 'Wave B: optional single action attachment reference on a business reply, hydrated server-side on read.';
@@ -225,7 +230,8 @@ BEGIN
     FROM public."Post"
     WHERE is_story = true
       AND post_as = 'business'::public.post_as_type
-      AND archived_at IS NULL
+      -- One its team deleted doesn't count; one that ended does (the 6-hour ones are archived within the day).
+      AND archive_reason IS DISTINCT FROM 'manual'::public.archive_reason
       AND (post_metadata->'moment'->'business'->>'location_id') = v_loc_id
       AND created_at >= clock_timestamp() - interval '24 hours'
       AND (v_series_id IS NULL OR (post_metadata->'moment'->'series'->>'id') IS DISTINCT FROM v_series_id);
