@@ -298,14 +298,15 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   // A person's name never goes on the payer's card statement.
   const suffix = person ? null : statementSuffix(businessName);
   const prior = invoice.stripe_payment_intent_id || 'first';
-  // The bill for what a booking's deposit left (Wave C) is one sale with it: priced as a booking, for who brought them then.
-  const booked = way === 'invoice' && !invoice.quote_id ? await require('../scheduling/bookingMoney').saleOfBill(invoice.id) : null;
-  const saleBasis = booked?.basis || basis;
   // Each payment this payer started for this invoice counts: one that was let go (a lost claim, an expired hold) is
   // never handed back by Stripe's idempotency for the next try, while two identical taps at once still share one.
-  const { count: attempts, error: attemptsError } = await supabaseAdmin.from('Payment')
-    .select('id', { count: 'exact', head: true }).eq('payer_id', viewer.id).eq('metadata->>invoice_id', invoice.id);
+  const [{ count: attempts, error: attemptsError }, booked] = await Promise.all([
+    supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }).eq('payer_id', viewer.id).eq('metadata->>invoice_id', invoice.id),
+    // The bill for what a booking's deposit left (Wave C) is one sale with it: priced as a booking, for who brought them then.
+    way === 'invoice' && !invoice.quote_id ? require('../scheduling/bookingMoney').saleOfBill(invoice.id) : null,
+  ]);
   if (attemptsError) throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
+  const saleBasis = booked?.basis || basis;
   const made = await svc.createPaymentIntentForGig({
     payerId: viewer.id,
     payeeId,

@@ -22,10 +22,10 @@ const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
 const availabilityService = require('../services/scheduling/availabilityService');
 const { customerAddress, describeBookings, forTeam, withoutAddress } = require('../services/scheduling/bookingPlace');
-const { moneyFor, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
+const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
-const { hostBookingLink } = require('../services/scheduling/bookingNotifyService');
+const { businessNameOf, hostBookingLink } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
@@ -651,8 +651,11 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
   if (error) throw error;
   const bookings = await forTeam(data || [], req.user.id, runsBookings);
   if (ownerType !== 'business' || !schedulingOn()) return res.json({ bookings });
-  const [money, described] = await Promise.all([moneyFor(bookings, 'business'), describeBookings(bookings, { viewer: 'business' })]);
-  res.json({ bookings: bookings.map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id) })) });
+  // The pending list is what needs the business's yes: not a booking still waiting to be paid for.
+  const [money, described, waiting] = await Promise.all([
+    moneyShown(bookings, 'business'), describeBookings(bookings, { viewer: 'business' }), status === 'pending' ? waitingToBePaid(bookings) : new Set(),
+  ]);
+  res.json({ bookings: bookings.filter((b) => !waiting.has(b.id)).map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id) })) });
 }));
 
 // Stats card for the Scheduling Hub / Summary Card. Registered BEFORE /bookings/:id so 'summary'
@@ -720,15 +723,20 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   const business = booking.owner_type === 'business' && schedulingOn();
   const changing = booking.owner_type === 'business' ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : Promise.resolve(false);
   const seen = changing.then((canChange) => forTeam([booking], req.user.id, canChange));
-  const [{ data: attendees }, { data: et }, money, canChange, cancelling, canBill, [shown], described] = await Promise.all([
+  const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode' : 'id, name, location_mode')
+    .eq('id', booking.event_type_id).maybeSingle()).data;
+  const type = readType();
+  const [{ data: attendees }, et, money, canChange, cancelling, canBill, [shown], described, waiting, others] = await Promise.all([
     supabaseAdmin.from('BookingAttendee').select('*').eq('booking_id', booking.id),
-    supabaseAdmin.from('EventType').select('id, name, location_mode').eq('id', booking.event_type_id).maybeSingle(),
-    business ? moneyFor([booking], 'business') : null,
+    type,
+    business ? moneyShown([booking], 'business') : null,
     changing,
     business ? cancelText(booking) : null,
     business ? canManageOwner('business', booking.owner_id, req.user.id, 'finance.manage') : false,
     seen,
     business ? seen.then((rows) => describeBookings(rows, { viewer: 'business' })) : null,
+    business ? waitingToBePaid([booking]) : null,
+    business ? type.then((eventType) => bookingService.canReassign(booking, eventType)) : null,
   ]);
   const owed = money?.get(booking.id) || null;
   const payLink = canBill ? await payLinkFor(booking, owed, et?.name) : null;
@@ -737,23 +745,26 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     ...(business ? {
       money: owed,
       ...described.get(booking.id),
-      actions: { ...bookingActions(booking, canChange), collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
+      actions: { ...bookingActions(booking, { canChange, waiting: waiting.has(booking.id), others }), collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
       pay_link: payLink,
       cancel_text: canChange ? cancelling : null,
     } : {}),
   });
 }));
 
-/** What this person can do with a business's booking now: a button each, or none. */
-function bookingActions(booking, canChange) {
+/**
+ * What this person can do with a business's booking now: a button each, or none. One still `waiting` to be paid for needs
+ * nobody's yes; it can be cancelled. `others`: someone else could take it.
+ */
+function bookingActions(booking, { canChange, waiting, others }) {
   const started = Date.parse(booking.start_at) <= Date.now();
   const is = (...statuses) => canChange && statuses.includes(booking.status);
   return {
-    approve: is('pending'),
-    decline: is('pending'),
-    cancel: is('confirmed') && !started,
+    approve: is('pending') && !waiting,
+    decline: is('pending') && !waiting,
+    cancel: (is('confirmed') && !started) || (is('pending') && waiting),
     reschedule: is('pending', 'confirmed') && !started,
-    reassign: is('pending', 'confirmed') && !started,
+    reassign: is('pending', 'confirmed') && !started && others,
     complete: is('confirmed') && started,
     no_show: is('confirmed', 'completed') && started,
   };
@@ -776,7 +787,7 @@ router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
     excludeBookingId: booking.id,
     hostUserId: booking.host_user_id,
   });
-  res.json({ slots: slots.map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })) });
+  res.json({ slots: bookingService.otherTimes(booking, slots).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })) });
 }));
 
 const manualBookingSchema = Joi.object({
@@ -791,6 +802,7 @@ const manualBookingSchema = Joi.object({
   invitee_timezone: Joi.string().max(64).allow('', null),
   intake_answers: Joi.object().unknown(true).default({}),
   address: Joi.string().allow('', null), // the customer's, for a business's service done there
+  from_booking_id: Joi.string().uuid().allow(null), // the business's earlier booking this books again: its customer's account comes with it
 });
 
 // A business's service as its own team books it for someone: confirmed at once, since nobody approves their own booking,
@@ -806,11 +818,14 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
     return res.status(403).json({ error: 'OWNER_MISMATCH' });
   }
   try {
+    const account = await bookingService.accountToRebook(et, { fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, actorId: req.user.id });
+    await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
     const result = await bookingService.createBooking({
       eventType: bookedByHand(et),
       startIso: req.body.start_at,
       durationMin: req.body.duration_min,
       invitee: {
+        user_id: account,
         name: req.body.invitee_name,
         email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null,
         phone: req.body.invitee_phone,
@@ -1603,14 +1618,21 @@ router.get('/my-bookings', asyncHandler(async (req, res) => {
     const { data: pages } = await supabaseAdmin.from('BookingPage').select('id, slug, is_live').in('id', pageIds);
     for (const p of pages || []) if (p.is_live) liveSlugs.set(p.id, p.slug);
   }
-  const [money, described] = schedulingOn()
-    ? await Promise.all([moneyFor(merged, 'customer'), describeBookings(merged, { viewer: 'customer', viewerId: req.user.id })]) : [];
+  const [money, described, blocked] = schedulingOn()
+    ? await Promise.all([moneyShown(merged, 'customer'), describeBookings(merged, { viewer: 'customer', viewerId: req.user.id }), blocksOf(req.user.id, merged)]) : [];
   res.json({ bookings: merged.map((b) => ({
     ...customerBookingView(b, req.user.id),
-    page_slug: liveSlugs.get(b.page_id) || null,
+    page_slug: blocked?.(b) ? null : liveSlugs.get(b.page_id) || null,
     ...(money && b.owner_type === 'business' ? { money: money.get(b.id) || null, ...described.get(b.id) } : {}),
   })) });
 }));
+
+/** Whether each of someone's bookings is with a business across a block, which can't be booked again. Unread, none can. */
+async function blocksOf(userId, bookings) {
+  if (!bookings.some((b) => b.owner_type === 'business')) return () => false;
+  const ids = await require('../services/blockService').blockedUserIds(userId).catch(() => null);
+  return (b) => b.owner_type === 'business' && (!ids || ids.has(b.owner_id));
+}
 
 // Opens one of them on this device: its manage link. Someone else's booking and none at all are answered the same.
 router.post('/my-bookings/:id/manage', requireSchedulingOn, asyncHandler(async (req, res) => {
@@ -1632,11 +1654,18 @@ const loadBookingToEdit = asyncHandler(async (req, _res, next) => {
 router.post('/bookings/:id/nudge', requireSchedulingOn, validate(Joi.object({ message: Joi.string().max(1000).allow('', null) })), loadBookingToEdit, bookingNudgeLimiter, asyncHandler(async (req, res) => {
   const { booking } = req;
   const fixed = 'A reminder about your upcoming booking.';
+  try {
+    await bookingService.assertNoBlock(booking, booking.invitee_user_id, "You can't message this person.", req.user.id);
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    return res.status(err.statusCode).json({ error: err.code, message: err.message });
+  }
   if (booking.invitee_user_id) {
     // The host detail is owner-only; the invitee's destination is My bookings.
     const link = booking.invitee_user_id === booking.host_user_id
       ? hostBookingLink(booking) : '/app/scheduling/my-bookings';
-    await notificationService.createNotification({ userId: booking.invitee_user_id, type: 'booking_nudge', title: 'A note about your booking', body: req.body.message || fixed, icon: '📅', link, metadata: { booking_id: booking.id }, context: 'personal' });
+    const from = await businessNameOf(booking);
+    await notificationService.createNotification({ userId: booking.invitee_user_id, type: 'booking_nudge', title: from ? `A note from ${from} about your booking` : 'A note about your booking', body: req.body.message || fixed, icon: '📅', link, metadata: { booking_id: booking.id }, context: 'personal' });
   } else if (booking.invitee_email) {
     await emailService.sendEmail({ to: booking.invitee_email, subject: 'A note about your booking', html: `<p>${fixed}</p>` });
   }
@@ -1683,14 +1712,17 @@ const recurringSchema = Joi.object({
   invitee_email: Joi.string().email().max(320).allow('', null),
   invitee_timezone: Joi.string().max(64).allow('', null),
   address: Joi.string().allow('', null), // as for one booking
+  from_booking_id: Joi.string().uuid().allow(null),
 });
 router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et || et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
   try {
+    const account = await bookingService.accountToRebook(et, { fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, actorId: req.user.id });
+    await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
     const result = await bookingService.createRecurringBookings({
       eventType: bookedByHand(et), sessions: req.body.sessions,
-      invitee: { name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null, timezone: req.body.invitee_timezone },
+      invitee: { user_id: account, name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null, timezone: req.body.invitee_timezone },
       createdVia: 'manual', actorUserId: req.user.id, address: customerAddress(et, req.body.address, { required: false }),
     });
     res.status(201).json(result);

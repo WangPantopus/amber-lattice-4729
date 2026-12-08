@@ -23,6 +23,9 @@ const CHARGED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pendin
 const HELD = new Set(['authorized', 'capture_pending']);
 const UNPAID = ['sent', 'viewed', 'overdue'];
 
+/** True when a payment's card is held, or was charged. */
+const isHeldOrCharged = (payment) => HELD.has(payment?.payment_status) || CHARGED.has(payment?.payment_status);
+
 /** The booking's whole price, as it was when it was booked. */
 const priceOf = (booking) => booking.policy_snapshot?.total_cents ?? booking.policy_snapshot?.price_cents ?? 0;
 
@@ -95,6 +98,32 @@ async function moneyFor(bookings, viewer) {
     if (found) out.set(b.id, found);
   }
   return out;
+}
+
+/** moneyFor, to show beside the bookings: when it can't be read they are shown without it. */
+async function moneyShown(bookings, viewer) {
+  try {
+    return await moneyFor(bookings, viewer);
+  } catch (err) {
+    logger.warn('[bookingMoney] bookings shown without their money', { error: err.message });
+    return new Map();
+  }
+}
+
+/**
+ * Of these bookings, a business's that only wait for their customer to pay: nothing needs the business's yes yet. A Set of
+ * ids; none when it can't be read, and approving one is refused all the same.
+ */
+async function waitingToBePaid(bookings) {
+  const open = (bookings || []).filter((b) => b.owner_type === 'business' && b.status === 'pending' && !b.package_credit_id && !b.cohost_of_booking_id);
+  try {
+    const found = await readByIds(open.map((b) => b.payment_id), (ids) => supabaseAdmin.from('Payment').select('id, payment_status').in('id', ids));
+    const taken = new Set(found.filter(isHeldOrCharged).map((p) => p.id));
+    return new Set(open.filter((b) => (b.payment_id ? !taken.has(b.payment_id) : b.policy_snapshot?.price_cents > 0)).map((b) => b.id));
+  } catch (err) {
+    logger.warn('[bookingMoney] unread whether bookings are paid for', { error: err.message });
+    return new Set();
+  }
 }
 
 /**
@@ -269,12 +298,13 @@ async function payLinkBill({ businessId, bookingId }) {
  * A booking was cancelled: nobody owes for it. Its unpaid bill is cancelled. A paid one is given back when the business
  * cancelled (`byOwner`); a customer who paid for the visit and then cancels is the business's to settle. Never fails the
  * cancel: a refund that can't be made (already paid out, Stripe down) is put to whoever handles the business's money.
+ * @returns {Promise<number>} the cents this gives back to the booking's customer; 0 when none, or someone else had paid
  */
 async function settleBillOnCancel(booking, { byOwner = false, actorId = null } = {}) {
-  if (!booking?.balance_invoice_id) return;
+  if (!booking?.balance_invoice_id) return 0;
   const id = booking.balance_invoice_id;
   try {
-    let { data: bill, error } = await supabaseAdmin.from('BusinessInvoice').select('status, payment_id, total_cents, refunded_cents').eq('id', id).maybeSingle();
+    let { data: bill, error } = await supabaseAdmin.from('BusinessInvoice').select('status, payment_id, total_cents, refunded_cents, recipient_user_id').eq('id', id).maybeSingle();
     if (error || !bill) throw error || new Error('bill not found');
     // Stripe says first whether it was just paid.
     if (UNPAID.includes(bill.status) && bill.payment_id && (await invoicePayments().finalize(id, { source: 'void_check' })).outcome === 'paid') {
@@ -283,20 +313,21 @@ async function settleBillOnCancel(booking, { byOwner = false, actorId = null } =
     if (UNPAID.includes(bill.status)) {
       const { data: voided, error: voidError } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void', checkout_hold_until: null }).eq('id', id).in('status', UNPAID).select('payment_id');
       if (voidError) throw voidError;
-      if (!voided.length) return;
+      if (!voided.length) return 0;
       await require('../invoiceBills').onInvoiceVoid(id);
       // A payment under way is let go; one that lands anyway is given back in full.
       if (voided[0].payment_id) await invoicePayments().finalize(id, { paymentId: voided[0].payment_id, source: 'void' });
-      return;
+      return 0;
     }
-    if (bill.status !== 'paid' || !byOwner || !bill.payment_id) return;
+    if (bill.status !== 'paid' || !byOwner || !bill.payment_id) return 0;
     try {
       await require('../businessMoney/refunds').refundBusinessPayment({
         businessId: booking.owner_id, paymentId: bill.payment_id, reason: 'other', note: 'The booking was cancelled',
         clientRequestId: invoicePayments().uuidFrom(`booking-cancel:${booking.id}`), actorId,
       });
+      return booking.invitee_user_id && bill.recipient_user_id === booking.invitee_user_id ? bill.total_cents - (bill.refunded_cents || 0) : 0;
     } catch (err) {
-      if (err.code === 'refunded') return;
+      if (err.code === 'refunded') return 0;
       logger.warn('[bookingMoney] paid bill not refunded with its cancel', { bookingId: booking.id, invoiceId: id, code: err.code });
       await tellMoneyPeople(booking, {
         key: 'booking-refund',
@@ -308,6 +339,7 @@ async function settleBillOnCancel(booking, { byOwner = false, actorId = null } =
   } catch (err) {
     logger.error('[bookingMoney] bill not settled with its cancel', { bookingId: booking.id, invoiceId: id, error: err.message });
   }
+  return 0;
 }
 
 /** A notice to whoever handles the business's money (finance.manage), once for each booking and kind. */
@@ -330,11 +362,13 @@ async function tellMoneyPeople(booking, { key, title, body, link, amountCents = 
 /**
  * How the rest of a deposit's price is priced when it is paid: as the booking was, for who brought the guest then.
  * Otherwise a small deposit would buy the rest an invoice's lower rate. Null for any other invoice, a booking's with
- * nothing paid online included: that one costs what the same invoice sent by hand would.
+ * nothing paid online included: that one costs what the same invoice sent by hand would. Every invoice paid asks this, so
+ * it never stops one: while scheduling is off nothing is read, and what can't be read is priced as any other invoice.
  */
 async function saleOfBill(invoiceId) {
+  if (!schedulingOn()) return null;
   const { data, error } = await supabaseAdmin.from('Booking').select('id, payment:payment_id(fee_basis)').eq('balance_invoice_id', invoiceId).maybeSingle();
-  if (error) throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
+  if (error) logger.warn('[bookingMoney] bill priced as an invoice: its booking is unread', { invoiceId, error: error.message });
   return data?.payment ? { soldType: 'booking', basis: data.payment.fee_basis || null } : null;
 }
 
@@ -355,4 +389,4 @@ async function remindToCollect(booking) {
   }
 }
 
-module.exports = { moneyFor, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance, settleBillOnCancel, saleOfBill, remindToCollect };
+module.exports = { moneyFor, moneyShown, isHeldOrCharged, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance, settleBillOnCancel, saleOfBill, remindToCollect };
