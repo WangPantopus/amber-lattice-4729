@@ -10,6 +10,7 @@
  *   POST /:kind/:reportId/resolve    — { outcome: 'resolved' | 'dismissed' }
  *   POST /post/:reportId/remove      — take the reported post down, then close its open reports
  *   POST /reply/:reportId/remove     — take the reported reply down, then close its open reports
+ *   POST /user/:reportId/remove-review — take down the review a report is about, then close its open reports
  *   POST /post|reply/:reportId/writer — who wrote a made-up-name post or reply ({ reason }, logged)
  *   GET  /user/:reportId/card        — the one Christmas card a "Report this card" shares (logged per opening)
  *   GET  /user/:reportId/card/media/:fileId — that card's own photo or voice
@@ -44,7 +45,7 @@ const REPORT_COLUMNS = 'id, reported_by, reason, details, status, created_at, re
 // Listing reports stay out while Marketplace is not part of the launch.
 // `only` narrows a table shared by two kinds: a post's own reports have no comment_id, a reply's have one.
 const KINDS = {
-  user: { table: 'UserReport', target: 'reported_user_id' },
+  user: { table: 'UserReport', target: 'reported_user_id', also: 'review_id' },
   post: { table: 'PostReport', target: 'post_id', only: (q) => q.is('comment_id', null) },
   reply: { table: 'PostReport', target: 'comment_id', only: (q) => q.not('comment_id', 'is', null) },
   gig: { table: 'GigReport', target: 'gig_id' },
@@ -93,6 +94,19 @@ async function momentsForReview(posts) {
       check: m.check || null,
     }];
   }));
+}
+
+// The reviews some reports are about (UserReport.review_id): the stars, the words and who they are of. Never fails the
+// queue: the report's own details hold the review's words too.
+async function reviewsById(ids) {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!unique.length) return {};
+  const { data, error } = await supabaseAdmin.from('Review').select('id, rating, comment, reviewee_id').in('id', unique);
+  if (error) logger.warn('Admin reports: reviews not read', { error: error.message });
+  const people = await usersById((data || []).map((r) => r.reviewee_id));
+  return Object.fromEntries((data || []).map((r) => [r.id, {
+    id: r.id, rating: r.rating, comment: r.comment || null, of: people[r.reviewee_id] || null,
+  }]));
 }
 
 async function targetsFor(kind, ids) {
@@ -213,20 +227,21 @@ router.get('/', async (req, res) => {
     }
     const limit = Math.min(parseInt(req.query.limit, 10) || 50, 100);
 
-    const lists = await Promise.all(Object.entries(KINDS).map(async ([kind, { table, target }]) => {
+    const lists = await Promise.all(Object.entries(KINDS).map(async ([kind, { table, target, also }]) => {
       const { data, error, count } = await scoped(KINDS[kind], supabaseAdmin
         .from(table)
-        .select(`${REPORT_COLUMNS}, ${target}`, { count: 'exact' })
+        .select(`${REPORT_COLUMNS}, ${target}${also ? `, ${also}` : ''}`, { count: 'exact' })
         .eq('status', status))
         .order('created_at', { ascending: false })
         .limit(limit);
       if (error) throw Object.assign(new Error(`${table}: ${error.message}`), { kind });
       const rows = data || [];
-      const [targets, reporters, shared] = await Promise.all([
+      const [targets, reporters, shared, reviews] = await Promise.all([
         targetsFor(kind, rows.map((r) => r[target])),
         usersById(rows.map((r) => r.reported_by)),
         // "Report this card": the report shares one card, opened through GET /user/:reportId/card.
         kind === 'user' ? cardReports.sharedCards(rows) : new Map(),
+        reviewsById(rows.map((r) => r.review_id)),
       ]);
       return {
         kind,
@@ -244,6 +259,7 @@ router.get('/', async (req, res) => {
           reporter: reporters[r.reported_by] || null,
           closable: true,
           ...(shared.has(r.id) ? { shared_card: shared.get(r.id) } : {}),
+          ...(reviews[r.review_id] ? { review: reviews[r.review_id] } : {}),
         })),
       };
     }));
@@ -576,6 +592,59 @@ router.get('/user/:reportId/card', async (req, res) => {
   } catch (err) {
     logger.error('Admin reported card error', { error: err.message });
     return res.status(503).json({ error: 'Couldn’t open the card just now. Try again in a moment.' });
+  }
+});
+
+/**
+ * Remove a reported review: it is deleted (the rating follows at once), its writer is told, and every open report on it
+ * is closed as resolved. What it said stays in the reports' details. Repeating it changes nothing.
+ */
+router.post('/user/:reportId/remove-review', async (req, res) => {
+  try {
+    const { reportId } = req.params;
+    if (!UUID_REGEX.test(reportId)) return res.status(400).json({ error: 'Invalid report id' });
+    const { data: report, error: reportError } = await supabaseAdmin
+      .from('UserReport').select('id, review_id').eq('id', reportId).maybeSingle();
+    if (reportError) throw new Error(reportError.message);
+    if (!report) return res.status(404).json({ error: 'Report not found' });
+    if (!report.review_id) return res.status(409).json({ error: 'That review is already gone' });
+
+    // Read before the delete: the reports' link to the review goes with it.
+    const { data: reports, error: reportsError } = await supabaseAdmin
+      .from('UserReport').select('id').eq('review_id', report.review_id);
+    if (reportsError) throw new Error(reportsError.message);
+    const { data: removed, error: removeError } = await supabaseAdmin
+      .from('Review').delete().eq('id', report.review_id).select('id, reviewer_id').maybeSingle();
+    if (removeError) throw new Error(removeError.message);
+    const { data: closed, error: closeError } = await supabaseAdmin
+      .from('UserReport')
+      .update({ status: 'resolved', resolved_at: new Date().toISOString() })
+      .in('id', (reports || []).map((r) => r.id))
+      .in('status', ['pending', 'reviewed'])
+      .select('id');
+    if (closeError) {
+      logger.error('Admin review removal: closing reports failed', { reportId, error: closeError.message });
+      return res.status(500).json({ error: 'The review was removed, but its reports could not be closed' });
+    }
+    if (removed) {
+      notificationService.createNotification({
+        userId: removed.reviewer_id,
+        type: 'content_removed',
+        title: 'Your review was removed',
+        body: 'A Pantopus moderator removed it after a report. Others can no longer see it.',
+        icon: '🛡️',
+        idempotencyKey: `review-removed:${removed.id}`,
+      }).catch((err) => {
+        logger.warn('Review removal notification failed (non-blocking)', { reviewId: removed.id, error: err.message });
+      });
+    }
+    logger.info('admin.review_removed', {
+      report_id: reportId, review_id: report.review_id, reports_closed: (closed || []).length, admin_id: req.user.id,
+    });
+    return res.json({ removed: Boolean(removed), review_id: report.review_id, reports_closed: (closed || []).length });
+  } catch (err) {
+    logger.error('Admin review removal error', { error: err.message });
+    return res.status(500).json({ error: 'Failed to remove the review' });
   }
 });
 

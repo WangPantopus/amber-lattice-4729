@@ -97,6 +97,7 @@ const {
 } = require('../services/businessClaim/internalEmail');
 const { trustFor } = require('../services/businessClaim/trust');
 const { withoutServerKeys, keepServerKeys } = require('../services/businessClaim/attributes');
+const businessReviews = require('../services/businessReviews');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
 
 
@@ -3966,37 +3967,29 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'You do not have permission to view reviews' });
     }
 
-    const page = parseInt(req.query.page) || 1;
-    const limit = Math.min(parseInt(req.query.limit) || 20, 50);
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const offset = (page - 1) * limit;
-    const ratingFilter = req.query.rating ? parseInt(req.query.rating) : null;
+    const ratingFilter = req.query.rating ? parseInt(req.query.rating, 10) : null;
 
-    // For sole_proprietor: include reviews from personal gigs (reviewee_id = personal_user_id)
-    const { data: bizProfile } = await supabaseAdmin
-      .from('BusinessProfile')
-      .select('personal_user_id')
-      .eq('business_user_id', businessId)
-      .single();
-
-    const revieweeIds = [businessId];
-    if (bizProfile?.personal_user_id) {
-      revieweeIds.push(bizProfile.personal_user_id);
-    }
-
+    // The business's own reviews, as its customers see them: the list, the average and the stars agree. (An owner's
+    // personal task reviews are on their own profile, never here: they are not the business's to show or answer.)
     let query = supabaseAdmin
       .from('Review')
-      .select('*', { count: 'exact' })
-      .in('reviewee_id', revieweeIds)
+      .select(businessReviews.REVIEW_COLUMNS, { count: 'exact' })
+      .eq('reviewee_id', businessId)
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .range(offset, offset + limit - 1);
 
     if (ratingFilter && ratingFilter >= 1 && ratingFilter <= 5) {
       query = query.eq('rating', ratingFilter);
     }
 
-    const { data: reviews, error, count } = await query;
+    const [{ data: reviews, error, count }, numbers] = await Promise.all([query, businessReviews.summary(businessId)]);
 
-    if (error) {
+    // PGRST103: a page past the last one, which is an empty page.
+    if (error && error.code !== 'PGRST103') {
       logger.error('Business reviews fetch error', { error: error.message, businessId });
       return res.status(500).json({ error: 'Failed to fetch reviews' });
     }
@@ -4037,25 +4030,12 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
       gig_title: gigMap[r.gig_id]?.title || null,
     }));
 
-    // Compute average
-    const { data: allRatings } = await supabaseAdmin
-      .from('Review')
-      .select('rating')
-      .eq('reviewee_id', businessId);
-
-    const totalRating = (allRatings || []).reduce((sum, r) => sum + r.rating, 0);
-    const avgRating = allRatings && allRatings.length > 0
-      ? Math.round((totalRating / allRatings.length) * 100) / 100
-      : 0;
-
-    const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-    (allRatings || []).forEach(r => { distribution[r.rating] = (distribution[r.rating] || 0) + 1; });
-
     res.json({
       reviews: enriched,
-      total: count || 0,
-      average_rating: avgRating,
-      distribution,
+      total: count ?? (ratingFilter ? numbers.distribution[ratingFilter] : numbers.review_count) ?? 0,
+      average_rating: numbers.average_rating,
+      paid_customer_count: numbers.paid_customer_count,
+      distribution: numbers.distribution,
       page,
       limit,
     });
