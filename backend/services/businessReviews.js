@@ -196,6 +196,25 @@ async function summary(userId) {
   return { ...data, average_rating: rating(data) ?? 0 };
 }
 
+/**
+ * The numbers beside a list of reviews, which opens without them. Unread, they are the account's own average and count
+ * (the same ones), with no stars or paid customers; with that unread too, none. Never throws.
+ */
+async function listNumbers(userId) {
+  try {
+    return await summary(userId);
+  } catch (err) {
+    logger.warn('businessReviews.summary_unread', { userId, error: err.message });
+  }
+  try {
+    const { data } = await supabaseAdmin.from('User').select('average_rating, review_count').eq('id', userId).maybeSingle();
+    if (data) return { average_rating: rating(data) ?? 0, review_count: data.review_count || 0 };
+  } catch (err) {
+    logger.warn('businessReviews.account_rating_unread', { userId, error: err.message });
+  }
+  return {};
+}
+
 /** One report a review and reporter: the same report again finds the same row. */
 function reportId(reviewId, reporterId) {
   const hex = crypto.createHash('sha256').update(`pantopus:user-report:review:v1:${reviewId}:${reporterId}`.toLowerCase()).digest('hex');
@@ -235,4 +254,4 @@ async function report({ reviewId, reporterId, reason, details }) {
   };
 }
 
-module.exports = { SOURCES, create, eligible, notifyReceived, sendNudges, summary, report };
+module.exports = { SOURCES, create, eligible, notifyReceived, sendNudges, summary, listNumbers, report };

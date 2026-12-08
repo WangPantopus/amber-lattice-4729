@@ -211,10 +211,9 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
       return 'unknown';
     };
 
-    const summaryRead = businessReviews.summary(userId);
+    const numbersRead = businessReviews.listNumbers(userId);
     const blockedRead = blockService.blockedUserIds(req.user?.id);
-    // Both are awaited below; a failure there answers for them.
-    summaryRead.catch(() => {});
+    // Awaited below; a failure there answers for it.
     blockedRead.catch(() => {});
     const { data: reviewRows, error, count } = await supabaseAdmin
       .from('Review')
@@ -240,15 +239,15 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
       .order('id', { ascending: false })
       .range(offset, offset + limit - 1);
 
-    const [numbers, blocked] = await Promise.all([summaryRead, blockedRead]);
+    const [numbers, blocked] = await Promise.all([numbersRead, blockedRead]);
     const shown = (rows) => (rows || []).filter((r) => !blocked.has(r.reviewer_id));
     const reviews = shown(reviewRows);
     const totals = {
-      total: numbers.review_count,
+      total: count ?? numbers.review_count ?? reviews.length,
       average_rating: numbers.average_rating,
       paid_customer_count: numbers.paid_customer_count,
       distribution: numbers.distribution,
-      has_more: offset + limit < numbers.review_count,
+      has_more: offset + limit < (count ?? numbers.review_count ?? 0),
     };
 
     // PGRST103: a page past the last one, which is an empty page.
@@ -349,7 +348,6 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
     res.json({
       reviews: enriched,
       ...totals,
-      total: count ?? totals.total,
       counts: roleCounts,
       page,
       limit,
