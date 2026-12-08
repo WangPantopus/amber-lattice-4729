@@ -32,6 +32,7 @@ export default function MomentComposer({
   account,
   draft = null,
   initialBusinessId = null,
+  initialFiles = [],
   onClose,
   onDone,
 }: {
@@ -43,6 +44,8 @@ export default function MomentComposer({
   draft?: MomentChatDraft | null;
   /** Optional verified business ID to pre-select Business Moment mode (e.g. from Business Dashboard). */
   initialBusinessId?: string | null;
+  /** Photos or videos already picked elsewhere (the Studio), opened here as picked ones. */
+  initialFiles?: File[];
   onClose(): void;
   onDone(msg: string, posted?: Moment | null): void;
 }) {
@@ -71,9 +74,9 @@ export default function MomentComposer({
     }
   }, [activeBusiness, selectedLocationId]);
   const activeBusinessLocation = activeBusiness?.locations.find((l) => l.id === selectedLocationId) || activeBusiness?.locations[0] || null;
-  const [files, setFiles] = useState<File[]>([]),
+  const [files, setFiles] = useState<File[]>(initialFiles),
     [index, setIndex] = useState(0),
-    [mode, setMode] = useState<'text' | 'media'>('text');
+    [mode, setMode] = useState<'text' | 'media'>(initialFiles.length ? 'media' : 'text');
   const file = mode === 'media' ? files[index] : undefined;
   const [camera, setCamera] = useState(false),
     [capture, setCapture] = useState<CameraCapture | null>(null);
@@ -802,7 +805,7 @@ export default function MomentComposer({
                         </select>
                       </label>
                       <p className="mo-detail">
-                        Visible to everyone nearby on Pulse Map, List, and your business page. Zero push notifications sent.
+                        Everyone nearby can see it on the Pulse map and list. Nobody gets a notification.
                       </p>
                       <div className="mo-field">
                         <span>

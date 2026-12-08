@@ -15,7 +15,7 @@ import type { LucideIcon } from 'lucide-react';
 import { MapPin, Package, Users, FileText, Sparkles } from 'lucide-react';
 import { toast } from '@/components/ui/toast-store';
 
-const MomentComposer = dynamic(() => import('@/components/moments/MomentComposer'), { ssr: false });
+const MomentComposer = dynamic(() => import('./BusinessMomentComposer'), { ssr: false });
 
 interface OverviewTabProps {
   business: BusinessUser;

@@ -127,6 +127,12 @@ export default function CommentThread({
   }, [canCompose, post?.id, currentUserId]);
   const [newComment, setNewComment] = useState('');
   const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
+  // Why the chosen business can't send this reply, or null when it can.
+  const businessHeld = !activeBusinessOption ? null
+    : activeBusinessOption.total_replies_on_post >= 4 ? 'No more replies from your business on this post'
+      : replyTo || activeBusinessOption.can_reply ? null
+        : activeBusinessOption.already_replied ? 'Already replied. Tap Reply under an answer to follow up.'
+          : `All ${activeBusinessOption.weekly_replies.limit} weekly replies used`;
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState('');
   const [failedAvatarUrls, setFailedAvatarUrls] = useState<Set<string>>(new Set());
@@ -217,6 +223,10 @@ export default function CommentThread({
       return;
     }
     if (replyAsBusiness) {
+      if (businessHeld) {
+        setFileError(businessHeld);
+        return;
+      }
       const trimmed = newComment.trim();
       if (!trimmed) {
         setFileError('Write a short reply from your business.');
@@ -426,7 +436,7 @@ export default function CommentThread({
                     </span>
                   )}
                   <span className="inline-flex items-center gap-1 rounded-full bg-violet-100/90 dark:bg-violet-900/50 px-2 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">
-                    Verified business
+                    {comment.author?.verified ? 'Verified business' : 'Business'}
                   </span>
                 </div>
               ) : comment.author?.type === 'persona' && comment.author.href ? (
@@ -482,7 +492,8 @@ export default function CommentThread({
                     </button>
                   ) : businessAttachment.href ? (
                     <Link
-                      href={businessAttachment.href}
+                      // The app's own plan page: the server's link is the one shared with people outside the app.
+                      href={businessAttachment.type === 'plan' && businessAttachment.plan_id ? `/app/plans/${businessAttachment.plan_id}` : businessAttachment.href}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-violet-300 dark:border-violet-700 bg-surface px-2.5 py-1.5 text-xs font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/40 transition"
                     >
                       <Building2 className="h-3.5 w-3.5 shrink-0" />
@@ -704,7 +715,7 @@ export default function CommentThread({
                     Replying as {activeBusinessOption.name}
                   </span>
                   <span className="text-[11px] text-violet-700 dark:text-violet-300">
-                    {activeBusinessOption.reply_basis === 'organic_match'
+                    {businessHeld ? businessHeld : activeBusinessOption.reply_basis === 'organic_match'
                       ? `${activeBusinessOption.weekly_replies.remaining} of ${activeBusinessOption.weekly_replies.limit} weekly replies left`
                       : activeBusinessOption.reply_basis === 'mention'
                         ? 'Direct mention · unlimited'
@@ -805,7 +816,7 @@ export default function CommentThread({
                 value={newComment}
                 onChange={(e) => { draftRevision.current += 1; setNewComment(e.target.value); }}
                 onKeyDown={handleKeyDown}
-                placeholder={replyTo ? `Reply to ${replyTo.name}…` : replyAsPen && placeholder.includes('photo') ? 'Add a comment…' : placeholder}
+                placeholder={replyTo ? `Reply to ${replyTo.name}…` : activeBusinessOption ? `Reply as ${activeBusinessOption.name}…` : replyAsPen && placeholder.includes('photo') ? 'Add a comment…' : placeholder}
                 className="min-h-[72px] w-full resize-none bg-transparent px-2 py-1 text-sm text-app outline-none placeholder:text-app-muted"
                 disabled={isPosting}
                 spellCheck
@@ -867,7 +878,7 @@ export default function CommentThread({
                 </button>
                 <button
                   onClick={() => void handleSubmit()}
-                  disabled={(!newComment.trim() && selectedFiles.length === 0) || isPosting}
+                  disabled={(!newComment.trim() && selectedFiles.length === 0) || isPosting || Boolean(businessHeld)}
                   className="rounded-xl bg-primary-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {isPosting ? 'Sending…' : 'Send'}

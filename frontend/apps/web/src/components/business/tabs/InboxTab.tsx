@@ -269,7 +269,10 @@ export default function InboxTab({ businessId }: Props) {
                         </div>
                         {post.created_at && <span className="text-xs text-app-text-muted flex-shrink-0">{formatTimeAgo(post.created_at)}</span>}
                       </div>
-                      <p className="text-xs text-app-text-secondary line-clamp-2 mt-1">{post.title || post.content}</p>
+                      {post.title && <p className="text-sm text-app-text line-clamp-1 mt-1">{post.title}</p>}
+                      {post.content && post.content !== post.title && (
+                        <p className="text-xs text-app-text-secondary line-clamp-3 mt-1">{post.content}</p>
+                      )}
                       <div className="flex flex-wrap items-center gap-3 mt-2">
                         {post.like_count > 0 && <span className="text-[11px] text-app-text-muted">{post.like_count} like{post.like_count !== 1 ? 's' : ''}</span>}
                         {post.comment_count > 0 && <span className="text-[11px] text-app-text-muted">{post.comment_count} comment{post.comment_count !== 1 ? 's' : ''}</span>}

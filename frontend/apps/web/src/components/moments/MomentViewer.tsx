@@ -286,7 +286,7 @@ export default function MomentViewer(props: Props) {
   const openProfile = () =>
     void act(async () => {
       if (!moment) return;
-      window.location.assign(own ? '/app/profile' : await momentAuthorPath(moment.author));
+      window.location.assign(own && moment.author.kind !== 'business' ? '/app/profile' : await momentAuthorPath(moment.author));
     });
   const closeSheet = () => {
     if (!busy) {
@@ -396,7 +396,7 @@ export default function MomentViewer(props: Props) {
                     <MomentFace author={moment.author} />
                     <div>
                       <strong>
-                        {own ? 'Your Moment' : moment.author.name}{' '}
+                        {own && moment.author.kind !== 'business' ? 'Your Moment' : moment.author.name}{' '}
                         {moment.author.verified && <BadgeCheck size={14} />}
                       </strong>
                       <small>
@@ -504,7 +504,8 @@ export default function MomentViewer(props: Props) {
             </div>
             {moment.caption && <p>{props.studio?.caption ? props.studio.caption(moment) : moment.caption}</p>}
             {moment.action && (
-              <div className="mt-2">
+              // The words over the picture let taps through to it; the action takes its own.
+              <div className="mt-2 w-fit max-w-full pointer-events-auto">
                 {moment.action.status !== 'active' ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold text-white/70">
                     <span>{moment.action.label}</span>
@@ -521,7 +522,7 @@ export default function MomentViewer(props: Props) {
                           moment.business!.id,
                           `About your Moment at ${moment.place_label || moment.author.name}`,
                         );
-                        onClose();
+                        // Never closed first: closing puts the page's own address back, and the way out was lost.
                         router.push(`/app/chat/${encodeURIComponent(started.roomId)}`);
                       });
                     }}
@@ -532,11 +533,9 @@ export default function MomentViewer(props: Props) {
                   </button>
                 ) : moment.action.href ? (
                   <Link
-                    href={moment.action.href}
-                    onClick={() => {
-                      void moments.recordActionTap(moment.id).catch(() => {});
-                      onClose();
-                    }}
+                    // The app's own plan page: the server's link is the one shared with people outside the app.
+                    href={moment.action.type === 'plan' && moment.action.id ? `/app/plans/${moment.action.id}` : moment.action.href}
+                    onClick={() => void moments.recordActionTap(moment.id).catch(() => {})}
                     className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-violet-500 transition"
                   >
                     <span>{moment.action.label}</span>
@@ -733,6 +732,10 @@ export default function MomentViewer(props: Props) {
                       <p>Loading viewers…</p>
                     ) : viewers.isError ? (
                       <button onClick={() => void viewers.refetch()}>Retry viewers</button>
+                    ) : viewers.data?.count && moment.author.kind === 'business' ? (
+                      <p>
+                        {viewers.data.count === 1 ? '1 person' : `${viewers.data.count} people`} watched. Businesses see how many, never who.
+                      </p>
                     ) : viewers.data?.count ? (
                       viewers.data.viewers.map((v) => (
                         <div className="mo-seen-row" key={v.user.id}>
