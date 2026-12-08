@@ -67,7 +67,7 @@ public struct RatingDistribution: View {
                 .foregroundStyle(Theme.Color.appText)
                 .monospacedDigit()
             starRow
-            Text(hasReviews ? "\(count) reviews" : "No reviews")
+            Text(hasReviews ? "\(count) review\(count == 1 ? "" : "s")" : "No reviews")
                 .font(.system(size: 10.5, weight: .regular))
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }

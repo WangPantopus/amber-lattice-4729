@@ -535,7 +535,7 @@ extension BusinessProfileViewModel {
             BusinessStatCell(
                 id: "rating",
                 value: String(format: "%.1f", rating),
-                label: "\(reviewCount) reviews",
+                label: "\(reviewCount) review\(reviewCount == 1 ? "" : "s")",
                 leadingStar: true,
                 tint: .star
             )
