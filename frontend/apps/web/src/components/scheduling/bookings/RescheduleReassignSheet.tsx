@@ -3,19 +3,17 @@
 // W8 · E4 — Reschedule / Reassign sheet (local). Wraps the W0 SlotPicker with a
 // host slot fetch (bookings/:id/available-slots, tz-aware, excludes this
 // booking). Honors the wiring contract: tz on reads, render startLocal, 409
-// SLOT_CONFLICT → SlotConflictAlternatives (never a dead end). The authority
-// toggle chooses "Reschedule now" vs "Propose to invitee". Reassign (member
-// picker) is business/home only; an invalid assignee returns INVALID_HOST.
+// SLOT_CONFLICT → SlotConflictAlternatives (never a dead end). The new time
+// holds at once and the guest is told. Reassign (member picker) is
+// business/home only; an invalid assignee returns INVALID_HOST.
 
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
   ArrowDown,
-  Bell,
   Calendar,
   CalendarCheck,
   CalendarClock,
-  Send,
   Users,
 } from "lucide-react";
 import clsx from "clsx";
@@ -63,25 +61,19 @@ export default function RescheduleReassignSheet({
 
   const [tz, setTz] = useState<string>(viewerTz);
   const [selected, setSelected] = useState<BookingSlot | null>(null);
-  const [authority, setAuthority] = useState<"now" | "propose">("now");
   const [members, setMembers] = useState<Member[]>([]);
   const [host, setHost] = useState<string | null>(booking.host_user_id ?? null);
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [proposed, setProposed] = useState(false);
-  const [notifyInvitee, setNotifyInvitee] = useState(true);
 
   useEffect(() => {
     if (!open) return;
     setTz(viewerTz());
     setSelected(null);
-    setAuthority("now");
     setConflict(null);
     setError(null);
-    setProposed(false);
     setSubmitting(false);
-    setNotifyInvitee(true);
     setHost(booking.host_user_id ?? null);
     if (!reassignable) {
       setMembers([]);
@@ -140,16 +132,8 @@ export default function RescheduleReassignSheet({
     return list;
   })();
 
-  const ctaLabel = selected
-    ? authority === "propose"
-      ? "Send proposal"
-      : "Reschedule now"
-    : "Reassign";
-  const ctaIcon = selected
-    ? authority === "propose"
-      ? Send
-      : CalendarCheck
-    : Users;
+  const ctaLabel = selected ? "Reschedule" : "Reassign";
+  const ctaIcon = selected ? CalendarCheck : Users;
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -158,16 +142,6 @@ export default function RescheduleReassignSheet({
     setConflict(null);
     const hostArg = hostChanged ? host! : undefined;
     try {
-      if (selected && authority === "propose") {
-        await api.scheduling.proposeReschedule(
-          booking.id,
-          { start_at: selected.start, host_user_id: hostArg },
-          owner,
-        );
-        setProposed(true);
-        setSubmitting(false);
-        return;
-      }
       if (selected) {
         await api.scheduling.rescheduleBooking(
           booking.id,
@@ -199,30 +173,6 @@ export default function RescheduleReassignSheet({
       onClose={() => !submitting && onClose()}
       title={reassignable ? "Reschedule & reassign" : "Pick a new time"}
     >
-      {proposed ? (
-        <div className="flex flex-col items-center gap-4 px-6 py-8 text-center">
-          <span className="flex h-16 w-16 items-center justify-center rounded-full border border-app-success-light bg-app-success-bg text-app-success">
-            <Send className="h-7 w-7" aria-hidden />
-          </span>
-          <div>
-            <h3 className="text-base font-bold text-app-text">Proposal sent</h3>
-            <p className="mt-1.5 max-w-xs text-sm text-app-text-secondary">
-              {inviteeFirst(booking.invitee_name)} will get a message to accept
-              the new time.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              onDone();
-              onClose();
-            }}
-            className="h-11 w-full rounded-xl border border-app-border text-sm font-bold text-app-text transition hover:bg-app-hover"
-          >
-            Done
-          </button>
-        </div>
-      ) : (
         <div className="space-y-4">
           {/* Current → new */}
           <div>
@@ -329,72 +279,6 @@ export default function RescheduleReassignSheet({
             />
           )}
 
-          {/* Authority toggle (only when changing the time) */}
-          {selected && (
-            <div>
-              <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-app-text-muted">
-                How to apply
-              </p>
-              <div className="flex gap-0.5 rounded-[10px] bg-app-surface-sunken p-1">
-                {(
-                  [
-                    ["propose", "Propose to invitee"],
-                    ["now", "Reschedule now"],
-                  ] as const
-                ).map(([key, label]) => {
-                  const on = authority === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setAuthority(key)}
-                      aria-pressed={on}
-                      className={clsx(
-                        "h-9 flex-1 rounded-md text-[11px] font-semibold transition",
-                        on
-                          ? clsx("bg-app-surface shadow-sm", tk.text)
-                          : "text-app-text-secondary hover:text-app-text",
-                      )}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="mt-1.5 text-[11px] text-app-text-muted">
-                {authority === "propose"
-                  ? "The invitee gets the new time to accept."
-                  : "Reschedules immediately with no proposal step."}
-              </p>
-            </div>
-          )}
-
-          {/* Notify invitee toggle — always visible once in the picking flow */}
-          <button
-            type="button"
-            onClick={() => setNotifyInvitee((v) => !v)}
-            className="flex w-full items-center gap-3 rounded-xl border border-app-border bg-app-surface px-3 py-2.5 text-left transition hover:bg-app-hover"
-          >
-            <Bell className="h-[17px] w-[17px] shrink-0 text-app-text-secondary" aria-hidden />
-            <div className="flex-1 min-w-0">
-              <div className="text-[12.5px] font-semibold text-app-text">Notify invitee</div>
-              <div className="text-[10.5px] text-app-text-muted">Push + message</div>
-            </div>
-            <div
-              className={clsx(
-                "relative h-[25px] w-[42px] shrink-0 rounded-full transition",
-                notifyInvitee ? tk.bg : "bg-app-border-strong",
-              )}
-            >
-              <div
-                className={clsx(
-                  "absolute top-[2.5px] h-5 w-5 rounded-full bg-white shadow transition-all",
-                  notifyInvitee ? "right-[2.5px]" : "left-[2.5px]",
-                )}
-              />
-            </div>
-          </button>
-
           {error && (
             <div className="rounded-xl border border-app-error-light bg-app-error-bg px-3 py-2.5">
               <p className="flex items-center gap-2 text-xs font-medium text-app-error">
@@ -428,13 +312,6 @@ export default function RescheduleReassignSheet({
             {submitting ? "Saving" : ctaLabel}
           </button>
         </div>
-      )}
     </BottomSheet>
   );
-}
-
-function inviteeFirst(name?: string | null): string {
-  const n = (name || "").trim();
-  if (!n) return "The invitee";
-  return n.split(/\s+/)[0];
 }

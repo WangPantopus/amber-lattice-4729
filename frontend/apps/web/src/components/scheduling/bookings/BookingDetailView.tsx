@@ -12,6 +12,7 @@ import {
   ChevronDown,
   CircleSlash,
   HelpCircle,
+  Mail,
   MapPin,
   MessageCircle,
   Phone,
@@ -66,6 +67,7 @@ export default function BookingDetailView({
   onRespond,
   savingResponse = false,
   responseError,
+  onMessage,
 }: {
   detail: BookingDetail;
   pillar: Pillar;
@@ -74,6 +76,8 @@ export default function BookingDetailView({
   onRespond?: (status: "going" | "maybe" | "declined") => void;
   savingResponse?: boolean;
   responseError?: string | null;
+  /** A business's chat with its customer; a guest is emailed instead. */
+  onMessage?: (() => void) | null;
 }) {
   if (detail.participant) {
     const { booking, eventType, participant } = detail;
@@ -109,6 +113,10 @@ export default function BookingDetailView({
   const tk = pillarTokens(pillar);
   const past = isPast(booking);
   const title = eventType?.name || "Booking";
+  const contact = clsx(
+    "flex h-9 w-9 items-center justify-center rounded-lg border border-app-border bg-app-surface transition hover:bg-app-hover",
+    tk.text,
+  );
   const mode = eventType?.location_mode;
   // A business's place is the server's words, or nothing.
   const loc = detail.where_text
@@ -188,16 +196,13 @@ export default function BookingDetailView({
               </div>
             )}
           </div>
-          {booking.invitee_email && (
-            <a
-              href={`mailto:${booking.invitee_email}`}
-              aria-label={`Email ${inviteeDisplay(booking.invitee_name)}`}
-              className={clsx(
-                "flex h-9 w-9 items-center justify-center rounded-lg border border-app-border bg-app-surface transition hover:bg-app-hover",
-                tk.text,
-              )}
-            >
+          {onMessage ? (
+            <button type="button" onClick={onMessage} aria-label={`Message ${inviteeDisplay(booking.invitee_name)}`} className={contact}>
               <MessageCircle className="h-4 w-4" aria-hidden />
+            </button>
+          ) : booking.invitee_email && !(booking.owner_type === "business" && booking.invitee_user_id) && (
+            <a href={`mailto:${booking.invitee_email}`} aria-label={`Email ${inviteeDisplay(booking.invitee_name)}`} className={contact}>
+              <Mail className="h-4 w-4" aria-hidden />
             </a>
           )}
         </div>

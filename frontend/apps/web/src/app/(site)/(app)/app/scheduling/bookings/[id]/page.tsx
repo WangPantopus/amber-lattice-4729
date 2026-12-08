@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
   CalendarClock,
@@ -22,7 +23,6 @@ import {
   Receipt,
   RotateCcw,
   Send,
-  TriangleAlert,
   UserCheck,
   UserX,
   X,
@@ -48,15 +48,16 @@ import FollowUpSheet from "@/components/scheduling/bookings-extras/FollowUpSheet
 import {
   canReassign,
   ownerFromQuery,
-  ownerQueryString,
+  ownerToQuery,
   PILLAR_LABEL,
   pillarOfOwner,
 } from "@/components/scheduling/bookings/owners";
 import { isPast } from "@/components/scheduling/bookings/bookingActions";
 import { viewerTz } from "@/components/scheduling/bookings/format";
 import { fetchMe } from "@/lib/me";
-import { requestId } from "@/components/money/money";
+import { apiError, requestId } from "@/components/money/money";
 import { payLinkForBookingHref } from "@/components/business/money/payLinkForBooking";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
 
 type Sheet = null | "approve" | "reschedule" | "cancel" | "followUp";
 
@@ -253,9 +254,29 @@ export default function BookingDetailPage() {
   };
 
   // ── Dock + overflow definition by status ──────────────────────
-  const messageHref = booking?.invitee_email
-    ? `mailto:${booking.invitee_email}`
-    : null;
+  // A business writes to its customer in the chat they share; a guest with no account has none, so there is no Message.
+  // A person's or a home's guest is written to by email.
+  const businessId = owner.ownerType === "business" ? owner.ownerId ?? null : null;
+  const access = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: businessId !== null && phase === "ready" }).data;
+  const role = (permission: string) => Boolean(access?.hasAccess && (access.isOwner || access.permissions?.includes(permission)));
+  const customerId = booking?.invitee_user_id ?? null;
+  const message = async () => {
+    if (!businessId || !customerId || busy) return;
+    setBusy(true);
+    try {
+      const { roomId } = await api.chat.createDirectChat(customerId, { asBusinessUserId: businessId });
+      router.push(`/app/businesses/${businessId}/chat/${roomId}`);
+    } catch (err) {
+      toast.error(apiError(err).message);
+      setBusy(false);
+    }
+  };
+  const onMessage = businessId && customerId && role("inbox.reply") ? () => void message() : null;
+  const messageHref = !businessId && booking?.invitee_email ? `mailto:${booking.invitee_email}` : null;
+  // Book the same person in again: the form, filled in from this booking.
+  const canRebook = !businessId || role("bookings.manage");
+  const rebook = () =>
+    router.push(`/app/scheduling/bookings/manual?${new URLSearchParams({ ...ownerToQuery(owner), from: id })}`);
 
   // What this person may do now: the server's answer, or the status alone from a server that doesn't say.
   const serverActions = detail && !detail.participant ? detail.actions : undefined;
@@ -309,8 +330,8 @@ export default function BookingDetailPage() {
           onClick: () => openSheet("reschedule"),
         });
       }
-      menuItems.push({ label: "Send a nudge", icon: Bell, onClick: nudge });
       if (may("cancel", true)) {
+        menuItems.push({ label: "Send a reminder", icon: Bell, onClick: nudge });
         menuItems.push({
           label: "Cancel booking",
           icon: XCircle,
@@ -327,9 +348,100 @@ export default function BookingDetailPage() {
           onClick: markNoShow,
         });
       }
-      menuItems.push({ label: "Send a nudge", icon: Bell, onClick: nudge });
+    }
+  }
+
+  // The bar at the bottom: one or two buttons for where the booking is now, each with something behind it.
+  const dock: React.ReactNode[] = [];
+  if (booking) {
+    const s = booking.status;
+    const say = (tone: DockTone) => onMessage ? (
+      <DockButton key="message" tone={tone} pillar={pillar} onClick={onMessage}>
+        <MessageCircle className="h-4 w-4" aria-hidden />
+        Message
+      </DockButton>
+    ) : messageHref ? (
+      <DockLink key="message" tone={tone} pillar={pillar} href={messageHref}>
+        <MessageCircle className="h-4 w-4" aria-hidden />
+        Message
+      </DockLink>
+    ) : null;
+    const again = (tone: DockTone) => canRebook && (
+      <DockButton key="rebook" tone={tone} pillar={pillar} onClick={rebook}>
+        <RotateCcw className="h-4 w-4" aria-hidden />
+        Rebook
+      </DockButton>
+    );
+    const ask = askForMoney && (
+      <DockButton key="ask" tone="primary" pillar={pillar} wide onClick={askForMoney.onClick}>
+        <askForMoney.icon className="h-4 w-4 shrink-0" aria-hidden />
+        {askForMoney.label}
+      </DockButton>
+    );
+    if (s === "pending" && may("approve", true)) {
+      dock.push(
+        <DockButton key="decline" tone="ghost-danger" onClick={() => openApprove("decline")}>
+          <X className="h-4 w-4" aria-hidden />
+          Decline
+        </DockButton>,
+        <DockButton key="approve" tone="primary" pillar={pillar} onClick={() => openApprove("review")}>
+          <Check className="h-4 w-4" aria-hidden />
+          Approve
+        </DockButton>,
+      );
+    } else if (s === "confirmed" && !elapsed) {
+      const talk = say("primary");
+      dock.push(
+        may("reschedule", true) && (
+          <DockButton key="reschedule" tone={talk ? "ghost" : "primary"} pillar={pillar} onClick={() => openSheet("reschedule")}>
+            <CalendarClock className="h-4 w-4" aria-hidden />
+            Reschedule
+          </DockButton>
+        ),
+        talk,
+      );
+    } else if (s === "confirmed") {
+      dock.push(
+        say("ghost"),
+        ask || (canComplete ? (
+          <DockButton key="done" tone="primary" pillar={pillar} onClick={() => void complete()}>
+            <Check className="h-4 w-4" aria-hidden />
+            Mark as done
+          </DockButton>
+        ) : may("no_show", true) && (
+          <DockButton key="no-show" tone="primary" pillar={pillar} onClick={markNoShow}>
+            <UserX className="h-4 w-4" aria-hidden />
+            Mark no-show
+          </DockButton>
+        )),
+      );
     } else if (s === "completed") {
-      menuItems.push({ label: "Send a nudge", icon: Bell, onClick: nudge });
+      dock.push(
+        again("ghost"),
+        ask || (businessId ? say("primary") : (
+          <DockButton key="follow-up" tone="primary" pillar={pillar} onClick={() => setSheet("followUp")}>
+            <Send className="h-4 w-4" aria-hidden />
+            Follow up
+          </DockButton>
+        )),
+      );
+    } else if (s === "no_show") {
+      dock.push(
+        say("ghost") ?? (!businessId && (
+          <DockButton key="follow-up" tone="ghost" onClick={() => setSheet("followUp")}>
+            <MessageCircle className="h-4 w-4" aria-hidden />
+            Message
+          </DockButton>
+        )),
+        businessId ? again("primary") : (
+          <DockButton key="rebook-link" tone="primary" pillar={pillar} onClick={() => setSheet("followUp")}>
+            <Link2 className="h-4 w-4" aria-hidden />
+            Send rebook link
+          </DockButton>
+        ),
+      );
+    } else if (s === "cancelled") {
+      dock.push(again("primary"));
     }
   }
 
@@ -413,152 +525,10 @@ export default function BookingDetailPage() {
             pillar={pillar}
             tz={tz}
             ownerLabel={PILLAR_LABEL[pillar]}
+            onMessage={onMessage}
           />
 
-          {/* Conflict banner — shown above dock when hasConflict is true.
-              TODO: wire hasConflict from API once backend provides conflict detection.
-              The scaffold is here so it renders immediately when wired. */}
-          {false /* detail.hasConflict */ && (
-            <div className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
-              <TriangleAlert
-                className="h-[17px] w-[17px] shrink-0 text-amber-600"
-                aria-hidden
-              />
-              <span className="flex-1 text-[11.5px] font-semibold leading-[15px] text-amber-700">
-                This overlaps another booking
-              </span>
-              <button
-                type="button"
-                className="text-[11.5px] font-bold text-amber-700"
-                onClick={() => {}}
-              >
-                View
-              </button>
-            </div>
-          )}
-
-          {/* Sticky action dock */}
-          <Dock>
-            {booking.status === "pending" && may("approve", true) && (
-              <>
-                <DockButton
-                  tone="ghost-danger"
-                  onClick={() => openApprove("decline")}
-                >
-                  <X className="h-4 w-4" aria-hidden />
-                  Decline
-                </DockButton>
-                <DockButton
-                  tone="primary"
-                  pillar={pillar}
-                  onClick={() => openApprove("review")}
-                >
-                  <Check className="h-4 w-4" aria-hidden />
-                  Approve
-                </DockButton>
-              </>
-            )}
-
-            {booking.status === "confirmed" &&
-              !elapsed && (
-                <>
-                  {may("reschedule", true) && <DockButton
-                    tone={messageHref ? "ghost" : "primary"}
-                    pillar={pillar}
-                    onClick={() => openSheet("reschedule")}
-                  >
-                    <CalendarClock className="h-4 w-4" aria-hidden />
-                    Reschedule
-                  </DockButton>}
-                  {messageHref && (
-                    <DockLink tone="primary" pillar={pillar} href={messageHref}>
-                      <MessageCircle className="h-4 w-4" aria-hidden />
-                      Message
-                    </DockLink>
-                  )}
-                </>
-              )}
-
-            {booking.status === "confirmed" &&
-              elapsed && (
-                <>
-                  {messageHref && (
-                    <DockLink tone="ghost" href={messageHref}>
-                      <MessageCircle className="h-4 w-4" aria-hidden />
-                      Message
-                    </DockLink>
-                  )}
-                  {askForMoney ? (
-                    <DockButton tone="primary" pillar={pillar} wide onClick={askForMoney.onClick}>
-                      <askForMoney.icon className="h-4 w-4 shrink-0" aria-hidden />
-                      {askForMoney.label}
-                    </DockButton>
-                  ) : canComplete ? (
-                    <DockButton tone="primary" pillar={pillar} onClick={() => void complete()}>
-                      <Check className="h-4 w-4" aria-hidden />
-                      Mark as done
-                    </DockButton>
-                  ) : may("no_show", true) && <DockButton
-                    tone="primary"
-                    pillar={pillar}
-                    onClick={markNoShow}
-                  >
-                    <UserX className="h-4 w-4" aria-hidden />
-                    Mark no-show
-                  </DockButton>}
-                </>
-              )}
-
-            {/* Frame 3: completed → Rebook (ghost) + Follow up (primary) */}
-            {booking.status === "completed" && (
-              <>
-                <DockButton tone="ghost" onClick={() => router.push(`/app/scheduling/bookings/manual${ownerQueryString(owner)}`)}>
-                  <RotateCcw className="h-4 w-4" aria-hidden />
-                  Rebook
-                </DockButton>
-                {askForMoney ? (
-                  <DockButton tone="primary" pillar={pillar} wide onClick={askForMoney.onClick}>
-                    <askForMoney.icon className="h-4 w-4 shrink-0" aria-hidden />
-                    {askForMoney.label}
-                  </DockButton>
-                ) : (
-                  <DockButton tone="primary" pillar={pillar} onClick={() => setSheet("followUp")}>
-                    <Send className="h-4 w-4" aria-hidden />
-                    Follow up
-                  </DockButton>
-                )}
-              </>
-            )}
-
-            {/* Frame 5: no_show → Message (ghost) + Send rebook link (primary) */}
-            {booking.status === "no_show" && (
-              <>
-                {messageHref ? (
-                  <DockLink tone="ghost" href={messageHref}>
-                    <MessageCircle className="h-4 w-4" aria-hidden />
-                    Message
-                  </DockLink>
-                ) : (
-                  <DockButton tone="ghost" onClick={() => setSheet("followUp")}>
-                    <MessageCircle className="h-4 w-4" aria-hidden />
-                    Message
-                  </DockButton>
-                )}
-                <DockButton tone="primary" pillar={pillar} onClick={() => setSheet("followUp")}>
-                  <Link2 className="h-4 w-4" aria-hidden />
-                  Send rebook link
-                </DockButton>
-              </>
-            )}
-
-            {/* Frame 4: cancelled → Rebook this time (primary) */}
-            {booking.status === "cancelled" && (
-              <DockButton tone="primary" pillar={pillar} onClick={() => router.push(`/app/scheduling/bookings/manual${ownerQueryString(owner)}`)}>
-                <RotateCcw className="h-4 w-4" aria-hidden />
-                Rebook
-              </DockButton>
-            )}
-          </Dock>
+          {dock.some(Boolean) && <Dock>{dock}</Dock>}
 
           <FollowUpSheet
             open={sheet === "followUp"}

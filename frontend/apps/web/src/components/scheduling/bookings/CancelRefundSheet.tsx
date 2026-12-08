@@ -11,11 +11,9 @@
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
-  Bell,
   CircleSlash,
   Receipt,
   RotateCw,
-  Ticket,
   XCircle,
 } from "lucide-react";
 import * as api from "@pantopus/api";
@@ -66,21 +64,11 @@ export default function CancelRefundSheet({
   const [alreadyCancelled, setAlreadyCancelled] = useState(false);
   const [succeeded, setSucceeded] = useState(false);
   const [refundIssued, setRefundIssued] = useState(false);
-  const [notifyInvitee, setNotifyInvitee] = useState(true);
   // Refund section state
   const [refundPreset, setRefundPreset] = useState<RefundPreset>("Full");
 
   // Detect payment context.
   const refundable = paid && !!booking.payment_id;
-  // Credit-redeemed path: booking was paid with a package credit (no payment_id
-  // but has package_credit_id). The API field may not yet exist in the type;
-  // we cast via unknown to avoid a TypeScript error while keeping the runtime
-  // branch ready.
-  const creditRedeemed =
-    paid &&
-    !booking.payment_id &&
-    !!((booking as unknown as Record<string, unknown>).package_credit_id);
-  const [restoreCredit, setRestoreCredit] = useState(true);
 
   useEffect(() => {
     if (open) {
@@ -92,9 +80,7 @@ export default function CancelRefundSheet({
       setSucceeded(false);
       setRefundIssued(false);
       setSubmitting(false);
-      setNotifyInvitee(true);
       setRefundPreset("Full");
-      setRestoreCredit(true);
     }
   }, [open]);
 
@@ -313,61 +299,6 @@ export default function CancelRefundSheet({
               </p>
             </div>
           )}
-
-          {/* Credit-redeemed path — restore session credit switch */}
-          {creditRedeemed && (
-            <button
-              type="button"
-              onClick={() => setRestoreCredit((v) => !v)}
-              className="flex w-full items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-3 py-3 text-left transition hover:bg-app-hover"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-app-info-bg">
-                <Ticket
-                  className="h-[18px] w-[18px] text-app-info"
-                  aria-hidden
-                />
-              </span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[13px] font-bold text-app-text">
-                  Restore 1 session credit
-                </div>
-                <div className="text-[10.5px] text-app-text-muted">
-                  Paid with a session package
-                </div>
-              </div>
-              <div
-                className={`relative h-[25px] w-[42px] shrink-0 rounded-full transition ${restoreCredit ? "bg-app-info-solid" : "bg-app-border-strong"}`}
-              >
-                <div
-                  className={`absolute top-[2.5px] h-5 w-5 rounded-full bg-white shadow transition-all ${restoreCredit ? "right-[2.5px]" : "left-[2.5px]"}`}
-                />
-              </div>
-            </button>
-          )}
-
-          {/* Notify invitee toggle */}
-          <button
-            type="button"
-            onClick={() => setNotifyInvitee((v) => !v)}
-            className="flex w-full items-center gap-3 rounded-xl border border-app-border bg-app-surface px-3 py-2.5 text-left transition hover:bg-app-hover"
-          >
-            <Bell
-              className="h-[17px] w-[17px] shrink-0 text-app-text-secondary"
-              aria-hidden
-            />
-            <div className="flex-1 min-w-0">
-              <div className="text-[12.5px] font-semibold text-app-text">
-                Notify invitee
-              </div>
-            </div>
-            <div
-              className={`relative h-[25px] w-[42px] shrink-0 rounded-full transition ${notifyInvitee ? "bg-app-info-solid" : "bg-app-border-strong"}`}
-            >
-              <div
-                className={`absolute top-[2.5px] h-5 w-5 rounded-full bg-white shadow transition-all ${notifyInvitee ? "right-[2.5px]" : "left-[2.5px]"}`}
-              />
-            </div>
-          </button>
 
           {error && (
             <Banner tone="error" icon={AlertCircle}>

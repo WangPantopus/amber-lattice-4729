@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import * as api from "@pantopus/api";
-import type { EventType } from "@pantopus/types";
+import type { Booking, EventType } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import {
@@ -28,6 +28,8 @@ export default function ManualBookingPage() {
   // Owner context arrives via ?ot=&oid= (threaded from the inbox / search).
   const ownerType = searchParams?.get("ot") ?? null;
   const ownerId = searchParams?.get("oid") ?? null;
+  // Rebook: the booking to fill the form in from.
+  const from = searchParams?.get("from") ?? null;
   const owner = useMemo(
     () =>
       ownerFromQuery((k) =>
@@ -41,6 +43,7 @@ export default function ManualBookingPage() {
   const [phase, setPhase] = useState<"loading" | "error" | "ready">("loading");
   const [eventTypes, setEventTypes] = useState<EventType[]>([]);
   const [pageSlug, setPageSlug] = useState<string | null>(null);
+  const [again, setAgain] = useState<Booking | null>(null);
 
   const load = useCallback(() => {
     let alive = true;
@@ -48,9 +51,12 @@ export default function ManualBookingPage() {
     Promise.all([
       api.scheduling.listEventTypes(owner),
       api.scheduling.getBookingPage(owner).catch(() => null),
+      // Without it the form starts empty.
+      from ? api.scheduling.getBooking(from, owner).catch(() => null) : null,
     ])
-      .then(([ets, page]) => {
+      .then(([ets, page, last]) => {
         if (!alive) return;
+        setAgain(last && !last.participant ? last.booking : null);
         setEventTypes((ets.eventTypes ?? []).filter((e) => e.is_active));
         setPageSlug(page?.page?.slug ?? null);
         setPhase("ready");
@@ -61,7 +67,7 @@ export default function ManualBookingPage() {
     return () => {
       alive = false;
     };
-  }, [owner]);
+  }, [owner, from]);
 
   useEffect(() => load(), [load]);
 
@@ -107,6 +113,8 @@ export default function ManualBookingPage() {
           pillar={pillar}
           pageSlug={pageSlug}
           eventTypes={eventTypes}
+          again={again}
+          onCreated={(bookingId) => router.push(`/app/scheduling/bookings/${bookingId}${ownerQueryString(owner)}`)}
           onBackToBookings={() => router.push(backToBookings)}
         />
       )}

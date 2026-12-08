@@ -400,6 +400,9 @@ export interface Booking extends Invitee {
   money?: BookingMoney | null;
   /** A business's booking: where it is, for this viewer; the next two in GET /my-bookings only. */
   where_text?: string | null;
+  /** On a business's booking, for its team: filled in again when it books the same person. */
+  location_mode?: EventTypeLocationMode | null;
+  location_detail?: string | null;
   service_name?: string | null;
   with_name?: string | null;
   created_at: string;
