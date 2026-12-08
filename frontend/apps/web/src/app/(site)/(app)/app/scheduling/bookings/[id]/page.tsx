@@ -584,7 +584,7 @@ export default function BookingDetailPage() {
 
 function Dock({ children }: { children: React.ReactNode }) {
   return (
-    <div className="sticky bottom-[var(--fab-lift,0px)] z-20 mt-6 flex gap-2.5 border-t border-app-border bg-app-surface/95 py-3 backdrop-blur-md">
+    <div className="sticky bottom-[var(--fab-lift,0px)] z-20 mt-6 flex flex-wrap gap-2.5 border-t border-app-border bg-app-surface/95 py-3 backdrop-blur-md">
       {children}
     </div>
   );
@@ -625,7 +625,7 @@ function DockButton({
       onClick={onClick}
       className={clsx(
         wide ? "flex-[1.6]" : "flex-1",
-        "inline-flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-bold transition",
+        "inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-bold transition",
         dockClass(tone, pillar),
       )}
     >
@@ -649,7 +649,7 @@ function DockLink({
     <a
       href={href}
       className={clsx(
-        "inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-bold transition",
+        "inline-flex h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-bold transition",
         dockClass(tone, pillar),
       )}
     >

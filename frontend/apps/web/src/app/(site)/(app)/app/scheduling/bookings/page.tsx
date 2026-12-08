@@ -263,14 +263,6 @@ export default function BookingsInboxPage() {
       <header className="mb-4">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p
-              className={clsx(
-                "text-xs font-bold uppercase tracking-wider",
-                accentText,
-              )}
-            >
-              Calendarly
-            </p>
             <h1 className="text-xl font-bold text-app-text">Bookings</h1>
             <p className="mt-0.5 text-sm text-app-text-secondary">
               Every booking across your spaces, organized by lifecycle.

@@ -8,7 +8,7 @@
 //   - Primary line: a business's service name; the date for anyone else's (their rows carry no name).
 //   - Past rows: Book again footer (rotate-ccw + 'Book again', info blue), linking the
 //     booking page while it is live (`page_slug`).
-//   - Needs-attention group: balance-due PayFooter + Approve-pending pill.
+//   - Bills to pay first, above the tabs; then Needs attention: waiting for a yes.
 //   - Pending pill: INFO blue (handled by shared BookingStatusPill primitive).
 
 import { useEffect, useMemo, useState } from "react";
@@ -250,9 +250,12 @@ function GroupedRows({
   past: boolean;
   tz: string;
 }) {
+  // Those waiting for a yes come first (bills are above the list).
+  const attentionBookings = past ? [] : bookings.filter((b) => b.status === "pending");
   const grouped = useMemo(() => {
     const map = new Map<BookingTimeGroup, Booking[]>();
     for (const b of bookings) {
+      if (!past && b.status === "pending") continue;
       const g = timeGroup(b.start_at, past);
       const arr = map.get(g) ?? [];
       arr.push(b);
@@ -261,13 +264,6 @@ function GroupedRows({
     return map;
   }, [bookings, past]);
 
-  // Separate attention bookings (balance due or pending-approval) from the rest
-  const attentionBookings = !past
-    ? bookings.filter(
-        (b) =>
-          Boolean(billOf(b)) || b.status === "pending",
-      )
-    : [];
 
   return (
     <div className="space-y-5">
@@ -292,12 +288,7 @@ function GroupedRows({
               {g}
             </p>
             <div className="space-y-2.5">
-              {(grouped.get(g) ?? [])
-                .filter(
-                  (b) =>
-                    !attentionBookings.some((a) => a.id === b.id),
-                )
-                .map((b) => (
+              {(grouped.get(g) ?? []).map((b) => (
                   <Row key={b.id} booking={b} tz={tz} />
                 ))}
             </div>
@@ -348,21 +339,34 @@ export default function MyBookingsList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner.ownerType, owner.ownerId, owner.homeId, reloadKey]);
 
-  const { upcoming, past } = useMemo(() => {
-    const list = bookings ?? [];
+  // A bill to pay is what someone comes here for: first, whether its visit is to come or long over.
+  const { bills, upcoming, past } = useMemo(() => {
+    const toPay = (bookings ?? []).filter(billOf);
+    const list = (bookings ?? []).filter((b) => !billOf(b));
     const up = list
       .filter((b) => !isPastBooking(b))
       .sort((a, b) => a.start_at.localeCompare(b.start_at));
     const pa = list
       .filter((b) => isPastBooking(b))
       .sort((a, b) => b.start_at.localeCompare(a.start_at));
-    return { upcoming: up, past: pa };
+    return { bills: toPay, upcoming: up, past: pa };
   }, [bookings]);
 
   const active = tab === "upcoming" ? upcoming : past;
 
   return (
     <div>
+      {bills.length > 0 && !error && (
+        <div className="mb-5">
+          <AttentionOverline>To pay</AttentionOverline>
+          <div className="space-y-2.5">
+            {bills.map((b) => (
+              <Row key={b.id} booking={b} tz={tz} />
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Segmented control */}
       <div className="mb-5 flex gap-1 rounded-xl bg-app-surface-sunken p-1">
         {(["upcoming", "past"] as Tab[]).map((t) => (
@@ -399,8 +403,8 @@ export default function MyBookingsList() {
         tab === "upcoming" ? (
           <EmptyState
             icon={Calendar}
-            title="You haven't booked anything yet"
-            description="Bookings you make show up here — everything in one place."
+            title={bookings.length === 0 ? "You haven't booked anything yet" : "Nothing coming up"}
+            description={bookings.length === 0 ? "Bookings you make show up here — everything in one place." : "Earlier bookings are under Past."}
           />
         ) : (
           <EmptyState

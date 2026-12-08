@@ -216,7 +216,7 @@ export default function FindATimePage() {
           {isSetup || step === "sent" ? "Calendar" : "Back to setup"}
         </button>
         <p className="text-xs font-bold uppercase tracking-wider text-app-home">
-          Calendarly · Household
+          Household
         </p>
         {/* Title + trailing action in one row — mirrors SheetBar */}
         <div className="mt-0.5 flex items-center justify-between gap-3">

@@ -294,6 +294,9 @@ export default function ConfirmFlow({
           setErrors({ address: decoded.message });
           setShowErrors(true);
           setStep("details");
+        } else if (decoded.kind === "error" && decoded.code === "PAYMENT_REQUIRES_SIGNIN") {
+          // They were signed out on the way here: Sign in, in place of Pay.
+          setSignedIn(false);
         } else {
           setErrorMsg(decoded.message);
         }

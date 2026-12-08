@@ -244,7 +244,7 @@ export default function SlotConflictAlternatives({
     <div className={clsx("flex flex-col gap-3.5", className)}>
       {/* A18 centered error halo block */}
       <ErrorBlock
-        title="That time was just taken"
+        title="That time isn't free"
         body={
           alternatives.length === 0 && !loading
             ? "And the rest of this day just filled up too."
