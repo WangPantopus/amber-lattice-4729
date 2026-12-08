@@ -137,7 +137,12 @@ class ManageBookingViewModel
                     }
                     is NetworkResult.Failure ->
                         when (val decoded = errors.decode(r.error)) {
-                            is SchedulingError.Conflict -> _reschedule.update { it?.copy(submitting = false, conflict = decoded) }
+                            // The answer names no other times, so the one refused leaves those that were offered.
+                            is SchedulingError.Conflict ->
+                                _reschedule.update {
+                                    val left = it?.slots.orEmpty().filterNot { slot -> slot.start == startUtc }
+                                    it?.copy(submitting = false, conflict = decoded, slots = left)
+                                }
                             is SchedulingError.Generic ->
                                 _reschedule.update {
                                     it?.copy(

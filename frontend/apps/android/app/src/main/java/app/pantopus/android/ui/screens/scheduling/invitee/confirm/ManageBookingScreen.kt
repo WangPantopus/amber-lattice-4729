@@ -665,7 +665,8 @@ private fun RescheduleSheet(
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.sheetKeyboardRules(),
     ) {
-        val picking = sheet.loading || sheet.slots.isNotEmpty()
+        val open = conflict?.alternatives?.takeIf { it.isNotEmpty() } ?: sheet.slots
+        val picking = sheet.loading || open.isNotEmpty()
         Column(
             modifier =
                 Modifier
@@ -679,11 +680,16 @@ private fun RescheduleSheet(
                 Text(text = "Pick a new time", style = PantopusTextStyle.h3, color = PantopusColors.appText)
                 current?.let { Text(text = "Now $it", style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary) }
             }
-            val problem = if (conflict != null) "That time was just taken. These are still open." else sheet.errorMessage
+            val problem =
+                when {
+                    conflict == null -> sheet.errorMessage
+                    open.isEmpty() -> "That time was just taken."
+                    else -> "That time was just taken. These are still open."
+                }
             problem?.let { ConfirmBanner(tone = BannerTone.Error, icon = PantopusIcon.AlertCircle, title = it) }
             when {
                 sheet.loading -> SchedulingLoadingSkeleton(rows = 2)
-                sheet.slots.isEmpty() ->
+                open.isEmpty() ->
                     Text(
                         text = "No open times in the next few weeks. Contact your host for a custom time.",
                         style = PantopusTextStyle.small,
@@ -691,7 +697,7 @@ private fun RescheduleSheet(
                     )
                 else ->
                     MoveTimePicker(
-                        slots = conflict?.alternatives?.takeIf { it.isNotEmpty() } ?: sheet.slots,
+                        slots = open,
                         accent = accent,
                         onMove = onMove,
                         modifier = Modifier.weight(1f),
