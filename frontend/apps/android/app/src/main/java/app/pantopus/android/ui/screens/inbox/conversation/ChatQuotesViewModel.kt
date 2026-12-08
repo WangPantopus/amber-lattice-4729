@@ -21,13 +21,13 @@ import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -71,8 +71,10 @@ class ChatQuotesViewModel
         /** Quotes with something going through; their buttons wait. */
         val busy: StateFlow<Set<String>> = _busy.asStateFlow()
 
-        private val _events = MutableSharedFlow<ChatQuoteEvent>(extraBufferCapacity = 4)
-        val events: SharedFlow<ChatQuoteEvent> = _events.asSharedFlow()
+        private val _events = Channel<ChatQuoteEvent>(Channel.BUFFERED)
+
+        /** Each waits for the screen, so a card sheet asked for as the phone turns still opens. */
+        val events: Flow<ChatQuoteEvent> = _events.receiveAsFlow()
 
         private val _detail = MutableStateFlow<ChatQuoteDetail?>(null)
         val detail: StateFlow<ChatQuoteDetail?> = _detail.asStateFlow()
@@ -179,7 +181,7 @@ class ChatQuotesViewModel
                     } else {
                         savedState[PAYING_QUOTE] = quoteId
                         savedState[PAYING_INVOICE] = invoiceId
-                        _events.emit(ChatQuoteEvent.PresentCheckout(result.data))
+                        _events.send(ChatQuoteEvent.PresentCheckout(result.data))
                     }
                 is NetworkResult.Failure -> refused(quoteId, result.error, "Couldn't start this payment. Try again.")
             }
@@ -290,7 +292,7 @@ class ChatQuotesViewModel
         /** Said where the person is looking: in the full quote while it's open, else in the chat. */
         private suspend fun notice(message: String) {
             if (_detail.value == null) {
-                _events.emit(ChatQuoteEvent.Notice(message))
+                _events.send(ChatQuoteEvent.Notice(message))
             } else {
                 _detail.update { it?.copy(notice = message) }
             }

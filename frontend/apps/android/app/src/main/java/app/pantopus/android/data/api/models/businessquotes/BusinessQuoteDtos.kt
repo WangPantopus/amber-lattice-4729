@@ -45,7 +45,7 @@ data class BusinessQuoteCardDto(
     val business: BusinessQuotePartyDto? = null,
     val customer: BusinessQuotePartyDto? = null,
     val title: String? = null,
-    /** "Deep clean and 1 more". */
+    /** What the other lines add ("plus Oven and fridge"). */
     @Json(name = "lines_text") val linesText: String? = null,
     @Json(name = "line_count") val lineCount: Int? = null,
     @Json(name = "total_cents") val totalCents: Int? = null,
@@ -68,7 +68,7 @@ data class BusinessQuoteCardDto(
     @Json(name = "detail_text") val detailText: String? = null,
     /** The Accept button's words ("Accept and pay $96.00 deposit"). */
     @Json(name = "accept_text") val acceptText: String? = null,
-    /** The business's quiet button: "Withdraw" while it's sent, "Cancel the job" once accepted and unpaid. */
+    /** The business's quiet button: "Withdraw" while it's sent, "Cancel job" once accepted and unpaid. */
     @Json(name = "withdraw_text") val withdrawText: String? = null,
     /** The replaced quote's price, when it was different. */
     @Json(name = "previous_total_text") val previousTotalText: String? = null,
@@ -135,8 +135,21 @@ data class BusinessQuoteDetailDto(
     val rows: List<BusinessQuoteRowDto> = emptyList(),
     @Json(name = "tax_cents") val taxCents: Int? = null,
     val note: String? = null,
+    /** What "Change quote" opens with; only for someone who may change it now. */
+    val change: BusinessQuoteChangeDto? = null,
     /** Only ever told to the business. */
     @Json(name = "decline_reason") val declineReason: String? = null,
+)
+
+/** The part of a sent quote's own form that its card and lines don't say. A time or day that has passed is null. */
+@JsonClass(generateAdapter = true)
+data class BusinessQuoteChangeDto(
+    val title: String? = null,
+    @Json(name = "start_at") val startAt: String? = null,
+    @Json(name = "duration_min") val durationMin: Int? = null,
+    /** `YYYY-MM-DD`. */
+    @Json(name = "expires_at") val expiresAt: String? = null,
+    @Json(name = "catalog_item_id") val catalogItemId: String? = null,
 )
 
 /** `{ card }`: a quote as it is after withdraw, done or decline. */
@@ -189,6 +202,8 @@ data class SendBusinessQuoteRequest(
     val note: String? = null,
     /** A day (`YYYY-MM-DD`): it lasts to the end of it where the business is. */
     @Json(name = "expires_at") val expiresAt: String? = null,
+    /** The service it is for. */
+    @Json(name = "catalog_item_id") val catalogItemId: String? = null,
     /** The quote this one takes the place of; the old card then says "Replaced". */
     @Json(name = "replaces_quote_id") val replacesQuoteId: String? = null,
     /** Kept across retries of one draft, so a lost reply never sends twice. */

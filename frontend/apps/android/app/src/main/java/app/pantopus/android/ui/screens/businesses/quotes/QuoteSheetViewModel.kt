@@ -253,6 +253,7 @@ class QuoteSheetViewModel
             val items = (draft.lines.checked() as? CheckedLines.Ready)?.items.orEmpty()
             return SendBusinessQuoteRequest(
                 customerUserId = customerId,
+                title = draft.title,
                 lineItems = items,
                 taxCents = cents(draft.tax),
                 depositCents = cents(draft.deposit),
@@ -260,6 +261,7 @@ class QuoteSheetViewModel
                 durationMin = draft.durationMin.takeIf { draft.startAt != null },
                 note = draft.note.trim().ifEmpty { null },
                 expiresAt = draft.goodUntil?.toString(),
+                catalogItemId = draft.catalogItemId,
                 replacesQuoteId = replaces?.id,
             )
         }
