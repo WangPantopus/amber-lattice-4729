@@ -140,6 +140,7 @@ data class BusinessReviewCard(
     val paidCustomer: Boolean = false,
     /** Set when the review can be reported. */
     val reportId: String? = null,
+    val photos: List<String> = emptyList(),
 )
 
 /**

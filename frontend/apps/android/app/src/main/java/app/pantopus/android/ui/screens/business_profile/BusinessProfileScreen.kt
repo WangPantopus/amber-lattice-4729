@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -101,12 +102,16 @@ import app.pantopus.android.ui.screens.saved_places.SavedPlaceUndo
 import app.pantopus.android.ui.screens.saved_places.SavedPlacesStoreViewModel
 import app.pantopus.android.ui.screens.saved_places.SavedPlacesToast
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
+import app.pantopus.android.ui.screens.shared.media.MediaViewerDialog
+import app.pantopus.android.ui.screens.shared.media.PostMediaItem
+import app.pantopus.android.ui.screens.shared.media.PostMediaKind
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -984,9 +989,44 @@ private fun ReviewCard(
         if (card.body.isNotEmpty()) {
             Text(text = card.body, color = PantopusColors.appTextStrong, fontSize = 12.5.sp)
         }
+        if (card.photos.isNotEmpty()) ReviewPhotoStrip(urls = card.photos, reviewerName = card.reviewerName)
         card.ownerReply?.let { reply ->
             RepliedBox(title = "Response from $businessName", reply = reply)
         }
+    }
+}
+
+/** A review's photos; each opens full screen. */
+@Composable
+private fun ReviewPhotoStrip(
+    urls: List<String>,
+    reviewerName: String,
+) {
+    var viewing by remember { mutableStateOf<Int?>(null) }
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()).testTag("businessProfile.review.photos"),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        urls.forEachIndexed { index, url ->
+            AsyncImage(
+                model = url,
+                contentDescription = "Photo ${index + 1} of ${urls.size} from $reviewerName",
+                contentScale = ContentScale.Crop,
+                modifier =
+                    Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(Radii.md))
+                        .background(PantopusColors.appSurfaceSunken)
+                        .clickable(role = Role.Button, onClickLabel = "Open") { viewing = index },
+            )
+        }
+    }
+    viewing?.let { index ->
+        MediaViewerDialog(
+            items = urls.mapIndexed { i, url -> PostMediaItem(id = "review-photo-$i", kind = PostMediaKind.Image, url = url) },
+            startIndex = index,
+            onDismiss = { viewing = null },
+        )
     }
 }
 

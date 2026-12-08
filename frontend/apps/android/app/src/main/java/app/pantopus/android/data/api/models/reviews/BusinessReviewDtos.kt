@@ -51,6 +51,12 @@ data class BusinessReviewSavedDto(
     val business: ReviewedBusinessDto? = null,
 )
 
+/** `POST /api/upload/review-media/{reviewId}`: the review's photos now. */
+@JsonClass(generateAdapter = true)
+data class ReviewMediaResponse(
+    @Json(name = "media_urls") val mediaUrls: List<String>? = null,
+)
+
 /** Body for `POST /api/reviews/{id}/report`. */
 @JsonClass(generateAdapter = true)
 data class ReportReviewRequest(

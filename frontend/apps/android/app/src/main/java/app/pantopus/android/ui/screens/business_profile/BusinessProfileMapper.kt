@@ -522,7 +522,12 @@ object BusinessProfileMapper {
             ownerReply = review.ownerResponse?.takeIf { it.isNotBlank() },
             paidCustomer = review.paidCustomer == true,
             reportId = review.id,
+            photos = review.mediaUrls.orEmpty().filter(::isPhoto),
         )
+
+    /** A review can carry a video or a document as well; only its pictures are shown. */
+    private fun isPhoto(url: String): Boolean =
+        url.isNotBlank() && url.substringBefore('?').substringAfterLast('.').lowercase() !in NOT_PHOTOS
 
     /** The summary with each star's share and the paid customers, once their own read has them (Wave C). */
     fun withNumbers(
@@ -538,6 +543,7 @@ object BusinessProfileMapper {
         )
     }
 
+    private val NOT_PHOTOS = setOf("pdf", "mp4", "mov", "webm", "m4v")
     private val STARS_DOWN = 5 downTo 1
 
     private fun relativeTimestamp(iso: String?): String {

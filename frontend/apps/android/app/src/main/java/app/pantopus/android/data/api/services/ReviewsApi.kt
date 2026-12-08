@@ -8,10 +8,14 @@ import app.pantopus.android.data.api.models.reviews.MyPendingReviewsResponse
 import app.pantopus.android.data.api.models.reviews.ReportReviewRequest
 import app.pantopus.android.data.api.models.reviews.ReportReviewResponse
 import app.pantopus.android.data.api.models.reviews.ReviewEligibilityDto
+import app.pantopus.android.data.api.models.reviews.ReviewMediaResponse
+import okhttp3.MultipartBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Headers
+import retrofit2.http.Multipart
 import retrofit2.http.POST
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -74,4 +78,12 @@ interface ReviewsApi {
         @Path("reviewId") reviewId: String,
         @Body body: ReportReviewRequest,
     ): ReportReviewResponse
+
+    /** A review's photos, up to five on it in all; the same files sent again are added once. */
+    @Multipart
+    @POST("api/upload/review-media/{id}")
+    suspend fun addPhotos(
+        @Path("id") reviewId: String,
+        @Part files: @JvmSuppressWildcards List<MultipartBody.Part>,
+    ): ReviewMediaResponse
 }
