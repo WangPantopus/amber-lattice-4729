@@ -20,6 +20,9 @@ const logger = require('../utils/logger');
 // All routes require admin auth
 router.use(verifyToken, requireAdmin);
 
+// A payment that waits for its visit or plan (payout_after) isn't stuck until that has passed too.
+const payoutWasDue = (iso) => `payout_after.is.null,payout_after.lte."${iso}"`;
+
 // ─── Audit log helper ───
 function auditLog(action, adminUserId, details = {}) {
   const entry = {
@@ -53,6 +56,7 @@ router.get('/health', async (req, res) => {
         .select('id', { count: 'exact', head: true })
         .eq('payment_status', PAYMENT_STATES.CAPTURED_HOLD)
         .lte('cooling_off_ends_at', twoHoursAgo)
+        .or(payoutWasDue(twoHoursAgo))
         .or('dispute_id.is.null,dispute_status.eq.won'),
 
       // transfer_scheduled older than 30m
@@ -148,6 +152,7 @@ router.get('/stuck', async (req, res) => {
         .select('id, gig_id, payer_id, payee_id, amount_total, amount_to_payee, payment_status, cooling_off_ends_at, updated_at, payment_type')
         .eq('payment_status', PAYMENT_STATES.CAPTURED_HOLD)
         .lte('cooling_off_ends_at', twoHoursAgo)
+        .or(payoutWasDue(twoHoursAgo))
         .or('dispute_id.is.null,dispute_status.eq.won')
         .order('updated_at', { ascending: true })
         .limit(100),
@@ -278,6 +283,7 @@ async function checkAndAlertStuckPayments() {
     .select('id', { count: 'exact', head: true })
     .eq('payment_status', PAYMENT_STATES.CAPTURED_HOLD)
     .lte('cooling_off_ends_at', twoHoursAgo)
+    .or(payoutWasDue(twoHoursAgo))
     .or('dispute_id.is.null,dispute_status.eq.won');
 
   if (capturedErr) {

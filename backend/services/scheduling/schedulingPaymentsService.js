@@ -147,16 +147,21 @@ async function createPaymentForBooking({ booking, eventType }) {
 }
 
 /**
- * A business's booking moved: its payout waits for the new time (for a quote's visit, the deposit's payout). Only a
+ * A business's booking moved: its payout (for a quote's visit, the deposit's) waits for the new time, and so does that of
+ * a bill paid before the visit. Only a
  * payment that already waits for its visit (a person's doesn't) and hasn't been paid out. Never fails the move.
  */
 async function movePayout(booking) {
+  const unmoved = (error) => logger.error('[schedulingPaymentsService] payout not moved with its booking', { bookingId: booking.id, error: error.message });
+  const bill = booking.balance_invoice_id
+    ? await supabaseAdmin.from('BusinessInvoice').select('payment_id').eq('id', booking.balance_invoice_id).maybeSingle() : {};
+  if (bill.error) unmoved(bill.error);
   const quoteId = booking.policy_snapshot?.quote_id;
-  const paymentId = booking.payment_id || (quoteId ? await require('../quotes/quotes').depositPaymentOf(quoteId) : null);
-  if (!paymentId) return;
+  const paymentIds = [booking.payment_id || (quoteId ? await require('../quotes/quotes').depositPaymentOf(quoteId) : null), bill.data?.payment_id].filter(Boolean);
+  if (!paymentIds.length) return;
   const { error } = await supabaseAdmin.from('Payment').update({ payout_after: payoutAfter(booking) })
-    .eq('id', paymentId).not('payout_after', 'is', null).is('transfer_completed_at', null);
-  if (error) logger.error('[schedulingPaymentsService] payout not moved with its booking', { bookingId: booking.id, error: error.message });
+    .in('id', paymentIds).not('payout_after', 'is', null).is('transfer_completed_at', null);
+  if (error) unmoved(error);
 }
 
 /**
@@ -460,6 +465,7 @@ module.exports = {
   captureForBooking,
   settleCardFee,
   isHeldOrPaid,
+  payoutAfter,
   movePayout,
   refundForBooking,
   computeRefundCents,
