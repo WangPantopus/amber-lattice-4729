@@ -9,7 +9,7 @@
  *    paid out by the invoice rail. This file takes no money: the rail tells it when one is paid (onInvoicePaid, part of
  *    invoicePayments' follow-ups, which the hourly job finishes after a crash).
  *  - Races are decided in the database under the quote's row lock (send_, accept_ and close_business_quote): see the
- *    migration 20261209100300. Before a quote is closed, a deposit being paid is settled with Stripe first, so one that
+ *    migration 20261209125000. Before a quote is closed, a deposit being paid is settled with Stripe first, so one that
  *    went through counts as accepted.
  *  - Expiry is read from the clock (`expires_at`), never stored.
  *
@@ -28,7 +28,8 @@ const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 const shared = require('../businessMoney/shared');
 const invoicePayments = require('../businessMoney/invoicePayments');
 const invoiceSending = require('../businessMoney/invoices');
-const { senderQuote } = require('../businessMoney/senderQuote');
+const { refundableOf } = require('../businessMoney/refunds');
+const { senderQuote, PAYOUT_TEXT } = require('../businessMoney/senderQuote');
 const quoteCards = require('./quoteCards');
 const quoteNotices = require('./quoteNotices');
 
@@ -41,6 +42,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
 // A deposit whose payment began while the quote was good may finish a little after.
 const LATE_DEPOSIT_MS = 60 * 60 * 1000;
+const PAYOUT_AFTER_MS = 48 * 60 * 60 * 1000;
 const STATES = ['sent', 'accepted', 'declined', 'expired', 'withdrawn', 'replaced', 'done'];
 const UNPAID = ['sent', 'viewed', 'overdue'];
 
@@ -241,6 +243,8 @@ async function checkedQuote(businessId, body) {
   if (body.duration_min && !body.start_at) throw fail(422, 'VALIDATION', 'Choose when it starts.', { field: 'start_at' });
   if (body.start_at && new Date(body.start_at) <= new Date()) throw fail(422, 'VALIDATION', 'Choose a time that hasn\'t passed.', { field: 'start_at' });
   const zone = await businessZone(businessId);
+  const startAt = body.start_at ? new Date(body.start_at).toISOString() : null;
+  const until = goodUntil(body.expires_at, zone);
   if (body.catalog_item_id) {
     const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id').eq('id', body.catalog_item_id).eq('business_user_id', businessId).maybeSingle();
     if (error) throw unavailable();
@@ -254,9 +258,10 @@ async function checkedQuote(businessId, body) {
     tax_cents: tax,
     total_cents: total,
     deposit_cents: deposit,
-    start_at: body.start_at ? new Date(body.start_at).toISOString() : null,
-    duration_min: body.start_at ? body.duration_min || null : null,
-    expires_at: goodUntil(body.expires_at, zone),
+    start_at: startAt,
+    duration_min: startAt ? body.duration_min || null : null,
+    // Nobody accepts a job whose time has come.
+    expires_at: startAt && Date.parse(startAt) < Date.parse(until) ? startAt : until,
     catalog_item_id: body.catalog_item_id || null,
   };
 }
@@ -284,6 +289,7 @@ async function preview(businessId, body) {
   return {
     quote: {
       ...(await priced(businessId, { subtotal, tax, deposit, basis })),
+      ...(deposit > 0 ? { payout_text: `${PAYOUT_TEXT} If you set a time, the deposit is paid out 48 hours after the job.` } : {}),
       deposit_cents: deposit,
       deposit_text: deposit > 0 ? money(deposit) : null,
       balance_cents: total - deposit,
@@ -341,7 +347,7 @@ async function send({ businessId, businessName, actorId, body }) {
   if (await isUnpublishedBusiness(businessId)) throw fail(403, UNPUBLISHED_BUSINESS_REFUSAL.code, UNPUBLISHED_BUSINESS_REFUSAL.error);
   const customer = await invoiceSending.readRecipient(customerId);
   // Never says why: someone the business doesn't know, a block either way, or one of its own team.
-  if (!customer || !(await invoiceSending.mayBeSentTo(businessId, actorId, customer))) throw fail(422, 'UNABLE_TO_QUOTE', "You can't send this person a quote.");
+  if (!customer || !(await invoiceSending.mayBeSentTo(businessId, actorId, customer, { asking: true }))) throw fail(422, 'UNABLE_TO_QUOTE', "You can't send this person a quote.");
   const columns = await checkedQuote(businessId, body);
   if (columns.deposit_cents > 0 && !(await shared.payoutAccountReady(businessId))) {
     throw fail(409, 'PAYOUTS_NOT_READY', 'Set up payouts for this business before asking for a deposit.');
@@ -378,7 +384,6 @@ async function send({ businessId, businessName, actorId, body }) {
 /** The refusal for a quote that is no longer open, for the side that asked. */
 function closedError(status, quoteId, side) {
   if (status === 'accepted') return fail(409, 'QUOTE_ALREADY_ACCEPTED', side === 'customer' ? 'You already accepted this quote.' : 'The customer already accepted this quote.', { quoteId });
-  if (status === 'paid') return fail(409, 'QUOTE_ALREADY_ACCEPTED', 'Refund the deposit first.', { quoteId });
   if (status === 'replaced') return fail(409, 'QUOTE_CHANGED', 'This quote was replaced by a newer one.', { quoteId });
   if (status === 'expired') return fail(409, 'QUOTE_EXPIRED', side === 'customer' ? 'This quote has expired. Ask for a new one.' : 'This quote has expired.', { quoteId });
   return fail(409, 'QUOTE_CLOSED', status === 'declined' ? 'This quote was declined.' : status === 'withdrawn' ? 'This quote was withdrawn.' : 'This quote is finished.', { quoteId });
@@ -394,7 +399,10 @@ async function settlePayments(quote, side = 'business') {
     .in('status', UNPAID).not('payment_id', 'is', null);
   if (error) throw unavailable();
   for (const invoice of data || []) {
-    const check = await invoicePayments.finalize(invoice.id, { source: 'quote_close_check' });
+    const check = await invoicePayments.finalize(invoice.id, { source: 'quote_close_check' }).catch((err) => {
+      logger.warn('quotes.payment_unchecked', { quoteId, invoiceId: invoice.id, error: err.message });
+      throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check a payment for this quote. Please try again in a moment.");
+    });
     if (check.outcome === 'paid') throw invoice.quote_part === 'deposit' ? closedError('accepted', quoteId, side) : fail(409, 'QUOTE_CLOSED', 'The customer just paid the final bill.', { quoteId });
     if (check.outcome === 'not_paid' && ['authorized', 'capture_pending'].includes(check.paymentStatus)) {
       throw fail(409, 'PAYMENT_IN_PROGRESS', 'A payment for this is going through right now. Try again in a moment.', { quoteId });
@@ -425,9 +433,18 @@ async function close(quote, status, { side, from = 'sent', reason = null }) {
     logger.error('quotes.close_failed', { quoteId: quote.id, status, error: error.message });
     throw fail(503, 'UNAVAILABLE', "We couldn't change this quote. Please try again.");
   }
-  if (!data.ok) throw data.code === 'not_found' ? notFound() : closedError(data.code, quote.id, side);
+  if (!data.ok) throw data.code === 'not_found' ? notFound() : data.code === 'paid' ? await paidError(quote.id) : closedError(data.code, quote.id, side);
   letGo(data.voided);
   return data;
+}
+
+/** Why a job with a paid deposit can't be called off: it is refunded first, or it can't be refunded here any more. */
+async function paidError(quoteId) {
+  const paymentId = await depositPaymentOf(quoteId);
+  const payment = paymentId ? await invoicePayments.readPayment(paymentId) : null;
+  const refund = payment ? refundableOf(payment) : null;
+  const text = refund?.can_refund === false ? refund.closed_text.replace(/^This payment/, 'The deposit') : 'Refund the deposit first.';
+  return fail(409, 'QUOTE_ALREADY_ACCEPTED', text, { quoteId });
 }
 
 /**
@@ -442,7 +459,9 @@ async function withdraw({ businessId, businessName, quoteId, actorId, expectedSt
   const done = await close(row.quote, 'withdrawn', { side: 'business', from: expectedState === 'accepted' ? 'accepted' : 'sent' });
   if (!done.closed) return;
   void audit({ businessUserId: businessId, actorUserId: actorId, action: 'quotes.withdraw', targetType: 'BusinessQuote', targetId: quoteId, metadata: { was: done.closed } });
-  if (done.closed === 'accepted') void quoteNotices.jobCancelled(done.quote, businessName);
+  if (done.closed !== 'accepted') return;
+  void quoteNotices.jobCancelled(done.quote, businessName);
+  void cancelVisit(done.quote, actorId);
 }
 
 /** POST /quotes/:quoteId/decline */
@@ -508,20 +527,78 @@ async function accept({ quoteId, customerId, expectedTotalCents }) {
   return data.invoice_id ? { invoice_id: data.invoice_id, amount_cents: quote.deposit_cents, amount_text: money(quote.deposit_cents) } : null;
 }
 
-/** A quote was just accepted (once): the team hears of it. Never throws. */
+/** A quote was just accepted: the team hears of it, and its visit is booked (nobody waits for it). Never throws. */
 async function afterAccepted(quote, { depositCents = 0 } = {}) {
+  void bookVisit(quote);
   await quoteNotices.quoteAccepted(quote, { depositCents }).catch((err) => logger.warn('quotes.accepted_notice_skipped', { quoteId: quote.id, error: err.message }));
+}
+
+// ── The visit ────────────────────────────────────────────────
+
+const bookings = () => require('../scheduling/bookingService');
+
+/**
+ * The time an accepted quote names, on the business's calendar; nothing while online booking is off. Whether it fits
+ * changes nothing about the quote: the team is told to pick another time. Never throws.
+ */
+async function bookVisit(quote) {
+  try {
+    if (!quote.start_at || quote.booking_id || quote.status !== 'accepted') return;
+    const { booking_id: bookingId } = await require('../scheduling/quoteVisits').bookQuoteVisit(quote);
+    if (!bookingId) return;
+    const { data, error } = await supabaseAdmin.from('BusinessQuote').update({ booking_id: bookingId, updated_at: new Date().toISOString() })
+      .eq('id', quote.id).in('status', ['accepted', 'done']).select('id');
+    if (error) throw error;
+    // The job was called off while its visit was being booked: the customer was just told of the visit, so they hear.
+    if (data.length === 0) await bookings().cancelBooking(bookingId, null, null, 'host');
+  } catch (err) {
+    logger.warn('quotes.visit_not_saved', { quoteId: quote.id, error: err.message });
+  }
+}
+
+/** A job called off takes its visit with it. The customer hears of the job; whoever was going, of the visit. Never throws. */
+async function cancelVisit(quote, actorId) {
+  try {
+    if (!quote.booking_id) return;
+    const { data: visit, error } = await supabaseAdmin.from('Booking').select('status').eq('id', quote.booking_id).maybeSingle();
+    if (error) throw error;
+    if (!['pending', 'confirmed'].includes(visit?.status)) return;
+    const booking = await bookings().cancelBooking(quote.booking_id, actorId, null, 'host', { quiet: true });
+    await require('../scheduling/bookingNotifyService').notifyBookingEvent({
+      booking: { ...booking, invitee_user_id: null, invitee_email: null }, eventType: { name: quote.title }, kind: 'cancelled',
+    });
+  } catch (err) {
+    logger.warn('quotes.visit_not_cancelled', { quoteId: quote.id, error: err.message });
+  }
 }
 
 // ── What the invoice rail asks ───────────────────────────────
 
-/** A deposit may be paid: its quote is open and good, and nobody blocked anybody. Throws the refusal. */
+/** The quote of a deposit that may be paid: it is open and good, and nobody blocked anybody. Throws the refusal. */
 async function checkDepositPayable(invoice) {
   const quote = await readQuote(invoice.quote_id);
   if (!quote) throw fail(409, 'QUOTE_CLOSED', 'This quote was withdrawn.');
   if (quote.status !== 'sent') throw closedError(quote.status, quote.id, 'customer');
   if (Date.parse(quote.expires_at) <= Date.now()) throw closedError('expired', quote.id, 'customer');
   await checkCustomer(quote);
+  return quote;
+}
+
+/**
+ * When a deposit can first be paid out: 48 hours after the time of the job, as a booking's is, so until then it can be
+ * refunded and the job called off. Null for a job with no time: 48 hours after it is paid, as any invoice.
+ */
+function depositPayoutAfter(quote) {
+  if (!quote.start_at) return null;
+  return new Date(Date.parse(quote.start_at) + (quote.duration_min || 0) * 60 * 1000 + PAYOUT_AFTER_MS).toISOString();
+}
+
+/** The payment of a quote's paid deposit, whose payout moves when its visit does; null without one. Never throws. */
+async function depositPaymentOf(quoteId) {
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('payment_id').eq('quote_id', quoteId).eq('quote_part', 'deposit')
+    .eq('status', 'paid').maybeSingle();
+  if (error) logger.error('quotes.deposit_unread', { quoteId, error: error.message });
+  return data?.payment_id || null;
 }
 
 /**
@@ -672,9 +749,14 @@ async function billPreview({ businessId, quoteId, actorId, body }) {
 async function bill({ businessId, quoteId, actorId, body }) {
   const row = await acceptedRow(businessId, quoteId, actorId);
   const { quote } = row;
+  if (!['accepted', 'done'].includes(quote.status)) throw closedError(quote.status, quoteId, 'business');
   if (row.balance) {
-    // The same request again (its answer was lost) is the same bill, paid since or not.
-    if (same(String(row.balance.id).replaceAll('-', ''), invoiceSending.requestInvoiceId(businessId, actorId, body.client_request_id))) return { invoiceId: row.balance.id, made: false };
+    // The same request again (its answer was lost, or the server died sending it) is the same bill, paid since or not.
+    if (same(String(row.balance.id).replaceAll('-', ''), invoiceSending.requestInvoiceId(businessId, actorId, body.client_request_id))) {
+      const sent = UNPAID.includes(row.balance.status) ? await invoicePayments.readInvoice(row.balance.id) : null;
+      if (sent) invoiceSending.deliverAgain(sent);
+      return { invoiceId: row.balance.id, made: false };
+    }
     throw fail(409, 'QUOTE_ALREADY_BILLED', 'The final bill was already sent.', { quoteId });
   }
   if (quote.status !== 'accepted') throw closedError(quote.status, quoteId, 'business');
@@ -684,7 +766,7 @@ async function bill({ businessId, quoteId, actorId, body }) {
   try {
     const { invoice, made } = await invoiceSending.sendInvoice({
       businessId, actorId, recipientId: quote.customer_user_id, lineItems: due.lines, dueDate: body.due_date || null, memo: body.memo || null,
-      clientRequestId: body.client_request_id, tipsOn: tips.on, taxCents: due.tax, basis: quote.fee_basis,
+      clientRequestId: body.client_request_id, tipsOn: tips.on, taxCents: due.tax, basis: quote.fee_basis, agreed: true,
       columns: { quote_id: quote.id, quote_part: 'balance' },
       onMade: async (saved) => {
         const { data, error } = await supabaseAdmin.from('BusinessQuote').update({ balance_invoice_id: saved.id, updated_at: new Date().toISOString() })
@@ -714,5 +796,5 @@ async function markDone({ businessId, quoteId, actorId }) {
 
 module.exports = {
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
-  checkDepositPayable, checkDepositCapture, depositCalledOff, feeBasisOf, onInvoicePaid,
+  checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, feeBasisOf, onInvoicePaid,
 };

@@ -9,6 +9,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('util');
 const availabilityService = require('./availabilityService');
 const notify = require('./bookingNotifyService');
 const payments = require('./schedulingPaymentsService');
@@ -43,9 +44,14 @@ function buildPolicySnapshot(et) {
     // What booking it charges. A business's service paid for after the visit charges nothing; its price is total_cents.
     price_cents: et.pay_when === 'visit' ? 0 : et.price_cents,
     currency: et.currency,
-    ...(et.owner_type === 'business' ? { total_cents: et.price_cents, requires_approval: et.requires_approval === true } : {}),
+    ...(et.owner_type === 'business' ? {
+      total_cents: et.price_cents, requires_approval: et.requires_approval === true, allow_invitee_cancel: et.allow_invitee_cancel !== false,
+    } : {}),
   };
 }
+
+/** True when a booking's guest may cancel it: as it was when they booked a business's, whatever the service says now. */
+const guestMayCancel = (booking, eventType) => (booking.policy_snapshot?.allow_invitee_cancel ?? eventType?.allow_invitee_cancel) !== false;
 
 async function getEventTypeById(id) {
   const { data } = await supabaseAdmin.from('EventType').select('*').eq('id', id).maybeSingle();
@@ -68,9 +74,13 @@ function eventTypeFor(booking, eventType) {
   return { ...eventType, default_duration: minutes, durations: [minutes] };
 }
 
-/** Load a booking plus its event type + page (for notifications / policy). */
-async function getBookingContext(bookingId) {
-  const { data: booking } = await supabaseAdmin.from('Booking').select('*').eq('id', bookingId).maybeSingle();
+/**
+ * Load a booking plus its event type + page (for notifications / policy).
+ * @param {{ strict?: boolean }} [options]  strict: throws when it can't be read, where null would say there is none
+ */
+async function getBookingContext(bookingId, { strict = false } = {}) {
+  const { data: booking, error } = await supabaseAdmin.from('Booking').select('*').eq('id', bookingId).maybeSingle();
+  if (error && strict) throw error;
   if (!booking) return null;
   const [eventType, page] = await Promise.all([getEventTypeById(booking.event_type_id), getPageById(booking.page_id)]);
   return { booking, eventType, page };
@@ -526,13 +536,13 @@ async function bookOnce(args, user) {
   if (eventType?.owner_type !== 'business' || !schedulingOn() || !invitee?.user_id || invitee.user_id !== user?.id || !Number.isFinite(startMs)) {
     return createBooking(args);
   }
-  const made = await alreadyBooked(eventType, startMs, user);
+  const made = await alreadyBooked(eventType, startMs, user, () => args);
   if (made) return made;
   try {
     return await createBooking({ ...args, id: await freeBookingId(eventType, startMs, user) });
   } catch (err) {
     // What is in the way may be this same booking, made by the other of two taps.
-    const meanwhile = err.statusCode === 409 ? await alreadyBooked(eventType, startMs, user) : null;
+    const meanwhile = err.statusCode === 409 ? await alreadyBooked(eventType, startMs, user, () => args) : null;
     if (!meanwhile) throw err;
     return meanwhile;
   }
@@ -554,8 +564,106 @@ async function giveBackTime(booking, reason) {
   if (closed) await syncCohostSiblings(booking.id, { status: 'cancelled' });
 }
 
-/** This person's booking of this service at this time, as createBooking answers one, with the way to pay if it isn't paid yet; null when there is none. */
-async function alreadyBooked(eventType, startMs, user) {
+/** True for a booking that takes a payment which was never begun. */
+const isUnstarted = (b) => b.status === 'pending' && !b.payment_id && !b.package_credit_id && b.policy_snapshot?.price_cents > 0;
+
+/**
+ * Where a business's booking that waits to be paid for stands. Stripe says first whether it was paid.
+ * @returns {Promise<{ booking: Object, paid?: boolean, clientSecret?: string, closed?: boolean }>} clientSecret: the way to
+ *   pay it; closed: its time was let go. Throws BOOKING_IN_PROGRESS while it is being made, or paid.
+ */
+async function payingFor(booking) {
+  if (isUnstarted(booking)) {
+    if (Date.now() - Date.parse(booking.created_at) < NEVER_STARTED_MS) throw stillBooking();
+    await giveBackTime(booking, 'Payment was not started.');
+    return { booking, closed: true };
+  }
+  const settled = await settlePaidBooking(booking.id);
+  const now = settled?.booking || booking;
+  if (!OPEN.includes(now.status)) return { booking: now, closed: true };
+  if (now.status !== 'pending' || settled?.paid) return { booking: now, paid: true };
+  const pay = await payments.wayToPay(now.payment_id);
+  if (pay.closed) {
+    await giveBackTime(now, 'Payment was not completed in time.');
+    return { booking: now, closed: true };
+  }
+  if (!pay.clientSecret) throw stillBooking();
+  return { booking: now, clientSecret: pay.clientSecret };
+}
+
+/**
+ * "Finish paying": the way to pay for a business's booking its customer left unpaid, for that customer, signed in. Throws
+ * BookingErrors; anything else is a payment that couldn't be checked.
+ * @returns {Promise<{ booking: Object, paid: boolean, clientSecret: string|null }>} paid: it was already, or the card is held
+ */
+async function finishPaying(booking, user) {
+  if (!user || booking.invitee_user_id !== user.id) throw new BookingError('Sign in with the account you booked with to pay.', 403, 'NOT_YOUR_BOOKING');
+  const letGo = () => new BookingError("This time wasn't paid for, so it was let go. You can book again.", 409, 'BOOKING_CLOSED');
+  if (['cancelled', 'declined'].includes(booking.status)) throw new BookingError('This booking was cancelled.', 409, 'BOOKING_CLOSED');
+  if (booking.owner_type !== 'business' || !(booking.payment_id || isUnstarted(booking))) {
+    throw new BookingError("There's nothing to pay for this booking.", 409, 'NOTHING_TO_PAY');
+  }
+  if (booking.status !== 'pending') return { booking, paid: true, clientSecret: null };
+  await assertMayBook(booking, user);
+  const pay = await payingFor(booking);
+  if (pay.closed) throw letGo();
+  if (pay.clientSecret && Date.now() >= bookingMoney.payUntilMs(pay.booking)) {
+    try {
+      await letGoUnpaid(pay.booking.id);
+    } catch (err) {
+      throw err.code === 'BAD_STATE' ? stillBooking() : err; // paid, or let go, this moment
+    }
+    throw letGo();
+  }
+  return { booking: pay.booking, paid: !pay.clientSecret, clientSecret: pay.clientSecret || null };
+}
+
+/**
+ * A booking nobody has paid for yet, with the details its customer has just sent: they may have gone back from paying to
+ * correct them. Checked as createBooking checks them; the same ones change nothing. Throws when they can't be saved.
+ * @param {Object} details  as createBooking's: { durationMin, invitee, intakeAnswers, address }
+ */
+async function withDetails(booking, eventType, { durationMin, invitee, intakeAnswers, address }) {
+  const minutes = durationMin || eventType.default_duration;
+  if (!(eventType.durations || [eventType.default_duration]).includes(minutes)) throw new BookingError('Unsupported duration.', 400, 'BAD_DURATION');
+  const endMs = Date.parse(booking.start_at) + minutes * MIN_MS;
+  const moved = endMs !== Date.parse(booking.end_at);
+  const asked = {
+    invitee_name: invitee.name || null, invitee_phone: invitee.phone || null, invitee_timezone: invitee.timezone || null, intake_answers: intakeAnswers || {},
+    ...(address ? { location_detail: address } : {}),
+  };
+  const patch = Object.fromEntries(Object.entries(asked).filter(([field, value]) => !isDeepStrictEqual(value, booking[field])));
+  if (moved) {
+    const endIso = new Date(endMs).toISOString();
+    const avail = await availabilityService.isSlotAvailable({
+      ownerType: booking.owner_type, ownerId: booking.owner_id, eventType, startIso: booking.start_at, endIso, hostUserId: booking.host_user_id,
+      viewerTimezone: invitee.timezone, excludeBookingId: booking.id,
+    });
+    if (!avail.available) throw new BookingError('That time is no longer available.', 409, 'SLOT_UNAVAILABLE');
+    patch.end_at = endIso;
+  }
+  if (!Object.keys(patch).length) return booking;
+  const { data, error } = await supabaseAdmin.from('Booking').update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', booking.id).eq('status', 'pending').select('*').maybeSingle();
+  if (isOverlapViolation(error)) throw new BookingError('That time was just taken. Please pick another.', 409, 'SLOT_TAKEN');
+  if (error) {
+    logger.error('[bookingService] new details not saved', { bookingId: booking.id, errorCode: error.code });
+    throw new BookingError("We couldn't save your changes. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+  }
+  if (!data) throw stillBooking(); // paid for or let go this moment: asked again, it is read as it is then
+  if (moved) {
+    await syncCohostSiblings(booking.id, { end_at: data.end_at });
+    await payments.movePayout(data);
+  }
+  return data;
+}
+
+/**
+ * This person's booking of this service at this time, as createBooking answers one, with the way to pay if it isn't paid
+ * yet; null when there is none.
+ * @param {() => Object} [details]  the details they sent this time, kept while it isn't paid (withDetails)
+ */
+async function alreadyBooked(eventType, startMs, user, details = null) {
   const read = async () => {
     const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('event_type_id', eventType.id).eq('invitee_user_id', user.id)
       .eq('start_at', new Date(startMs).toISOString()).in('status', OPEN).is('cohost_of_booking_id', null).order('created_at').limit(1).maybeSingle();
@@ -563,35 +671,20 @@ async function alreadyBooked(eventType, startMs, user) {
     return data;
   };
   let booking = await read();
-  const unstarted = () => booking && booking.status === 'pending' && !booking.payment_id && !booking.package_credit_id && booking.policy_snapshot?.price_cents > 0;
-  for (const until = Date.now() + STARTING_MS; unstarted() && Date.now() < until;) {
+  for (const until = Date.now() + STARTING_MS; booking && isUnstarted(booking) && Date.now() < until;) {
     await new Promise((resolve) => setTimeout(resolve, 500));
     booking = await read();
   }
   if (!booking) return null;
-  if (unstarted()) {
-    if (Date.now() - Date.parse(booking.created_at) < NEVER_STARTED_MS) throw stillBooking();
-    await giveBackTime(booking, 'Payment was not started.');
-    return null;
-  }
   let clientSecret = null;
-  if (booking.status === 'pending' && booking.payment_id) {
+  if (booking.status === 'pending' && (booking.payment_id || isUnstarted(booking))) {
     try {
-      // Stripe says first whether it was paid.
-      const settled = await settlePaidBooking(booking.id);
-      booking = settled?.booking || booking;
-      if (!OPEN.includes(booking.status)) return null;
-      if (booking.status === 'pending' && !settled?.paid) {
-        const pay = await payments.wayToPay(booking.payment_id);
-        if (pay.closed) {
-          await giveBackTime(booking, 'Payment was not completed in time.');
-          return null; // booked afresh
-        }
-        if (!pay.clientSecret) throw stillBooking();
-        ({ clientSecret } = pay);
-      }
+      const pay = await payingFor(booking);
+      if (pay.closed) return null; // booked afresh
+      ({ booking, clientSecret = null } = pay);
+      if (clientSecret && details) booking = await withDetails(booking, eventType, details());
     } catch (err) {
-      if (err instanceof BookingError) throw err;
+      if (err instanceof BookingError || err.statusCode === 422) throw err;
       logger.warn('[bookingService] payment of a repeated booking unchecked', { bookingId: booking.id, error: err.message });
       throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
     }
@@ -785,10 +878,10 @@ async function chargeAndConfirm(ctx, actorUserId = null) {
  * The guest's payment sheet closed, or Stripe says their card was approved: a business's booking is charged and
  * confirmed at once. One the business approves itself keeps the card held, and the business hears of it now. A
  * person's and a home's booking wait for their host as before; this only says whether they are paid.
- * @returns {Promise<{ paid: boolean, booking: Object }|null>} null when the booking has no payment
+ * @returns {Promise<{ paid: boolean, booking: Object }|null>} null when the booking has no payment, or is gone: not paid
  */
 async function settlePaidBooking(bookingId) {
-  const ctx = await getBookingContext(bookingId);
+  const ctx = await getBookingContext(bookingId, { strict: true });
   if (!ctx || !ctx.booking.payment_id) return null;
   const { booking } = ctx;
   // Already confirmed, or closed: nothing is taken or given back by asking.
@@ -808,17 +901,28 @@ async function claimNotice(bookingId, kind) {
   return !error;
 }
 
-// A checkout left open holds its time this long.
-const CHECKOUT_HOLD_MS = 30 * 60 * 1000;
+/** True when the business was told of the request: the card was held then, and has lapsed since. */
+async function wasRequested(bookingId) {
+  const { data, error } = await supabaseAdmin.from('BookingReminderLog').select('id').eq('booking_id', bookingId).eq('kind', 'request_notice').maybeSingle();
+  if (error) throw error;
+  return Boolean(data);
+}
+
+/** A booking nobody paid for in time gives its time back, quietly unless the business had heard of it. */
+async function letGoUnpaid(bookingId) {
+  await cancelBooking(bookingId, null, 'Payment was not completed in time.', 'system', { quiet: !(await wasRequested(bookingId)) });
+}
 
 /**
  * A business's bookings whose checkout nobody finished, run every few minutes: Stripe is asked first (an app that
  * closed, a webhook that never came), and one still unpaid after half an hour gives its time back, quietly: the
- * business never heard of it. Answers how many were let go.
+ * business never heard of it. One whose time has come (booked minutes before) is let go too, unless a card is held for
+ * it. The bills of cancelled bookings that weren't settled with them are settled too. Answers how many were let go.
  */
 async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100 } = {}) {
-  const { data, error } = await supabaseAdmin.from('Booking').select('id, created_at').eq('owner_type', 'business').eq('status', 'pending')
-    .not('payment_id', 'is', null).gte('start_at', new Date().toISOString())
+  if (schedulingOn()) await bookingMoney.sweepCancelledBills();
+  const { data, error } = await supabaseAdmin.from('Booking').select('id, created_at, start_at, payment_id').eq('owner_type', 'business').eq('status', 'pending')
+    .not('payment_id', 'is', null).gte('start_at', new Date(Date.now() - DAY_MS).toISOString())
     .lte('created_at', new Date(Date.now() - olderThanMs).toISOString()).order('start_at').limit(limit);
   if (error) {
     logger.warn('[bookingService] unpaid sweep unread', { error: error.message });
@@ -827,10 +931,14 @@ async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100 } 
   let released = 0;
   for (const row of data || []) {
     try {
-      const settled = await settlePaidBooking(row.id);
-      if (!settled || settled.paid || settled.booking.status !== 'pending') continue;
-      if (Date.now() - Date.parse(row.created_at) < CHECKOUT_HOLD_MS) continue;
-      await cancelBooking(row.id, null, 'Payment was not completed in time.', 'system', { quiet: true });
+      if (Date.parse(row.start_at) <= Date.now()) {
+        if (await payments.isHeldOrPaid(row.payment_id, { ask: true })) continue;
+      } else {
+        const settled = await settlePaidBooking(row.id);
+        if (!settled || settled.paid || settled.booking.status !== 'pending') continue;
+      }
+      if (Date.now() - Date.parse(row.created_at) < bookingMoney.CHECKOUT_HOLD_MS) continue;
+      await letGoUnpaid(row.id);
       released += 1;
     } catch (err) {
       if (err.code !== 'BAD_STATE') logger.warn('[bookingService] unpaid sweep item failed', { bookingId: row.id, error: err.message });
@@ -868,10 +976,11 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   if (ctx.booking.status === 'cancelled') {
-    return { ...ctx.booking, cancellation_payment: await payments.cancellationPayment(ctx.booking, true) };
+    if (schedulingOn()) await bookingMoney.settleBillOnCancel(ctx.booking); // as it may not have been with the cancel
+    return { ...ctx.booking, cancellation_payment: (await bookingMoney.cancelOutcome(ctx.booking, { retry: true })).answer };
   }
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'cancel');
-  if (actorRole === 'invitee' && ctx.eventType && ctx.eventType.allow_invitee_cancel === false) {
+  if (actorRole === 'invitee' && !guestMayCancel(ctx.booking, ctx.eventType)) {
     throw new BookingError('This booking cannot be cancelled by the guest.', 403, 'INVITEE_CANCEL_DISABLED');
   }
   if (actorRole === 'invitee') assertNotStarted(ctx.booking, 'cancel');
@@ -883,19 +992,18 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
     }), transitioned: true };
   const updated = result.booking;
   if (!updated) throw new BookingError("This booking can't be cancelled any more.", 409, 'BAD_STATE');
-  let billCents = 0;
   if (result.transitioned) {
     await syncCohostSiblings(bookingId, { status: 'cancelled' });
     if (ctx.booking.package_credit_id) await packages.restoreForBooking(ctx.booking);
-    billCents = await bookingMoney.settleBillOnCancel(updated, { byOwner: actorRole !== 'invitee', actorId: actorUserId });
+    await bookingMoney.settleBillOnCancel(updated);
   }
   // Before its customer is told, so they are told what comes back.
-  const outcome = await payments.cancellationPayment(updated, true);
+  const { answer, back } = await bookingMoney.cancelOutcome(updated, { retry: true });
   if (result.transitioned && !quiet) {
     await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'cancelled',
-      by: { host: 'business', invitee: 'customer' }[actorRole], back: payments.backText(outcome, billCents) });
+      by: { host: 'business', invitee: 'customer' }[actorRole], back });
   }
-  return { ...updated, cancellation_payment: outcome };
+  return { ...updated, cancellation_payment: answer };
 }
 
 /** True for a business's booking "moved" to the time, and the person, it has: nothing changes, and nobody is told. */
@@ -1064,7 +1172,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   }
 
   // A business is paid 48 hours after the visit, so the payout moves with it.
-  if (updated.payment_id) await payments.movePayout(updated);
+  await payments.movePayout(updated);
 
   // Round-robin fairness: count the rotation against the newly-assigned host.
   if (mode === 'round_robin' && nextHost && nextHost !== booking.host_user_id) {
@@ -1225,6 +1333,8 @@ module.exports = {
   manageTokenFor,
   bookOnce,
   alreadyBooked,
+  finishPaying,
+  guestMayCancel,
   assertNoBlock,
   assertMayBook,
   assertMayBookFor,

@@ -25,6 +25,7 @@ const validate = require('../middleware/validate');
 const { financialWriteLimiter, contentCreationLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 const { actingForBusiness } = require('../services/businessActing');
+const { isStripeFault } = require('../services/businessMoney/shared');
 const quotes = require('../services/quotes/quotes');
 
 const businessRouter = express.Router();
@@ -33,7 +34,7 @@ const router = express.Router();
 /** A refusal carries its status, code and message (safe to show); about a quote that moved on, its card as it is now. */
 async function sendError(req, res, err, side, fallback) {
   if (err?.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: "Couldn't check this right now. Please try again.", code: err.code });
-  if (err?.statusCode && (err.statusCode < 500 || err.statusCode === 503)) {
+  if (err?.statusCode && (err.statusCode < 500 || err.statusCode === 503) && !isStripeFault(err)) {
     const card = err.quoteId && err.statusCode === 409 ? await quotes.cardFor(err.quoteId, req.user.id, side).catch(() => null) : null;
     return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}), ...(card ? { card } : {}) });
   }

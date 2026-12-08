@@ -36,6 +36,9 @@ function uuidFrom(key) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
+/** The id of the one refund of this payment that `clientRequestId` asks for, however often it is asked. */
+const requestIdFor = (paymentId, clientRequestId) => uuidFrom(`business-refund:v1:${paymentId}:${String(clientRequestId).toLowerCase()}`);
+
 /** A business payment whose share is re-priced after a partial refund: never a task's (gig_id set). */
 function isBusinessRepriceablePayment(payment) {
   return Boolean(payment) && !payment.gig_id && REPRICEABLE.includes(payment.sold_type);
@@ -244,7 +247,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
     payment = await readPayment(paymentId);
   }
   // A refund already made with this request id answers again (the same frozen operation), whatever happened since.
-  const requestId = uuidFrom(`business-refund:v1:${payment.id}:${String(clientRequestId).toLowerCase()}`);
+  const requestId = requestIdFor(payment.id, clientRequestId);
   const { data: priorRequest } = await supabaseAdmin.from('PaymentRefundRequest')
     .select('id, status, requested_amount, reason, description').eq('id', requestId).maybeSingle();
   // A new refund asked from a screen that no longer shows what was refunded (one went through, then its answer was
@@ -318,7 +321,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
     // the request's row, or 10 minutes without one, says which.
     const refused = Boolean(err.statusCode && err.statusCode < 500);
     if (hold?.state === 'held') await settleHold(payment.id, requestId, { giveBackNow: refused });
-    if (refused) {
+    if (refused && !shared.isStripeFault(err)) {
       const map = { DISPUTED: [409, 'disputed', 'This payment was disputed, so a refund goes through Pantopus support.'],
         PAID_OUT: [409, 'refund_window_closed', 'This payment has already been paid out. Contact Pantopus support to issue a post-payout refund.'],
         REFUND_ACTIVE: [409, 'refund_in_progress', 'Another refund of this payment is still going through. Try again in a moment.'],
@@ -394,5 +397,5 @@ async function afterRefund(payment, { businessId, actorId, amount, requestId }) 
 
 module.exports = {
   REPRICEABLE, isBusinessRepriceablePayment, kindOf, businessOf, repricedShare, repriceAfterPartialRefund, refundableOf,
-  packageCreditOf, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, uuidFrom,
+  packageCreditOf, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, requestIdFor, uuidFrom,
 };

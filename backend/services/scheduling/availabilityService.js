@@ -24,7 +24,7 @@
 // The DB wrapper batches queries (one per source, ANY(member_ids)) to avoid N+1.
 // ============================================================
 
-const { DateTime } = require('luxon');
+const { DateTime, IANAZone } = require('luxon');
 const { rrulestr } = require('rrule');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
@@ -310,10 +310,7 @@ function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eve
   // Honour the invitee's chosen duration when the event type offers several
   // (`durations[]`); fall back to the default. Without this, booking any non-default
   // duration can never match a generated slot and always 409s SLOT_UNAVAILABLE.
-  const allowed = Array.isArray(eventType.durations) && eventType.durations.length
-    ? eventType.durations
-    : [eventType.default_duration];
-  const D = durationMin && allowed.includes(durationMin) ? durationMin : eventType.default_duration;
+  const D = minutesOf(eventType, durationMin);
   const I = eventType.slot_interval_min;
   const durMs = D * MIN_MS;
   const minNoticeMs = (eventType.min_notice_min || 0) * MIN_MS;
@@ -445,13 +442,24 @@ async function businessHosts(businessId, eventType) {
 }
 
 // Opening the availability screen makes everyone a schedule: weekdays 9 to 5, Eastern. One nobody has touched is not a
-// schedule they chose, so it never narrows a business's hours.
+// schedule they chose, so a business is never booked by it.
 function isUntouchedSchedule(schedule) {
   const made = Date.parse(schedule.created_at);
   return schedule.timezone === 'America/New_York' && schedule.updated_at === schedule.created_at
     && schedule.overrides.length === 0 && schedule.rules.length === 5
     && schedule.rules.every((r) => r.weekday >= 1 && r.weekday <= 5 && r.start_time === '09:00:00' && r.end_time === '17:00:00'
       && Math.abs(Date.parse(r.created_at) - made) < 60 * 1000);
+}
+
+/** The schedules these people set up themselves, by person. Throws when it can't be read. */
+async function schedulesSetBy(userIds) {
+  if (!userIds.length) return new Map();
+  const { data, error } = await supabaseAdmin.from('AvailabilitySchedule')
+    .select('id, user_id, timezone, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), '
+      + 'overrides:AvailabilityOverride(date, is_unavailable, start_time, end_time)')
+    .in('user_id', userIds).eq('is_default', true);
+  if (error) throw error;
+  return new Map((data || []).filter((schedule) => !isUntouchedSchedule(schedule)).map((schedule) => [schedule.user_id, schedule]));
 }
 
 /**
@@ -468,21 +476,11 @@ async function resolveBusinessMembers(businessId, eventType, hostUserId) {
   ]);
   const hours = found && found.timezone ? found : null; // hours with no time zone can't be turned into times
   const memberIds = hostsWhen(!!hours);
-  const own = new Map();
-  if (memberIds.length && source !== 'business_hours') {
-    const { data, error } = await supabaseAdmin.from('AvailabilitySchedule')
-      .select('id, user_id, timezone, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), '
-        + 'overrides:AvailabilityOverride(date, is_unavailable, start_time, end_time)')
-      .in('user_id', memberIds).eq('is_default', true);
-    if (error) throw error;
-    for (const schedule of data || []) own.set(schedule.user_id, schedule);
-  }
+  const own = source === 'business_hours' ? new Map() : await schedulesSetBy(memberIds);
   const schedules = {};
   for (const id of memberIds) {
-    const schedule = own.get(id);
-    if (!hours) schedules[id] = schedule || null;
-    else if (!schedule || isUntouchedSchedule(schedule)) schedules[id] = { timezone: hours.timezone, openHours: hours };
-    else schedules[id] = { ...schedule, openHours: hours };
+    if (!hours) schedules[id] = own.get(id) || null;
+    else schedules[id] = { timezone: hours.timezone, ...own.get(id), openHours: hours };
   }
   return { memberIds, schedules, requiredMemberIds: memberIds };
 }
@@ -634,6 +632,24 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
   return { busy, groupSeatCounts, groupTimes };
 }
 
+const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * When a range that was asked for begins, or ends (`end`). A date with no time ("2026-12-31") is that whole day in `zone`,
+ * the time zone of whoever asked (UTC when they name none); anything else is the instant it says.
+ */
+function rangeEdgeMs(value, zone, { end = false } = {}) {
+  if (!BARE_DATE.test(String(value))) return new Date(value).getTime();
+  const day = DateTime.fromISO(value, { zone: IANAZone.isValidZone(zone) ? zone : 'utc' }).startOf('day');
+  return (end ? day.plus({ days: 1 }) : day).toMillis();
+}
+
+/** The length asked for, where the event type offers it; otherwise its own. */
+function minutesOf(eventType, durationMin) {
+  const allowed = Array.isArray(eventType.durations) && eventType.durations.length ? eventType.durations : [eventType.default_duration];
+  return durationMin && allowed.includes(durationMin) ? durationMin : eventType.default_duration;
+}
+
 /**
  * Main entry. Returns slots in the viewer's timezone plus UTC instants. `hostUserId`: the host of the booking being
  * moved (a business's only).
@@ -645,10 +661,12 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   // otherwise exhausts buildWeeklyWindows' fixed expansion guard before reaching the
   // present, returning [] for a fully-available host. (Math.max propagates NaN into the
   // finite check below.)
-  const fromMs = Math.max(new Date(from).getTime(), nowMs);
+  const fromMs = Math.max(rangeEdgeMs(from, viewerTimezone), nowMs);
   // Hard server-side clamp on the horizon so an unauthenticated caller can't request years.
   const horizonMs = nowMs + (eventType.max_horizon_days || 60) * DAY_MS;
-  const toMs = Math.min(new Date(to).getTime(), horizonMs);
+  // Times end within the range. Up to a whole day, they begin on it, and the last can end after midnight.
+  const pastMidnight = BARE_DATE.test(String(to)) ? minutesOf(eventType, durationMin) * MIN_MS - 1 : 0;
+  const toMs = Math.min(rangeEdgeMs(to, viewerTimezone, { end: true }) + pastMidnight, horizonMs);
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs >= toMs) return [];
 
   const { memberIds, schedules, requiredMemberIds } = await resolveMembers(ownerType, ownerId, eventType, memberOverride, hostUserId);
@@ -754,7 +772,9 @@ async function isSlotAvailable({ ownerType, ownerId, eventType, startIso, endIso
 module.exports = {
   computeSlots,
   isSlotAvailable,
+  rangeEdgeMs,
   businessHosts,
+  schedulesSetBy,
   // exported for unit tests:
   _internal: {
     mergeIntervals,

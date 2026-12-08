@@ -79,13 +79,14 @@ async function timeZoneOf(userId) {
 }
 
 /**
- * What they're reviewing: "You paid $320.00 on Dec 3" (an overdue quote: its deposit), "Your visit on Dec 3"; a quote
- * that's done, "Finished Dec 3, you paid $320.00".
+ * What they're reviewing: "You paid $320.00 on Dec 3" (an overdue quote: its deposit), "Your visit on Dec 3" or "Your
+ * visit on Dec 3, you paid $320.00" (before it, after it or both); a quote that's done, "Finished Dec 3, you paid $320.00".
  */
 function detailText(job, timeZone) {
   const on = day(job.happened_at, timeZone);
   const paid = job.amount_cents > 0 ? money(job.amount_cents) : null;
   if (job.quote_done) return paid ? `Finished ${on}, you paid ${paid}` : `Finished ${on}`;
+  if (job.source === 'booking' && paid) return `Your visit on ${on}, you paid ${paid}`;
   return paid ? `You paid ${paid} on ${on}` : `Your visit on ${on}`;
 }
 

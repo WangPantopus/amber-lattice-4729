@@ -29,7 +29,7 @@ const availabilityService = require('../services/scheduling/availabilityService'
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { buildIcs } = require('../services/scheduling/icsService');
-const { isHeldOrCharged, moneyShown } = require('../services/scheduling/bookingMoney');
+const { cancelOutcome, ifCancelled, moneyShown } = require('../services/scheduling/bookingMoney');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
 const { isBlocked } = require('../services/blockService');
 const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
@@ -148,17 +148,19 @@ function payTerms(et) {
     balance_cents: later || null,
     balance_text: later ? moneyText(later) : null,
     pay_text: payments.payText(et),
+    price_text: et.price_cents > 0 && String(et.currency || 'USD').toUpperCase() === 'USD' ? moneyText(et.price_cents) : null,
     refund_text: payments.refundText(et),
   };
 }
 
 // Computed reschedule/cancel availability for the Manage / Policy-Blocked screens.
-function bookingActionState(booking, eventType, payment) {
+async function bookingActionState(booking, eventType, payment) {
   const policy = booking.policy_snapshot || {};
   const startMs = Date.parse(booking.start_at);
   const now = Date.now();
   const isActive = ['pending', 'confirmed'].includes(booking.status);
-  const inviteeCancelAllowed = eventType ? eventType.allow_invitee_cancel !== false : true;
+  const ofBusiness = booking.owner_type === 'business' && schedulingOn();
+  const inviteeCancelAllowed = bookingService.guestMayCancel(booking, eventType);
   // A home's room or car has no times to pick from: it is cancelled and booked again.
   const inviteeReschedAllowed = eventType ? eventType.allow_invitee_reschedule !== false : false;
   const reschedDeadlineMs = startMs - (policy.reschedule_cutoff_min || 0) * 60000;
@@ -168,14 +170,12 @@ function bookingActionState(booking, eventType, payment) {
     invitee_cancel_allowed: inviteeCancelAllowed,
     invitee_reschedule_allowed: inviteeReschedAllowed,
     reschedule_deadline: Number.isFinite(reschedDeadlineMs) ? new Date(reschedDeadlineMs).toISOString() : null,
-    free_cancel_until: new Date(payments.freeCancelUntilMs(policy, startMs)).toISOString(),
+    // A business's that nothing was taken to book is free to cancel until it starts.
+    free_cancel_until: new Date(ofBusiness && !booking.payment_id ? startMs : payments.freeCancelUntilMs(policy, startMs)).toISOString(),
   };
-  // What cancelling now gives back. A business's, only of a card that was held or charged, less what already came back.
-  const ofBusiness = booking.owner_type === 'business' && schedulingOn();
-  if (payment && (!ofBusiness || (state.can_cancel && isHeldOrCharged(payment)))) {
-    const back = payments.cancelRefundCents(booking, payment.amount_total, now);
-    state.refund_estimate_cents = ofBusiness ? Math.max(0, back - (payment.refunded_amount || 0)) : back;
-  }
+  // What cancelling now gives back. A business's, only of what its customer paid, less what already came back.
+  if (ofBusiness && state.can_cancel) return { ...state, ...await ifCancelled(booking, payment) };
+  if (!ofBusiness && payment) state.refund_estimate_cents = payments.cancelRefundCents(booking, payment.amount_total, now);
   return state;
 }
 
@@ -291,12 +291,22 @@ function takenWords(err, eventType, inviteeUserId) {
   return ['LINK_USED', 'NOT_FOUND'].includes(err.code) ? "This link has been used. If you've just booked with it, it's in your email." : err.message;
 }
 
+/** What a customer sent to book with. Throws { statusCode, code, message } when its address won't do. */
+function bookingDetails(eventType, req, inviteeUserId) {
+  return {
+    durationMin: req.body.duration_min,
+    invitee: { user_id: inviteeUserId, name: req.body.name, email: normalizeEmail(req.body.email), phone: req.body.phone, timezone: req.body.timezone },
+    intakeAnswers: req.body.answers,
+    address: customerAddress(eventType, req.body.address),
+  };
+}
+
 /** The booking a used-up one-off link made, when it is this signed-in person's; `wait`: it may still be being made. */
 async function usedByThem(eventType, req, inviteeUserId, { wait = false } = {}) {
   const startMs = Date.parse(req.body.start_at);
   if (!inviteeUserId || eventType.owner_type !== 'business' || !Number.isFinite(startMs)) return null;
   for (let tries = wait ? 6 : 1; ; tries -= 1) {
-    const made = await bookingService.alreadyBooked(eventType, startMs, req.user);
+    const made = await bookingService.alreadyBooked(eventType, startMs, req.user, () => bookingDetails(eventType, req, inviteeUserId));
     if (made || tries <= 1) return made;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
@@ -527,6 +537,13 @@ async function businessToMessage(booking, viewerId) {
   }
 }
 
+/** The money of a business's booking, for whoever opened its link: the way to pay it only for its customer, and not across a block. */
+async function ownMoney(booking, viewerId) {
+  const money = (await moneyShown([booking], 'customer', viewerId)).get(booking.id) || null;
+  if (money?.pay_now_text && await isBlocked(viewerId, booking.owner_id).catch(() => true)) money.pay_now_text = null;
+  return money;
+}
+
 // Anyone with the link opens this; the customer's own address is only for them, signed in.
 router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
@@ -561,16 +578,16 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       cancel_reason: booking.cancel_reason,
       policy_snapshot: booking.policy_snapshot || null,
     },
-    actions: bookingActionState(booking, eventType, taken),
-    cancellation_payment: await payments.cancellationPayment(booking),
+    actions: await bookingActionState(booking, eventType, taken),
+    cancellation_payment: (await cancelOutcome(booking)).answer,
     payment,
     ...(booking.owner_type === 'business' && schedulingOn() ? {
-      money: (await moneyShown([booking], 'customer')).get(booking.id) || null,
+      money: await ownMoney(booking, req.user?.id),
       where_text: await whereTextFor(booking, eventType, req.user?.id),
       business: await businessToMessage(booking, req.user?.id),
     } : {}),
-    // What this booking gives back is in its actions: its terms are from when it was booked, and the service's may have changed.
-    eventType: eventType ? { ...await publicEventType(eventType), refund_text: undefined } : null,
+    // What this booking costs and gives back is its own, from when it was booked: the service's may have changed.
+    eventType: eventType ? { ...await publicEventType(eventType), price_text: undefined, refund_text: undefined } : null,
     page: page ? { ...publicPageView(page), cancellation_policy: pagePolicy(page) } : null,
   });
 }));
@@ -628,12 +645,31 @@ router.post('/booking/:token/confirm-payment', previewLimiter, asyncHandler(asyn
     return res.status(503).json({ error: 'PAYMENT_CHECK_FAILED', message: "We couldn't confirm this payment yet. Please try again in a moment." });
   }
   const booking = { id: ctx.booking.id, status: (settled ? settled.booking : ctx.booking).status };
-  if (settled && !settled.paid) {
+  if (settled ? !settled.paid : ctx.booking.owner_type === 'business') {
     const open = ['pending', 'confirmed'].includes(booking.status);
     return res.status(409).json({ error: open ? 'PAYMENT_NOT_COMPLETE' : 'BOOKING_CLOSED', booking,
       message: open ? "This payment hasn't gone through yet." : 'This booking was cancelled.' });
   }
   res.json({ booking, paid: true });
+}));
+
+// "Finish paying": the way to pay for a booking left unpaid. A manage link alone can't: only the customer, signed in.
+router.post('/booking/:token/pay', requireSchedulingOn, optionalAuth, bookingWriteLimiter, asyncHandler(async (req, res) => {
+  const unchecked = { error: 'PAYMENT_CHECK_FAILED', message: "We couldn't check this payment. Please try again in a moment." };
+  const ctx = await loadByManageToken(req.params.token);
+  if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
+  if (req.authUnavailable) return res.status(503).json(unchecked);
+  try {
+    const { booking, paid, clientSecret } = await bookingService.finishPaying(ctx.booking, req.user);
+    return res.json({ booking: { id: booking.id, status: booking.status }, paid, clientSecret });
+  } catch (err) {
+    if (err.code === 'BOOKING_IN_PROGRESS') {
+      return res.status(409).json({ error: 'PAYMENT_IN_PROGRESS', message: 'Your payment is still going through. Please try again in a moment.' });
+    }
+    if (err instanceof bookingService.BookingError && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.code, message: err.message });
+    logger.warn('[schedulingPublic] way to pay unchecked', { bookingId: ctx.booking.id, error: err.message });
+    return res.status(503).json(unchecked);
+  }
 }));
 
 const tokenRescheduleSchema = Joi.object({ start_at: Joi.string().isoDate().required() });

@@ -661,12 +661,24 @@ class StripeService {
       });
     }
     // A declined card the payer replaced on the same intent (authorization_failed) is read the same way: Stripe says
-    // whether the new card's hold is there.
-    if (![PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED].includes(payment.payment_status)
+    // whether the new card's hold is there. So is a business's booking that is cancelled here: a declined card used to
+    // cancel it while Stripe still took another.
+    const closedHere = payment.payment_status === PAYMENT_STATES.CANCELED && payment.payment_type === 'booking_payment'
+      && Boolean(payment.metadata?.business_user_id);
+    if ((!closedHere && ![PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED].includes(payment.payment_status))
       || !payment.stripe_payment_intent_id) {
       return { payment_status: payment.payment_status };
     }
     const intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
+    if (closedHere) {
+      if (intent.status === 'canceled') return { payment_status: payment.payment_status, stripe_status: intent.status };
+      assertIntentBinding(payment, intent);
+      const { error } = await supabaseAdmin.from('Payment').update({ payment_status: PAYMENT_STATES.AUTHORIZATION_FAILED })
+        .eq('id', payment.id).eq('payment_status', PAYMENT_STATES.CANCELED);
+      if (error) throw error;
+      logger.warn('Payment cancelled here was still open at Stripe', { paymentId: payment.id, stripeStatus: intent.status });
+      payment.payment_status = PAYMENT_STATES.AUTHORIZATION_FAILED;
+    }
     if (intent.status === 'requires_capture') {
       assertAuthorizedIntent(payment, intent);
       const updated = await transitionPaymentStatus(paymentId, PAYMENT_STATES.AUTHORIZED, {
@@ -1475,8 +1487,9 @@ class StripeService {
   /**
    * Cancel a PaymentIntent authorization (release the hold).
    * Used when a gig is cancelled before capture.
+   * @param {{ askStripe?: boolean }} [options]  askStripe: one already cancelled here is cancelled at Stripe too, if it isn't
    */
-  async cancelAuthorization(paymentId) {
+  async cancelAuthorization(paymentId, { askStripe = false } = {}) {
     try {
       const { data: payment } = await supabaseAdmin
         .from('Payment')
@@ -1494,8 +1507,9 @@ class StripeService {
         PAYMENT_STATES.READY_TO_AUTHORIZE,
       ];
 
-      if (payment.payment_status === PAYMENT_STATES.CANCELED) return { success: true, reused: true };
-      if (!cancellableStates.includes(payment.payment_status)) {
+      const cancelledHere = payment.payment_status === PAYMENT_STATES.CANCELED;
+      if (cancelledHere && !askStripe) return { success: true, reused: true };
+      if (!cancelledHere && !cancellableStates.includes(payment.payment_status)) {
         throw new Error(`Cannot cancel authorization: payment is in ${payment.payment_status} state`);
       }
 
@@ -1523,6 +1537,7 @@ class StripeService {
         throw conflict('Payment has no provider cancellation proof');
       }
 
+      if (cancelledHere) return { success: true, reused: true };
       await transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED);
 
       logger.info('Authorization canceled', { paymentId });
