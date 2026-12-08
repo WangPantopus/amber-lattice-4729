@@ -175,6 +175,10 @@ public final class BusinessProfileViewModel {
                 identityKind: "business",
                 verified: content.header.isVerified
             )
+        } catch let APIError.forbidden(message?) {
+            // The page is open, so a refusal here isn't a private profile: the server says why (someone blocked).
+            toastMessage = message
+            return nil
         } catch let error as APIError {
             toastMessage = friendlyMessage(for: error)
             return nil
