@@ -380,12 +380,16 @@ async function linksByItem(items, columns) {
 
 /**
  * The business's public services, each one that can be booked online with its `book_url` and `booking`. One read, none
- * while scheduling is off. Never fails the page: a read that fails leaves the services without a Book button.
+ * while scheduling is off. Never fails the page: a read that fails leaves the services without a Book button, as does a
+ * block between the business and whoever is looking (`viewerId`).
  */
-async function attachBooking(items) {
+async function attachBooking(items, { businessId, viewerId = null }) {
   try {
-    const links = await linksByItem(items, 'owner_type, slug, is_active, visibility, default_duration, price_cents, deposit_cents, pay_when');
-    if (!links.size) return items;
+    const [links, blocked] = await Promise.all([
+      linksByItem(items, 'owner_type, slug, is_active, visibility, default_duration, price_cents, deposit_cents, pay_when'),
+      viewerId && schedulingOn() ? require('../blockService').isBlocked(viewerId, businessId) : false,
+    ]);
+    if (!links.size || blocked) return items;
     return items.map((item) => {
       const link = links.get(item.id);
       if (!link || !link.is_active || link.visibility !== 'public' || !link.page?.is_live || link.page.is_paused) return item;
