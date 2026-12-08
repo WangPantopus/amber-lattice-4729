@@ -39,9 +39,12 @@ const ROUTES_WITH_PAGE_FAB = ['/app/homes/'];
  */
 const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/plans', '/app/today/around'];
 
+/** A business's own chats (its inbox's conversations): chat, under the business's address. */
+export const isBusinessChat = (pathname: string) => /^\/app\/businesses\/[^/]+\/chat(?:\/|$)/.test(pathname);
+
 /** Whether a quick-actions button (global or page-level) floats over this route. */
 export function routeHasFab(pathname: string): boolean {
-  return !ROUTES_WITHOUT_FAB.some((r) => pathname === r || pathname.startsWith(`${r}/`));
+  return !isBusinessChat(pathname) && !ROUTES_WITHOUT_FAB.some((r) => pathname === r || pathname.startsWith(`${r}/`));
 }
 
 interface UnifiedFABProps {
