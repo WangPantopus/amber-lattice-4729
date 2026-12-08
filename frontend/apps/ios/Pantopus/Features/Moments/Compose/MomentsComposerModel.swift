@@ -115,6 +115,13 @@ final class MomentsComposerModel {
     private(set) var preparing = false
     var error: String?
     var isPosting = false
+    /// Wave B: verified businesses eligible to post Business Moments, plus selected storefront & optional action chip.
+    var businessOptions: [BusinessMomentOptionDTO] = []
+    var selectedBusinessId: String?
+    var selectedBusinessLocationId: String?
+    var selectedBusinessAction: MomentBusinessActionRefBody?
+    var businessPreview: BusinessMomentPlacePreviewDTO?
+    @ObservationIgnored var initialBusinessId: String?
     /// From the request that makes the Moment until that Post ends: Retake can't drop the draft then (`+Posting`).
     var isSending = false
     /// The place names' sheet over the Post sheet, kept here so a fold on the iPhone Duo leaves it as it was.
@@ -152,9 +159,14 @@ final class MomentsComposerModel {
     let location: any LocationProviding
     let defaults: UserDefaults
 
-    init(location: any LocationProviding = DeviceLocationProvider.shared, defaults: UserDefaults = .standard) {
+    init(
+        location: any LocationProviding = DeviceLocationProvider.shared,
+        defaults: UserDefaults = .standard,
+        initialBusinessId: String? = nil
+    ) {
         self.location = location
         self.defaults = defaults
+        self.initialBusinessId = initialBusinessId
         // The camera's own photo or video is also the shot for the Live mark (`+Live`).
         camera.onPhoto = { [weak self] image in self?.tookPhoto(image) }
         camera.onVideo = { [weak self] url in
@@ -165,10 +177,11 @@ final class MomentsComposerModel {
     // MARK: - Opening
 
     var gate: Gate {
+        if isBusinessMode, businessPreview != nil { return asksAdult ? .needsAdult : .open }
         switch locating {
-        case .locating: .locating
-        case .unavailable: choseNoLocation ? (asksAdult ? .needsAdult : (previewSettled ? .open : .locating)) : .needsLocation
-        case .located: asksAdult ? .needsAdult : (previewSettled ? .open : .locating)
+        case .locating: return .locating
+        case .unavailable: return choseNoLocation ? (asksAdult ? .needsAdult : (previewSettled ? .open : .locating)) : .needsLocation
+        case .located: return asksAdult ? .needsAdult : (previewSettled ? .open : .locating)
         }
     }
 
@@ -182,6 +195,7 @@ final class MomentsComposerModel {
         restoreChoices()
         // How long a video may be now, and how large its file: asked once each time the composer opens.
         Task { await MomentsLimits.refresh() }
+        Task { await loadBusinessOptions() }
         guard location.canLocateWithoutAsking else {
             locating = .unavailable
             return

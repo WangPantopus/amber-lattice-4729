@@ -42,6 +42,7 @@ public struct MomentAuthorDTO: Codable, Sendable, Hashable {
 
     public let id: String
     public let name: String
+    public let username: String?
     public let firstName: String?
     public let avatarURL: String?
     public let initialsValue: String?
@@ -51,7 +52,7 @@ public struct MomentAuthorDTO: Codable, Sendable, Hashable {
     public var madeUpName = false
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, verified, kind
+        case id, name, username, verified, kind
         case firstName = "first_name"
         case avatarURL = "avatar_url"
         case initialsValue = "initials"
@@ -62,6 +63,7 @@ public struct MomentAuthorDTO: Codable, Sendable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        username = try c.decodeIfPresent(String.self, forKey: .username)
         firstName = try c.decodeIfPresent(String.self, forKey: .firstName)
         avatarURL = try c.decodeIfPresent(String.self, forKey: .avatarURL)
         initialsValue = try c.decodeIfPresent(String.self, forKey: .initialsValue)
@@ -70,9 +72,19 @@ public struct MomentAuthorDTO: Codable, Sendable, Hashable {
         madeUpName = (try? c.decodeIfPresent(Bool.self, forKey: .madeUpName)) ?? false
     }
 
-    public init(id: String, name: String, firstName: String?, avatarURL: String?, initials: String?, verified: Bool, kind: Kind) {
+    public init(
+        id: String,
+        name: String,
+        firstName: String?,
+        avatarURL: String?,
+        initials: String?,
+        verified: Bool,
+        kind: Kind,
+        username: String? = nil
+    ) {
         self.id = id
         self.name = name
+        self.username = username
         self.firstName = firstName
         self.avatarURL = avatarURL
         initialsValue = initials
@@ -271,10 +283,14 @@ public struct MomentDTO: Decodable, Sendable, Hashable, Identifiable {
     public let layers: MomentLayersDTO
     /// Phase 3's parts (CONTRACT 8; `MomentTogetherDTOs.swift`): nothing there with the switch off.
     public let together: MomentTogetherDTO
+    /// Wave B: verified business metadata on a Business Moment.
+    public let business: MomentBusinessMetaDTO?
+    /// Wave B: single hydrated action chip on a Business Moment.
+    public let action: MomentBusinessActionDTO?
 
     private enum CodingKeys: String, CodingKey {
         case id, author, kind, state, caption, text, background, width, height, latitude, longitude, audience, hours, seen, flying
-        case stamps
+        case stamps, business, action
         case mySignal = "my_signal"
         case editableUntil = "editable_until"
         case stampChoices = "stamp_choices"
@@ -334,6 +350,8 @@ public struct MomentDTO: Decodable, Sendable, Hashable, Identifiable {
         plan = MomentPlanDTO.read(from: decoder)
         layers = MomentLayersDTO(from: decoder)
         together = MomentTogetherDTO(from: decoder)
+        business = try? c.decodeIfPresent(MomentBusinessMetaDTO.self, forKey: .business)
+        action = try? c.decodeIfPresent(MomentBusinessActionDTO.self, forKey: .action)
     }
 
     public var media: URL? {

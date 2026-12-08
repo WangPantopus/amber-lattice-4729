@@ -241,6 +241,35 @@ public final class PulsePostDetailViewModel {
     /// in all three cases, exactly like RN.
     public private(set) var nearbyProviders: [NearbyProviderRow] = []
 
+    /// Wave B: verified businesses this user manages that may reply on this post.
+    public private(set) var businessReplyOptions: [BusinessReplyOptionDTO] = []
+    public var selectedReplyBusinessId: String?
+    public var selectedReplyAttachment: BusinessReplyAttachmentRequest?
+
+    public var selectedReplyBusiness: BusinessReplyOptionDTO? {
+        guard let selectedReplyBusinessId else { return nil }
+        return businessReplyOptions.first { $0.businessId == selectedReplyBusinessId }
+    }
+
+    public func loadBusinessReplyOptions() async {
+        do {
+            let reply: BusinessReplyOptionsResponse = try await client.request(
+                PostsEndpoints.businessReplyOptions(postId: postId)
+            )
+            businessReplyOptions = reply.options
+            if let current = selectedReplyBusinessId,
+               !reply.options.contains(where: { $0.businessId == current }) {
+                selectedReplyBusinessId = nil
+                selectedReplyAttachment = nil
+            }
+        } catch {}
+    }
+
+    public func selectReplyBusiness(_ businessId: String?) {
+        selectedReplyBusinessId = businessId
+        selectedReplyAttachment = nil
+    }
+
     /// Viewer's bookmark state (`POST /:id/save` toggle).
     public internal(set) var isSaved: Bool = false
 
@@ -687,17 +716,33 @@ public final class PulsePostDetailViewModel {
         }
         let body = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, case .loaded = state, !isSendingComment else { return }
+        let bizId = selectedReplyBusiness?.businessId
+        if bizId != nil {
+            if body.count > 600 {
+                toastMessage = "Business replies can be up to 600 characters."
+                return
+            }
+            if Self.containsExternalURL(body) {
+                toastMessage = "External links aren't allowed in business replies. Attach an item or message chip instead."
+                return
+            }
+        }
         let submittedRevision = composerRevision
         isSendingComment = true
         defer { isSendingComment = false }
         let parentId = replyTarget?.commentId
-        let postAs = effectiveReplyVoice == .penName ? "pen_name" : nil
-        if pendingComment?.comment != body || pendingComment?.parentCommentId != parentId || pendingComment?.postAs != postAs {
+        let postAs = bizId != nil ? "business" : (effectiveReplyVoice == .penName ? "pen_name" : nil)
+        let attachment = bizId != nil ? selectedReplyAttachment : nil
+        if pendingComment?.comment != body || pendingComment?.parentCommentId != parentId
+            || pendingComment?.postAs != postAs || pendingComment?.businessId != bizId
+            || pendingComment?.attachment != attachment {
             pendingComment = PostCommentRequest(
                 comment: body,
                 parentCommentId: parentId,
                 clientRequestId: UUID().uuidString,
-                postAs: postAs
+                postAs: postAs,
+                businessId: bizId,
+                attachment: attachment
             )
         }
         guard let req = pendingComment else { return }
@@ -710,8 +755,12 @@ public final class PulsePostDetailViewModel {
             if submittedRevision == composerRevision {
                 composerText = ""
                 replyTarget = nil
+                selectedReplyAttachment = nil
             }
             await fetch(force: true)
+            if bizId != nil {
+                await loadBusinessReplyOptions()
+            }
             PulsePostsRefresh.notifyPostChanged(commentCountChange)
         } catch {
             logger.warning("Comment send failed: \(error)")
@@ -961,11 +1010,15 @@ public final class PulsePostDetailViewModel {
         let penNameId = comment.penNameId
         let name = penNameId != nil && comment.viewerIsAuthor ? "\(authorName) (you)" : authorName
         let attachments = (comment.attachments ?? []).compactMap { URL(string: $0.fileURL) }
+        let isBusiness = comment.identityContextType == "business"
+            || comment.author?.kind == "business"
+            || comment.author?.identityType == "business"
+        let bizId = isBusiness ? (comment.author?.id ?? comment.userId) : nil
         return PostCommentRow(
             id: comment.id,
             authorName: name,
             authorAvatarURL: comment.author?.profilePictureURL.flatMap(URL.init(string:)),
-            authorIdentity: mapAccountType(comment.author?.accountType),
+            authorIdentity: isBusiness ? .business : mapAccountType(comment.author?.accountType),
             body: comment.comment,
             timestamp: relativeTimestamp(comment.createdAt),
             reactionCount: comment.likeCount ?? 0,
@@ -973,9 +1026,16 @@ public final class PulsePostDetailViewModel {
             indentLevel: indent,
             authorUserId: comment.author?.id.isEmpty == false ? comment.author?.id : nil,
             attachmentURLs: attachments,
-            isOwn: currentUserId != nil && comment.userId == currentUserId,
-            penNameId: penNameId
+            isOwn: (currentUserId != nil && comment.userId == currentUserId) || comment.canDelete,
+            penNameId: penNameId,
+            isVerifiedBusiness: isBusiness && comment.author?.verified == true,
+            businessAuthorId: bizId,
+            businessAttachment: comment.attachment
         )
+    }
+
+    static func containsExternalURL(_ text: String) -> Bool {
+        text.range(of: #"(https?://|www\.)"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     private func formatTimeAndLocality(createdAt: String, locality: String?) -> String {

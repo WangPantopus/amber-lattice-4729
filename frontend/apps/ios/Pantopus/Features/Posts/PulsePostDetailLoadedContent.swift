@@ -272,7 +272,15 @@ public struct PulsePostDetailLoadedContent: View {
                     repliesClosedNote: detail.post.isRemovedByModerator ? "Replies are off for this post." : nil,
                     composerPrompt: story == nil ? nil : "What do you think? People around here can read your reply…",
                     aboveComposer: aboveComposer,
-                    onCommentPenNameTap: replyPenNameTap
+                    onCommentPenNameTap: replyPenNameTap,
+                    onCommentBusinessTap: onOpenBusiness,
+                    onCommentActionTap: { comment, attachment in
+                        if let planId = attachment.planId, attachment.type == "plan", let onOpenQuotedPost {
+                            onOpenQuotedPost(planId)
+                        } else if let bizId = attachment.businessId ?? comment.businessAuthorId {
+                            onOpenBusiness(bizId)
+                        }
+                    }
                 ) { userId in
                     onOpenProfile(userId)
                 }

@@ -257,12 +257,15 @@ struct MomentsPostSheet: View {
     private var options: some View {
         @Bindable var model = model
         return VStack(alignment: .leading, spacing: 0) {
+            if !model.businessOptions.isEmpty {
+                businessIdentitySection.padding(.top, asCard ? 14 : 10)
+            }
             // No map on the table pose (mapHeight 0), and none with no location (there's no pin).
             if mapHeight > 0, !model.noLocationOn {
                 MomentsPostMap(
                     pin: model.pin,
-                    showArea: model.floats,
-                    disc: model.skyDisc,
+                    showArea: model.isBusinessMode ? false : model.floats,
+                    disc: model.isBusinessMode ? nil : model.skyDisc,
                     me: me,
                     placeholder: model.locating == .unavailable ? "Location is off" : "Finding where you are…",
                     height: mapHeight,
@@ -270,48 +273,54 @@ struct MomentsPostSheet: View {
                 )
                 .padding(.top, asCard ? 16 : 11)
             }
-            placeRow
-                .padding(.top, model.noLocationOn && mapHeight > 0 ? (asCard ? 16 : 11) : 10)
-            if let taken = model.takenLine {
-                takenRow(taken).padding(.top, 2)
-            } else if model.showsLive {
-                liveRow.padding(.top, 2)
-            }
-            if model.pin == nil, model.locating == .unavailable, !model.noLocationOn {
-                Text("Turn on location for Pantopus in Settings to post a Moment.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.Color.error)
-                    .padding(.horizontal, Spacing.s1)
-                    .accessibilityIdentifier("moments.post.locationOff")
-            }
-            if model.showsHomeNotice {
-                homeNotice.padding(.top, Spacing.s2)
-            }
-            // The Sky (`+Sky`): the note at home, and "Pin it at a place" in place of "Show the area instead".
-            if model.skyAtHome {
-                skyHomeNote.padding(.top, Spacing.s2)
-            }
-            if !model.noLocationOn {
-                Group { if model.sky != nil { pinRow } else { areaRow } }
-                    .padding(.top, Spacing.s2)
-            }
-            noLocationRow
-                .padding(.top, model.noLocationOn ? Spacing.s2 : 0)
-            if model.offersHeight, let feet = model.heightFeet {
-                heightRow(feet: feet)
-            } else if model.greysHeight {
-                greyHeightRow
-            }
-            if model.offersWeather, let weather = model.live.weather {
-                weatherRow(weather)
-            }
-            if model.sky != nil, !model.shareLaterChoices.isEmpty {
-                shareLaterRow
+            if model.isBusinessMode {
+                businessLocationSection.padding(.top, 10)
+                businessActionSection.padding(.top, Spacing.s3)
+            } else {
+                placeRow
+                    .padding(.top, model.noLocationOn && mapHeight > 0 ? (asCard ? 16 : 11) : 10)
+                if let taken = model.takenLine {
+                    takenRow(taken).padding(.top, 2)
+                } else if model.showsLive {
+                    liveRow.padding(.top, 2)
+                }
+                if model.pin == nil, model.locating == .unavailable, !model.noLocationOn {
+                    Text("Turn on location for Pantopus in Settings to post a Moment.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.error)
+                        .padding(.horizontal, Spacing.s1)
+                        .accessibilityIdentifier("moments.post.locationOff")
+                }
+                if model.showsHomeNotice {
+                    homeNotice.padding(.top, Spacing.s2)
+                }
+                if model.skyAtHome {
+                    skyHomeNote.padding(.top, Spacing.s2)
+                }
+                if !model.noLocationOn {
+                    Group { if model.sky != nil { pinRow } else { areaRow } }
+                        .padding(.top, Spacing.s2)
+                }
+                noLocationRow
+                    .padding(.top, model.noLocationOn ? Spacing.s2 : 0)
+                if model.offersHeight, let feet = model.heightFeet {
+                    heightRow(feet: feet)
+                } else if model.greysHeight {
+                    greyHeightRow
+                }
+                if model.offersWeather, let weather = model.live.weather {
+                    weatherRow(weather)
+                }
+                if model.sky != nil, !model.shareLaterChoices.isEmpty {
+                    shareLaterRow
+                }
             }
             label("How long").padding(.top, Spacing.s4)
             durations.padding(.top, Spacing.s2)
-            label("Who sees it").padding(.top, 14)
-            audience.padding(.top, Spacing.s2)
+            if !model.isBusinessMode {
+                label("Who sees it").padding(.top, 14)
+                audience.padding(.top, Spacing.s2)
+            }
             if model.draft != .text {
                 captionField(text: $model.caption).padding(.top, 14)
             }
@@ -374,8 +383,9 @@ struct MomentsPostSheet: View {
     }
 
     private var durations: some View {
-        HStack(spacing: Spacing.s2) {
-            ForEach([1, 6, 24, 48], id: \.self) { hours in
+        let choices = model.isBusinessMode ? model.allowedBusinessHours : [1, 6, 24, 48]
+        return HStack(spacing: Spacing.s2) {
+            ForEach(choices, id: \.self) { hours in
                 let selected = model.hours == hours
                 Button { model.hours = hours } label: {
                     Text("\(hours)h")

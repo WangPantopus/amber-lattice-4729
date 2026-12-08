@@ -14,6 +14,7 @@ import SwiftUI
 struct MomentsViewerProfile: Identifiable, Hashable {
     let id: String
     let isBusiness: Bool
+    var initialChat: InboxConversationDestination?
 
     /// The profile a face opens; none for the Pantopus account, nor for a made-up name (its id is the made-up name's).
     init?(_ author: MomentAuthorDTO) {
@@ -21,13 +22,101 @@ struct MomentsViewerProfile: Identifiable, Hashable {
         id = author.id
         isBusiness = author.kind == .business
     }
+
+    init(id: String, isBusiness: Bool, initialChat: InboxConversationDestination? = nil) {
+        self.id = id
+        self.isBusiness = isBusiness
+        self.initialChat = initialChat
+    }
 }
 
 extension MomentsViewer {
-    /// The header's face and name open the author's profile; your own Moment's header opens nothing.
+    /// The header's face and name open the author's profile; your own personal Moment's header opens nothing.
     var authorAction: (() -> Void)? {
-        guard !model.isMine, let author = model.ring?.author, let profile = MomentsViewerProfile(author) else { return nil }
+        guard let author = model.ring?.author, !model.isMine || author.kind == .business,
+              let profile = MomentsViewerProfile(author) else { return nil }
         return { session.profile = profile }
+    }
+
+    /// Wave B: single hydrated action chip above the bottom bar on a Business Moment.
+    @ViewBuilder
+    var businessActionChip: some View {
+        if !isReplying, let moment = model.moment, let action = moment.action {
+            let inactive = action.isInactive
+            Button {
+                guard !inactive else { return }
+                handleBusinessAction(moment: moment, action: action)
+            } label: {
+                HStack(spacing: Spacing.s2) {
+                    Icon(businessActionIcon(action.type), size: 15, color: .white)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(inactive ? (action.status == "sold_out" ? "Sold out" : "Offer ended") : action.label)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        if let cta = action.cta, !cta.isEmpty, !inactive {
+                            Text(cta)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Color.white.opacity(0.82))
+                                .lineLimit(1)
+                        }
+                    }
+                    if !inactive {
+                        Icon(.chevronRight, size: 14, color: Color.white.opacity(0.85))
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(
+                    Capsule().fill(inactive ? Color.black.opacity(0.55) : Theme.Color.businessSolid.opacity(0.92))
+                )
+                .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .disabled(inactive)
+            .padding(.bottom, Spacing.s2)
+            .accessibilityIdentifier("moments.viewer.businessAction")
+        }
+    }
+
+    private func businessActionIcon(_ type: String) -> PantopusIcon {
+        switch type {
+        case "message": .messageSquare
+        case "plan": .calendar
+        case "pay_link": .creditCard
+        case "booking": .calendarCheck
+        case "catalog_item": .shoppingBag
+        default: .building2
+        }
+    }
+
+    private func handleBusinessAction(moment: MomentDTO, action: MomentBusinessActionDTO) {
+        let businessId = moment.business?.id ?? moment.author.id
+        let businessName = moment.author.name
+        Task {
+            try? await MomentsAPI.send(MomentsEndpoints.actionTap(id: moment.id))
+        }
+        if action.type == "message" {
+            Task {
+                do {
+                    let response: StartBusinessInquiryResponse = try await APIClient.shared.request(
+                        BusinessesEndpoints.startInquiry(businessId: businessId, subject: "Inquiry for \(businessName)")
+                    )
+                    let chat = InboxConversationDestination(
+                        mode: .room(id: response.roomId),
+                        displayName: businessName,
+                        initials: moment.author.initials,
+                        identityKind: "business",
+                        verified: moment.author.verified
+                    )
+                    session.profile = MomentsViewerProfile(id: businessId, isBusiness: true, initialChat: chat)
+                } catch {
+                    session.profile = MomentsViewerProfile(id: businessId, isBusiness: true)
+                }
+            }
+            return
+        }
+        session.profile = MomentsViewerProfile(id: businessId, isBusiness: true)
     }
 
     /// A name mentioned in the caption ("Pulse, reinvented", `MomentsMentionCaption`) opens that person's profile.
@@ -76,7 +165,7 @@ struct MomentsProfilePage: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            page(profile.isBusiness ? .business(profile.id) : .person(profile.id))
+            page(profile.initialChat.map(Step.chat) ?? (profile.isBusiness ? .business(profile.id) : .person(profile.id)))
                 .navigationDestination(for: Step.self) { page($0) }
         }
         // A ring tapped here would open a second viewer over the first: the Moment under this page is one close away.

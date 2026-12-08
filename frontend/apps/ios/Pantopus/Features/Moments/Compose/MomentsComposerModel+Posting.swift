@@ -29,14 +29,29 @@ extension MomentsComposerModel {
         error = nil
         // Retake while Post only waits (for the fix, or for the file below) cancels it: no Moment is made.
         let preparing = preparation
-        // No location: nothing to locate (connections only, no pin).
-        var located: MomentLocationBody? = .noLocation
-        if !noLocationOn { located = await pinLocation() }
-        guard stillOn(preparing) else { return false }
-        guard let pinAt = located else {
-            error = "Turn on location to post a Moment."
-            return false
+        // Business Moments pin to the verified storefront on the server (never requiring staff GPS).
+        var pinAt: MomentLocationBody?
+        if isBusinessMode {
+            if let fix, Date().timeIntervalSince(fix.at) <= 290 {
+                pinAt = MomentLocationBody(
+                    source: .gps,
+                    latitude: fix.coordinate.latitude,
+                    longitude: fix.coordinate.longitude,
+                    at: fix.at
+                )
+            }
+        } else {
+            // No location: nothing to locate (connections only, no pin).
+            var located: MomentLocationBody? = .noLocation
+            if !noLocationOn { located = await pinLocation() }
+            guard stillOn(preparing) else { return false }
+            guard let resolved = located else {
+                error = "Turn on location to post a Moment."
+                return false
+            }
+            pinAt = resolved
         }
+        guard stillOn(preparing) else { return false }
         let trimmedCaption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
         let kind = draft.kind
         guard kind != .text else {
@@ -57,7 +72,8 @@ extension MomentsComposerModel {
         // A long video's parts share one id, named after the first part's folder: a second tap sends the same.
         let seriesId = ready.count > 1 ? ready[0].0.lowercased() : nil
         // The Live mark, decided once for every part: a tap that carries on follows what the server kept on the first.
-        let marks = made.first.map(MomentLiveFields.init(following:)) ?? liveFields(sending: pinAt)
+        let marks = made.first.map(MomentLiveFields.init(following:))
+            ?? (pinAt.map { liveFields(sending: $0) } ?? MomentLiveFields())
         for (index, part) in ready.enumerated() where index >= made.count {
             var body = createBody(
                 kind: kind,
@@ -111,7 +127,7 @@ extension MomentsComposerModel {
         marking.asksRetake = false
     }
 
-    private func postText(location: MomentLocationBody) async -> Bool {
+    private func postText(location: MomentLocationBody?) async -> Bool {
         let body = createBody(kind: .text, location: location, requestId: textRequestId.lowercased(), caption: "")
         do {
             let sent = try await MomentsAPI.send(createEndpoint(body, part: 0), as: MomentEnvelope.self)
@@ -155,11 +171,30 @@ extension MomentsComposerModel {
     /// The create request for what's on the Post sheet.
     private func createBody(
         kind: MomentKind,
-        location: MomentLocationBody,
+        location: MomentLocationBody?,
         requestId: String,
         caption: String,
         marks: MomentLiveFields = MomentLiveFields()
     ) -> MomentCreateBody {
+        if isBusinessMode, let biz = selectedBusiness, let loc = selectedBusinessLocation {
+            let effectiveHours = allowedBusinessHours.contains(hours) ? hours : 24
+            var body = MomentCreateBody(
+                kind: kind,
+                hours: effectiveHours,
+                audience: .nearby,
+                showArea: false,
+                caption: kind == .text || caption.isEmpty ? nil : caption,
+                text: kind == .text ? text.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
+                background: kind == .text ? background : nil,
+                location: location,
+                clientRequestId: requestId
+            )
+            body.postAs = "business"
+            body.businessUserId = biz.id
+            body.businessLocationId = loc.id
+            body.action = selectedBusinessAction
+            return body
+        }
         var body = MomentCreateBody(
             kind: kind,
             hours: hours,

@@ -191,6 +191,7 @@ public struct PulsePostDetailView: View {
         .accessibilityIdentifier("pulsePostDetail")
         .task { await viewModel.load() }
         .task { await viewModel.loadNearbyProviders() }
+        .task { await viewModel.loadBusinessReplyOptions() }
         .refreshesAfterAssistant(postId: viewModel.postId) { await viewModel.refresh() }
         .onAppear {
             isVisible = true
@@ -328,22 +329,146 @@ public struct PulsePostDetailView: View {
 }
 
 extension PulsePostDetailView {
-    /// Over the reply box: "Post as" while the person may pick, "Posting as …" once the conversation fixed their
-    /// made-up name, nothing when only their own name can answer here.
+    /// Over the reply box: Wave B verified business switcher when eligible, plus made-up-name voice chooser.
     private var replyPostAs: AnyView? {
-        switch viewModel.replyVoiceState {
-        case .free:
-            AnyView(PostAsRow(
-                voice: viewModel.effectiveReplyVoice,
-                me: PenNameStore.shared.me,
-                onSelect: { viewModel.selectReplyVoice($0) },
-                idPrefix: "pulseReply"
-            ))
-        case .fixedPenName:
-            viewModel.replyPenName.map { AnyView(PostingAsBanner(penName: $0, identifier: "pulseReplyPostingAs")) }
-        case .ownOnly:
-            nil
+        let hasBiz = !viewModel.businessReplyOptions.isEmpty
+        let hasPen = viewModel.replyVoiceState != .ownOnly && viewModel.selectedReplyBusiness == nil
+        guard hasBiz || hasPen else { return nil }
+        return AnyView(
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                if hasBiz {
+                    businessReplyBar
+                }
+                if hasPen {
+                    switch viewModel.replyVoiceState {
+                    case .free:
+                        PostAsRow(
+                            voice: viewModel.effectiveReplyVoice,
+                            me: PenNameStore.shared.me,
+                            onSelect: { viewModel.selectReplyVoice($0) },
+                            idPrefix: "pulseReply"
+                        )
+                    case .fixedPenName:
+                        if let penName = viewModel.replyPenName {
+                            PostingAsBanner(penName: penName, identifier: "pulseReplyPostingAs")
+                        }
+                    case .ownOnly:
+                        EmptyView()
+                    }
+                }
+            }
+        )
+    }
+
+    private var businessReplyBar: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.s2) {
+                    businessVoicePill(title: "Personal", selected: viewModel.selectedReplyBusinessId == nil, verified: false) {
+                        viewModel.selectReplyBusiness(nil)
+                    }
+                    ForEach(viewModel.businessReplyOptions) { option in
+                        businessVoicePill(
+                            title: option.name,
+                            selected: viewModel.selectedReplyBusinessId == option.businessId,
+                            verified: option.verified
+                        ) {
+                            viewModel.selectReplyBusiness(option.businessId)
+                        }
+                    }
+                }
+            }
+            if let biz = viewModel.selectedReplyBusiness {
+                businessReplyControls(for: biz)
+            }
         }
+        .accessibilityIdentifier("pulsePostDetail-businessReplyBar")
+    }
+
+    private func businessVoicePill(title: String, selected: Bool, verified: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if verified {
+                    Icon(.checkCircle, size: 12, color: selected ? .white : Theme.Color.business)
+                }
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(selected ? .white : Theme.Color.appText)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(Capsule().fill(selected ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken))
+            .overlay(Capsule().stroke(selected ? Theme.Color.businessSolid : Theme.Color.appBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func businessReplyControls(for biz: BusinessReplyOptionDTO) -> some View {
+        let isFollowup = viewModel.replyTarget != nil
+        let allowed = isFollowup ? biz.canReplyFollowup : biz.canReply
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: Spacing.s2) {
+                Text(biz.replyBasis == "organic_match"
+                    ? "\(biz.weeklyReplies.remaining)/\(biz.weeklyReplies.limit) weekly replies left"
+                    : (biz.replyBasis == "mention" ? "Mentioned directly · unlimited" : "Tagged here · unlimited"))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Theme.Color.business)
+                Spacer(minLength: 0)
+                Text("\(viewModel.composerText.count)/600")
+                    .font(.system(size: 11))
+                    .foregroundStyle(viewModel.composerText.count > 600 ? Theme.Color.error : Theme.Color.appTextMuted)
+            }
+            if !allowed {
+                Text(biz.alreadyReplied && !isFollowup
+                    ? "Already replied top-level. Tap Reply on a comment to follow up."
+                    : "Weekly unsolicited reply limit reached for this business.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.Color.warning)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    let noneSelected = viewModel.selectedReplyAttachment == nil
+                    businessAttachPill("No chip", selected: noneSelected) {
+                        viewModel.selectedReplyAttachment = nil
+                    }
+                    let msgRef = BusinessReplyAttachmentRequest(type: "message_quote")
+                    businessAttachPill("Message for quote", selected: viewModel.selectedReplyAttachment == msgRef) {
+                        viewModel.selectedReplyAttachment = msgRef
+                    }
+                    let pageRef = BusinessReplyAttachmentRequest(type: "business_page")
+                    businessAttachPill("Business page", selected: viewModel.selectedReplyAttachment == pageRef) {
+                        viewModel.selectedReplyAttachment = pageRef
+                    }
+                    ForEach(biz.attachmentChoices.catalogItems.prefix(6)) { item in
+                        let ref = BusinessReplyAttachmentRequest(type: "catalog_item", id: item.id)
+                        businessAttachPill(item.label, selected: viewModel.selectedReplyAttachment == ref) {
+                            viewModel.selectedReplyAttachment = ref
+                        }
+                    }
+                    ForEach(biz.attachmentChoices.plans.prefix(4)) { plan in
+                        let ref = BusinessReplyAttachmentRequest(type: "plan", planId: plan.planId)
+                        businessAttachPill(plan.title, selected: viewModel.selectedReplyAttachment == ref) {
+                            viewModel.selectedReplyAttachment = ref
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func businessAttachPill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Theme.Color.business : Theme.Color.appTextSecondary)
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .frame(height: 26)
+                .background(Capsule().fill(selected ? Theme.Color.businessBg : Theme.Color.appSurface))
+                .overlay(Capsule().stroke(selected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 }
 

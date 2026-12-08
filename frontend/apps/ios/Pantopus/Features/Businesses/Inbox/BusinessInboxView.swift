@@ -16,6 +16,11 @@ import SwiftUI
 @MainActor
 public struct BusinessInboxView: View {
     @State private var viewModel: BusinessInboxViewModel
+    @State private var replyTarget: BusinessInboxMention?
+    @State private var replyDraft = ""
+    @State private var replyAttachment: BusinessReplyAttachmentRequest?
+    @State private var replyError: String?
+    @State private var isSendingReply = false
 
     private let onBack: @MainActor () -> Void
     /// Opens a chat room (`roomId`, counterpart display name, handle).
@@ -68,6 +73,11 @@ public struct BusinessInboxView: View {
         .refreshesOnStoreChange(affects: { $0.names(topic: ScreenTopic.chats, kind: .messagesList) }, perform: {
             viewModel.invalidateMessages()
         })
+        .sheet(item: $replyTarget) { mention in
+            replySheet(for: mention)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
     }
 
     private var headerTitle: String {
@@ -152,10 +162,9 @@ public struct BusinessInboxView: View {
         case let .loadedMentions(mentions):
             ScrollView {
                 LazyVStack(spacing: Spacing.s2) {
+                    mentionsHeaderBanner
                     ForEach(mentions) { mention in
-                        BusinessInboxMentionCard(mention: mention) {
-                            onOpenPost(mention.id)
-                        }
+                        mentionRow(mention)
                     }
                 }
                 .padding(Spacing.s4)
@@ -215,6 +224,108 @@ public struct BusinessInboxView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityIdentifier("businessInbox.empty")
         }
+    }
+
+    @ViewBuilder
+    private func mentionRow(_ mention: BusinessInboxMention) -> some View {
+        if mention.canReply {
+            BusinessInboxMentionCard(mention: mention, onOpen: { onOpenPost(mention.id) }, onReply: { openReply(for: mention) })
+        } else {
+            BusinessInboxMentionCard(mention: mention, onOpen: { onOpenPost(mention.id) })
+        }
+    }
+
+    private func openReply(for mention: BusinessInboxMention) {
+        replyDraft = ""
+        replyAttachment = nil
+        replyError = nil
+        replyTarget = mention
+    }
+
+    @ViewBuilder private var mentionsHeaderBanner: some View {
+        if viewModel.verificationRequired {
+            HStack(spacing: Spacing.s2) {
+                Icon(.shieldAlert, size: 15, color: Theme.Color.warning)
+                Text("Verify your business to reply in Pulse.")
+                    .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.Color.warning)
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.warningBg))
+        } else if let quota = viewModel.weeklyReplies {
+            HStack(spacing: Spacing.s2) {
+                Icon(.checkCircle, size: 14, color: Theme.Color.business)
+                Text("\(quota.remaining) of \(quota.limit) unsolicited replies left this week")
+                    .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.Color.business)
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.businessBg))
+            .accessibilityIdentifier("businessInbox.weeklyQuota")
+        }
+    }
+
+    private func replySheet(for mention: BusinessInboxMention) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            HStack {
+                Text("Reply as business").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.Color.appText)
+                Spacer()
+                Text("\(replyDraft.count)/600").font(.system(size: 12))
+                    .foregroundStyle(replyDraft.count > 600 ? Theme.Color.error : Theme.Color.appTextMuted)
+            }
+            Text("\(mention.authorName): \(mention.body)")
+                .font(.system(size: 13)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(2)
+            TextField("Write a helpful reply (no external links)", text: $replyDraft, axis: .vertical)
+                .lineLimit(3...6).font(.system(size: 15)).padding(12)
+                .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.appSurface))
+                .overlay(RoundedRectangle(cornerRadius: Radii.md).stroke(Theme.Color.appBorder, lineWidth: 1))
+                .accessibilityIdentifier("businessInbox.replyDraft")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    replyAttachPill("No chip", selected: replyAttachment == nil) { replyAttachment = nil }
+                    let msgRef = BusinessReplyAttachmentRequest(type: "message_quote")
+                    replyAttachPill("Message for quote", selected: replyAttachment == msgRef) { replyAttachment = msgRef }
+                    let pageRef = BusinessReplyAttachmentRequest(type: "business_page")
+                    replyAttachPill("Business page", selected: replyAttachment == pageRef) { replyAttachment = pageRef }
+                    ForEach((viewModel.attachmentChoices?.catalogItems ?? []).prefix(6)) { item in
+                        let ref = BusinessReplyAttachmentRequest(type: "catalog_item", id: item.id)
+                        replyAttachPill(item.label, selected: replyAttachment == ref) { replyAttachment = ref }
+                    }
+                }
+            }
+            if let replyError {
+                Text(replyError).font(.system(size: 12.5)).foregroundStyle(Theme.Color.error)
+            }
+            Spacer(minLength: 0)
+            Button {
+                Task {
+                    isSendingReply = true
+                    let err = await viewModel.submitBusinessReply(postId: mention.id, text: replyDraft, attachment: replyAttachment)
+                    isSendingReply = false
+                    if let err { replyError = err } else { replyTarget = nil }
+                }
+            } label: {
+                Text(isSendingReply ? "Sending…" : "Post business reply")
+                    .font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(Capsule().fill(Theme.Color.businessSolid))
+            }
+            .buttonStyle(.plain)
+            .disabled(isSendingReply || replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityIdentifier("businessInbox.replySubmit")
+        }
+        .padding(Spacing.s4).background(Theme.Color.appBg)
+    }
+
+    private func replyAttachPill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 12, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Theme.Color.business : Theme.Color.appTextSecondary)
+                .lineLimit(1).padding(.horizontal, 10).frame(height: 28)
+                .background(Capsule().fill(selected ? Theme.Color.businessBg : Theme.Color.appSurface))
+                .overlay(Capsule().stroke(selected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -298,47 +409,79 @@ struct BusinessInboxRoomCard: View {
 struct BusinessInboxMentionCard: View {
     let mention: BusinessInboxMention
     let onOpen: @MainActor () -> Void
+    var onReply: (@MainActor () -> Void)?
 
     var body: some View {
-        Button { onOpen() } label: {
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                ZStack {
-                    Circle().fill(Theme.Color.businessBg).frame(width: 44, height: 44)
-                    Icon(.fileText, size: 18, color: Theme.Color.business)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: Spacing.s2) {
-                        Text(mention.authorName)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
-                        Spacer(minLength: Spacing.s1)
-                        if !mention.timeAgo.isEmpty {
-                            Text(mention.timeAgo)
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Button { onOpen() } label: {
+                HStack(alignment: .top, spacing: Spacing.s3) {
+                    ZStack {
+                        Circle().fill(Theme.Color.businessBg).frame(width: 44, height: 44)
+                        Icon(.fileText, size: 18, color: Theme.Color.business)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: Spacing.s2) {
+                            Text(mention.authorName)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.Color.appText)
+                                .lineLimit(1)
+                            if let basis = mention.basisLabel {
+                                Text(basis)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(Theme.Color.business)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Theme.Color.businessBg))
+                            }
+                            Spacer(minLength: Spacing.s1)
+                            if !mention.timeAgo.isEmpty {
+                                Text(mention.timeAgo)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.Color.appTextMuted)
+                            }
+                        }
+                        if !mention.body.isEmpty {
+                            Text(mention.body)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .lineLimit(2)
+                        }
+                        if !mention.engagement.isEmpty {
+                            Text(mention.engagement)
                                 .font(.system(size: 11))
                                 .foregroundStyle(Theme.Color.appTextMuted)
+                                .padding(.top, Spacing.s1)
                         }
                     }
-                    if !mention.body.isEmpty {
-                        Text(mention.body)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(2)
-                    }
-                    if !mention.engagement.isEmpty {
-                        Text(mention.engagement)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.Color.appTextMuted)
-                            .padding(.top, Spacing.s1)
-                    }
+                    Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
+                        .padding(.top, Spacing.s1)
                 }
-                Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
-                    .padding(.top, Spacing.s1)
+                .contentShape(Rectangle())
             }
-            .padding(14)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            if mention.alreadyReplied {
+                Text("Replied as business")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.business)
+                    .padding(.leading, 56)
+            } else if let onReply {
+                Button(action: onReply) {
+                    HStack(spacing: 5) {
+                        Icon(.messageSquare, size: 12, color: .white)
+                        Text("Reply as business")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(Capsule().fill(Theme.Color.businessSolid))
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 56)
+                .accessibilityIdentifier("businessInbox.mention.reply.\(mention.id)")
+            }
         }
-        .buttonStyle(.plain)
+        .padding(14)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(

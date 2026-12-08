@@ -22,6 +22,11 @@ public final class BusinessInboxViewModel {
     public private(set) var isLoadingMore = false
     public private(set) var isRefreshingRooms = false
     public private(set) var refreshFailure: String?
+    /// Wave B: business reply metadata for the Mentions section.
+    public private(set) var weeklyReplies: BusinessReplyWeeklyQuotaDTO?
+    public private(set) var canReplyAsBusiness = false
+    public private(set) var verificationRequired = false
+    public private(set) var attachmentChoices: BusinessReplyAttachmentChoicesDTO?
     public var canLoadMore: Bool {
         roomsResponse?.hasMore == true && roomsResponse?.nextCursor != nil
     }
@@ -245,6 +250,10 @@ public final class BusinessInboxViewModel {
             )
             guard generation == mentionsGeneration, session == AuthManager.shared.requestSessionGeneration,
                   !Task.isCancelled else { return }
+            weeklyReplies = response.weeklyReplies
+            canReplyAsBusiness = response.canReplyAsBusiness
+            verificationRequired = response.verificationRequired
+            attachmentChoices = response.attachmentChoices
             let mentions = response.posts.map(Self.project(post:))
             let next: BusinessInboxSectionState = mentions.isEmpty ? .empty : .loadedMentions(mentions)
             apply(next, for: .mentions)
@@ -304,6 +313,37 @@ public final class BusinessInboxViewModel {
         )
     }
 
+    /// Wave B: sends a verified business reply to a matched Pulse post directly from Business Inbox Mentions.
+    public func submitBusinessReply(
+        postId: String,
+        text: String,
+        attachment: BusinessReplyAttachmentRequest?
+    ) async -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Write a reply first." }
+        if trimmed.count > 600 { return "Replies can be up to 600 characters." }
+        if PulsePostDetailViewModel.containsExternalURL(trimmed) {
+            return "External links aren't allowed. Attach an item or message chip instead."
+        }
+        let body = PostCommentRequest(
+            comment: trimmed,
+            clientRequestId: UUID().uuidString,
+            postAs: "business",
+            businessId: businessId,
+            attachment: attachment
+        )
+        do {
+            _ = try await client.request(
+                PostsEndpoints.createComment(id: postId, body: body),
+                as: PostCommentCreateResponse.self
+            )
+            await fetchMentions()
+            return nil
+        } catch {
+            return PulsePostDetailViewModel.refusal(in: error) ?? "Couldn't send reply. Try again."
+        }
+    }
+
     static func project(post: BusinessMatchedPostDTO) -> BusinessInboxMention {
         let likes = post.likeCount ?? 0
         let comments = post.commentCount ?? 0
@@ -318,7 +358,10 @@ public final class BusinessInboxViewModel {
             avatarURL: post.creator?.profilePictureUrl.flatMap(URL.init(string:)),
             body: nonEmpty(post.title) ?? post.content ?? "",
             timeAgo: relativeTime(post.createdAt),
-            engagement: parts.joined(separator: " · ")
+            engagement: parts.joined(separator: " · "),
+            replyBasis: post.replyBasis,
+            alreadyReplied: post.alreadyReplied,
+            canReply: post.canReply
         )
     }
 

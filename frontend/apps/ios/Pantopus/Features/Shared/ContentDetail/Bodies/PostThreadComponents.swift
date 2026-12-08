@@ -114,6 +114,8 @@ struct CommentRow: View {
     var onDelete: (@MainActor () -> Void)?
     /// Someone else's reply, under any name: the post's own report reasons.
     var onReport: (@MainActor () -> Void)?
+    /// Wave B: taps the hydrated action chip on a verified business comment.
+    var onBusinessAction: (@MainActor (PostCommentBusinessAttachmentDTO) -> Void)?
 
     @State private var attachmentViewerIndex: MediaViewerSelection?
 
@@ -150,6 +152,18 @@ struct CommentRow: View {
                             PenNameMark()
                                 .accessibilityIdentifier("pulsePostDetail-commentMadeUp-\(comment.id)")
                         }
+                        if comment.isVerifiedBusiness {
+                            HStack(spacing: 3) {
+                                Icon(.checkCircle, size: 11, color: Theme.Color.business)
+                                Text("Verified business")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(Theme.Color.business)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Theme.Color.businessBg))
+                            .accessibilityIdentifier("pulsePostDetail-commentVerifiedBusiness-\(comment.id)")
+                        }
                         Text("·")
                             .font(.system(size: 10))
                             .foregroundStyle(Theme.Color.appTextMuted)
@@ -169,6 +183,10 @@ struct CommentRow: View {
                     }
                     if !comment.attachmentURLs.isEmpty {
                         attachmentStrip
+                    }
+                    if let businessAttachment = comment.businessAttachment {
+                        businessAttachmentChip(businessAttachment)
+                            .padding(.top, 4)
                     }
                 }
                 .padding(.horizontal, Spacing.s3)
@@ -237,6 +255,51 @@ struct CommentRow: View {
     /// A made-up name opens its small card; anyone else's name their profile.
     private var authorTapLabel: String {
         comment.penNameId == nil ? "Open \(comment.authorName)'s profile" : "About \(comment.authorName)"
+    }
+
+    @ViewBuilder
+    private func businessAttachmentChip(_ item: PostCommentBusinessAttachmentDTO) -> some View {
+        let inactive = item.isInactive
+        Button {
+            guard !inactive else { return }
+            onBusinessAction?(item)
+        } label: {
+            HStack(spacing: Spacing.s2) {
+                Icon(
+                    item.type == "message_quote" ? .messageSquare : (item.type == "plan" ? .calendar : .building2),
+                    size: 13,
+                    color: inactive ? Theme.Color.appTextMuted : Theme.Color.business
+                )
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.label)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(inactive ? Theme.Color.appTextMuted : Theme.Color.business)
+                        .lineLimit(1)
+                    if let sublabel = item.sublabel, !sublabel.isEmpty {
+                        Text(sublabel)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .lineLimit(1)
+                    }
+                }
+                if !inactive {
+                    Icon(.chevronRight, size: 12, color: Theme.Color.business)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                    .fill(inactive ? Theme.Color.appSurfaceSunken : Theme.Color.businessBg)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                    .stroke(inactive ? Theme.Color.appBorder : Theme.Color.business.opacity(0.25), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(inactive)
+        .accessibilityIdentifier("pulsePostDetail-commentBusinessAction-\(comment.id)")
     }
 
     /// Up to four square image attachments inside the bubble. Tapping

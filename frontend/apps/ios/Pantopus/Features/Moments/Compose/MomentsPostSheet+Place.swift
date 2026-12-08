@@ -209,4 +209,167 @@ extension MomentsPostSheet {
         .frame(minHeight: 52)
         .accessibilityIdentifier("moments.post.weather")
     }
+
+    // MARK: - Wave B: Business Moments sheet controls
+
+    var businessIdentitySection: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Spacing.s2) {
+                identityChip(title: "Personal", selected: !model.isBusinessMode, verified: false) {
+                    Task { await model.selectBusiness(nil) }
+                }
+                ForEach(model.businessOptions) { biz in
+                    identityChip(
+                        title: biz.name,
+                        selected: model.selectedBusinessId == biz.id,
+                        verified: biz.verified
+                    ) {
+                        Task { await model.selectBusiness(biz.id) }
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("moments.post.identitySwitcher")
+    }
+
+    private func identityChip(title: String, selected: Bool, verified: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if verified {
+                    Icon(.checkCircle, size: 13, color: selected ? .white : Theme.Color.business)
+                }
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(selected ? .white : Theme.Color.appText)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+            .background(Capsule().fill(selected ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken))
+            .overlay(Capsule().stroke(selected ? Theme.Color.businessSolid : Theme.Color.appBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    var businessLocationSection: some View {
+        if let biz = model.selectedBusiness {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                HStack(spacing: Spacing.s2) {
+                    Icon(.building2, size: 17, color: Theme.Color.business)
+                    Text(model.placeLine)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let cap = model.businessCap {
+                        Text("\(cap.used) of \(cap.limit) today")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(model.businessCapReached ? Theme.Color.error : Theme.Color.business)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(
+                                Capsule().fill(model.businessCapReached ? Theme.Color.errorBg : Theme.Color.businessBg)
+                            )
+                    }
+                }
+                Text("Pinned to your verified storefront. No push alerts are sent.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                if biz.locations.count > 1 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: Spacing.s2) {
+                            ForEach(biz.locations) { loc in
+                                let picked = model.selectedBusinessLocation?.id == loc.id
+                                Button {
+                                    Task { await model.selectBusinessLocation(loc.id) }
+                                } label: {
+                                    Text(loc.label)
+                                        .font(.system(size: 12.5, weight: picked ? .semibold : .medium))
+                                        .foregroundStyle(picked ? .white : Theme.Color.appText)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(
+                                            Capsule().fill(picked ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                if model.businessCapReached {
+                    Text("Daily storefront limit reached (2 Moments per 24 hours). Try again tomorrow.")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Theme.Color.error)
+                }
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Color.appSurfaceSunken))
+        }
+    }
+
+    @ViewBuilder
+    var businessActionSection: some View {
+        if let preview = model.businessPreview {
+            let choices = preview.actionChoices
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text("Attach an action (optional)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .padding(.horizontal, Spacing.s1)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.s2) {
+                        actionPill(title: "None", selected: model.selectedBusinessAction == nil) {
+                            model.selectedBusinessAction = nil
+                        }
+                        if preview.availableActionTypes.contains("message") {
+                            let ref = MomentBusinessActionRefBody(type: "message")
+                            actionPill(title: "Message business", selected: model.selectedBusinessAction == ref) {
+                                model.selectedBusinessAction = ref
+                            }
+                        }
+                        ForEach(choices.catalogItems) { item in
+                            let ref = MomentBusinessActionRefBody(type: "catalog_item", id: item.id)
+                            actionPill(title: item.label, selected: model.selectedBusinessAction == ref) {
+                                model.selectedBusinessAction = ref
+                            }
+                        }
+                        ForEach(choices.plans) { item in
+                            let ref = MomentBusinessActionRefBody(type: "plan", id: item.id)
+                            actionPill(title: item.label, selected: model.selectedBusinessAction == ref) {
+                                model.selectedBusinessAction = ref
+                            }
+                        }
+                        ForEach(choices.payLinks) { item in
+                            let ref = MomentBusinessActionRefBody(type: "pay_link", id: item.id)
+                            actionPill(title: item.label, selected: model.selectedBusinessAction == ref) {
+                                model.selectedBusinessAction = ref
+                            }
+                        }
+                        ForEach(choices.bookings) { item in
+                            let ref = MomentBusinessActionRefBody(type: "booking", id: item.id)
+                            actionPill(title: item.label, selected: model.selectedBusinessAction == ref) {
+                                model.selectedBusinessAction = ref
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func actionPill(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? .white : Theme.Color.appText)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(Capsule().fill(selected ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken))
+                .overlay(Capsule().stroke(selected ? Theme.Color.businessSolid : Theme.Color.appBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
 }

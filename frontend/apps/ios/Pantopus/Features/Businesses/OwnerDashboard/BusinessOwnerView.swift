@@ -32,6 +32,7 @@ public struct BusinessOwnerView: View {
     @State private var isVisible = false
     @State private var wasInBackground = false
     @State private var claimFlags = BusinessClaimFlags.shared
+    @State private var momentComposer: MomentsComposerModel?
 
     private let businessId: String
     private let onBack: @MainActor () -> Void
@@ -104,6 +105,14 @@ public struct BusinessOwnerView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .overlay(alignment: .bottom) { toastOverlay }
             .accessibilityIdentifier("businessOwner")
+            .fullScreenCover(isPresented: Binding(
+                get: { momentComposer != nil },
+                set: { if !$0 { momentComposer = nil } }
+            )) {
+                if let composer = momentComposer {
+                    MomentsComposer(model: composer) { momentComposer = nil }
+                }
+            }
             // Preview, catalog and inbox draw over the dashboard, and their Back
             // returns to it; a swipe from the edge would close the dashboard too.
             .swipeBackDisabled(mode != .owner)
@@ -156,6 +165,7 @@ public struct BusinessOwnerView: View {
                         onPreview: { mode = .preview },
                         onManageCatalog: { mode = .catalog },
                         onOpenInbox: { mode = .inbox },
+                        onShareMoment: { momentComposer = MomentsComposerModel(initialBusinessId: payload.businessId) },
                         onSubmitReply: { reviewId, text in
                             viewModel.submitReply(reviewId: reviewId, text: text)
                         },
@@ -269,6 +279,8 @@ struct OwnerEditFrame: View {
     var onManageCatalog: @MainActor () -> Void = {}
     /// Opens the business inbox frame (Messages + Mentions).
     var onOpenInbox: @MainActor () -> Void = {}
+    /// Wave B: opens the Moments composer pre-selected to this verified storefront business.
+    var onShareMoment: @MainActor () -> Void = {}
     let onSubmitReply: @MainActor (String, String) -> Void
     /// Founding-business offer banner actions.
     var onClaimFounding: @MainActor () -> Void = {}
@@ -391,6 +403,17 @@ struct OwnerEditFrame: View {
                 .disabled(!content.allows("pages.edit"))
             PagesSummaryRow(onOpen: onOpenPages)
                 .disabled(!content.allows("pages.edit"))
+
+            if content.isVerified && content.allows("moments.post") {
+                OwnerSectionHeader(title: "Moments", actionLabel: "Share", actionIcon: .camera, onAction: onShareMoment)
+                OwnerNavRow(
+                    icon: .camera,
+                    title: "Share a Business Moment",
+                    subtitle: "Pin a 6h or 24h update at your verified storefront",
+                    identifier: "businessOwner.shareMomentRow",
+                    onOpen: onShareMoment
+                )
+            }
 
             if content.allows("mail.view") {
                 OwnerSectionHeader(title: "Inbox", actionLabel: "Open", actionIcon: .inbox, onAction: onOpenInbox)
