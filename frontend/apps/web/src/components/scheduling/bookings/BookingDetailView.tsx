@@ -195,6 +195,11 @@ export default function BookingDetailView({
                 {booking.invitee_email}
               </div>
             )}
+            {booking.invitee_phone && (
+              <a href={`tel:${booking.invitee_phone.replace(/[^\d+]/g, "")}`} data-testid="booking-phone" className={clsx("block w-fit max-w-full truncate py-0.5 text-xs font-semibold hover:underline", tk.text)}>
+                {booking.invitee_phone}
+              </a>
+            )}
           </div>
           {onMessage ? (
             <button type="button" onClick={onMessage} aria-label={`Message ${inviteeDisplay(booking.invitee_name)}`} className={contact}>
@@ -296,7 +301,7 @@ function IntakeAnswers({ entries }: { entries: Array<[string, unknown]> }) {
         </span>
         <span className="flex-1 text-left">
           <span className="block text-sm font-semibold text-app-text">
-            Intake answers
+            Their answers
           </span>
           <span className="block text-xs text-app-text-muted">
             {entries.length} {entries.length === 1 ? "answer" : "answers"}

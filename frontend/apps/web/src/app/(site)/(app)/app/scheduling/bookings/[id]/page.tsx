@@ -342,15 +342,15 @@ export default function BookingDetailPage() {
           onClick: () => openSheet("cancel"),
         });
       }
-    } else if (s === "confirmed" && elapsed) {
-      if (may("no_show", true)) {
-        menuItems.push({
-          label: "Mark no-show",
-          icon: UserX,
-          danger: true,
-          onClick: markNoShow,
-        });
-      }
+    }
+    // A visit that has ended is marked done by itself soon after, and can still turn out to be a no-show.
+    if (may("no_show", (s === "confirmed" && elapsed) || s === "completed")) {
+      menuItems.push({
+        label: "Mark no-show",
+        icon: UserX,
+        danger: true,
+        onClick: markNoShow,
+      });
     }
   }
 

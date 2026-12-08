@@ -221,6 +221,16 @@ export const fetchPublicBooking = cache(
   }
 );
 
+/** One service with the questions its business asks: the page's list doesn't carry them. No times, so it costs little. */
+export const fetchPublicEventType = cache(
+  async (slug: string, eventType: string): Promise<PublicFetchResult<any>> => {
+    const result = await fetchPublicJson<any>(
+      `/api/public/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventType)}/slots?from=2000-01-01&to=2000-01-01`
+    );
+    return { data: result.data?.eventType ?? null, status: result.status };
+  }
+);
+
 export const fetchPublicOneOff = cache(
   async (token: string, tz?: string): Promise<PublicFetchResult<any>> => {
     const qs = tz ? `?tz=${encodeURIComponent(tz)}` : '';

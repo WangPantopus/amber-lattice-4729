@@ -27,6 +27,8 @@ import {
   pillarForOwner,
   useSchedulingOwner,
 } from "@/components/scheduling";
+import { confirmedPath } from "@/components/scheduling/public/confirm/bookingPayment";
+import { webFeatureFlags } from "@/lib/featureFlags";
 import EmptyState from "@/components/ui/EmptyState";
 import ErrorState from "@/components/ui/ErrorState";
 import {
@@ -142,6 +144,9 @@ function PayFooter({ bill, money }: { bill: string; money: BookingMoney }) {
   );
 }
 
+// One of their own that isn't paid for yet, and still can be.
+const payNowOf = (booking: Booking) => (webFeatureFlags.schedulingPaid && booking.money?.pay_now_text) || null;
+
 // ─── Row ─────────────────────────────────────────────────────────────────────
 
 function Row({ booking, tz }: { booking: Booking; tz: string }) {
@@ -151,7 +156,8 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
     booking.with_name ?? (booking as { invitee_name?: string }).invitee_name ?? null,
   );
   const bill = billOf(booking);
-  const hasBalance = Boolean(bill);
+  const payNow = payNowOf(booking);
+  const hasBalance = Boolean(bill || payNow);
   const bookAgainSlug = past && !hasBalance ? booking.page_slug : null;
 
   const hasFooter = Boolean(bookAgainSlug) || hasBalance;
@@ -159,12 +165,12 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
   // The list carries no link to a booking's page: the server gives it to the person who booked when they open one.
   const router = useRouter();
   const [opening, setOpening] = useState(false);
-  const open = async () => {
+  const open = async (path = buildBookingManagePath) => {
     if (opening) return;
     setOpening(true);
     try {
       const { manageToken } = await scheduling.openMyBooking(booking.id);
-      router.push(buildBookingManagePath(manageToken));
+      router.push(path(manageToken));
     } catch (err) {
       toast.error(decodeError(err).message);
       setOpening(false);
@@ -229,6 +235,14 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
       {/* Pay footer for balance-due bookings (Needs attention group) */}
       {bill && booking.money && (
         <PayFooter bill={bill} money={booking.money} />
+      )}
+      {payNow && (
+        <div className="flex items-center justify-end border-t border-app-border pt-2.5">
+          <button type="button" onClick={() => void open(confirmedPath)} disabled={opening} data-testid="finish-paying"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60">
+            Pay {payNow}
+          </button>
+        </div>
       )}
 
       {/* Book again for past rows whose booking page is live */}
@@ -341,8 +355,9 @@ export default function MyBookingsList() {
 
   // A bill to pay is what someone comes here for: first, whether its visit is to come or long over.
   const { bills, upcoming, past } = useMemo(() => {
-    const toPay = (bookings ?? []).filter(billOf);
-    const list = (bookings ?? []).filter((b) => !billOf(b));
+    const due = (b: Booking) => Boolean(billOf(b) || payNowOf(b));
+    const toPay = (bookings ?? []).filter(due);
+    const list = (bookings ?? []).filter((b) => !due(b));
     const up = list
       .filter((b) => !isPastBooking(b))
       .sort((a, b) => a.start_at.localeCompare(b.start_at));

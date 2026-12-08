@@ -10,7 +10,7 @@
 // outcome, never an error. Available days are solid, unavailable muted, today
 // carries a pillar ring, the selected day is a filled pillar circle.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Bell,
@@ -63,7 +63,7 @@ interface SlotPickerProps {
   slug?: string;
   eventTypeSlug?: string;
   manageToken?: string;
-  /** Override the slot fetcher (host flows). Receives an ISO date range + tz. */
+  /** Override the slot fetcher (host flows). Receives two instants + tz. */
   fetchSlots?: (range: SlotFetchRange) => Promise<BookingSlot[]>;
   tz?: string;
   onTzChange?: (tz: string) => void;
@@ -123,6 +123,19 @@ function monthRange(
   return {
     first: `${year}-${pad(month + 1)}-01`,
     last: `${year}-${pad(month + 1)}-${pad(lastDay)}`,
+  };
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * The instants to ask the server between for these days in any time zone: the first can start 14 hours before it does in
+ * UTC, and the last end 12 hours after it does there, with a day more for a visit that runs past its midnight.
+ */
+function instantsFor(first: string, last: string): { from: string; to: string } {
+  return {
+    from: new Date(Date.parse(`${first}T00:00:00Z`) - 14 * HOUR_MS).toISOString(),
+    to: new Date(Date.parse(`${last}T00:00:00Z`) + (24 + 12 + 24) * HOUR_MS).toISOString(),
   };
 }
 
@@ -362,6 +375,8 @@ export default function SlotPicker({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // Nothing this month, but something later: it opens there, the first time only.
+  const opening = useRef(true);
 
   const loadSlots = useCallback(
     async (range: SlotFetchRange): Promise<BookingSlot[]> => {
@@ -390,13 +405,21 @@ export default function SlotPicker({
     const from = first < today ? today : first;
     setLoading(true);
     setError(null);
-    loadSlots({ from, to: last, tz })
+    loadSlots({ ...instantsFor(from, last), tz })
       .then((slots) => {
         if (cancelled) return;
         const byDay: Record<string, BookingSlot[]> = {};
+        let later = "";
         for (const s of slots) {
           const k = slotDayKey(s);
-          (byDay[k] ||= []).push(s);
+          if (k > last) later = later && later < k ? later : k;
+          else if (k >= from) (byDay[k] ||= []).push(s);
+        }
+        const jump = opening.current && later && Object.keys(byDay).length === 0;
+        opening.current = false;
+        if (jump) {
+          setCursor({ year: Number(later.slice(0, 4)), month: Number(later.slice(5, 7)) - 1 });
+          return;
         }
         setSlotsByDay(byDay);
         setSelectedDay((prev) => {

@@ -230,7 +230,8 @@ export default function ConfirmFlow({
         const res = await publicBooking.createPublicBooking(
           slug,
           eventTypeSlug,
-          body,
+          // Paying is the account's, whatever was typed.
+          paidEnabled && me?.email ? { ...body, email: me.email } : body,
         );
         setManageToken(res.manageToken);
         // Stash one-shot context for the confirmed screen (confetti + message).
@@ -288,6 +289,7 @@ export default function ConfirmFlow({
       slug,
       eventTypeSlug,
       paidEnabled,
+      me?.email,
       router,
     ],
   );

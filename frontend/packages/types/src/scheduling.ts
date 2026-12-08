@@ -424,6 +424,8 @@ export interface BookingMoney {
   balance_invoice_id: string | null;
   /** Where a customer with no account pays the payment link they were sent, instead of that. */
   pay_url?: string | null;
+  /** "$60.00": the customer's own booking isn't paid for yet, and they can pay it now. */
+  pay_now_text?: string | null;
   /** One line for this viewer: "$60.00 deposit paid · $160.00 to pay after". */
   text: string;
 }
@@ -581,6 +583,8 @@ export interface PublicEventType {
   balance_cents?: number | null;
   balance_text?: string | null;
   pay_text?: string | null;
+  /** What it costs, whenever it is paid (`price_cents` is 0 for one paid after the visit). Absent from older servers. */
+  price_text?: string | null;
   /** What cancelling gives back, in the server's words, for someone about to pay; null when nothing is paid now. */
   refund_text?: string | null;
   /** A business's: where it is done ("They come to you"), and whether booking it needs the customer's address. */
@@ -689,6 +693,8 @@ export interface BookingManageActions {
   reschedule_deadline?: string | null;
   free_cancel_until?: string | null;
   refund_estimate_cents?: number | null;
+  /** A business's: what cancelling now gives back, in words, for the confirmation; absent when there is nothing to say. */
+  cancel_text?: string | null;
 }
 
 export interface BookingPayment {

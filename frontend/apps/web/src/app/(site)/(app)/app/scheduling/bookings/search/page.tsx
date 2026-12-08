@@ -364,7 +364,7 @@ function BookingRow({
   onRoster: () => void;
 }) {
   const ended = new Date(booking.end_at).getTime() <= Date.now();
-  const canNoShow = booking.status === "confirmed" && ended;
+  const canNoShow = (booking.status === "confirmed" || booking.status === "completed") && ended;
 
   return (
     <li className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-3 py-3 shadow-sm">

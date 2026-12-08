@@ -116,12 +116,9 @@ export function validateIntake(
   if (!email) errors.email = "Enter your email address";
   else if (!isValidEmail(email)) errors.email = "Enter a valid email address";
 
-  // Phone is always required per design spec (intake-booking-frames.jsx:274).
-  if (!values.phone.trim()) {
-    errors.phone = "Enter your phone number";
-  } else if (values.phone.replace(/[^\d]/g, "").length < 7) {
+  // A phone number is theirs to leave out.
+  if (values.phone.trim() && values.phone.replace(/[^\d]/g, "").length < 7)
     errors.phone = "Enter a valid phone number";
-  }
 
   questions.forEach((q, i) => {
     const key = questionKey(q, i);
@@ -251,6 +248,11 @@ export function reviewCtaLabel(
 /** "$60.00": what is paid to book. */
 export function payNowText(et: Priced & Pick<PublicEventType, "currency">): string {
   return et.pay_now_text || formatCents(dueNowCents(et), et.currency);
+}
+
+/** What it costs and when, on one line: "$60.00 deposit now, $160.00 after", "$140.00 · Pay after the visit". */
+export function priceLine(et: Pick<PublicEventType, "pay_now_cents" | "pay_text" | "price_text">): string | null {
+  return [et.pay_now_cents ? null : et.price_text, et.pay_text].filter(Boolean).join(" · ") || null;
 }
 
 /** "$160.00": what is left for the visit. */

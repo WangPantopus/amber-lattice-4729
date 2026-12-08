@@ -50,7 +50,9 @@ import {
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
+import { webFeatureFlags } from "@/lib/featureFlags";
 import BookingSummaryCard from "./BookingSummaryCard";
+import { confirmedPath } from "./bookingPayment";
 import MessageBusiness from "./MessageBusiness";
 import { renewSignIn } from "./renewSignIn";
 import { formatSlotRange, isPastBooking } from "./confirmUtils";
@@ -389,6 +391,12 @@ export default function ManageBookingPanel({ token }: { token: string }) {
         />
 
         {view.money && <BookingMoneyLine money={view.money} canPay />}
+
+        {view.money?.pay_now_text && webFeatureFlags.schedulingPaid && (
+          <Link href={confirmedPath(token)} data-testid="finish-paying" className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14px] font-bold shadow-sm hover:opacity-95", tk.bg, tk.textOn)}>
+            Pay {view.money.pay_now_text}
+          </Link>
+        )}
 
         {view.business && <MessageBusiness business={view.business} pillar={pillar} />}
 

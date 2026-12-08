@@ -39,6 +39,7 @@ import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { bankReturnUrl, checkPayment, keptPayment, type PaymentCheck } from "./bookingPayment";
+import { renewSignIn } from "./renewSignIn";
 import CheckoutPanel from "./CheckoutPanel";
 import { formatCents, formatSlotRange, payNowText, reviewCtaLabel } from "./confirmUtils";
 
@@ -212,6 +213,8 @@ export default function ConfirmedView({ token }: { token: string }) {
   const [tries, setTries] = useState(0);
   const [asking, setAsking] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
+  // Why the payment couldn't be had just now.
+  const [payProblem, setPayProblem] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -229,9 +232,27 @@ export default function ConfirmedView({ token }: { token: string }) {
           if (found.state === "unpaid" && (bankSays === "succeeded" || bankSays === "processing")) found = { ...found, state: "unknown" };
           res = await publicBooking.getBookingByToken(token);
         }
+        // Theirs to finish paying: the payment is the one the server answers now, since the one this tab kept can be an old one.
+        let payment = keptPayment(token);
+        let problem: string | null = null;
+        if (found?.state === "unpaid" && webFeatureFlags.schedulingPaid) {
+          if (await renewSignIn().catch(() => false)) res = await publicBooking.getBookingByToken(token);
+          if (res.money?.pay_now_text) {
+            try {
+              const pay = await publicBooking.payForBooking(token);
+              payment = pay.clientSecret;
+              if (pay.paid) found = null;
+            } catch (err) {
+              payment = null;
+              problem = decodeError(err).message;
+            }
+            if (!payment) res = await publicBooking.getBookingByToken(token);
+          }
+        }
         if (active) {
           setCheck(found);
-          setSecret(keptPayment(token));
+          setSecret(payment);
+          setPayProblem(problem);
           setView(res);
         }
       } catch (err) {
@@ -324,7 +345,7 @@ export default function ConfirmedView({ token }: { token: string }) {
   const words = {
     booked: confirmationMessage || "Your booking is confirmed.",
     requested: confirmationMessage || `${hostName} reviews each request before it's confirmed. We'll let you know the moment it's set.`,
-    unpaid: canPay && eventType ? `Pay ${payNowText(eventType)} to book this time.` : "It wasn't paid for, so this time isn't yours yet.",
+    unpaid: canPay && eventType ? `Pay ${payNowText(eventType)} to book this time.` : payProblem || "It wasn't paid for, so this time isn't yours yet.",
     checking: check?.message || "This can take a moment.",
     closed: view.cancellation_payment?.message || "This time is no longer reserved.",
   }[outcome];
@@ -378,7 +399,13 @@ export default function ConfirmedView({ token }: { token: string }) {
             }}
           />
         )}
-        {pickAgain && (outcome === "closed" || (outcome === "unpaid" && !canPay)) && (
+        {outcome === "unpaid" && payProblem && (
+          <button type="button" onClick={() => setTries((n) => n + 1)} disabled={asking} data-testid="pay-again"
+            className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14.5px] font-bold shadow-sm hover:opacity-95 disabled:opacity-60", tk.bg, tk.textOn)}>
+            {asking ? "Trying…" : "Try again"}
+          </button>
+        )}
+        {pickAgain && !payProblem && (outcome === "closed" || (outcome === "unpaid" && !canPay)) && (
           <Link href={pickAgain} className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14.5px] font-bold shadow-sm hover:opacity-95", tk.bg, tk.textOn)}>
             Pick a time again
           </Link>
