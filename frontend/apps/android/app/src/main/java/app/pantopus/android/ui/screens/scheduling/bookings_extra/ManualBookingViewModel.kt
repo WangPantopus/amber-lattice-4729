@@ -66,8 +66,6 @@ data class ManualBookingUiState(
     val inviteeEmail: String = "",
     val inviteePhone: String = "",
     val note: String = "",
-    val skipApproval: Boolean = false,
-    val skipNotifications: Boolean = false,
     val creating: Boolean = false,
     val createError: String? = null,
     val createdBookingId: String? = null,
@@ -76,6 +74,10 @@ data class ManualBookingUiState(
 ) {
     val zoneName: String get() = zone.id.substringAfterLast('/').replace('_', ' ')
     val tzLabel: String get() = "Times in $zoneName · tap to change"
+
+    /** Who was told of the booking, by the email they were booked with; nothing goes to a phone number. */
+    val inviteeTold: String?
+        get() = inviteeName.trim().substringBefore(' ').takeIf { contactMode == ContactMode.Email && inviteeEmail.isNotBlank() }
 
     val canContinue: Boolean
         get() =
@@ -171,10 +173,6 @@ class ManualBookingViewModel
         fun setPhone(value: String) = _state.update { it.copy(inviteePhone = value) }
 
         fun setNote(value: String) = _state.update { it.copy(note = value) }
-
-        fun setSkipApproval(value: Boolean) = _state.update { it.copy(skipApproval = value) }
-
-        fun setSkipNotifications(value: Boolean) = _state.update { it.copy(skipNotifications = value) }
 
         fun selectDay(day: LocalDate) {
             _state.update { it.copy(selectedDay = day, daySlots = slotsForDay(day)) }

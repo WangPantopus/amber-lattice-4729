@@ -67,7 +67,6 @@ import app.pantopus.android.data.api.models.scheduling.PollCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PollDetailResponse
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateRequest
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateResponse
-import app.pantopus.android.data.api.models.scheduling.ProposeRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingRequest
 import app.pantopus.android.data.api.models.scheduling.QuestionsRequest
@@ -545,14 +544,6 @@ interface SchedulingApi {
         @Path("id") bookingId: String,
         @Body body: NudgeRequest,
     ): SchedulingOkResponse
-
-    /** `POST /api/scheduling/bookings/:id/propose-reschedule`. */
-    @POST("api/{base}/bookings/{id}/propose-reschedule")
-    suspend fun proposeReschedule(
-        @Path(value = "base", encoded = true) base: String,
-        @Path("id") bookingId: String,
-        @Body body: ProposeRescheduleRequest,
-    ): BookingResponse
 
     /** `POST /api/scheduling/bookings/:id/apply-credit` — customer self-service. */
     @POST("api/{base}/bookings/{id}/apply-credit")

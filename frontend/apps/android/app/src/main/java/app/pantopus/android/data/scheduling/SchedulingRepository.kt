@@ -69,7 +69,6 @@ import app.pantopus.android.data.api.models.scheduling.PollCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PollDetailResponse
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateRequest
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateResponse
-import app.pantopus.android.data.api.models.scheduling.ProposeRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PublicBookingMutationResponse
 import app.pantopus.android.data.api.models.scheduling.PublicBookingPageResponse
@@ -411,12 +410,6 @@ open class SchedulingRepository
             bookingId: String,
             message: String? = null,
         ): NetworkResult<SchedulingOkResponse> = safeApiCall { api.nudgeBooking(owner.basePath, bookingId, NudgeRequest(message)) }
-
-        open suspend fun proposeReschedule(
-            owner: SchedulingOwner,
-            bookingId: String,
-            body: ProposeRescheduleRequest,
-        ): NetworkResult<BookingResponse> = safeApiCall { api.proposeReschedule(owner.basePath, bookingId, body) }
 
         open suspend fun applyCredit(
             owner: SchedulingOwner,

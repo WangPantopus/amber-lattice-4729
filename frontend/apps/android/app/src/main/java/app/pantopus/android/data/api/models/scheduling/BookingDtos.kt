@@ -7,7 +7,7 @@ import com.squareup.moshi.JsonClass
 
 /**
  * A host-side booking. `GET /bookings`, `GET /bookings/:id`, lifecycle actions
- * (`approve/decline/cancel/reschedule/no-show/reassign/nudge/propose-reschedule`),
+ * (`approve/decline/cancel/reschedule/no-show/reassign/nudge`),
  * manual `POST /bookings`, `POST /bookings/recurring`, and the customer
  * `GET /my-bookings`.
  *
@@ -104,7 +104,7 @@ data class BookingParticipantDto(
     @Json(name = "is_required") val isRequired: Boolean? = null,
 )
 
-/** Lifecycle-action responses (`approve/decline/cancel/reschedule/no-show/reassign/propose`). */
+/** Lifecycle-action responses (`approve/decline/cancel/reschedule/no-show/reassign`). */
 @JsonClass(generateAdapter = true)
 data class BookingResponse(
     val booking: BookingDto,
@@ -224,13 +224,6 @@ data class HostRescheduleRequest(
     @Json(name = "start_at") val startAt: String,
     @Json(name = "host_user_id") val hostUserId: String? = null,
     val reason: String? = null,
-)
-
-/** Body for `POST /bookings/:id/propose-reschedule`. */
-@JsonClass(generateAdapter = true)
-data class ProposeRescheduleRequest(
-    @Json(name = "start_at") val startAt: String,
-    @Json(name = "host_user_id") val hostUserId: String? = null,
 )
 
 /** Body for `POST /bookings/:id/reassign`. */

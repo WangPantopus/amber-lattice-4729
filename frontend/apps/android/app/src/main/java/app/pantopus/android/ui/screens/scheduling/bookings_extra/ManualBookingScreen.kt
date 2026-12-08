@@ -137,16 +137,15 @@ fun ManualBookingScreen(
                                     onPhone = viewModel::setPhone,
                                     onNote = viewModel::setNote,
                                 )
-                            ManualStep.Review ->
-                                ReviewStep(
-                                    state = state,
-                                    onSkipApproval = viewModel::setSkipApproval,
-                                    onSkipNotifications = viewModel::setSkipNotifications,
-                                )
+                            ManualStep.Review -> ReviewStep(state = state)
                             ManualStep.Created ->
-                                CreatedStep(onViewBooking = {
-                                    state.createdBookingId?.let { onNavigate(SchedulingRoutes.bookingDetail(it)) }
-                                }, onBookAnother = viewModel::bookAnother)
+                                CreatedStep(
+                                    told = state.inviteeTold,
+                                    onViewBooking = {
+                                        state.createdBookingId?.let { onNavigate(SchedulingRoutes.bookingDetail(it)) }
+                                    },
+                                    onBookAnother = viewModel::bookAnother,
+                                )
                         }
                 }
             }
@@ -516,11 +515,7 @@ private fun DetailsStep(
 }
 
 @Composable
-private fun ReviewStep(
-    state: ManualBookingUiState,
-    onSkipApproval: (Boolean) -> Unit,
-    onSkipNotifications: (Boolean) -> Unit,
-) {
+private fun ReviewStep(state: ManualBookingUiState) {
     val eventName = state.eventTypes.firstOrNull { it.id == state.selectedEventTypeId }?.name ?: "—"
     val contact = if (state.contactMode == ContactMode.Phone) state.inviteePhone else state.inviteeEmail
     StepScaffold(title = "Review & confirm") {
@@ -538,21 +533,6 @@ private fun ReviewStep(
             SummaryRow(label = "Invitee", value = state.inviteeName.ifBlank { "—" })
             SummaryRow(label = "Contact", value = contact.ifBlank { "—" })
         }
-        ExtrasChannelRow(
-            icon = PantopusIcon.BadgeCheck,
-            label = "Skip approval",
-            checked = state.skipApproval,
-            onCheckedChange = onSkipApproval,
-            accent = state.pillar.accent,
-            subtitle = "Follows the event type's approval setting",
-        )
-        ExtrasChannelRow(
-            icon = PantopusIcon.BellOff,
-            label = "Skip notifications",
-            checked = state.skipNotifications,
-            onCheckedChange = onSkipNotifications,
-            accent = state.pillar.accent,
-        )
         state.createError?.let { ExtrasInlineError(message = it) }
     }
 }
@@ -582,6 +562,7 @@ private fun SummaryRow(
 
 @Composable
 private fun CreatedStep(
+    told: String?,
     onViewBooking: () -> Unit,
     onBookAnother: () -> Unit,
 ) {
@@ -599,7 +580,7 @@ private fun CreatedStep(
             modifier = Modifier.padding(top = Spacing.s3),
         )
         Text(
-            text = "We've added it and notified your invitee.",
+            text = if (told != null) "We've added it and notified $told." else "We've added it.",
             style = PantopusTextStyle.small,
             color = PantopusColors.appTextSecondary,
             modifier = Modifier.padding(top = Spacing.s1, bottom = Spacing.s5),

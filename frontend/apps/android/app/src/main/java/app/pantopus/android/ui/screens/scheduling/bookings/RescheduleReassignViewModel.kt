@@ -6,7 +6,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.HostRescheduleRequest
-import app.pantopus.android.data.api.models.scheduling.ProposeRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.ReassignRequest
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -25,9 +24,6 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
-
-/** Whether the new time is proposed to the invitee, or applied immediately. */
-enum class RescheduleAuthority { Propose, Now }
 
 /** A reassign candidate host (id-only — names need a team roster the A8 contract doesn't expose). */
 data class MemberOption(
@@ -50,19 +46,15 @@ data class RescheduleSheetUiState(
     val selectedStart: String? = null,
     val members: List<MemberOption> = emptyList(),
     val selectedMemberId: String? = null,
-    val authority: RescheduleAuthority = RescheduleAuthority.Now,
-    val notify: Boolean = true,
     val conflict: SchedulingError.Conflict? = null,
     val errorMessage: String? = null,
-    val proposed: Boolean = false,
 )
 
 /**
  * E4 Reschedule / Reassign sheet. Reuses the shared `SlotTimeList` over a day
- * strip; honors tz (renders local, sends UTC). "Reschedule now" →
- * `POST /bookings/:id/reschedule`; "Propose to invitee" →
- * `…/propose-reschedule`; reassign-only → `…/reassign`. A 409 `SLOT_CONFLICT`
- * routes to the shared `ConflictAlternativesSheet`; `PAST_DEADLINE`/`INVALID_TIME`
+ * strip; honors tz (renders local, sends UTC). Reschedule →
+ * `POST /bookings/:id/reschedule`; reassign-only → `…/reassign`. A 409
+ * `SLOT_CONFLICT` routes to the shared `ConflictAlternativesSheet`; `PAST_DEADLINE`/`INVALID_TIME`
  * and `INVALID_HOST` surface inline. On commit it sets [committed] so the detail
  * screen refetches.
  */
@@ -105,7 +97,6 @@ class RescheduleReassignViewModel
                     currentLabel = slotRangeLabel(currentStartUtc, currentEndUtc),
                     tz = tz,
                     loading = true,
-                    authority = RescheduleAuthority.Now,
                 )
             fetchSlots(tz)
         }
@@ -166,27 +157,13 @@ class RescheduleReassignViewModel
             _state.update { it?.copy(selectedMemberId = id, errorMessage = null) }
         }
 
-        fun setAuthority(value: RescheduleAuthority) {
-            _state.update { it?.copy(authority = value) }
-        }
-
-        fun toggleNotify() {
-            _state.update { it?.copy(notify = !it.notify) }
-        }
-
         fun dismissConflict() {
             _state.update { it?.copy(conflict = null) }
         }
 
         /** Re-submit immediately with a slot picked from the conflict-alternatives sheet. */
         fun pickAlternative(slot: SlotDto) {
-            _state.update {
-                it?.copy(
-                    selectedStart = slot.start,
-                    conflict = null,
-                    authority = RescheduleAuthority.Now,
-                )
-            }
+            _state.update { it?.copy(selectedStart = slot.start, conflict = null) }
             confirm()
         }
 
@@ -222,36 +199,16 @@ class RescheduleReassignViewModel
             val host = current.selectedMemberId
             _state.update { it?.copy(submitting = true, errorMessage = null, conflict = null) }
             viewModelScope.launch {
-                if (current.authority == RescheduleAuthority.Propose) {
-                    when (
-                        val r =
-                            repo.proposeReschedule(
-                                owner,
-                                bookingId,
-                                ProposeRescheduleRequest(startAt = start, hostUserId = host),
-                            )
-                    ) {
-                        is NetworkResult.Success ->
-                            _state.update {
-                                it?.copy(
-                                    submitting = false,
-                                    proposed = true,
-                                )
-                            }
-                        is NetworkResult.Failure -> applyError(r.error, reassign = false)
-                    }
-                } else {
-                    when (
-                        val r =
-                            repo.rescheduleBooking(
-                                owner,
-                                bookingId,
-                                HostRescheduleRequest(startAt = start, hostUserId = host),
-                            )
-                    ) {
-                        is NetworkResult.Success -> commit()
-                        is NetworkResult.Failure -> applyError(r.error, reassign = false)
-                    }
+                when (
+                    val r =
+                        repo.rescheduleBooking(
+                            owner,
+                            bookingId,
+                            HostRescheduleRequest(startAt = start, hostUserId = host),
+                        )
+                ) {
+                    is NetworkResult.Success -> commit()
+                    is NetworkResult.Failure -> applyError(r.error, reassign = false)
                 }
             }
         }
