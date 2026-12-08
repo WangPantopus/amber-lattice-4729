@@ -1,0 +1,293 @@
+@file:Suppress("TooManyFunctions")
+
+package app.pantopus.android.ui.screens.inbox.conversation
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
+import app.pantopus.android.data.api.models.businesses.PayInvoiceResponse
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteDetailDto
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessInvoicesRepository
+import app.pantopus.android.data.businesses.BusinessMoneyRepository
+import app.pantopus.android.data.businesses.BusinessQuotesRepository
+import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.businesses.bodyObject
+import app.pantopus.android.data.businesses.confirmRefusal
+import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** The full quote over the chat: what the card already says, and every line once read. */
+data class ChatQuoteDetail(
+    val card: BusinessQuoteCardDto,
+    val detail: BusinessQuoteDetailDto? = null,
+    val error: String? = null,
+)
+
+/** What a chat's quotes ask the screen to do, once. */
+sealed interface ChatQuoteEvent {
+    /** A line for the snackbar. */
+    data class Notice(val message: String) : ChatQuoteEvent
+
+    /** The card sheet for a deposit. */
+    data class PresentCheckout(val payment: PayInvoiceResponse) : ChatQuoteEvent
+}
+
+/**
+ * The quotes in one chat (Wave C): accepting (with its deposit through the existing invoice payment), declining,
+ * withdrawing, marking done and the full quote. The cards themselves are drawn from what the server answers
+ * ([BusinessQuotesRepository.cards]); nothing here decides a state or an amount. Which deposit is being paid is kept
+ * across the app being stopped while the card sheet is up.
+ */
+@HiltViewModel
+class ChatQuotesViewModel
+    @Inject
+    constructor(
+        private val quotes: BusinessQuotesRepository,
+        private val invoices: BusinessInvoicesRepository,
+        private val money: BusinessMoneyRepository,
+        private val team: BusinessTeamRepository,
+        private val savedState: SavedStateHandle,
+    ) : ViewModel() {
+        private val _busy = MutableStateFlow<Set<String>>(emptySet())
+
+        /** Quotes with something going through; their buttons wait. */
+        val busy: StateFlow<Set<String>> = _busy.asStateFlow()
+
+        private val _events = MutableSharedFlow<ChatQuoteEvent>(extraBufferCapacity = 4)
+        val events: SharedFlow<ChatQuoteEvent> = _events.asSharedFlow()
+
+        private val _detail = MutableStateFlow<ChatQuoteDetail?>(null)
+        val detail: StateFlow<ChatQuoteDetail?> = _detail.asStateFlow()
+
+        private val _hub = MutableStateFlow<BusinessMoneyHubDto?>(null)
+
+        /** What this team member may do with the business's money, for the chat's + menu; null until known. */
+        val hub: StateFlow<BusinessMoneyHubDto?> = _hub.asStateFlow()
+
+        private val _canOpenPayouts = MutableStateFlow(false)
+
+        /** Only the business's owner may open its payout screen. */
+        val canOpenPayouts: StateFlow<Boolean> = _canOpenPayouts.asStateFlow()
+
+        private var boundBusiness: String? = null
+        private var detailJob: Job? = null
+
+        init {
+            viewModelScope.launch {
+                quotes.cards.collect { card ->
+                    _detail.update { open -> open?.takeIf { it.card.id == card.id }?.copy(card = card) ?: open }
+                }
+            }
+        }
+
+        /** A business's chat with a customer: reads what this person may send from it. */
+        fun bindBusiness(businessId: String) {
+            if (boundBusiness == businessId && _hub.value != null) return
+            boundBusiness = businessId
+            viewModelScope.launch {
+                val result = money.hub(businessId)
+                if (boundBusiness == businessId && result is NetworkResult.Success) _hub.value = result.data
+            }
+            viewModelScope.launch {
+                val access = (team.access(businessId) as? NetworkResult.Success)?.data
+                if (boundBusiness == businessId) _canOpenPayouts.value = access?.let { it.hasAccess && it.isOwner } == true
+            }
+        }
+
+        // ─── The full quote ───────────────────────────────────────────
+
+        fun openDetail(card: BusinessQuoteCardDto) {
+            _detail.value = ChatQuoteDetail(card)
+            readDetail(card.id)
+        }
+
+        fun retryDetail() {
+            val open = _detail.value ?: return
+            _detail.value = open.copy(error = null)
+            readDetail(open.card.id)
+        }
+
+        fun closeDetail() {
+            detailJob?.cancel()
+            _detail.value = null
+        }
+
+        private fun readDetail(quoteId: String) {
+            detailJob?.cancel()
+            detailJob =
+                viewModelScope.launch {
+                    val result = quotes.quote(quoteId)
+                    _detail.update { open ->
+                        if (open == null || open.card.id != quoteId) return@update open
+                        when (result) {
+                            is NetworkResult.Success -> open.copy(card = result.data.card, detail = result.data, error = null)
+                            is NetworkResult.Failure -> open.copy(error = result.error.moneyMessage("Couldn't load this quote."))
+                        }
+                    }
+                }
+        }
+
+        // ─── The customer ─────────────────────────────────────────────
+
+        /** Accepts for the total on the card. With a deposit, the card sheet comes up and paying it is the yes. */
+        fun accept(card: BusinessQuoteCardDto) =
+            act(card.id) {
+                when (val result = quotes.accept(card.id, card.totalCents)) {
+                    is NetworkResult.Success -> {
+                        val invoiceId = result.data.pay?.invoiceId?.takeIf { it.isNotBlank() }
+                        if (invoiceId == null) {
+                            notice("Quote accepted.")
+                        } else {
+                            payDeposit(card.id, invoiceId, result.data.pay?.amountCents ?: card.depositCents)
+                        }
+                    }
+                    is NetworkResult.Failure -> refused(card.id, result.error, "Couldn't accept the quote. Try again.")
+                }
+            }
+
+        private suspend fun payDeposit(
+            quoteId: String,
+            invoiceId: String,
+            amountCents: Int?,
+        ) {
+            when (val result = invoices.payInvoice(invoiceId, tipCents = 0, expectedTotalCents = amountCents)) {
+                is NetworkResult.Success ->
+                    if (result.data.clientSecret.isNullOrBlank()) {
+                        notice("Couldn't start this payment. Try again.")
+                    } else {
+                        savedState[PAYING_QUOTE] = quoteId
+                        savedState[PAYING_INVOICE] = invoiceId
+                        _events.emit(ChatQuoteEvent.PresentCheckout(result.data))
+                    }
+                is NetworkResult.Failure -> refused(quoteId, result.error, "Couldn't start this payment. Try again.")
+            }
+        }
+
+        /** How the card sheet ended, for the deposit it was opened for. */
+        fun onCheckoutOutcome(outcome: CheckoutOutcome) {
+            val quoteId = savedState.remove<String>(PAYING_QUOTE) ?: return
+            val invoiceId = savedState.remove<String>(PAYING_INVOICE) ?: return
+            _busy.update { it - quoteId }
+            when (outcome) {
+                CheckoutOutcome.Paid -> act(quoteId) { confirmDeposit(quoteId, invoiceId) }
+                CheckoutOutcome.Canceled -> viewModelScope.launch { quotes.quote(quoteId) }
+                is CheckoutOutcome.Declined ->
+                    viewModelScope.launch {
+                        notice(outcome.message ?: "Your card was declined.")
+                        quotes.quote(quoteId)
+                    }
+            }
+        }
+
+        /**
+         * The card was accepted: the server is told, and the quote read until it says so too. A refusal means nothing
+         * was taken. Any other failure isn't the payment's: Stripe tells the server as well, so the card catches up.
+         */
+        private suspend fun confirmDeposit(
+            quoteId: String,
+            invoiceId: String,
+        ) {
+            val confirmed = invoices.confirmInvoicePayment(invoiceId)
+            val refusal = (confirmed as? NetworkResult.Failure)?.error?.confirmRefusal()
+            if (refusal != null) {
+                notice(refusal)
+                quotes.quote(quoteId)
+                return
+            }
+            repeat(CONFIRM_READS) { attempt ->
+                if (attempt > 0) delay(CONFIRM_PAUSE_MILLIS)
+                val state = (quotes.quote(quoteId) as? NetworkResult.Success)?.data?.card?.state
+                if (state == "accepted" || state == "done") {
+                    notice("Quote accepted.")
+                    return
+                }
+            }
+            notice("Payment sent. This quote will update in a moment.")
+        }
+
+        fun decline(
+            card: BusinessQuoteCardDto,
+            reason: String,
+        ) = act(card.id) {
+            when (val result = quotes.decline(card.id, reason.trim().ifEmpty { null })) {
+                is NetworkResult.Success -> notice("Quote declined.")
+                is NetworkResult.Failure -> refused(card.id, result.error, "Couldn't decline the quote. Try again.")
+            }
+        }
+
+        // ─── The business ─────────────────────────────────────────────
+
+        fun withdraw(card: BusinessQuoteCardDto) =
+            act(card.id) {
+                when (val result = quotes.withdraw(businessOf(card), card.id)) {
+                    is NetworkResult.Success -> notice("Quote withdrawn.")
+                    is NetworkResult.Failure -> refused(card.id, result.error, "Couldn't withdraw the quote. Try again.")
+                }
+            }
+
+        fun done(card: BusinessQuoteCardDto) =
+            act(card.id) {
+                when (val result = quotes.done(businessOf(card), card.id)) {
+                    is NetworkResult.Success -> notice("Marked as done.")
+                    is NetworkResult.Failure -> refused(card.id, result.error, "Couldn't mark it as done. Try again.")
+                }
+            }
+
+        private fun businessOf(card: BusinessQuoteCardDto): String = card.business?.id ?: boundBusiness.orEmpty()
+
+        // ─── Shared ───────────────────────────────────────────────────
+
+        /** One thing at a time per quote: a second tap while the first goes through does nothing. */
+        private fun act(
+            quoteId: String,
+            work: suspend () -> Unit,
+        ) {
+            if (quoteId in _busy.value) return
+            _busy.update { it + quoteId }
+            viewModelScope.launch {
+                try {
+                    work()
+                } finally {
+                    // Its buttons wait until the card sheet has closed, too.
+                    if (savedState.get<String>(PAYING_QUOTE) != quoteId) _busy.update { it - quoteId }
+                }
+            }
+        }
+
+        /** The server's sentence. Its answer carried the quote as it is now when it could; otherwise it's read again. */
+        private suspend fun refused(
+            quoteId: String,
+            error: NetworkError,
+            fallback: String,
+        ) {
+            notice(error.moneyMessage(fallback))
+            if (error is NetworkError.ClientError && error.bodyObject("card") == null) quotes.quote(quoteId)
+        }
+
+        private suspend fun notice(message: String) {
+            _events.emit(ChatQuoteEvent.Notice(message))
+        }
+
+        private companion object {
+            const val PAYING_QUOTE = "chatQuotes.payingQuote"
+            const val PAYING_INVOICE = "chatQuotes.payingInvoice"
+            const val CONFIRM_READS = 3
+            const val CONFIRM_PAUSE_MILLIS = 1_500L
+        }
+    }

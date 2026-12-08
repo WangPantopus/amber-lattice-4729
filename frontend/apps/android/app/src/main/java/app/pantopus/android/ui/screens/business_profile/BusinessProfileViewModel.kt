@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming")
+@file:Suppress("PackageNaming", "TooManyFunctions")
 
 package app.pantopus.android.ui.screens.business_profile
 
@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessPagesRepository
+import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.profile.ProfileRepository
@@ -87,6 +88,7 @@ class BusinessProfileViewModel
         private val businessPages: BusinessPagesRepository,
         savedStateHandle: SavedStateHandle,
         private val plans: PlansRepository,
+        private val quotes: BusinessQuotesRepository? = null,
     ) : ViewModel() {
         /**
          * The business id. A `/b/:username` link opens with the username, which
@@ -229,6 +231,34 @@ class BusinessProfileViewModel
                     is NetworkResult.Failure -> {
                         _toastMessage.value = friendlyMessage(result.error)
                     }
+                }
+                isStartingInquiry = false
+            }
+        }
+
+        /**
+         * "Ask for a quote" (Wave C), about one service when its button was tapped: the chat with the business, with the
+         * server's words in its message box, unsent.
+         */
+        fun askForQuote(serviceId: String?) {
+            val loaded = _state.value as? BusinessProfileUiState.Loaded ?: return
+            val repo = quotes ?: return
+            if (isStartingInquiry) return
+            isStartingInquiry = true
+            val name = loaded.content.header.displayName
+            viewModelScope.launch {
+                when (val result = repo.ask(businessId, subject = "Quote from $name", catalogItemId = serviceId)) {
+                    is NetworkResult.Success ->
+                        _openChatEvents.emit(
+                            GigOpenChatEvent(
+                                roomId = result.data.roomId,
+                                displayName = name,
+                                initials = initialsFromName(name),
+                                verified = loaded.content.header.isVerified,
+                                draftText = result.data.draftText?.takeIf { it.isNotBlank() },
+                            ),
+                        )
+                    is NetworkResult.Failure -> _toastMessage.value = friendlyMessage(result.error)
                 }
                 isStartingInquiry = false
             }

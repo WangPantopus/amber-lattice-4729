@@ -207,6 +207,11 @@ data class ChatMessageDto(
      * viewer. Absent on a socket message and for anyone who is no party to it.
      */
     @Json(name = "money_request") val moneyRequest: MoneyCardDto? = null,
+    /**
+     * On a server-written `system` message about a business's quote (Wave C): the quote's card, read live for the
+     * viewer. Left as it came so an unreadable one can't fail the page; `BusinessQuoteCards.parse` reads it.
+     */
+    val quote: Any? = null,
 )
 
 /** Body text — API may return canonical `message` or alias `message_text`. */

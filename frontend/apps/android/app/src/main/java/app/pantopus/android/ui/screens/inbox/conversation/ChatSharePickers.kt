@@ -61,6 +61,8 @@ internal fun ChatAttachSheet(
     onListing: () -> Unit,
     /** A business's chat with a customer: "Send invoice" (money loop, Dec 3); null leaves it out. */
     onSendInvoice: (() -> Unit)? = null,
+    /** A business's chat with a customer: "Send quote" (Wave C); null leaves it out. */
+    onSendQuote: (() -> Unit)? = null,
     /** A one-to-one chat between two people: "Request money" (I ask you); null leaves it out. */
     onRequestMoney: (() -> Unit)? = null,
     /** The same chats: "Pay" (I pay you); null leaves it out. */
@@ -122,6 +124,18 @@ internal fun ChatAttachSheet(
                     ) {
                         onDismiss()
                         pay()
+                    }
+                },
+                onSendQuote?.let { send ->
+                    AttachGridItem(
+                        "Send quote",
+                        PantopusIcon.FileText,
+                        PantopusColors.businessBg,
+                        PantopusColors.business,
+                        tag = "chatAttach.sendQuote",
+                    ) {
+                        onDismiss()
+                        send()
                     }
                 },
                 onSendInvoice?.let { send ->

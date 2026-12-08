@@ -85,6 +85,7 @@ import app.pantopus.android.ui.screens.business_profile.components.ServicesList
 import app.pantopus.android.ui.screens.business_profile.components.StatStrip
 import app.pantopus.android.ui.screens.businesses.claim.ClaimTrustLines
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.RepliedBox
+import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import app.pantopus.android.ui.screens.profile.ReportUserSheet
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
 import app.pantopus.android.ui.screens.saved_places.SaveBookmarkButton
@@ -113,8 +114,7 @@ import java.util.Locale
 @Composable
 fun BusinessProfileScreen(
     onBack: () -> Unit,
-    onOpenMessages: (roomId: String, displayName: String, initials: String, verified: Boolean) -> Unit =
-        { _, _, _, _ -> },
+    onOpenMessages: (GigOpenChatEvent) -> Unit = {},
     /** Host opens the share sheet with this text. */
     onShare: (String) -> Unit = {},
     onOpenWebsite: (String) -> Unit = {},
@@ -150,9 +150,7 @@ fun BusinessProfileScreen(
         savedPlacesStore.loadIfNeeded()
     }
     LaunchedEffect(Unit) {
-        viewModel.openChatEvents.collect { event ->
-            onOpenMessages(event.roomId, event.displayName, event.initials, event.verified)
-        }
+        viewModel.openChatEvents.collect { event -> onOpenMessages(event) }
     }
     LaunchedEffect(toast) {
         if (toast != null) {
@@ -205,6 +203,7 @@ fun BusinessProfileScreen(
                         onDockHeightChanged = { dockHeightPx = it },
                         upcomingPlans = upcomingPlans,
                         onOpenPlan = onOpenPlan,
+                        onAskForQuote = viewModel::askForQuote.takeIf { current.content.canAskForQuote },
                     )
                 }
         }
@@ -343,6 +342,8 @@ internal fun BusinessProfileLoadedFrame(
     // The business's upcoming plans (B6); the owner preview has none, so its page is unchanged.
     upcomingPlans: List<PlanDto> = emptyList(),
     onOpenPlan: (String) -> Unit = {},
+    // "Ask for a quote" (Wave C), about a service by its id or in general; null leaves the page as it was.
+    onAskForQuote: ((serviceId: String?) -> Unit)? = null,
 ) {
     // The page ends clear of the dock: 132dp as designed, more once large text makes the dock taller.
     var dockHeightPx by remember { mutableIntStateOf(0) }
@@ -381,6 +382,7 @@ internal fun BusinessProfileLoadedFrame(
                     onRetryReviews = onRetryReviews,
                     upcomingPlans = upcomingPlans,
                     onOpenPlan = onOpenPlan,
+                    onAskForQuote = onAskForQuote,
                 )
             }
         }
@@ -403,6 +405,7 @@ internal fun BusinessProfileLoadedFrame(
             onContact = onContact,
             onBook = onBook,
             onCall = onCall,
+            onAskForQuote = onAskForQuote?.let { ask -> { ask(null) } },
             modifier =
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -432,6 +435,7 @@ private fun Sections(
     onRetryReviews: () -> Unit,
     upcomingPlans: List<PlanDto> = emptyList(),
     onOpenPlan: (String) -> Unit = {},
+    onAskForQuote: ((serviceId: String?) -> Unit)? = null,
 ) {
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
@@ -534,7 +538,7 @@ private fun Sections(
             body = "Services and prices show up here once they're listed.",
         )
     } else {
-        ServicesList(services = content.services)
+        ServicesList(services = content.services, onAskForQuote = onAskForQuote)
     }
 
     // Recent work

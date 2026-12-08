@@ -164,6 +164,7 @@ import app.pantopus.android.ui.screens.compose.pulse.PulseComposeViewModel
 import app.pantopus.android.ui.screens.connections.ConnectionsChatTarget
 import app.pantopus.android.ui.screens.connections.ConnectionsScreen
 import app.pantopus.android.ui.screens.contentdetail.GigDetailScreen
+import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailScreen
 import app.pantopus.android.ui.screens.contentdetail.ListingDetailScreen
 import app.pantopus.android.ui.screens.creator_audience.YourAudienceScreen
@@ -1607,6 +1608,9 @@ private object ChildRoutes {
 
     /** Today's sky shared into the thread: the file's name in the share folder ([skyShareFile]). */
     const val CHAT_SHARE_KEY = "share"
+
+    /** Words put in the thread's message box, unsent ("Ask for a quote", Wave C; empty otherwise). */
+    const val CHAT_DRAFT_KEY = "draft"
     const val CHAT_CONVERSATION =
         "chat/{$CHAT_KIND_KEY}/{$CHAT_ID_KEY}?" +
             "$CHAT_NAME_KEY={$CHAT_NAME_KEY}" +
@@ -1629,7 +1633,8 @@ private object ChildRoutes {
             "&$CHAT_AI_NUDGE_KEY={$CHAT_AI_NUDGE_KEY}" +
             "&$CHAT_AI_CONVERSATION_KEY={$CHAT_AI_CONVERSATION_KEY}" +
             "&$CHAT_AI_OPENING_KEY={$CHAT_AI_OPENING_KEY}" +
-            "&$CHAT_SHARE_KEY={$CHAT_SHARE_KEY}"
+            "&$CHAT_SHARE_KEY={$CHAT_SHARE_KEY}" +
+            "&$CHAT_DRAFT_KEY={$CHAT_DRAFT_KEY}"
 
     /** New message contact picker (T6.6b P25). Reached from Chat list
      *  compose button + empty-state CTA. */
@@ -2039,6 +2044,13 @@ private object ChildRoutes {
             "&$CHAT_TOPIC_REF_ID_KEY=" +
             "&$CHAT_TOPIC_TITLE_KEY=" +
             "&$CHAT_BUSINESS_ID_KEY=${enc(asBusinessUserId.orEmpty())}"
+    }
+
+    /** A customer's chat with a business, from its page; "Ask for a quote" puts words in its box ([CHAT_DRAFT_KEY]). */
+    fun businessChat(chat: GigOpenChatEvent): String {
+        val route = chatConversationRoom(chat.roomId, chat.displayName, chat.initials, chat.verified)
+        val draft = chat.draftText ?: return route
+        return "$route&$CHAT_DRAFT_KEY=${java.net.URLEncoder.encode(draft, "UTF-8").replace("+", "%20")}"
     }
 
     /** Build the chat-conversation path for a Chat Search result. Carries
@@ -6273,16 +6285,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     val businessId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_BUSINESS_ID_KEY) ?: ""
                     BusinessProfileScreen(
                         onBack = { navController.popBackStack() },
-                        onOpenMessages = { roomId, displayName, initials, verified ->
-                            navController.navigate(
-                                ChildRoutes.chatConversationRoom(
-                                    roomId = roomId,
-                                    displayName = displayName,
-                                    initials = initials,
-                                    verified = verified,
-                                ),
-                            )
-                        },
+                        onOpenMessages = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
                         onShare = { text -> appContext.shareText(text, "Share business") },
                         onOpenWebsite = { uri -> runCatching { uriHandler.openUri(uri) } },
                         onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId, via = PlansRoutes.VIA_BUSINESS_PAGE)) },
@@ -6321,16 +6324,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     val businessId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_BUSINESS_ID_KEY) ?: ""
                     BusinessProfileScreen(
                         onBack = { navController.popBackStack() },
-                        onOpenMessages = { roomId, displayName, initials, verified ->
-                            navController.navigate(
-                                ChildRoutes.chatConversationRoom(
-                                    roomId = roomId,
-                                    displayName = displayName,
-                                    initials = initials,
-                                    verified = verified,
-                                ),
-                            )
-                        },
+                        onOpenMessages = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
                         onShare = { text -> appContext.shareText(text, "Share business") },
                         onOpenWebsite = { uri -> runCatching { uriHandler.openUri(uri) } },
                         onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId, via = PlansRoutes.VIA_BUSINESS_PAGE)) },
@@ -6570,6 +6564,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.StringType
                                 defaultValue = ""
                             },
+                            navArgument(ChildRoutes.CHAT_DRAFT_KEY) {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
                         ),
                 ) { entry ->
                     val args = entry.arguments ?: return@composable
@@ -6671,6 +6669,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         aiConversationId = args.getString(ChildRoutes.CHAT_AI_CONVERSATION_KEY)?.takeIf { kind == "ai" && it.isNotBlank() },
                         aiOpening = args.getString(ChildRoutes.CHAT_AI_OPENING_KEY)?.takeIf { kind == "ai" && it.isNotBlank() },
                         sharedFile = skyShareFile(appContext, args.getString(ChildRoutes.CHAT_SHARE_KEY)).takeIf { kind != "ai" },
+                        draftText = args.getString(ChildRoutes.CHAT_DRAFT_KEY)?.takeIf { kind != "ai" && it.isNotBlank() },
                         // One-to-one chats with a person only: not a room (group, plan, home), a business chat or the assistant.
                         onSendCard = sendCardTo.takeIf { kind == "person" && args.getString(ChildRoutes.CHAT_IDENTITY_KEY) != "business" },
                         onOpenBusinessPayouts = { businessId -> navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },

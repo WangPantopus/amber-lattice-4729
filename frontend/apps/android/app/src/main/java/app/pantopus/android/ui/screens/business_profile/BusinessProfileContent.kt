@@ -99,6 +99,8 @@ data class BusinessServiceRow(
     val priceLabel: String,
     val unit: String? = null,
     val icon: PantopusIcon = PantopusIcon.Tag,
+    /** The server says customers can ask for a quote on it (Wave C). */
+    val quotable: Boolean = false,
 )
 
 /** Tint role for a "Recent work" gallery tile placeholder. */
@@ -184,6 +186,8 @@ data class BusinessProfileContent(
     val phoneNumber: String?,
     val websiteUrl: String?,
     val viewerIsOwner: Boolean,
+    /** The server says customers can ask this business for a quote, and the viewer doesn't work for it (Wave C). */
+    val canAskForQuote: Boolean = false,
     /** The business's public page (web `/b/:username`) is live, so Share can hand out that link. */
     val hasPublicPage: Boolean = false,
     /** P1: licence, bond and insurance from the linked official record; null draws nothing. */

@@ -417,7 +417,7 @@ private val DUE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MM
 
 /** The due date, picked with the system date picker (today onward); never typed. */
 @Composable
-private fun DueDateRow(
+internal fun DueDateRow(
     date: LocalDate?,
     onPick: (LocalDate?) -> Unit,
 ) {

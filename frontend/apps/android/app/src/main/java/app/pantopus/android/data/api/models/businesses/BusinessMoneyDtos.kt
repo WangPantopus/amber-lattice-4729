@@ -21,6 +21,8 @@ data class BusinessMoneyHubDto(
     @Json(name = "can_view") val canView: Boolean = false,
     @Json(name = "can_manage") val canManage: Boolean = false,
     @Json(name = "can_see_customers") val canSeeCustomers: Boolean = false,
+    /** May send quotes in the business's chats (Wave C); false from an older server. */
+    @Json(name = "can_quote") val canQuote: Boolean = false,
     val switches: BusinessMoneySwitchesDto = BusinessMoneySwitchesDto(),
     @Json(name = "payouts_ready") val payoutsReady: Boolean = false,
     @Json(name = "verified_published") val verifiedPublished: Boolean = false,

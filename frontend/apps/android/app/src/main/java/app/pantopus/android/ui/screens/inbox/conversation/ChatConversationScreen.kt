@@ -328,6 +328,11 @@ fun ChatConversationScreen(
         rememberPaymentSheet { result -> personMoney.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
     // A card's Decline, Cancel or Refund asks first: none can be undone.
     var moneyConfirm by remember { mutableStateOf<MoneyConfirm?>(null) }
+    // Quotes (Wave C): their buttons, and the sheets they open over the chat.
+    val quotes = rememberChatQuotes()
+    val quotesBusy by quotes.viewModel.busy.collectAsStateWithLifecycle()
+    val moneyHub by quotes.viewModel.hub.collectAsStateWithLifecycle()
+    val quoteActions = remember(quotes, quotesBusy, viewModel) { quotes.actions(quotesBusy, context, viewModel::showMessage) }
     // Coming back (from paying, or after the other person acted) reads the cards in this chat again.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshMoneyCards() }
     var showGigPicker by remember { mutableStateOf(false) }
@@ -468,6 +473,8 @@ fun ChatConversationScreen(
     var aiOpeningDone by rememberSaveable { mutableStateOf(false) }
     // So does a picture shared in from Today: after that it lives in the thread's draft.
     var sharedFileDone by rememberSaveable { mutableStateOf(false) }
+    // And words from "Ask for a quote".
+    var draftTextDone by rememberSaveable { mutableStateOf(false) }
     var focusComposer by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         viewModel.configure(
@@ -489,6 +496,10 @@ fun ChatConversationScreen(
         if (!sharedFileDone) {
             sharedFileDone = true
             args.sharedFile?.let(viewModel::attachShared)
+        }
+        if (!draftTextDone) {
+            draftTextDone = true
+            args.draftText?.let(viewModel::offerDraft)
         }
     }
     LifecycleStartEffect(viewModel) {
@@ -753,6 +764,7 @@ fun ChatConversationScreen(
                                         onCancel = { id -> moneyConfirm = MoneyConfirm.Cancel(id) },
                                         onRefund = { id -> moneyConfirm = MoneyConfirm.Refund(id) },
                                     ),
+                                quoteCardActions = quoteActions,
                             )
                         }
                     is ChatConversationUiState.Error -> ErrorFrame(message = s.message, onRetry = viewModel::refresh)
@@ -881,6 +893,7 @@ fun ChatConversationScreen(
         }
 
         if (showAttachSheet) {
+            val billable = invoiceCustomer != null && invoiceBusinessId != null
             ChatAttachSheet(
                 onDismiss = { showAttachSheet = false },
                 onCamera = {
@@ -906,7 +919,9 @@ fun ChatConversationScreen(
                 onLocation = { viewModel.sendCurrentLocation() },
                 onGig = { showGigPicker = true },
                 onListing = { showListingPicker = true },
-                onSendInvoice = invoiceCustomer?.takeIf { invoiceBusinessId != null }?.let { { showSendInvoice = true } },
+                // Each shows only to someone on the team the server would let send it; Invoice as before until it says.
+                onSendQuote = { quotes.compose() }.takeIf { billable && moneyHub?.canQuote == true },
+                onSendInvoice = { showSendInvoice = true }.takeIf { billable && moneyHub?.canManage != false },
                 onRequestMoney =
                     (personMoneyOffer as? PersonMoneyOffer.Known)?.takeIf { personMoneyUserId != null && it.showsRequest }?.let {
                         {
@@ -978,6 +993,16 @@ fun ChatConversationScreen(
                 },
             )
         }
+        ChatQuotesOverlay(
+            state = quotes,
+            businessId = invoiceBusinessId,
+            customer = invoiceCustomer,
+            actions = quoteActions,
+            snackbar = snackbarHostState,
+            // The server wrote the card into this chat: read it in now rather than wait for the socket.
+            onSent = viewModel::refresh,
+            onOpenPayouts = onOpenBusinessPayouts,
+        )
         val sendTo = invoiceCustomer
         if (showSendInvoice && invoiceBusinessId != null && sendTo != null) {
             ChatSendInvoiceSheet(
@@ -3130,6 +3155,8 @@ internal fun PopulatedFrame(
     timelineSession: String? = null,
     /** What a money card's buttons do (money loop, Dec 3). */
     moneyCardActions: ChatMoneyCardActions = ChatMoneyCardActions(),
+    /** What a quote card's buttons do (Wave C). */
+    quoteCardActions: ChatQuoteCardActions = ChatQuoteCardActions(),
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -3313,6 +3340,7 @@ internal fun PopulatedFrame(
                     is ChatTimelineRow.BroadcastReference -> BroadcastReferenceCard(reference = row.reference)
                     is ChatTimelineRow.SystemNote -> SystemNoteRow(text = row.text)
                     is ChatTimelineRow.MoneyCard -> ChatMoneyCardRow(model = row.model, actions = moneyCardActions)
+                    is ChatTimelineRow.QuoteCard -> ChatQuoteCardRow(card = row.card, actions = quoteCardActions)
                     is ChatTimelineRow.Bubble ->
                         BubbleRow(
                             content = row.content,

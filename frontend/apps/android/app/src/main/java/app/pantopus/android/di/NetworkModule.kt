@@ -67,6 +67,7 @@ import app.pantopus.android.data.api.services.BusinessInvoicesApi
 import app.pantopus.android.data.api.services.BusinessMoneyApi
 import app.pantopus.android.data.api.services.BusinessPagesApi
 import app.pantopus.android.data.api.services.BusinessPostsApi
+import app.pantopus.android.data.api.services.BusinessQuotesApi
 import app.pantopus.android.data.api.services.BusinessTeamApi
 import app.pantopus.android.data.api.services.BusinessesApi
 import app.pantopus.android.data.api.services.ChatApi
@@ -564,6 +565,10 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideMoneyApi(retrofit: Retrofit): MoneyApi = retrofit.create(MoneyApi::class.java)
+
+    /** Wave C: a business's quotes in chat. */
+    @Provides @Singleton
+    fun provideBusinessQuotesApi(retrofit: Retrofit): BusinessQuotesApi = retrofit.create(BusinessQuotesApi::class.java)
 
     @Provides @Singleton
     fun provideBusinessTeamApi(retrofit: Retrofit): BusinessTeamApi = retrofit.create(BusinessTeamApi::class.java)
