@@ -32,6 +32,8 @@ const { loadBusinessHours, openWindows } = require('./businessHours');
 
 const MIN_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// The most a clock change moves a wall time that doesn't exist that day.
+const DST_SHIFT_MAX_MS = 3 * 60 * MIN_MS;
 const MAX_RECURRENCE_INSTANCES = 1000; // safety bound on RRULE expansion per series
 
 // ------------------------------------------------------------
@@ -279,11 +281,13 @@ function gridStartsInInterval(iv, intervalMin, durationMin, refTz, out) {
   let minutes = Math.ceil(minutesIn / intervalMin) * intervalMin;
   let cursor = onTheClock(minutes);
   let guard = 0;
-  while (cursor + durMs <= iv.end && guard < 5000) {
+  // A nonexistent wall time (inside the spring-forward gap) shifts later, so the starts after it can be earlier than it:
+  // 2:30 is 3:30 that day, and 3:00 follows it. A start that no longer fits ends the walk only once it is past the end
+  // by more than any such shift.
+  while (cursor + durMs <= iv.end + DST_SHIFT_MAX_MS && guard < 5000) {
     guard += 1;
-    // A nonexistent wall time (inside the spring-forward gap) shifts; only emit real instants
-    // that still sit inside the free interval.
-    if (cursor >= iv.start) out.push(cursor);
+    // Only real instants that sit inside the free interval are emitted.
+    if (cursor >= iv.start && cursor + durMs <= iv.end) out.push(cursor);
     minutes += intervalMin;
     cursor = onTheClock(minutes);
   }
@@ -420,8 +424,9 @@ async function loadScheduleForUser(userId, scheduleId) {
  */
 async function readBusinessHosts(businessId, eventType, hostUserId) {
   const [assignees, team] = await Promise.all([
-    supabaseAdmin.from('EventTypeAssignee').select('subject_id').eq('event_type_id', eventType.id).eq('is_active', true)
-      .order('priority', { ascending: true }).order('subject_id', { ascending: true }),
+    // A service not booked online yet has no event type, and nobody picked for it.
+    eventType.id ? supabaseAdmin.from('EventTypeAssignee').select('subject_id').eq('event_type_id', eventType.id).eq('is_active', true)
+      .order('priority', { ascending: true }).order('subject_id', { ascending: true }) : { data: [] },
     supabaseAdmin.from('BusinessTeam').select('user_id, role_base').eq('business_user_id', businessId).eq('is_active', true)
       .order('created_at', { ascending: true }),
   ]);

@@ -74,20 +74,33 @@ async function forTeam(bookings, viewerId, runsBookings) {
  * Someone is deleting their account: their address goes from every booking done at theirs, past and coming (booked by
  * the account, or by its own email with nobody signed in), and from the copies that hold a co-host's time. For before
  * the account goes: the bookings stop naming it then. Throws when it can't; doing it again is harmless.
- * @returns {Promise<number>} how many bookings were theirs
+ * @returns {Promise<{ count: number, restore: () => Promise<void> }>} count: how many bookings were theirs. restore: for
+ *   when the account stays after all (its deletion failed further on): puts back the addresses this call cleared, on
+ *   the bookings that still have none, so a business's coming visits keep where to go. They are kept only in memory.
  */
 async function forgetAddresses(userId, email) {
-  const theirs = (by) => readAllRows((from, to) => by(supabaseAdmin.from('Booking').select('id', { count: 'exact' })
+  const theirs = (by) => readAllRows((from, to) => by(supabaseAdmin.from('Booking').select('id, location_detail', { count: 'exact' })
     .eq('owner_type', 'business').eq('location_mode', MODE_OF_WHERE.customer)).order('id').range(from, to));
   const found = await Promise.all([
     theirs((q) => q.eq('invitee_user_id', userId)),
     email ? theirs((q) => q.is('invitee_user_id', null).eq('invitee_email', email)) : [],
   ]);
-  const ids = found.flat().map((b) => b.id);
+  const rows = found.flat();
+  const ids = rows.map((b) => b.id);
   const clear = (column) => readByIds(ids, (some) => supabaseAdmin.from('Booking')
     .update({ location_detail: null, updated_at: new Date().toISOString() }).in(column, some).not('location_detail', 'is', null));
   await Promise.all([clear('id'), clear('cohost_of_booking_id')]);
-  return ids.length;
+  const had = rows.filter((b) => b.location_detail);
+  const restore = async () => {
+    for (const b of had) {
+      for (const column of ['id', 'cohost_of_booking_id']) {
+        const { error } = await supabaseAdmin.from('Booking').update({ location_detail: b.location_detail, updated_at: new Date().toISOString() })
+          .eq(column, b.id).eq('location_mode', MODE_OF_WHERE.customer).is('location_detail', null);
+        if (error) throw new Error(error.message);
+      }
+    }
+  };
+  return { count: ids.length, restore };
 }
 
 // ── The business's address ───────────────────────────────────

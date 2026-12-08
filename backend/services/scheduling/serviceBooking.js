@@ -10,7 +10,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { money, payoutAccountReady } = require('../businessMoney/shared');
 const { audit } = require('../businessActing');
-const { schedulesSetBy } = require('./availabilityService');
+const { businessHosts, schedulesSetBy } = require('./availabilityService');
 const { loadBusinessHours } = require('./businessHours');
 const { MODE_OF_WHERE, whereChoices, whereOf } = require('./bookingPlace');
 const { ensurePage, uniqueViolation } = require('./bookingPages');
@@ -126,6 +126,25 @@ const staffOf = (businessId, link) => onTeam(businessId, pickedFor(link));
 /** True when one of these people set up a schedule of their own. */
 const anyoneScheduled = async (userIds) => (await schedulesSetBy(userIds)).size > 0;
 
+/**
+ * The hours a service is booked by: its own location's. One never booked online starts at the first place the catalog
+ * says offers it, or, when that place keeps no hours, where the business's hours are, so the sheet and the switch agree.
+ */
+async function hoursFor(businessId, link, item) {
+  if (link) return loadBusinessHours(businessId, link.location_id);
+  const place = catalogPlace(item);
+  return (place && await loadBusinessHours(businessId, place)) || loadBusinessHours(businessId, null);
+}
+
+/**
+ * True when nobody is picked and the owner who then does the service keeps a schedule of their own: customers see the
+ * opening hours only where that schedule is free too (availabilityService.resolveBusinessMembers).
+ */
+async function ownerNarrows(businessId, link, hours, staff) {
+  if (!hours?.timezone || staff.length || link?.availability_source === 'business_hours') return false;
+  return anyoneScheduled(await businessHosts(businessId, link || { id: null }));
+}
+
 /** Why the service can't be booked online as things stand, or null. */
 function blockedBecause(item, hours, staffScheduled) {
   if (!KINDS.has(item.kind)) return { code: 'NOT_BOOKABLE', status: 422, text: 'Only a service, class or rental can be booked online.', fix: null };
@@ -159,9 +178,10 @@ function payChoices(item, payoutsReady) {
   ];
 }
 
-function hoursText(hours, staff) {
+function hoursText(hours, staff, ownerToo = false) {
   if (!hours) return 'Customers see the times your team has set.';
-  return staff.length ? "Customers see the times you're open and the people you picked are free." : "Customers see the times you're open.";
+  if (staff.length) return "Customers see the times you're open and the people you picked are free.";
+  return ownerToo ? "Customers see the times you're open and the owner is free." : "Customers see the times you're open.";
 }
 
 /** Everything the business's "Book online" sheet shows for one service, whether or not it was ever switched on. */
@@ -169,8 +189,9 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
   const [item, link, payouts] = await Promise.all([readItem(businessId, itemId), readLink(itemId), payoutAccountReady(businessId)]);
   const staff = await staffOf(businessId, link);
   const [hours, scheduled, where] = await Promise.all([
-    loadBusinessHours(businessId, link?.location_id), anyoneScheduled(staff), whereChoices(businessId, link ? link.location_id : catalogPlace(item)),
+    hoursFor(businessId, link, item), anyoneScheduled(staff), whereChoices(businessId, link ? link.location_id : catalogPlace(item)),
   ]);
+  const ownerToo = await ownerNarrows(businessId, link, hours, staff);
   const blocked = blockedBecause(item, hours, scheduled) || pageBlocked(link);
   const price = oneAmount(item);
   const pay = link ? payOf(link) : price && payouts ? 'full' : 'visit';
@@ -190,7 +211,7 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     duration_min: bookableMinutes(item.duration_minutes) || link?.default_duration || DEFAULT_DURATION_MIN,
     requires_approval: Boolean(link?.requires_approval),
     staff_user_ids: staff,
-    hours_text: hoursText(hours, staff),
+    hours_text: hoursText(hours, staff, ownerToo),
     location_id: link?.location_id || null,
     // Null for one its owner made a phone or video call in Scheduling.
     where: link ? whereOf(link) : where.starts,
@@ -223,10 +244,12 @@ async function livePage({ businessId, actorUserId, timezone }) {
   const closed = others.map((t) => t.name);
   const { data: business } = await supabaseAdmin.from('User').select('name, username').eq('id', businessId).maybeSingle();
   const patch = { is_live: true, title: page.title || business?.name || null, updated_at: new Date().toISOString(), ...(timezone ? { timezone } : {}) };
-  // A page nobody has seen yet takes the business's own name in its link, when that is free.
+  // A page nobody has seen yet takes the business's own name in its link, when that is free. One that was changed since
+  // it was made (opened, closed, edited) may have had its link given out, and keeps it.
   const named = slugFrom(business?.username || business?.name, '');
   const save = (fields) => supabaseAdmin.from('BookingPage').update(fields).eq('id', page.id).select('*').single();
-  if (/^business-[0-9a-f]{8}(-[a-z0-9]+)?$/.test(page.slug) && named.length >= 3) {
+  const untouched = Date.parse(page.updated_at) === Date.parse(page.created_at);
+  if (untouched && /^business-[0-9a-f]{8}(-[a-z0-9]+)?$/.test(page.slug) && named.length >= 3) {
     const first = await save({ ...patch, slug: named });
     if (!first.error) return { page: first.data, closed };
     if (!uniqueViolation(first.error)) throw first.error;
@@ -318,8 +341,11 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
   if (body.location_id) await checkLocation(businessId, body.location_id);
   // Which of its locations: what was asked for, or kept; a new link, the catalog's.
   const place = body.location_id !== undefined ? body.location_id : link ? link.location_id : catalogPlace(item);
-  const [hours, scheduled, payouts] = await Promise.all([loadBusinessHours(businessId, place), anyoneScheduled(staff), payoutAccountReady(businessId)]);
-  const locationId = body.location_id !== undefined || link ? place : hours?.location_id === place ? place : null;
+  const asked = body.location_id !== undefined || link;
+  const [hours, scheduled, payouts] = await Promise.all([
+    asked ? loadBusinessHours(businessId, place) : hoursFor(businessId, null, item), anyoneScheduled(staff), payoutAccountReady(businessId),
+  ]);
+  const locationId = asked || hours?.location_id === place ? place : null;
   const blocked = blockedBecause(item, hours, scheduled);
   if (blocked) throw fail(blocked.status, blocked.code, blocked.text, { fix: blocked.fix });
 

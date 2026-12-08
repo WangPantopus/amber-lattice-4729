@@ -6671,10 +6671,12 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // ── 3f. Bookings: the address a business was to come to ──────
     // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so the address
     // the person gave for one done at theirs is cleared while the booking still names them; nothing would find it after.
+    let restoreBookingAddresses = null;
     try {
       const email = req.user.emailConfirmed === false ? null : req.user.email?.trim().toLowerCase();
-      const count = await require('../services/scheduling/bookingPlace').forgetAddresses(userId, email);
-      if (count) logger.info('Account deletion cleared the address on bookings', { userId, count });
+      const forgotten = await require('../services/scheduling/bookingPlace').forgetAddresses(userId, email);
+      restoreBookingAddresses = forgotten.restore;
+      if (forgotten.count) logger.info('Account deletion cleared the address on bookings', { userId, count: forgotten.count });
     } catch (err) {
       return stopDeletion('booking_addresses', 'Booking', err);
     }
@@ -6693,6 +6695,10 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     if (deleteError) {
       logger.error('User row deletion failed', { userId, error: deleteError.message, errorCode: deleteError.code || null });
+      // The account stays, so the addresses its bookings had (3f) go back: a business still has to find its way there.
+      if (restoreBookingAddresses) {
+        await restoreBookingAddresses().catch((err) => logger.error('Booking addresses not put back after a failed account deletion', { userId, error: err.message }));
+      }
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 

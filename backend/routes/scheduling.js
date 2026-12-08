@@ -354,6 +354,12 @@ router.put('/event-types/:id', validate(eventTypePatchSchema), asyncHandler(asyn
   delete body.owner_id;
   // What books a service takes its name, words and price from the service, edited in the catalog (serviceBooking.js).
   if (et.catalog_item_id) for (const field of ['name', 'description', 'price_cents', 'currency']) delete body[field];
+  // A service that isn't published isn't booked: what books it was closed with it, and opens again from the service.
+  if (et.catalog_item_id && body.is_active === true && !et.is_active) {
+    const { data: item, error: itemError } = await supabaseAdmin.from('BusinessCatalogItem').select('status').eq('id', et.catalog_item_id).maybeSingle();
+    if (itemError) throw itemError;
+    if (item && item.status !== 'active') return res.status(409).json({ error: 'SERVICE_NOT_ACTIVE', message: 'Publish this service first.' });
+  }
   if (body.durations && body.default_duration && !body.durations.includes(body.default_duration)) {
     body.durations.unshift(body.default_duration);
   }

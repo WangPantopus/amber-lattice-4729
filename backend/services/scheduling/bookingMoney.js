@@ -163,7 +163,9 @@ async function cancelText(booking) {
     booking.balance_invoice_id ? supabaseAdmin.from('BusinessInvoice').select('status, total_cents, refunded_cents').eq('id', booking.balance_invoice_id).maybeSingle() : { data: null },
   ]);
   const who = String(booking.invitee_name || '').trim().split(/\s+/)[0] || 'The customer';
-  const back = (payment && CHARGED.has(payment.payment_status) ? payment.amount_total - (payment.refunded_amount || 0) : 0)
+  // A payment its payer disputes can't be refunded here: nothing is promised for it.
+  const charged = payment && CHARGED.has(payment.payment_status) && payment.payment_status !== 'disputed';
+  const back = (charged ? payment.amount_total - (payment.refunded_amount || 0) : 0)
     + (bill?.status === 'paid' ? bill.total_cents - (bill.refunded_cents || 0) : 0);
   if (back > 0) return `${who} gets ${money(back)} back.`;
   return payment && HELD.has(payment.payment_status) ? `${who}'s card won't be charged.` : null;
@@ -445,6 +447,42 @@ async function cancelOutcome(booking, { retry = false } = {}) {
 }
 
 /**
+ * Cancels a bill nobody has paid. Stripe says first whether it was just paid.
+ * @returns {Promise<object|null>} the bill as it stands when it wasn't cancelled (paid after all, or closed already); null when it was
+ */
+async function voidIfUnpaid(id, bill) {
+  let standing = bill;
+  if (UNPAID.includes(standing.status) && standing.payment_id) {
+    const asked = await invoicePayments().finalize(id, { source: 'void_check' });
+    if (asked.outcome === 'paid') standing = asked.invoice;
+  }
+  if (!UNPAID.includes(standing.status)) return standing;
+  const { data: voided, error: voidError } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void', checkout_hold_until: null }).eq('id', id).in('status', UNPAID).select('payment_id');
+  if (voidError) throw voidError;
+  if (!voided.length) return null;
+  await require('../invoiceBills').onInvoiceVoid(id);
+  // A payment under way is let go; one that lands anyway is given back in full.
+  if (voided[0].payment_id) await invoicePayments().finalize(id, { paymentId: voided[0].payment_id, source: 'void' });
+  return null;
+}
+
+/**
+ * A visit was marked missed: the bill for what was left of its price, when nobody has paid it, is cancelled. A paid one
+ * stays as it is, the business's to settle. Never fails the mark.
+ */
+async function dropUnpaidBill(booking) {
+  if (!booking?.balance_invoice_id) return;
+  const id = booking.balance_invoice_id;
+  try {
+    const { data: bill, error } = await supabaseAdmin.from('BusinessInvoice').select('status, payment_id').eq('id', id).maybeSingle();
+    if (error || !bill) throw error || new Error('bill not found');
+    await voidIfUnpaid(id, bill);
+  } catch (err) {
+    logger.error('[bookingMoney] unpaid bill not cancelled with its missed visit', { bookingId: booking.id, invoiceId: id, error: err.message });
+  }
+}
+
+/**
  * A booking was cancelled: nobody owes for it. Its unpaid bill is cancelled. A paid one is given back when the business
  * cancelled, or its customer did while that was free; otherwise it is the business's to settle, and whoever handles its
  * money hears so. Never fails the cancel, and can be done again: a refund is made once. One that can't be made (already
@@ -458,21 +496,8 @@ async function settleBillOnCancel(booking, { patient = true } = {}) {
     let { data: bill, error } = await supabaseAdmin.from('BusinessInvoice').select('status, payment_id, total_cents, refunded_cents, recipient_user_id')
       .eq('id', id).maybeSingle();
     if (error || !bill) throw error || new Error('bill not found');
-    // Stripe says first whether it was just paid.
-    if (UNPAID.includes(bill.status) && bill.payment_id) {
-      const asked = await invoicePayments().finalize(id, { source: 'void_check' });
-      if (asked.outcome === 'paid') bill = asked.invoice;
-    }
-    if (UNPAID.includes(bill.status)) {
-      const { data: voided, error: voidError } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void', checkout_hold_until: null }).eq('id', id).in('status', UNPAID).select('payment_id');
-      if (voidError) throw voidError;
-      if (!voided.length) return;
-      await require('../invoiceBills').onInvoiceVoid(id);
-      // A payment under way is let go; one that lands anyway is given back in full.
-      if (voided[0].payment_id) await invoicePayments().finalize(id, { paymentId: voided[0].payment_id, source: 'void' });
-      return;
-    }
-    if (bill.status !== 'paid' || !bill.payment_id) return;
+    bill = await voidIfUnpaid(id, bill);
+    if (!bill || bill.status !== 'paid' || !bill.payment_id) return;
     const byBusiness = businessCancelled(booking);
     const left = bill.total_cents - (bill.refunded_cents || 0);
     const link = `/app/businesses/${booking.owner_id}/dashboard?tab=money`;
@@ -582,11 +607,13 @@ async function billPayoutText(businessId, bookingId) {
 async function remindToCollect(booking) {
   try {
     const described = (await moneyFor([booking], 'business')).get(booking.id);
-    if (!canCollect(booking, described)) return;
+    // A guest with no account can't be billed: they are sent a payment link, where the business has those.
+    const billed = canCollect(booking, described);
+    if (!billed && !(await payLinkFor(booking, described))) return;
     await tellMoneyPeople(booking, {
       key: 'booking-balance',
       title: (who) => `Collect ${described.balance_text} from ${who}`,
-      body: 'Their visit is done. Send the bill in one tap.',
+      body: billed ? 'Their visit is done. Send the bill in one tap.' : 'Their visit is done. Send them a payment link.',
       link: require('./bookingNotifyService').hostBookingLink(booking),
       amountCents: described.balance_cents,
     });
@@ -596,4 +623,4 @@ async function remindToCollect(booking) {
 }
 
 module.exports = { CHECKOUT_HOLD_MS, payUntilMs, moneyFor, moneyShown, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance,
-  ifCancelled, cancelOutcome, settleBillOnCancel, sweepCancelledBills, saleOfBill, billPayoutText, remindToCollect };
+  ifCancelled, cancelOutcome, settleBillOnCancel, dropUnpaidBill, sweepCancelledBills, saleOfBill, billPayoutText, remindToCollect };
