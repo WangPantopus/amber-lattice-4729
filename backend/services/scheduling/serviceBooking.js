@@ -373,6 +373,8 @@ async function attachBooking(items) {
         book_url: bookUrl(link.page.slug, link.slug),
         booking: {
           page_slug: link.page.slug, event_type_slug: link.slug, duration_min: link.default_duration,
+          // What booking it charges, null for nothing (it may still be paid for after the visit); and what is said of it.
+          pay_now_cents: payments.chargeNowCents(link) || null,
           pay_text: payments.payText(link),
         },
       };
