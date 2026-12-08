@@ -1,14 +1,16 @@
 'use strict';
 
 /**
- * Reviews of a business by the people it served (Wave C): after a paid invoice, pay-link or counter payment, or a
- * completed booking. A task's review is routes/reviews.js's own and unchanged.
+ * Reviews of a business by the people it served (Wave C): after a paid invoice, pay-link or counter payment, a completed
+ * booking, or a quote (whose deposit and final bill are reviewed only as the quote): once it's done, or when the business
+ * kept the deposit and the job is long overdue. A task's review is routes/reviews.js's own and unchanged.
  *
  *  - The database decides who may review what (reviewable_jobs) and is the one writer (create_business_review): one
  *    review a job, one a person and business in 30 days, within 60 days; never the business's own team, someone who
  *    blocked it or whose review of it a moderator removed, or after a full refund or a dispute. "Paid customer" comes
  *    from the captured payment there; nothing a client sends reaches it.
- *  - No reader ever gets the invoice or booking behind a review (utils/reviewColumns.js), so nobody can tie one to a bill.
+ *  - No reader ever gets the invoice, booking or quote behind a review (utils/reviewColumns.js), so nobody can tie one to
+ *    a bill.
  *  - A business's rating is its account's average_rating and review_count, kept by the database as reviews come and
  *    go (update_user_rating): every page that shows a rating shows that one.
  */
@@ -19,7 +21,7 @@ const logger = require('../utils/logger');
 const { money } = require('./businessMoney/shared');
 
 // The sources a review can be posted for besides a task: the body's field → the source's name.
-const SOURCES = { invoice_id: 'invoice', booking_id: 'booking' };
+const SOURCES = { invoice_id: 'invoice', booking_id: 'booking', quote_id: 'quote' };
 const FIELD_OF = Object.fromEntries(Object.entries(SOURCES).map(([field, source]) => [source, field]));
 
 const REFUSALS = {
@@ -29,7 +31,7 @@ const REFUSALS = {
   ALREADY_REVIEWED: [409, "You've already reviewed this."],
   REVIEWED_RECENTLY: [409, "You've reviewed this business in the last 30 days."],
   NOT_PAID: [409, "You can review this once it's paid."],
-  NOT_COMPLETED: [409, 'You can review this after your visit.'],
+  NOT_COMPLETED: [409, "You can review this once it's done."],
   REFUNDED: [409, "This was refunded, so it can't be reviewed."],
   DISPUTED: [409, "This payment is disputed, so it can't be reviewed."],
   REVIEW_CLOSED: [409, 'Reviews close 60 days after a visit or payment.'],
@@ -39,8 +41,8 @@ const UNAVAILABLE = { status: 503, body: { error: "We couldn't do that right now
 const rating = (row) => (row?.average_rating === null || row?.average_rating === undefined ? null : Number(row.average_rating));
 
 /**
- * Saves a review for an invoice or a booking. Answers { status, body, review, businessUserId }: `review` is set only
- * when this call saved it (a retry of the same review answers 200 with the saved one).
+ * Saves a review for an invoice, a booking or a quote. Answers { status, body, review, businessUserId }: `review` is set
+ * only when this call saved it (a retry of the same review answers 200 with the saved one).
  */
 async function create({ userId, field, sourceId, stars, comment }) {
   const { data, error } = await supabaseAdmin.rpc('create_business_review', {
@@ -57,6 +59,8 @@ async function create({ userId, field, sourceId, stars, comment }) {
   }
   const business = { id: data.business?.id, average_rating: rating(data.business), review_count: data.business?.review_count || 0 };
   if (!data.created) return { status: 200, body: { review: data.review, business, already_saved: true } };
+  // The quote's card stops asking, in every chat that has it open.
+  if (field === 'quote_id') require('./quotes/quoteCards').wakeCard(sourceId);
   return { status: 201, body: { review: data.review, business }, review: data.review, businessUserId: data.review.reviewee_id };
 }
 
@@ -72,6 +76,17 @@ function day(at, timeZone) {
 async function timeZoneOf(userId) {
   const { data } = await supabaseAdmin.from('UserNotificationPreferences').select('daily_briefing_timezone').eq('user_id', userId).maybeSingle();
   return data?.daily_briefing_timezone || null;
+}
+
+/**
+ * What they're reviewing: "You paid $320.00 on Dec 3" (an overdue quote: its deposit), "Your visit on Dec 3"; a quote
+ * that's done, "Finished Dec 3, you paid $320.00".
+ */
+function detailText(job, timeZone) {
+  const on = day(job.happened_at, timeZone);
+  const paid = job.amount_cents > 0 ? money(job.amount_cents) : null;
+  if (job.quote_done) return paid ? `Finished ${on}, you paid ${paid}` : `Finished ${on}`;
+  return paid ? `You paid ${paid} on ${on}` : `Your visit on ${on}`;
 }
 
 /** What this person can review at this business now (api/reviews.md). Answers { status, body }. */
@@ -94,9 +109,7 @@ async function eligible({ userId, businessUserId }) {
         source: job.source,
         post: { [FIELD_OF[job.source]]: job.source_id },
         prompt: `How was ${name}?`,
-        detail_text: job.amount_cents > 0
-          ? `You paid ${money(job.amount_cents)} on ${day(job.happened_at, timeZone)}`
-          : `Your visit on ${day(job.happened_at, timeZone)}`,
+        detail_text: detailText(job, timeZone),
         happened_at: job.happened_at,
         closes_at: job.closes_at,
         paid_customer: job.paid_customer === true,
@@ -115,7 +128,7 @@ async function notifyReceived({ review, gigId = null, reviewerId }) {
     const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
     const { isBusinessAccount } = require('./businessMoney/shared');
     const reviewerName = await loadTaskPersonName(reviewerId, 'Someone');
-    // An invoice or a booking is always a business's; only a task's review needs asking.
+    // An invoice, a booking or a quote is always a business's; only a task's review needs asking.
     if (!gigId || await isBusinessAccount(review.reviewee_id)) {
       await require('./businessNotifications').notifyBusinessTeam(review.reviewee_id, {
         permissions: ['reviews.respond'],
@@ -143,8 +156,8 @@ async function notifyReceived({ review, gigId = null, reviewerId }) {
 }
 
 /**
- * "How was your visit?" a day after someone paid or came: one notice in the app, no push, once a business in 30 days
- * (claim_review_nudges claims each customer before anything is sent). Run hourly. Never throws.
+ * "How was your visit?" a day after someone paid or came, or their quote was done: one notice in the app, no push, once
+ * a business in 30 days (claim_review_nudges claims each customer before anything is sent). Run hourly. Never throws.
  */
 async function sendNudges({ limit = 100 } = {}) {
   let sent = 0;
@@ -181,6 +194,25 @@ async function summary(userId) {
   const { data, error } = await supabaseAdmin.rpc('review_summary', { p_user_id: userId });
   if (error || !data) throw new Error(error?.message || 'Review summary unavailable');
   return { ...data, average_rating: rating(data) ?? 0 };
+}
+
+/**
+ * The numbers beside a list of reviews, which opens without them. Unread, they are the account's own average and count
+ * (the same ones), with no stars or paid customers; with that unread too, none. Never throws.
+ */
+async function listNumbers(userId) {
+  try {
+    return await summary(userId);
+  } catch (err) {
+    logger.warn('businessReviews.summary_unread', { userId, error: err.message });
+  }
+  try {
+    const { data } = await supabaseAdmin.from('User').select('average_rating, review_count').eq('id', userId).maybeSingle();
+    if (data) return { average_rating: rating(data) ?? 0, review_count: data.review_count || 0 };
+  } catch (err) {
+    logger.warn('businessReviews.account_rating_unread', { userId, error: err.message });
+  }
+  return {};
 }
 
 /** One report a review and reporter: the same report again finds the same row. */
@@ -222,4 +254,4 @@ async function report({ reviewId, reporterId, reason, details }) {
   };
 }
 
-module.exports = { SOURCES, create, eligible, notifyReceived, sendNudges, summary, report };
+module.exports = { SOURCES, create, eligible, notifyReceived, sendNudges, summary, listNumbers, report };
