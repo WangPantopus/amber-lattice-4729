@@ -15,6 +15,8 @@ import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling.bookings_extra.NoShowSheetState
+import app.pantopus.android.ui.screens.scheduling.bookings_extra.NoShowTarget
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,6 +80,11 @@ class BookingDetailViewModel
         private val _approveDecline = MutableStateFlow<ApproveDeclineSheetState?>(null)
         val approveDecline: StateFlow<ApproveDeclineSheetState?> = _approveDecline.asStateFlow()
 
+        private val _noShow = MutableStateFlow<NoShowSheetState?>(null)
+
+        /** Asks before the customer is marked as not having come. */
+        val noShow: StateFlow<NoShowSheetState?> = _noShow.asStateFlow()
+
         private val _toast = MutableStateFlow<String?>(null)
         val toast: StateFlow<String?> = _toast.asStateFlow()
 
@@ -123,6 +130,7 @@ class BookingDetailViewModel
             rsvpJob?.cancel()
             _rsvp.value = BookingRsvpUiState()
             _approveDecline.value = null
+            _noShow.value = null
             // A refresh may revoke owner/participant access. Never retain privileged content.
             _state.value = BookingDetailUiState.Loading
             if (bookingId.isBlank()) {
@@ -265,6 +273,32 @@ class BookingDetailViewModel
                                 errorMessage = "Couldn't approve — try again.",
                             )
                         }
+                }
+            }
+        }
+
+        fun openNoShow() {
+            val data = loaded()?.takeIf { it.canMarkNoShow } ?: return
+            _noShow.value = NoShowSheetState(listOf(NoShowTarget(data.id, data.requesterName)), selectedIds = setOf(data.id))
+        }
+
+        fun dismissNoShow() {
+            _noShow.value = null
+        }
+
+        fun confirmNoShow() {
+            val asked = _noShow.value?.takeIf { it.canConfirm } ?: return
+            _noShow.value = asked.copy(submitting = true, error = null)
+            viewModelScope.launch {
+                when (val result = repo.markNoShow(owner, bookingId)) {
+                    is NetworkResult.Success -> {
+                        _toast.value = "Marked no-show."
+                        refresh()
+                    }
+                    is NetworkResult.Failure -> {
+                        val said = (errors.decode(result.error) as? SchedulingError.Generic)?.message
+                        _noShow.update { it?.copy(submitting = false, error = said ?: "Couldn't mark it. Try again.") }
+                    }
                 }
             }
         }

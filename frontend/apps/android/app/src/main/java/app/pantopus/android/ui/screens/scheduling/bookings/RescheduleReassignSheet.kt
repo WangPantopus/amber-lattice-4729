@@ -117,7 +117,7 @@ fun RescheduleReassignSheet(
                 }
                 TzChip(tz = state.tz)
                 Spacer(Modifier.height(Spacing.s3))
-                if (state.slots.isEmpty()) {
+                if (state.openSlots.isEmpty()) {
                     NoAvailability()
                 } else {
                     DayStripAndSlots(
@@ -134,7 +134,7 @@ fun RescheduleReassignSheet(
                 SheetInlineError(it)
             }
 
-            if (!state.loading && (state.reassignOnly || state.slots.isNotEmpty())) {
+            if (!state.loading && (state.reassignOnly || state.openSlots.isNotEmpty())) {
                 Spacer(Modifier.height(Spacing.s4))
                 ConfirmCta(state = state, accent = accent, onConfirm = onConfirm)
             }
@@ -285,11 +285,12 @@ private fun DayStripAndSlots(
     onSelectDay: (Long) -> Unit,
     onSelectSlot: (app.pantopus.android.data.api.models.scheduling.SlotDto) -> Unit,
 ) {
-    val days = state.slots.mapNotNull { slotLocalDate(it)?.toEpochDay() }.distinct().sorted()
+    val slots = state.openSlots
+    val days = slots.mapNotNull { slotLocalDate(it)?.toEpochDay() }.distinct().sorted()
     val selectedDay = state.selectedDayEpoch ?: days.firstOrNull()
     DayStrip(days = days, selected = selectedDay, accent = accent, onSelect = onSelectDay)
     Spacer(Modifier.height(Spacing.s3))
-    val daySlots = state.slots.filter { slotLocalDate(it)?.toEpochDay() == selectedDay }
+    val daySlots = slots.filter { slotLocalDate(it)?.toEpochDay() == selectedDay }
     SlotTimeList(
         slots = daySlots,
         selectedStart = state.selectedStart,

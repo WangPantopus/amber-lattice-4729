@@ -41,6 +41,7 @@ data class PublicEventTypeView(
     @Json(name = "location_mode") val locationMode: String? = null,
     @Json(name = "location_detail") val locationDetail: String? = null,
     @Json(name = "price_cents") val priceCents: Int? = null,
+    /** What a business's service costs, whenever it's paid; null: nothing, or not said. [priceCents] is 0 when it's paid after. */
     @Json(name = "price_text") val priceText: String? = null,
     val currency: String? = null,
     @Json(name = "deposit_cents") val depositCents: Int? = null,
@@ -148,6 +149,14 @@ data class ManageActions(
     @Json(name = "reschedule_deadline") val rescheduleDeadline: String? = null,
     @Json(name = "free_cancel_until") val freeCancelUntil: String? = null,
     @Json(name = "refund_estimate_cents") val refundEstimateCents: Int? = null,
+    /** A business's booking: what cancelling now gives back, in words; absent: nothing to say about money. */
+    @Json(name = "cancel_text") val cancelText: String? = null,
+)
+
+/** What became of the money of a booking that was cancelled. */
+@JsonClass(generateAdapter = true)
+data class CancellationPaymentDto(
+    val message: String? = null,
 )
 
 /** Payment block on the manage view (null if free). */
@@ -170,6 +179,7 @@ data class ManageBookingResponse(
     /** The customer's own address only for the account that booked. */
     @Json(name = "where_text") val whereText: String? = null,
     val money: BookingMoneyDto? = null,
+    @Json(name = "cancellation_payment") val cancellationPayment: CancellationPaymentDto? = null,
     /** Only for the account that booked. */
     val business: BookedBusinessDto? = null,
 )

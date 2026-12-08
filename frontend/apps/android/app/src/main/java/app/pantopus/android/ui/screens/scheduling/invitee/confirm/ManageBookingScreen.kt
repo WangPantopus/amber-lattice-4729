@@ -27,7 +27,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -45,12 +46,15 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.scheduling._shared.FinishPaying
 import app.pantopus.android.ui.screens.scheduling._shared.MOVE_SHEET_HEIGHT
 import app.pantopus.android.ui.screens.scheduling._shared.MoveTimePicker
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingLoadingSkeleton
@@ -90,7 +94,13 @@ fun ManageBookingScreen(
     val cancelSheet by viewModel.cancel.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    LaunchedEffect(manageToken) { viewModel.start() }
+    // Each time it comes back into view: it may have been paid for meanwhile.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, manageToken) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) viewModel.start() }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag(MANAGE_BOOKING_TAG)) {
         ManageTopBar(onBack = onBack)
@@ -107,6 +117,7 @@ fun ManageBookingScreen(
                         onAddToCalendar = { addToCalendarManage(context, s.data) },
                         onBookAgain = { s.data.pageSlug?.let(onBookAgain) },
                         onPay = rememberOpenBill(onNavigate),
+                        finishPaying = { FinishPaying(manageToken, payNowText = it, onChanged = viewModel::refresh) },
                     )
             }
         }
@@ -124,7 +135,12 @@ fun ManageBookingScreen(
     }
 
     cancelSheet?.let { sheet ->
-        CancelSheet(sheet = sheet, onConfirm = viewModel::confirmCancel, onDismiss = viewModel::dismissCancel)
+        CancelSheet(
+            sheet = sheet,
+            refundText = (state as? ManageBookingUiState.Loaded)?.data?.refundText,
+            onConfirm = viewModel::confirmCancel,
+            onDismiss = viewModel::dismissCancel,
+        )
     }
 }
 
@@ -164,6 +180,8 @@ fun ManageBookingContent(
     onAddToCalendar: () -> Unit,
     onBookAgain: () -> Unit,
     onPay: (bill: String) -> Unit = {},
+    /** The button that pays for a booking left unpaid. */
+    finishPaying: @Composable (payNowText: String) -> Unit = {},
 ) {
     val pillar = pillarForOwner(data.ownerType)
     val dimmed = data.status == ManageStatus.Past || data.status == ManageStatus.Cancelled
@@ -175,6 +193,7 @@ fun ManageBookingContent(
         ManageSummaryCard(data = data, pillar = pillar, dimmed = dimmed, struck = data.status == ManageStatus.Cancelled)
 
         data.moneyText?.let { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.appText) }
+        data.payNowText?.let { finishPaying(it) }
         data.bill?.let { bill ->
             PrimaryButton(
                 title = data.billText?.takeIf { it.isNotBlank() }?.let { "Pay $it" } ?: "Pay",
@@ -187,6 +206,7 @@ fun ManageBookingContent(
             ManageStatus.Cancelled -> {
                 CancelledBanner(
                     title = "This booking was cancelled",
+                    body = data.cancelledMoneyText ?: "The slot was released.",
                     accent = pillar.accent,
                     showBookAgain = data.pageSlug != null,
                     onBookAgain = onBookAgain,
@@ -224,7 +244,7 @@ fun ManageBookingContent(
                         ActionRow(
                             icon = PantopusIcon.XCircle,
                             label = "Cancel booking",
-                            sub = "Cancelling frees the slot for someone else.",
+                            sub = data.refundText ?: "Cancelling frees the slot for someone else.",
                             enabled = data.canCancel,
                             tone = ActionTone.Error,
                             accent = pillar.accent,
@@ -281,6 +301,7 @@ fun ManageBookingContent(
 @Composable
 private fun CancelledBanner(
     title: String,
+    body: String,
     accent: Color,
     showBookAgain: Boolean,
     onBookAgain: () -> Unit,
@@ -305,7 +326,7 @@ private fun CancelledBanner(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
             Text(text = title, style = PantopusTextStyle.caption, fontWeight = FontWeight.Bold, color = PantopusColors.error)
             Text(
-                text = "The slot was released. Nothing further is owed.",
+                text = body,
                 style = PantopusTextStyle.caption,
                 color = PantopusColors.error,
             )
@@ -684,6 +705,7 @@ private fun RescheduleSheet(
 @Composable
 private fun CancelSheet(
     sheet: CancelSheetState,
+    refundText: String?,
     onConfirm: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -700,6 +722,9 @@ private fun CancelSheet(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             Text(text = "Cancel this booking?", style = PantopusTextStyle.h3, color = PantopusColors.appText)
+            refundText?.let {
+                Text(text = it, style = PantopusTextStyle.small, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            }
             Text(
                 text = "Cancelling frees the slot for someone else. We'll let your host know.",
                 style = PantopusTextStyle.small,

@@ -35,6 +35,7 @@ data class BookingDto(
     @Json(name = "end_at") val endAt: String? = null,
     @Json(name = "invitee_name") val inviteeName: String? = null,
     @Json(name = "invitee_email") val inviteeEmail: String? = null,
+    @Json(name = "invitee_phone") val inviteePhone: String? = null,
     @Json(name = "invitee_user_id") val inviteeUserId: String? = null,
     @Json(name = "invitee_timezone") val inviteeTimezone: String? = null,
     @Json(name = "host_user_id") val hostUserId: String? = null,
@@ -43,6 +44,8 @@ data class BookingDto(
     @Json(name = "package_credit_id") val packageCreditId: String? = null,
     @Json(name = "previous_start_at") val previousStartAt: String? = null,
     @Json(name = "cancel_reason") val cancelReason: String? = null,
+    /** Who cancelled it or turned it down; null when it was nobody with an account. */
+    @Json(name = "cancelled_by") val cancelledBy: String? = null,
     @Json(name = "created_via") val createdVia: String? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     @Json(name = "updated_at") val updatedAt: String? = null,

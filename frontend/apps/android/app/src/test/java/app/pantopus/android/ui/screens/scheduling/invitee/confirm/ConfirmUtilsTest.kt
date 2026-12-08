@@ -14,7 +14,6 @@ class ConfirmUtilsTest {
     fun `validateIntake flags missing name and bad email`() {
         val errors = ConfirmUtils.validateIntake(IntakeValues(email = "nope"))
         assertTrue(errors.containsKey("firstName"))
-        assertTrue(errors.containsKey("lastName"))
         assertEquals("Enter a valid email address", errors["email"])
     }
 

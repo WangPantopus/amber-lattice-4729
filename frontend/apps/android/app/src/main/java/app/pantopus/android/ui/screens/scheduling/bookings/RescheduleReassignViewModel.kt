@@ -49,9 +49,22 @@ data class RescheduleSheetUiState(
     val selectedStart: String? = null,
     val members: List<MemberOption> = emptyList(),
     val selectedMemberId: String? = null,
+    /** Who on a business's team goes to it now: whoever moves it keeps them, unless they pick someone else. */
+    val currentHostId: String? = null,
     val conflict: SchedulingError.Conflict? = null,
     val errorMessage: String? = null,
-)
+) {
+    /** The times the person picked to go can make. */
+    val openSlots: List<SlotDto>
+        get() = slots.filter { slot -> selectedMemberId == null || slot.eligibleHosts?.contains(selectedMemberId) != false }
+
+    /** Without a day or time the person now picked can't make. */
+    fun fitted(): RescheduleSheetUiState =
+        copy(
+            selectedStart = selectedStart?.takeIf { start -> openSlots.any { it.start == start } },
+            selectedDayEpoch = selectedDayEpoch?.takeIf { day -> openSlots.any { slotLocalDate(it)?.toEpochDay() == day } },
+        )
+}
 
 /**
  * E4 Reschedule / Reassign sheet. Reuses the shared `SlotTimeList` over a day
@@ -90,6 +103,7 @@ class RescheduleReassignViewModel
             currentEndUtc: String?,
             allowReassign: Boolean,
             reassignOnly: Boolean,
+            currentHostId: String? = null,
         ) {
             this.owner = owner
             val tz = ZoneId.systemDefault().id
@@ -101,6 +115,7 @@ class RescheduleReassignViewModel
                     currentLabel = slotRangeLabel(currentStartUtc, currentEndUtc),
                     tz = tz,
                     loading = true,
+                    currentHostId = currentHostId,
                 )
             fetchSlots(tz)
         }
@@ -134,20 +149,19 @@ class RescheduleReassignViewModel
                             slots.flatMap { it.eligibleHosts.orEmpty() }
                                 .distinct()
                                 .map { id -> memberOption(id, names.await()[id]) }
-                        val firstDay = slots.firstOrNull()?.let { slotLocalDate(it)?.toEpochDay() }
-                        _state.update {
-                            it?.copy(
-                                loading = false,
-                                slots = slots,
-                                members = members,
-                                selectedDayEpoch = firstDay,
-                            )
-                        }
+                        _state.update { sheet -> sheet?.copy(loading = false, slots = slots)?.withMembers(members) }
                     }
                     is NetworkResult.Failure ->
                         _state.update { it?.copy(loading = false, slots = emptyList()) }
                 }
             }
+        }
+
+        /** Handing it over offers everyone else; moving it starts with whoever goes to it now. */
+        private fun RescheduleSheetUiState.withMembers(members: List<MemberOption>): RescheduleSheetUiState {
+            if (reassignOnly) return copy(members = members.filterNot { it.id == currentHostId })
+            val kept = copy(members = members, selectedMemberId = currentHostId?.takeIf { id -> members.any { it.id == id } })
+            return kept.copy(selectedDayEpoch = kept.openSlots.firstOrNull()?.let { slotLocalDate(it)?.toEpochDay() })
         }
 
         private suspend fun teamNames(): Map<String, String> {
@@ -172,7 +186,7 @@ class RescheduleReassignViewModel
         }
 
         fun selectMember(id: String) {
-            _state.update { it?.copy(selectedMemberId = id, errorMessage = null) }
+            _state.update { it?.copy(selectedMemberId = id, errorMessage = null)?.fitted() }
         }
 
         fun dismissConflict() {
@@ -214,7 +228,8 @@ class RescheduleReassignViewModel
 
         private fun confirmReschedule(current: RescheduleSheetUiState) {
             val start = current.selectedStart ?: return
-            val host = current.selectedMemberId
+            // Left unsaid, a service the team shares could go to whoever is next.
+            val host = current.selectedMemberId ?: current.currentHostId
             _state.update { it?.copy(submitting = true, errorMessage = null, conflict = null) }
             viewModelScope.launch {
                 when (

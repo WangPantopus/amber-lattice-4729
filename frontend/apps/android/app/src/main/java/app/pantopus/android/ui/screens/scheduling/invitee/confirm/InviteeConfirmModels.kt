@@ -191,17 +191,21 @@ data class ManageBookingData(
     val inviteeName: String?,
     /** What was said when it was cancelled. */
     val cancelReason: String? = null,
+    /** What became of its money once it was cancelled. */
+    val cancelledMoneyText: String? = null,
     val cancellationPolicy: String?,
     val pageSlug: String?,
     val canReschedule: Boolean,
     val canCancel: Boolean,
     /** Active but both actions are gated by the cutoff/policy window. */
     val windowClosed: Boolean,
-    val refundEstimateCents: Int?,
-    val currency: String?,
+    /** What cancelling now gives back of what they paid; null when no money comes into it. */
+    val refundText: String? = null,
     /** "$60.00 deposit paid · $160.00 to pay after", from the server (Wave C). */
     val moneyText: String? = null,
     /** The bill to pay now, and its Pay button's words. */
     val bill: String? = null,
     val billText: String? = null,
+    /** It waits to be paid for, and this is what's paid now. */
+    val payNowText: String? = null,
 )

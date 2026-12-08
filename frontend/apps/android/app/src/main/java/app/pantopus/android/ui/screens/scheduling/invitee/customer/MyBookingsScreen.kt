@@ -96,6 +96,7 @@ fun MyBookingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     // Back from the business's chat is the booking it was opened from.
     var manageToken by rememberSaveable { mutableStateOf<String?>(null) }
+    var payAtOnce by remember { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(lifecycleOwner) {
@@ -126,6 +127,7 @@ fun MyBookingsScreen(
     if (activeToken != null) {
         val backToList = {
             manageToken = null
+            payAtOnce = false
             viewModel.refresh()
         }
         BackHandler(onBack = backToList)
@@ -134,6 +136,7 @@ fun MyBookingsScreen(
             onBack = backToList,
             onNavigate = onNavigate,
             onMessage = onMessage,
+            payAtOnce = payAtOnce,
         )
         return
     }
@@ -144,7 +147,14 @@ fun MyBookingsScreen(
             tab = tab,
             onBack = onBack,
             onTab = viewModel::selectTab,
-            onRow = viewModel::onRowTap,
+            onRow = {
+                payAtOnce = false
+                viewModel.onRowTap(it)
+            },
+            onPayNow = {
+                payAtOnce = true
+                viewModel.onRowTap(it)
+            },
             onRetry = viewModel::load,
             onBookAgain = { slug -> onNavigate(SchedulingRoutes.publicBooking(slug)) },
             onPay = rememberOpenBill(onNavigate),
@@ -164,6 +174,8 @@ fun MyBookingsContent(
     onBack: () -> Unit = {},
     onBookAgain: (String) -> Unit = {},
     onPay: (bill: String) -> Unit = {},
+    /** Pays for a booking left unpaid. */
+    onPayNow: (bookingId: String) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize().testTag(MyBookingsTags.SCREEN)) {
         TopBar(onBack = onBack)
@@ -173,7 +185,13 @@ fun MyBookingsContent(
             is MyBookingsUiState.Empty -> EmptyBody()
             is MyBookingsUiState.Error -> ErrorState(message = state.message, modifier = Modifier.fillMaxSize(), onRetry = onRetry)
             is MyBookingsUiState.Loaded ->
-                Groups(state = state, onTab = onTab, onRow = onRow, onBookAgain = onBookAgain, onPay = onPay)
+                Groups(
+                    state = state,
+                    onTab = onTab,
+                    onRow = onRow,
+                    onBookAgain = onBookAgain,
+                    onPay = { row, bill -> if (bill == null) onPayNow(row.id) else onPay(bill) },
+                )
         }
     }
 }
@@ -255,14 +273,20 @@ private fun Groups(
     onTab: (MyBookingsTab) -> Unit,
     onRow: (String) -> Unit,
     onBookAgain: (String) -> Unit,
-    onPay: (bill: String) -> Unit,
+    onPay: (row: MyBookingRow, bill: String?) -> Unit,
 ) {
     val inList = Modifier.padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s2)
 
     fun LazyListScope.group(group: MyBookingGroup) {
         item { GroupOverline(group, modifier = inList) }
         items(group.rows) { row ->
-            BookingRow(row = row, onClick = { onRow(row.id) }, modifier = inList, onBookAgain = onBookAgain, onPay = onPay)
+            BookingRow(
+                row = row,
+                onClick = { onRow(row.id) },
+                modifier = inList,
+                onBookAgain = onBookAgain,
+                onPay = { bill -> onPay(row, bill) },
+            )
         }
     }
 
@@ -334,7 +358,7 @@ private fun BookingRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onBookAgain: (String) -> Unit = {},
-    onPay: (bill: String) -> Unit = {},
+    onPay: (bill: String?) -> Unit = {},
 ) {
     val hasFooter = row.footer != null
     Column(

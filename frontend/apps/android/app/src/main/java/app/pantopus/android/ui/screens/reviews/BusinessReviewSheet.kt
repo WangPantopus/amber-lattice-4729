@@ -28,10 +28,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +69,7 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 
 /** The review sheet (Wave C) over a business's page or its chat: stars, words if wanted, Post. Nothing while closed. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,10 +77,15 @@ import coil.compose.AsyncImage
 internal fun BusinessReviewSheetHost(viewModel: BusinessReviewViewModel) {
     val open by viewModel.draft.collectAsStateWithLifecycle()
     val draft = open ?: return
+    val posting by rememberUpdatedState(draft.posting)
+    val scope = rememberCoroutineScope()
+    // While it posts the sheet stays: out of sight then, it would still be over the page, with nothing to tap.
+    val stays = remember { { value: SheetValue -> value != SheetValue.Hidden || !posting } }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = stays)
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
-        onDismissRequest = viewModel::close,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = { if (posting) scope.launch { sheetState.show() } else viewModel.close() },
+        sheetState = sheetState,
         containerColor = PantopusColors.appBg,
     ) {
         Column(

@@ -12,6 +12,8 @@ data class BookingMoneyDto(
     /** "$60.00 deposit paid · $160.00 to pay after". */
     val text: String? = null,
     @Json(name = "balance_text") val balanceText: String? = null,
+    /** On the customer's own booking, only while they can pay to make it: what they pay now. */
+    @Json(name = "pay_now_text") val payNowText: String? = null,
     /** `none` · `not_billed` · `billed` · `paid`. */
     @Json(name = "balance_state") val balanceState: String? = null,
     /** The balance's bill once it was sent: the customer pays it in the invoice screen. */
@@ -32,6 +34,8 @@ data class BookingActionsDto(
     val reschedule: Boolean? = null,
     val reassign: Boolean? = null,
     val cancel: Boolean? = null,
+    /** Once it has started, the job that marks visits done having done so or not. */
+    @Json(name = "no_show") val noShow: Boolean? = null,
     @Json(name = "collect_balance") val collectBalance: Boolean? = null,
     /** The guest has no account to bill: they're sent a payment link instead. Never true with the other. */
     @Json(name = "pay_link") val payLink: Boolean? = null,
@@ -51,6 +55,13 @@ data class BookingPayLinkDto(
 data class BookingPaymentConfirmedDto(
     val booking: PublicBookingRef,
     val paid: Boolean = false,
+)
+
+/** `POST /api/public/booking/{manageToken}/pay`: the way to pay for a booking left unpaid. */
+@JsonClass(generateAdapter = true)
+data class BookingPayDto(
+    /** Null: it's paid already, or the card is held until the business says yes. After a declined card it can be a new one. */
+    val clientSecret: String? = null,
 )
 
 /** Body for `POST /api/scheduling/bookings/{id}/collect-balance`. */

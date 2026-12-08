@@ -67,7 +67,7 @@ fun PreviewBar(
                 letterSpacing = (-0.1).sp,
             )
             Text(
-                text = "This is exactly what the public sees",
+                text = "Some buttons show only to customers",
                 color = PantopusColors.appTextInverse.copy(alpha = 0.65f),
                 fontSize = 10.5.sp,
             )

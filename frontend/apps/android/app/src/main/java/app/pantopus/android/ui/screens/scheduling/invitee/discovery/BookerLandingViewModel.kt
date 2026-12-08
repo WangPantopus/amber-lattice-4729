@@ -48,7 +48,7 @@ class BookerLandingViewModel
     constructor(
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
-        savedStateHandle: SavedStateHandle,
+        private val savedStateHandle: SavedStateHandle,
         private val auth: AuthRepository? = null,
         private val flags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
     ) : ViewModel() {
@@ -70,13 +70,62 @@ class BookerLandingViewModel
         private val _state = MutableStateFlow<BookerLandingUiState>(BookerLandingUiState.Loading)
         val state: StateFlow<BookerLandingUiState> = _state.asStateFlow()
 
+        private val _picking = MutableStateFlow<SlotPickerArgs?>(null)
+
+        /** The service whose times are up; null is the page itself. Kept here so that turning the phone keeps it. */
+        val picking: StateFlow<SlotPickerArgs?> = _picking.asStateFlow()
+
+        private val _confirming = MutableStateFlow<InviteeConfirmArgs?>(null)
+
+        /** The time being booked, kept as [picking] is: a card sheet may be up, and how it ends has to reach someone. */
+        val confirming: StateFlow<InviteeConfirmArgs?> = _confirming.asStateFlow()
+
+        private val _interrupted = MutableStateFlow<String?>(null)
+
+        /** A booking whose payment was cut short by Android closing the app, to open on its own page. */
+        val interrupted: StateFlow<String?> = _interrupted.asStateFlow()
+
         private var started = false
         private var fetchJob: Job? = null
 
         fun start() {
             if (started) return
             started = true
+            val token = savedStateHandle.get<String>(PAYING)
+            if (token == null) load() else resume(token)
+        }
+
+        /** Its page says what became of it; asking first has the payment counted if it went through. */
+        private fun resume(manageToken: String) {
+            viewModelScope.launch {
+                repo.confirmBookingPayment(manageToken)
+                _interrupted.value = manageToken
+            }
+        }
+
+        /** The booking opened; were this page ever seen again, it starts over. */
+        fun interruptedOpened() {
+            _interrupted.value = null
+            paying(null)
             load()
+        }
+
+        fun pick(args: SlotPickerArgs?) {
+            _picking.value = args
+        }
+
+        fun confirm(selection: SlotSelection) {
+            _confirming.value = confirmArgsFor(selection)
+        }
+
+        fun leaveConfirming() {
+            _confirming.value = null
+            paying(null)
+        }
+
+        /** The booking being paid for, remembered even if Android closes the app meanwhile; null once nobody is paying. */
+        fun paying(manageToken: String?) {
+            savedStateHandle[PAYING] = manageToken
         }
 
         fun load() {
@@ -209,6 +258,7 @@ class BookerLandingViewModel
         private companion object {
             const val SECONDS_PER_MINUTE = 60L
             const val STATUS_PAUSED = "paused"
+            const val PAYING = "payingForBooking"
         }
     }
 

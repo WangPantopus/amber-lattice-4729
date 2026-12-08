@@ -11,6 +11,9 @@
 
 package app.pantopus.android.ui.screens.scheduling.bookings
 
+import android.content.Intent
+import android.net.Uri
+import android.telephony.PhoneNumberUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,8 +25,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -66,14 +72,17 @@ import app.pantopus.android.ui.screens.businesses.money.BookingPayLink
 import app.pantopus.android.ui.screens.businesses.money.SendMoneySheet
 import app.pantopus.android.ui.screens.businesses.money.SendMoneyViewModel
 import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSheet
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
+import app.pantopus.android.ui.screens.scheduling.bookings_extra.NoShowSheet
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 object BookingDetailTags {
     const val SCREEN = "bookingDetail"
@@ -84,6 +93,7 @@ object BookingDetailTags {
     const val REASSIGN = "bookingDetailReassign"
     const val MESSAGE = "bookingDetailMessage"
     const val REQUESTER_MESSAGE = "bookingDetailRequesterMessage"
+    const val REQUESTER_CALL = "bookingDetailRequesterCall"
     const val CONFLICT_BANNER = "bookingDetailConflictBanner"
 }
 
@@ -101,6 +111,7 @@ fun BookingDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val approveDecline by viewModel.approveDecline.collectAsStateWithLifecycle()
+    val noShow by viewModel.noShow.collectAsStateWithLifecycle()
     val rsvp by viewModel.rsvp.collectAsStateWithLifecycle()
     val reschedule by rescheduleViewModel.state.collectAsStateWithLifecycle()
     val rescheduleCommitted by rescheduleViewModel.committed.collectAsStateWithLifecycle()
@@ -168,6 +179,7 @@ fun BookingDetailScreen(
                         d.endUtc,
                         d.canReassign,
                         reassignOnly = false,
+                        currentHostId = d.assignedUserId,
                     )
                 },
                 onReassign = { d ->
@@ -178,6 +190,7 @@ fun BookingDetailScreen(
                         d.endUtc,
                         allowReassign = true,
                         reassignOnly = true,
+                        currentHostId = d.assignedUserId,
                     )
                 },
                 onCancel = { d ->
@@ -185,16 +198,17 @@ fun BookingDetailScreen(
                         d.owner,
                         d.pillar,
                         listOfNotNull("${d.eventName} · ${d.requesterName} · ${d.whenRange}", d.cancelText).joinToString("\n"),
-                        // A business that cancels gives everything back; the server's line above says how much.
-                        hasPayment = d.hasPayment && d.cancelText == null,
+                        // A business that cancels gives everything back; the server's line above says how much, or
+                        // isn't there when nothing was paid.
+                        hasPayment = d.hasPayment && d.pillar != SchedulingPillar.Business,
                         creditRedeemed = d.creditRedeemed,
                         alreadyCancelled =
                             d.status == BookingStatus.Cancelled ||
                                 d.status == BookingStatus.Declined,
-                        refundIssued = d.refundIssued,
                     )
                 },
                 onDecline = viewModel::openDecline,
+                onNoShow = viewModel::openNoShow,
             )
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (val s = state) {
@@ -236,6 +250,7 @@ fun BookingDetailScreen(
                             data.endUtc,
                             data.canReassign,
                             reassignOnly = false,
+                            currentHostId = data.assignedUserId,
                         )
                     },
                 )
@@ -256,6 +271,17 @@ fun BookingDetailScreen(
             },
             onOpenPayouts = { onNavigate(SchedulingRoutes.businessPayments(viewModel.businessId)) },
             onNotice = viewModel::showToast,
+        )
+    }
+    noShow?.let { asked ->
+        NoShowSheet(
+            state = asked,
+            onToggle = {},
+            onNoteChange = {},
+            onConfirm = viewModel::confirmNoShow,
+            onDismiss = viewModel::dismissNoShow,
+            body = "${data?.requesterName ?: "They"} didn't come. You can still message them.",
+            keepLabel = "Not now",
         )
     }
     approveDecline?.let { sheet ->
@@ -323,6 +349,7 @@ private fun DetailTopBar(
     onReassign: (BookingDetailData) -> Unit,
     onCancel: (BookingDetailData) -> Unit,
     onDecline: () -> Unit,
+    onNoShow: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
@@ -387,6 +414,12 @@ private fun DetailTopBar(
                         MenuItem(PantopusIcon.UserCheck, "Reassign") {
                             menuOpen = false
                             onReassign(data)
+                        }
+                    }
+                    if (data.canMarkNoShow) {
+                        MenuItem(PantopusIcon.UserX, "Mark no-show", danger = true) {
+                            menuOpen = false
+                            onNoShow()
                         }
                     }
                     if (data.canCancel) {
@@ -503,7 +536,7 @@ private fun ParticipantCard(
 
 /**
  * The status-contextual banner above the cards (design frames 3/4/5).
- * Cancelled/declined → neutral circle-slash + optional refund line; no-show →
+ * Cancelled/declined → neutral circle-slash, the money being in the payment card; no-show →
  * error user-x with the requester's first name; completed → nothing to say.
  * Mirrors iOS `statusBanner`.
  */
@@ -511,17 +544,18 @@ private fun ParticipantCard(
 private fun StatusBanner(data: BookingDetailData) {
     when {
         data.status == BookingStatus.Cancelled || data.status == BookingStatus.Declined -> {
-            val verb = if (data.status == BookingStatus.Declined) "Declined" else "Cancelled"
-            val note = data.cancelledNote
+            val said =
+                when {
+                    data.status == BookingStatus.Declined -> "Declined"
+                    data.cancelledByRequester -> "Cancelled by ${data.requesterName}"
+                    else -> "Cancelled"
+                }
             Banner(
                 icon = PantopusIcon.CircleSlash,
                 tint = PantopusColors.appTextSecondary,
                 bg = PantopusColors.appSurfaceSunken,
-                text = if (note != null) "$verb by host · “$note”" else "$verb by host",
+                text = listOfNotNull(said, data.cancelledNote?.let { "“$it”" }).joinToString(" · "),
             )
-            if (data.hasPayment) {
-                RefundLine()
-            }
         }
         data.status == BookingStatus.NoShow ->
             Banner(
@@ -540,35 +574,6 @@ private fun StatusBanner(data: BookingDetailData) {
                 bg = PantopusColors.primary50,
                 text = "This booking was rescheduled",
             )
-    }
-}
-
-/**
- * Design frame 4 · "Refund" card under the cancelled banner. The owner-side
- * BookingDto carries no price/amount, so the figure is deferred; mirrors iOS
- * refundLine ("Refunded to card · Issued" in the success tone).
- */
-@Composable
-private fun RefundLine() {
-    DetailCard {
-        CardOverline(PantopusIcon.Receipt, "Refund", PantopusColors.appTextSecondary)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Refunded to card",
-                fontSize = 13.sp,
-                color = PantopusColors.appTextSecondary,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "Issued",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.success,
-            )
-        }
     }
 }
 
@@ -786,6 +791,37 @@ private fun RequesterCard(
                 }
             }
         }
+        data.requesterPhone?.let { CallRow(phone = it, name = data.requesterName) }
+    }
+}
+
+/** Their number: a tap opens the phone's dialer with it, and calling is theirs to press. */
+@Composable
+private fun CallRow(
+    phone: String,
+    name: String,
+) {
+    val context = LocalContext.current
+    val shown = remember(phone) { PhoneNumberUtils.formatNumber(phone, Locale.getDefault().country) ?: phone }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = Spacing.s2)
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(Radii.lg))
+                .clickable(onClickLabel = "Call $name", role = Role.Button) {
+                    // A device with no phone does nothing.
+                    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))) }
+                }.testTag(BookingDetailTags.REQUESTER_CALL),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        // Under the picture, so the number lines up with the name.
+        Box(modifier = Modifier.width(40.dp), contentAlignment = Alignment.Center) {
+            PantopusIconImage(icon = PantopusIcon.Phone, contentDescription = null, size = 17.dp, tint = PantopusColors.primary600)
+        }
+        Text(text = shown, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary600)
     }
 }
 

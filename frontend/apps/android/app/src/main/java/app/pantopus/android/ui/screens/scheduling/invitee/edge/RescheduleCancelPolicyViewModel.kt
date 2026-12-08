@@ -13,9 +13,10 @@ import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
-import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
+import app.pantopus.android.ui.screens.scheduling._shared.CancelRefund
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingTerminalState
+import app.pantopus.android.ui.screens.scheduling._shared.cancelRefund
 import app.pantopus.android.ui.screens.scheduling._shared.toBookedBusiness
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,7 +74,7 @@ class RescheduleCancelPolicyViewModel
         }
 
         /** Reads it again behind what shows, which stays if it can't be read. */
-        private fun refresh() {
+        fun refresh() {
             viewModelScope.launch {
                 (readBooking() as? NetworkResult.Success)?.let { _state.value = mapLoaded(it.data) }
             }
@@ -109,7 +110,7 @@ class RescheduleCancelPolicyViewModel
             val view = data.toManageView(zone)
             // A cancelled one that says more than that (what was given back) shows it.
             terminalForStatus(status)?.takeIf { view.facts.isEmpty() }?.let { return ManageUiState.Terminal(it) }
-            return ManageUiState.Loaded(view, computeMode(data.actions, status, view))
+            return ManageUiState.Loaded(view, computeMode(data.actions, status))
         }
 
         // ─── Reschedule ─────────────────────────────────────────────────────────
@@ -162,8 +163,7 @@ class RescheduleCancelPolicyViewModel
         // ─── Cancel ─────────────────────────────────────────────────────────────
 
         fun openCancel() {
-            val view = (_state.value as? ManageUiState.Loaded)?.view ?: return
-            _cancel.value = CancelSheetState.Confirm(refundLabel = view.refundEstimateLabel)
+            if (_state.value is ManageUiState.Loaded) _cancel.value = CancelSheetState.Confirm
         }
 
         fun closeCancel() {
@@ -175,13 +175,26 @@ class RescheduleCancelPolicyViewModel
             viewModelScope.launch {
                 when (val r = repo.publicCancel(token, reason?.takeIf { it.isNotBlank() })) {
                     is NetworkResult.Success -> {
+                        _state.value = cancelled()
                         _cancel.value = CancelSheetState.Hidden
-                        _state.value = ManageUiState.Terminal(SchedulingTerminalState.Cancelled)
                     }
-                    is NetworkResult.Failure -> _cancel.value = CancelSheetState.Error("Couldn't cancel — try again.")
+                    is NetworkResult.Failure ->
+                        // Why it was refused, in the server's words: the visit may have started.
+                        _cancel.value =
+                            CancelSheetState.Error(
+                                (errors.decode(r.error) as? SchedulingError.Generic)?.message ?: "Couldn't cancel — try again.",
+                            )
                 }
             }
         }
+
+        /** Cancelled, with what it says of the money; only that it was, when it can't be read again. */
+        private suspend fun cancelled(): ManageUiState =
+            (readBooking() as? NetworkResult.Success)
+                ?.data
+                ?.takeIf { terminalForStatus(it.booking.status?.lowercase()) != null }
+                ?.let(::mapLoaded)
+                ?: ManageUiState.Terminal(SchedulingTerminalState.Cancelled)
 
         // ─── Host-proposed reschedule ────────────────────────────────────────────
 
@@ -218,7 +231,6 @@ class RescheduleCancelPolicyViewModel
         private fun computeMode(
             actions: ManageActions?,
             status: String?,
-            view: ManageView,
         ): ManagePolicyMode {
             if (status in OVER_STATUSES) return ManagePolicyMode.Over
             if (status in PROPOSED_STATUSES) return ManagePolicyMode.ProposedReschedule
@@ -228,12 +240,10 @@ class RescheduleCancelPolicyViewModel
             val canReschedule = actions?.canReschedule == true
             val canCancel = actions?.canCancel == true
             return when {
-                canReschedule && canCancel -> ManagePolicyMode.FreeToChange
-                cancelAllowed && !canCancel -> ManagePolicyMode.CancelClosedNoRefund
-                !canReschedule && canCancel && view.refundIsPartial -> ManagePolicyMode.PartialRefund
-                !canReschedule && canCancel && view.hasPayment && view.refundIsFull -> ManagePolicyMode.FreeCancel
-                !canReschedule && canCancel -> ManagePolicyMode.RescheduleClosed
-                else -> ManagePolicyMode.FreeToChange
+                canReschedule -> ManagePolicyMode.FreeToChange
+                // Cancelling stays open until it starts.
+                !canCancel -> ManagePolicyMode.TooLate
+                else -> ManagePolicyMode.RescheduleClosed
             }
         }
 
@@ -253,8 +263,7 @@ class RescheduleCancelPolicyViewModel
             }
 
         private fun ManageBookingResponse.toManageView(zone: ZoneId): ManageView {
-            val refundCents = actions?.refundEstimateCents
-            val amountCents = payment?.amountTotal
+            val freeCancelUntil = actions?.freeCancelUntil?.takeIf { parseInstant(it)?.isAfter(Instant.now()) == true }
             return ManageView(
                 eventName = eventType?.name ?: "Your booking",
                 hostLabel = page?.title ?: "Your host",
@@ -265,20 +274,19 @@ class RescheduleCancelPolicyViewModel
                 canReschedule = actions?.canReschedule == true,
                 canCancel = actions?.canCancel == true,
                 rescheduleDeadlineLabel = formatDeadline(actions?.rescheduleDeadline, zone),
-                freeCancelUntilLabel = formatDeadline(actions?.freeCancelUntil, zone),
-                refundEstimateLabel = refundCents?.let { MoneyAndFlag.formatPrice(it, payment?.currency) },
-                refundIsFull = refundCents != null && amountCents != null && refundCents >= amountCents,
-                refundIsPartial = refundCents != null && refundCents > 0 && amountCents != null && refundCents < amountCents,
-                hasPayment = payment != null,
+                freeCancelUntilLabel = formatDeadline(freeCancelUntil, zone),
+                refund = cancelRefund(),
                 startUtc = booking.startAt,
                 endUtc = booking.endAt,
                 location = whereText?.takeIf { it.isNotBlank() } ?: booking.locationDetail,
-                facts = listOfNotNull(whereText, money?.text, cancelReason()).filter { it.isNotBlank() },
+                facts =
+                    listOfNotNull(whereText, money?.text, cancellationPayment?.message, cancelReason()).filter { it.isNotBlank() },
                 timezone = booking.inviteeTimezone,
                 proposedWhenLabel = booking.previousStartAt?.let { formatWhenRange(booking.startAt, booking.endAt, zone) },
                 business = business?.toBookedBusiness(),
                 bill = money?.payableBill,
                 billText = money?.balanceText?.takeIf { it.isNotBlank() },
+                payNowText = money?.payNowText?.takeIf { it.isNotBlank() },
             )
         }
 
@@ -311,11 +319,13 @@ class RescheduleCancelPolicyViewModel
 enum class ManagePolicyMode {
     /** It happened, or won't: there's nothing left to change. */
     Over,
+
+    /** It can be moved, so what can be done is listed on the page. */
     FreeToChange,
-    FreeCancel,
     RescheduleClosed,
-    CancelClosedNoRefund,
-    PartialRefund,
+
+    /** It can be neither moved nor cancelled any more. */
+    TooLate,
     NotOnline,
     ProposedReschedule,
 }
@@ -331,11 +341,10 @@ data class ManageView(
     val canReschedule: Boolean,
     val canCancel: Boolean,
     val rescheduleDeadlineLabel: String?,
+    /** Null once it has passed. */
     val freeCancelUntilLabel: String?,
-    val refundEstimateLabel: String?,
-    val refundIsFull: Boolean,
-    val refundIsPartial: Boolean,
-    val hasPayment: Boolean,
+    /** What cancelling now gives back; null when no money comes into it. */
+    val refund: CancelRefund?,
     val startUtc: String?,
     val endUtc: String?,
     val location: String?,
@@ -348,6 +357,8 @@ data class ManageView(
     /** The bill they can pay now, and what it comes to. */
     val bill: String? = null,
     val billText: String? = null,
+    /** It waits to be paid for, and this is what's paid now. */
+    val payNowText: String? = null,
 )
 
 sealed interface ManageUiState {
@@ -379,7 +390,7 @@ sealed interface RescheduleSheetState {
 sealed interface CancelSheetState {
     data object Hidden : CancelSheetState
 
-    data class Confirm(val refundLabel: String?) : CancelSheetState
+    data object Confirm : CancelSheetState
 
     data object Saving : CancelSheetState
 

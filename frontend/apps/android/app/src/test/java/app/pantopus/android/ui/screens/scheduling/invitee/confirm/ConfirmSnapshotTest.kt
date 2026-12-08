@@ -246,8 +246,6 @@ class ConfirmSnapshotTest {
         canReschedule = canReschedule,
         canCancel = canCancel,
         windowClosed = false,
-        refundEstimateCents = null,
-        currency = "USD",
     )
 
     @Composable
