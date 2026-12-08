@@ -48,6 +48,10 @@ final class InviteeReviewConfirmViewModel {
     private(set) var slotTakenAlternatives: [SchedulingSlotAlternative] = []
     private(set) var slotTakenActive = false
     var inlineBanner: InlineBanner?
+    /// The last try has no answer yet, or none arrived: the same request again finds the booking it made.
+    private(set) var asksAgain = false
+    /// The server's words for a time that is gone.
+    private var slotTakenMessage: String?
     var showPolicySheet = false
 
     /// A transient inline banner shown above the summary.
@@ -175,12 +179,14 @@ final class InviteeReviewConfirmViewModel {
     }
 
     var ctaLabel: String {
+        if asksAgain { return "Try again" }
         guard showsPaidSurfaces else { return "Confirm booking" }
         return unpaid == nil ? "Pay \(dueNowLabel) & book" : "Pay \(dueNowLabel)"
     }
 
     var ctaIcon: PantopusIcon {
-        showsPaidSurfaces ? .lock : .check
+        if asksAgain { return .rotateCw }
+        return showsPaidSurfaces ? .lock : .check
     }
 
     var refundSummary: String {
@@ -251,6 +257,7 @@ final class InviteeReviewConfirmViewModel {
     func confirm() async {
         guard let event = eventType, !needsDetails else { return }
         inlineBanner = nil
+        asksAgain = false
         slotTakenActive = false
         guard !cannotBePaidHere else { return sayItCannotBePaidHere() }
         // Already made, and only waiting to be paid for.
@@ -298,11 +305,29 @@ final class InviteeReviewConfirmViewModel {
     private func handle(_ error: SchedulingError) {
         state = .ready
         switch error {
-        case let .slotConflict(_, _, alternatives):
+        case let .slotConflict(_, message, alternatives):
             slotTakenAlternatives = alternatives
+            slotTakenMessage = message
             slotTakenActive = true
+        case .transport:
+            asksAgain = true
+            inlineBanner = InlineBanner(
+                tone: .error,
+                icon: .alertTriangle,
+                title: "Couldn't confirm your booking",
+                message: error.userMessage
+            )
         case let .conflict(code, message):
-            if code == "PAGE_PAUSED" {
+            if code == "BOOKING_IN_PROGRESS" {
+                // Their own booking is still being made: never "that time was taken".
+                asksAgain = true
+                inlineBanner = InlineBanner(
+                    tone: .info,
+                    icon: .clock,
+                    title: "Almost there",
+                    message: message ?? "We're still booking this. Please try again in a moment."
+                )
+            } else if code == "PAGE_PAUSED" {
                 inlineBanner = InlineBanner(
                     tone: .warning,
                     icon: .pause,
@@ -333,7 +358,9 @@ final class InviteeReviewConfirmViewModel {
             )
         }
     }
+}
 
+extension InviteeReviewConfirmViewModel {
     // MARK: - Slot-taken recovery
 
     func presentSlotTaken() {
@@ -361,9 +388,15 @@ final class InviteeReviewConfirmViewModel {
         ConfirmFormat.dayAndTime(startUTC: bookingStart, endUTC: nil, tz: tz)
     }
 
+    var slotTakenTitle: String {
+        BookingPlace.isSignedIn ? "This time was just taken" : "This time isn't free any more"
+    }
+
     /// The slot-taken banner body, interpolating the just-taken time when known
     /// (JSX: "Someone booked Wed, Jun 17 at 9:30 AM before you finished…").
     var slotTakenBannerBody: String {
+        // Signed out, the app can't know whose booking took it; the server says what to do.
+        if !BookingPlace.isSignedIn, let slotTakenMessage { return slotTakenMessage }
         if let when = slotTakenLabel {
             return "Someone booked \(when) before you finished. Nothing was charged."
         }

@@ -225,6 +225,22 @@ public struct BookingHostActionsDTO: Decodable, Sendable, Hashable {
     }
 }
 
+/// The business a customer's own booking is with.
+public struct BookingBusinessDTO: Decodable, Sendable, Hashable {
+    public let id: String?
+    public let name: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        id = c?.lenient(String.self, forKey: .id)
+        name = c?.lenient(String.self, forKey: .name)
+    }
+}
+
 /// What the payment link form opens with, for a guest with no account.
 public struct BookingPayLinkDTO: Decodable, Sendable, Hashable {
     public let bookingId: String?

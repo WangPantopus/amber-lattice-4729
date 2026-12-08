@@ -2,25 +2,22 @@
 //  BookingChat.swift
 //  Pantopus
 //
-//  Message on a booking: the conversation with whoever booked, over the
-//  booking. A business's booking opens the business's own chat with them.
+//  Message on a booking, over the booking: the business's own chat with whoever
+//  booked, the customer's chat with the business, or one person's with another.
 //
 
 import SwiftUI
 
 struct BookingChat: Identifiable, Hashable {
-    /// The business's chat, written in as the business.
-    struct AsBusiness: Hashable {
-        let roomId: String
-        let businessId: String
-    }
-
-    let guestId: String
+    let personId: String
     let name: String
-    var asBusiness: AsBusiness?
+    /// The room, where a business is in it.
+    var roomId: String?
+    /// The business its team member writes as.
+    var asBusinessId: String?
 
     var id: String {
-        guestId
+        personId
     }
 }
 
@@ -41,7 +38,7 @@ struct BookingChatScreen: View {
                     online: false
                 ),
                 currentUserId: viewerId,
-                asBusinessUserId: chat.asBusiness?.businessId
+                asBusinessUserId: chat.asBusinessId
             ),
             mode: .dm
         ) { dismiss() }
@@ -49,8 +46,8 @@ struct BookingChatScreen: View {
     }
 
     private var threadMode: ChatThreadMode {
-        if let room = chat.asBusiness?.roomId { return .room(id: room) }
-        return .person(otherUserId: chat.guestId)
+        if let room = chat.roomId { return .room(id: room) }
+        return .person(otherUserId: chat.personId)
     }
 
     private var viewerId: String {

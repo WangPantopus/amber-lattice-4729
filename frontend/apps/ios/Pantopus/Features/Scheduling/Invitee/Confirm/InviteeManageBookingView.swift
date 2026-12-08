@@ -40,6 +40,7 @@ struct InviteeManageBookingView: View {
             }
             .sheet(isPresented: $viewModel.showCancelSheet) { cancelSheet }
             .bookingCalendar(isPresented: $showAddToCalendar, event: viewModel.calendarEvent)
+            .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0) }
     }
 
     @ViewBuilder
@@ -249,18 +250,19 @@ struct InviteeManageBookingView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .fixedSize(horizontal: false, vertical: true)
-                // A business is written to in its chat, not through its booking page.
-                if !viewModel.isBusiness {
-                    Button { viewModel.contactHost(openURL) } label: {
-                        HStack(spacing: Spacing.s1) {
-                            Icon(.mail, size: 12, strokeWidth: 2.2, color: viewModel.accent)
-                            Text("Contact \(viewModel.hostContactName)")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundStyle(viewModel.accent)
-                        }
+                // A business is written to in its chat, never through its booking page.
+                if let label = viewModel.messageLabel {
+                    contactButton(.messageCircle, label, identifier: "messageBusiness") { Task { await viewModel.messageBusiness() } }
+                    if let error = viewModel.chatError {
+                        Text(error)
+                            .scaledFont(12, weight: .semibold)
+                            .foregroundStyle(Theme.Color.error)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("scheduling.inviteeManageBooking.contactHost")
+                } else if !viewModel.isBusiness {
+                    contactButton(.mail, "Contact \(viewModel.hostContactName)", identifier: "contactHost") {
+                        viewModel.contactHost(openURL)
+                    }
                 }
             }
             Spacer(minLength: Spacing.s0)
@@ -275,6 +277,25 @@ struct InviteeManageBookingView: View {
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
         )
+    }
+
+    private func contactButton(
+        _ icon: PantopusIcon,
+        _ label: String,
+        identifier: String,
+        action: @escaping @MainActor () -> Void
+    ) -> some View {
+        Button { action() } label: {
+            HStack(spacing: Spacing.s1) {
+                Icon(icon, size: 12, strokeWidth: 2.2, color: viewModel.accent)
+                Text(label)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(viewModel.accent)
+            }
+            .hitArea(vertical: 12)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("scheduling.inviteeManageBooking.\(identifier)")
     }
 
     // MARK: - Token expired

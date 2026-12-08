@@ -275,9 +275,11 @@ public struct ManageBookingResponse: Decodable, Sendable, Hashable {
     public var money: BookingMoneyDTO?
     /// Where it happens, in the server's words: the customer's own address only for the account that booked.
     public var whereText: String?
+    /// The business it is with, for the account that booked to write to.
+    public var business: BookingBusinessDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case booking, actions, payment, eventType, page, money
+        case booking, actions, payment, eventType, page, money, business
         case whereText = "where_text"
     }
 }

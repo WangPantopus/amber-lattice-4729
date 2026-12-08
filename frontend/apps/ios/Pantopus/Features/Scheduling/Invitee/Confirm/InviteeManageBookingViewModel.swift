@@ -32,6 +32,10 @@ final class InviteeManageBookingViewModel {
 
     private(set) var state: State = .loading
     private(set) var response: ManageBookingResponse?
+    /// The chat with the business, once Message opens it.
+    var chat: BookingChat?
+    private(set) var chatError: String?
+    private var isOpeningChat = false
     private(set) var actionInFlight = false
     private(set) var inlineBanner: String?
 
@@ -184,6 +188,27 @@ final class InviteeManageBookingViewModel {
 
     var isBusiness: Bool {
         page?.ownerType?.lowercased() == "business"
+    }
+
+    // MARK: - Message
+
+    /// "Message Marlow & Co.", for the customer's own booking with a business.
+    var messageLabel: String? {
+        guard response?.business?.id?.isEmpty == false else { return nil }
+        return "Message \(response?.business?.name ?? page?.title ?? "them")"
+    }
+
+    /// Opens the customer's own chat with the business, the one its quotes and bills come to.
+    func messageBusiness() async {
+        guard let id = response?.business?.id, !id.isEmpty, !isOpeningChat else { return }
+        isOpeningChat = true
+        defer { isOpeningChat = false }
+        do {
+            let room: CreateDirectChatResponse = try await APIClient.shared.request(ChatEndpoints.createDirectChat(otherUserId: id))
+            chat = BookingChat(personId: id, name: response?.business?.name ?? page?.title ?? "", roomId: room.roomId)
+        } catch {
+            chatError = MoneyErrorBody.message(for: error, fallback: "Couldn't open the chat. Try again.")
+        }
     }
 
     var calendarEvent: BookingCalendarEvent? {

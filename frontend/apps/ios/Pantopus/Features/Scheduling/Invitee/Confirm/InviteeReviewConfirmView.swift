@@ -326,7 +326,7 @@ struct InviteeReviewConfirmView: View {
         ConfirmBanner(
             tone: .error,
             icon: .calendarX,
-            title: "This time was just taken",
+            title: viewModel.slotTakenTitle,
             message: viewModel.slotTakenBannerBody,
             linkLabel: "See other times"
         ) { viewModel.presentSlotTaken() }

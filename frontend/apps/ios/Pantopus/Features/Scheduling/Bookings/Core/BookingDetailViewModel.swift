@@ -348,7 +348,7 @@ extension BookingDetailViewModel {
         guard let guestId, !isOpeningChat else { return }
         let name = booking?.inviteeName ?? "Guest"
         guard let businessId else {
-            chat = BookingChat(guestId: guestId, name: name)
+            chat = BookingChat(personId: guestId, name: name)
             return
         }
         isOpeningChat = true
@@ -358,7 +358,7 @@ extension BookingDetailViewModel {
             let room: CreateDirectChatResponse = try await APIClient.shared.request(
                 ChatEndpoints.createDirectChat(otherUserId: guestId, asBusinessUserId: businessId)
             )
-            chat = BookingChat(guestId: guestId, name: name, asBusiness: .init(roomId: room.roomId, businessId: businessId))
+            chat = BookingChat(personId: guestId, name: name, roomId: room.roomId, asBusinessId: businessId)
         } catch {
             actionError = MoneyErrorBody.message(for: error, fallback: "Couldn't open the chat. Try again.")
         }
