@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.bookings
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
@@ -19,6 +20,7 @@ import app.pantopus.android.ui.screens.scheduling.bookings_extra.NoShowSheetStat
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.NoShowTarget
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -143,11 +145,18 @@ class BookingDetailViewModel
             }
             readJob =
                 viewModelScope.launch {
+                    val writes = async { writesToCustomers() }
                     val result = repo.getBooking(owner, bookingId)
                     if (generation != requestGeneration || actorId() != actor) return@launch
                     when (result) {
                         is NetworkResult.Success -> {
-                            val data = result.data.toDetailData(owner)
+                            val read = result.data.toDetailData(owner)
+                            val data =
+                                read.copy(
+                                    requesterUserId = read.requesterUserId.takeIf { writes.await() },
+                                    assignedName = assignedNames[read.assignedUserId],
+                                )
+                            if (generation != requestGeneration || actorId() != actor) return@launch
                             _state.value = BookingDetailUiState.Loaded(data)
                             nameAssigned(data)
                         }
@@ -167,13 +176,32 @@ class BookingDetailViewModel
                 }
         }
 
+        /** The names already put to who goes to this booking, so one stays where it is when the booking is read again. */
+        private val assignedNames = mutableMapOf<String?, String>()
+
+        /** Whether this person may write to customers as the business; null until it was read. */
+        private var writesAsBusiness: Boolean? = null
+
+        /**
+         * Whether Message is for this person. A business's team member writes as the business, which the server allows
+         * the roles its inbox is for (services/chatBusinessAccess.js), as the side menu reads them for Inbox. Read once;
+         * while it can't be read the button stays, and the server answers.
+         */
+        private suspend fun writesToCustomers(): Boolean {
+            if (businessId.isEmpty()) return true
+            writesAsBusiness?.let { return it }
+            val access = (team?.access(businessId) as? NetworkResult.Success)?.data ?: return true
+            return INBOX_PERMISSIONS.any(access::allows).also { writesAsBusiness = it }
+        }
+
         /** Puts a name to who goes to a business's booking; someone who can't read the team isn't shown one. */
         private suspend fun nameAssigned(data: BookingDetailData) {
             val userId = data.assignedUserId ?: return
-            if (businessId.isEmpty()) return
+            if (businessId.isEmpty() || data.assignedName != null) return
             val members = (team?.members(businessId) as? NetworkResult.Success)?.data?.members.orEmpty()
             val user = members.firstOrNull { it.user?.id == userId }?.user ?: return
             val name = user.name?.takeIf { it.isNotBlank() } ?: user.username ?: return
+            assignedNames[userId] = name
             _state.update { now ->
                 val shown = (now as? BookingDetailUiState.Loaded)?.data?.takeIf { it.id == data.id }
                 if (shown == null) now else BookingDetailUiState.Loaded(shown.copy(assignedName = name))
@@ -383,5 +411,8 @@ class BookingDetailViewModel
 
         private companion object {
             const val OWNER_TOKEN_KEY = "bookingDetailOwnerToken"
+
+            /** Any one of these lets a team member write as the business (NavigationDrawer's Inbox row reads the same). */
+            val INBOX_PERMISSIONS = listOf(BusinessPermission.INBOX_REPLY, "gigs.manage", "gigs.post")
         }
     }

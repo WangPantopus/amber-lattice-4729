@@ -50,7 +50,7 @@ data class BookingDetailData(
     val requesterSub: String,
     /** The number they gave when they booked, as they typed it. */
     val requesterPhone: String? = null,
-    /** Who to message, when they have an account. */
+    /** Who to message, when they have an account and this person may write to them. */
     val requesterUserId: String? = null,
     val location: LocationInfo?,
     val intakeAnswers: List<IntakeAnswer>,

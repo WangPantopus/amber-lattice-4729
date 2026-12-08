@@ -54,8 +54,8 @@ class BookingsInboxViewModel
         /** The search with filters looks through everyone's, so one business's bookings don't offer it. */
         val hasFilters: Boolean get() = business == null
 
-        /** Whether the person may approve and decline the business's bookings: the server refuses anyone else. */
-        private var runsBookings = false
+        /** The businesses whose bookings the person may approve and decline, by id: the server refuses anyone else. */
+        private val runsBookings = mutableMapOf<String, Boolean>()
 
         private val _scope = MutableStateFlow(if (business == null) ScopeId.All else ScopeId.Business)
         val scope: StateFlow<ScopeId> = _scope.asStateFlow()
@@ -230,7 +230,7 @@ class BookingsInboxViewModel
             var anyFailure = false
             var anySuccess = false
             // Only what waits for a yes has Approve and Decline on it.
-            val access = viewModelScope.async { if (viewingPending) readRunsBookings() }
+            val access = viewModelScope.async { if (viewingPending) readRunsBookings(active) }
 
             active.forEach { ctx ->
                 val namesDeferred = viewModelScope.async { repo.getEventTypes(ctx.owner) }
@@ -290,11 +290,23 @@ class BookingsInboxViewModel
 
         private fun stillWaits(booking: BookingDto): Boolean = booking.id !in answering
 
-        /** As the side menu reads a business: its owner holds every permission. A failed read keeps what was known. */
-        private suspend fun readRunsBookings() {
-            val businessId = business?.businessUserId ?: return
-            (team?.access(businessId) as? NetworkResult.Success)?.let { runsBookings = it.data.allows(BOOKINGS_MANAGE) }
+        /**
+         * As the side menu reads a business: its owner holds every permission. Each business whose bookings show is read,
+         * in the list of everyone's too. A failed read keeps what was known.
+         */
+        private suspend fun readRunsBookings(shown: List<OwnerContext>) {
+            val reads =
+                shown.mapNotNull { (it.owner as? SchedulingOwner.Business)?.businessUserId }.distinct().map { businessId ->
+                    businessId to viewModelScope.async { team?.access(businessId) }
+                }
+            reads.forEach { (businessId, read) ->
+                (read.await() as? NetworkResult.Success)?.let { runsBookings[businessId] = it.data.allows(BOOKINGS_MANAGE) }
+            }
         }
+
+        /** A person's or a home's request is theirs to answer; a business's is for who runs its bookings. */
+        private fun mayAnswer(ctx: OwnerContext): Boolean =
+            (ctx.owner as? SchedulingOwner.Business)?.let { runsBookings[it.businessUserId] == true } ?: true
 
         // ─── Section building ────────────────────────────────────────────────
 
@@ -307,7 +319,7 @@ class BookingsInboxViewModel
                             id = "pending",
                             header = "Needs your approval",
                             dot = true,
-                            rows = rows.map { (b, ctx) -> b.toRowUi(ctx, quickApprove = business == null || runsBookings) },
+                            rows = rows.map { (b, ctx) -> b.toRowUi(ctx, quickApprove = mayAnswer(ctx)) },
                         ),
                     )
                 BookingSegment.Past ->
