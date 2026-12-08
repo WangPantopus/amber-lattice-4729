@@ -162,7 +162,7 @@ private fun QuoteTitle(card: BusinessQuoteCardDto) {
     }
 }
 
-/** The total, what it was before, and the state's pill, which drops below the price when large text needs the room. */
+/** The total, what it was before, and the state's pill across from it, or below when large text needs the room. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun QuotePrice(
@@ -171,30 +171,32 @@ internal fun QuotePrice(
 ) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
-        card.totalText?.takeIf { it.isNotBlank() }?.let {
+        Row(
+            modifier = Modifier.align(Alignment.CenterVertically),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        ) {
             Text(
-                text = it,
+                text = card.totalText.orEmpty(),
                 // Two big prices one above the other wouldn't say which is real.
                 fontSize = if (card.standing) 24.sp else 15.sp,
                 fontWeight = if (card.standing) FontWeight.Bold else FontWeight.Normal,
                 color = if (card.standing) PantopusColors.appText else PantopusColors.appTextSecondary,
-                modifier = Modifier.align(Alignment.CenterVertically).testTag("$tagPrefix.amount"),
+                modifier = Modifier.testTag("$tagPrefix.amount"),
             )
-        }
-        card.previousTotalText?.takeIf { it.isNotBlank() && card.standing }?.let { before ->
-            Text(
-                text = before,
-                fontSize = 14.sp,
-                color = PantopusColors.appTextSecondary,
-                textDecoration = TextDecoration.LineThrough,
-                modifier =
-                    Modifier
-                        .align(Alignment.CenterVertically)
-                        .semantics { contentDescription = "was $before" },
-            )
+            // What it was matters while there's still a choice to make.
+            card.previousTotalText?.takeIf { it.isNotBlank() && card.state == "sent" }?.let { before ->
+                Text(
+                    text = before,
+                    fontSize = 14.sp,
+                    color = PantopusColors.appTextSecondary,
+                    textDecoration = TextDecoration.LineThrough,
+                    modifier = Modifier.semantics { contentDescription = "was $before" },
+                )
+            }
         }
         card.label?.takeIf { it.isNotBlank() }?.let {
             StatusChip(

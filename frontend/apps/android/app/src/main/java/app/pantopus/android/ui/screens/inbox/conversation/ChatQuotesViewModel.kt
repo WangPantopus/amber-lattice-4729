@@ -93,7 +93,11 @@ class ChatQuotesViewModel
         init {
             viewModelScope.launch {
                 quotes.cards.collect { card ->
-                    _detail.update { open -> open?.takeIf { it.card.id == card.id }?.copy(card = card) ?: open }
+                    val open = _detail.value ?: return@collect
+                    if (open.card.id != card.id || open.card == card) return@collect
+                    _detail.value = open.copy(card = card)
+                    // The rows under its lines moved on with it ("Deposit now" is "Deposit paid").
+                    readDetail(card.id)
                 }
             }
         }

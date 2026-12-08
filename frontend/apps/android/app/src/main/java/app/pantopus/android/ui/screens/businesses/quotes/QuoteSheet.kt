@@ -280,6 +280,7 @@ private fun NoteField(
             onValueChange = viewModel::setNote,
             modifier = fill,
             fieldTestTag = "quoteSheet.note.field",
+            minLines = 2,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
     }

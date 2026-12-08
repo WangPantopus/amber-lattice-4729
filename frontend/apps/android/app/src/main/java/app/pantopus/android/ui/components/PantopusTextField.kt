@@ -62,6 +62,7 @@ sealed interface PantopusFieldState {
  * @param state Validation state.
  * @param isSecure True renders as a password field.
  * @param keyboardType Hint for the soft keyboard.
+ * @param minLines More than one makes it a box for a few sentences, which grows with them.
  */
 @Composable
 fun PantopusTextField(
@@ -79,6 +80,7 @@ fun PantopusTextField(
     containerColor: Color = PantopusColors.appSurface,
     keyboardOptions: KeyboardOptions = KeyboardOptions(keyboardType = keyboardType),
     enabled: Boolean = true,
+    minLines: Int = 1,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -135,7 +137,7 @@ fun PantopusTextField(
                         width = if (isFocused) 2.dp else 1.dp,
                         color = border,
                         shape = RoundedCornerShape(Radii.md),
-                    ).padding(horizontal = Spacing.s3),
+                    ).padding(horizontal = Spacing.s3, vertical = if (minLines > 1) Spacing.s2 else Spacing.s0),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
@@ -145,7 +147,8 @@ fun PantopusTextField(
                 enabled = enabled,
                 textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
                 cursorBrush = SolidColor(PantopusColors.primary600),
-                singleLine = true,
+                singleLine = minLines == 1,
+                minLines = minLines,
                 interactionSource = interactionSource,
                 visualTransformation =
                     if (isSecure) PasswordVisualTransformation() else VisualTransformation.None,
