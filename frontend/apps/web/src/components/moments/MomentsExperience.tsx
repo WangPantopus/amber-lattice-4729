@@ -383,7 +383,7 @@ function Board({ account }: { account: string }) {
   const focused = focus ? pins.filter((r) => focus.rings.includes(r.id)) : pins;
   const mine = useQuery({
     queryKey: ['moments', 'mine', account],
-    queryFn: moments.mine,
+    queryFn: () => moments.mine(),
     staleTime: 15000,
     refetchInterval: 30000,
     retry: false,
