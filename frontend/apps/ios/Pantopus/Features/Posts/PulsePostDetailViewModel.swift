@@ -255,7 +255,8 @@ public final class PulsePostDetailViewModel {
     public var businessReplyRefusal: String? {
         guard let business = selectedReplyBusiness else { return nil }
         if replyTarget != nil {
-            return business.canReplyFollowup ? nil : "\(business.name) can't follow up here."
+            // Under a comment: a follow-up in its own thread, or its first reply here (one that mentions it, say).
+            return business.canReplyFollowup || business.canReply ? nil : "\(business.name) can't follow up here."
         }
         if business.canReply { return nil }
         return business.alreadyReplied
@@ -264,6 +265,14 @@ public final class PulsePostDetailViewModel {
     }
 
     public func loadBusinessReplyOptions() async {
+        // Most people are on no business's team: only someone who is asks which of their businesses may reply here.
+        // Their teams are the copy kept on the phone (asked for again once it is old), not a request with every post.
+        let teams = try? await ScreenStore.store(for: client).load(
+            BusinessesEndpoints.myBusinesses(),
+            as: MyBusinessesResponse.self,
+            kind: .you
+        )
+        if let teams, teams.value.businesses.isEmpty { return }
         do {
             let reply: BusinessReplyOptionsResponse = try await client.request(
                 PostsEndpoints.businessReplyOptions(postId: postId)
