@@ -85,4 +85,18 @@ async function moneyFor(bookings, viewer) {
   return out;
 }
 
-module.exports = { moneyFor, priceOf };
+/**
+ * What cancelling a booking gives its customer, said to the business before it does ("Priya gets $60.00 back."). Null
+ * when no money is involved, or the booking can no longer be cancelled.
+ */
+async function cancelText(booking) {
+  if (booking.owner_type !== 'business' || !booking.payment_id || !['pending', 'confirmed'].includes(booking.status)) return null;
+  const { data: payment, error } = await supabaseAdmin.from('Payment').select('amount_total, refunded_amount, payment_status').eq('id', booking.payment_id).maybeSingle();
+  if (error || !payment) return null;
+  const who = String(booking.invitee_name || '').trim().split(/\s+/)[0] || 'The customer';
+  if (HELD.has(payment.payment_status)) return `${who}'s card won't be charged.`;
+  const back = payment.amount_total - (payment.refunded_amount || 0);
+  return CHARGED.has(payment.payment_status) && back > 0 ? `${who} gets ${money(back)} back.` : null;
+}
+
+module.exports = { moneyFor, priceOf, cancelText };

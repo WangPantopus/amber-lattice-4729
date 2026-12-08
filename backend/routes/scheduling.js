@@ -26,7 +26,7 @@ const { hostBookingLink } = require('../services/scheduling/bookingNotifyService
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
-const { moneyFor } = require('../services/scheduling/bookingMoney');
+const { moneyFor, cancelText } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
@@ -713,15 +713,16 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     });
   }
   const business = booking.owner_type === 'business' && schedulingOn();
-  const [{ data: attendees }, { data: et }, money, canChange] = await Promise.all([
+  const [{ data: attendees }, { data: et }, money, canChange, cancelling] = await Promise.all([
     supabaseAdmin.from('BookingAttendee').select('*').eq('booking_id', booking.id),
     supabaseAdmin.from('EventType').select('id, name, location_mode').eq('id', booking.event_type_id).maybeSingle(),
     business ? moneyFor([booking], 'business') : null,
     business ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : false,
+    business ? cancelText(booking) : null,
   ]);
   res.json({
     booking, attendees: attendees || [], eventType: et || null,
-    ...(business ? { money: money.get(booking.id) || null, actions: bookingActions(booking, canChange) } : {}),
+    ...(business ? { money: money.get(booking.id) || null, actions: bookingActions(booking, canChange), cancel_text: canChange ? cancelling : null } : {}),
   });
 }));
 
