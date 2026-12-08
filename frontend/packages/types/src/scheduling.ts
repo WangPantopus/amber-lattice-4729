@@ -704,6 +704,8 @@ export interface BookingManageView {
   money?: BookingMoney | null;
   /** A business's booking: where it is; the customer's own address only for them, signed in. */
   where_text?: string | null;
+  /** The business, for the customer who booked it, signed in, to write to. */
+  business?: { id: string; name: string } | null;
   cancellation_payment?: {
     status:
       | "pending"
