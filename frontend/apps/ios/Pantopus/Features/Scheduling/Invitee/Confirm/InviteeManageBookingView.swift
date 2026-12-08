@@ -151,7 +151,6 @@ struct InviteeManageBookingView: View {
 
     private enum ActionTone { case neutral, destructive }
 
-    // swiftlint:disable:next function_parameter_count
     private func actionButton(
         icon: PantopusIcon,
         label: String,
