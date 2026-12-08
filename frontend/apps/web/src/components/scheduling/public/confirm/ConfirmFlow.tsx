@@ -23,7 +23,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import clsx from "clsx";
-import { publicBooking } from "@pantopus/api";
+import { getAuthToken, publicBooking } from "@pantopus/api";
 import type {
   BookingSlot,
   PublicPageView,
@@ -41,6 +41,8 @@ import {
   TimezoneSelector,
 } from "@/components/scheduling";
 import { webFeatureFlags } from "@/lib/featureFlags";
+import { authPageHref } from "@/lib/auth-utils";
+import { useMe } from "@/lib/me";
 import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
 import CheckoutPanel from "./CheckoutPanel";
 import IntakeForm from "./IntakeForm";
@@ -123,6 +125,13 @@ export default function ConfirmFlow({
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [manageToken, setManageToken] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // They took too long to pay and the time was let go: the server's sentence about it (and about the card).
+  const [letGo, setLetGo] = useState<string | null>(null);
+  // Known after mount (the server renders this page signed out).
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => { setSignedIn(getAuthToken() !== null); }, []);
+  const me = useMe({ enabled: signedIn === true }).data;
+  const [someoneElse, setSomeoneElse] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(HOLD_SECONDS);
 
   const holdExpired = secondsLeft <= 0;
@@ -166,6 +175,40 @@ export default function ConfirmFlow({
   const onAnswer = useCallback((key: string, value: AnswerValue) => {
     setValues((v) => ({ ...v, answers: { ...v.answers, [key]: value } }));
   }, []);
+
+  // Someone signed in books as themselves: the booking is theirs (My bookings) only under the account's own email.
+  const accountName = [me?.firstName, me?.lastName].filter(Boolean).join(" ");
+  useEffect(() => {
+    if (!me?.email || someoneElse) return;
+    setValues((v) => (v.email ? v : {
+      ...v,
+      firstName: v.firstName || me.firstName || "",
+      lastName: v.lastName || me.lastName || "",
+      email: me.email,
+      phone: v.phone || me.phoneNumber || "",
+    }));
+  }, [me, someoneElse]);
+  const bookingAs = Boolean(me?.email && me.firstName && me.lastName && !someoneElse && values.email === me.email);
+  // Paying to book needs an account: the money, and any refund, belong to someone.
+  const mustSignIn = paidEnabled && signedIn === false;
+  const signIn = () =>
+    router.push(authPageHref("/login", `${window.location.pathname}${window.location.search}`));
+
+  // Stripe has the card; the server says whether the booking is paid.
+  const confirmPaid = async () => {
+    if (!manageToken) return;
+    try {
+      await publicBooking.confirmBookingPayment(manageToken);
+    } catch (err) {
+      const code = (err as { data?: { error?: string } } | null)?.data?.error;
+      if (code === "BOOKING_CLOSED") {
+        setLetGo(decodeError(err).message);
+        return;
+      }
+      throw new Error(decodeError(err).message);
+    }
+    router.push(`${buildBookingManagePath(manageToken)}/confirmed`);
+  };
 
   const goBackToPicker = () =>
     router.push(buildBookingEventPath(slug, eventTypeSlug));
@@ -346,6 +389,22 @@ export default function ConfirmFlow({
       </div>
 
       <div className="space-y-3.5 px-4 py-4 pb-28">
+        {letGo && (
+          <div className="rounded-xl border border-app-warning-light bg-app-warning-bg px-3 py-3" role="alert">
+            <p className="text-sm font-bold text-app-warning">This time was let go</p>
+            <p className="mt-0.5 text-xs leading-4 text-app-warning">{letGo}</p>
+            <button type="button" onClick={goBackToPicker} className={clsx("mt-2.5 rounded-lg px-4 py-2 text-sm font-semibold", tk.bg, tk.textOn)}>Pick a time again</button>
+          </div>
+        )}
+
+        {mustSignIn && (
+          <div className="rounded-xl border border-app-border bg-app-surface px-4 py-4 text-center" data-testid="booking-sign-in">
+            <p className="text-sm font-semibold text-app-text">Sign in to book</p>
+            <p className="mt-1 text-xs text-app-text-secondary">This one is paid by card, so it needs your account.</p>
+            <button type="button" onClick={signIn} className={clsx("mt-3 h-10 w-full rounded-lg text-sm font-semibold", tk.bg, tk.textOn)}>Sign in</button>
+          </div>
+        )}
+
         {holdExpired && (
           <div className="flex items-start gap-2.5 rounded-xl border border-app-warning-light bg-app-warning-bg px-3 py-3">
             <ClockAlert
@@ -405,11 +464,11 @@ export default function ConfirmFlow({
           dimmed={holdExpired}
         />
 
-        {step === "details" && !holdExpired && (
+        {step === "details" && !holdExpired && !mustSignIn && (
           <HoldRow secondsLeft={secondsLeft} />
         )}
 
-        {step === "details" && (
+        {step === "details" && !mustSignIn && (
           <div
             className={clsx(holdExpired && "pointer-events-none opacity-50")}
           >
@@ -420,6 +479,12 @@ export default function ConfirmFlow({
               onPatch={onPatch}
               onAnswer={onAnswer}
               disabled={holdExpired || submitting}
+              isPrefilled={bookingAs}
+              prefilledName={accountName}
+              prefilledEmail={me?.email}
+              accentText={tk.text}
+              // Paid bookings stay the account's own.
+              onSwitchAccount={paidEnabled ? undefined : () => { setSomeoneElse(true); setValues((v) => ({ ...v, firstName: "", lastName: "", email: "" })); }}
             />
           </div>
         )}
@@ -453,22 +518,19 @@ export default function ConfirmFlow({
           </>
         )}
 
-        {step === "payment" && clientSecret && (
+        {step === "payment" && clientSecret && !letGo && (
           <CheckoutPanel
             clientSecret={clientSecret}
             payLabel={reviewCtaLabel(eventType, true)}
             pillar={pillar}
-            onPaid={() => {
-              if (manageToken) {
-                router.push(`${buildBookingManagePath(manageToken)}/confirmed`);
-              }
-            }}
+            onPaid={confirmPaid}
+            returnUrl={`${window.location.origin}${buildBookingManagePath(manageToken ?? "")}/confirmed?payment=complete`}
           />
         )}
       </div>
 
       {/* Sticky CTA — hidden on the payment step (CheckoutPanel owns its button) */}
-      {step !== "payment" && (
+      {step !== "payment" && !mustSignIn && (
         <div className="sticky bottom-[var(--fab-lift,0px)] border-t border-app-border bg-app-surface/95 px-4 py-3 pb-5 backdrop-blur">
           {submitting ? (
             <div className="flex h-12 w-full items-center justify-center rounded-xl bg-app-surface-sunken text-[13px] font-semibold text-app-text-muted">

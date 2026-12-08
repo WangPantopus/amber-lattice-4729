@@ -55,6 +55,7 @@ import {
 } from "@/components/scheduling";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
+import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { formatSlotRange, isPastBooking } from "./confirmUtils";
 import {
@@ -394,6 +395,8 @@ export default function ManageBookingPanel({ token }: { token: string }) {
           dimmed={isPast || isCancelled}
           struck={isCancelled}
         />
+
+        {view.money && <BookingMoneyLine money={view.money} canPay />}
 
         {isCancelled ? (
           <div className="flex items-start gap-2.5 rounded-xl border border-app-error-light bg-app-error-bg px-3.5 py-3">

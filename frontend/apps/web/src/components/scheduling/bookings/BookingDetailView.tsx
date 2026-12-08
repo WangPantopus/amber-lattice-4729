@@ -43,6 +43,7 @@ import {
   inviteeDisplay,
 } from "./format";
 import { isPast } from "./bookingActions";
+import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 
 const LOCATION: Record<
   EventTypeLocationMode,
@@ -136,7 +137,7 @@ export default function BookingDetailView({
         </Banner>
       )}
       {/* Dedicated Refund card for cancelled bookings (design Frame 4) */}
-      {booking.status === "cancelled" && booking.refund_issued && (
+      {booking.status === "cancelled" && booking.refund_issued && !detail.money && (
         <SectionCard overline="Refund" icon={Receipt} accentClass="text-app-text-muted">
           <div className="flex items-center justify-between">
             <span className="text-sm text-app-text-secondary">
@@ -164,6 +165,8 @@ export default function BookingDetailView({
           {booking.no_show_fee_applied ? " · no-show fee applied" : ""}
         </Banner>
       )}
+
+      {detail.money && <BookingMoneyLine money={detail.money} />}
 
       {/* Requester */}
       <SectionCard overline="Requester" icon={User} accentClass={tk.text}>

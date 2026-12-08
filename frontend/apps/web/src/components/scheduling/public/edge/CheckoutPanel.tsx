@@ -20,7 +20,7 @@ function CheckoutInner({
   onError,
 }: {
   payLabel: string;
-  onPaid: () => void;
+  onPaid: () => void | Promise<void>;
   onError: (message: string) => void;
 }) {
   const stripe = useStripe();
@@ -42,9 +42,11 @@ function CheckoutInner({
       if (
         paymentIntent &&
         (paymentIntent.status === "succeeded" ||
-          paymentIntent.status === "processing")
+          paymentIntent.status === "processing" ||
+          // The card is held until the business approves.
+          paymentIntent.status === "requires_capture")
       ) {
-        onPaid();
+        await onPaid();
       } else {
         onError("Your payment didn’t go through. Try another card.");
       }
@@ -83,7 +85,7 @@ export default function CheckoutPanel({
 }: {
   clientSecret: string;
   payLabel?: string;
-  onPaid: () => void;
+  onPaid: () => void | Promise<void>;
   onError: (message: string) => void;
 }) {
   return (

@@ -19,6 +19,7 @@ import {
   Link2,
   MessageCircle,
   MoreVertical,
+  Receipt,
   RotateCcw,
   Send,
   TriangleAlert,
@@ -30,7 +31,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import clsx from "clsx";
 import * as api from "@pantopus/api";
-import type { BookingDetail } from "@pantopus/types";
+import type { BookingActions, BookingDetail } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
@@ -54,6 +55,7 @@ import {
 import { isPast } from "@/components/scheduling/bookings/bookingActions";
 import { viewerTz } from "@/components/scheduling/bookings/format";
 import { fetchMe } from "@/lib/me";
+import { requestId } from "@/components/money/money";
 
 type Sheet = null | "approve" | "reschedule" | "cancel" | "followUp";
 
@@ -193,6 +195,42 @@ export default function BookingDetailPage() {
     }
   };
 
+  // "Collect $160.00": an ordinary invoice for what's left. One id, so a second press is the same bill.
+  const collectId = useRef<string | null>(null);
+  const collect = async () => {
+    if (!detail || detail.participant || !detail.money) return;
+    setMenuOpen(false);
+    const ok = await confirmStore.open({
+      title: `Collect ${detail.money.balance_text}?`,
+      description: `${detail.booking.invitee_name || "The customer"} gets a bill to pay by card.`,
+      confirmLabel: "Send the bill",
+      cancelLabel: "Not yet",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api.scheduling.collectBookingBalance(id, (collectId.current ??= requestId()), owner);
+      toast.success("Bill sent.");
+      refetch();
+    } catch (err) {
+      toast.error(decodeError(err).message);
+      setBusy(false);
+    }
+  };
+
+  const complete = async () => {
+    setMenuOpen(false);
+    setBusy(true);
+    try {
+      await api.scheduling.completeBooking(id, owner);
+      toast.success("Marked as done.");
+      refetch();
+    } catch (err) {
+      toast.error(decodeError(err).message);
+      setBusy(false);
+    }
+  };
+
   const nudge = async () => {
     setMenuOpen(false);
     setBusy(true);
@@ -211,6 +249,14 @@ export default function BookingDetailPage() {
     ? `mailto:${booking.invitee_email}`
     : null;
 
+  // What this person may do now: the server's answer, or the status alone from a server that doesn't say.
+  const serverActions = detail && !detail.participant ? detail.actions : undefined;
+  const may = (action: keyof BookingActions, otherwise: boolean) =>
+    serverActions ? Boolean(serverActions[action]) : otherwise;
+  const balance = detail && !detail.participant ? detail.money : null;
+  const canCollect = may("collect_balance", false) && Boolean(balance);
+  const canComplete = may("complete", false);
+
   const menuItems: Array<{
     label: string;
     icon: LucideIcon;
@@ -219,7 +265,13 @@ export default function BookingDetailPage() {
   }> = [];
   if (booking) {
     const s = booking.status;
-    if (s === "pending") {
+    if (canCollect && balance) {
+      menuItems.push({ label: `Collect ${balance.balance_text}`, icon: Receipt, onClick: () => void collect() });
+    }
+    if (canComplete) {
+      menuItems.push({ label: "Mark as done", icon: Check, onClick: () => void complete() });
+    }
+    if (s === "pending" && may("approve", true)) {
       menuItems.push({
         label: "Approve",
         icon: Check,
@@ -232,12 +284,14 @@ export default function BookingDetailPage() {
         onClick: () => openApprove("decline"),
       });
     } else if (s === "confirmed" && !elapsed) {
-      menuItems.push({
-        label: "Reschedule",
-        icon: CalendarClock,
-        onClick: () => openSheet("reschedule"),
-      });
-      if (canReassign(owner)) {
+      if (may("reschedule", true)) {
+        menuItems.push({
+          label: "Reschedule",
+          icon: CalendarClock,
+          onClick: () => openSheet("reschedule"),
+        });
+      }
+      if (canReassign(owner) && may("reassign", true)) {
         menuItems.push({
           label: "Reassign",
           icon: UserCheck,
@@ -245,19 +299,23 @@ export default function BookingDetailPage() {
         });
       }
       menuItems.push({ label: "Send a nudge", icon: Bell, onClick: nudge });
-      menuItems.push({
-        label: "Cancel booking",
-        icon: XCircle,
-        danger: true,
-        onClick: () => openSheet("cancel"),
-      });
+      if (may("cancel", true)) {
+        menuItems.push({
+          label: "Cancel booking",
+          icon: XCircle,
+          danger: true,
+          onClick: () => openSheet("cancel"),
+        });
+      }
     } else if (s === "confirmed" && elapsed) {
-      menuItems.push({
-        label: "Mark no-show",
-        icon: UserX,
-        danger: true,
-        onClick: markNoShow,
-      });
+      if (may("no_show", true)) {
+        menuItems.push({
+          label: "Mark no-show",
+          icon: UserX,
+          danger: true,
+          onClick: markNoShow,
+        });
+      }
       menuItems.push({ label: "Send a nudge", icon: Bell, onClick: nudge });
     } else if (s === "completed") {
       menuItems.push({ label: "Send a nudge", icon: Bell, onClick: nudge });
@@ -370,7 +428,7 @@ export default function BookingDetailPage() {
 
           {/* Sticky action dock */}
           <Dock>
-            {booking.status === "pending" && (
+            {booking.status === "pending" && may("approve", true) && (
               <>
                 <DockButton
                   tone="ghost-danger"
@@ -393,14 +451,14 @@ export default function BookingDetailPage() {
             {booking.status === "confirmed" &&
               !elapsed && (
                 <>
-                  <DockButton
+                  {may("reschedule", true) && <DockButton
                     tone={messageHref ? "ghost" : "primary"}
                     pillar={pillar}
                     onClick={() => openSheet("reschedule")}
                   >
                     <CalendarClock className="h-4 w-4" aria-hidden />
                     Reschedule
-                  </DockButton>
+                  </DockButton>}
                   {messageHref && (
                     <DockLink tone="primary" pillar={pillar} href={messageHref}>
                       <MessageCircle className="h-4 w-4" aria-hidden />
@@ -419,14 +477,24 @@ export default function BookingDetailPage() {
                       Message
                     </DockLink>
                   )}
-                  <DockButton
+                  {canCollect && balance ? (
+                    <DockButton tone="primary" pillar={pillar} onClick={() => void collect()}>
+                      <Receipt className="h-4 w-4" aria-hidden />
+                      Collect {balance.balance_text}
+                    </DockButton>
+                  ) : canComplete ? (
+                    <DockButton tone="primary" pillar={pillar} onClick={() => void complete()}>
+                      <Check className="h-4 w-4" aria-hidden />
+                      Mark as done
+                    </DockButton>
+                  ) : may("no_show", true) && <DockButton
                     tone="primary"
                     pillar={pillar}
                     onClick={markNoShow}
                   >
                     <UserX className="h-4 w-4" aria-hidden />
                     Mark no-show
-                  </DockButton>
+                  </DockButton>}
                 </>
               )}
 
@@ -437,10 +505,17 @@ export default function BookingDetailPage() {
                   <RotateCcw className="h-4 w-4" aria-hidden />
                   Rebook
                 </DockButton>
-                <DockButton tone="primary" pillar={pillar} onClick={() => setSheet("followUp")}>
-                  <Send className="h-4 w-4" aria-hidden />
-                  Follow up
-                </DockButton>
+                {canCollect && balance ? (
+                  <DockButton tone="primary" pillar={pillar} onClick={() => void collect()}>
+                    <Receipt className="h-4 w-4" aria-hidden />
+                    Collect {balance.balance_text}
+                  </DockButton>
+                ) : (
+                  <DockButton tone="primary" pillar={pillar} onClick={() => setSheet("followUp")}>
+                    <Send className="h-4 w-4" aria-hidden />
+                    Follow up
+                  </DockButton>
+                )}
               </>
             )}
 
@@ -515,6 +590,7 @@ export default function BookingDetailPage() {
             owner={owner}
             pillar={pillar}
             paid={paid}
+            cancelText={detail.cancel_text}
             onDone={refetch}
           />
         </>

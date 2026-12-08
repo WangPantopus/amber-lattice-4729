@@ -178,9 +178,18 @@ export function buildBookingInput(
 
 export type PriceMode = "free" | "full" | "deposit";
 
-export function priceMode(
-  et: Pick<PublicEventType, "price_cents" | "deposit_cents">,
-): PriceMode {
+type Priced = Pick<PublicEventType, "price_cents" | "deposit_cents"> &
+  Partial<Pick<PublicEventType, "pay_now_cents" | "pay_now_text" | "balance_cents" | "balance_text">>;
+
+/**
+ * What booking costs now. The server says (`pay_now_cents`: null when nothing is paid online, though the visit has a
+ * price); the price and deposit are read only from a server that doesn't.
+ */
+export function priceMode(et: Priced): PriceMode {
+  if (et.pay_now_cents !== undefined) {
+    if (!et.pay_now_cents) return "free";
+    return et.balance_cents ? "deposit" : "full";
+  }
   const price = et.price_cents ?? 0;
   if (price <= 0) return "free";
   const deposit = et.deposit_cents ?? 0;
@@ -219,11 +228,21 @@ export function formatCents(cents: number, currency = "usd"): string {
 
 /** Primary CTA label for the review step. */
 export function reviewCtaLabel(
-  et: Pick<PublicEventType, "price_cents" | "deposit_cents" | "currency">,
+  et: Priced & Pick<PublicEventType, "currency">,
   paidEnabled: boolean,
 ): string {
   if (!paidEnabled || priceMode(et) === "free") return "Confirm booking";
-  return `Pay ${formatCents(dueNowCents(et), et.currency)} & book`;
+  return `Pay ${payNowText(et)} & book`;
+}
+
+/** "$60.00": what is paid to book. */
+export function payNowText(et: Priced & Pick<PublicEventType, "currency">): string {
+  return et.pay_now_text || formatCents(dueNowCents(et), et.currency);
+}
+
+/** "$160.00": what is left for the visit. */
+export function balanceText(et: Priced & Pick<PublicEventType, "currency">): string {
+  return et.balance_text || formatCents(balanceCents(et), et.currency);
 }
 
 // ─── Time + timezone formatting ─────────────────────────────────────────────

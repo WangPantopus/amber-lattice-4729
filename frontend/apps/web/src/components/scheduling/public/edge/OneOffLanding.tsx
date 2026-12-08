@@ -22,9 +22,11 @@ import {
   decodeError,
   asSlotConflict,
   type Pillar,
+  UnavailableView,
 } from "@/components/scheduling";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import ConflictView from "./ConflictView";
+import { payNowText, priceMode } from "../confirm/confirmUtils";
 import StateRouter from "./StateRouter";
 import AddToCalendarPanel from "./AddToCalendarPanel";
 import CheckoutPanel from "./CheckoutPanel";
@@ -35,7 +37,6 @@ import {
   formatRange,
   formatTime,
   locationIcon,
-  money,
   viewerTimezone,
 } from "./edgeUtils";
 
@@ -74,7 +75,7 @@ export default function OneOffLanding({
   const [payError, setPayError] = useState<string | null>(null);
 
   const LocationIcon = locationIcon(eventType.location_mode);
-  const priced = eventType.price_cents > 0;
+  const priced = priceMode(eventType) !== "free";
   const paidEnabled = webFeatureFlags.schedulingPaid;
 
   const fetchSlots = useMemo(
@@ -135,6 +136,13 @@ export default function OneOffLanding({
     create(picked);
   };
 
+  // Paying to book has its own switch: until it is on, nobody holds a time here that they can't pay for.
+  if (priced && !paidEnabled) {
+    return (
+      <UnavailableView title="This can't be booked here yet" message="Ask your host for a time instead." pillar={pillar} />
+    );
+  }
+
   if (step === "used") {
     return (
       <StateRouter
@@ -190,14 +198,14 @@ export default function OneOffLanding({
           Complete your payment
         </h1>
         <p className="mt-1 text-sm text-app-text-muted">
-          {eventType.name} · {money(eventType.price_cents, eventType.currency)}
+          {eventType.name} · {payNowText(eventType)}
         </p>
         {payError ? (
           <div className="mt-4">
             <PaymentRetryPanel
               state="declined"
               reason={payError}
-              amountCents={eventType.price_cents}
+              amountCents={eventType.pay_now_cents ?? eventType.price_cents}
               currency={eventType.currency}
               timeLabel={formatTime(created.slot.start, tz)}
               onRetry={() => setPayError(null)}
@@ -212,8 +220,16 @@ export default function OneOffLanding({
           <div className="mt-4">
             <CheckoutPanel
               clientSecret={created.clientSecret}
-              payLabel={`Pay ${money(eventType.price_cents, eventType.currency)}`}
-              onPaid={() => setStep("success")}
+              payLabel={`Pay ${payNowText(eventType)}`}
+              // Stripe has the card; the server says whether it's paid.
+              onPaid={async () => {
+                try {
+                  await publicBooking.confirmBookingPayment(created.manageToken);
+                  setStep("success");
+                } catch (err) {
+                  setPayError(decodeError(err).message);
+                }
+              }}
               onError={(m) => setPayError(m)}
             />
           </div>

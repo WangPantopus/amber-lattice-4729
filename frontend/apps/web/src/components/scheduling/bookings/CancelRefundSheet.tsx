@@ -43,6 +43,7 @@ export default function CancelRefundSheet({
   eventName,
   owner,
   paid,
+  cancelText,
   onDone,
 }: {
   open: boolean;
@@ -52,6 +53,8 @@ export default function CancelRefundSheet({
   owner: SchedulingOwnerRef;
   pillar?: Pillar;
   paid: boolean;
+  /** What the customer gets back, in the server's words; undefined from a server that doesn't say. */
+  cancelText?: string | null;
   onDone: () => void;
 }) {
   const tz = viewerTz();
@@ -95,7 +98,7 @@ export default function CancelRefundSheet({
     }
   }, [open]);
 
-  const confirmLabel = refundable ? "Cancel & refund" : "Cancel booking";
+  const confirmLabel = cancelText === undefined && refundable ? "Cancel & refund" : "Cancel booking";
 
   const submit = async () => {
     setSubmitting(true);
@@ -230,7 +233,11 @@ export default function CancelRefundSheet({
           />
 
           {/* Refund section — full UI (paid card path) */}
-          {refundable && !refundFailed && (
+          {cancelText && !refundFailed && (
+            <p className="rounded-xl border border-app-border bg-app-surface px-3 py-2.5 text-sm text-app-text" data-testid="booking-cancel-text">{cancelText}</p>
+          )}
+          {/* The server says what goes back: there is nothing to choose. */}
+          {refundable && !refundFailed && cancelText === undefined && (
             <div className="rounded-2xl border border-app-border bg-app-surface p-3">
               <div className="mb-2.5 flex items-center gap-1.5">
                 <Receipt

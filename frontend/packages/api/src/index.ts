@@ -79,6 +79,7 @@ export * as plans from './endpoints/plans';
 export * as businesses from './endpoints/businesses';       // Business profiles
 export * as businessMoney from './endpoints/businessMoney'; // Invoices, pay-links, counter QR, refunds, statement, customers (Wave A)
 export * as money from './endpoints/money'; // The request card in a chat, "To pay", money between two people (money loop)
+export * as serviceBooking from './endpoints/serviceBooking'; // "Book online" on a business's service (Wave C)
 export * as businessIam from './endpoints/businessIam';     // Business IAM
 export * as wallet from './endpoints/wallet';               // Wallet/balance
 export * as relationships from './endpoints/relationships'; // Trust graph (connections)

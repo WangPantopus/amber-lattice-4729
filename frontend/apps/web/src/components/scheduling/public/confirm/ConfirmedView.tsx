@@ -19,7 +19,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import clsx from "clsx";
-import { publicBooking } from "@pantopus/api";
+import { getAuthToken, publicBooking } from "@pantopus/api";
 import type { BookingManageView } from "@pantopus/types";
 import { buildBookingManagePath } from "@pantopus/utils";
 import {
@@ -32,6 +32,7 @@ import {
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import { getPaymentStatusLabel } from "@/components/payments/PaymentStatusBadge";
 import { authPageHref } from "@/lib/auth-utils";
+import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { formatCents, formatSlotRange } from "./confirmUtils";
 
@@ -202,6 +203,10 @@ export default function ConfirmedView({ token }: { token: string }) {
       setLoading(true);
       setError(null);
       try {
+        // Back from a bank's own page: the server checks the payment first. Whatever it finds, the booking below says.
+        if (new URLSearchParams(window.location.search).get("payment") === "complete") {
+          await publicBooking.confirmBookingPayment(token).catch(() => {});
+        }
         const res = await publicBooking.getBookingByToken(token);
         if (active) setView(res);
       } catch (err) {
@@ -309,7 +314,9 @@ export default function ConfirmedView({ token }: { token: string }) {
         />
 
         {/* Receipt */}
-        {hasPayment && payment ? (
+        {view.money ? (
+          <BookingMoneyLine money={view.money} canPay />
+        ) : hasPayment && payment ? (
           <div className="rounded-xl border border-app-success-light bg-app-success-bg px-3.5 py-3">
             <div className="flex items-center gap-2">
               <MailCheck
@@ -361,8 +368,8 @@ export default function ConfirmedView({ token }: { token: string }) {
           </span>
         </Link>
 
-        {/* Create-account nudge */}
-        <Link
+        {/* Create-account nudge, for someone without one */}
+        {getAuthToken() === null && <Link
           href={authPageHref("/register", "/app/scheduling/my-bookings")}
           className={clsx(
             "flex items-center gap-3 rounded-xl border px-3.5 py-3",
@@ -391,7 +398,7 @@ export default function ConfirmedView({ token }: { token: string }) {
             className={clsx("h-4 w-4 shrink-0", tk.text)}
             aria-hidden
           />
-        </Link>
+        </Link>}
       </div>
     </div>
   );

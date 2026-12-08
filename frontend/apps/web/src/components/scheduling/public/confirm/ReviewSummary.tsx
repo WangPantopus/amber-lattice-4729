@@ -10,12 +10,7 @@
 import clsx from "clsx";
 import type { PublicEventType } from "@pantopus/types";
 import { pillarTokens, type Pillar } from "@/components/scheduling";
-import {
-  balanceCents,
-  dueNowCents,
-  formatCents,
-  priceMode,
-} from "./confirmUtils";
+import { balanceText, payNowText, priceMode } from "./confirmUtils";
 
 function Overline({ children }: { children: React.ReactNode }) {
   return (
@@ -39,7 +34,6 @@ export default function ReviewSummary({
   if (mode === "free") return null;
 
   const tk = pillarTokens(pillar);
-  const currency = eventType.currency || "usd";
 
   return (
     <section>
@@ -48,9 +42,6 @@ export default function ReviewSummary({
         <div className="bg-app-surface-muted px-3.5 py-2.5">
           <div className="flex justify-between py-1 text-[12.5px] font-semibold text-app-text">
             <span>{lineLabel}</span>
-            <span className="tabular-nums">
-              {formatCents(eventType.price_cents, currency)}
-            </span>
           </div>
 
           <div className="my-2 h-px bg-app-border" />
@@ -64,7 +55,7 @@ export default function ReviewSummary({
                   tk.text,
                 )}
               >
-                {formatCents(eventType.price_cents, currency)}
+                {payNowText(eventType)}
               </span>
             </div>
           ) : (
@@ -79,7 +70,7 @@ export default function ReviewSummary({
                     tk.text,
                   )}
                 >
-                  {formatCents(dueNowCents(eventType), currency)}
+                  {payNowText(eventType)}
                 </span>
               </div>
               <div className="flex items-baseline justify-between">
@@ -87,7 +78,7 @@ export default function ReviewSummary({
                   Balance at your visit
                 </span>
                 <span className="text-[13px] font-semibold tabular-nums text-app-text-strong">
-                  {formatCents(balanceCents(eventType), currency)}
+                  {balanceText(eventType)}
                 </span>
               </div>
             </div>
@@ -99,7 +90,7 @@ export default function ReviewSummary({
         <p className="mt-2 text-[11px] leading-4 text-app-text-secondary">
           You pay a{" "}
           <b className="font-bold text-app-text-strong">
-            {formatCents(dueNowCents(eventType), currency)} deposit
+            {payNowText(eventType)} deposit
           </b>{" "}
           now. The rest is due at your visit.
         </p>

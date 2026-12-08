@@ -15,7 +15,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Calendar, AlertCircle, RotateCcw } from "lucide-react";
 import clsx from "clsx";
-import type { Booking } from "@pantopus/types";
+import type { Booking, BookingMoney } from "@pantopus/types";
 import { scheduling } from "@pantopus/api";
 import { buildBookingPagePath } from "@pantopus/utils";
 import { toast } from "@/components/ui/toast-store";
@@ -35,7 +35,6 @@ import {
   timeGroup,
   isPastBooking,
   viewerTimezone,
-  money,
   type BookingTimeGroup,
 } from "./edgeUtils";
 
@@ -131,28 +130,19 @@ function showManageHint() {
 
 // ─── Pay footer (balance-due attention rows) ───────────────────────────────────
 
-function PayFooter({
-  balance,
-  currency,
-  onPay,
-}: {
-  balance: number;
-  currency: string;
-  onPay?: () => void;
-}) {
-  const label = money(balance, currency);
+// The bill for what is left was sent: Pay opens it.
+const billOf = (booking: Booking) =>
+  booking.money?.balance_state === "billed" ? booking.money.balance_invoice_id : null;
+
+function PayFooter({ bill, money }: { bill: string; money: BookingMoney }) {
   return (
-    <div className="flex items-center justify-between border-t border-app-border pt-2.5">
-      <span className="text-[11px] font-semibold text-app-warning">
-        {label} due at confirm
-      </span>
-      <button
-        type="button"
-        onClick={onPay}
-        className="inline-flex h-7 items-center gap-1.5 rounded-full bg-app-info-solid px-3.5 text-[11.5px] font-bold text-white"
+    <div className="flex items-center justify-end border-t border-app-border pt-2.5">
+      <Link
+        href={`/app/invoice/${encodeURIComponent(bill)}`}
+        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700"
       >
-        Pay {label}
-      </button>
+        Pay {money.balance_text}
+      </Link>
     </div>
   );
 }
@@ -167,13 +157,8 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
   const initials = getInitials(
     (booking as { invitee_name?: string }).invitee_name ?? null,
   );
-  const hasBalance =
-    (booking as { balance_due_cents?: number }).balance_due_cents != null &&
-    (booking as { balance_due_cents?: number }).balance_due_cents! > 0;
-  const balanceCents =
-    (booking as { balance_due_cents?: number }).balance_due_cents ?? 0;
-  const currency =
-    (booking as { currency?: string }).currency ?? "USD";
+  const bill = billOf(booking);
+  const hasBalance = Boolean(bill);
   const bookAgainSlug = past && !hasBalance ? booking.page_slug : null;
 
   const hasFooter = Boolean(bookAgainSlug) || hasBalance;
@@ -209,6 +194,9 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
             {booking.end_at ? ` – ${formatTime(booking.end_at, tz)}` : ""} ·{" "}
             {tzAbbrev(tz)}
           </p>
+          {booking.money && (
+            <p className="mt-0.5 text-xs text-app-text-secondary">{booking.money.text}</p>
+          )}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <BookingStatusPill status={booking.status} />
@@ -223,8 +211,8 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
       </div>
 
       {/* Pay footer for balance-due bookings (Needs attention group) */}
-      {hasBalance && (
-        <PayFooter balance={balanceCents} currency={currency} />
+      {bill && booking.money && (
+        <PayFooter bill={bill} money={booking.money} />
       )}
 
       {/* Book again for past rows whose booking page is live */}
@@ -261,8 +249,7 @@ function GroupedRows({
   const attentionBookings = !past
     ? bookings.filter(
         (b) =>
-          (b as { balance_due_cents?: number }).balance_due_cents! > 0 ||
-          b.status === "pending",
+          Boolean(billOf(b)) || b.status === "pending",
       )
     : [];
 

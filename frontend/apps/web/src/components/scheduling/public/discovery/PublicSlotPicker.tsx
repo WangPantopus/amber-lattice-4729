@@ -126,6 +126,9 @@ export default function PublicSlotPicker({
           <p className="mt-0.5 text-xs text-app-text-secondary">
             {[dur, `with ${hostName}`].filter(Boolean).join(" · ")}
           </p>
+          {eventType.pay_text && (
+            <p className="mt-0.5 text-xs font-medium text-app-text">{eventType.pay_text}</p>
+          )}
         </div>
       </div>
 

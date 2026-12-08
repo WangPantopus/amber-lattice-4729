@@ -1,0 +1,58 @@
+// ============================================================
+// "BOOK ONLINE" ON A SERVICE (Wave C): a business's catalog item, booked by customers themselves. The service stays the
+// one place to edit; this only switches booking on and says what is paid to book, how long it takes and who does it.
+// backend/routes/businesses.js (catalog/items/:itemId/booking). Every amount and reason is the server's, in words.
+// ============================================================
+
+import { get, post } from '../client';
+
+const path = (businessId: string, itemId: string) =>
+  `/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/booking`;
+
+export interface ServicePayChoice {
+  /** "full" | "deposit" | "visit"; drawn as they come. */
+  key: string;
+  label: string;
+  detail: string;
+  available: boolean;
+  why_not: string | null;
+  min_cents?: number;
+  max_cents?: number;
+}
+
+export interface ServiceBooking {
+  on: boolean;
+  can_change: boolean;
+  /**
+   * Why customers can't book it. With PAGE_PAUSED and PAGE_OFF it is on and the switch still works; any other code means
+   * it can't be switched on yet. `fix` is the screen that mends it.
+   */
+  blocked: { code: string; text: string; fix: 'hours' | 'location' | 'payouts' | 'service' | 'booking_page' | null } | null;
+  pay: string;
+  pay_choices: ServicePayChoice[];
+  deposit_cents?: number | null;
+  deposit_text?: string | null;
+  pay_text: string | null;
+  duration_min: number;
+  requires_approval: boolean;
+  /** Empty: whoever runs it. */
+  staff_user_ids: string[];
+  hours_text: string | null;
+  location_id: string | null;
+  book_url: string | null;
+  /** A sentence to show once, after a change. */
+  note?: string | null;
+}
+
+export const getServiceBooking = (businessId: string, itemId: string) =>
+  get<{ booking: ServiceBooking }>(path(businessId, itemId));
+
+/** Only `on` is required; a field left out keeps its value. */
+export const setServiceBooking = (businessId: string, itemId: string, data: {
+  on: boolean;
+  pay?: string;
+  deposit_cents?: number | null;
+  duration_min?: number;
+  requires_approval?: boolean;
+  staff_user_ids?: string[];
+}) => post<{ booking: ServiceBooking; note?: string | null }>(path(businessId, itemId), data);

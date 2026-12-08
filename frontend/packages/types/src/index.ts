@@ -534,6 +534,8 @@ export type {
   Booking,
   BookingAttendee,
   BookingDetail,
+  BookingMoney,
+  BookingActions,
   BookingsSummary,
   BookingCreateInput,
   BookingSlot,

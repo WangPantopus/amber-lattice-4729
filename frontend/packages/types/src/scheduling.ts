@@ -396,8 +396,39 @@ export interface Booking extends Invitee {
   requires_approval?: boolean;
   /** GET /my-bookings only: the booking page's slug while it is live, for "Book again". */
   page_slug?: string | null;
+  /** What was paid and what is left, in words for this viewer (Wave C); null when no money is involved. */
+  money?: BookingMoney | null;
   created_at: string;
   updated_at: string;
+}
+
+/** A booking's money, from the server: clients draw the texts and never add amounts up. */
+export interface BookingMoney {
+  price_cents: number;
+  price_text: string;
+  paid_cents: number;
+  paid_text: string;
+  refunded_cents: number;
+  refunded_text: string | null;
+  balance_cents: number;
+  balance_text: string;
+  balance_state: "none" | "not_billed" | "billed" | "paid";
+  /** The bill for what is left, once sent: opens the invoice screen. */
+  balance_invoice_id: string | null;
+  /** One line for this viewer: "$60.00 deposit paid · $160.00 to pay after". */
+  text: string;
+}
+
+/** What the signed-in team member may do to a booking now. A missing one means no. */
+export interface BookingActions {
+  approve?: boolean;
+  decline?: boolean;
+  cancel?: boolean;
+  reschedule?: boolean;
+  reassign?: boolean;
+  no_show?: boolean;
+  complete?: boolean;
+  collect_balance?: boolean;
 }
 
 export interface BookingAttendee {
@@ -415,6 +446,11 @@ export interface OwnerBookingDetail {
   booking: Booking;
   attendees: BookingAttendee[];
   eventType: Pick<EventType, "id" | "name" | "location_mode"> | null;
+  /** The next three are absent from older servers. */
+  money?: BookingMoney | null;
+  actions?: BookingActions;
+  /** For the cancel confirmation: "Priya gets $60.00 back." */
+  cancel_text?: string | null;
   participant?: never;
 }
 
@@ -521,6 +557,12 @@ export interface PublicEventType {
   cancellation_window_min: number | null;
   reschedule_cutoff_min: number | null;
   requires_approval: boolean;
+  /** What is paid to book, in the server's words; null when nothing is paid online, absent from older servers. */
+  pay_now_cents?: number | null;
+  pay_now_text?: string | null;
+  balance_cents?: number | null;
+  balance_text?: string | null;
+  pay_text?: string | null;
 }
 
 /** publicPageView returned by GET /public/book/:slug. */
@@ -636,6 +678,7 @@ export interface BookingManageView {
   booking: ManageBookingRow;
   actions: BookingManageActions;
   payment: BookingPayment | null;
+  money?: BookingMoney | null;
   cancellation_payment?: {
     status:
       | "pending"
