@@ -720,9 +720,4 @@ extension PublicEventTypeView {
         if let host, !host.isEmpty { parts.append("with \(host)") }
         return parts.joined(separator: " · ")
     }
-
-    /// Whether this event type is priced (gates the paid surfaces with the flag).
-    var isPriced: Bool {
-        (priceCents ?? 0) > 0
-    }
 }

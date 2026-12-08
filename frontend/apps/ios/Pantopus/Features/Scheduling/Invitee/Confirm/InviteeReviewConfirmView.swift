@@ -136,10 +136,7 @@ struct InviteeReviewConfirmView: View {
     }
 
     private var totalsBox: some View {
-        let price = viewModel.eventType?.priceCents ?? 0
-        let deposit = viewModel.eventType?.depositCents ?? 0
-        let currency = viewModel.eventType?.currency
-        return VStack(spacing: Spacing.s0) {
+        VStack(spacing: Spacing.s0) {
             // Itemized fee rows (the lead line item is the priced event; fee/tax
             // breakdown rows are deferred — the model exposes no fee/tax fields).
             ForEach(Array(viewModel.priceRows.enumerated()), id: \.offset) { _, row in
@@ -150,21 +147,21 @@ struct InviteeReviewConfirmView: View {
                 .frame(height: 1)
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, 6)
-            if viewModel.isDeposit {
-                totalRow(title: "Due now", amount: ConfirmFormat.money(cents: deposit, currency: currency), hero: true)
+            if let balance = viewModel.balanceLabel {
+                totalRow(title: "Due now", amount: viewModel.dueNowLabel, hero: true)
                 HStack(alignment: .firstTextBaseline) {
                     Text("Balance at your visit")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     Spacer()
-                    Text(ConfirmFormat.money(cents: price - deposit, currency: currency))
+                    Text(balance)
                         .font(.system(size: 13, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.Color.appTextStrong)
                 }
                 .padding(.top, 6)
             } else {
-                totalRow(title: "Total", amount: ConfirmFormat.money(cents: price, currency: currency), hero: true)
+                totalRow(title: "Total", amount: viewModel.dueNowLabel, hero: true)
             }
         }
         .padding(.horizontal, 13)
@@ -210,7 +207,7 @@ struct InviteeReviewConfirmView: View {
         // Bold the "<amount> deposit" span, matching the JSX `DepositNote` <b>.
         (
             Text("You pay a ")
-                + Text("\(viewModel.depositAmountLabel) deposit").fontWeight(.bold).foregroundColor(Theme.Color.appTextStrong)
+                + Text("\(viewModel.dueNowLabel) deposit").fontWeight(.bold).foregroundColor(Theme.Color.appTextStrong)
                 + Text(" now. The rest is due at your visit.")
         )
         .font(.system(size: 11))

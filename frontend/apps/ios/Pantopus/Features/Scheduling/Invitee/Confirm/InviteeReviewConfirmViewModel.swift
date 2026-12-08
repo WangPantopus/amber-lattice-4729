@@ -86,15 +86,36 @@ final class InviteeReviewConfirmViewModel {
         DiscoveryTheme.avatarColors(forOwnerType: page?.ownerType)
     }
 
-    /// Paid surfaces only appear with the flag on, when the server says what is paid now (a business's service,
-    /// Wave C) or the event is priced.
+    /// Paid surfaces only appear with the flag on, for what is paid now. A business's service says what that is (its
+    /// price can also be paid after the visit); a person's or a home's is the event's own price.
     var showsPaidSurfaces: Bool {
-        SchedulingFeatureFlags.paidEnabled && (eventType?.payNowText != nil || eventType?.isPriced == true)
+        guard SchedulingFeatureFlags.paidEnabled else { return false }
+        return eventType?.payNowText != nil || (!isBusiness && (eventType?.priceCents ?? 0) > 0)
     }
 
+    private var isBusiness: Bool {
+        page?.ownerType?.lowercased() == "business"
+    }
+
+    /// Something is left to pay after what is paid now.
     var isDeposit: Bool {
-        guard let event = eventType else { return false }
-        return (event.depositCents ?? 0) > 0 && (event.depositCents ?? 0) < (event.priceCents ?? 0)
+        guard !isBusiness else { return eventType?.balanceText != nil }
+        let deposit = eventType?.depositCents ?? 0
+        return deposit > 0 && deposit < (eventType?.priceCents ?? 0)
+    }
+
+    /// What is paid now: the server's words for a business's service.
+    var dueNowLabel: String {
+        if let text = eventType?.payNowText { return text }
+        let cents = isDeposit ? eventType?.depositCents : eventType?.priceCents
+        return ConfirmFormat.money(cents: cents ?? 0, currency: eventType?.currency)
+    }
+
+    /// What is left for later; nil when it is all paid now.
+    var balanceLabel: String? {
+        guard isDeposit, let event = eventType else { return nil }
+        return event.balanceText
+            ?? ConfirmFormat.money(cents: (event.priceCents ?? 0) - (event.depositCents ?? 0), currency: event.currency)
     }
 
     /// A single itemized row in the totals box (mirrors the JSX `TotalsBox` rows).
@@ -120,11 +141,6 @@ final class InviteeReviewConfirmViewModel {
     /// `ApplyCreditRow`. Always `false` until the backend exposes credit data.
     var hasCreditApplied: Bool {
         priceRows.contains { $0.credit }
-    }
-
-    /// The deposit amount rendered (bold) in the deposit note + due-now hero.
-    var depositAmountLabel: String {
-        ConfirmFormat.money(cents: eventType?.depositCents ?? 0, currency: eventType?.currency)
     }
 
     var summary: BookingSummary {
@@ -159,20 +175,12 @@ final class InviteeReviewConfirmViewModel {
     }
 
     var ctaLabel: String {
-        if showsPaidSurfaces, let payNow = eventType?.payNowText { return unpaid == nil ? "Pay \(payNow) & book" : "Pay \(payNow)" }
-        guard showsPaidSurfaces, let cents = chargeCents else { return "Confirm booking" }
-        return "Pay \(ConfirmFormat.money(cents: cents, currency: eventType?.currency)) & book"
+        guard showsPaidSurfaces else { return "Confirm booking" }
+        return unpaid == nil ? "Pay \(dueNowLabel) & book" : "Pay \(dueNowLabel)"
     }
 
     var ctaIcon: PantopusIcon {
         showsPaidSurfaces ? .lock : .check
-    }
-
-    /// The amount charged now (deposit when applicable, else the full price).
-    var chargeCents: Int? {
-        guard let event = eventType, event.isPriced else { return nil }
-        if isDeposit { return event.depositCents }
-        return event.priceCents
     }
 
     var refundSummary: String {
