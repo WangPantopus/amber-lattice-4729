@@ -7,7 +7,12 @@ import { useReviewEligibility } from '@/components/reviews/useReviewOpening';
 const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { ssr: false });
 
 /** "Write a review" on a business's page, for someone the server says may; `openNow` (?review=1) opens it at once. */
-export default function WriteReview({ businessId, viewerId, openNow = false }: { businessId: string; viewerId?: string | null; openNow?: boolean }) {
+export default function WriteReview({ businessId, viewerId, openNow = false, onRated }: {
+  businessId: string;
+  viewerId?: string | null;
+  openNow?: boolean;
+  onRated?: (rating: { average_rating: number; review_count: number }) => void;
+}) {
   const eligibility = useReviewEligibility(businessId, Boolean(viewerId)).data;
   const opening = eligibility?.eligible[0];
   const [open, setOpen] = useState(openNow);
@@ -23,7 +28,7 @@ export default function WriteReview({ businessId, viewerId, openNow = false }: {
         <button type="button" onClick={() => setOpen(true)} data-testid="write-review"
           className="h-10 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700">Write a review</button>
       </div>
-      {open && <ReviewSheet businessId={businessId} opening={opening} onClose={() => setOpen(false)} />}
+      {open && <ReviewSheet businessId={businessId} opening={opening} onClose={() => setOpen(false)} onPosted={(result) => onRated?.(result.business)} />}
     </>
   );
 }

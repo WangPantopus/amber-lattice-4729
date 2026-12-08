@@ -7,6 +7,7 @@ import * as api from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { apiError } from '@/components/money/money';
 import { authPageHref } from '@/lib/auth-utils';
+import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
 
 /**
  * "Ask for a quote": the conversation with the business opens with the words already in the box, unsent; the person
@@ -57,9 +58,25 @@ interface ServiceItem {
   booking?: { pay_text?: string | null } | null;
 }
 
+/**
+ * Where Book goes, or null. The booking pages have their own switch on the web, and taking money for a booking a second
+ * one: while that is off, a service that asks for money isn't booked here, so nobody holds a time they can't pay for.
+ */
+function bookPath(item: ServiceItem): string | null {
+  if (!launchFeatures.publicScheduling || !webFeatureFlags.scheduling) return null;
+  if (item.booking?.pay_text && !webFeatureFlags.schedulingPaid) return null;
+  return ownPath(item.book_url);
+}
+
 /** A service's one button: Book where it can be booked online, otherwise Ask for a quote, as the server says. */
-export function ServiceAction({ item, businessId, signedIn }: { item: ServiceItem; businessId: string; signedIn: boolean }) {
-  const book = ownPath(item.book_url);
+export function ServiceAction({ item, businessId, signedIn, canAskQuote }: {
+  item: ServiceItem;
+  businessId: string;
+  signedIn: boolean;
+  /** The business's own answer: a service's button needs both. */
+  canAskQuote: boolean;
+}) {
+  const book = bookPath(item);
   if (book) {
     return (
       <div className="mt-3">
@@ -69,7 +86,7 @@ export function ServiceAction({ item, businessId, signedIn }: { item: ServiceIte
       </div>
     );
   }
-  if (!item.can_ask_quote) return null;
+  if (!item.can_ask_quote || !canAskQuote) return null;
   return (
     <AskForQuoteButton businessId={businessId} itemId={item.id} signedIn={signedIn}
       className="mt-3 flex h-10 w-full items-center justify-center rounded-lg border border-violet-200 bg-violet-50 text-sm font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-60" />

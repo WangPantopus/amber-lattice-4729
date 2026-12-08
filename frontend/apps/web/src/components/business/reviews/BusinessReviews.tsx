@@ -20,11 +20,13 @@ import WriteReview from './WriteReview';
 const PAGE = 20;
 
 /** The Reviews of a business's public page: the rating, a way to write one for someone who paid, and the reviews (P2). */
-export default function BusinessReviews({ business, viewerId, openWrite = false }: {
+export default function BusinessReviews({ business, viewerId, openWrite = false, onRated }: {
   business: { id: string; name: string; average_rating?: number | null; review_count?: number | null };
   viewerId?: string | null;
   /** Came here to write one (?review=1). */
   openWrite?: boolean;
+  /** The business's rating after a review was posted, for the page's header. */
+  onRated?: (rating: { average_rating: number; review_count: number }) => void;
 }) {
   const query = useInfiniteQuery({
     queryKey: businessReviewsKey(business.id),
@@ -50,11 +52,11 @@ export default function BusinessReviews({ business, viewerId, openWrite = false 
           {count > 0 ? (
             <p className="text-sm text-app-text-secondary" data-testid="reviews-summary">
               <span className="text-2xl font-bold text-app-text">{rating.toFixed(1)}</span>{' '}
-              from {count} {count === 1 ? 'review' : 'reviews'}{paid > 0 ? ` · ${paid} from paid customers` : ''}
+              from {count} {count === 1 ? 'review' : 'reviews'}{paid === 1 ? ' · 1 from a paid customer' : paid > 1 ? ` · ${paid} from paid customers` : ''}
             </p>
           ) : <p className="text-sm text-app-text-secondary">No reviews yet.</p>}
         </div>
-        <WriteReview businessId={business.id} viewerId={viewerId} openNow={openWrite} />
+        <WriteReview businessId={business.id} viewerId={viewerId} openNow={openWrite} onRated={onRated} />
       </div>
 
       {query.isPending ? (

@@ -33,6 +33,7 @@ interface BusinessContext {
   canContact?: boolean;
   /** On the live page only (the page editor's preview has no buttons that do things). */
   signedIn?: boolean;
+  canAskQuote?: boolean;
 }
 
 /**
@@ -272,7 +273,7 @@ function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; 
                 </div>
               )}
               {ctx.signedIn !== undefined && ctx.business?.id && (
-                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} />
+                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} />
               )}
             </div>
           </div>

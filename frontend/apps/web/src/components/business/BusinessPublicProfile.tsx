@@ -317,6 +317,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     onSendMessage: handleSendContactMessage,
     canContact: !!currentUser,
     signedIn: !!currentUser,
+    canAskQuote,
   };
   const websiteHref = safeHttpUrl(profile.website);
 
@@ -568,12 +569,13 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} />
+          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} />
         )}
 
         {/* Reviews */}
         {activeTab === 'reviews' && (
-          <BusinessReviews business={business} viewerId={currentUser?.id} openWrite={reviewAsked} />
+          <BusinessReviews business={business} viewerId={currentUser?.id} openWrite={reviewAsked}
+            onRated={({ average_rating, review_count }) => setBusiness((now) => (now ? { ...now, average_rating, review_count } : now))} />
         )}
 
         {/* Custom pages */}
@@ -682,7 +684,7 @@ function LocationsHoursTab({ locations, hours }: { locations: BusinessLocation[]
 
 /* ─── Catalog Tab ──────────────────────────── */
 
-function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean }) {
+function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean }) {
   const linkedItem = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     linkedItem.current?.scrollIntoView({ block: 'center' });
@@ -741,7 +743,7 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn }: { ca
                   {item.duration_minutes && (
                     <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
                   )}
-                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} />
+                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} />
                 </div>
               </div>
             ))}
