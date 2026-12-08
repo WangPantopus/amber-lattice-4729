@@ -225,8 +225,12 @@ struct MyBookingsView: View {
         BookingPayFooter(
             money: money,
             identifier: "scheduling.myBookings.pay.\(booking.id)",
-            payNow: money.payNow == nil ? nil : { Task { await viewModel.payNow(booking) } }
+            payNow: money.payNow == nil ? nil : { startPaying(booking) }
         )
+    }
+
+    private func startPaying(_ booking: BookingDTO) {
+        Task { await viewModel.payNow(booking) }
     }
 
     /// Status pill with a local "Approve pending" label for the pending-approval
