@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { useMoneyHub } from '@/components/business/money/useMoneyHub';
 import { useMe } from '@/lib/me';
 import * as api from '@pantopus/api';
@@ -46,14 +47,17 @@ export default function OverviewTab({
   const meQuery = useMe();
   const [momentOpen, setMomentOpen] = useState(false);
   const dashPath = `/app/businesses/${businessId}/dashboard`;
-  const hasPublicStorefront = locations.some(
-    (loc) => loc.is_active !== false && ['storefront', 'office', 'warehouse'].includes(String((loc as any).location_type || '')),
-  );
+  // The server lists this business among those this person may post Moments for: verified, with a public storefront,
+  // their role allowing it, and Business Moments on.
+  const momentOptions = useQuery({
+    queryKey: ['moments', 'business-options', String(meQuery.data?.id || '')],
+    queryFn: () => api.moments.businessOptions(),
+    enabled: Boolean(meQuery.data?.id),
+    staleTime: 60000,
+    retry: false,
+  });
   const canShareMoment = Boolean(
-    profile?.is_published &&
-    ['document_verified', 'government_verified'].includes(String(profile?.verification_status || '')) &&
-    hasPublicStorefront &&
-    meQuery.data?.id,
+    momentOptions.data?.enabled && momentOptions.data.businesses.some((option) => option.id === businessId),
   );
   // What founding gives, in the server's words (money loop): without them the banner says nothing about money.
   const foundingText = useMoneyHub(businessId).data?.fee_rule?.founding_text || null;
