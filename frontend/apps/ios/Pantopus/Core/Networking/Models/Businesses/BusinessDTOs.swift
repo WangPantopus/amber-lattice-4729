@@ -551,9 +551,12 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
     public let trustLines: [BusinessTrustLine]
     public let trustSource: String?
     public let trustCheckedOn: String?
+    /// Its customers can ask it for a quote (business Wave C), whoever reads this.
+    public let canAskQuote: Bool
 
     private enum CodingKeys: String, CodingKey {
         case business, hours, catalog
+        case canAskQuote = "can_ask_quote"
         case trustLines = "trust_lines"
         case trustSource = "trust_source"
         case trustCheckedOn = "trust_checked_on"
@@ -572,6 +575,7 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         trustLines = c.lossyList(BusinessTrustLine.self, forKey: .trustLines)
         trustSource = c.lenient(String.self, forKey: .trustSource)
         trustCheckedOn = c.lenient(String.self, forKey: .trustCheckedOn)
+        canAskQuote = c.lenient(Bool.self, forKey: .canAskQuote) ?? false
     }
 }
 

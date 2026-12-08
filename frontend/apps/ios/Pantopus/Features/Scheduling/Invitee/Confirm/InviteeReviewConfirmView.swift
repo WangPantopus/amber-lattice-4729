@@ -63,7 +63,7 @@ struct InviteeReviewConfirmView: View {
                     BookingSummaryCard(summary: viewModel.summary, showAnswers: true)
                     if viewModel.showsPaidSurfaces {
                         priceSection
-                    } else if let pay = viewModel.eventType?.payText {
+                    } else if let pay = viewModel.eventType?.priceLine {
                         payLine(pay)
                     }
                     if viewModel.asksApproval { approvalLine }

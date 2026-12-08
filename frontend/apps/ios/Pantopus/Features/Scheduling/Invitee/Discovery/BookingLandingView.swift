@@ -320,7 +320,7 @@ struct EventTypeCardRow: View {
                         }
                         if eventType.whereText == nil, let locationLabel { modeChip(locationLabel, icon: icon) }
                     }
-                    ForEach([eventType.whereText, eventType.payText].compactMap { $0 }, id: \.self) { line in
+                    ForEach([eventType.whereText, eventType.priceLine].compactMap { $0 }, id: \.self) { line in
                         Text(line)
                             .pantopusTextStyle(.caption)
                             .foregroundStyle(Theme.Color.appTextSecondary)
@@ -345,7 +345,7 @@ struct EventTypeCardRow: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            [eventType.name, durationLabel, locationLabel, eventType.payText].compactMap { $0 }.joined(separator: ", ")
+            [eventType.name, durationLabel, locationLabel, eventType.priceLine].compactMap { $0 }.joined(separator: ", ")
         )
         .accessibilityIdentifier("scheduling.bookingLanding.eventType")
     }

@@ -678,6 +678,12 @@ extension PublicEventTypeView {
         SchedulingFeatureFlags.paidEnabled || (payNowText == nil && (payNowCents ?? 0) == 0)
     }
 
+    /// What it costs and when that is paid: "$140.00 · Pay after the visit". What is paid when booking already says how much.
+    var priceLine: String? {
+        let parts = [payNowText == nil ? priceText : nil, payText].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     /// The booking duration in minutes (default → first listed → 30).
     var bookingDuration: Int {
         defaultDuration ?? durations?.first ?? 30

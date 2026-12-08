@@ -57,6 +57,8 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
     public let rescheduleCutoffMin: Int?
     public let requiresApproval: Bool?
     public let questions: [EventTypeQuestionDTO]?
+    /// What a business's service costs, in the server's words; nil where it doesn't say.
+    public var priceText: String?
     /// What is paid when booking, in the server's words (business Wave C); nil when nothing is.
     public var payNowText: String?
     public var payNowCents: Int?
@@ -90,6 +92,7 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
         case rescheduleCutoffMin = "reschedule_cutoff_min"
         case requiresApproval = "requires_approval"
         case questions
+        case priceText = "price_text"
         case payNowText = "pay_now_text"
         case payNowCents = "pay_now_cents"
         case balanceText = "balance_text"

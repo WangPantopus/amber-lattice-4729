@@ -82,7 +82,7 @@ public final class BusinessOwnerViewModel {
         self.client = client
         self.defaults = defaults
         injectedContent = content
-        profile = BusinessProfileViewModel(businessId: businessId, client: client)
+        profile = BusinessProfileViewModel(businessId: businessId, client: client, isPreview: true)
     }
 
     /// Entry and every return: the view's `.task` runs again each time the dashboard shows. Only the first load shows
