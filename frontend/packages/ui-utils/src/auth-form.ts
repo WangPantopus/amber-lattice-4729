@@ -37,8 +37,6 @@ export function safeRedirectPath(redirectTo: string | null | undefined, fallback
       /^\/open\/[a-fA-F0-9-]+$/.test(path) ||
       // A business's payment link (/pay/:token) or counter QR (/pay/b/:username): sign in to pay and come back.
       /^\/pay\/(?:b\/[a-zA-Z0-9_.-]{1,64}|[A-Za-z0-9_-]{32,128})$/.test(path) ||
-      // Booking a time (/book/:page, a service on it, its last step, or a one-off link): sign in to book and come back.
-      /^\/book\/[a-zA-Z0-9_-]{1,128}(?:\/[a-zA-Z0-9_-]{1,128}(?:\/confirm)?)?$/.test(path) ||
       /^\/@[a-zA-Z0-9_-]+$/.test(path) ||
       // A person's profile (pantopus.com/<username>, /u/<username>, or its posts): sign in or join from it and come
       // back to it. A username is 3 to 30 letters, numbers or underscores; a link for one purpose is never a target,
