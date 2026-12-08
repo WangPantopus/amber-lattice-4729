@@ -783,6 +783,12 @@ async function syncCohostSiblings(bookingId, patch) {
   return error || null;
 }
 
+/** A quote's visit moved or was cancelled: the quote's card in their chat shows it now. Never throws, never waited for. */
+function wakeQuoteCard(booking) {
+  const quoteId = booking.policy_snapshot?.quote_id;
+  if (quoteId) require('../quotes/quoteCards').wakeCard(quoteId);
+}
+
 /** The business's customer record for a booking's signed-in guest (booked, and later paid). Never throws. */
 async function recordBookingContact(booking) {
   try {
@@ -993,6 +999,7 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
   const updated = result.booking;
   if (!updated) throw new BookingError("This booking can't be cancelled any more.", 409, 'BAD_STATE');
   if (result.transitioned) {
+    wakeQuoteCard(updated);
     await syncCohostSiblings(bookingId, { status: 'cancelled' });
     if (ctx.booking.package_credit_id) await packages.restoreForBooking(ctx.booking);
     await bookingMoney.settleBillOnCancel(updated);
@@ -1171,6 +1178,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     throw new BookingError('Could not reschedule.', 500, 'RESCHEDULE_FAILED');
   }
 
+  wakeQuoteCard(updated);
   // A business is paid 48 hours after the visit, so the payout moves with it.
   await payments.movePayout(updated);
 

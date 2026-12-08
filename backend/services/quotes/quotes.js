@@ -551,6 +551,7 @@ async function bookVisit(quote) {
     if (error) throw error;
     // The job was called off while its visit was being booked: the customer was just told of the visit, so they hear.
     if (data.length === 0) await bookings().cancelBooking(bookingId, null, null, 'host');
+    else quoteCards.wakeCard(quote.id); // from now it shows the visit's time, which may have been moved already
   } catch (err) {
     logger.warn('quotes.visit_not_saved', { quoteId: quote.id, error: err.message });
   }
