@@ -162,6 +162,19 @@ function conflictSentence(verdict) {
   return kind === 'unchecked' ? ADDRESS_REFUSALS.service_error : ADDRESS_CONFLICT_SENTENCE;
 }
 
+/**
+ * Rate limiter: 10 one-tap service requests a person a minute. Each is a message in the business's conversation with a
+ * push to its team (services/quotes/askForQuote.js sayRequest), and a different note makes a new one.
+ */
+const catalogRequestLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `catalog-request-${req.user?.id || req.ip}`,
+  message: { error: 'Too many requests. Please try again in a minute.', code: 'RATE_LIMITED' },
+});
+
 /** Rate limiter: 20 address validations per business per hour. */
 const addressValidationLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
@@ -3161,7 +3174,7 @@ router.post('/:businessId/catalog/:itemId/purchase', verifyToken, validate(purch
 /**
  * POST /:businessId/catalog/:itemId/request — Ask the business for a catalog item: the customer's message in their chat
  */
-router.post('/:businessId/catalog/:itemId/request', verifyToken, async (req, res) => {
+router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestLimiter, async (req, res) => {
   try {
     const { businessId, itemId } = req.params;
     const actorUserId = req.user.id;
