@@ -61,8 +61,9 @@ export const BUSINESS_TABS: BusinessTab[] = [
   { key: 'locations', label: 'Locations & Hours', shortLabel: 'Locations', icon: BusinessIcons.locations, group: 'work', allowed: member },
   { key: 'catalog', label: 'Catalog', icon: BusinessIcons.catalog, group: 'work', allowed: member },
   { key: 'pages', label: 'Pages', icon: BusinessIcons.pages, group: 'work', allowed: member },
-  // The inbox's rooms answer only roles that may act for the business (services/chatBusinessAccess).
-  { key: 'inbox', label: 'Inbox', icon: Inbox, group: 'work', allowed: (a) => can('gigs.manage')(a) || can('gigs.post')(a) },
+  // The inbox's rooms answer only people who may answer for the business. The server lists inbox.reply for exactly
+  // those (backend/utils/businessPermissions.js getUserAccess), so the tab never opens on a refusal.
+  { key: 'inbox', label: 'Inbox', icon: Inbox, group: 'work', allowed: can('inbox.reply') },
   { key: 'team', label: 'Team', icon: BusinessIcons.team, group: 'people', allowed: can('team.view') },
   { key: 'reviews', label: 'Reviews', icon: BusinessIcons.reviews, group: 'people', allowed: can('reviews.view') },
   { key: 'insights', label: 'Insights', icon: BusinessIcons.insights, group: 'people', allowed: can('insights.view') },
