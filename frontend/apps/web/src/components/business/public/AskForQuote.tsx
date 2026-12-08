@@ -1,0 +1,77 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import * as api from '@pantopus/api';
+import { toast } from '@/components/ui/toast-store';
+import { apiError } from '@/components/money/money';
+import { authPageHref } from '@/lib/auth-utils';
+
+/**
+ * "Ask for a quote": the conversation with the business opens with the words already in the box, unsent; the person
+ * adds what they like (and photos) and sends. Back returns to the business's page.
+ */
+export function AskForQuoteButton({ businessId, itemId, signedIn, className }: {
+  businessId: string;
+  itemId?: string;
+  signedIn: boolean;
+  className: string;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [busy, setBusy] = useState(false);
+  const ask = async () => {
+    if (!signedIn) { router.push(authPageHref('/login', pathname)); return; }
+    setBusy(true);
+    try {
+      const { draft_text: words } = await api.businessQuotes.askForQuote(businessId, itemId);
+      const params = new URLSearchParams({ ...(words ? { start: words } : {}), returnTo: pathname || '/app/chat' });
+      router.push(`/app/chat/conversation/${encodeURIComponent(businessId)}?${params.toString()}`);
+    } catch (error) {
+      toast.error(apiError(error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <button type="button" onClick={() => void ask()} disabled={busy} data-testid={itemId ? `ask-quote-${itemId}` : 'ask-quote'} className={className}>
+      {busy ? 'Opening…' : 'Ask for a quote'}
+    </button>
+  );
+}
+
+/** Only a page of ours: the server's booking link, opened here rather than as another site. */
+function ownPath(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const { pathname, search } = new URL(url, 'https://pantopus.com');
+    return /^\/book\//.test(pathname) ? `${pathname}${search}` : null;
+  } catch { return null; }
+}
+
+interface ServiceItem {
+  id: string;
+  name: string;
+  can_ask_quote?: boolean;
+  book_url?: string | null;
+  booking?: { pay_text?: string | null } | null;
+}
+
+/** A service's one button: Book where it can be booked online, otherwise Ask for a quote, as the server says. */
+export function ServiceAction({ item, businessId, signedIn }: { item: ServiceItem; businessId: string; signedIn: boolean }) {
+  const book = ownPath(item.book_url);
+  if (book) {
+    return (
+      <div className="mt-3">
+        <Link href={book} className="flex h-10 items-center justify-center rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700"
+          data-testid={`book-${item.id}`} aria-label={`Book ${item.name}`}>Book</Link>
+        {item.booking?.pay_text && <p className="mt-1 text-center text-xs text-app-text-secondary">{item.booking.pay_text}</p>}
+      </div>
+    );
+  }
+  if (!item.can_ask_quote) return null;
+  return (
+    <AskForQuoteButton businessId={businessId} itemId={item.id} signedIn={signedIn}
+      className="mt-3 flex h-10 w-full items-center justify-center rounded-lg border border-violet-200 bg-violet-50 text-sm font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-60" />
+  );
+}

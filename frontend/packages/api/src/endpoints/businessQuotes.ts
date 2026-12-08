@@ -187,3 +187,11 @@ export const acceptQuote = (quoteId: string, expectedTotalCents: number) =>
 
 export const declineQuote = (quoteId: string, reason?: string) =>
   post<{ card: BusinessQuoteCard }>(`${quotePath(quoteId)}/decline`, reason ? { reason } : {});
+
+/**
+ * "Ask for a quote": opens (or finds) the conversation with the business. `draft_text` ("Hi! I'd like a quote for Deep
+ * clean.") goes in the message box, unsent.
+ */
+export const askForQuote = (businessId: string, catalogItemId?: string) =>
+  post<{ roomId: string; existing: boolean; draft_text?: string }>(
+    `/api/businesses/${encodeURIComponent(businessId)}/inbox/start`, catalogItemId ? { catalog_item_id: catalogItemId } : {});

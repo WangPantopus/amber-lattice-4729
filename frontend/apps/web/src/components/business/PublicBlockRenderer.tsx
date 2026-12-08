@@ -11,6 +11,7 @@ import Image from 'next/image';
 import { formatTime } from '@/components/scheduling/business/weeklyHours';
 import { streetLine } from './shared/streetLine';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
+import { ServiceAction } from './public/AskForQuote';
 
 interface BlockData {
   id?: string;
@@ -30,6 +31,8 @@ interface BusinessContext {
   /** Sends the contact form's message into the inquiry chat; true once it is sent. */
   onSendMessage?: (text: string) => Promise<boolean>;
   canContact?: boolean;
+  /** On the live page only (the page editor's preview has no buttons that do things). */
+  signedIn?: boolean;
 }
 
 /**
@@ -49,7 +52,7 @@ export function PublicBlock({ block, ctx }: { block: BlockData; ctx: BusinessCon
     case 'text':
       return <PublicText data={d} />;
     case 'catalog_grid':
-      return <PublicCatalogGrid data={d} catalog={ctx.catalog} />;
+      return <PublicCatalogGrid data={d} catalog={ctx.catalog} ctx={ctx} />;
     case 'hours':
       return <PublicHours data={d} locations={ctx.locations} hours={ctx.hours} />;
     case 'locations_map':
@@ -216,7 +219,7 @@ function PublicText({ data }: { data: Record<string, any> }) {
   );
 }
 
-function PublicCatalogGrid({ data, catalog }: { data: Record<string, any>; catalog: Record<string, any>[] }) {
+function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; catalog: Record<string, any>[]; ctx: BusinessContext }) {
   let items = catalog || [];
   if (data.filter_kind) {
     items = items.filter((i) => i.kind === data.filter_kind);
@@ -267,6 +270,9 @@ function PublicCatalogGrid({ data, catalog }: { data: Record<string, any>; catal
                     </span>
                   ))}
                 </div>
+              )}
+              {ctx.signedIn !== undefined && ctx.business?.id && (
+                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} />
               )}
             </div>
           </div>
