@@ -98,6 +98,9 @@ const {
 const { trustFor } = require('../services/businessClaim/trust');
 const { withoutServerKeys, keepServerKeys } = require('../services/businessClaim/attributes');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
+const { actingForBusiness } = require('../services/businessActing');
+const serviceBooking = require('../services/scheduling/serviceBooking');
+const { schedulingOn } = require('../services/scheduling/schedulingShared');
 
 
 // ============ CONSTANTS ============
@@ -2806,7 +2809,7 @@ router.get('/:businessId/catalog/items', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch items' });
     }
 
-    res.json({ items: items || [] });
+    res.json({ items: await serviceBooking.attachOwnerBooking(items || []) });
   } catch (err) {
     logger.error('Get catalog items error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch items' });
@@ -2859,6 +2862,8 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       logger.error('Error updating catalog item', { error: error.message });
       return res.status(500).json({ error: 'Failed to update item' });
     }
+    // What customers book follows the service. A failure is an edit that didn't finish: saving again finishes it.
+    await serviceBooking.syncServiceBooking(item);
 
     // Recalculate profile completeness after catalog mutation
     calculateAndStoreCompleteness(businessId).catch((err) => {
@@ -2884,16 +2889,19 @@ router.delete('/:businessId/catalog/items/:itemId', verifyToken, async (req, res
     }
 
     // Soft-delete (archive)
-    const { error } = await supabaseAdmin
+    const { data: archived, error } = await supabaseAdmin
       .from('BusinessCatalogItem')
       .update({ status: 'archived', updated_at: new Date().toISOString() })
       .eq('id', itemId)
-      .eq('business_user_id', businessId);
+      .eq('business_user_id', businessId)
+      .select()
+      .maybeSingle();
 
     if (error) {
       logger.error('Error deleting catalog item', { error: error.message });
       return res.status(500).json({ error: 'Failed to delete item' });
     }
+    if (archived) await serviceBooking.syncServiceBooking(archived); // no longer bookable online
 
     await writeAuditLog(businessId, userId, 'delete_catalog_item', 'BusinessCatalogItem', itemId, {});
     res.json({ message: 'Item archived' });
@@ -2902,6 +2910,48 @@ router.delete('/:businessId/catalog/items/:itemId', verifyToken, async (req, res
     res.status(500).json({ error: 'Failed to delete item' });
   }
 });
+
+
+// --- A service booked online (Wave C): services/scheduling/serviceBooking.js ---
+
+const serviceBookingSchema = Joi.object({
+  on: Joi.boolean().required(),
+  pay: Joi.string().valid('full', 'visit'),
+  duration_min: Joi.number().integer().min(5).max(1440),
+  requires_approval: Joi.boolean(),
+  staff_user_ids: Joi.array().items(Joi.string().uuid()).max(50),
+  location_id: Joi.string().uuid().allow(null),
+});
+
+/** Runs one of the two routes below for someone on the team with `permission`; sends every refusal they can make. */
+async function withServiceBooking(req, res, permission, run) {
+  try {
+    if (!schedulingOn()) return res.status(403).json({ error: "Online booking isn't available yet.", code: 'SCHEDULING_UNAVAILABLE' });
+    const { businessId, itemId } = req.params;
+    if (Joi.string().uuid().validate(itemId).error) return res.status(404).json({ error: "That service isn't in this business's catalog.", code: 'ITEM_NOT_FOUND' });
+    const acting = await actingForBusiness({ businessUserId: businessId, actorUserId: req.user.id, permission });
+    if (!acting.ok) return res.status(acting.status).json({ error: acting.error, code: acting.code });
+    return res.json({ booking: await run({ businessId, itemId, actorUserId: req.user.id }) });
+  } catch (err) {
+    if (err.safe) return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.fix ? { fix: err.fix } : {}) });
+    logger.error('Service booking error', { businessId: req.params.businessId, itemId: req.params.itemId, error: err.message });
+    return res.status(503).json({ error: "That didn't go through. Please try again.", code: 'UNAVAILABLE' });
+  }
+}
+
+/** GET /:businessId/catalog/items/:itemId/booking — how the service is booked online, or could be */
+router.get('/:businessId/catalog/items/:itemId/booking', verifyToken, (req, res) => withServiceBooking(req, res, 'catalog.view',
+  async ({ businessId, itemId, actorUserId }) => {
+    const { hasAccess } = await checkBusinessPermission(businessId, actorUserId, 'catalog.edit', { throwOnError: true });
+    return serviceBooking.readServiceBooking({ businessId, itemId, canChange: hasAccess });
+  }));
+
+/** POST /:businessId/catalog/items/:itemId/booking — switch it on or off, or change how it is booked */
+router.post('/:businessId/catalog/items/:itemId/booking', verifyToken, validate(serviceBookingSchema), (req, res) => withServiceBooking(req, res, 'catalog.edit',
+  async ({ businessId, itemId, actorUserId }) => {
+    await serviceBooking.setServiceBooking({ businessId, itemId, actorUserId, body: req.body });
+    return serviceBooking.readServiceBooking({ businessId, itemId, canChange: true });
+  }));
 
 
 /**
@@ -3910,6 +3960,9 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       .order('sort_order')
       .limit(20);
 
+    // Which of them can be booked online (never throws); read while the rest of the page is.
+    const catalog = serviceBooking.attachBooking(featuredItems || []);
+
     // Get founding slot number if this is a founding business
     let foundingSlot = null;
     if (profile.founding_badge) {
@@ -3938,7 +3991,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
         ...defaultPage,
         blocks: defaultBlocks,
       } : null,
-      catalog: featuredItems || [],
+      catalog: await catalog,
       founding_slot: foundingSlot,
       ...(trust || {}),
     });

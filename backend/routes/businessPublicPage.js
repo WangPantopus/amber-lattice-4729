@@ -22,6 +22,7 @@ const { clientIpKey } = require('../utils/clientIpKey');
 const { trustFor } = require('../services/businessClaim/trust');
 const { withoutServerKeys } = require('../services/businessClaim/attributes');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../services/businessAddressService');
+const { attachBooking } = require('../services/scheduling/serviceBooking');
 
 const SITEMAP_LIMIT = 5000;
 
@@ -183,6 +184,8 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       .order('is_featured', { ascending: false })
       .order('sort_order')
       .limit(20);
+    // Which of them can be booked online (never throws); read while the rest of the page is.
+    const catalog = attachBooking(featuredItems || []);
 
     let reviewSummary = {
       average_rating: parseFloat(bizUser.average_rating) || null,
@@ -280,7 +283,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       },
       locations: locations || [],
       hours: allHours,
-      catalog: featuredItems || [],
+      catalog: await catalog,
       review_summary: reviewSummary,
       trust: {
         is_new_business: isNewBusiness,
@@ -382,6 +385,8 @@ router.get('/:username', optionalAuth, async (req, res) => {
       .order('is_featured', { ascending: false })
       .order('sort_order')
       .limit(20);
+    // Which of them can be booked online (never throws); read while the rest of the page is.
+    const catalog = attachBooking(featuredItems || []);
 
     // 6. Review summary: distribution by star + totals
     let reviewSummary = {
@@ -480,7 +485,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
       },
       locations: locations || [],
       hours: allHours,
-      catalog: featuredItems || [],
+      catalog: await catalog,
       review_summary: reviewSummary,
       trust: {
         is_new_business: isNewBusiness,

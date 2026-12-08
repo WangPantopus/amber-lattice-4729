@@ -65,7 +65,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * active member (a viewer seat is for reading). A change needs the permission that fits it, and invoices need the
  * finance permissions. Owners hold every permission.
  */
-const BUSINESS_PERMISSION_FOR_LEVEL = {
+const businessPermissionFor = (level) => ({
   view: null,
   // The booking page and what runs from it: bookings, links, workflows, templates, polls. Until a database has Wave C's
   // bookings.manage (wc-quotes adds it), the permission to edit the business's pages, held by the same roles.
@@ -73,7 +73,7 @@ const BUSINESS_PERMISSION_FOR_LEVEL = {
   catalog: 'catalog.edit', // event types and packages: the services and prices on offer
   'finance.view': 'finance.view', // invoices
   'finance.manage': 'finance.manage', // sending an invoice
-};
+}[level]);
 // A home has one read and one change permission (calendar.view / calendar.edit).
 const READ_LEVELS = new Set(['view', 'finance.view']);
 
@@ -83,7 +83,7 @@ const READ_LEVELS = new Set(['view', 'finance.view']);
  * @returns {Promise<boolean>}
  */
 async function canManageOwner(ownerType, ownerId, userId, level = 'edit') {
-  const permission = BUSINESS_PERMISSION_FOR_LEVEL[level];
+  const permission = businessPermissionFor(level);
   if (permission === undefined) throw new Error(`Unknown scheduling access level: ${level}`);
   if (!userId) return false;
   if (ownerType === 'user') return ownerId === userId;

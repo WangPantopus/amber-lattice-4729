@@ -14,9 +14,15 @@ const logger = require('../../utils/logger');
 const stripeService = require('../../stripe/stripeService');
 const refunds = require('../paymentRefundService');
 
-/** Does this event type require payment at booking time? */
+/** Does this event type require payment at booking time? (A business's service may be paid for after the visit.) */
 function isPriced(eventType) {
-  return !!(eventType && eventType.price_cents && eventType.price_cents > 0);
+  return !!(eventType && eventType.price_cents && eventType.price_cents > 0 && eventType.pay_when !== 'visit');
+}
+
+/** What the customer reads about paying for it; null when there is nothing to pay. */
+function payText(eventType) {
+  if (isPriced(eventType)) return `${require('../businessMoney/shared').money(eventType.price_cents)} when you book`;
+  return eventType.pay_when === 'visit' ? 'Pay after the visit' : null;
 }
 
 /** The user who gets paid for a booking (business/owner; falls back to the assigned host). */
@@ -275,6 +281,7 @@ async function cancellationPayment(booking, retry = false) {
 
 module.exports = {
   isPriced,
+  payText,
   bookingWayIn,
   createPaymentForBooking,
   captureForBooking,

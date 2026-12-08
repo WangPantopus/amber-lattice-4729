@@ -29,7 +29,7 @@ const availabilityService = require('../services/scheduling/availabilityService'
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { buildIcs } = require('../services/scheduling/icsService');
-const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn } = require('../services/scheduling/schedulingShared');
+const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 
 // ---------- page lookup helpers ----------
@@ -94,6 +94,8 @@ async function withQuestions(etView, eventTypeId) {
 }
 
 function publicEventTypeView(et) {
+  // A service paid for after the visit is booked like a free one: the booking screens open a payment for any price.
+  const paidLater = et.pay_when === 'visit';
   return {
     id: et.id,
     name: et.name,
@@ -104,14 +106,15 @@ function publicEventTypeView(et) {
     default_duration: et.default_duration,
     location_mode: et.location_mode,
     location_detail: et.location_detail,
-    price_cents: et.price_cents,
+    price_cents: paidLater ? 0 : et.price_cents,
     currency: et.currency,
-    deposit_cents: et.deposit_cents,
+    deposit_cents: paidLater ? 0 : et.deposit_cents,
     deposit_refundable: et.deposit_refundable,
     refund_policy: et.refund_policy,
     cancellation_window_min: et.cancellation_window_min,
     reschedule_cutoff_min: et.reschedule_cutoff_min,
     requires_approval: et.requires_approval,
+    ...(et.owner_type === 'business' && schedulingOn() ? { pay_text: payments.payText(et) } : {}),
   };
 }
 
