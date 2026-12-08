@@ -11,6 +11,7 @@ const logger = require('../../utils/logger');
 const { money, payoutAccountReady } = require('../businessMoney/shared');
 const { audit } = require('../businessActing');
 const { loadBusinessHours } = require('./businessHours');
+const { MODE_OF_WHERE, whereChoices, whereOf } = require('./bookingPlace');
 const { ensurePage, uniqueViolation } = require('./bookingPages');
 const { canManageOwner, ownerColumns, schedulingOn } = require('./schedulingShared');
 const payments = require('./schedulingPaymentsService');
@@ -73,6 +74,9 @@ async function readLink(itemId) {
   return data;
 }
 
+/** The first place the catalog says offers the service. */
+const catalogPlace = (item) => (item.available_at_location_ids || [])[0] || null;
+
 const staffOf = (link) => (link?.assignees || []).filter((a) => a.is_active).sort((a, b) => a.priority - b.priority).map((a) => a.subject_id);
 
 /** Of these people, those who set up a schedule of their own. */
@@ -124,7 +128,9 @@ function hoursText(hours, staff) {
 async function readServiceBooking({ businessId, itemId, canChange }) {
   const [item, link, payouts] = await Promise.all([readItem(businessId, itemId), readLink(itemId), payoutAccountReady(businessId)]);
   const staff = staffOf(link);
-  const [hours, scheduled] = await Promise.all([loadBusinessHours(businessId, link?.location_id), anyoneScheduled(staff)]);
+  const [hours, scheduled, where] = await Promise.all([
+    loadBusinessHours(businessId, link?.location_id), anyoneScheduled(staff), whereChoices(businessId, link ? link.location_id : catalogPlace(item)),
+  ]);
   const blocked = blockedBecause(item, hours, scheduled) || pageBlocked(link);
   const price = oneAmount(item);
   const pay = link ? payOf(link) : price && payouts ? 'full' : 'visit';
@@ -144,6 +150,9 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     staff_user_ids: staff,
     hours_text: hoursText(hours, staff),
     location_id: link?.location_id || null,
+    // Null for one its owner made a phone or video call in Scheduling.
+    where: link ? whereOf(link) : where.starts,
+    where_choices: where.choices,
     book_url: on && !pageBlocked(link) ? bookUrl(link.page.slug, link.slug) : null,
     page_slug: link?.page?.slug || null,
     event_type_slug: link?.slug || null,
@@ -234,7 +243,7 @@ async function saveLink({ link, page, item, businessId, fields }) {
     const slug = attempt === 1 ? base : attempt < 6 ? `${base}-${attempt}` : `${base}-${item.id.slice(0, 8)}`;
     const { data, error } = await supabaseAdmin.from('EventType').insert({
       ...ownerColumns('business', businessId), page_id: page.id, catalog_item_id: item.id, slug,
-      location_mode: 'in_person', min_notice_min: 120, slot_interval_min: 30, ...fields,
+      min_notice_min: 120, slot_interval_min: 30, ...fields,
     }).select('id').single();
     if (!error) return data.id;
     if (!uniqueViolation(error)) throw error;
@@ -263,8 +272,8 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
   const staff = body.staff_user_ids ? [...new Set(body.staff_user_ids.map((id) => id.toLowerCase()))] : staffOf(link);
   if (body.staff_user_ids) await checkStaff(businessId, staff);
   if (body.location_id) await checkLocation(businessId, body.location_id);
-  // Where it is done: what was asked for, or kept; a new link, the first place the catalog says offers it.
-  const place = body.location_id !== undefined ? body.location_id : link ? link.location_id : (item.available_at_location_ids || [])[0] || null;
+  // Which of its locations: what was asked for, or kept; a new link, the catalog's.
+  const place = body.location_id !== undefined ? body.location_id : link ? link.location_id : catalogPlace(item);
   const [hours, scheduled, payouts] = await Promise.all([loadBusinessHours(businessId, place), anyoneScheduled(staff), payoutAccountReady(businessId)]);
   const locationId = body.location_id !== undefined || link ? place : hours?.location_id === place ? place : null;
   const blocked = blockedBecause(item, hours, scheduled);
@@ -285,6 +294,15 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
       }
     }
   }
+  // At the business or the customer's: what was asked for, or kept; a new link, where such a business starts.
+  let locationMode = null;
+  if (body.where || !link) {
+    const { choices, starts } = await whereChoices(businessId, locationId);
+    const where = body.where || starts;
+    const choice = choices.find((c) => c.key === where);
+    if (!choice.available) throw fail(422, 'WHERE_INVALID', choice.why_not, { fix: 'location' });
+    locationMode = MODE_OF_WHERE[where];
+  }
   const duration = body.duration_min || bookableMinutes(item.duration_minutes) || link?.default_duration || DEFAULT_DURATION_MIN;
   const { page, closed } = await livePage({ businessId, actorUserId, timezone: hours?.timezone });
   const eventTypeId = await saveLink({
@@ -293,6 +311,9 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
       ...serviceFields(item, { pay, deposit, duration, link }),
       requires_approval: body.requires_approval ?? link?.requires_approval ?? false,
       location_id: locationId,
+      ...(locationMode ? { location_mode: locationMode } : {}),
+      // A place its owner wrote in Scheduling goes when the service is done elsewhere.
+      ...(locationMode && link && locationMode !== link.location_mode ? { location_detail: null } : {}),
       // Several people: whoever is free, in turn. A class with seats, or people who come together, keeps its own way.
       ...(link && ['group', 'collective'].includes(link.assignment_mode) ? {} : { assignment_mode: staff.length > 1 ? 'round_robin' : 'one_on_one' }),
     },

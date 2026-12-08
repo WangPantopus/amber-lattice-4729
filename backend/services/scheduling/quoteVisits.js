@@ -14,6 +14,7 @@ const { getTeamMembersWithPermissions } = require('../../utils/businessPermissio
 const availability = require('./availabilityService');
 const notify = require('./bookingNotifyService');
 const { ensurePage, uniqueViolation } = require('./bookingPages');
+const { MODE_OF_WHERE, whereChoices } = require('./bookingPlace');
 const { bookingsPermission, ownerColumns, schedulingOn } = require('./schedulingShared');
 
 const DEFAULT_MINUTES = 60;
@@ -45,6 +46,19 @@ async function visitTypes(quote) {
     visit = made.data || (await supabaseAdmin.from('EventType').select('*').eq('page_id', page.id).eq('slug', VISIT_SLUG).single()).data;
   }
   return service ? [service, visit] : [visit];
+}
+
+/**
+ * Where the visit is: where the quote's service is done; for a visit of no service, at the customer's when the business
+ * comes to people, and otherwise not said (they agreed it in the chat). Never decides whether it is booked.
+ */
+async function visitPlace(quote, types) {
+  const [service] = types;
+  if (!isVisitType(service)) {
+    return { location_mode: service.location_mode, location_detail: service.location_mode === MODE_OF_WHERE.customer ? null : service.location_detail };
+  }
+  const { starts } = await whereChoices(quote.business_user_id, null).catch(() => ({}));
+  return { location_mode: starts === 'customer' ? MODE_OF_WHERE.customer : null };
 }
 
 /** The business's people who run bookings hear that the time is gone and the quote stands. Once for a quote. */
@@ -96,7 +110,7 @@ async function bookQuoteVisit(quote) {
     const [types, names, zone] = await Promise.all([visitTypes(quote), personNames([quote.customer_user_id]), businessTimeZone(quote.business_user_id)]);
     const end = new Date(startMs + (quote.duration_min || types[0].default_duration || DEFAULT_MINUTES) * 60 * 1000).toISOString();
     // Whoever does the service and is free then; the business picked the time, so its hours don't come into it.
-    const hosts = await availability.businessHosts(quote.business_user_id, types[0]);
+    const [hosts, place] = await Promise.all([availability.businessHosts(quote.business_user_id, types[0]), visitPlace(quote, types)]);
     for (const hostId of hosts) {
       for (const eventType of types) {
         const { data: booking, error } = await supabaseAdmin.from('Booking').insert({
@@ -111,7 +125,7 @@ async function bookQuoteVisit(quote) {
           start_at: new Date(startMs).toISOString(),
           end_at: end,
           status: 'confirmed',
-          location_mode: 'in_person',
+          ...place,
           policy_snapshot: { quote_id: quote.id }, // its money is the quote's
           created_via: 'manual',
           created_by: quote.created_by_user_id || null,

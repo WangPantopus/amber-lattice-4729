@@ -215,7 +215,7 @@ async function assertBookingLimits(eventType, startMs, invitee = {}, recurrenceG
   }
 }
 
-async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null }) {
+async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
   const duration = durationMin || eventType.default_duration;
   if (!(eventType.durations || [eventType.default_duration]).includes(duration)) {
@@ -299,7 +299,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     end_at: endIso,
     status,
     location_mode: eventType.location_mode,
-    location_detail: eventType.location_detail || null,
+    location_detail: address || eventType.location_detail || null, // address: the customer's, for a service done there
     intake_answers: intakeAnswers || {},
     policy_snapshot: buildPolicySnapshot(eventType),
     buffer_before_min: eventType.buffer_before_min || 0,
@@ -910,7 +910,7 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
  * recurrence_group_id. Sessions that conflict are skipped (returned in `failed`).
  * @returns {Promise<{ recurrenceGroupId, created: object[], failed: Array<{start, error}> }>}
  */
-async function createRecurringBookings({ eventType, page, sessions, invitee = {}, intakeAnswers = {}, createdVia = 'in_app', actorUserId = null }) {
+async function createRecurringBookings({ eventType, page, sessions, invitee = {}, intakeAnswers = {}, createdVia = 'in_app', actorUserId = null, address = null }) {
   if (!Array.isArray(sessions) || !sessions.length) throw new BookingError('No sessions provided.', 400, 'NO_SESSIONS');
   if (sessions.length > 52) throw new BookingError('Too many sessions (max 52).', 400, 'TOO_MANY_SESSIONS');
   const recurrenceGroupId = crypto.randomUUID();
@@ -918,7 +918,7 @@ async function createRecurringBookings({ eventType, page, sessions, invitee = {}
   const failed = [];
   for (const startIso of sessions) {
     try {
-      const result = await createBooking({ eventType, page, startIso, invitee, intakeAnswers, createdVia, actorUserId, recurrenceGroupId });
+      const result = await createBooking({ eventType, page, startIso, invitee, intakeAnswers, createdVia, actorUserId, recurrenceGroupId, address });
       created.push(result.booking);
     } catch (err) {
       failed.push({ start: startIso, error: err.code || 'ERROR', message: err.message });

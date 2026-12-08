@@ -30,6 +30,7 @@ const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { buildIcs } = require('../services/scheduling/icsService');
 const { moneyFor } = require('../services/scheduling/bookingMoney');
+const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
 const { money: moneyText } = require('../services/businessMoney/shared');
 const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
@@ -120,6 +121,16 @@ function publicEventTypeView(et) {
   };
 }
 
+/** Event types as customers see them; a business's, while scheduling is on, with where each is done. */
+async function publicEventTypeViews(eventTypes) {
+  const places = await placesFor(eventTypes);
+  return eventTypes.map((et) => ({
+    ...publicEventTypeView(et),
+    ...(et.owner_type === 'business' && schedulingOn() ? eventTypeWhere(et, places) : {}),
+  }));
+}
+const publicEventType = async (et) => (await publicEventTypeViews([et]))[0];
+
 /** What a business's customer pays when they book and after, worked out here and drawn as it is. */
 function payTerms(et) {
   const now = payments.chargeNowCents(et);
@@ -177,7 +188,7 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
   res.json({
     page: { ...publicPageView(page), cancellation_policy: page.cancellation_policy || null },
     status: page.is_paused ? 'paused' : 'active',
-    eventTypes: (eventTypes || []).map(publicEventTypeView),
+    eventTypes: await publicEventTypeViews(eventTypes || []),
   });
 }));
 
@@ -206,24 +217,27 @@ router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimit
   const tz = req.query.tz || page.timezone;
   // Paused page: no bookable times, surface the paused state instead of an empty grid.
   if (page.is_paused) {
-    return res.json({ eventType: publicEventTypeView(eventType), timezone: tz, status: 'paused', slots: [] });
+    return res.json({ eventType: await publicEventType(eventType), timezone: tz, status: 'paused', slots: [] });
   }
   // Multi-duration event types: the grid must be generated at the length the invitee picked,
   // otherwise the slots offered here can't be booked. Ignored unless it is one of
   // eventType.durations.
   const requestedDuration = Number.parseInt(req.query.duration_min, 10);
-  const slots = await availabilityService.computeSlots({
-    ownerType: eventType.owner_type,
-    ownerId: eventType.owner_id,
-    eventType,
-    from,
-    to,
-    viewerTimezone: tz,
-    durationMin: Number.isFinite(requestedDuration) ? requestedDuration : undefined,
-  });
+  const [slots, view] = await Promise.all([
+    availabilityService.computeSlots({
+      ownerType: eventType.owner_type,
+      ownerId: eventType.owner_id,
+      eventType,
+      from,
+      to,
+      viewerTimezone: tz,
+      durationMin: Number.isFinite(requestedDuration) ? requestedDuration : undefined,
+    }),
+    publicEventType(eventType),
+  ]);
   // Redact host identity from the public payload (eligibility set is internal).
   res.json({
-    eventType: await withQuestions(publicEventTypeView(eventType), eventType.id),
+    eventType: await withQuestions(view, eventType.id),
     timezone: tz,
     status: 'active',
     slots: slots.map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal })),
@@ -240,7 +254,25 @@ const createSchema = Joi.object({
   phone: Joi.string().max(40).allow('', null),
   timezone: Joi.string().max(64).allow('', null),
   answers: Joi.object().unknown(true).default({}),
+  address: Joi.string().allow('', null), // where a business should come to, when its event type says address_needed
 });
+
+/** The customer's address, or null when this isn't done at theirs; undefined when it was needed and the refusal is sent. */
+function addressOr422(eventType, req, res) {
+  try {
+    return customerAddress(eventType, req.body.address);
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    res.status(err.statusCode).json({ error: err.code, message: err.message });
+    return undefined;
+  }
+}
+
+/** The answer to a booking just made: a business's, with where it is. Its own customer is asking. */
+async function bookedWhere(booking, eventType) {
+  if (booking.owner_type !== 'business') return {};
+  return { where_text: bookingWhere(booking, eventType, await placesFor([booking]), 'customer') };
+}
 
 async function nearestAlternatives(eventType, aroundIso, tz) {
   try {
@@ -290,7 +322,7 @@ router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(a
     const computed = await availabilityService.computeSlots({ ownerType: eventType.owner_type, ownerId: eventType.owner_id, eventType, from, to, viewerTimezone: tz });
     slots = computed.map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal }));
   }
-  res.json({ eventType: await withQuestions(publicEventTypeView(eventType), eventType.id), single_use: tok.single_use, slots });
+  res.json({ eventType: await withQuestions(await publicEventType(eventType), eventType.id), single_use: tok.single_use, slots });
 }));
 
 // optionalAuth must run BEFORE bookingWriteLimiter on these write chains: the limiter keys on
@@ -307,6 +339,8 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       return res.status(400).json({ error: 'SLOT_NOT_OFFERED', message: 'Please choose one of the offered times.' });
     }
   }
+  const address = addressOr422(eventType, req, res);
+  if (address === undefined) return undefined;
   // Claim a single-use token atomically (consumed_at IS NULL guard) before creating the booking.
   if (tok.single_use) {
     const { data: claimed } = await supabaseAdmin
@@ -329,10 +363,12 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       intakeAnswers: req.body.answers,
       createdVia: 'one_off',
       actorUserId: inviteeUserId,
+      address,
     });
     res.status(201).json({
       booking: { id: result.booking.id, status: result.booking.status, start_at: result.booking.start_at, end_at: result.booking.end_at },
-      eventType: publicEventTypeView(eventType),
+      ...await bookedWhere(result.booking, eventType),
+      eventType: await publicEventType(eventType),
       manageToken: result.manageToken,
       clientSecret: result.clientSecret || null,
     });
@@ -348,6 +384,8 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
   if (page.is_paused) return res.status(409).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting bookings right now.' });
+  const address = addressOr422(eventType, req, res);
+  if (address === undefined) return undefined;
 
   const inviteeEmail = normalizeEmail(req.body.email);
   // Identity binding: only attribute to a user if the signed-in user's email matches (anti-spoof).
@@ -370,6 +408,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       intakeAnswers: req.body.answers,
       createdVia: 'public_link',
       actorUserId: inviteeUserId,
+      address,
     });
     res.status(201).json({
       booking: {
@@ -380,7 +419,8 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
         requires_approval: result.booking.status === 'pending',
         policy_snapshot: result.booking.policy_snapshot || null,
       },
-      eventType: publicEventTypeView(eventType),
+      ...await bookedWhere(result.booking, eventType),
+      eventType: await publicEventType(eventType),
       page: { confirmation_message: page.confirmation_message || null, timezone: page.timezone },
       manageToken: result.manageToken,
       clientSecret: result.clientSecret || null,
@@ -413,10 +453,12 @@ async function loadByManageToken(rawToken) {
   return ctx ? { token: tok, ...ctx } : null;
 }
 
-router.get('/booking/:token', previewLimiter, asyncHandler(async (req, res) => {
+// Anyone with the link opens this; the customer's own address is only for them, signed in.
+router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
-  const { booking, eventType, page } = ctx;
+  const { eventType, page } = ctx;
+  const booking = withoutAddress(ctx.booking, req.user?.id);
 
   // Payment summary (for the confirmed-paid receipt + refund estimate), if any.
   let payment = null;
@@ -446,8 +488,11 @@ router.get('/booking/:token', previewLimiter, asyncHandler(async (req, res) => {
     actions: bookingActionState(booking, eventType, payment ? payment.amount_total : null),
     cancellation_payment: await payments.cancellationPayment(booking),
     payment,
-    ...(booking.owner_type === 'business' && schedulingOn() ? { money: (await moneyFor([booking], 'customer')).get(booking.id) || null } : {}),
-    eventType: eventType ? publicEventTypeView(eventType) : null,
+    ...(booking.owner_type === 'business' && schedulingOn() ? {
+      money: (await moneyFor([booking], 'customer')).get(booking.id) || null,
+      where_text: await whereTextFor(booking, eventType, req.user?.id),
+    } : {}),
+    eventType: eventType ? await publicEventType(eventType) : null,
     page: page ? { ...publicPageView(page), cancellation_policy: page.cancellation_policy || null } : null,
   });
 }));
@@ -482,7 +527,7 @@ router.get('/booking/:token/ics', previewLimiter, asyncHandler(async (req, res) 
     end: booking.end_at,
     summary: eventType ? eventType.name : 'Appointment',
     description: eventType ? eventType.description || '' : '',
-    location: booking.location_detail || '',
+    location: (await placeForGuest(booking, eventType)).calendar,
     attendeeEmail: booking.invitee_email || undefined,
     method: cancelled ? 'CANCEL' : 'REQUEST',
     sequence: booking.ics_sequence || 0, // monotonic iTIP revision (migration 167)
