@@ -178,9 +178,14 @@ final class InviteeReviewConfirmViewModel {
         )
     }
 
+    /// The host says yes to each booking of this.
+    var asksApproval: Bool {
+        eventType?.requiresApproval == true
+    }
+
     var ctaLabel: String {
         if asksAgain { return "Try again" }
-        guard showsPaidSurfaces else { return "Confirm booking" }
+        guard showsPaidSurfaces else { return asksApproval ? "Send request" : "Confirm booking" }
         return unpaid == nil ? "Pay \(dueNowLabel) & book" : "Pay \(dueNowLabel)"
     }
 
@@ -198,10 +203,10 @@ final class InviteeReviewConfirmViewModel {
     }
 
     var policyDisplay: CancellationPolicyDisplay {
-        let windowHours = (eventType?.cancellationWindowMin).map { max(1, $0 / 60) }
+        let windowHours = (eventType?.cancellationWindowMin).flatMap { $0 > 0 ? max(1, $0 / 60) : nil }
         return CancellationPolicyDisplay(
             name: eventType?.name,
-            freeCancellationWindow: windowHours.map { "Up to \($0)h before the start time" },
+            freeCancellationWindow: windowHours.map { "\($0) hours before" },
             refundAfterCutoff: refundCopy(for: eventType?.refundPolicy),
             depositNonRefundable: (eventType?.depositRefundable == false) && (eventType?.depositCents ?? 0) > 0,
             rescheduleCutoff: (eventType?.rescheduleCutoffMin).map { "Up to \(max(1, $0 / 60))h before" }

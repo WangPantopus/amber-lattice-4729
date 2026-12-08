@@ -138,6 +138,14 @@ struct AddToCalendarSheet: View {
     // MARK: - Level 1 · Providers
 
     private var providerLevel: some View {
+        VStack(spacing: 0) {
+            ScrollView { providers }
+                .scrollBounceBehavior(.basedOnSize)
+            doneBar
+        }
+    }
+
+    private var providers: some View {
         VStack(alignment: .leading, spacing: 0) {
             sheetHeader(title: "Add to your calendar", showBack: false)
 
@@ -180,15 +188,9 @@ struct AddToCalendarSheet: View {
                 addedStatus
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s3)
-            } else {
-                caption("We'll add the event with the join link and a reminder.")
-                    .padding(.top, Spacing.s3)
             }
-
-            Spacer(minLength: Spacing.s4)
-
-            doneBar
         }
+        .padding(.bottom, Spacing.s4)
     }
 
     // MARK: - Level 2 · Choose a calendar

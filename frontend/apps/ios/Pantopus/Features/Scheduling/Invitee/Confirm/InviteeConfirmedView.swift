@@ -61,16 +61,9 @@ struct InviteeConfirmedView: View {
             VStack(spacing: Spacing.s4) {
                 hero
                 if let money = viewModel.money { BookingMoneyCard(money: money) }
-                if viewModel.stage == .requested {
-                    timelineCard
-                    etaPill
-                }
+                if viewModel.stage == .requested { timelineCard }
                 BookingSummaryCard(summary: viewModel.summary, hostPrefix: true, showPillar: false)
                 if viewModel.showsReceipt { receiptCapsule }
-                // Design FramePending omits CalendarCluster — only show it once the booking is confirmed.
-                if viewModel.stage == .booked {
-                    CalendarClusterView(accent: viewModel.accent) { showAddToCalendar = true }
-                }
                 if viewModel.stage != .off { manageNote }
             }
             .padding(.horizontal, Spacing.s4)
@@ -189,23 +182,6 @@ struct InviteeConfirmedView: View {
         case .current: Theme.Color.primary600
         case .pending: Theme.Color.appSurface
         }
-    }
-
-    private var etaPill: some View {
-        HStack(spacing: Spacing.s1) {
-            Icon(.clock, size: 12, strokeWidth: 2.4, color: Theme.Color.primary700)
-            Text("Hosts usually reply within a day")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.Color.primary700)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, Spacing.s2)
-        .background(Theme.Color.primary50)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.pill, style: .continuous)
-                .strokeBorder(Theme.Color.primary200, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
     }
 
     // MARK: - Receipt

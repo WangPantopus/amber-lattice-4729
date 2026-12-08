@@ -12,7 +12,7 @@ import SwiftUI
 
 struct CancelBookingSheet: View {
     let eventRecap: String
-    let policySentence: String
+    let policySentence: String?
     let isCancelling: Bool
     let onConfirm: (String?) -> Void
     let onKeep: () -> Void
@@ -21,7 +21,7 @@ struct CancelBookingSheet: View {
 
     init(
         eventRecap: String,
-        policySentence: String,
+        policySentence: String?,
         isCancelling: Bool,
         onConfirm: @escaping (String?) -> Void,
         onKeep: @escaping () -> Void
@@ -78,13 +78,15 @@ struct CancelBookingSheet: View {
                     )
             }
 
-            HStack(alignment: .top, spacing: Spacing.s2) {
-                Icon(.info, size: 13, color: Theme.Color.appTextMuted)
-                Text(policySentence)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: Spacing.s0)
+            if let policySentence {
+                HStack(alignment: .top, spacing: Spacing.s2) {
+                    Icon(.info, size: 13, color: Theme.Color.appTextMuted)
+                    Text(policySentence)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: Spacing.s0)
+                }
             }
 
             VStack(spacing: Spacing.s2) {

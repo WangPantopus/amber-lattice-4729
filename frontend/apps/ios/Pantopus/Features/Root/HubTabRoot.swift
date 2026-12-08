@@ -4322,7 +4322,13 @@ public struct HubTabRoot: View {
         case .verifiedHomesNearby:
             VerifiedHomesNearbyView(onBack: { pop() }, onAddHome: { push(.addHome) })
         case let .scheduling(route):
-            SchedulingRouter.destination(for: route, owner: .personal) { push(.scheduling($0)) }
+            SchedulingRouter.destination(for: route, owner: .personal) { next in
+                if case .inviteeConfirmed = next {
+                    // Booked: Done goes back to where it started, never to the form that was just sent.
+                    path.removeTail { if case let .scheduling(step) = $0 { step.isBookingStep } else { false } }
+                }
+                push(.scheduling(next))
+            }
         #if DEBUG
         case .tokenGallery: TokenGalleryView()
         case .iconGallery: IconGalleryView()

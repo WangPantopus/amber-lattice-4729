@@ -28,7 +28,7 @@ extension InviteeReviewConfirmViewModel {
     /// Money is asked for and this app takes none for bookings: it isn't booked here, so nobody holds a time they
     /// can't pay for.
     var cannotBePaidHere: Bool {
-        !SchedulingFeatureFlags.paidEnabled && (eventType?.payNowText != nil || (eventType?.payNowCents ?? 0) > 0)
+        eventType?.isBookableHere == false
     }
 
     func sayItCannotBePaidHere() {

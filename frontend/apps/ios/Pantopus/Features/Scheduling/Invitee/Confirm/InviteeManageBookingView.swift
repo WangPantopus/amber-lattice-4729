@@ -66,7 +66,7 @@ struct InviteeManageBookingView: View {
                 SchedulingStatusPill(status: viewModel.pillStatus)
                 BookingSummaryCard(
                     summary: viewModel.summary,
-                    dimmed: viewModel.lifecycle != .confirmed,
+                    dimmed: viewModel.lifecycle == .cancelled || viewModel.lifecycle == .past,
                     struck: viewModel.lifecycle == .cancelled,
                     hostPrefix: false,
                     showPillar: true
@@ -82,16 +82,17 @@ struct InviteeManageBookingView: View {
                 switch viewModel.lifecycle {
                 case .confirmed:
                     actionRegion
-                    CalendarClusterView(accent: viewModel.accent) { showAddToCalendar = true }
                     policyCard(viewModel.windowClosed ? viewModel.windowClosedPolicySentence : viewModel.policySentence)
                 case .pending:
-                    pendingNote
-                    CalendarClusterView(accent: viewModel.accent) { showAddToCalendar = true }
+                    note(viewModel.pendingLine, icon: .hourglass)
+                    if viewModel.offersReschedule || viewModel.offersCancel { actionRegion }
                     policyCard(viewModel.policySentence)
                 case .past:
-                    pastNote
-                    CalendarClusterView(accent: viewModel.accent) { showAddToCalendar = true }
-                    policyCard("Booked a follow-up? " + (BookingPlace.isSignedIn ? "It's in My bookings." : "Manage it from its email."))
+                    note("This has already happened.", icon: .check)
+                    if viewModel.canBookAgain {
+                        actionButton(icon: .rotateCcw, label: "Book again", identifier: "bookAgain") { viewModel.bookAgain() }
+                    }
+                    policyCard(nil)
                 case .cancelled:
                     cancelledBanner
                 }
@@ -120,25 +121,31 @@ struct InviteeManageBookingView: View {
     private var actionRegion: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ConfirmOverline("Manage")
-            actionButton(
-                icon: .calendarClock,
-                label: "Reschedule",
-                sub: "Pick a new time that works for you.",
-                disabled: viewModel.windowClosed,
-                identifier: "reschedule"
-            ) { viewModel.tapReschedule() }
-            actionButton(
-                icon: .xCircle,
-                label: "Cancel booking",
-                sub: "Cancelling frees the slot for someone else.",
-                tone: .destructive,
-                disabled: viewModel.windowClosed,
-                identifier: "cancel"
-            ) { viewModel.tapCancel() }
+            if viewModel.offersReschedule {
+                actionButton(
+                    icon: .calendarClock,
+                    label: "Reschedule",
+                    sub: "Pick a new time that works for you.",
+                    disabled: viewModel.windowClosed,
+                    identifier: "reschedule"
+                ) { viewModel.tapReschedule() }
+            }
+            if viewModel.lifecycle == .confirmed {
+                actionButton(icon: .calendarPlus, label: "Add to calendar", identifier: "calendar") { showAddToCalendar = true }
+            }
+            if viewModel.offersCancel {
+                actionButton(
+                    icon: .xCircle,
+                    label: viewModel.lifecycle == .pending ? "Cancel request" : "Cancel booking",
+                    tone: .destructive,
+                    disabled: viewModel.windowClosed,
+                    identifier: "cancel"
+                ) { viewModel.tapCancel() }
+            }
             if viewModel.windowClosed {
                 HStack(alignment: .top, spacing: Spacing.s2) {
                     Icon(.lock, size: 13, color: Theme.Color.warning)
-                    Text("Too late to change online — contact your host to reschedule or cancel.")
+                    Text("Too late to change online — contact \(viewModel.contactName) to reschedule or cancel.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.warning)
                         .fixedSize(horizontal: false, vertical: true)
@@ -202,23 +209,14 @@ struct InviteeManageBookingView: View {
 
     // MARK: - Notes / banners
 
-    private var pendingNote: some View {
-        HStack(spacing: Spacing.s2) {
-            Icon(.hourglass, size: 14, color: Theme.Color.appTextSecondary)
-            Text("This request is awaiting the host's approval.")
-                .font(.system(size: 11.5))
+    private func note(_ text: String, icon: PantopusIcon) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(icon, size: 14, color: Theme.Color.appTextSecondary)
+                .accessibilityHidden(true)
+            Text(text)
+                .scaledFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            Spacer(minLength: Spacing.s0)
-        }
-        .padding(.horizontal, Spacing.s1)
-    }
-
-    private var pastNote: some View {
-        HStack(spacing: Spacing.s2) {
-            Icon(.check, size: 14, color: Theme.Color.appTextSecondary)
-            Text("This call has already happened.")
-                .font(.system(size: 11.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Spacing.s0)
         }
         .padding(.horizontal, Spacing.s1)
@@ -232,19 +230,25 @@ struct InviteeManageBookingView: View {
                     Text(viewModel.cancelledOnLabel ?? "This booking was cancelled")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Theme.Color.error)
-                    Text("The slot was released. Nothing further is owed.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.Color.error)
-                    Button { viewModel.bookAgain() } label: {
-                        HStack(spacing: Spacing.s1) {
-                            Icon(.rotateCcw, size: 13, strokeWidth: 2.3, color: viewModel.accent)
-                            Text("Book again")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(viewModel.accent)
-                        }
+                    if let reason = viewModel.cancelReason {
+                        Text(reason)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("scheduling.inviteeManageBooking.cancelReason")
                     }
-                    .buttonStyle(.plain)
-                    .padding(.top, Spacing.s1)
+                    if viewModel.canBookAgain {
+                        Button { viewModel.bookAgain() } label: {
+                            HStack(spacing: Spacing.s1) {
+                                Icon(.rotateCcw, size: 13, strokeWidth: 2.3, color: viewModel.accent)
+                                Text("Book again")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(viewModel.accent)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, Spacing.s1)
+                    }
                 }
                 Spacer(minLength: Spacing.s0)
             }
@@ -261,15 +265,22 @@ struct InviteeManageBookingView: View {
         )
     }
 
-    private func policyCard(_ text: String) -> some View {
+    /// What the change rules are, where there are any, and the host to write to: a business has its own Message row.
+    @ViewBuilder
+    private func policyCard(_ text: String?) -> some View {
+        if text != nil || !viewModel.isBusiness { policyBox(text) }
+    }
+
+    private func policyBox(_ text: String?) -> some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.info, size: 14, color: Theme.Color.appTextSecondary)
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                Text(text)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Theme.Color.appTextStrong)
-                    .fixedSize(horizontal: false, vertical: true)
-                // A business has its own Message row.
+                if let text {
+                    Text(text)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.Color.appTextStrong)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if !viewModel.isBusiness {
                     Button { viewModel.contactHost(openURL) } label: {
                         HStack(spacing: Spacing.s1) {

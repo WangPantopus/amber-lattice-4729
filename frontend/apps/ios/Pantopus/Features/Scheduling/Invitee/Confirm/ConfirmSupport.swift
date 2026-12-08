@@ -468,51 +468,6 @@ struct ConfirmShimmerButton: View {
     }
 }
 
-/// Add-to-calendar cluster (Google / Apple / Outlook chips + Download .ics).
-/// All taps surface the Foundation `AddToCalendarSheet` (the real wiring).
-struct CalendarClusterView: View {
-    let accent: Color
-    let onAdd: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            ConfirmOverline("Add to your calendar")
-            HStack(spacing: Spacing.s2) {
-                ForEach(["Google", "Apple", "Outlook"], id: \.self) { name in
-                    Button(action: onAdd) {
-                        HStack(spacing: Spacing.s1) {
-                            Icon(.calendar, size: 13, strokeWidth: 2.1, color: accent)
-                            Text(name)
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(Theme.Color.appText)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 38)
-                        .background(Theme.Color.appSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radii.pill, style: .continuous)
-                                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Add to \(name) Calendar")
-                }
-            }
-            Button(action: onAdd) {
-                HStack(spacing: Spacing.s1) {
-                    Icon(.download, size: 13, strokeWidth: 2.1, color: Theme.Color.appTextSecondary)
-                    Text("Download .ics")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-            }
-            .buttonStyle(.plain)
-            .padding(.top, Spacing.s1)
-        }
-    }
-}
-
 // MARK: - Booking summary card (who / what / when / where)
 
 /// The data the read-only summary card renders. Optional rows are omitted when nil.
@@ -706,9 +661,23 @@ struct BookingSummaryCard: View {
     }
 }
 
+// MARK: - Page helpers
+
+extension PublicPageView {
+    /// "Marlow & Co."; nil for a person's or a home's page, whose title is the page's own.
+    var businessName: String? {
+        ownerType?.lowercased() == "business" ? title : nil
+    }
+}
+
 // MARK: - Event-type helpers
 
 extension PublicEventTypeView {
+    /// False while money is asked for and this app takes none for bookings.
+    var isBookableHere: Bool {
+        SchedulingFeatureFlags.paidEnabled || (payNowText == nil && (payNowCents ?? 0) == 0)
+    }
+
     /// The booking duration in minutes (default → first listed → 30).
     var bookingDuration: Int {
         defaultDuration ?? durations?.first ?? 30
@@ -716,7 +685,7 @@ extension PublicEventTypeView {
 
     /// "30 min · with Maria Kessler" style sub-line for the D1 header.
     func durationLine(host: String?) -> String {
-        var parts = ["\(bookingDuration) min"]
+        var parts = [EdgeFormat.duration(bookingDuration)]
         if let host, !host.isEmpty { parts.append("with \(host)") }
         return parts.joined(separator: " · ")
     }

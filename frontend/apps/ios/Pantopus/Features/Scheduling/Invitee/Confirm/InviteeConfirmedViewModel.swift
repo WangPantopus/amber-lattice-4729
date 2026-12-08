@@ -86,7 +86,7 @@ final class InviteeConfirmedViewModel {
     var stage: Stage {
         if isOff { return .off }
         guard isPending else { return .booked }
-        return booking?.requiresApproval != true && response?.money != nil ? .paying : .requested
+        return response?.asksApproval != true && response?.money != nil ? .paying : .requested
     }
 
     var heroTitle: String {
@@ -137,7 +137,7 @@ final class InviteeConfirmedViewModel {
         case .paying:
             return "We're waiting to hear that your payment went through. This can take a moment."
         case .requested:
-            return "The host reviews each request before it's confirmed. "
+            return "\(page?.businessName ?? "The host") confirms each booking. "
                 + (isEmailed ? "We'll email you the moment it's set." : "We'll let you know the moment it's set.")
         case .booked:
             if variant == .deposit { return "Your deposit is in. The rest is due when you arrive." }

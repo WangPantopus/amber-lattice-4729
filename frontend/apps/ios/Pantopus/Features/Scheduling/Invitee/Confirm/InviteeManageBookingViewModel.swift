@@ -108,11 +108,20 @@ final class InviteeManageBookingViewModel {
     }
 
     var canReschedule: Bool {
-        (actions?.canReschedule ?? false) && lifecycle == .confirmed
+        (actions?.canReschedule ?? false) && showsActions
     }
 
     var canCancel: Bool {
-        (actions?.canCancel ?? false) && lifecycle == .confirmed
+        (actions?.canCancel ?? false) && showsActions
+    }
+
+    /// Drawn only where it works; a person's or a home's shows why it doesn't.
+    var offersReschedule: Bool {
+        canReschedule || (!isBusiness && lifecycle == .confirmed)
+    }
+
+    var offersCancel: Bool {
+        canCancel || (!isBusiness && lifecycle == .confirmed)
     }
 
     /// Confirmed + still in the future but neither action allowed → window closed.
@@ -122,7 +131,12 @@ final class InviteeManageBookingViewModel {
     }
 
     var showsActions: Bool {
-        lifecycle == .confirmed
+        lifecycle == .confirmed || lifecycle == .pending
+    }
+
+    /// What a booking that isn't confirmed waits for.
+    var pendingLine: String {
+        response?.asksApproval == true ? "Waiting for \(page?.businessName ?? "the host") to confirm." : "Not confirmed yet."
     }
 
     var summary: BookingSummary {
@@ -162,14 +176,24 @@ final class InviteeManageBookingViewModel {
 
     var cancelledOnLabel: String? {
         guard lifecycle == .cancelled else { return nil }
-        return "This booking was cancelled."
+        return booking?.status.lowercased() == "declined" ? "This request was declined." : "This booking was cancelled."
     }
 
-    var policySentence: String {
-        if let window = eventType?.cancellationWindowMin, window > 0 {
-            return "You can reschedule or cancel up to \(max(1, window / 60)) hours before the start time."
-        }
-        return "Review the host's cancellation policy before making changes."
+    /// The note it was cancelled with.
+    var cancelReason: String? {
+        let reason = booking?.cancelReason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return reason?.isEmpty == false ? reason : nil
+    }
+
+    /// Nil where nothing but the start time limits a change.
+    var policySentence: String? {
+        guard let window = eventType?.cancellationWindowMin, window > 0 else { return nil }
+        return "You can reschedule or cancel up to \(max(1, window / 60)) hours before the start time."
+    }
+
+    /// Who to ask when it can't be changed here.
+    var contactName: String {
+        page?.businessName ?? "your host"
     }
 
     /// Window-closed-specific policy copy (design Frame 4): leads with the cutoff
@@ -288,12 +312,17 @@ final class InviteeManageBookingViewModel {
             showCancelSheet = false
             await fetch()
         } catch let error as SchedulingError {
-            showCancelSheet = false
-            inlineBanner = error.userMessage ?? "We couldn't cancel your booking."
+            await cancelFailed(error.userMessage ?? "We couldn't cancel your booking.")
         } catch {
-            showCancelSheet = false
-            inlineBanner = "We couldn't cancel your booking."
+            await cancelFailed("We couldn't cancel your booking.")
         }
+    }
+
+    /// The answer may have been lost on its way: the booking says whether it was cancelled.
+    private func cancelFailed(_ message: String) async {
+        showCancelSheet = false
+        await fetch()
+        inlineBanner = lifecycle == .cancelled ? nil : message
     }
 
     /// Called by the reschedule sub-flow after a successful reschedule.
@@ -302,9 +331,24 @@ final class InviteeManageBookingViewModel {
         Task { await fetch() }
     }
 
+    var canBookAgain: Bool {
+        slug?.isEmpty == false
+    }
+
+    /// A business's service: straight to its times. Anyone else's, or one that is paid for where this app takes no
+    /// money, opens their booking page.
     func bookAgain() {
         guard let slug, !slug.isEmpty else { return }
-        push(.inviteeLanding(slug: slug))
+        if isBusiness, let event = eventType, event.isBookableHere, let eventSlug = event.slug, !eventSlug.isEmpty {
+            push(.inviteeSlotPicker(
+                slug: slug,
+                eventTypeSlug: eventSlug,
+                tz: SchedulingTime.deviceTimeZoneIdentifier,
+                oneOffToken: nil
+            ))
+        } else {
+            push(.inviteeLanding(slug: slug))
+        }
     }
 
     func makeRescheduleViewModel() -> InviteeRescheduleViewModel {

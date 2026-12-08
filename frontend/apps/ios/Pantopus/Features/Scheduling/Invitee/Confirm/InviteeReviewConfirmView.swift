@@ -66,7 +66,9 @@ struct InviteeReviewConfirmView: View {
                     } else if let pay = viewModel.eventType?.payText {
                         payLine(pay)
                     }
-                    refundLink
+                    if viewModel.asksApproval { approvalLine }
+                    // What comes back on cancelling, where something is paid now.
+                    if viewModel.showsPaidSurfaces { refundLink }
                     // ApplyCreditRow: dashed-border tappable button (design Frames 1–5).
                     // Backend doesn't expose credit/promo data yet; rendered as a
                     // placeholder (no action) so the design structure is present.
@@ -86,7 +88,7 @@ struct InviteeReviewConfirmView: View {
     private var footer: some View {
         ConfirmFooter {
             if viewModel.state == .confirming {
-                ConfirmShimmerButton(label: "Confirming your booking")
+                ConfirmShimmerButton(label: viewModel.asksApproval ? "Sending your request" : "Confirming your booking")
             } else {
                 ConfirmPrimaryButton(
                     label: viewModel.ctaLabel,
@@ -113,8 +115,18 @@ struct InviteeReviewConfirmView: View {
 
     /// Nothing is paid now: when it is, in the server's words.
     private func payLine(_ text: String) -> some View {
+        noteLine(text, icon: .creditCard)
+            .accessibilityIdentifier("scheduling.inviteeReviewConfirm.pay")
+    }
+
+    private var approvalLine: some View {
+        noteLine("\(viewModel.page?.businessName ?? "The host") confirms each booking", icon: .clock)
+            .accessibilityIdentifier("scheduling.inviteeReviewConfirm.approval")
+    }
+
+    private func noteLine(_ text: String, icon: PantopusIcon) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
-            Icon(.creditCard, size: 14, color: Theme.Color.appTextSecondary)
+            Icon(icon, size: 14, color: Theme.Color.appTextSecondary)
                 .accessibilityHidden(true)
             Text(text)
                 .scaledFont(13, weight: .semibold)
@@ -122,7 +134,6 @@ struct InviteeReviewConfirmView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityIdentifier("scheduling.inviteeReviewConfirm.pay")
     }
 
     private var priceSection: some View {

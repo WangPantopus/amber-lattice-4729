@@ -149,16 +149,14 @@ struct MyBookingsView: View {
                             .foregroundStyle(Theme.Color.appText)
                             .tracking(-0.1)
                             .lineLimit(1)
-                        // Design secondary line is "with {host} · {when}": a business's booking names its business.
-                        Text([
+                        // When, with whom (a business's booking names its business) and where: a line each, so that no
+                        // date breaks in two.
+                        ForEach([
+                            EdgeFormat.dayTime(booking.startAt, tz: tz) ?? "Time to be confirmed",
                             booking.serviceName == nil ? nil : booking.withName.map { "with \($0)" },
-                            EdgeFormat.dayTime(booking.startAt, tz: tz) ?? "Time to be confirmed"
-                        ].compactMap { $0 }.joined(separator: " · "))
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(2)
-                        if let place = booking.whereText {
-                            Text(place)
+                            booking.whereText
+                        ].compactMap { $0 }, id: \.self) { line in
+                            Text(line)
                                 .font(.system(size: 11))
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                                 .lineLimit(1)

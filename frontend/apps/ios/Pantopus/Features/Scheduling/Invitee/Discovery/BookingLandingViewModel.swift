@@ -84,7 +84,13 @@ final class BookingLandingViewModel {
         }
     }
 
-    private func apply(_ view: PublicBookView) {
+    private func apply(_ answer: PublicBookView) {
+        // A service paid for when it is booked isn't offered while this app takes no money for bookings.
+        let view = PublicBookView(
+            page: answer.page,
+            status: answer.status,
+            eventTypes: answer.eventTypes.filter(\.isBookableHere)
+        )
         switch view.status {
         case .paused:
             state = .paused(view)

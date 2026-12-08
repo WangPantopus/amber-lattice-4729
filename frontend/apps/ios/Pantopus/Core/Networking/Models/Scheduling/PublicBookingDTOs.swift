@@ -282,6 +282,12 @@ public struct ManageBookingResponse: Decodable, Sendable, Hashable {
         case booking, actions, payment, eventType, page, money, business
         case whereText = "where_text"
     }
+
+    /// The host says yes to each of these, as it stood when it was booked.
+    public var asksApproval: Bool {
+        booking.policySnapshot?.dictValue?["requires_approval"]?.boolValue
+            ?? booking.requiresApproval ?? eventType?.requiresApproval ?? false
+    }
 }
 
 /// Envelope for the public reschedule / cancel / accept / decline mutations →

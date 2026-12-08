@@ -28,7 +28,7 @@ struct BookingCalendarEvent {
         self.start = start
         let minutes = response.eventType?.defaultDuration ?? 30
         end = response.booking.endAt.flatMap(SchedulingTime.parseUTC) ?? start.addingTimeInterval(TimeInterval(minutes * 60))
-        place = response.whereText
+        place = response.whereText.map { $0.hasPrefix("At ") ? String($0.dropFirst(3)) : $0 }
     }
 
     var google: URL? {

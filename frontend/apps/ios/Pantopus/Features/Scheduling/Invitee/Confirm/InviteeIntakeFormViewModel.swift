@@ -76,11 +76,6 @@ final class InviteeIntakeFormViewModel {
     /// open in app" info banner below the email field in `yourInfoSection`.
     var existingAccountDetected = false
 
-    // Slot hold countdown (client-side soft hold — backend 409s if truly taken).
-    private(set) var holdRemaining = 300
-    private(set) var holdExpired = false
-    private var holdTask: Task<Void, Never>?
-
     private var didLoad = false
     private var isFetching = false
 
@@ -162,12 +157,6 @@ final class InviteeIntakeFormViewModel {
         (eventType?.questions ?? []).sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
     }
 
-    var holdLabel: String {
-        let minutes = holdRemaining / 60
-        let seconds = holdRemaining % 60
-        return String(format: "%d:%02d", minutes, seconds)
-    }
-
     // MARK: - Loading
 
     func load() async {
@@ -222,7 +211,6 @@ final class InviteeIntakeFormViewModel {
         eventType = event
         applyPrefill()
         state = .ready
-        startHoldCountdown()
     }
 
     private func applyPrefill() {
@@ -238,25 +226,6 @@ final class InviteeIntakeFormViewModel {
         switch error {
         case .notFound: "This link isn't available"
         default: error.userMessage ?? "Something went wrong. Try again."
-        }
-    }
-
-    // MARK: - Hold countdown
-
-    private func startHoldCountdown() {
-        holdTask?.cancel()
-        holdTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard let self else { return }
-                if holdExpired { return }
-                if holdRemaining > 0 {
-                    holdRemaining -= 1
-                } else {
-                    holdExpired = true
-                    return
-                }
-            }
         }
     }
 
