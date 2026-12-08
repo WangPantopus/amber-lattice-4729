@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewR
 import app.pantopus.android.data.api.models.businessquotes.DeclineBusinessQuoteRequest
 import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequest
 import app.pantopus.android.data.api.models.businessquotes.SentBusinessQuoteDto
+import app.pantopus.android.data.api.models.businessquotes.WithdrawBusinessQuoteRequest
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Headers
@@ -60,11 +61,12 @@ interface BusinessQuotesApi {
         @Body request: SendBusinessQuoteRequest,
     ): SentBusinessQuoteDto
 
-    /** `POST …/quotes/{quoteId}/withdraw`. `quotes.manage`. */
+    /** `POST …/quotes/{quoteId}/withdraw`: takes a sent quote back, or cancels an accepted job. `quotes.manage`. */
     @POST("api/businesses/{businessId}/quotes/{quoteId}/withdraw")
     suspend fun withdraw(
         @Path("businessId") businessId: String,
         @Path("quoteId") quoteId: String,
+        @Body request: WithdrawBusinessQuoteRequest,
     ): BusinessQuoteCardResponse
 
     /** `POST …/quotes/{quoteId}/done`: the work is finished and nothing is left to pay. `quotes.manage`. */

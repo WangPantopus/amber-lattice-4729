@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +61,9 @@ data class ChatQuoteCardActions(
 )
 
 internal val BusinessQuoteCardDto.viewerIsBusiness: Boolean get() = viewerRole == "business"
+
+/** Withdrawing an accepted quote calls the job off. */
+internal val BusinessQuoteCardDto.cancelsTheJob: Boolean get() = state == "accepted"
 
 /** "Quote from Marlow & Co." to the customer, "Quote for Priya" to the business. */
 internal fun BusinessQuoteCardDto.headline(): String =
@@ -162,7 +166,7 @@ private fun QuoteTitle(card: BusinessQuoteCardDto) {
     }
 }
 
-/** The total, what it was before, and the state's pill, which drops below the price when large text needs the room. */
+/** The total, what it was before, and the state's pill across from it, or below when large text needs the room. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun QuotePrice(
@@ -171,36 +175,42 @@ internal fun QuotePrice(
 ) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
-        card.totalText?.takeIf { it.isNotBlank() }?.let {
+        FlowRow(
+            modifier = Modifier.align(Alignment.CenterVertically),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        ) {
             Text(
-                text = it,
+                text = card.totalText.orEmpty(),
                 // Two big prices one above the other wouldn't say which is real.
                 fontSize = if (card.standing) 24.sp else 15.sp,
                 fontWeight = if (card.standing) FontWeight.Bold else FontWeight.Normal,
                 color = if (card.standing) PantopusColors.appText else PantopusColors.appTextSecondary,
                 modifier = Modifier.align(Alignment.CenterVertically).testTag("$tagPrefix.amount"),
             )
-        }
-        card.previousTotalText?.takeIf { it.isNotBlank() && card.standing }?.let { before ->
-            Text(
-                text = before,
-                fontSize = 14.sp,
-                color = PantopusColors.appTextSecondary,
-                textDecoration = TextDecoration.LineThrough,
-                modifier =
-                    Modifier
-                        .align(Alignment.CenterVertically)
-                        .semantics { contentDescription = "was $before" },
-            )
+            // What it was matters while there's still a choice to make.
+            card.previousTotalText?.takeIf { it.isNotBlank() && card.state == "sent" }?.let { before ->
+                Text(
+                    text = before,
+                    fontSize = 14.sp,
+                    color = PantopusColors.appTextSecondary,
+                    textDecoration = TextDecoration.LineThrough,
+                    modifier = Modifier.align(Alignment.CenterVertically).semantics { contentDescription = "was $before" },
+                )
+            }
         }
         card.label?.takeIf { it.isNotBlank() }?.let {
             StatusChip(
                 text = it,
                 variant = card.chipVariant(),
-                modifier = Modifier.align(Alignment.CenterVertically).testTag("$tagPrefix.status"),
+                // Read out as the words on it, without the colour's ("New quote, warning").
+                modifier =
+                    Modifier
+                        .align(Alignment.CenterVertically)
+                        .testTag("$tagPrefix.status")
+                        .clearAndSetSemantics { contentDescription = it },
             )
         }
     }
@@ -236,7 +246,7 @@ internal fun QuoteButtons(
             QuoteButton("Mark as done", "done", main = allowed?.bill != true, onClick = actions.onDone).takeIf { allowed?.done == true },
             QuoteButton("Add to calendar", "calendar", onClick = actions.onCalendar).takeIf { allowed?.addToCalendar == true },
             QuoteButton("Change quote", "revise", onClick = actions.onRevise).takeIf { allowed?.revise == true },
-            QuoteButton("Withdraw", "withdraw", onClick = actions.onWithdraw).takeIf { allowed?.withdraw == true },
+            QuoteButton(card.withdrawWords(), "withdraw", onClick = actions.onWithdraw).takeIf { allowed?.withdraw == true },
             QuoteButton("Decline", "decline", onClick = actions.onDecline).takeIf { allowed?.decline == true },
             card.replacedByMessageId
                 ?.takeIf { it.isNotBlank() }
@@ -268,3 +278,6 @@ private fun BusinessQuoteCardDto.acceptWords(): String {
     val deposit = depositText?.takeIf { it.isNotBlank() && actions?.payDeposit == true }
     return fromServer ?: deposit?.let { "Accept and pay $it deposit" } ?: "Accept"
 }
+
+private fun BusinessQuoteCardDto.withdrawWords(): String =
+    withdrawText?.takeIf { it.isNotBlank() } ?: if (cancelsTheJob) "Cancel the job" else "Withdraw"

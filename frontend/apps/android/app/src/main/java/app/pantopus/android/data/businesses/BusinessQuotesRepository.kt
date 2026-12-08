@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewR
 import app.pantopus.android.data.api.models.businessquotes.DeclineBusinessQuoteRequest
 import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequest
 import app.pantopus.android.data.api.models.businessquotes.SentBusinessQuoteDto
+import app.pantopus.android.data.api.models.businessquotes.WithdrawBusinessQuoteRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.BusinessQuotesApi
@@ -65,10 +66,13 @@ open class BusinessQuotesRepository
             request: SendBusinessQuoteRequest,
         ): NetworkResult<SentBusinessQuoteDto> = safeApiCall { api.send(businessId, request) }.sharing { it.card }
 
+        /** [expectedState] is the state on the card the person tapped. */
         open suspend fun withdraw(
             businessId: String,
             quoteId: String,
-        ): NetworkResult<BusinessQuoteCardDto> = safeApiCall { api.withdraw(businessId, quoteId).card }.sharing { it }
+            expectedState: String?,
+        ): NetworkResult<BusinessQuoteCardDto> =
+            safeApiCall { api.withdraw(businessId, quoteId, WithdrawBusinessQuoteRequest(expectedState)).card }.sharing { it }
 
         open suspend fun done(
             businessId: String,

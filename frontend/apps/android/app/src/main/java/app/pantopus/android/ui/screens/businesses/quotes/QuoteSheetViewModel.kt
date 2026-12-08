@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.businesses.quotes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteDepositChoiceDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewRequest
 import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequest
 import app.pantopus.android.data.api.net.NetworkResult
@@ -22,8 +23,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 
@@ -41,6 +40,10 @@ data class QuoteSheetUi(
     val payoutsReady: Boolean = true,
     /** Why the deposit typed can't be sent as it is. */
     val depositError: String? = null,
+    /** Deposits to pick with one tap. */
+    val depositChoices: List<BusinessQuoteDepositChoiceDto> = emptyList(),
+    /** The business's: the When picker's times are there. */
+    val timeZone: String? = null,
     val sending: Boolean = false,
     val error: String? = null,
 ) {
@@ -103,7 +106,9 @@ class QuoteSheetViewModel
                 viewModelScope.launch {
                     when (val result = quotes.quote(quote.id)) {
                         is NetworkResult.Success -> {
-                            _ui.update { it.copy(loading = false, draft = QuoteDraft.from(result.data)) }
+                            _ui.update {
+                                it.copy(loading = false, draft = QuoteDraft.from(result.data), timeZone = result.data.card.timeZone)
+                            }
                             preview(wait = false)
                         }
                         is NetworkResult.Failure ->
@@ -154,6 +159,8 @@ class QuoteSheetViewModel
 
         fun setDeposit(value: String) = edit { it.copy(deposit = value) }
 
+        fun chooseDeposit(cents: Int) = setDeposit(MoneyText.dollarsField(cents))
+
         fun setTax(value: String) = edit { it.copy(tax = value) }
 
         fun setNote(value: String) = edit { it.copy(note = value.take(MAX_NOTE)) }
@@ -203,6 +210,8 @@ class QuoteSheetViewModel
                                     money = SendQuoteUi(quote = result.data.quote),
                                     payoutsReady = result.data.payoutsReady,
                                     depositError = result.data.depositError?.takeIf { it.isNotBlank() },
+                                    depositChoices = result.data.depositChoices.filter { (it.cents ?: 0) > 0 },
+                                    timeZone = result.data.timeZone ?: ui.timeZone,
                                 )
                             is NetworkResult.Failure ->
                                 ui.copy(money = SendQuoteUi(error = result.error.moneyMessage(NO_PRICE)))
@@ -242,17 +251,17 @@ class QuoteSheetViewModel
                 return null
             }
             val items = (draft.lines.checked() as? CheckedLines.Ready)?.items.orEmpty()
-            val zone = ZoneId.systemDefault()
             return SendBusinessQuoteRequest(
                 customerUserId = customerId,
+                title = draft.title,
                 lineItems = items,
                 taxCents = cents(draft.tax),
                 depositCents = cents(draft.deposit),
-                startAt = draft.startAt?.atZone(zone)?.toInstant()?.toString(),
+                startAt = draft.startAt?.atZone(zoneOf(_ui.value.timeZone))?.toInstant()?.toString(),
                 durationMin = draft.durationMin.takeIf { draft.startAt != null },
                 note = draft.note.trim().ifEmpty { null },
-                // The server runs it to the end of that day where the business is.
-                expiresAt = draft.goodUntil?.atTime(LocalTime.NOON)?.atZone(zone)?.toInstant()?.toString(),
+                expiresAt = draft.goodUntil?.toString(),
+                catalogItemId = draft.catalogItemId,
                 replacesQuoteId = replaces?.id,
             )
         }
@@ -266,7 +275,7 @@ class QuoteSheetViewModel
                 draft.deposit.isNotBlank() && cents(draft.deposit) == null -> "Enter the deposit in dollars, like 50.00, or remove it."
                 draft.tax.isNotBlank() && MoneyText.centsFromDollars(draft.tax.trim()) == null ->
                     "Enter the sales tax in dollars, like 4.30, or remove it."
-                draft.startAt?.isBefore(LocalDateTime.now()) == true -> "Pick a time that hasn't passed."
+                draft.startAt?.isBefore(LocalDateTime.now(zoneOf(_ui.value.timeZone))) == true -> "Pick a time that hasn't passed."
                 else -> _ui.value.depositError
             }
         }

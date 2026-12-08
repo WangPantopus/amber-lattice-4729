@@ -11,12 +11,12 @@ import kotlinx.coroutines.launch
  * The quote cards of one open chat (Wave C). A message read with the history carries its card; one that came or changed
  * by socket carries none, so its card is read once per change and the one already drawn stays until then. A card that
  * can't be read leaves the message's own line. Every quote the app hears about elsewhere (a button, a sheet) arrives
- * through [BusinessQuotesRepository.cards]. [onChange] redraws the chat.
+ * through [BusinessQuotesRepository.cards]. [onChange] redraws the chat around a card that changed.
  */
 internal class ChatQuoteCards(
     private val quotes: BusinessQuotesRepository?,
     private val scope: CoroutineScope,
-    private val onChange: () -> Unit,
+    private val onChange: (BusinessQuoteCardDto) -> Unit,
 ) {
     private val cards = mutableMapOf<String, BusinessQuoteCardDto>()
 
@@ -73,7 +73,7 @@ internal class ChatQuoteCards(
         listening = true
         scope.launch {
             repo.cards.collect { card ->
-                if (cards.put(card.id, card) != card) onChange()
+                if (cards.put(card.id, card) != card) onChange(card)
             }
         }
     }

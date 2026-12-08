@@ -204,7 +204,12 @@ class ChatConversationViewModel
         private val moneyCardsAsked = mutableSetOf<String>()
 
         /** The quotes drawn in this chat (Wave C). */
-        private val quoteCards = ChatQuoteCards(quotes, viewModelScope) { rebuild() }
+        private val quoteCards =
+            ChatQuoteCards(quotes, viewModelScope) { card ->
+                rebuild()
+                // Its final bill, a card of its own in this chat, moved on with it.
+                card.balanceInvoiceId?.takeIf { it in moneyCards }?.let { readMoneyCards(listOf(it)) }
+            }
 
         /** Invoices with a decline, cancel or refund going through. */
         private val moneyBusy = mutableSetOf<String>()
@@ -4695,8 +4700,11 @@ class ChatConversationViewModel
          */
         fun refreshMoneyCards() {
             quoteCards.refresh(messages)
+            readMoneyCards(messages.mapNotNull(::moneyInvoiceIdOf).distinct())
+        }
+
+        private fun readMoneyCards(ids: List<String>) {
             val repo = money ?: return
-            val ids = messages.mapNotNull(::moneyInvoiceIdOf).distinct()
             if (ids.isEmpty()) return
             viewModelScope.launch {
                 var changed = false

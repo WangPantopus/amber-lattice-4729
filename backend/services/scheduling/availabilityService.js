@@ -396,7 +396,29 @@ async function loadScheduleForUser(userId, scheduleId) {
   return { id: schedule.id, timezone: schedule.timezone, rules: rules || [], overrides: overrides || [] };
 }
 
-async function resolveMembers(ownerType, ownerId, eventType, memberOverride) {
+/**
+ * The people who can host a business's event type, in the order they were assigned: its active assignees who are on
+ * the business's team today (someone who left keeps an assignee row). A business is never its own host, so a row that
+ * names the business stands for its first owner. `hostUserId` is the host of the booking being moved: a one-to-one or
+ * group event type is hosted by the first of these, so a teammate who was given a booking comes first for it. Throws
+ * when it can't be read: an empty list would say "no one".
+ */
+async function businessHostIds(businessId, eventType, hostUserId = null) {
+  const [assignees, team] = await Promise.all([
+    supabaseAdmin.from('EventTypeAssignee').select('subject_id').eq('event_type_id', eventType.id).eq('is_active', true)
+      .order('priority', { ascending: true }).order('subject_id', { ascending: true }),
+    supabaseAdmin.from('BusinessTeam').select('user_id, role_base').eq('business_user_id', businessId).eq('is_active', true)
+      .order('created_at', { ascending: true }),
+  ]);
+  if (assignees.error || team.error) throw (assignees.error || team.error);
+  const onTeam = new Set((team.data || []).map((m) => m.user_id));
+  const firstOwner = (team.data || []).find((m) => m.role_base === 'owner')?.user_id;
+  const ids = (assignees.data || []).map((a) => (a.subject_id === businessId ? firstOwner : a.subject_id));
+  const hostFirst = ['one_on_one', 'group'].includes(eventType.assignment_mode || 'one_on_one');
+  return [...new Set(hostFirst ? [hostUserId, ...ids] : ids)].filter((id) => onTeam.has(id));
+}
+
+async function resolveMembers(ownerType, ownerId, eventType, memberOverride, hostUserId = null) {
   if (ownerType === 'user') {
     const schedule = await loadScheduleForUser(ownerId, eventType.schedule_id);
     return { memberIds: [ownerId], schedules: { [ownerId]: schedule }, requiredMemberIds: [ownerId] };
@@ -407,6 +429,8 @@ async function resolveMembers(ownerType, ownerId, eventType, memberOverride) {
   let memberIds;
   if (memberOverride && memberOverride.length) {
     memberIds = [...new Set(memberOverride)].sort();
+  } else if (ownerType === 'business') {
+    memberIds = await businessHostIds(ownerId, eventType, hostUserId);
   } else {
     const { data: assignees } = await supabaseAdmin
       .from('EventTypeAssignee')
@@ -446,10 +470,13 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
   // 1. Bookings where these members are host (active statuses), overlapping the window.
   //    Expand each by the booking's OWN buffers so the engine's offered slots match the DB
   //    exclusion constraint (which guards each booking's buffer-padded occupied range).
+  //    A business's older bookings are hosted by the business itself, not by one of its people: nobody can say whose
+  //    time they take, so they take everyone's.
+  const businessHostId = ownerType === 'business' ? ownerId : null;
   let bookingsQuery = supabaseAdmin
     .from('Booking')
     .select('id, host_user_id, event_type_id, enforce_exclusive, start_at, end_at, buffer_before_min, buffer_after_min')
-    .in('host_user_id', memberIds)
+    .in('host_user_id', businessHostId ? [...memberIds, businessHostId] : memberIds)
     .in('status', ['pending', 'confirmed'])
     .lt('start_at', toIso)
     .gt('end_at', fromIso);
@@ -470,11 +497,13 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
       groupSeatCounts.set(startMs, (groupSeatCounts.get(startMs) || 0) + 1);
       continue;
     }
-    if (!busy[b.host_user_id]) continue;
-    busy[b.host_user_id].push({
-      start: Date.parse(b.start_at) - (b.buffer_before_min || 0) * MIN_MS,
-      end: Date.parse(b.end_at) + (b.buffer_after_min || 0) * MIN_MS,
-    });
+    for (const id of b.host_user_id === businessHostId ? memberIds : [b.host_user_id]) {
+      if (!busy[id]) continue;
+      busy[id].push({
+        start: Date.parse(b.start_at) - (b.buffer_before_min || 0) * MIN_MS,
+        end: Date.parse(b.end_at) + (b.buffer_after_min || 0) * MIN_MS,
+      });
+    }
   }
 
   // 2. Availability blocks. Split into two queries (avoids a fragile nested .or() and the NULL
@@ -534,10 +563,11 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
 }
 
 /**
- * Main entry. Returns slots in the viewer's timezone plus UTC instants.
+ * Main entry. Returns slots in the viewer's timezone plus UTC instants. `hostUserId`: the host of the booking being
+ * moved (a business's only).
  * @returns {Promise<Array<{ start: string, end: string, startLocal: string, eligibleHosts: string[] }>>}
  */
-async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTimezone, now, memberOverride, excludeBookingId, durationMin }) {
+async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTimezone, now, memberOverride, excludeBookingId, durationMin, hostUserId }) {
   const nowMs = now ? new Date(now).getTime() : Date.now();
   // Clamp `from` to now: slots can't start in the past, and a deeply back-dated `from`
   // otherwise exhausts buildWeeklyWindows' fixed expansion guard before reaching the
@@ -549,7 +579,7 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   const toMs = Math.min(new Date(to).getTime(), horizonMs);
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs >= toMs) return [];
 
-  const { memberIds, schedules, requiredMemberIds } = await resolveMembers(ownerType, ownerId, eventType, memberOverride);
+  const { memberIds, schedules, requiredMemberIds } = await resolveMembers(ownerType, ownerId, eventType, memberOverride, hostUserId);
   const activeMemberIds = memberIds.filter((id) => schedules[id]); // members without a schedule contribute nothing
   if (!activeMemberIds.length) return [];
 
@@ -633,6 +663,7 @@ async function isSlotAvailable({ ownerType, ownerId, eventType, startIso, endIso
     to: new Date(endMs + 1).toISOString(),
     viewerTimezone,
     excludeBookingId,
+    hostUserId,
     // The caller already resolved the booking's real length; generate the grid at that
     // duration so an off-default booking can match a slot instead of always 409ing.
     durationMin: Math.round((endMs - startMs) / MIN_MS),
