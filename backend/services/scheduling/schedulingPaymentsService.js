@@ -13,6 +13,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const stripeService = require('../../stripe/stripeService');
 const refunds = require('../paymentRefundService');
+const { schedulingOn } = require('./schedulingShared');
 
 /** Does this event type require payment at booking time? (A business's service may be paid for after the visit.) */
 function isPriced(eventType) {
@@ -178,9 +179,11 @@ async function captureForBooking(paymentId) {
 
 /**
  * When free cancellation ends for a booking starting at startAtMs: the cancellation window before the start, or the
- * earlier end the booking kept when its guest moved it after free cancellation had ended (free_cancel_until).
+ * earlier end the booking kept when its guest moved it after free cancellation had ended (free_cancel_until). Not before
+ * the start, when its business moved it to a time that was too late to cancel free (free_until_start).
  */
 function freeCancelUntilMs(policy, startAtMs) {
+  if (policy.free_until_start) return startAtMs;
   const freeWindowMs = (policy.cancellation_window_min || 0) * 60 * 1000;
   const kept = Date.parse(policy.free_cancel_until || '');
   return Number.isFinite(kept) ? Math.min(startAtMs - freeWindowMs, kept) : startAtMs - freeWindowMs;
@@ -246,12 +249,11 @@ async function refundForBooking({ booking, initiatedBy, reason = 'booking_cancel
   if (!payment) return { refunded: false };
 
   const policy = booking.policy_snapshot || {};
-  const owed = inFull ? payment.amount_total : computeRefundCents({
+  const owed = inFull ? payment.amount_total : noShow ? missedRefundCents(booking, payment.amount_total) : computeRefundCents({
     policy,
     amountTotal: payment.amount_total,
     startAtMs: Date.parse(booking.start_at),
     nowMs: Date.now(),
-    noShow,
   });
   // Never more than was taken, and what was already given back counts.
   const amount = Math.min(owed, payment.amount_total) - (payment.refunded_amount || 0);
@@ -278,6 +280,18 @@ function cancelRefundCents(booking, amountTotal, nowMs = Date.now(), { byOwner =
   return computeRefundCents({ policy: booking.policy_snapshot || {}, amountTotal, startAtMs: Date.parse(booking.start_at), nowMs });
 }
 
+/**
+ * What a visit its guest missed gives back: all but the no-show fee. A business's, no more than cancelling it at the last
+ * minute would have (not coming never costs less than saying so); and all of one the business moved too late to cancel free.
+ */
+function missedRefundCents(booking, amountTotal) {
+  const policy = booking.policy_snapshot || {};
+  const startAtMs = Date.parse(booking.start_at);
+  const lessFee = computeRefundCents({ policy, amountTotal, startAtMs, nowMs: startAtMs, noShow: true });
+  if (booking.owner_type !== 'business' || !schedulingOn()) return lessFee;
+  return policy.free_until_start ? amountTotal : Math.min(lessFee, computeRefundCents({ policy, amountTotal, startAtMs, nowMs: startAtMs }));
+}
+
 /** "48 hours", "3 days", "1 hour and 30 minutes". */
 function spanText(minutes) {
   const count = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
@@ -286,8 +300,9 @@ function spanText(minutes) {
 }
 
 /**
- * What a business's customer who cancels gets back of what booking it charges, read before they pay. Worked out by
- * cancelRefundCents and freeCancelUntilMs themselves, for a visit at any time. Null when booking it charges nothing.
+ * What a business's customer who cancels gets back of what booking it charges, read before they pay; and one who doesn't
+ * come, when that is less. Worked out by cancelRefundCents, freeCancelUntilMs and missedRefundCents themselves, for a
+ * visit at any time. Null when booking it charges nothing.
  */
 function refundText(eventType) {
   const { money } = require('../businessMoney/shared');
@@ -296,10 +311,12 @@ function refundText(eventType) {
   if (eventType.allow_invitee_cancel === false) return `You can't cancel this after you book. If the business cancels, you get your ${money(paid)} back.`;
   const visit = { owner_type: 'business', status: 'confirmed', start_at: new Date(0).toISOString(), policy_snapshot: eventType };
   const late = cancelRefundCents(visit, paid, 0);
-  if (late >= paid) return `Cancel any time before your visit and get your ${money(paid)} back.`;
+  const missed = missedRefundCents(visit, paid);
+  const ifMissed = missed >= late ? '' : ` If you miss it, ${missed > 0 ? `you get ${money(missed)} back` : "it isn't refunded"}.`;
+  if (late >= paid) return `Cancel any time before your visit and get your ${money(paid)} back.${ifMissed}`;
   const inTime = `up to ${spanText(-freeCancelUntilMs(eventType, 0) / 60000)} before your visit${eventType.requires_approval ? ', or before the business accepts,' : ''}`;
   const after = late > 0 ? `you get ${money(late)} back, or all of it if the business cancels` : "it isn't refunded unless the business cancels";
-  return `Cancel ${inTime} and get your ${money(paid)} back. After that, ${after}.`;
+  return `Cancel ${inTime} and get your ${money(paid)} back. After that, ${after}.${ifMissed}`;
 }
 
 /** Cancel and reserve the existing refund together, before any provider effect. */

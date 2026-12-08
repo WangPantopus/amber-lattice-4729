@@ -23,6 +23,9 @@ const CHARGED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pendin
 const HELD = new Set(['authorized', 'capture_pending']);
 const UNPAID = ['sent', 'viewed', 'overdue'];
 
+/** True when a payment's card is held, or was charged. */
+const isHeldOrCharged = (payment) => HELD.has(payment?.payment_status) || CHARGED.has(payment?.payment_status);
+
 /** The booking's whole price, as it was when it was booked. */
 const priceOf = (booking) => booking.policy_snapshot?.total_cents ?? booking.policy_snapshot?.price_cents ?? 0;
 
@@ -104,6 +107,22 @@ async function moneyShown(bookings, viewer) {
   } catch (err) {
     logger.warn('[bookingMoney] bookings shown without their money', { error: err.message });
     return new Map();
+  }
+}
+
+/**
+ * Of these bookings, a business's that only wait for their customer to pay: nothing needs the business's yes yet. A Set of
+ * ids; none when it can't be read, and approving one is refused all the same.
+ */
+async function waitingToBePaid(bookings) {
+  const open = (bookings || []).filter((b) => b.owner_type === 'business' && b.status === 'pending' && !b.package_credit_id && !b.cohost_of_booking_id);
+  try {
+    const found = await readByIds(open.map((b) => b.payment_id), (ids) => supabaseAdmin.from('Payment').select('id, payment_status').in('id', ids));
+    const taken = new Set(found.filter(isHeldOrCharged).map((p) => p.id));
+    return new Set(open.filter((b) => (b.payment_id ? !taken.has(b.payment_id) : b.policy_snapshot?.price_cents > 0)).map((b) => b.id));
+  } catch (err) {
+    logger.warn('[bookingMoney] unread whether bookings are paid for', { error: err.message });
+    return new Set();
   }
 }
 
@@ -370,4 +389,4 @@ async function remindToCollect(booking) {
   }
 }
 
-module.exports = { moneyFor, moneyShown, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance, settleBillOnCancel, saleOfBill, remindToCollect };
+module.exports = { moneyFor, moneyShown, isHeldOrCharged, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance, settleBillOnCancel, saleOfBill, remindToCollect };
