@@ -36,6 +36,7 @@ struct BookingDetailView: View {
                 sheet: sheet,
                 owner: viewModel.owner,
                 eventName: viewModel.eventName,
+                cancelText: viewModel.detail?.cancelText,
                 onCompleted: { await viewModel.handleSheetCompleted() },
                 onSwitchToReschedule: { booking in viewModel.switchToReschedule(booking) }
             )

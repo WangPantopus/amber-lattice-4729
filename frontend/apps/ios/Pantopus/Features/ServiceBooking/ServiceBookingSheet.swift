@@ -28,6 +28,8 @@ final class ServiceBookingModel {
     var requiresApproval = false
     private(set) var isSaving = false
     private(set) var error: String?
+    /// The server's sentence after a save, shown once.
+    var note: String?
 
     let businessId: String
     private let itemId: String
@@ -65,9 +67,14 @@ final class ServiceBookingModel {
         saved?.canChange == true
     }
 
-    /// It can't be switched on now; switching off always can.
+    /// Why customers can't book it: it can't be switched on yet, or it is on and the booking page is paused or off.
     var blocked: ServiceBookingDTO.Blocked? {
-        saved?.on == true ? nil : saved?.blocked
+        saved?.blocked
+    }
+
+    /// The switch is off and stays off for now; one that is on always works.
+    var cannotSwitchOn: Bool {
+        saved?.on != true && saved?.blocked != nil
     }
 
     var asksDeposit: Bool {
@@ -101,6 +108,7 @@ final class ServiceBookingModel {
                 )
             ))
             take(answer.booking)
+            note = answer.note
             return true
         } catch {
             self.error = MoneyErrorBody.message(for: error, fallback: "Couldn't save this. Try again.")
@@ -139,6 +147,13 @@ struct ServiceBookingSheet: View {
         .presentationDragIndicator(.visible)
         .accessibilityIdentifier("serviceBookingSheet")
         .task { await model.load() }
+        .alert(
+            "Saved",
+            isPresented: Binding(get: { model.note != nil }, set: { if !$0 { model.note = nil } }),
+            presenting: model.note
+        ) { _ in
+            Button("OK", action: onClose)
+        } message: { Text($0) }
     }
 
     @ViewBuilder private var content: some View {
@@ -198,7 +213,7 @@ struct ServiceBookingSheet: View {
                     identifier: "serviceBookingSheet"
                 ) {
                     Keyboard.close()
-                    if await model.save() { onClose() }
+                    if await model.save(), model.note == nil { onClose() }
                 }
             }
         }
@@ -212,7 +227,7 @@ struct ServiceBookingSheet: View {
                     .foregroundStyle(Theme.Color.appText)
             }
             .tint(Theme.Color.business)
-            .disabled(model.blocked != nil)
+            .disabled(model.cannotSwitchOn)
             .accessibilityIdentifier("serviceBookingSheet.on")
             if let hours = model.saved?.hoursText {
                 Text(hours)

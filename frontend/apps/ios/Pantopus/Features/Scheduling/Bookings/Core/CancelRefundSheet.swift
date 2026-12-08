@@ -21,6 +21,9 @@ final class CancelRefundViewModel {
     let owner: SchedulingOwner
     let booking: BookingDTO
     let eventName: String?
+    /// What cancelling gives back, in the server's words (business Wave C). It stands in for the refund choices: a
+    /// business that cancels gives everything back.
+    let cancelText: String?
     private let actions: BookingActions
 
     var reason: CancelReason?
@@ -43,10 +46,11 @@ final class CancelRefundViewModel {
     private(set) var refundFailed = false
     var error: String?
 
-    init(owner: SchedulingOwner, booking: BookingDTO, eventName: String?, actions: BookingActions) {
+    init(owner: SchedulingOwner, booking: BookingDTO, eventName: String?, cancelText: String? = nil, actions: BookingActions) {
         self.owner = owner
         self.booking = booking
         self.eventName = eventName
+        self.cancelText = cancelText
         self.actions = actions
     }
 
@@ -64,7 +68,7 @@ final class CancelRefundViewModel {
     /// Whether to render the money/preset refund section (E5 frames 2–4). A
     /// credit booking takes the restore-credit switch instead.
     var showsRefundSection: Bool {
-        isPaid && !creditRedeemed
+        isPaid && !creditRedeemed && cancelText == nil
     }
 
     /// Non-refundable deposit (E5 frame 4) dims the whole refund section, disables
@@ -214,6 +218,13 @@ struct CancelRefundSheet: View {
                         Text(viewModel.subtitle)
                             .pantopusTextStyle(.caption)
                             .foregroundStyle(Theme.Color.appTextSecondary)
+                        if let cancelText = viewModel.cancelText {
+                            Text(cancelText)
+                                .scaledFont(14, weight: .semibold)
+                                .foregroundStyle(Theme.Color.appText)
+                                .padding(.top, Spacing.s1)
+                                .accessibilityIdentifier("scheduling.cancel.refundText")
+                        }
                     }
                     // Refund-failed banner sits directly under the header (E5 frame 7).
                     if viewModel.refundFailed, let error = viewModel.error { inlineError(error) }

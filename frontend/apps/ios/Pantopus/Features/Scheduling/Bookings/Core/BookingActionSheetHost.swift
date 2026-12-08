@@ -41,6 +41,8 @@ struct BookingActionSheetView: View {
     let sheet: BookingActionSheet
     let owner: SchedulingOwner
     let eventName: String?
+    /// What cancelling gives back, when the server says.
+    var cancelText: String?
     let onCompleted: () async -> Void
     var onSwitchToReschedule: ((BookingDTO) -> Void)?
 
@@ -84,7 +86,7 @@ struct BookingActionSheetView: View {
         case let .cancel(booking):
             CancelRefundSheet(
                 viewModel: CancelRefundViewModel(
-                    owner: owner, booking: booking, eventName: eventName, actions: actions
+                    owner: owner, booking: booking, eventName: eventName, cancelText: cancelText, actions: actions
                 ),
                 onCompleted: onCompleted
             )

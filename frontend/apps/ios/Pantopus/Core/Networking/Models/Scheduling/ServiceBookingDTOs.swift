@@ -46,6 +46,8 @@ public struct CatalogItemBookingDTO: Decodable, Sendable, Hashable {
 /// `GET` and `POST /api/businesses/:id/catalog/items/:itemId/booking` → `{ booking }`.
 public struct ServiceBookingResponse: Decodable, Sendable, Hashable {
     public let booking: ServiceBookingDTO
+    /// After a change, a sentence to show once.
+    public let note: String?
 }
 
 public struct ServiceBookingDTO: Decodable, Sendable, Hashable {

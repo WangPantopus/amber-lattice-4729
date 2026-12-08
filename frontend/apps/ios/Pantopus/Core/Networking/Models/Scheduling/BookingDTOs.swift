@@ -112,6 +112,13 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
     /// What was paid and what is left, and what this person may do (business Wave C).
     public var money: BookingMoneyDTO?
     public var actions: BookingHostActionsDTO?
+    /// What cancelling gives back, in the server's words ("Priya gets $60.00 back.").
+    public var cancelText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case booking, attendees, eventType, participant, money, actions
+        case cancelText = "cancel_text"
+    }
 }
 
 /// A signed-in participant's own capability, separate from the full owner response.
