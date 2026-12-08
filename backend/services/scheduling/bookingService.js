@@ -268,12 +268,23 @@ async function assertNoBlock(owned, personId, words, actorId = null) {
 /** The customer, signed in, may book this. */
 const assertMayBook = (eventType, user) => assertNoBlock(eventType, user?.id, "You can't book with this business.");
 
-/** The business's team may book this person in: known, for a block and nothing else, by the email they typed. */
+// How many of a business's earlier bookings under one email are read for the accounts that made them.
+const EARLIER_BOOKINGS = 50;
+
+/**
+ * The business's team may book this person in. A block counts for an account the business has already had a booking
+ * with under the email they typed. An email by itself never finds an account: refusing one the business has never
+ * dealt with would tell it that the address is on Pantopus, and across a block from it.
+ */
 async function assertMayBookFor(eventType, email, actorId) {
   if (eventType.owner_type !== 'business' || !email || !schedulingOn()) return;
-  const { data, error } = await supabaseAdmin.from('User').select('id').eq('email', normalizeEmail(email)).limit(1).maybeSingle();
+  const { data, error } = await supabaseAdmin.from('Booking').select('invitee_user_id')
+    .eq('owner_type', 'business').eq('owner_id', eventType.owner_id).eq('invitee_email', normalizeEmail(email))
+    .not('invitee_user_id', 'is', null).is('cohost_of_booking_id', null).order('start_at', { ascending: false }).limit(EARLIER_BOOKINGS);
   if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
-  await assertNoBlock(eventType, data?.id, "You can't book this person.", actorId);
+  for (const accountId of new Set((data || []).map((b) => b.invitee_user_id))) {
+    await assertNoBlock(eventType, accountId, "You can't book this person.", actorId);
+  }
 }
 
 /**
