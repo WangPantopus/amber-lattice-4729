@@ -182,6 +182,12 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
     public var billToPay: String? {
         balanceState == "billed" ? balanceInvoiceId : nil
     }
+
+    /// Where the bill is paid: the invoice in the app, or a payment link in the browser. Nil when nothing waits.
+    public var payPlace: URL? {
+        if let bill = billToPay { return URL(string: "pantopus://invoices/\(bill)") }
+        return payUrl.flatMap(URL.init(string:)).flatMap { $0.scheme?.hasPrefix("http") == true ? $0 : nil }
+    }
 }
 
 /// `actions` on the business's booking: a button shows only when true.

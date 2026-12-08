@@ -29,7 +29,7 @@ struct BookingMoneyCard: View {
                 }
                 if let bill = money.billToPay, let onPay {
                     payButton { onPay(bill) }
-                } else if onPay != nil, let link = money.payUrl.flatMap(URL.init(string:)), link.scheme?.hasPrefix("http") == true {
+                } else if onPay != nil, let link = money.payPlace {
                     payButton { openURL(link) }
                 }
             }
@@ -42,6 +42,52 @@ struct BookingMoneyCard: View {
     private func payButton(_ pay: @escaping @MainActor () -> Void) -> some View {
         PrimaryButton(title: money.balanceText.map { "Pay \($0)" } ?? "Pay") { pay() }
             .accessibilityIdentifier("bookingMoney.pay")
+    }
+}
+
+/// Under a booking in My bookings whose bill waits: what it is, and Pay.
+struct BookingPayFooter: View {
+    let money: BookingMoneyDTO
+    let identifier: String
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(Theme.Color.appBorder)
+                .frame(height: 1)
+            HStack(spacing: Spacing.s3) {
+                Text(money.text ?? "To pay")
+                    .scaledFont(12, weight: .semibold)
+                    .foregroundStyle(Theme.Color.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: Spacing.s0)
+                Button { pay() } label: {
+                    Text(money.balanceText.map { "Pay \($0)" } ?? "Pay")
+                        .scaledFont(13, weight: .bold)
+                        .foregroundStyle(Theme.Color.appTextInverse)
+                        .padding(.horizontal, Spacing.s4)
+                        .frame(minHeight: 36)
+                        .background(Theme.Color.primarySolid, in: Capsule())
+                        .hitArea(vertical: 4)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(identifier)
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, Spacing.s2)
+        }
+    }
+
+    /// The invoice opens in the app; a payment link in the browser.
+    private func pay() {
+        guard let place = money.payPlace else { return }
+        if place.scheme == "pantopus" {
+            DeepLinkRouter.shared.handle(url: place)
+        } else {
+            openURL(place)
+        }
     }
 }
 

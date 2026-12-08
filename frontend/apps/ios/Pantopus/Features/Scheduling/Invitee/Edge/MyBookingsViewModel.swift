@@ -36,6 +36,8 @@ final class MyBookingsViewModel {
     private let client: SchedulingClient
 
     private(set) var state: State = .loading
+    /// A bill waits to be paid: above both lists, wherever the visit is.
+    private(set) var toPay: [BookingDTO] = []
     private(set) var upcomingGroups: [BookingGroup] = []
     private(set) var pastGroups: [BookingGroup] = []
     var segment: Segment = .upcoming
@@ -54,7 +56,11 @@ final class MyBookingsViewModel {
     }
 
     func load() async {
-        guard !didLoad else { return }
+        guard !didLoad else {
+            // Back from paying: a bill that is paid goes.
+            if !toPay.isEmpty { await fetch(quietly: true) }
+            return
+        }
         didLoad = true
         await fetch()
     }
@@ -94,17 +100,24 @@ final class MyBookingsViewModel {
         }
     }
 
-    private func fetch() async {
+    /// `quietly` keeps what is on screen while it reads, and when it can't.
+    private func fetch(quietly: Bool = false) async {
         guard !isFetching else { return }
         isFetching = true
         defer { isFetching = false }
-        state = .loading
+        if !quietly { state = .loading }
         do {
             let response: BookingsResponse = try await client.request(SchedulingEndpoints.getMyBookings())
             apply(response.bookings)
-        } catch let error as SchedulingError {
-            state = .error(message: error.userMessage ?? "We couldn't load your bookings.")
         } catch {
+            if !quietly { show(error) }
+        }
+    }
+
+    private func show(_ error: any Error) {
+        if let error = error as? SchedulingError {
+            state = .error(message: error.userMessage ?? "We couldn't load your bookings.")
+        } else {
             state = .error(message: "We couldn't load your bookings.")
         }
     }
@@ -114,17 +127,19 @@ final class MyBookingsViewModel {
         var seen = Set<String>()
         let unique = bookings.filter { seen.insert($0.id).inserted }
 
+        toPay = unique.filter { $0.money?.payPlace != nil }
+        let rest = unique.filter { $0.money?.payPlace == nil }
         let now = Date()
-        let upcoming = unique
+        let upcoming = rest
             .filter { startDate($0).map { $0 >= now } ?? true }
             .sorted { (startDate($0) ?? .distantFuture) < (startDate($1) ?? .distantFuture) }
-        let past = unique
+        let past = rest
             .filter { startDate($0).map { $0 < now } ?? false }
             .sorted { (startDate($0) ?? .distantPast) > (startDate($1) ?? .distantPast) }
 
         upcomingGroups = groupUpcoming(upcoming, now: now)
         pastGroups = groupPast(past, now: now)
-        state = (upcomingGroups.isEmpty && pastGroups.isEmpty) ? .empty : .loaded
+        state = (toPay.isEmpty && upcomingGroups.isEmpty && pastGroups.isEmpty) ? .empty : .loaded
     }
 
     // MARK: - Grouping

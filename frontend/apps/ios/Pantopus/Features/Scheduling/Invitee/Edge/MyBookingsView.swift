@@ -64,6 +64,12 @@ struct MyBookingsView: View {
     private var loaded: some View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
+                if !viewModel.toPay.isEmpty {
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        EdgeOverline(text: "To pay", alert: true)
+                        ForEach(viewModel.toPay) { bookingRow($0, isToPay: true) }
+                    }
+                }
                 segmented
                 if showTagline {
                     Text("Everything you've booked, in one place.")
@@ -124,13 +130,10 @@ struct MyBookingsView: View {
         .accessibilityIdentifier("scheduling.myBookings.segment.\(title)")
     }
 
-    // swiftlint:disable:next function_body_length
-    private func bookingRow(_ booking: BookingDTO) -> some View {
-        let isPast = viewModel.segment == .past
+    private func bookingRow(_ booking: BookingDTO, isToPay: Bool = false) -> some View {
+        let isPast = viewModel.segment == .past && !isToPay
         let tz = booking.inviteeTimezone ?? SchedulingTime.deviceTimeZoneIdentifier
-        let isBalanceDue = isBalanceDueStatus(booking.status)
         let showBookAgain = isPast && !(booking.pageSlug ?? "").isEmpty
-        let showPayAffordance = isBalanceDue
 
         return VStack(spacing: 0) {
             // Main row content
@@ -163,7 +166,7 @@ struct MyBookingsView: View {
                 Spacer(minLength: Spacing.s2)
                 VStack(alignment: .trailing, spacing: 6) {
                     statusPill(for: booking.status)
-                    if !showBookAgain && !showPayAffordance {
+                    if !showBookAgain && !isToPay {
                         Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                     }
                 }
@@ -200,35 +203,9 @@ struct MyBookingsView: View {
                 .padding(.vertical, Spacing.s2)
             }
 
-            // Needs-attention rows: Pay footer for balance-due bookings
-            // (design: my-bookings-frames.jsx:191-196)
-            // Balance amount is deferredBackend (not in lean payload); footer
-            // structure ships as designed, amount placeholder shown.
-            if showPayAffordance {
-                Rectangle()
-                    .fill(Theme.Color.appBorder)
-                    .frame(height: 1)
-                HStack {
-                    Text("Balance due at confirm")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.Color.warning)
-                    Spacer()
-                    Button {
-                        // deferredBackend: payment amount not in lean payload
-                    } label: {
-                        Text("Pay")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(Theme.Color.appTextInverse)
-                            .padding(.horizontal, 14)
-                            .frame(height: 28)
-                            .background(Theme.Color.primarySolid)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("scheduling.myBookings.pay.\(booking.id)")
-                }
-                .padding(.horizontal, 13)
-                .padding(.vertical, Spacing.s2)
+            // Pay footer (design: my-bookings-frames.jsx:191-196), in the server's words.
+            if isToPay, let money = booking.money {
+                BookingPayFooter(money: money, identifier: "scheduling.myBookings.pay.\(booking.id)")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -281,12 +258,6 @@ struct MyBookingsView: View {
         } else {
             SchedulingStatusPill(status: status)
         }
-    }
-
-    /// Whether a booking status signals a balance-due state.
-    private func isBalanceDueStatus(_ status: String) -> Bool {
-        let key = status.lowercased().replacingOccurrences(of: "-", with: "_")
-        return key == "balance_due"
     }
 
     /// Design primary-line fallback: the host pillar as a title until the

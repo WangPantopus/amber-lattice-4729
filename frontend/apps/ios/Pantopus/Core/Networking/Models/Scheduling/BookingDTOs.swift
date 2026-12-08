@@ -39,12 +39,15 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
     public var serviceName: String?
     public var withName: String?
     public var whereText: String?
+    /// What was paid and what is left, for a business's booking.
+    public var money: BookingMoneyDTO?
 
     enum CodingKeys: String, CodingKey {
         case id
         case serviceName = "service_name"
         case withName = "with_name"
         case whereText = "where_text"
+        case money
         case ownerType = "owner_type"
         case ownerId = "owner_id"
         case eventTypeId = "event_type_id"
