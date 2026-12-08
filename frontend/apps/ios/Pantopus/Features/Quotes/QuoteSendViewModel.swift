@@ -38,6 +38,17 @@ final class QuoteSendViewModel: Identifiable {
             case .tax: "Sales tax"
             }
         }
+
+        /// What VoiceOver says for its chip.
+        var spoken: String {
+            switch self {
+            case .deposit: "Add a deposit"
+            case .when: "Add a time"
+            case .note: "Add a note"
+            case .goodUntil: "Change how long it's good for"
+            case .tax: "Add sales tax"
+            }
+        }
     }
 
     enum Phase: Equatable {

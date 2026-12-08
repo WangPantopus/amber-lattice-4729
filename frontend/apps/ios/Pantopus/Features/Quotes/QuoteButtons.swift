@@ -181,8 +181,9 @@ struct QuoteButtons: View {
                     .foregroundStyle(isBusy ? Theme.Color.appTextMuted : Theme.Color.appTextSecondary)
                     .fixedSize()
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
+            // The invoice card's height for a quiet button; its tap area is 44.
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .hitArea(vertical: 4)
         }
         .buttonStyle(.plain)
         .disabled(isBusy)

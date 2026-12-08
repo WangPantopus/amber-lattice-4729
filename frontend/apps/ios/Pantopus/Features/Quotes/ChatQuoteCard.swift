@@ -29,7 +29,7 @@ struct ChatQuoteCardView: View {
             cardBody
             if let stamp = row.stamp {
                 Text(stamp)
-                    .scaledFont(11)
+                    .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextMuted)
                     .padding(.horizontal, Spacing.s1)
             }
@@ -150,21 +150,32 @@ struct QuoteSummary: View {
     }
 }
 
-/// The state pill: the server's words; only the colour comes from the state.
+/// The state pill: the server's words; only the colour comes from the state. Drawn like `StatusChip`, growing with the
+/// reader's text, and read out as its words alone.
 struct QuoteStateChip: View {
     let card: BusinessQuoteCardDTO
 
     var body: some View {
-        StatusChip(card.label, variant: variant, icon: icon)
-            .fixedSize()
-            .accessibilityIdentifier("chatQuoteCard.status")
+        HStack(spacing: Spacing.s1) {
+            if let icon { Icon(icon, size: 14, color: colors.text) }
+            Text(card.label)
+                .scaledFont(12)
+                .foregroundStyle(colors.text)
+        }
+        .padding(.horizontal, Spacing.s2)
+        .padding(.vertical, Spacing.s1)
+        .background(colors.background, in: RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(card.label)
+        .accessibilityIdentifier("chatQuoteCard.status")
     }
 
-    private var variant: StatusChipVariant {
+    private var colors: (text: Color, background: Color) {
         switch card.state {
-        case "sent": card.isCustomer ? .warning : .neutral
-        case "accepted", "done": .success
-        default: .neutral
+        case "sent" where card.isCustomer: (Theme.Color.warning, Theme.Color.warningBg)
+        case "accepted", "done": (Theme.Color.success, Theme.Color.successBg)
+        default: (Theme.Color.appTextSecondary, Theme.Color.appSurfaceSunken)
         }
     }
 

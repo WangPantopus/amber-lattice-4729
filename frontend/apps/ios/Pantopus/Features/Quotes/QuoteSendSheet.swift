@@ -138,11 +138,12 @@ struct QuoteSendSheet: View {
     private var chips: some View {
         ClaimChipFlow(spacing: Spacing.s2) {
             if viewModel.lines.count < 20 {
-                QuoteAddChip(label: "Add a line", identifier: "quoteSheet.addLine") { viewModel.addLine() }
-                    .accessibilityLabel("Add a line")
+                QuoteAddChip(label: "Add a line", spoken: "Add a line", identifier: "quoteSheet.addLine") { viewModel.addLine() }
             }
             ForEach(viewModel.offeredExtras) { extra in
-                QuoteAddChip(label: extra.label, identifier: "quoteSheet.\(extra.rawValue)") { viewModel.add(extra) }
+                QuoteAddChip(label: extra.label, spoken: extra.spoken, identifier: "quoteSheet.\(extra.rawValue)") {
+                    viewModel.add(extra)
+                }
             }
         }
     }

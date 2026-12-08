@@ -58,6 +58,8 @@ struct QuoteLineFields: View {
 /// A "+ Deposit" chip: opens what is hidden.
 struct QuoteAddChip: View {
     let label: String
+    /// What VoiceOver says: "Add a deposit".
+    let spoken: String
     let identifier: String
     let action: @MainActor () -> Void
 
@@ -75,7 +77,7 @@ struct QuoteAddChip: View {
             .hitArea(vertical: 2)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Add \(label.prefix(1).lowercased() + label.dropFirst())")
+        .accessibilityLabel(spoken)
         .accessibilityIdentifier(identifier)
     }
 }

@@ -158,11 +158,14 @@ struct QuoteBillSheet: View {
         }
         ClaimChipFlow(spacing: Spacing.s2) {
             if viewModel.extraLines.count < 10 {
-                QuoteAddChip(label: "Add a line", identifier: "quoteBill.addLine") { viewModel.addLine() }
-                    .accessibilityLabel("Add a line")
+                QuoteAddChip(label: "Add a line", spoken: "Add a line", identifier: "quoteBill.addLine") { viewModel.addLine() }
             }
             ForEach(viewModel.offeredExtras) { extra in
-                QuoteAddChip(label: extra.label, identifier: "quoteBill.\(extra.rawValue)") { viewModel.add(extra) }
+                QuoteAddChip(
+                    label: extra.label,
+                    spoken: extra == .tax ? "Add sales tax" : "Add a due date",
+                    identifier: "quoteBill.\(extra.rawValue)"
+                ) { viewModel.add(extra) }
             }
         }
     }
