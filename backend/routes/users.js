@@ -4133,17 +4133,25 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
   const profileSkills = skillsRes.status === 'fulfilled' ? (skillsRes.value.data || []) : [];
 
   // Fetch reviews for this user
+  // The average is the account's own, over all its reviews (update_user_rating), not over the few listed here.
   let reviews = [];
-  let averageRating = 0;
   let reviewCount = 0;
 
   try {
-    const { data: reviewData, count: revCount } = await supabaseAdmin
-      .from('Review')
-      .select(require('../utils/reviewColumns').REVIEW_COLUMNS, { count: 'exact' })
-      .eq('reviewee_id', userData.id)
-      .order('created_at', { ascending: false })
-      .limit(20);
+    const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
+    const [{ data: reviewRows, count: revCount }, blocked] = await Promise.all([
+      supabaseAdmin
+        .from('Review')
+        .select(REVIEW_COLUMNS, { count: 'exact' })
+        .eq('reviewee_id', userData.id)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(20),
+      // Nobody reads the reviews of someone they blocked, or who blocked them.
+      audience ? new Set() : require('../services/blockService').blockedUserIds(viewerId),
+    ]);
+    reviewCount = revCount || 0;
+    const reviewData = (reviewRows || []).filter((r) => !blocked.has(r.reviewer_id));
 
     if (reviewData && reviewData.length > 0) {
       const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
@@ -4168,10 +4176,6 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
         reviewer_avatar: reviewerMap[r.reviewer_id]?.profile_picture_url || null,
         reviewer_username: chosenUsernameOrNull(reviewerMap[r.reviewer_id]?.username),
       }));
-
-      const totalRating = reviews.reduce((sum, r) => sum + r.rating, 0);
-      averageRating = Math.round((totalRating / reviews.length) * 100) / 100;
-      reviewCount = revCount || reviews.length;
     }
   } catch (reviewErr) {
     logger.warn('Could not fetch reviews', { error: reviewErr.message });
@@ -4223,7 +4227,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
     no_show_count: publicUserData.no_show_count || 0,
     late_cancel_count: publicUserData.late_cancel_count || 0,
     reliability_score: publicUserData.reliability_score ?? null,
-    average_rating: averageRating || publicUserData.average_rating || 0,
+    average_rating: Number(publicUserData.average_rating) || 0,
     review_count: reviewCount,
     followers_count: publicUserData.followers_count || 0,
     reviews: reviews,
