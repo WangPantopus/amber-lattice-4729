@@ -994,8 +994,8 @@ public struct ChatConversationView: View {
         leaveWithoutKeyboard()
         if let openMoneyInvoice {
             openMoneyInvoice(invoiceId)
-        } else if let url = URL(string: "pantopus://invoices/\(invoiceId)") {
-            DeepLinkRouter.shared.handle(url: url)
+        } else {
+            money.invoice = InvoiceSheetItem(id: invoiceId)
         }
     }
 
