@@ -1322,15 +1322,18 @@ router.get('/insights/team', withOwner('view'), asyncHandler(async (req, res) =>
 function invoiceRow({ pay_link_token: _token, checkout_payer_id: _payer, checkout_hold_until: _hold, ...invoice }) {
   return invoice;
 }
+// A quote's deposit (Wave C) is a step of accepting the quote: until it is paid it is no invoice, here as on the Money
+// screens. Announced like one, it would reach the customer as a bill beside the quote they are deciding on.
+const unpaidDeposit = (invoice) => invoice.quote_part === 'deposit' && !invoice.paid_at;
 router.get('/invoices', withOwner('finance.view'), asyncHandler(async (req, res) => {
   if (req.scheduling.ownerType !== 'business') return res.json({ invoices: [] });
   const { data } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('business_user_id', req.scheduling.ownerId).order('created_at', { ascending: false }).limit(200);
   // A check at a plan (Plans for the holidays B5) is on the plan's guest list, never an invoice here.
-  res.json({ invoices: (data || []).filter((invoice) => !invoice.plan_post_id).map(invoiceRow) });
+  res.json({ invoices: (data || []).filter((invoice) => !invoice.plan_post_id && !unpaidDeposit(invoice)).map(invoiceRow) });
 }));
 router.get('/invoices/:id', withOwner('finance.view'), asyncHandler(async (req, res) => {
   const { data } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
-  if (!data || data.business_user_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (!data || data.business_user_id !== req.scheduling.ownerId || unpaidDeposit(data)) return res.status(404).json({ error: 'NOT_FOUND' });
   res.json({ invoice: invoiceRow(data) });
 }));
 const invoiceSendSchema = Joi.object({
@@ -1348,7 +1351,7 @@ function whyNotSendable(invoice) {
 router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('finance.manage'), asyncHandler(async (req, res) => {
   const { data: inv } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
   // A check at a plan (B5) is never sent as an invoice (it would deliver a bill to Mail).
-  if (!inv || inv.business_user_id !== req.scheduling.ownerId || inv.plan_post_id) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (!inv || inv.business_user_id !== req.scheduling.ownerId || inv.plan_post_id || unpaidDeposit(inv)) return res.status(404).json({ error: 'NOT_FOUND' });
   const why = whyNotSendable(inv);
   if (why) return res.status(409).json({ error: 'INVOICE_NOT_SENDABLE', message: why });
   // Same rule as creating the invoice: someone who has blocked the business
