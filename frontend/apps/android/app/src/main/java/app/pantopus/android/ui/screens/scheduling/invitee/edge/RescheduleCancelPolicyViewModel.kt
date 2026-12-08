@@ -131,6 +131,8 @@ class RescheduleCancelPolicyViewModel
                         _reschedule.value =
                             when (val decoded = errors.decode(r.error)) {
                                 is SchedulingError.Conflict -> RescheduleSheetState.Conflict(decoded.alternatives)
+                                // Why it was refused, in the server's words.
+                                is SchedulingError.Generic -> RescheduleSheetState.Error(decoded.message)
                                 else -> RescheduleSheetState.Error("Couldn't save the new time — try again.")
                             }
                 }
