@@ -73,6 +73,9 @@ const { sameBusinessName } = require('../utils/businessNameMatch');
 const { computeAddressHash } = require('../utils/normalizeAddress');
 const { isPublicStorageUrl } = require('../services/s3Service');
 const { POST_READ_SELECT, readablePosts, postScopeAccess } = require('../services/pulse/readAccess');
+const { actingForBusiness } = require('../services/businessActing');
+const { isFeatureEnabled } = require('../services/featureFlagService');
+const businessPulseReplies = require('../services/businessPulseReplies');
 const rateLimit = require('express-rate-limit');
 const {
   checkBusinessPermission,
@@ -4676,48 +4679,162 @@ router.get('/:businessId/posts', verifyToken, async (req, res) => {
 
 /**
  * GET /:businessId/matched-posts
- * Get posts that mention or match this business (via PostMatchedBusiness columns).
+ * Get posts that mention, venue-tag, or match this business, along with Wave B
+ * weekly reply quota, per-post eligibility, and attachment choices.
  */
 router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
   try {
     const { businessId } = req.params;
     const userId = req.user.id;
 
-    const access = await checkBusinessPermission(businessId, userId);
-    if (!access.hasAccess) {
-      return res.status(403).json({ error: 'No access to this business' });
+    const acting = await actingForBusiness({
+      businessUserId: businessId,
+      actorUserId: userId,
+      permission: null,
+      needsVerified: false,
+    });
+    if (!acting.ok) {
+      return res.status(acting.status).json({ error: acting.error, code: acting.code });
     }
 
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(Math.max(parseInt(req.query.page_size, 10) || 20, 1), 50);
 
+    const [replyAccess, repliesEnabled, weeklyReplies, attachmentChoices, locationsRes, commentMentionRes, teamRes] = await Promise.all([
+      actingForBusiness({ businessUserId: businessId, actorUserId: userId, permission: 'pulse.reply', needsVerified: true }),
+      isFeatureEnabled('business_pulse_replies', userId),
+      businessPulseReplies.getWeeklyReplyQuota(businessId),
+      businessPulseReplies.getReplyAttachmentChoices(businessId),
+      supabaseAdmin
+        .from('BusinessLocation')
+        .select('place_ref')
+        .eq('business_user_id', businessId)
+        .eq('is_active', true)
+        .not('place_ref', 'is', null),
+      supabaseAdmin
+        .from('PostComment')
+        .select('post_id, user_id')
+        .eq('is_deleted', false)
+        .contains('mentioned_business_ids', [businessId])
+        .order('created_at', { ascending: false })
+        .limit(50),
+      supabaseAdmin
+        .from('BusinessTeam')
+        .select('user_id')
+        .eq('business_user_id', businessId)
+        .eq('is_active', true),
+    ]);
+
+    const placeRefList = [...new Set((locationsRes.data || []).map((l) => l.place_ref).filter(Boolean))];
+    // A team member's own mention of the business isn't one (businessPulseReplies.evaluateReplyEligibility).
+    const team = new Set((teamRes.data || []).map((member) => String(member.user_id)));
+    const commentMentionPostIds = [...new Set((commentMentionRes.data || [])
+      .filter((c) => !team.has(String(c.user_id))).map((c) => c.post_id).filter(Boolean))];
+    const scope = await postScopeAccess(userId);
+    const selectCols = `${POST_READ_SELECT}, title, content, post_type, like_count, comment_count, created_at, place_ref, matched_business_ids, post_metadata, creator:user_id (id, name, username, profile_picture_url)`;
+
     // Matching reads only a post's place and category, so it also matches posts meant for
     // connections or a household. A business sees only Place posts its team member may read.
-    const { data: posts, error, count } = await (await postScopeAccess(userId)).query(supabaseAdmin
+    const matchedQuery = scope.query(supabaseAdmin
       .from('Post')
-      .select(`${POST_READ_SELECT}, title, content, post_type, like_count, comment_count, created_at, creator:user_id (id, name, username, profile_picture_url)`, { count: 'exact' }))
+      .select(selectCols, { count: 'exact' }))
       .contains('matched_business_ids', [businessId])
       .contains('distribution_targets', ['place'])
       .is('archived_at', null)
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
 
-    if (error) {
-      logger.error('Error fetching matched posts', { error: error.message });
+    // The first page also lists the Place posts that mention this business (in the post or in a reply to it) or are
+    // tagged at one of its places.
+    const alsoRead = (narrow) => narrow(scope.query(supabaseAdmin.from('Post').select(selectCols)))
+      .contains('distribution_targets', ['place'])
+      .is('archived_at', null)
+      .order('created_at', { ascending: false })
+      .limit(20);
+    const extraQueries = page !== 1 || !repliesEnabled ? [] : [
+      alsoRead((query) => query.contains('post_metadata', { mentioned_business_ids: [businessId] })),
+      ...(placeRefList.length ? [alsoRead((query) => query.in('place_ref', placeRefList))] : []),
+      ...(commentMentionPostIds.length ? [alsoRead((query) => query.in('id', commentMentionPostIds.slice(0, 30)))] : []),
+    ];
+
+    const [matchedRes, ...extraRes] = await Promise.all([matchedQuery, ...extraQueries]);
+    if (matchedRes.error) {
+      logger.error('Error fetching matched posts', { error: matchedRes.error.message });
       return res.status(500).json({ error: 'Failed to fetch matched posts' });
     }
 
-    const readable = await readablePosts(posts || [], userId);
-    // Each writer goes by their Local Profile, as on the post itself (services/chatPeople.js).
-    const people = await loadChatPeople(readable.map((post) => post.creator?.id));
+    const mergedById = new Map();
+    for (const p of matchedRes.data || []) mergedById.set(String(p.id), p);
+    for (const r of extraRes) {
+      if (r.error) logger.warn('Mentions of the business not read', { businessId, error: r.error.message });
+      for (const p of r.data || []) {
+        if (!mergedById.has(String(p.id))) mergedById.set(String(p.id), p);
+      }
+    }
+    // Page two starts after page one's matches, so none of them may be left off for a mention.
+    const mergedPosts = [...mergedById.values()]
+      .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+
+    const readable = await readablePosts(mergedPosts, userId);
+    const readableIds = readable.map((p) => p.id);
+
+    const [people, bizCommentsRes] = await Promise.all([
+      loadChatPeople(readable.map((post) => post.creator?.id)),
+      readableIds.length
+        ? supabaseAdmin
+          .from('PostComment')
+          .select('post_id, parent_comment_id')
+          .in('post_id', readableIds)
+          .eq('user_id', businessId)
+          .eq('identity_context_type', 'business')
+          .eq('is_deleted', false)
+        : Promise.resolve({ data: [] }),
+    ]);
+
+    const repliedPostIds = new Set(
+      (bizCommentsRes.data || []).filter((c) => !c.parent_comment_id).map((c) => String(c.post_id)),
+    );
+    const mentionIdSet = new Set(commentMentionPostIds.map(String));
+    const placeRefSet = new Set(placeRefList);
+    const canReplyAsBusiness = Boolean(repliesEnabled && replyAccess.ok);
+    const verificationRequired = !acting.business.verified;
+
     res.json({
-      posts: readable.map(({ id, title, content, post_type, like_count, comment_count, created_at, user_id, creator }) => (
-        { id, title, content, post_type, like_count, comment_count, created_at, user_id, creator: chatPersonRow(creator, people) })),
+      // With business replies off, the list is the one from before them.
+      ...(repliesEnabled ? {
+        weekly_replies: weeklyReplies,
+        can_reply_as_business: canReplyAsBusiness,
+        verification_required: verificationRequired,
+        attachment_choices: canReplyAsBusiness ? attachmentChoices : null,
+      } : {}),
+      posts: readable.map((post) => {
+        const { id, title, content, post_type, like_count, comment_count, created_at, user_id, creator } = post;
+        const postMentions = Array.isArray(post.post_metadata?.mentioned_business_ids) ? post.post_metadata.mentioned_business_ids.map(String) : [];
+        const isMention = mentionIdSet.has(String(id)) || postMentions.includes(String(businessId));
+        const isPlaceTag = Boolean(post.place_ref && placeRefSet.has(post.place_ref));
+        const replyBasis = isMention ? 'mention' : isPlaceTag ? 'place_tag' : 'organic_match';
+        const alreadyReplied = repliedPostIds.has(String(id));
+        const capped = replyBasis === 'organic_match' && weeklyReplies.remaining <= 0;
+        const canReply = canReplyAsBusiness && !alreadyReplied && !capped && businessPulseReplies.isPostPubliclyEligible(post);
+
+        return {
+          id,
+          title,
+          content,
+          post_type,
+          like_count,
+          comment_count,
+          created_at,
+          user_id,
+          creator: chatPersonRow(creator, people),
+          ...(repliesEnabled ? { reply_basis: replyBasis, already_replied: alreadyReplied, can_reply: canReply } : {}),
+        };
+      }),
       pagination: {
         page,
         page_size: pageSize,
-        total_count: count || 0,
-        total_pages: Math.ceil((count || 0) / pageSize),
+        total_count: Math.max(matchedRes.count || 0, readable.length),
+        total_pages: Math.ceil(Math.max(matchedRes.count || 0, readable.length) / pageSize),
       },
     });
   } catch (err) {

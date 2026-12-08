@@ -43,6 +43,9 @@ const { shownReaction, reactionSummary, shownSignal, signalSummary } = require('
 const { areaMetadata } = require('../../utils/areaCells');
 const media = require('./momentMedia');
 const momentWeather = require('./momentWeather');
+const businessMoments = require('./businessMoments');
+const placeRefs = require('../placeRefs');
+const { getBusinessIdsWithPermissions } = require('../../utils/businessPermissions');
 const momentStamps = require('./momentStamps');
 const momentGuess = require('./momentGuess');
 const playItems = require('../pulse/play');
@@ -117,6 +120,8 @@ const MOMENT_SELECT = [
   'archived_at', 'archive_reason', 'post_metadata', 'view_count', 'origin',
   // A Moment under a made-up name (services/penName): stored under the system account, with the made-up name's id.
   'identity_context_type', 'identity_context_id',
+  // Wave B2: Business Moments and canonical venue linkage.
+  'post_as', 'business_author_id', 'place_ref',
 ].join(', ');
 
 function fail(status, code, message) {
@@ -264,12 +269,26 @@ function isOwn(row, viewerId) {
   return Boolean(row) && (row.user_id === viewerId || row[OWN] === String(viewerId));
 }
 
-/** Marks the made-up-name Moments among `rows` that `viewerId` wrote. One read, and none without such a row. */
+/** Marks the made-up-name and Business Moments among `rows` that `viewerId` owns or manages. */
 async function markOwn(rows, viewerId) {
-  const pending = (rows || []).filter((row) => penName.isPenNameRow(row) && row[OWN] === undefined);
-  if (!pending.length || !viewerId) return rows;
-  const mine = await penName.owner.mine(viewerId, 'post', pending.map((row) => row.id));
-  for (const row of pending) row[OWN] = mine.has(String(row.id)) ? String(viewerId) : null;
+  if (!viewerId || !Array.isArray(rows) || !rows.length) return rows;
+  const pendingPen = rows.filter((row) => penName.isPenNameRow(row) && row[OWN] === undefined);
+  const pendingBiz = rows.filter((row) => businessMoments.isBusinessMomentRow(row) && row[OWN] === undefined);
+  if (!pendingPen.length && !pendingBiz.length) return rows;
+
+  const [minePen, managedBizIds] = await Promise.all([
+    pendingPen.length ? penName.owner.mine(viewerId, 'post', pendingPen.map((row) => row.id)) : new Set(),
+    pendingBiz.length ? getBusinessIdsWithPermissions(viewerId, ['moments.post']).catch(() => []) : [],
+  ]);
+
+  for (const row of pendingPen) row[OWN] = minePen.has(String(row.id)) ? String(viewerId) : null;
+  if (pendingBiz.length) {
+    const managedSet = new Set((managedBizIds || []).map(String));
+    for (const row of pendingBiz) {
+      const bizId = businessMoments.businessAuthorIdOf(row);
+      row[OWN] = bizId && managedSet.has(bizId) ? String(viewerId) : null;
+    }
+  }
   return rows;
 }
 
@@ -386,12 +405,13 @@ async function loadAuthors(userIds) {
   if (!ids.length) return new Map();
   const [people, accounts, residentSets] = await Promise.all([
     loadChatPeople(ids),
-    readInBatches(ids, (batch) => supabaseAdmin.from('User').select('id, account_type').in('id', batch), 'authors'),
+    readInBatches(ids, (batch) => supabaseAdmin.from('User').select('id, account_type, username').in('id', batch), 'authors'),
     Promise.all(chunks(ids).map((batch) => verifiedResidentUserIds(batch))),
   ]);
   const residents = new Set(residentSets.flatMap((set) => [...set]));
   const kinds = new Map(accounts.map((u) => [String(u.id),
     u.account_type === 'curator' ? 'pantopus' : u.account_type === 'business' ? 'business' : 'person']));
+  const usernames = new Map(accounts.map((u) => [String(u.id), u.username || null]));
   const businessIds = ids.filter((id) => kinds.get(id) === 'business');
   // A business's check is Pantopus's verification (a reviewed document or a registry check), never the owner's own
   // word (self_attested); if that can't be read, it shows none.
@@ -404,6 +424,7 @@ async function loadAuthors(userIds) {
     const person = people.get(id);
     const kind = kinds.get(id) || 'person';
     const name = person?.displayName || (kind === 'pantopus' ? 'Pantopus' : 'Pantopus member');
+    const businessUsername = kind === 'business' ? (usernames.get(id) || person?.username || null) : null;
     authors.set(id, {
       id,
       name,
@@ -412,6 +433,7 @@ async function loadAuthors(userIds) {
       initials: initialsOf(name),
       verified: kind === 'person' ? residents.has(id) : kind === 'business' && verifiedBusinesses.has(id),
       kind,
+      ...(businessUsername ? { username: businessUsername } : {}),
     });
   }
   return authors;
@@ -589,7 +611,7 @@ function briefOf(row, seen) {
 function serializeMoment(row, { author, viewerId, seen = false, myReaction = null, links = new Map(), reactionCounts = null,
   heights = false, reinvented = false, mySignal = null, signalCounts = null, guess = null, keptEnded = false,
   keptPosts = false, keptFaded = false, keepOffer = false, plan = null, play = null, decks = new Map(), replyCounts = new Map(), mentioned = null, retakes = null,
-  unsealed = false, pinboards = null }) {
+  unsealed = false, pinboards = null, businessHydration = null }) {
   const m = meta(row);
   const high = heights ? shownHeight(row) : null;
   const own = isOwn(row, viewerId);
@@ -649,6 +671,11 @@ function serializeMoment(row, { author, viewerId, seen = false, myReaction = nul
     my_reaction: own ? null : myReaction,
     viewer_count: own ? Number(row.view_count) || 0 : null,
     reaction_counts: own ? reactionCounts || [] : null,
+    // Wave B2: Business Moment storefront metadata & hydrated Action Chip (available regardless of reinvented flag).
+    ...(businessHydration ? {
+      business: businessHydration.business,
+      action: businessHydration.action,
+    } : {}),
     // Pulse, reinvented (only for a reader with the switch on): the stamps its author placed, with the values the
     // server kept when it was posted (momentStamps.js).
     // `edited_at`: when its author last changed it (PATCH /:id); `editable_until`: the author's own, while they still may.
@@ -782,6 +809,12 @@ async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts =
     media.signedLinks(undefined, linkKeys(linked)),
     reactionCountsFor(ownIds),
     heightsOn(viewerId),
+    rows.some((r) => businessMoments.isBusinessMomentRow(r))
+      ? businessMoments.hydrateBusinessMoments(rows).catch((err) => {
+        logger.warn('moments.business_hydrate_failed', { error: err.message });
+        return new Map();
+      })
+      : Promise.resolve(new Map()),
   ]);
   todayRead.catch(() => {});
   const newRead = reinvented
@@ -805,7 +838,7 @@ async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts =
     ])
     : Promise.resolve([new Map(), new Map(), new Set(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map()]);
   newRead.catch(() => {});
-  const [authors, marks, links, counts, heights] = await todayRead;
+  const [authors, marks, links, counts, heights, businessHydrations] = await todayRead;
   const [signals, guesses, offers, plans, plays, decks, replyCounts, mentioned, retakes, pinboards] = await newRead;
   return rows.map((row) => serializeMoment(row, {
     author: authors.get(String(authorKey(row))),
@@ -831,6 +864,7 @@ async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts =
     retakes,
     unsealed,
     pinboards,
+    businessHydration: businessHydrations.get(row.id) || null,
   }));
 }
 
@@ -840,7 +874,9 @@ const KEEP_OFFER_MS = 2 * HOUR_MS;
 /** Whether "Keep this?" may be asked about the author's own Moment now, before looking for replies. */
 function keepOfferable(row, now = Date.now()) {
   const m = meta(row);
-  return momentState(row, now) === 'live' && !penName.isPenNameRow(row) && !m.kept_post_at && !m.keep_answered_at
+  // A Business Moment never stays as a post: it ends within the day, and businesses don't post to Pulse.
+  return momentState(row, now) === 'live' && !penName.isPenNameRow(row) && !businessMoments.isBusinessMomentRow(row)
+    && !m.kept_post_at && !m.keep_answered_at
     && Date.parse(row.story_expires_at) - now <= KEEP_OFFER_MS;
 }
 
@@ -1345,18 +1381,19 @@ async function unseenPeople(viewerId, box, since = null, { includeUnplaced = fal
   return new Set(fresh.filter((row) => !watched.has(row.id)).map((row) => String(authorKey(row)))).size;
 }
 
-/** The caller's own Moments that haven't ended, any state, newest first. */
-async function ownMoments(userId) {
+/** The caller's own Moments (or a managed business's Moments) that haven't ended, any state, newest first. */
+async function ownMoments(userId, { businessUserId = null } = {}) {
+  const targetUserId = businessUserId || userId;
   const { data, error } = await supabaseAdmin.from('Post').select(MOMENT_SELECT)
     .eq('is_story', true)
-    .eq('user_id', userId)
+    .eq('user_id', targetUserId)
     .gt('story_expires_at', new Date().toISOString())
     .is('archived_at', null)
     .order('created_at', { ascending: false })
     .limit(100);
   if (error) throw new Error(`Failed to load your Moments: ${error.message}`);
-  // And the ones written under a made-up name: only their writer's own list holds them.
-  const underPenName = await ownUnderPenName(userId);
+  // And the ones written under a made-up name: only their writer's own personal list holds them.
+  const underPenName = businessUserId ? [] : await ownUnderPenName(userId);
   const rows = [...(data || []), ...underPenName].filter((row) => momentState(row) !== 'ended')
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   return serializeMoments(rows, userId);
@@ -1434,42 +1471,57 @@ async function viewersOf(row, writerId = row.user_id, { signals = false } = {}) 
 // ─── Writing ────────────────────────────────────────────────────────────────
 
 /** The Post row a new Moment is stored as. */
-function newMomentRow({ userId, accountType, kind, hours, audience, showArea, atHome, caption, text, background,
-  location, labels, labelKind = null, createdAt, takenAt = null, venueId = null, altitude = null, series = null,
-  area = null, shareAt = null, takenHere: sentTakenHere = false, weather = null, pen = null }) {
+function newMomentRow({ userId, actorUserId = null, accountType, kind, hours, audience, showArea, atHome, caption, text, background,
+  location, labels, labelKind = null, createdAt, takenAt = null, venueId = null, placeRef = null, altitude = null, series = null,
+  area = null, shareAt = null, takenHere: sentTakenHere = false, weather = null, pen = null, business = null }) {
   if (!validHours(hours)) throw fail(400, 'MOMENT_INVALID', 'A Moment lasts from 1 hour to 60 days.');
   const now = createdAt ? new Date(createdAt) : new Date();
   // A Moment shared later counts its hours from its time.
   const starts = shareAt ? new Date(shareAt) : now;
   const live = kind === 'text';
   // A floating Moment (the Sky) keeps its area's point and nothing finer.
-  if (area) {
+  if (area && !business) {
     location = { ...location, latitude: area.latitude, longitude: area.longitude };
     showArea = true;
   }
   // The Live mark, decided again on what is stored; its weather only with it.
-  const marked = Boolean(sentTakenHere) && markKept({ kind, source: location.source, atHome, showArea, takenAt });
+  // Business Moments decide `taken_here` via storefront proximity (<=150m from BusinessLocation), never home check.
+  const marked = business
+    ? Boolean(sentTakenHere && (kind === 'photo' || kind === 'video') && !takenAt)
+    : Boolean(sentTakenHere) && markKept({ kind, source: location.source, atHome, showArea, takenAt });
+  const resolvedPlaceRef = business
+    ? placeRefs.namedPlaceRef(business.placeRef || placeRef)
+    : (!atHome && !showArea && !area ? placeRefs.namedPlaceRef(placeRef || venueId) : null);
   return {
-    user_id: userId,
-    author_user_id: userId,
+    user_id: business ? business.id : userId,
+    author_user_id: business ? (actorUserId || userId) : userId,
     // Under a made-up name (`pen`): stored under the system account with the name's id; the writer is recorded
     // behind services/penName before the row is saved (insertMoment).
     ...(pen ? penName.write.identityFields(pen, 'post') : {}),
+    ...(business ? {
+      business_id: business.id,
+      business_author_id: business.id,
+      identity_context_type: 'business',
+      identity_context_id: business.id,
+    } : {}),
     content: kind === 'text' ? text : (caption || ''),
     media_urls: [],
     media_types: [],
     post_type: 'general',
     post_format: 'standard',
     visibility: 'private',
-    location_precision: location.source === 'none' ? 'none' : showArea ? 'approx_area' : 'exact_place',
+    location_precision: business ? 'exact_place' : (location.source === 'none' ? 'none' : showArea ? 'approx_area' : 'exact_place'),
     latitude: location.latitude ?? null,
     longitude: location.longitude ?? null,
     effective_latitude: location.latitude ?? null,
     effective_longitude: location.longitude ?? null,
-    location_name: location.source === 'none' ? null : showArea || atHome ? labels.area_label : labels.place_label,
+    location_name: business
+      ? (labels.place_label || business.name || null)
+      : (location.source === 'none' ? null : showArea || atHome ? labels.area_label : labels.place_label),
     location_address: null,
-    post_as: 'personal',
-    audience,
+    place_ref: resolvedPlaceRef,
+    post_as: business ? 'business' : 'personal',
+    audience: business ? 'nearby' : audience,
     distribution_targets: [],
     is_story: true,
     created_at: now.toISOString(),
@@ -1479,25 +1531,32 @@ function newMomentRow({ userId, accountType, kind, hours, audience, showArea, at
     state: 'open',
     origin: accountType === 'curator' ? 'curator' : accountType === 'system' ? 'system' : 'user',
     moderation_state: 'live',
-    gps_timestamp: location.source === 'gps' ? location.fix_at : null,
+    gps_timestamp: !business && location.source === 'gps' ? location.fix_at : null,
     post_metadata: {
-      ...(area ? { area: areaMetadata(area) } : {}),
+      ...(area && !business ? { area: areaMetadata(area) } : {}),
       moment: {
         v: 1,
         kind,
         hours,
         background: kind === 'text' ? background : null,
-        show_area: Boolean(showArea),
-        at_home: Boolean(atHome),
+        show_area: business ? false : Boolean(showArea),
+        at_home: business ? false : Boolean(atHome),
         // What the place label names ('place' | 'street' | 'town' | 'none'), for the push's "At", "On" or "In".
         ...(labelKind ? { label_kind: labelKind } : {}),
         ...(takenAt && kind !== 'text' ? { taken_at: takenAt } : {}),
-        ...(venueId ? { venue_id: venueId } : {}),
+        ...(venueId && !business ? { venue_id: venueId } : {}),
         ...(series && kind === 'video' ? { series: { id: series.id, index: series.index, count: series.count } } : {}),
-        ...(altitude ? { altitude_ft: altitude.altitude_ft, ...(altitude.flying ? { flying: true } : {}) } : {}),
+        ...(altitude && !business ? { altitude_ft: altitude.altitude_ft, ...(altitude.flying ? { flying: true } : {}) } : {}),
         ...(shareAt ? { share_at: new Date(shareAt).toISOString() } : {}),
         ...(marked ? { taken_here: true, ...(weather ? { weather } : {}) } : {}),
-        location_source: location.source,
+        ...(business ? {
+          business: {
+            location_id: business.locationId,
+            place_ref: resolvedPlaceRef,
+            action: business.action || null,
+          },
+        } : {}),
+        location_source: business ? (marked ? 'gps' : 'storefront') : location.source,
         state: live ? 'live' : 'uploading',
         media: null,
         check: null,
@@ -1606,7 +1665,12 @@ async function insertMoment(row, id = null, penWriter = null) {
       const result = await write(rowId);
       return { ...result, saved: !result.error };
     });
-  if (error) throw new Error(`Failed to save the Moment: ${error.message}`);
+  if (error) {
+    if (error.message?.includes('BUSINESS_MOMENT_DAILY_CAP')) {
+      throw fail(429, 'BUSINESS_MOMENT_DAILY_CAP', 'This storefront has reached its limit of 2 Moments per 24 hours.');
+    }
+    throw new Error(`Failed to save the Moment: ${error.message}`);
+  }
   if (data) return { row: data, created: true };
   // The retry key's row already exists: the earlier attempt went through.
   const existing = id ? await loadMoment(id) : null;
