@@ -196,12 +196,8 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
       startAt = zonedIso(draft.when.date, draft.when.time, zone);
       if (!startAt) return fail('when', 'Pick a day and a time, or remove it.');
     }
-    let expiresAt: string | null = null;
-    if (draft.goodUntil !== null) {
-      // The quote lasts to the end of that day where the business is.
-      expiresAt = zonedIso(draft.goodUntil, '12:00', zone);
-      if (!expiresAt || draft.goodUntil < dateFromToday(0, zone)) return fail('goodUntil', 'Pick a day from today on, or remove it.');
-    }
+    // A day: the quote lasts to the end of it where the business is.
+    if (draft.goodUntil !== null && draft.goodUntil < dateFromToday(0, zone)) return fail('goodUntil', 'Pick a day from today on, or remove it.');
     const body = {
       customer_user_id: customer.id,
       line_items: checked.lines,
@@ -210,7 +206,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
       ...(deposit ? { deposit_cents: deposit } : {}),
       ...(startAt ? { start_at: startAt, ...(draft.when?.minutes ? { duration_min: Number(draft.when.minutes) } : {}) } : {}),
       ...(draft.note?.trim() ? { note: draft.note.trim() } : {}),
-      ...(expiresAt ? { expires_at: expiresAt } : {}),
+      ...(draft.goodUntil ? { expires_at: draft.goodUntil } : {}),
       ...(draft.serviceId ? { catalog_item_id: draft.serviceId } : {}),
       ...(replacing ? { replaces_quote_id: replacing.id } : {}),
     };
@@ -270,7 +266,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
           </div>
         )}
 
-        <div className="-mb-2">
+        <div className="[&>*:last-child]:mb-0">
           <LineItemRows lines={draft.lines} onChange={(lines) => patch({ lines })} idPrefix="quote" inputClassName={FIELD} quantity="several"
             labels={{ what: 'What’s it for?', price: 'Price', quantity: 'Qty' }} placeholder={draft.lines.length > 1 ? 'What' : 'Deep clean'} badField={problem?.field} />
         </div>
@@ -457,7 +453,7 @@ function FinalBill({ card, onClose, onSent }: FormProps & { card: businessQuotes
             )}
 
             {extra.length > 0 && (
-              <div className="-mb-2">
+              <div className="[&>*:last-child]:mb-0">
                 <LineItemRows lines={extra} onChange={(lines) => { setProblem(null); setExtra(lines); }} idPrefix="bill" inputClassName={FIELD} quantity="several"
                   placeholder="What" canRemoveAll badField={problem?.field} />
               </div>

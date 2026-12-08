@@ -58,13 +58,14 @@ export default function QuoteActions({ card }: { card: businessQuotes.BusinessQu
   };
 
   const withdraw = async () => {
-    if (!(await confirmStore.open({
-      title: 'Withdraw this quote?', description: `${card.customer.name} won't be able to accept it.`,
-      confirmLabel: 'Withdraw', cancelLabel: 'Keep it', variant: 'destructive',
-    }))) return;
+    // On an accepted quote nobody has paid for, the same button calls the job off.
+    const accepted = card.state === 'accepted';
+    if (!(await confirmStore.open(accepted
+      ? { title: 'Cancel the job?', description: `${card.customer.name} will be told.`, confirmLabel: 'Cancel the job', cancelLabel: 'Keep it', variant: 'destructive' }
+      : { title: 'Withdraw this quote?', description: `${card.customer.name} won't be able to accept it.`, confirmLabel: 'Withdraw', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
     await run('withdraw', async () => {
-      setQuoteCard(queryClient, (await api.businessQuotes.withdrawQuote(card.business.id, card.id)).card);
-      toast.success('Quote withdrawn.');
+      setQuoteCard(queryClient, (await api.businessQuotes.withdrawQuote(card.business.id, card.id, card.state)).card);
+      toast.success(accepted ? 'Job cancelled.' : 'Quote withdrawn.');
     });
   };
 
@@ -107,7 +108,7 @@ export default function QuoteActions({ card }: { card: businessQuotes.BusinessQu
           )}
           {actions.withdraw && (
             <button type="button" onClick={() => void withdraw()} disabled={busy !== null} data-testid="quote-withdraw" className={QUIET}>
-              {busy === 'withdraw' ? 'Withdrawing…' : 'Withdraw'}
+              {busy === 'withdraw' ? 'One moment…' : card.withdraw_text || 'Withdraw'}
             </button>
           )}
           {actions.add_to_calendar && (

@@ -55,6 +55,8 @@ export interface BusinessQuoteCard {
   detail_text: string | null;
   /** The Accept button's words; null when there is no such button. */
   accept_text: string | null;
+  /** The business's quiet button: "Withdraw" on a sent quote, "Cancel the job" on an accepted one nobody has paid for. */
+  withdraw_text?: string | null;
   /** The replaced quote's price, when it was different. */
   previous_total_text: string | null;
   deposit_state: 'none' | 'to_pay' | 'paid' | 'refunded';
@@ -76,6 +78,8 @@ export interface BusinessQuoteLine {
 export interface BusinessQuoteDetail {
   card: BusinessQuoteCard;
   lines: BusinessQuoteLine[];
+  /** Ready to draw under the lines: subtotal, tax, total, deposit, balance, in this viewer's words. */
+  rows?: { key: string; label: string; cents: number; text: string }[];
   subtotal_cents: number;
   subtotal_text: string;
   tax_cents: number;
@@ -124,6 +128,7 @@ export interface BusinessQuoteDraft extends BusinessQuotePreviewInput {
   start_at?: string | null;
   duration_min?: number | null;
   note?: string | null;
+  /** A day, "2026-12-22": it lasts to the end of it where the business is. */
   expires_at?: string | null;
   catalog_item_id?: string | null;
   /** "Change quote": the quote this one replaces. */
@@ -133,8 +138,9 @@ export interface BusinessQuoteDraft extends BusinessQuotePreviewInput {
 export const sendQuote = (businessId: string, data: BusinessQuoteDraft) =>
   post<{ card: BusinessQuoteCard; room_id: string; message_id: string }>(businessPath(businessId), data);
 
-export const withdrawQuote = (businessId: string, quoteId: string) =>
-  post<{ card: BusinessQuoteCard }>(`${businessPath(businessId, quoteId)}/withdraw`, {});
+/** `expectedState` is the card's state: one sent as "sent" never undoes an accept that got in a moment before. */
+export const withdrawQuote = (businessId: string, quoteId: string, expectedState: string) =>
+  post<{ card: BusinessQuoteCard }>(`${businessPath(businessId, quoteId)}/withdraw`, { expected_state: expectedState });
 
 export const markQuoteDone = (businessId: string, quoteId: string) =>
   post<{ card: BusinessQuoteCard }>(`${businessPath(businessId, quoteId)}/done`, {});

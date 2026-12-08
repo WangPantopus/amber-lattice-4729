@@ -82,11 +82,9 @@ function QuoteDetail({ quoteId, onClose }: { quoteId: string; onClose: () => voi
           )}
 
           <dl className="mt-2">
-            {data?.tax_text && <Row label="Subtotal" value={data.subtotal_text} />}
-            {data?.tax_text && <Row label="Sales tax" value={data.tax_text} />}
-            <Row label="Total" value={card.total_text} strong />
-            {card.deposit_text && <Row label={card.deposit_state === 'paid' ? 'Deposit, paid' : card.deposit_state === 'refunded' ? 'Deposit, refunded' : 'Deposit'} value={card.deposit_text} />}
-            {card.deposit_text && card.balance_cents > 0 && <Row label={card.balance_state === 'paid' ? 'Balance, paid' : 'Balance'} value={card.balance_text} />}
+            {(data?.rows || [{ key: 'total', label: 'Total', text: card.total_text }]).map((row) => (
+              <Row key={row.key} label={row.label} value={row.text} strong={row.key === 'total'} />
+            ))}
           </dl>
 
           {data?.note && (

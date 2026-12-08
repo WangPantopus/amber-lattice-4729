@@ -68,8 +68,11 @@ export default function LineItemRows({ lines, onChange, idPrefix, inputClassName
           </div>
         )}
         {(canRemoveAll || lines.length > 1) && (
-          <button type="button" aria-label="Remove line item" onClick={() => onChange(lines.filter((_, j) => j !== i))}
-            className={`-m-2 shrink-0 p-2 text-red-500 hover:text-red-700 ${i === 0 && labels ? 'mb-0.5' : ''}`}><Trash2 className="w-4 h-4" aria-hidden /></button>
+          // Beside its field, not the label over it.
+          <div className={`flex shrink-0 items-center ${i === 0 && labels ? 'h-[42px] sm:h-[38px]' : ''}`}>
+            <button type="button" aria-label="Remove line item" onClick={() => onChange(lines.filter((_, j) => j !== i))}
+              className="-m-2 p-2 text-red-500 hover:text-red-700"><Trash2 className="w-4 h-4" aria-hidden /></button>
+          </div>
         )}
       </div>
     );
