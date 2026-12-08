@@ -772,7 +772,6 @@ async function isSlotAvailable({ ownerType, ownerId, eventType, startIso, endIso
 module.exports = {
   computeSlots,
   isSlotAvailable,
-  rangeEdgeMs,
   businessHosts,
   schedulesSetBy,
   // exported for unit tests:
@@ -787,5 +786,6 @@ module.exports = {
     memberFreeIntervals,
     gridStartsInInterval,
     computeSlotsCore,
+    rangeEdgeMs,
   },
 };
