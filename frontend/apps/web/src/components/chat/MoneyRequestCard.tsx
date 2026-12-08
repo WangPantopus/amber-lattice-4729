@@ -123,9 +123,9 @@ export default function MoneyRequestCard({ invoiceId, initial, fallbackText, isM
           <span className="truncate">{headline(card)}</span>
         </div>
         {card.what_for && <p className="mt-1.5 line-clamp-2 text-sm text-app-text">{card.what_for}</p>}
-        <div className="mt-2 flex items-center justify-between gap-2">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <span className="text-xl font-bold text-app-text">{card.amount_text}</span>
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${PILL[card.state] || PILL.to_pay}`}>{card.label}</span>
+          <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${PILL[card.state] || PILL.to_pay}`}>{card.label}</span>
         </div>
       </div>
       {/* A business's bill, paid: how was it? (Only while the server says this bill can be reviewed.) */}
