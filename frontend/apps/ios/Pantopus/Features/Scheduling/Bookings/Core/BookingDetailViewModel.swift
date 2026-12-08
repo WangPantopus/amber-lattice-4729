@@ -27,6 +27,7 @@ final class BookingDetailViewModel {
     var activeSheet: BookingActionSheet?
     var actionError: String?
     private(set) var savingRsvp = false
+    private var teamName: String?
     private var generation = 0
 
     private var didLoad = false
@@ -333,6 +334,25 @@ final class BookingDetailViewModel {
     private func shortStamp(_ iso: String?) -> String? {
         guard let iso else { return nil }
         return SchedulingTime.localString(utcISO: iso, tz: BookingsTime.displayTimeZone, dateStyle: .medium, timeStyle: .short)
+    }
+}
+
+extension BookingDetailViewModel {
+    /// The business this booking is with; nil for a person's or a home's.
+    var businessId: String? {
+        booking?.ownerType == "business" ? booking?.ownerId : nil
+    }
+
+    /// Who the booking is assigned to. At a business that is a name from its team, or nobody.
+    var assignedName: String? {
+        businessId == nil ? "Team member" : teamName
+    }
+
+    func readAssigned() async {
+        guard let businessId, let host = booking?.hostUserId else { return }
+        let team = await AssignmentLoader.members(businessId: businessId, client: .shared)
+        guard booking?.hostUserId == host, !Task.isCancelled else { return }
+        teamName = team.first { $0.id == host }?.name
     }
 }
 

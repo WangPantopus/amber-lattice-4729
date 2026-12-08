@@ -111,7 +111,7 @@ struct BookingDetailView: View {
                     } else {
                         statusBanner(booking)
                         if let detail = viewModel.detail, detail.money != nil || detail.actions != nil {
-                            BookingHostMoney(bookingId: booking.id, money: detail.money, actions: detail.actions) {
+                            BookingHostMoney(detail: detail, businessId: viewModel.businessId) {
                                 await viewModel.refresh()
                             }
                         }
@@ -127,6 +127,7 @@ struct BookingDetailView: View {
                 .padding(.bottom, hasDock ? 110 : Spacing.s8)
             }
             .refreshable { await viewModel.refresh() }
+            .task(id: booking.hostUserId) { await viewModel.readAssigned() }
             if hasDock || viewModel.hasConflict {
                 VStack(spacing: Spacing.s0) {
                     if viewModel.hasConflict { conflictBanner }

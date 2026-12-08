@@ -119,6 +119,7 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
     /// What was paid and what is left, and what this person may do (business Wave C).
     public var money: BookingMoneyDTO?
     public var actions: BookingHostActionsDTO?
+    public var payLink: BookingPayLinkDTO?
     /// What cancelling gives back, in the server's words ("Priya gets $60.00 back.").
     public var cancelText: String?
     /// Where it happens, in the server's words.
@@ -126,6 +127,7 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case booking, attendees, eventType, participant, money, actions
+        case payLink = "pay_link"
         case whereText = "where_text"
         case cancelText = "cancel_text"
     }

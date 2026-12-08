@@ -158,9 +158,12 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
     /// `none` · `not_billed` · `billed` · `paid`.
     public let balanceState: String?
     public let balanceInvoiceId: String?
+    /// The customer's: where a payment link is paid, in the browser.
+    public let payUrl: String?
 
     private enum CodingKeys: String, CodingKey {
         case text
+        case payUrl = "pay_url"
         case balanceText = "balance_text"
         case balanceState = "balance_state"
         case balanceInvoiceId = "balance_invoice_id"
@@ -172,6 +175,7 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
         balanceText = c?.lenient(String.self, forKey: .balanceText)
         balanceState = c?.lenient(String.self, forKey: .balanceState)
         balanceInvoiceId = c?.lenient(String.self, forKey: .balanceInvoiceId)
+        payUrl = c?.lenient(String.self, forKey: .payUrl)
     }
 
     /// The bill for what's left, while it waits to be paid.
@@ -184,16 +188,41 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
 public struct BookingHostActionsDTO: Decodable, Sendable, Hashable {
     public let complete: Bool
     public let collectBalance: Bool
+    /// The guest has no account to bill: they are sent a payment link instead.
+    public let payLink: Bool
 
     private enum CodingKeys: String, CodingKey {
         case complete
         case collectBalance = "collect_balance"
+        case payLink = "pay_link"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try? decoder.container(keyedBy: CodingKeys.self)
         complete = c?.lenient(Bool.self, forKey: .complete) ?? false
         collectBalance = c?.lenient(Bool.self, forKey: .collectBalance) ?? false
+        payLink = c?.lenient(Bool.self, forKey: .payLink) ?? false
+    }
+}
+
+/// What the payment link form opens with, for a guest with no account.
+public struct BookingPayLinkDTO: Decodable, Sendable, Hashable {
+    public let bookingId: String?
+    public let amountCents: Int?
+    /// "Deep clean, Dec 14": the payer reads it.
+    public let label: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case bookingId = "booking_id"
+        case amountCents = "amount_cents"
+        case label
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        bookingId = c?.lenient(String.self, forKey: .bookingId)
+        amountCents = c?.lenient(Int.self, forKey: .amountCents)
+        label = c?.lenient(String.self, forKey: .label)
     }
 }
 

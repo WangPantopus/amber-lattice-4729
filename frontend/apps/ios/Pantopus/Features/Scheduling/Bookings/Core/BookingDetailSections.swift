@@ -157,14 +157,14 @@ extension BookingDetailView {
 
     @ViewBuilder
     func assignedMemberCard(_ booking: BookingDTO) -> some View {
-        if viewModel.canReassign, booking.hostUserId != nil {
+        if viewModel.canReassign, booking.hostUserId != nil, let name = viewModel.assignedName {
             detailCard(overline: "Assigned member", icon: .userRound) {
                 HStack(spacing: Spacing.s3) {
                     ZStack {
                         Circle().fill(viewModel.owner.theme.accentBg).frame(width: 30, height: 30)
                         Icon(.userRound, size: 15, color: viewModel.accent)
                     }
-                    Text("Team member")
+                    Text(name)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
                     Spacer()

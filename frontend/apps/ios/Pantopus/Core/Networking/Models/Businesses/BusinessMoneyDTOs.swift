@@ -137,9 +137,12 @@ public struct CreatePayLinkRequest: Encodable, Sendable, Hashable {
     /// Emailed once when present.
     public let recipientEmail: String?
     /// Kept across retries of one draft.
-    public let clientRequestId: String?
+    public var clientRequestId: String?
+    /// The booking this link is the bill of, so nobody is asked to pay it twice.
+    public var bookingId: String?
 
     private enum CodingKeys: String, CodingKey {
+        case bookingId = "booking_id"
         case lineItems = "line_items"
         case taxCents = "tax_cents"
         case tipsOn = "tips_on"

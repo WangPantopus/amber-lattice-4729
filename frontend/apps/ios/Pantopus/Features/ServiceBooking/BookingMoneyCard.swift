@@ -14,6 +14,8 @@ struct BookingMoneyCard: View {
     /// The customer's bill to pay, opened in the invoice screen.
     var onPay: (@MainActor (String) -> Void)?
 
+    @Environment(\.openURL) private var openURL
+
     var body: some View {
         if let text = money.text {
             VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -26,8 +28,9 @@ struct BookingMoneyCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let bill = money.billToPay, let onPay {
-                    PrimaryButton(title: money.balanceText.map { "Pay \($0)" } ?? "Pay") { onPay(bill) }
-                        .accessibilityIdentifier("bookingMoney.pay")
+                    payButton { onPay(bill) }
+                } else if onPay != nil, let link = money.payUrl.flatMap(URL.init(string:)), link.scheme?.hasPrefix("http") == true {
+                    payButton { openURL(link) }
                 }
             }
             .quotePanel()
@@ -35,13 +38,18 @@ struct BookingMoneyCard: View {
             .accessibilityIdentifier("bookingMoney")
         }
     }
+
+    private func payButton(_ pay: @escaping @MainActor () -> Void) -> some View {
+        PrimaryButton(title: money.balanceText.map { "Pay \($0)" } ?? "Pay") { pay() }
+            .accessibilityIdentifier("bookingMoney.pay")
+    }
 }
 
 /// The business's side of the same booking.
 struct BookingHostMoney: View {
-    let bookingId: String
-    let money: BookingMoneyDTO?
-    let actions: BookingHostActionsDTO?
+    let detail: BookingDetailResponse
+    /// The business the signed-in person runs; a payment link is made as it.
+    let businessId: String?
     /// Something changed: the booking is read again.
     let onChanged: @MainActor () async -> Void
 
@@ -49,6 +57,21 @@ struct BookingHostMoney: View {
     @State private var error: String?
     /// One id for this booking's bill, so a second tap or a lost answer is the same bill.
     @State private var requestId = UUID().uuidString.lowercased()
+    @State private var linkForm: BusinessSendViewModel?
+    /// The form that was open last: the booking is read again if it did anything.
+    @State private var lastForm: BusinessSendViewModel?
+
+    private var bookingId: String {
+        detail.booking.id
+    }
+
+    private var money: BookingMoneyDTO? {
+        detail.money
+    }
+
+    private var actions: BookingHostActionsDTO? {
+        detail.actions
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -74,6 +97,13 @@ struct BookingHostMoney: View {
                     }
                 }
                 .accessibilityIdentifier("bookingMoney.collect")
+            } else if actions?.payLink == true, let link = detail.payLink, let businessId {
+                PrimaryButton(title: "Send a payment link") {
+                    let form = BusinessSendViewModel.forBooking(link, guest: detail.booking, businessId: businessId)
+                    lastForm = form
+                    linkForm = form
+                }
+                .accessibilityIdentifier("bookingMoney.payLink")
             }
             if let error {
                 Text(error)
@@ -83,6 +113,19 @@ struct BookingHostMoney: View {
                     .accessibilityIdentifier("bookingMoney.error")
             }
         }
+        .sheet(item: $linkForm, onDismiss: linkFormClosed) { form in
+            CreateBusinessInvoiceSheet(
+                viewModel: form,
+                onSent: { _ in linkForm = nil },
+                onDismiss: { linkForm = nil }
+            )
+        }
+    }
+
+    private func linkFormClosed() {
+        guard let form = lastForm, form.madePayLink != nil || form.sendError != nil else { return }
+        lastForm = nil
+        Task { await onChanged() }
     }
 
     private var collectTitle: String {
@@ -100,6 +143,20 @@ struct BookingHostMoney: View {
         } catch {
             self.error = SchedulingErrorWords.message(for: error)
         }
+    }
+}
+
+extension BusinessSendViewModel {
+    /// The payment link form for a booking whose guest has no account, filled in; the person still sends it.
+    static func forBooking(_ link: BookingPayLinkDTO, guest: BookingDTO, businessId: String) -> BusinessSendViewModel {
+        let form = BusinessSendViewModel(businessId: businessId, tab: .payLink)
+        form.bookingId = link.bookingId ?? guest.id
+        form.lineItems = [
+            InvoiceLineItemDraft(description: link.label ?? "", amount: link.amountCents.map(QuoteDraft.typed) ?? "")
+        ]
+        form.customerLabel = guest.inviteeName ?? ""
+        form.recipientEmail = guest.inviteeEmail ?? ""
+        return form
     }
 }
 
