@@ -245,12 +245,7 @@ export default function SlotConflictAlternatives({
       {/* A18 centered error halo block */}
       <ErrorBlock
         title="That time isn't free"
-        body={
-          alternatives.length === 0 && !loading
-            ? "And the rest of this day just filled up too."
-            : conflict.message ||
-              "Someone grabbed it first. Here are the closest open times — your details are saved."
-        }
+        body={conflict.message || "Here are the closest open times. Your details are saved."}
       />
 
       {loading ? (

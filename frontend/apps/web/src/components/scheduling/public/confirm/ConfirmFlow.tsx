@@ -45,7 +45,7 @@ import { authPageHref } from "@/lib/auth-utils";
 import { useMe } from "@/lib/me";
 import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
 import CheckoutPanel from "./CheckoutPanel";
-import { bankReturnUrl, checkPayment, confirmedPath, keepPayment } from "./bookingPayment";
+import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "./bookingPayment";
 import IntakeForm from "./IntakeForm";
 import { useHomeAddress } from "./useHomeAddress";
 import ReviewSummary from "./ReviewSummary";
@@ -130,6 +130,8 @@ export default function ConfirmFlow({
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [manageToken, setManageToken] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // Its answer was lost, or it is still being made: the button sends the same booking again.
+  const [tryAgain, setTryAgain] = useState(false);
   // They took too long to pay and the time was let go: the server's sentence about it (and about the card).
   const [letGo, setLetGo] = useState<string | null>(null);
   // Known after mount (the server renders this page signed out).
@@ -244,6 +246,7 @@ export default function ConfirmFlow({
       const useSlot = overrideSlot ?? slot;
       setSubmitting(true);
       setErrorMsg(null);
+      setTryAgain(false);
       setConflict(null);
       try {
         const body = buildBookingInput(values, {
@@ -299,6 +302,7 @@ export default function ConfirmFlow({
           setSignedIn(false);
         } else {
           setErrorMsg(decoded.message);
+          setTryAgain(sendsAgain(err));
         }
         setSubmitting(false);
       }
@@ -382,7 +386,7 @@ export default function ConfirmFlow({
     ? "Pick another time"
     : step === "details"
       ? "Review booking"
-      : reviewCtaLabel(eventType, paidEnabled);
+      : tryAgain ? "Try again" : reviewCtaLabel(eventType, paidEnabled);
 
   return (
     <div className="mx-auto w-full max-w-md">

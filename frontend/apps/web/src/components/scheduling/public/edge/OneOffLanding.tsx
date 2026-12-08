@@ -27,7 +27,7 @@ import {
 } from "@/components/scheduling";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import ConflictView from "./ConflictView";
-import { bankReturnUrl, checkPayment, confirmedPath, keepPayment } from "../confirm/bookingPayment";
+import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "../confirm/bookingPayment";
 import { payNowText, priceMode } from "../confirm/confirmUtils";
 import StateRouter from "./StateRouter";
 import AddToCalendarPanel from "./AddToCalendarPanel";
@@ -73,6 +73,7 @@ export default function OneOffLanding({
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
   const [created, setCreated] = useState<CreatedState | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [tryAgain, setTryAgain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const LocationIcon = locationIcon(eventType.location_mode);
@@ -90,6 +91,7 @@ export default function OneOffLanding({
   const create = async (slot: BookingSlot) => {
     setSubmitting(true);
     setSubmitError(null);
+    setTryAgain(false);
     setConflict(null);
     try {
       const res = await publicBooking.createOneOffBooking(token, {
@@ -130,6 +132,7 @@ export default function OneOffLanding({
         return;
       }
       setSubmitError(d.message);
+      setTryAgain(sendsAgain(err));
     } finally {
       setSubmitting(false);
     }
@@ -413,6 +416,8 @@ export default function OneOffLanding({
             >
               {submitting
                 ? "Booking…"
+                : tryAgain
+                  ? "Try again"
                 : priced && paidEnabled
                   ? `Continue to payment`
                   : "Confirm booking"}

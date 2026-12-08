@@ -514,6 +514,8 @@ export interface BookingCreateInput {
   intake_answers?: Record<string, unknown>;
   /** The customer's, kept when a business's service is done there. */
   address?: string;
+  /** Booking the same person in again: the earlier booking. While the email is unchanged, their account comes along. */
+  from_booking_id?: string;
 }
 
 // ─── Slots & conflicts ──────────────────────────────────────

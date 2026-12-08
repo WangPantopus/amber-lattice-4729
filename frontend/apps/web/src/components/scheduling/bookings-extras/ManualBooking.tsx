@@ -164,6 +164,7 @@ export default function ManualBooking({
           invitee_timezone: tz,
           intake_answers: note.trim() ? { note: note.trim() } : undefined,
           ...(atCustomers && address.trim() ? { address: address.trim() } : {}),
+          ...(again ? { from_booking_id: again.id } : {}),
         },
         owner,
       );
