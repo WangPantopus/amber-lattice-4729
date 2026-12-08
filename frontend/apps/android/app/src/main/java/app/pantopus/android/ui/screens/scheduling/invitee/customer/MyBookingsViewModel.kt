@@ -208,7 +208,8 @@ class MyBookingsViewModel
                     if (service == null && business == null) {
                         time
                     } else {
-                        listOfNotNull(business.takeIf { service != null }, date, time).filter { it.isNotBlank() }.joinToString(" · ")
+                        val day = listOfNotNull(date, time).filter { it.isNotBlank() }.joinToString(" · ")
+                        listOfNotNull(business.takeIf { service != null }, day).joinToString("\n")
                     },
                 pillar = pillar,
                 pill = pillFor(status),

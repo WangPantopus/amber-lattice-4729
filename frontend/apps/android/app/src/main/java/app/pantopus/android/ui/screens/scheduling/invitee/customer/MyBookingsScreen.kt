@@ -328,7 +328,8 @@ private fun BookingRow(
                     text = row.subtitle,
                     style = PantopusTextStyle.caption,
                     color = PantopusColors.appTextSecondary,
-                    maxLines = 1,
+                    // A business's row has its name above the time.
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
