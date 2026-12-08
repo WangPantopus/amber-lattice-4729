@@ -1672,7 +1672,9 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
       post_as: postAs || 'personal',
       audience: requestedAudience,
       target_place_id: targetPlaceId || null,
-      place_ref: (postAs !== 'home' && !skyVenue?.atHome)
+      // Only a venue's key: an address tag's would name the address, and a town's is no place to be tagged at.
+      place_ref: (postAs !== 'home' && !skyVenue?.atHome
+        && taggedPlaceKind(req.body.placeRef || req.body.place_ref || geocodePlaceId, geocodeAccuracy) === 'venue')
         ? placeRefs.namedPlaceRef(req.body.placeRef || req.body.place_ref || geocodePlaceId)
         : null,
       business_id: businessId || null,
@@ -1853,6 +1855,7 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
           geocode_place_id: null,
           geocode_source_flow: null,
           geocode_created_at: null,
+          place_ref: null,
         });
       }
     }
@@ -1895,6 +1898,9 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
     if (pulse) {
       Object.assign(postData, pulse.fields);
       postData.post_metadata = { ...postData.post_metadata, ...pulse.metadata };
+      // The venue's key stays only with the place the author named on the card ("About"); the app's own place
+      // fields are dropped above, and the key goes with them.
+      if (!pulse.metadata?.pulse_about) postData.place_ref = null;
     }
 
     // Compute initial utility_score so the post ranks properly before the background job runs
