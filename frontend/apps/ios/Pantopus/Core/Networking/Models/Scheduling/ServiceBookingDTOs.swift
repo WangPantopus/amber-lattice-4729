@@ -171,9 +171,16 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
     public let balanceInvoiceId: String?
     /// The customer's: where a payment link is paid, in the browser.
     public let payUrl: String?
+    /// What was paid to book, and what came back of it.
+    public let paidCents: Int?
+    public let paidText: String?
+    public let refundedCents: Int?
 
     private enum CodingKeys: String, CodingKey {
         case text
+        case paidCents = "paid_cents"
+        case paidText = "paid_text"
+        case refundedCents = "refunded_cents"
         case payUrl = "pay_url"
         case balanceText = "balance_text"
         case balanceState = "balance_state"
@@ -187,6 +194,9 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
         balanceState = c?.lenient(String.self, forKey: .balanceState)
         balanceInvoiceId = c?.lenient(String.self, forKey: .balanceInvoiceId)
         payUrl = c?.lenient(String.self, forKey: .payUrl)
+        paidCents = c?.lenient(Int.self, forKey: .paidCents)
+        paidText = c?.lenient(String.self, forKey: .paidText)
+        refundedCents = c?.lenient(Int.self, forKey: .refundedCents)
     }
 
     /// The bill for what's left, while it waits to be paid.

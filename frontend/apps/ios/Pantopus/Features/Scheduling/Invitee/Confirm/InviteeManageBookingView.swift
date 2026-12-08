@@ -140,12 +140,12 @@ struct InviteeManageBookingView: View {
                     tone: .destructive,
                     disabled: viewModel.windowClosed,
                     identifier: "cancel"
-                ) { viewModel.tapCancel() }
+                ) { Task { await viewModel.tapCancel() } }
             }
             if viewModel.windowClosed {
                 HStack(alignment: .top, spacing: Spacing.s2) {
                     Icon(.lock, size: 13, color: Theme.Color.warning)
-                    Text("Too late to change online — contact \(viewModel.contactName) to reschedule or cancel.")
+                    Text(viewModel.windowClosedNote)
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.warning)
                         .fixedSize(horizontal: false, vertical: true)
@@ -358,7 +358,8 @@ struct InviteeManageBookingView: View {
     private var cancelSheet: some View {
         CancelBookingSheet(
             eventRecap: viewModel.eventRecap,
-            policySentence: viewModel.policySentence,
+            refund: viewModel.refund?.now,
+            policySentence: viewModel.isBusiness ? nil : viewModel.policySentence,
             isCancelling: viewModel.actionInFlight,
             onConfirm: { reason in Task { await viewModel.cancel(reason: reason) } },
             onKeep: { viewModel.showCancelSheet = false }

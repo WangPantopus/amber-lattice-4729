@@ -12,6 +12,8 @@ import SwiftUI
 
 struct CancelBookingSheet: View {
     let eventRecap: String
+    /// What cancelling gives back, where something was paid.
+    let refund: String?
     let policySentence: String?
     let isCancelling: Bool
     let onConfirm: (String?) -> Void
@@ -21,12 +23,14 @@ struct CancelBookingSheet: View {
 
     init(
         eventRecap: String,
+        refund: String? = nil,
         policySentence: String?,
         isCancelling: Bool,
         onConfirm: @escaping (String?) -> Void,
         onKeep: @escaping () -> Void
     ) {
         self.eventRecap = eventRecap
+        self.refund = refund
         self.policySentence = policySentence
         self.isCancelling = isCancelling
         self.onConfirm = onConfirm
@@ -56,6 +60,15 @@ struct CancelBookingSheet: View {
                         .font(.system(size: 12.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .multilineTextAlignment(.center)
+                    if let refund {
+                        Text(refund)
+                            .scaledFont(15, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, Spacing.s1)
+                            .accessibilityIdentifier("scheduling.inviteeManageBooking.refund")
+                    }
                 }
             }
 

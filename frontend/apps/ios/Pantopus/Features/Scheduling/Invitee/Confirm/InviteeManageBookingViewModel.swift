@@ -44,6 +44,7 @@ final class InviteeManageBookingViewModel {
     var showReschedule = false
 
     private var didLoad = false
+    private var readAt = Date()
 
     init(
         token: String,
@@ -185,20 +186,29 @@ final class InviteeManageBookingViewModel {
         return reason?.isEmpty == false ? reason : nil
     }
 
-    /// Nil where nothing but the start time limits a change.
+    /// What a business's customer who cancels gets back.
+    var refund: BookingRefund? {
+        BookingRefund(response)
+    }
+
+    /// Until when cancelling gives back all that was paid, at a business: the start time is all that limits a change. For
+    /// anyone else, until when it can be changed.
     var policySentence: String? {
+        if isBusiness { return refund?.deadline(freeCancelUntil: actions?.freeCancelUntil, tz: bookingTz) }
         guard let window = eventType?.cancellationWindowMin, window > 0 else { return nil }
         return "You can reschedule or cancel up to \(max(1, window / 60)) hours before the start time."
     }
 
-    /// Who to ask when it can't be changed here.
-    var contactName: String {
-        page?.businessName ?? "your host"
+    /// Where neither change can be made here.
+    var windowClosedNote: String {
+        if let name = page?.businessName { return "Message \(name) to reschedule or cancel." }
+        return "Too late to change online — contact your host to reschedule or cancel."
     }
 
     /// Window-closed-specific policy copy (design Frame 4): leads with the cutoff
     /// then reassures that the host can still help directly.
-    var windowClosedPolicySentence: String {
+    var windowClosedPolicySentence: String? {
+        guard !isBusiness else { return nil }
         let host = hostFirstName.isEmpty ? "Your host" : hostFirstName
         if let window = eventType?.cancellationWindowMin, window > 0 {
             return "Changes close \(max(1, window / 60)) hours before the start time. \(host) can still help directly."
@@ -271,6 +281,7 @@ final class InviteeManageBookingViewModel {
                 SchedulingPublicEndpoints.manage(token: token, signedIn: BookingPlace.isSignedIn)
             )
             self.response = response
+            readAt = Date()
             state = .loaded
         } catch let error as SchedulingError {
             switch error {
@@ -288,8 +299,15 @@ final class InviteeManageBookingViewModel {
         if canReschedule { showReschedule = true } else { push(.inviteePolicyBlocked(token: token)) }
     }
 
-    func tapCancel() {
-        if canCancel { showCancelSheet = true } else { push(.inviteePolicyBlocked(token: token)) }
+    func tapCancel() async {
+        // What it gives back is said before they cancel, so it is never an old answer.
+        if refund?.isOutOfDate(readAt: readAt) == true { await fetch() }
+        guard state == .loaded else { return }
+        if canCancel {
+            showCancelSheet = true
+        } else if !isBusiness {
+            push(.inviteePolicyBlocked(token: token))
+        }
     }
 
     /// "Contact host" / "Contact <host>" — opens the public booking page so the
