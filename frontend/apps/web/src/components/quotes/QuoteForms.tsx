@@ -51,9 +51,14 @@ const newDraft = (): Draft => ({ lines: [emptyLine()], deposit: null, when: null
 
 // What was typed for a customer and not sent yet: closing the form (or a stray tap beside it) loses nothing. It is kept
 // in memory with this session's query client, which every sign-out or change of account throws away (QueryProvider).
-const keptBySession = new WeakMap<QueryClient, Map<string, Draft>>();
-function keptDrafts(queryClient: QueryClient): Map<string, Draft> {
-  const drafts = keptBySession.get(queryClient) || new Map<string, Draft>();
+// The id of a send that got no answer stays with it: sending the same thing after reopening is the same quote.
+interface KeptDraft {
+  draft: Draft;
+  pending: { draft: string; id: string } | null;
+}
+const keptBySession = new WeakMap<QueryClient, Map<string, KeptDraft>>();
+function keptDrafts(queryClient: QueryClient): Map<string, KeptDraft> {
+  const drafts = keptBySession.get(queryClient) || new Map<string, KeptDraft>();
   keptBySession.set(queryClient, drafts);
   return drafts;
 }
@@ -113,10 +118,12 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
   const kept = keptDrafts(queryClient);
   const hub = useMoneyHub(businessId).data;
   const keepKey = `${businessId}:${customer.id}:${replacing?.id || ''}`;
-  const [draft, setDraft] = useState<Draft>(() => kept.get(keepKey) || initial || newDraft());
+  const [draft, setDraft] = useState<Draft>(() => kept.get(keepKey)?.draft || initial || newDraft());
+  // One id per draft: a retry of the same draft is the same quote, never a second one.
+  const pending = useRef(kept.get(keepKey)?.pending || null);
   // Set once it is sent (or can't be), so nothing that happens on the way out keeps it again.
   const finished = useRef(false);
-  useEffect(() => { if (!finished.current) kept.set(keepKey, draft); }, [kept, keepKey, draft]);
+  useEffect(() => { if (!finished.current) kept.set(keepKey, { draft, pending: pending.current }); }, [kept, keepKey, draft]);
   const patch = (change: Partial<Draft>) => { setProblem(null); setDraft((now) => ({ ...now, ...change })); };
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ message: string; field?: string | null; code?: string } | null>(null);
@@ -178,8 +185,6 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
   const payoutsMissing = hasDeposit && preview !== null && !preview.payouts_ready;
   const depositError = problem?.field === 'deposit' ? problem.message : hasDeposit && !previewing ? preview?.deposit_error : null;
 
-  // One id per draft: a retry of the same draft is the same quote, never a second one.
-  const pending = useRef<{ draft: string; id: string } | null>(null);
   const fail = (field: string, message: string) => { setProblem({ field, message }); focusField(bodyRef.current, field); };
 
   const send = async () => {
@@ -212,6 +217,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
     };
     const signature = JSON.stringify(body);
     if (pending.current?.draft !== signature) pending.current = { draft: signature, id: requestId() };
+    kept.set(keepKey, { draft, pending: pending.current });
     setBusy(true);
     try {
       const sent = await api.businessQuotes.sendQuote(businessId, { ...body, client_request_id: pending.current.id });
