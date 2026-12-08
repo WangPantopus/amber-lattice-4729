@@ -51,6 +51,8 @@ final class MomentsStudioEditModel {
     static func offers(_ moment: MomentDTO?, mine: Bool, now: Date = Date()) -> Bool {
         guard mine, PulseReinventedFlags.shared.isOn, let moment,
               let until = moment.editableUntil.flatMap(MomentTime.parse) else { return false }
+        // A business's card has no caption and always goes to everyone nearby: nothing to change.
+        if moment.author.kind == .business, moment.kind == .text { return false }
         return until > now
     }
 
@@ -71,10 +73,10 @@ final class MomentsStudioEditModel {
     }
 
     /// A Moment with no location goes only to connections; one at a place may go to either. Under a made-up name it
-    /// goes to people nearby only (I-M13): Friends was offered, and the save was then refused.
+    /// goes to people nearby only (I-M13): Friends was offered, and the save was then refused. So does a business's.
     var audiences: [MomentAudience] {
         if moment.noLocation { return [.connections] }
-        return moment.author.madeUpName ? [.nearby] : [.nearby, .connections]
+        return moment.author.madeUpName || moment.author.kind == .business ? [.nearby] : [.nearby, .connections]
     }
 
     /// The stamps an edit may place, in the tray's order.

@@ -60,7 +60,7 @@ public struct MomentCreateBody: Encodable, Sendable, Hashable {
     public let caption: String?
     public let text: String?
     public let background: String?
-    public let location: MomentLocationBody
+    public let location: MomentLocationBody?
     /// One id per Post tap (a uuid): sending it again answers with the Moment
     /// that tap made, so a retry after a lost answer never posts twice.
     public var clientRequestId: String?
@@ -112,6 +112,12 @@ public struct MomentCreateBody: Encodable, Sendable, Hashable {
     public var placement: MomentWholePlacementDTO?
     /// The two backdrop colours around a whole picture (CONTRACT 10c); left out otherwise.
     public var backdrop: MomentBackdropDTO?
+    /// Wave B: business user id when `post_as == "business"`.
+    public var businessUserId: String?
+    /// Wave B: verified storefront location id when posting a Business Moment.
+    public var businessLocationId: String?
+    /// Wave B: optional single action chip reference attached to a Business Moment.
+    public var action: MomentBusinessActionRefBody?
 
     private enum CodingKeys: String, CodingKey {
         case kind, hours, audience, caption, text, background, location, altitude, series, pin
@@ -125,5 +131,241 @@ public struct MomentCreateBody: Encodable, Sendable, Hashable {
         case placeKey = "place_key"
         case takenAt = "taken_at"
         case venueId = "venue_id"
+        case businessUserId = "business_user_id"
+        case businessLocationId = "business_location_id"
+        case action
+    }
+}
+
+// MARK: - Wave B: Business Moments DTOs
+
+/// Reference sent when attaching a single action chip to a Business Moment (`{ type, id? }`).
+public struct MomentBusinessActionRefBody: Encodable, Sendable, Hashable {
+    public let type: String
+    public let id: String?
+
+    public init(type: String, id: String? = nil) {
+        self.type = type
+        self.id = id
+    }
+}
+
+/// Verified business metadata hydrated onto a Business Moment (`moment.business`).
+public struct MomentBusinessMetaDTO: Decodable, Sendable, Hashable {
+    public let id: String
+    public let locationId: String?
+    public let placeRef: String?
+    public let username: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, username
+        case locationId = "location_id"
+        case placeRef = "place_ref"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        locationId = try? c.decodeIfPresent(String.self, forKey: .locationId)
+        placeRef = try? c.decodeIfPresent(String.self, forKey: .placeRef)
+        username = try? c.decodeIfPresent(String.self, forKey: .username)
+    }
+}
+
+/// Hydrated single action chip returned on a Business Moment (`moment.action`).
+public struct MomentBusinessActionDTO: Decodable, Sendable, Hashable {
+    public let type: String
+    public let id: String?
+    public let label: String
+    public let cta: String?
+    public let status: String?
+    public let href: String?
+
+    public var isInactive: Bool {
+        status == "ended" || status == "sold_out"
+    }
+}
+
+public struct BusinessMomentDailyCapDTO: Decodable, Sendable, Hashable {
+    public let used: Int
+    public let limit: Int
+    public let remaining: Int
+    public let resetsAt: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case used, limit, remaining
+        case resetsAt = "resets_at"
+    }
+}
+
+public struct BusinessMomentLocationDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let label: String
+    public let isPrimary: Bool
+    public let address: String?
+    public let locationType: String?
+    public let latitude: Double
+    public let longitude: Double
+    public let placeRef: String?
+    public let dailyCap: BusinessMomentDailyCapDTO
+
+    private enum CodingKeys: String, CodingKey {
+        case id, label, address, latitude, longitude
+        case isPrimary = "is_primary"
+        case locationType = "location_type"
+        case placeRef = "place_ref"
+        case dailyCap = "daily_cap"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? "Main"
+        isPrimary = (try? c.decodeIfPresent(Bool.self, forKey: .isPrimary)) ?? false
+        address = try? c.decodeIfPresent(String.self, forKey: .address)
+        locationType = try? c.decodeIfPresent(String.self, forKey: .locationType)
+        latitude = try c.decode(Double.self, forKey: .latitude)
+        longitude = try c.decode(Double.self, forKey: .longitude)
+        placeRef = try? c.decodeIfPresent(String.self, forKey: .placeRef)
+        dailyCap = try c.decode(BusinessMomentDailyCapDTO.self, forKey: .dailyCap)
+    }
+}
+
+public struct BusinessMomentActionChoiceItemDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let label: String
+}
+
+public struct BusinessMomentActionChoicesDTO: Decodable, Sendable, Hashable {
+    public let catalogItems: [BusinessMomentActionChoiceItemDTO]
+    public let plans: [BusinessMomentActionChoiceItemDTO]
+    public let payLinks: [BusinessMomentActionChoiceItemDTO]
+    public let bookings: [BusinessMomentActionChoiceItemDTO]
+
+    private enum CodingKeys: String, CodingKey {
+        case plans, bookings
+        case catalogItems = "catalog_items"
+        case payLinks = "pay_links"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        catalogItems = (try? c.decodeIfPresent([BusinessMomentActionChoiceItemDTO].self, forKey: .catalogItems)) ?? []
+        plans = (try? c.decodeIfPresent([BusinessMomentActionChoiceItemDTO].self, forKey: .plans)) ?? []
+        payLinks = (try? c.decodeIfPresent([BusinessMomentActionChoiceItemDTO].self, forKey: .payLinks)) ?? []
+        bookings = (try? c.decodeIfPresent([BusinessMomentActionChoiceItemDTO].self, forKey: .bookings)) ?? []
+    }
+
+    public init(
+        catalogItems: [BusinessMomentActionChoiceItemDTO] = [],
+        plans: [BusinessMomentActionChoiceItemDTO] = [],
+        payLinks: [BusinessMomentActionChoiceItemDTO] = [],
+        bookings: [BusinessMomentActionChoiceItemDTO] = []
+    ) {
+        self.catalogItems = catalogItems
+        self.plans = plans
+        self.payLinks = payLinks
+        self.bookings = bookings
+    }
+}
+
+public struct BusinessMomentOptionDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+    public let username: String?
+    public let avatarURL: String?
+    public let verified: Bool
+    public let locations: [BusinessMomentLocationDTO]
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, username, verified, locations
+        case avatarURL = "avatar_url"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        username = try c.decodeIfPresent(String.self, forKey: .username)
+        avatarURL = try c.decodeIfPresent(String.self, forKey: .avatarURL)
+        verified = (try? c.decodeIfPresent(Bool.self, forKey: .verified)) ?? false
+        locations = (try? c.decodeIfPresent([BusinessMomentLocationDTO].self, forKey: .locations)) ?? []
+    }
+}
+
+public struct BusinessMomentsOptionsResponse: Decodable, Sendable {
+    public let enabled: Bool
+    public let businesses: [BusinessMomentOptionDTO]
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? false
+        businesses = (try? c.decodeIfPresent([BusinessMomentOptionDTO].self, forKey: .businesses)) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, businesses
+    }
+}
+
+public struct BusinessMomentPreviewInfoDTO: Decodable, Sendable, Hashable {
+    public let id: String
+    public let name: String
+    public let username: String?
+    public let locationId: String
+    public let locationLabel: String?
+    public let latitude: Double
+    public let longitude: Double
+    public let withinLiveRadius: Bool
+    public let dailyCap: BusinessMomentDailyCapDTO?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, username, latitude, longitude
+        case locationId = "location_id"
+        case locationLabel = "location_label"
+        case withinLiveRadius = "within_live_radius"
+        case dailyCap = "daily_cap"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        username = try? c.decodeIfPresent(String.self, forKey: .username)
+        locationId = try c.decode(String.self, forKey: .locationId)
+        locationLabel = try? c.decodeIfPresent(String.self, forKey: .locationLabel)
+        latitude = try c.decode(Double.self, forKey: .latitude)
+        longitude = try c.decode(Double.self, forKey: .longitude)
+        withinLiveRadius = (try? c.decodeIfPresent(Bool.self, forKey: .withinLiveRadius)) ?? false
+        dailyCap = try? c.decodeIfPresent(BusinessMomentDailyCapDTO.self, forKey: .dailyCap)
+    }
+}
+
+public struct BusinessMomentPlacePreviewDTO: Decodable, Sendable, Hashable {
+    public let placeLabel: String
+    public let business: BusinessMomentPreviewInfoDTO
+    public let allowedHours: [Int]
+    public let availableActionTypes: [String]
+    public let actionChoices: BusinessMomentActionChoicesDTO
+    public let adultConfirmed: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case business
+        case placeLabel = "place_label"
+        case allowedHours = "allowed_hours"
+        case availableActionTypes = "available_action_types"
+        case actionChoices = "action_choices"
+        case adultConfirmed = "adult_confirmed"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        placeLabel = (try? c.decodeIfPresent(String.self, forKey: .placeLabel)) ?? ""
+        business = try c.decode(BusinessMomentPreviewInfoDTO.self, forKey: .business)
+        allowedHours = (try? c.decodeIfPresent([Int].self, forKey: .allowedHours)) ?? [6, 24]
+        availableActionTypes = (try? c.decodeIfPresent([String].self, forKey: .availableActionTypes)) ?? ["message"]
+        actionChoices = (try? c.decode(BusinessMomentActionChoicesDTO.self, forKey: .actionChoices))
+            ?? BusinessMomentActionChoicesDTO()
+        adultConfirmed = try? c.decodeIfPresent(Bool.self, forKey: .adultConfirmed)
     }
 }

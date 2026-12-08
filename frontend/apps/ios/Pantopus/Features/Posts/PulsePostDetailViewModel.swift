@@ -241,6 +241,56 @@ public final class PulsePostDetailViewModel {
     /// in all three cases, exactly like RN.
     public private(set) var nearbyProviders: [NearbyProviderRow] = []
 
+    /// Wave B: verified businesses this user manages that may reply on this post.
+    public private(set) var businessReplyOptions: [BusinessReplyOptionDTO] = []
+    public var selectedReplyBusinessId: String?
+    public var selectedReplyAttachment: BusinessReplyAttachmentRequest?
+
+    public var selectedReplyBusiness: BusinessReplyOptionDTO? {
+        guard let selectedReplyBusinessId else { return nil }
+        return businessReplyOptions.first { $0.businessId == selectedReplyBusinessId }
+    }
+
+    /// Why the business picked can't answer here now; nil when it can (or none is picked).
+    public var businessReplyRefusal: String? {
+        guard let business = selectedReplyBusiness else { return nil }
+        if replyTarget != nil {
+            // Under a comment: a follow-up in its own thread, or its first reply here (one that mentions it, say).
+            return business.canReplyFollowup || business.canReply ? nil : "\(business.name) can't follow up here."
+        }
+        if business.canReply { return nil }
+        return business.alreadyReplied
+            ? "\(business.name) already replied. To follow up, tap Reply under an answer to it."
+            : "\(business.name) has used its replies to matched posts this week. Posts that mention it are always open."
+    }
+
+    public func loadBusinessReplyOptions() async {
+        // Most people are on no business's team: only someone who is asks which of their businesses may reply here.
+        // Their teams are the copy kept on the phone (asked for again once it is old), not a request with every post.
+        let teams = try? await ScreenStore.store(for: client).load(
+            BusinessesEndpoints.myBusinesses(),
+            as: MyBusinessesResponse.self,
+            kind: .you
+        )
+        if let teams, teams.value.businesses.isEmpty { return }
+        do {
+            let reply: BusinessReplyOptionsResponse = try await client.request(
+                PostsEndpoints.businessReplyOptions(postId: postId)
+            )
+            businessReplyOptions = reply.options
+            if let current = selectedReplyBusinessId,
+               !reply.options.contains(where: { $0.businessId == current }) {
+                selectedReplyBusinessId = nil
+                selectedReplyAttachment = nil
+            }
+        } catch {}
+    }
+
+    public func selectReplyBusiness(_ businessId: String?) {
+        selectedReplyBusinessId = businessId
+        selectedReplyAttachment = nil
+    }
+
     /// Viewer's bookmark state (`POST /:id/save` toggle).
     public internal(set) var isSaved: Bool = false
 
@@ -561,6 +611,8 @@ public final class PulsePostDetailViewModel {
             } else {
                 await fetch(force: true)
             }
+            // A business's reply taken down frees its one reply here.
+            if !businessReplyOptions.isEmpty { await loadBusinessReplyOptions() }
             // The feed's card and My posts take the new comment count.
             PulsePostsRefresh.notifyPostChanged(commentCountChange)
         } catch {
@@ -687,17 +739,37 @@ public final class PulsePostDetailViewModel {
         }
         let body = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, case .loaded = state, !isSendingComment else { return }
+        let bizId = selectedReplyBusiness?.businessId
+        if bizId != nil {
+            if let refusal = businessReplyRefusal {
+                toastMessage = refusal
+                return
+            }
+            if body.count > 600 {
+                toastMessage = "Business replies can be up to 600 characters."
+                return
+            }
+            if Self.containsExternalURL(body) {
+                toastMessage = Self.noLinksMessage
+                return
+            }
+        }
         let submittedRevision = composerRevision
         isSendingComment = true
         defer { isSendingComment = false }
         let parentId = replyTarget?.commentId
-        let postAs = effectiveReplyVoice == .penName ? "pen_name" : nil
-        if pendingComment?.comment != body || pendingComment?.parentCommentId != parentId || pendingComment?.postAs != postAs {
+        let postAs = bizId != nil ? "business" : (effectiveReplyVoice == .penName ? "pen_name" : nil)
+        let attachment = bizId != nil ? selectedReplyAttachment : nil
+        if pendingComment?.comment != body || pendingComment?.parentCommentId != parentId
+            || pendingComment?.postAs != postAs || pendingComment?.businessId != bizId
+            || pendingComment?.attachment != attachment {
             pendingComment = PostCommentRequest(
                 comment: body,
                 parentCommentId: parentId,
                 clientRequestId: UUID().uuidString,
-                postAs: postAs
+                postAs: postAs,
+                businessId: bizId,
+                attachment: attachment
             )
         }
         guard let req = pendingComment else { return }
@@ -710,8 +782,12 @@ public final class PulsePostDetailViewModel {
             if submittedRevision == composerRevision {
                 composerText = ""
                 replyTarget = nil
+                selectedReplyAttachment = nil
             }
             await fetch(force: true)
+            if bizId != nil {
+                await loadBusinessReplyOptions()
+            }
             PulsePostsRefresh.notifyPostChanged(commentCountChange)
         } catch {
             logger.warning("Comment send failed: \(error)")
@@ -961,11 +1037,15 @@ public final class PulsePostDetailViewModel {
         let penNameId = comment.penNameId
         let name = penNameId != nil && comment.viewerIsAuthor ? "\(authorName) (you)" : authorName
         let attachments = (comment.attachments ?? []).compactMap { URL(string: $0.fileURL) }
+        let isBusiness = comment.identityContextType == "business"
+            || comment.author?.kind == "business"
+            || comment.author?.identityType == "business"
+        let bizId = isBusiness ? (comment.author?.id ?? comment.userId) : nil
         return PostCommentRow(
             id: comment.id,
             authorName: name,
             authorAvatarURL: comment.author?.profilePictureURL.flatMap(URL.init(string:)),
-            authorIdentity: mapAccountType(comment.author?.accountType),
+            authorIdentity: isBusiness ? .business : mapAccountType(comment.author?.accountType),
             body: comment.comment,
             timestamp: relativeTimestamp(comment.createdAt),
             reactionCount: comment.likeCount ?? 0,
@@ -973,9 +1053,18 @@ public final class PulsePostDetailViewModel {
             indentLevel: indent,
             authorUserId: comment.author?.id.isEmpty == false ? comment.author?.id : nil,
             attachmentURLs: attachments,
-            isOwn: currentUserId != nil && comment.userId == currentUserId,
-            penNameId: penNameId
+            isOwn: (currentUserId != nil && comment.userId == currentUserId) || comment.canDelete,
+            penNameId: penNameId,
+            isVerifiedBusiness: isBusiness && comment.author?.verified == true,
+            businessAuthorId: bizId,
+            businessAttachment: comment.attachment
         )
+    }
+
+    static let noLinksMessage = "Business replies can't have links. Attach an action instead."
+
+    static func containsExternalURL(_ text: String) -> Bool {
+        text.range(of: #"(https?://|www\.)"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     private func formatTimeAndLocality(createdAt: String, locality: String?) -> String {
