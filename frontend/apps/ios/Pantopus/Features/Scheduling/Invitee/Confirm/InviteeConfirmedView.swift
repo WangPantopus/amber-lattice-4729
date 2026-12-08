@@ -19,6 +19,7 @@ struct InviteeConfirmedView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     init(viewModel: InviteeConfirmedViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -36,6 +37,10 @@ struct InviteeConfirmedView: View {
                 }
             }
             .task { await viewModel.load() }
+            .task(id: viewModel.stage) { await viewModel.waitForPayment() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, viewModel.isPending { Task { await viewModel.readAgain() } }
+            }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("scheduling.inviteeConfirmed")
             .sheet(isPresented: $showAddToCalendar) { addToCalendarSheet }
@@ -58,22 +63,26 @@ struct InviteeConfirmedView: View {
         ScrollView {
             VStack(spacing: Spacing.s4) {
                 hero
-                if viewModel.isPending { timelineCard
+                if let money = viewModel.money { BookingMoneyCard(money: money) }
+                if viewModel.stage == .requested {
+                    timelineCard
                     etaPill
                 }
                 BookingSummaryCard(summary: viewModel.summary, hostPrefix: true, showPillar: false)
                 if viewModel.showsReceipt { receiptCapsule }
                 // Design FramePending omits CalendarCluster — only show it once the booking is confirmed.
-                if !viewModel.isPending {
+                if viewModel.stage == .booked {
                     CalendarClusterView(accent: viewModel.accent) { showAddToCalendar = true }
                 }
-                manageNote
+                if viewModel.stage != .off { manageNote }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s2)
         }
+        // Its own task: a redraw cancels the pull's, and with it the read.
+        .refreshable { await Task { await viewModel.readAgain() }.value }
         .overlay(alignment: .top) {
-            if !reduceMotion { ConfettiBurst().allowsHitTesting(false) }
+            if !reduceMotion, viewModel.celebrates { ConfettiBurst().allowsHitTesting(false) }
         }
         .safeAreaInset(edge: .bottom) { dock }
     }
@@ -224,6 +233,22 @@ struct InviteeConfirmedView: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.Color.success)
             }
+            if viewModel.isEmailed { receiptEmail }
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .fill(Theme.Color.successBg)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .strokeBorder(Theme.Color.successLight, lineWidth: 1)
+                )
+        )
+    }
+
+    private var receiptEmail: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
             Rectangle()
                 .fill(Theme.Color.successLight)
                 .frame(height: 1)
@@ -243,16 +268,6 @@ struct InviteeConfirmedView: View {
                 }
             }
         }
-        .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .fill(Theme.Color.successBg)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                        .strokeBorder(Theme.Color.successLight, lineWidth: 1)
-                )
-        )
     }
 
     private var manageNote: some View {
@@ -279,18 +294,16 @@ struct InviteeConfirmedView: View {
 
     private var dock: some View {
         ConfirmFooter {
-            if viewModel.isOff {
-                ConfirmPrimaryButton(label: "Done", icon: .check, accent: viewModel.accent) { dismiss() }
-            } else if viewModel.isPending {
-                ConfirmPrimaryButton(label: "Done", icon: .check, accent: viewModel.accent) { dismiss() }
-                secondaryButton("Message host") {
-                    if let url = viewModel.messageHostURL { openURL(url) }
-                }
-            } else {
+            if viewModel.stage == .booked {
                 ConfirmPrimaryButton(label: "Add to calendar", icon: .calendarPlus, accent: viewModel.accent) {
                     showAddToCalendar = true
                 }
                 secondaryButton("Done") { dismiss() }
+            } else {
+                ConfirmPrimaryButton(label: "Done", icon: .check, accent: viewModel.accent) { dismiss() }
+                if viewModel.canMessageHost, let url = viewModel.messageHostURL {
+                    secondaryButton("Message host") { openURL(url) }
+                }
             }
         }
     }

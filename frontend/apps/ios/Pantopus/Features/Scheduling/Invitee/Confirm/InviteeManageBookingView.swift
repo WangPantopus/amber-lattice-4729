@@ -91,7 +91,7 @@ struct InviteeManageBookingView: View {
                 case .past:
                     pastNote
                     CalendarClusterView(accent: viewModel.accent) { showAddToCalendar = true }
-                    policyCard("Booked a follow-up? Manage it from the new confirmation email.")
+                    policyCard("Booked a follow-up? " + (BookingPlace.isSignedIn ? "It's in My bookings." : "Manage it from its email."))
                 case .cancelled:
                     cancelledBanner
                 }
