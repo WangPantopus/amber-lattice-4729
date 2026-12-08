@@ -2,21 +2,27 @@
 -- also allows the new source, one new function, and five functions replaced with the same arguments and answers. The
 -- backend deployed before this keeps working: it never asks for a quote's review.
 --
--- Wave C, reviews of a quote (after 20261209100300 quotes and 20261209110000 reviews). A quote's deposit and final bill
+-- Wave C, reviews of a quote (after 20261209125000 quotes and 20261209110000 reviews). A quote's deposit and final bill
 -- are ordinary paid invoices, so paying a deposit let the customer review a job that hadn't happened. Now a quote's
 -- invoices are never reviewed, or asked about, by themselves: the customer reviews the quote, once it is done. Or, so
 -- that a business can't keep a deposit, never turn up and never be reviewed: an accepted quote whose deposit it still
 -- holds, three days after the time it names, or two weeks after the deposit when it names none. Then only from the
--- business's page: nobody is reminded, and the quote's card doesn't ask.
+-- business's page: nobody is reminded, and the quote's card doesn't ask. Its visit's time counts, when that was moved.
+--
+-- The same for a booking's bill ("Booking".balance_invoice_id, 20261209120000), an invoice or a payment link: the visit
+-- is reviewed, once it is over, never the bill. A link's guest has no account, so whoever paid it reviews the visit.
+-- And a quote's own visit (a booking whose policy_snapshot has the quote_id) isn't reviewed by itself: the quote is.
 --
 --   "Review".source         also 'quote'; "Review".quote_id is the quote (null once the quote is gone)
 --   reviewable_jobs         a quote's invoices are left out; a quote is a job. Its payments are its invoices':
 --                           "Paid customer" while the business holds any of them, refunded when all were given back,
---                           disputed when one is
+--                           disputed when one is. A booking's bill and a quote's visit are left out too; the bill
+--                           counts as its booking's payment
 --   can_review_job          whether a person can review this job right now, for a button on it
 --   create_business_review, review_eligibility   the same, for quotes too
---   claim_review_nudges     the same, for done quotes too; and never about a job already reviewed
---   business_quote_cards    (20261209100300) the same, and `can_review`: the card's "How was it?"
+--   claim_review_nudges     the same, for done quotes too; about the visit after its bill is paid; and never about a job
+--                           already reviewed
+--   business_quote_cards    (20261209125000) the same, and `can_review`: the card's "How was it?"
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -41,8 +47,9 @@ COMMENT ON COLUMN public."Review".quote_id IS 'Wave C: the finished quote review
 
 -- Every invoice, booking and quote of this person's with a business (one business's, or one job, when asked), and why
 -- it can't be reviewed; `refusal` null means it can. An invoice counts when it is a business's own (sent, paid by link
--- or at the counter), never money between people, a check at a plan or a part of a quote; a booking when the business
--- holds it and this is the guest's own row; a quote once it is done or, its deposit still held, long overdue (see the top).
+-- or at the counter), never money between people, a check at a plan, a part of a quote or a booking's bill; a booking when
+-- the business holds it and this is the guest's own row, or this person paid its bill, never a quote's visit; a quote once
+-- it is done or, its deposit still held, long overdue (see the top).
 -- A team member, a block and an earlier review are the caller's to check.
 CREATE OR REPLACE FUNCTION public.reviewable_jobs(
   p_user_id uuid, p_business_user_id uuid DEFAULT NULL, p_source text DEFAULT NULL, p_source_id uuid DEFAULT NULL)
@@ -60,13 +67,17 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
        AND (p_source_id IS NULL OR i.id = p_source_id)
        AND (p_business_user_id IS NULL OR i.business_user_id = p_business_user_id)
        AND i.plan_post_id IS NULL AND (i.way_in IS NULL OR i.way_in IN ('invoice', 'pay_link', 'counter_qr'))
-       AND i.quote_part IS NULL
+       AND i.quote_part IS NULL AND NOT EXISTS (SELECT 1 FROM "Booking" k WHERE k.balance_invoice_id = i.id)
     UNION ALL
-    SELECT 'booking', k.id, k.owner_user_id, k.end_at, k.end_at, ARRAY[k.payment_id], c.payment_id, false,
-           CASE WHEN k.status <> 'completed' THEN 'NOT_COMPLETED' END
-      FROM "Booking" k
+    SELECT 'booking', k.id, k.owner_user_id, k.end_at, k.end_at, ARRAY[k.payment_id, i.payment_id], c.payment_id,
+           k.invitee_user_id IS DISTINCT FROM p_user_id, CASE WHEN k.status <> 'completed' THEN 'NOT_COMPLETED' END
+      FROM (SELECT g.id FROM "Booking" g WHERE g.invitee_user_id = p_user_id
+            UNION SELECT g.id FROM "BusinessInvoice" b JOIN "Booking" g ON g.balance_invoice_id = b.id
+                   WHERE b.recipient_user_id = p_user_id) mine
+      JOIN "Booking" k ON k.id = mine.id
+      LEFT JOIN "BusinessInvoice" i ON i.id = k.balance_invoice_id
       LEFT JOIN "PackageCredit" c ON c.id = k.package_credit_id AND c.buyer_user_id = p_user_id
-     WHERE k.invitee_user_id = p_user_id AND k.owner_type = 'business' AND k.cohost_of_booking_id IS NULL
+     WHERE k.owner_type = 'business' AND k.cohost_of_booking_id IS NULL AND k.policy_snapshot->>'quote_id' IS NULL
        AND (p_source IS NULL OR p_source = 'booking')
        AND (p_source_id IS NULL OR k.id = p_source_id)
        AND (p_business_user_id IS NULL OR k.owner_user_id = p_business_user_id)
@@ -76,9 +87,11 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
            CASE WHEN o.opens_at IS NULL OR o.opens_at > now() THEN 'NOT_COMPLETED' END
       FROM "BusinessQuote" w
       LEFT JOIN "BusinessInvoice" d ON d.quote_id = w.id AND d.quote_part = 'deposit' AND d.status = 'paid' AND w.status = 'accepted'
+      LEFT JOIN "Booking" v ON v.id = w.booking_id AND v.status NOT IN ('cancelled', 'declined')
       -- A time that had passed before the deposit was paid says nothing about when the job is.
       CROSS JOIN LATERAL (SELECT CASE WHEN w.status = 'done' THEN w.closed_at
-        WHEN w.start_at > d.paid_at THEN w.start_at + interval '3 days' ELSE d.paid_at + interval '14 days' END AS opens_at) o
+        WHEN coalesce(v.start_at, w.start_at) > d.paid_at THEN coalesce(v.start_at, w.start_at) + interval '3 days'
+        ELSE d.paid_at + interval '14 days' END AS opens_at) o
      WHERE w.customer_user_id = p_user_id
        AND (p_source IS NULL OR p_source = 'quote')
        AND (p_source_id IS NULL OR w.id = p_source_id)
@@ -97,7 +110,7 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
       WHEN j.opens_at <= now() - interval '60 days' THEN 'REVIEW_CLOSED'
     END
   FROM jobs j JOIN "User" b ON b.id = j.business_user_id AND b.account_type = 'business'
-  -- The person's own payments for the job: one, or a quote's deposit and final bill.
+  -- The person's own payments for the job: one, or a quote's or a booking's deposit and final bill.
   CROSS JOIN LATERAL (
     SELECT coalesce(bool_or(s.captured AND NOT s.given_back), false) AS held,
            coalesce(bool_or(s.given_back), false) AS given_back, coalesce(bool_or(s.disputed), false) AS disputed,
@@ -181,20 +194,22 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
 $$;
 
 -- A day after a quote is done, too; never for a quote's own invoices, or a job already reviewed (a quote can be reviewed
--- long before it is done).
+-- long before it is done). A booking's bill, paid, asks about the visit, once both are a day ago.
 CREATE OR REPLACE FUNCTION public.claim_review_nudges(p_limit integer DEFAULT 100)
 RETURNS TABLE(user_id uuid, business_user_id uuid, source text, source_id uuid, business_name text, business_username text)
 LANGUAGE sql SET search_path = public, pg_temp AS $$
   WITH done AS (
-    SELECT i.recipient_user_id AS user_id, i.business_user_id, 'invoice'::text AS source, i.id AS source_id, i.paid_at AS at
-      FROM "BusinessInvoice" i
+    SELECT i.recipient_user_id AS user_id, i.business_user_id, CASE WHEN k.id IS NULL THEN 'invoice' ELSE 'booking' END AS source,
+           coalesce(k.id, i.id) AS source_id, i.paid_at AS at
+      FROM "BusinessInvoice" i LEFT JOIN "Booking" k ON k.balance_invoice_id = i.id
      WHERE i.status = 'paid' AND i.paid_at > now() - interval '4 days' AND i.paid_at <= now() - interval '24 hours'
        AND i.recipient_user_id IS NOT NULL AND i.quote_part IS NULL
+       AND (k.id IS NULL OR k.end_at <= now() - interval '24 hours')
     UNION ALL
-    SELECT k.invitee_user_id, k.owner_user_id, 'booking', k.id, k.end_at
-      FROM "Booking" k
+    SELECT coalesce(k.invitee_user_id, i.recipient_user_id), k.owner_user_id, 'booking', k.id, k.end_at
+      FROM "Booking" k LEFT JOIN "BusinessInvoice" i ON i.id = k.balance_invoice_id
      WHERE k.status = 'completed' AND k.end_at > now() - interval '4 days' AND k.end_at <= now() - interval '24 hours'
-       AND k.owner_type = 'business' AND k.invitee_user_id IS NOT NULL
+       AND k.owner_type = 'business' AND (k.invitee_user_id IS NOT NULL OR i.paid_at <= now() - interval '24 hours')
     UNION ALL
     SELECT w.customer_user_id, w.business_user_id, 'quote', w.id, w.closed_at
       FROM "BusinessQuote" w
@@ -219,9 +234,16 @@ LANGUAGE sql SET search_path = public, pg_temp AS $$
     FROM claimed k JOIN "User" b ON b.id = k.business_user_id
 $$;
 
--- As in 20261209100300, and `can_review`.
+-- As in 20261209125000, and `can_review`.
 CREATE OR REPLACE FUNCTION public.business_quote_cards(p_quote_ids uuid[], p_actor_id uuid) RETURNS SETOF jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+-- The customer's own finished quotes here that they can review now, as can_review_job says. Looked up together: asking
+-- it about each card plans the whole look again, about 1 ms a card.
+WITH reviewable AS MATERIALIZED (
+  SELECT m.id FROM public."BusinessQuote" m CROSS JOIN LATERAL public.reviewable_jobs(p_actor_id, m.business_user_id, 'quote', m.id) j
+   WHERE m.id = ANY (p_quote_ids) AND m.customer_user_id = p_actor_id AND m.status = 'done'
+     AND public.may_review_business(p_actor_id, m.business_user_id) AND public.recent_business_review(p_actor_id, m.business_user_id) IS NULL
+     AND j.refusal IS NULL AND NOT EXISTS (SELECT 1 FROM public."Review" r WHERE r.reviewer_id = p_actor_id AND r.quote_id = m.id))
 SELECT jsonb_build_object(
   'quote', to_jsonb(q) - 'created_by_user_id' - 'client_request_id',
   'previous_total_cents', (SELECT p.total_cents FROM public."BusinessQuote" p WHERE p.id = q.replaces_quote_id),
@@ -243,8 +265,8 @@ SELECT jsonb_build_object(
         OR (k.blocker_user_id = q.customer_user_id AND k.blocked_user_id = q.business_user_id)),
   'can_quote', public.business_has_permission(q.business_user_id, 'quotes.manage'::public.business_permission, p_actor_id),
   'can_bill', public.business_has_permission(q.business_user_id, 'finance.manage'::public.business_permission, p_actor_id),
-  -- CASE, so only the customer's own finished quotes are looked into. (An overdue one is reviewed from the business's page.)
-  'can_review', CASE WHEN q.status = 'done' AND q.customer_user_id = p_actor_id THEN public.can_review_job(p_actor_id, 'quote', q.id) ELSE false END)
+  -- (An overdue quote is reviewed from the business's page.)
+  'can_review', q.id IN (SELECT id FROM reviewable))
 FROM public."BusinessQuote" q WHERE q.id = ANY (p_quote_ids);
 $$;
 

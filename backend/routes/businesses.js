@@ -4045,7 +4045,7 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
       query = query.eq('rating', ratingFilter);
     }
 
-    const [{ data: reviews, error, count }, numbers] = await Promise.all([query, businessReviews.summary(businessId)]);
+    const [{ data: reviews, error, count }, numbers] = await Promise.all([query, businessReviews.listNumbers(businessId)]);
 
     // PGRST103: a page past the last one, which is an empty page.
     if (error && error.code !== 'PGRST103') {
@@ -4091,7 +4091,7 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
 
     res.json({
       reviews: enriched,
-      total: count ?? (ratingFilter ? numbers.distribution[ratingFilter] : numbers.review_count) ?? 0,
+      total: count ?? (ratingFilter ? numbers.distribution?.[ratingFilter] : numbers.review_count) ?? 0,
       average_rating: numbers.average_rating,
       paid_customer_count: numbers.paid_customer_count,
       distribution: numbers.distribution,
