@@ -268,7 +268,7 @@ function cancelRefundCents(booking, amountTotal, nowMs = Date.now(), { byOwner =
 async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false }) {
   const { data: payment, error } = await supabaseAdmin.from('Payment').select('*')
     .eq('id', booking.payment_id).maybeSingle();
-  if (error || !payment) throw Object.assign(new Error('Payment details are unavailable. Your booking has not been cancelled. Please retry.'), { statusCode: 503, code: 'CANCEL_PAYMENT_UNAVAILABLE' });
+  if (error || !payment) throw Object.assign(new Error("We couldn't check the payment, so this booking isn't cancelled yet. Please try again."), { statusCode: 503, code: 'CANCEL_PAYMENT_UNAVAILABLE' });
   const decidedAt = new Date();
   const policyAmount = cancelRefundCents(booking, payment.amount_total, decidedAt.getTime(), { byOwner });
   const amount = Math.max(0, policyAmount - (payment.refunded_amount || 0));
@@ -278,16 +278,20 @@ async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false
     p_expected_payment: refunds.snapshot(payment), p_refund_amount: amount, p_decided_at: decidedAt.toISOString(),
   });
   if (saveError || !data?.booking || data.error) {
-    throw Object.assign(new Error('Cancellation could not be confirmed. Check your booking and retry.'), { statusCode: 503, code: 'CANCEL_SAVE_UNAVAILABLE' });
+    throw Object.assign(new Error("We couldn't confirm the cancellation. Check the booking and try again."), { statusCode: 503, code: 'CANCEL_SAVE_UNAVAILABLE' });
   }
   return data;
 }
 
+const CARD_NOT_CHARGED = "Your booking is cancelled. Your card wasn't charged.";
+const REFUND_SENT = 'Your booking is cancelled. We sent your refund. Your bank can take a few days to show it.';
+
 /** Read-only public projection; a manage-page GET must never contact Stripe. */
 async function cancellationPayment(booking, retry = false) {
   if (!booking.payment_id || !['cancelled', 'declined'].includes(booking.status)) return null;
+  const contact = `Contact ${booking.owner_type === 'business' ? 'the business' : 'the host'} or Pantopus support`;
   const unavailable = { status: 'unavailable', can_retry: false,
-    message: 'Your booking is cancelled. Payment status is temporarily unavailable. Check again before booking another appointment.' };
+    message: "Your booking is cancelled. We can't check its payment right now. Look again before you book another time." };
   try {
     const { data: payment, error } = await supabaseAdmin.from('Payment').select('id, payment_status, amount_total, refunded_amount, metadata')
       .eq('id', booking.payment_id).maybeSingle();
@@ -295,9 +299,11 @@ async function cancellationPayment(booking, retry = false) {
     const decision = payment.metadata?.booking_cancellation;
     if (decision?.booking_id === booking.id && decision.refund_amount_cents === 0) {
       if (['authorized', 'authorize_pending', 'capture_pending'].includes(payment.payment_status)) {
-        return { status: 'needs_review', can_retry: false, message: 'Your booking is cancelled. The cancellation policy has no refund, but a payment authorization is still unresolved. Contact the host or Pantopus support.' };
+        return { status: 'needs_review', can_retry: false, message: `Your booking is cancelled. The cancellation policy doesn't give a refund, but the payment isn't settled yet. ${contact}.` };
       }
-      return { status: 'not_required', can_retry: false, message: 'Your booking is cancelled. No additional refund is due under the cancellation policy.' };
+      const why = payment.payment_status === 'canceled' ? "Your card wasn't charged."
+        : payment.refunded_amount > 0 ? "There's nothing more to refund." : "The cancellation policy doesn't give a refund.";
+      return { status: 'not_required', can_retry: false, message: `Your booking is cancelled. ${why}` };
     }
     const { data: requests, error: readError } = await supabaseAdmin.from('PaymentRefundRequest').select('*')
       .eq('payment_id', payment.id).eq('actor_mode', 'policy').order('created_at', { ascending: false });
@@ -311,21 +317,19 @@ async function cancellationPayment(booking, retry = false) {
     // Preserve verified legacy successes, but do not invent a missing historic
     // cancellation time/amount or create another operation from today's policy.
     if (!request && payment.payment_status === 'canceled') {
-      return { status: 'succeeded', operation: 'release', can_retry: false, message: 'Your booking is cancelled. The payment authorization was released; no payment was captured.' };
+      return { status: 'succeeded', operation: 'release', can_retry: false, message: CARD_NOT_CHARGED };
     }
     if (!request && ['refunded', 'refunded_full'].includes(payment.payment_status)) {
-      return { status: 'succeeded', operation: 'refund', can_retry: false, message: 'Your booking is cancelled. Your payment was refunded. Your bank may take time to show it.' };
+      return { status: 'succeeded', operation: 'refund', can_retry: false, message: REFUND_SENT };
     }
     if (!request) return { status: 'needs_review', can_retry: false,
-      message: 'Your booking is cancelled, but its payment needs review. Contact the host or Pantopus support before booking another appointment.' };
+      message: `Your booking is cancelled, but there's a problem with its payment. ${contact} before you book another time.` };
     const release = request.operation === 'release';
     const pending = ['pending', 'requires_action'].includes(request.status);
     const message = request.status === 'succeeded'
-      ? (release ? 'Your booking is cancelled. The payment authorization was released; no payment was captured.'
-        : 'Your booking is cancelled. Your refund was confirmed. Your bank may take time to show it.')
-      : pending ? (release ? 'Your booking is cancelled. Releasing the payment authorization is still pending. We will keep checking; you can also retry here.'
-        : 'Your booking is cancelled. Your refund is still pending. We will keep checking; you can also retry here.')
-        : 'Your booking is cancelled, but its payment needs review. Contact the host or Pantopus support.';
+      ? (release ? CARD_NOT_CHARGED : REFUND_SENT)
+      : pending ? `Your booking is cancelled. ${release ? "We're still taking the hold off your card." : "We're still sending your refund."} We'll keep trying, and you can try again here.`
+        : `Your booking is cancelled, but there's a problem with its payment. ${contact}.`;
     return { status: request.status === 'succeeded' ? 'succeeded' : pending ? 'pending' : 'needs_review',
       operation: request.operation, amount_cents: request.amount_cents, can_retry: pending, message };
   } catch (err) {

@@ -691,7 +691,7 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
     ics_sequence: (ctx.booking.ics_sequence || 0) + 1, // iTIP CANCEL must outrank prior REQUESTs
     }), transitioned: true };
   const updated = result.booking;
-  if (!updated) throw new BookingError('Cannot cancel: the booking already reached a terminal state.', 409, 'BAD_STATE');
+  if (!updated) throw new BookingError("This booking can't be cancelled any more.", 409, 'BAD_STATE');
   if (result.transitioned) {
     await syncCohostSiblings(bookingId, { status: 'cancelled' });
     if (ctx.booking.package_credit_id) await packages.restoreForBooking(ctx.booking);
@@ -854,7 +854,7 @@ async function completeBooking(bookingId) {
   assertTransition(ctx.booking, ['confirmed'], 'complete');
   if (Date.parse(ctx.booking.start_at) > Date.now()) throw new BookingError("This booking hasn't started yet.", 409, 'NOT_STARTED');
   const updated = await transitionBooking(bookingId, ['confirmed'], { status: 'completed' });
-  if (!updated) throw new BookingError('Cannot complete: the booking already reached a terminal state.', 409, 'BAD_STATE');
+  if (!updated) throw new BookingError("This booking can't be marked done any more.", 409, 'BAD_STATE');
   await syncCohostSiblings(bookingId, { status: 'completed' });
   await onCompleted(updated);
   return updated;
@@ -870,7 +870,7 @@ async function markNoShow(bookingId, actorUserId) {
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['confirmed', 'completed'], 'mark no-show');
   const updated = await transitionBooking(bookingId, ['confirmed', 'completed'], { status: 'no_show' });
-  if (!updated) throw new BookingError('Cannot mark no-show: the booking already reached a terminal state.', 409, 'BAD_STATE');
+  if (!updated) throw new BookingError("This booking can't be marked a no-show any more.", 409, 'BAD_STATE');
   await syncCohostSiblings(bookingId, { status: 'no_show' });
   // Winner-only, so a double-tap can't issue the no-show fee/refund adjustment twice.
   if (ctx.booking.payment_id) await payments.refundForBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason: 'no_show', noShow: true });
