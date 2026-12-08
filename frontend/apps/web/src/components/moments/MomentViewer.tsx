@@ -1,13 +1,15 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query-keys';
-import { blocks, moments } from '@pantopus/api';
+import { blocks, businesses, moments } from '@pantopus/api';
 import type { Moment, Point } from '@pantopus/api/endpoints/moments';
 import { POST_REACTION_EMOJIS } from '@pantopus/ui-utils';
 import {
+  ArrowUpRight,
   BadgeCheck,
   ChevronLeft,
   ChevronRight,
@@ -110,6 +112,7 @@ function withFirstLinks(kept: KeptLinks, moment: Moment, at: number): Moment {
 
 export default function MomentViewer(props: Props) {
   const { id, account, onClose, onSelect, onSeen, onRemove, wide, ids } = props;
+  const router = useRouter();
   const client = useQueryClient();
   const [sheet, setSheet] = useState<Sheet>(null);
   const [paused, setPaused] = useState(
@@ -166,7 +169,7 @@ export default function MomentViewer(props: Props) {
   useEffect(() => {
     onWatchedPlace(lat != null && lng != null ? { latitude: lat, longitude: lng } : null);
   }, [lat, lng, onWatchedPlace]);
-  const own = moment?.author.id === account;
+  const own = moment?.author.id === account || moment?.viewer_count != null;
   const viewers = useQuery({
     queryKey: ['moments', 'viewers', account, id],
     queryFn: () => moments.viewers(id),
@@ -283,7 +286,7 @@ export default function MomentViewer(props: Props) {
   const openProfile = () =>
     void act(async () => {
       if (!moment) return;
-      window.location.assign(own ? '/app/profile' : await momentAuthorPath(moment.author));
+      window.location.assign(own && moment.author.kind !== 'business' ? '/app/profile' : await momentAuthorPath(moment.author));
     });
   const closeSheet = () => {
     if (!busy) {
@@ -393,7 +396,7 @@ export default function MomentViewer(props: Props) {
                     <MomentFace author={moment.author} />
                     <div>
                       <strong>
-                        {own ? 'Your Moment' : moment.author.name}{' '}
+                        {own && moment.author.kind !== 'business' ? 'Your Moment' : moment.author.name}{' '}
                         {moment.author.verified && <BadgeCheck size={14} />}
                       </strong>
                       <small>
@@ -500,6 +503,48 @@ export default function MomentViewer(props: Props) {
               )}
             </div>
             {moment.caption && <p>{props.studio?.caption ? props.studio.caption(moment) : moment.caption}</p>}
+            {moment.action && (
+              // The words over the picture let taps through to it; the action takes its own.
+              <div className="mt-2 w-fit max-w-full pointer-events-auto">
+                {moment.action.status !== 'active' ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold text-white/70">
+                    <span>{moment.action.label}</span>
+                    <span>· {moment.action.cta}</span>
+                  </span>
+                ) : moment.action.type === 'message' && moment.business?.id ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      void moments.recordActionTap(moment.id).catch(() => {});
+                      void act(async () => {
+                        const started = await businesses.startBusinessInquiry(
+                          moment.business!.id,
+                          `About your Moment at ${moment.place_label || moment.author.name}`,
+                        );
+                        // Never closed first: closing puts the page's own address back, and the way out was lost.
+                        router.push(`/app/chat/${encodeURIComponent(started.roomId)}`);
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-violet-500 transition disabled:opacity-50"
+                  >
+                    <span>{moment.action.label}</span>
+                    <ArrowUpRight size={14} />
+                  </button>
+                ) : moment.action.href ? (
+                  <Link
+                    // The app's own plan page: the server's link is the one shared with people outside the app.
+                    href={moment.action.type === 'plan' && moment.action.id ? `/app/plans/${moment.action.id}` : moment.action.href}
+                    onClick={() => void moments.recordActionTap(moment.id).catch(() => {})}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-violet-500 transition"
+                  >
+                    <span>{moment.action.label}</span>
+                    <span className="opacity-90">· {moment.action.cta}</span>
+                    <ArrowUpRight size={14} />
+                  </Link>
+                ) : null}
+              </div>
+            )}
           </div>
           <div className="mo-watch-bottom">
             {note && (
@@ -687,6 +732,10 @@ export default function MomentViewer(props: Props) {
                       <p>Loading viewers…</p>
                     ) : viewers.isError ? (
                       <button onClick={() => void viewers.refetch()}>Retry viewers</button>
+                    ) : viewers.data?.count && moment.author.kind === 'business' ? (
+                      <p>
+                        {viewers.data.count === 1 ? '1 person' : `${viewers.data.count} people`} watched. Businesses see how many, never who.
+                      </p>
                     ) : viewers.data?.count ? (
                       viewers.data.viewers.map((v) => (
                         <div className="mo-seen-row" key={v.user.id}>

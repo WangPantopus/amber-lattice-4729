@@ -175,7 +175,7 @@ function People({
           >
             <MomentFace author={r.author} fresh={fresh} segments={count} />
             <span>
-              <strong>{r.mine ? 'Your Moments' : r.author.name}</strong>
+              <strong>{r.mine && r.author.kind !== 'business' ? 'Your Moments' : r.author.name}</strong>
               <small>
                 {[
                   r.place_label,
@@ -383,7 +383,7 @@ function Board({ account }: { account: string }) {
   const focused = focus ? pins.filter((r) => focus.rings.includes(r.id)) : pins;
   const mine = useQuery({
     queryKey: ['moments', 'mine', account],
-    queryFn: moments.mine,
+    queryFn: () => moments.mine(),
     staleTime: 15000,
     refetchInterval: 30000,
     retry: false,

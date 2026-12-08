@@ -238,7 +238,15 @@ export default function PostDetailPage() {
     });
   }, [post, saveMutation]);
 
-  const handleAddComment = async ({ text, parentId, files = [], clientRequestId, postAs }: { text: string; parentId?: string; files?: File[]; clientRequestId: string; postAs?: 'pen_name' }) => {
+  const handleAddComment = async ({ text, parentId, files = [], clientRequestId, postAs, businessId, attachment }: {
+    text: string;
+    parentId?: string;
+    files?: File[];
+    clientRequestId: string;
+    postAs?: 'pen_name' | 'business';
+    businessId?: string;
+    attachment?: api.posts.BusinessReplyAttachmentInput | null;
+  }) => {
     if (!postId) return false;
     setCommentPosting(true);
     try {
@@ -247,6 +255,8 @@ export default function PostDetailPage() {
         parentCommentId: parentId,
         clientRequestId,
         ...(postAs ? { postAs } : {}),
+        ...(businessId ? { businessId } : {}),
+        ...(attachment ? { attachment } : {}),
       });
 
       let nextComment = res.comment;
