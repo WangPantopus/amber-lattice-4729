@@ -21,7 +21,7 @@ const validate = require('../middleware/validate');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
 const availabilityService = require('../services/scheduling/availabilityService');
-const { customerAddress, describeBookings, forTeam, withoutAddress } = require('../services/scheduling/bookingPlace');
+const { customerAddress, describeBookings, forTeam, serviceNameOf, withoutAddress } = require('../services/scheduling/bookingPlace');
 const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
@@ -689,7 +689,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     // owner-calendar access. This GET alone exposes their minimal read view;
     // the owner loader and every lifecycle/availability handler stay gated.
     const current = await supabaseAdmin.from('Booking')
-      .select('id, event_type_id, owner_type, owner_id, host_user_id, status, start_at, end_at')
+      .select('id, event_type_id, owner_type, owner_id, host_user_id, status, start_at, end_at, policy_snapshot')
       .eq('id', req.params.id).maybeSingle();
     if (current.error) throw current.error;
     if (!current.data) throw error;
@@ -714,7 +714,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     if (event.error) throw event.error;
     return res.json({
       booking: { id: row.id, status: row.status, start_at: row.start_at, end_at: row.end_at },
-      eventType: event.data ? { name: event.data.name } : null,
+      eventType: event.data ? { name: serviceNameOf(row, event.data) } : null,
       participant: {
         role: isHost ? 'assigned_host' : 'attendee',
         rsvp_status: own.data?.rsvp_status ?? null,
@@ -743,7 +743,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   const owed = money?.get(booking.id) || null;
   const payLink = canBill ? await payLinkFor(booking, owed, et?.name) : null;
   res.json({
-    booking: shown, attendees: attendees || [], eventType: et || null,
+    booking: shown, attendees: attendees || [], eventType: et ? { ...et, name: serviceNameOf(booking, et) } : null,
     ...(business ? {
       money: owed,
       ...described.get(booking.id),
