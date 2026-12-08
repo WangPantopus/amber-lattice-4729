@@ -2,7 +2,8 @@
 // JOB: Calendarly booking reminders — runs every 15 minutes (registered in jobs/index.js).
 // Sends reminders for confirmed bookings at each lead offset configured on the booking's page
 // (BookingPage.reminder_minutes, default [1440, 60] = 1 day + 1 hour). Recipients: host (subject
-// to their notify prefs) + invitee (app or email). Deduped via BookingReminderLog UNIQUE(booking_id, kind).
+// to their notify prefs) + invitee (app or email). Deduped via BookingReminderLog UNIQUE(booking_id, kind); the kind of
+// one sent again, for a booking moved since, has the new start in it.
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -19,15 +20,23 @@ const SCAN_AHEAD_MIN = MAX_OFFSET_MIN + 15;
 // How far PAST an offset a late cron run may still deliver. The old band was exactly one cron
 // cadence wide (15 min), so any missed/late run (deploy, downtime) skipped that offset forever.
 const CATCHUP_MIN = 120;
+// How long before its offset a reminder can go out, and how often this runs.
+const EARLY_MIN = 8;
+const CADENCE_MIN = 15;
 
-async function alreadySent(bookingId, kind) {
+async function logRow(bookingId, kind) {
   const { data } = await supabaseAdmin
     .from('BookingReminderLog')
-    .select('id')
+    .select('id, sent_at')
     .eq('booking_id', bookingId)
     .eq('kind', kind)
     .maybeSingle();
-  return !!data;
+  return data;
+}
+
+/** Sent well before one was due for the time this booking has now: it was for the time the booking was moved from. */
+function forEarlierTime(row, booking, offset) {
+  return Date.parse(row.sent_at) < Date.parse(booking.start_at) - (offset + EARLY_MIN + CADENCE_MIN) * MIN;
 }
 
 async function logSent(bookingId, kind) {
@@ -125,10 +134,15 @@ async function runBookingReminders() {
       // Due once the offset instant is at most one cron cadence ahead; a CATCHUP band behind
       // covers late/missed runs so the reminder arrives late instead of never. Runs overlap
       // by design — the UNIQUE(booking_id, kind) log dedupes.
-      if (minutesUntil > offset + 8) continue; // not due yet
+      if (minutesUntil > offset + EARLY_MIN) continue; // not due yet
       if (minutesUntil < offset - CATCHUP_MIN) continue; // stale beyond usefulness
-      const kind = `reminder_${offset}m`;
-      if (await alreadySent(booking.id, kind)) continue;
+      let kind = `reminder_${offset}m`;
+      const before = await logRow(booking.id, kind);
+      if (before) {
+        if (!forEarlierTime(before, booking, offset)) continue;
+        kind = `${kind}@${new Date(booking.start_at).toISOString()}`;
+        if (await logRow(booking.id, kind)) continue;
+      }
       // The scan may be old by the time this booking is processed. Do not claim
       // an offset for a cancelled or moved booking; a later scan handles its new time.
       const { data: currentBooking, error: currentBookingError } = await supabaseAdmin
