@@ -138,7 +138,7 @@ final class BookingDetailViewModel {
         case .confirmed, .active, .completed, .past:
             steps.append(BookingTimelineStep(label: "Confirmed", time: shortStamp(booking.updatedAt), done: true))
             steps.append(BookingTimelineStep(
-                label: eventEnded ? "Met" : "Meeting",
+                label: businessId == nil ? (eventEnded ? "Met" : "Meeting") : (eventEnded ? "Done" : "Visit"),
                 time: BookingsTime.shortWhen(startUTC: booking.startAt),
                 done: eventEnded
             ))

@@ -95,7 +95,8 @@ final class InviteeManageBookingViewModel {
         if status == "cancelled" || status == "declined" { return .cancelled }
         if status == "pending" { return .pending }
         if status == "completed" { return .past }
-        if let start = booking?.startAt, let date = SchedulingTime.parseUTC(start), date < Date() { return .past }
+        // One that has started isn't over yet.
+        if let end = (booking?.endAt ?? booking?.startAt).flatMap(SchedulingTime.parseUTC), end < Date() { return .past }
         return .confirmed
     }
 
@@ -265,7 +266,11 @@ final class InviteeManageBookingViewModel {
     // MARK: - Loading
 
     func load() async {
-        guard !didLoad else { return }
+        guard !didLoad else {
+            // Back from its bill or its chat.
+            if state == .loaded { await fetch(quietly: true) }
+            return
+        }
         didLoad = true
         await fetch()
     }
@@ -274,8 +279,9 @@ final class InviteeManageBookingViewModel {
         await fetch()
     }
 
-    private func fetch() async {
-        state = .loading
+    /// `quietly` keeps what is on screen while it reads, and when it can't.
+    private func fetch(quietly: Bool = false) async {
+        if !quietly { state = .loading }
         do {
             let response: ManageBookingResponse = try await client.request(
                 SchedulingPublicEndpoints.manage(token: token, signedIn: BookingPlace.isSignedIn)
@@ -284,11 +290,13 @@ final class InviteeManageBookingViewModel {
             readAt = Date()
             state = .loaded
         } catch let error as SchedulingError {
+            guard !quietly else { return }
             switch error {
             case .notFound: state = .expired
             default: state = .error(message: error.userMessage ?? "We couldn't load your booking.")
             }
         } catch {
+            guard !quietly else { return }
             state = .error(message: "We couldn't load your booking.")
         }
     }

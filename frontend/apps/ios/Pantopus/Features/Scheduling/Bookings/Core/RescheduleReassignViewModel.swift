@@ -133,7 +133,7 @@ final class RescheduleReassignViewModel {
         dayFmt.calendar = cal
         dayFmt.timeZone = cal.timeZone
         dayFmt.dateFormat = "d"
-        return availableDays.sorted().map { day in
+        return daysOfMonth.map { day in
             DayStripEntry(
                 date: day,
                 weekday: weekdayFmt.string(from: day),
@@ -251,6 +251,7 @@ final class RescheduleReassignViewModel {
     func selectDate(_ date: Date) {
         selectedDate = date
         selectedSlot = nil
+        error = nil
     }
 
     func selectSlot(_ slot: SlotDTO) {
@@ -329,7 +330,15 @@ final class RescheduleReassignViewModel {
         guard daySlots.isEmpty else { return }
         let cal = BookingsCalendar.calendar(tz: timezoneId)
         let todayStart = cal.startOfDay(for: Date())
-        if let first = availableDays.filter({ $0 >= todayStart }).min() { selectedDate = first }
+        if let first = daysOfMonth.first(where: { $0 >= todayStart }) { selectedDate = first }
+    }
+
+    /// The open days of the month on screen. The server's answer can start a day early.
+    private var daysOfMonth: [Date] {
+        let cal = BookingsCalendar.calendar(tz: timezoneId)
+        let days = availableDays.sorted()
+        let inMonth = days.filter { cal.isDate($0, equalTo: monthAnchor, toGranularity: .month) }
+        return inMonth.isEmpty ? days : inMonth
     }
 
     // MARK: - Submit

@@ -29,6 +29,8 @@ struct InviteeManageBookingView: View {
             .navigationTitle("Your booking")
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
+            .onMoneyChanged { await viewModel.load() }
+            .refreshesBookingsOnClose()
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("scheduling.inviteeManageBooking")
             .sheet(isPresented: $viewModel.showReschedule) {
@@ -61,7 +63,7 @@ struct InviteeManageBookingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if let banner = viewModel.inlineBanner {
-                    ConfirmBanner(tone: .error, icon: .alertTriangle, title: "Something went wrong", message: banner)
+                    ConfirmBanner(tone: .error, icon: .alertTriangle, title: "Couldn't cancel", message: banner)
                 }
                 SchedulingStatusPill(status: viewModel.pillStatus)
                 BookingSummaryCard(

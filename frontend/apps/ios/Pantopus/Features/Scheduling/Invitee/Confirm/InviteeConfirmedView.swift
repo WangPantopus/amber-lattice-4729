@@ -35,6 +35,7 @@ struct InviteeConfirmedView: View {
                 }
             }
             .task { await viewModel.load() }
+            .refreshesBookingsOnClose()
             .task(id: viewModel.stage) { await viewModel.waitForPayment() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active, viewModel.isPending { Task { await viewModel.readAgain() } }

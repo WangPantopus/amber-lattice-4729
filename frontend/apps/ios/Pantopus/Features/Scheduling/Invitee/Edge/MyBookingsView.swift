@@ -35,6 +35,7 @@ struct MyBookingsView: View {
         .navigationTitle("My bookings")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
+        .onBookingsChanged { await viewModel.reread() }
         .refreshable { await viewModel.refresh() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.myBookings")

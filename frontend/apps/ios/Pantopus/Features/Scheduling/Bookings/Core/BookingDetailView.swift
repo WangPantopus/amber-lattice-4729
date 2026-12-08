@@ -30,6 +30,7 @@ struct BookingDetailView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: viewModel.actorId) { await viewModel.load() }
+        .refreshesBookingsOnClose()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in
             BookingActionSheetView(

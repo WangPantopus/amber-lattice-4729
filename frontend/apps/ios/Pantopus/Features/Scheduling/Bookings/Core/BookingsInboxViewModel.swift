@@ -129,6 +129,14 @@ final class BookingsInboxViewModel {
         await fetch()
     }
 
+    /// Back from a booking that may have been changed: what is on screen stays while it reads, and when it can't.
+    func reread() async {
+        guard phase == .ready else { return }
+        await loadSummary()
+        guard phase == .ready else { return }
+        await fetch(quietly: true)
+    }
+
     func selectTab(_ tab: BookingStatusFilter) async {
         guard tab != selectedTab else { return }
         selectedTab = tab
@@ -185,10 +193,10 @@ final class BookingsInboxViewModel {
         await fetch()
     }
 
-    private func fetch() async {
+    private func fetch(quietly: Bool = false) async {
         fetchGeneration &+= 1
         let generation = fetchGeneration
-        phase = .loading
+        if !quietly { phase = .loading }
         let bounds = appliedFilters?.dateBounds() ?? (from: nil, to: nil)
         do {
             var result = try await actions.list(
@@ -207,10 +215,10 @@ final class BookingsInboxViewModel {
             bookings = result
             phase = .ready
         } catch let error as SchedulingError {
-            guard generation == fetchGeneration else { return }
+            guard generation == fetchGeneration, !quietly else { return }
             phase = .error(message: error.userMessage ?? "Couldn't load bookings.")
         } catch {
-            guard generation == fetchGeneration else { return }
+            guard generation == fetchGeneration, !quietly else { return }
             phase = .error(message: "Couldn't load bookings.")
         }
     }

@@ -45,7 +45,8 @@ final class MyBookingsViewModel {
     /// The row being opened.
     private(set) var openingId: String?
     private var didLoad = false
-    private var isFetching = false
+    /// Counts the reads: only the latest is shown.
+    private var reads = 0
 
     init(
         push: @escaping @MainActor (SchedulingRoute) -> Void,
@@ -57,12 +58,17 @@ final class MyBookingsViewModel {
 
     func load() async {
         guard !didLoad else {
-            // Back from a booking that may have been moved, cancelled or paid for.
-            if state != .loading { await fetch(quietly: true) }
+            await reread()
             return
         }
         didLoad = true
         await fetch()
+    }
+
+    /// Back from a booking that may have been made, moved, cancelled or paid for.
+    func reread() async {
+        guard didLoad, state != .loading else { return }
+        await fetch(quietly: true)
     }
 
     func refresh() async {
@@ -102,15 +108,16 @@ final class MyBookingsViewModel {
 
     /// `quietly` keeps what is on screen while it reads, and when it can't.
     private func fetch(quietly: Bool = false) async {
-        guard !isFetching else { return }
-        isFetching = true
-        defer { isFetching = false }
+        reads += 1
+        let read = reads
         if !quietly { state = .loading }
         do {
             let response: BookingsResponse = try await client.request(SchedulingEndpoints.getMyBookings())
+            guard read == reads else { return }
             apply(response.bookings)
         } catch {
-            if !quietly { show(error) }
+            guard read == reads, !quietly else { return }
+            show(error)
         }
     }
 

@@ -41,6 +41,7 @@ struct BookingsInboxView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
         .task { await viewModel.readAccess() }
+        .onBookingsChanged { await viewModel.reread() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in
             BookingActionSheetView(
