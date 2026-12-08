@@ -262,9 +262,11 @@ async function emailHeld(email, businessId) {
 /**
  * Makes a single-use pay-link for the business (the route has checked the switch, the staff member's finance.manage
  * and that the business is verified with a published page). Answers { invoice, email: { sent, reason? } }.
+ * @param {{ id: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
+ *   (scheduling/bookingMoney.payLinkBill): made with its id, so two taps make one, and put on its booking before it is sent
  */
 async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tipsOn = false, memo = null, dueDate = null,
-  customerLabel = null, recipientEmail = null, clientRequestId = null }) {
+  customerLabel = null, recipientEmail = null, clientRequestId = null, bill = null }) {
   const subtotal = lineItems.reduce((sum, item) => sum + item.amount_cents * (item.quantity || 1), 0);
   const total = subtotal + taxCents;
   if (total < PAY_LINK_MIN || total > PAY_LINK_MAX) {
@@ -274,13 +276,13 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
     throw fail(409, 'PAYOUTS_NOT_READY', 'Set up payouts for this business before sending payment links.');
   }
   const email = recipientEmail ? normalizeEmail(recipientEmail) : null;
-  const id = clientRequestId ? crypto.createHash('sha256')
+  const id = bill ? bill.id : clientRequestId ? crypto.createHash('sha256')
     .update(`pantopus:business-pay-link:v1:${String(businessId).toLowerCase()}:${String(actorId).toLowerCase()}:${String(clientRequestId).toLowerCase()}`)
     .digest('hex').slice(0, 32) : null;
   const itemsKey = (items) => JSON.stringify((items || []).map((item) => [item.description, item.amount_cents, item.quantity || 1]));
   const sameRequest = (row) => itemsKey(row.line_items) === itemsKey(lineItems) && (row.tax_cents || 0) === taxCents
     && Boolean(row.tips_on) === Boolean(tipsOn) && (row.recipient_email || null) === email && (row.memo || null) === (memo || null);
-  if (id) {
+  if (id && !bill) {
     const { data: existing } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle();
     if (existing) {
       if (!sameRequest(existing)) throw fail(409, 'PAY_LINK_REQUEST_REUSED', 'This request was already used for a different payment link.');
@@ -316,8 +318,22 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
   if (error) throw new Error(`Failed to make the payment link: ${error.message}`);
   if (!invoice) {
     const { data: raced } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle();
+    if (bill && raced && raced.status !== 'void') {
+      await bill.onMade(raced);
+      return { invoice: raced, email: { sent: Boolean(raced.recipient_email), repeated: true } };
+    }
+    if (bill) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
     if (raced && sameRequest(raced)) return { invoice: raced, email: { sent: Boolean(raced.recipient_email), repeated: true } };
     throw fail(409, 'PAY_LINK_REQUEST_REUSED', 'This request was already used for a different payment link.');
+  }
+  if (bill) {
+    try {
+      await bill.onMade(invoice);
+    } catch (err) {
+      const { error: voidError } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);
+      if (voidError) logger.error('payLinks.unsent_not_voided', { invoiceId: invoice.id, error: voidError.message });
+      throw err;
+    }
   }
   let emailResult = { sent: false };
   if (email) {
