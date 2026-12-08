@@ -19,17 +19,21 @@ public struct NewMessageView: View {
     private let title: String
     private let emptyHeadline: String?
     private let emptyBody: String?
+    /// Messages' own picker: a search that finds nobody offers to invite a business.
+    private let invitesBusinesses: Bool
 
     public init(
         viewModel: NewMessageViewModel,
         title: String = "New message",
         emptyHeadline: String? = nil,
-        emptyBody: String? = nil
+        emptyBody: String? = nil,
+        invitesBusinesses: Bool = false
     ) {
         _viewModel = State(initialValue: viewModel)
         self.title = title
         self.emptyHeadline = emptyHeadline
         self.emptyBody = emptyBody
+        self.invitesBusinesses = invitesBusinesses
     }
 
     public var body: some View {
@@ -292,6 +296,9 @@ public struct NewMessageView: View {
                 ? "Enter at least 2 characters to search." : "Try a different name, username or area.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.Color.appTextSecondary)
+            if invitesBusinesses, !viewModel.isSearching, viewModel.normalizedSearch.count >= 2 {
+                InviteBusinessLink(name: viewModel.searchText)
+            }
         }
         .padding(.top, Spacing.s10)
         .frame(maxWidth: .infinity)
@@ -332,6 +339,25 @@ public struct NewMessageView: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        }
+    }
+}
+
+/// "Invite them": the share sheet with the link to "List your business", sent from the customer's own phone.
+private struct InviteBusinessLink: View {
+    let name: String
+
+    var body: some View {
+        if let url = InviteLinks.businessInviteUrl(name: name) {
+            ShareLink(item: url, message: Text(InviteLinks.businessInviteMessage)) {
+                Text("Is it a business? Invite them")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.business)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("newMessageInviteBusiness")
         }
     }
 }

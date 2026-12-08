@@ -17,8 +17,11 @@ struct ChatMoneyCardView: View {
     /// Pay, or the card body for the payer: the existing invoice pay screen.
     let onOpen: @MainActor (String) -> Void
     let onAction: @MainActor (ChatMoneyCardAction, String) -> Void
+    /// "List your business": the create-business screen.
+    let onListBusiness: @MainActor () -> Void
 
     @State private var confirming: ChatMoneyCardAction?
+    @State private var closedOffer = false
 
     private var card: MoneyCardDTO {
         row.card
@@ -92,6 +95,9 @@ struct ChatMoneyCardView: View {
                 .disabled(row.isBusy)
                 .accessibilityIdentifier("chatMoneyCard.\(actionTag(action))")
             }
+            if card.offerBusiness, !closedOffer, !UserDefaults.standard.bool(forKey: closedOfferKey) {
+                businessOffer
+            }
         }
         .padding(Spacing.s3)
         .frame(width: 272, alignment: .leading)
@@ -103,6 +109,47 @@ struct ChatMoneyCardView: View {
         .shadow(color: Theme.Color.appText.opacity(0.06), radius: 6, y: 2)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatMoneyCard")
+    }
+
+    /// "List your business" (founder, December 8): the server offers it to a person paid by people twice who owns no
+    /// business, on their newest payment; closing it once ends it on this phone for that person.
+    private var businessOffer: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            HStack(alignment: .top, spacing: Spacing.s2) {
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    Text("Do you do this for a living?")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    Button(action: onListBusiness) {
+                        Text("List your business")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(Theme.Color.business)
+                            .frame(minHeight: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("chatMoneyCard.listBusiness")
+                }
+                Spacer(minLength: Spacing.s0)
+                Button {
+                    UserDefaults.standard.set(true, forKey: closedOfferKey)
+                    closedOffer = true
+                } label: {
+                    Icon(.x, size: 15, color: Theme.Color.appTextMuted)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Not now")
+                .accessibilityIdentifier("chatMoneyCard.listBusinessClose")
+            }
+        }
+    }
+
+    /// Kept per person: whoever was paid (the one who asked, or whom a Pay went to).
+    private var closedOfferKey: String {
+        "pantopus.listBusinessOffer.closed.\((card.kind == "payment" ? card.to?.id : card.from?.id) ?? "")"
     }
 
     private var summary: some View {
