@@ -136,6 +136,8 @@ fun BusinessProfileScreen(
     onOpenPlan: (String) -> Unit = {},
     /** Opens a service's times ("Book", Wave C). */
     onBookService: (BusinessServiceBooking) -> Unit = {},
+    /** Opens the business's booking page, by its slug (the dock's "Book", Wave C). */
+    onBookTimes: (pageSlug: String) -> Unit = {},
     /** "How was your visit?" opened this page: the review sheet comes up once the server says there is one to write. */
     openReview: Boolean = false,
     viewModel: BusinessProfileViewModel = hiltViewModel(),
@@ -236,6 +238,7 @@ fun BusinessProfileScreen(
                         onOpenPlan = onOpenPlan,
                         onAskForQuote = viewModel::askForQuote.takeIf { current.content.canAskForQuote },
                         onBookService = onBookService,
+                        onBookTimes = current.content.bookingPageSlug?.let { slug -> { onBookTimes(slug) } },
                         onWriteReview = reviewCheck?.eligible?.firstOrNull()?.let { about -> { review.open(about) } },
                         onReportReview = { reportedReview = it },
                         ownReviewId = reviewCheck?.myReview?.id,
@@ -398,6 +401,8 @@ internal fun BusinessProfileLoadedFrame(
     onAskForQuote: ((serviceId: String?) -> Unit)? = null,
     // "Book" on a service (Wave C); null leaves it out.
     onBookService: ((BusinessServiceBooking) -> Unit)? = null,
+    // The dock's "Book" (Wave C), in place of "Ask for a quote"; null leaves the dock as it is without it.
+    onBookTimes: (() -> Unit)? = null,
     // "Write a review" (Wave C), while the server says there is one to write.
     onWriteReview: (() -> Unit)? = null,
     onReportReview: ((reviewId: String) -> Unit)? = null,
@@ -469,6 +474,7 @@ internal fun BusinessProfileLoadedFrame(
             onBook = onBook,
             onCall = onCall,
             onAskForQuote = onAskForQuote?.let { ask -> { ask(null) } },
+            onBookTimes = onBookTimes,
             modifier =
                 Modifier
                     .align(Alignment.BottomCenter)
