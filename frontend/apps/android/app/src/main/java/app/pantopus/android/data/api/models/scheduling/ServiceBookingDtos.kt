@@ -7,16 +7,18 @@ import com.squareup.moshi.JsonClass
 // `/api/businesses/{businessId}/catalog/items/{itemId}/booking`, behind `public_scheduling`. The answer is the same
 // shape whether booking was ever on or not, and every word and limit in it is the server's.
 
-/** Why booking can't be switched on now, in a sentence. */
+/** Why booking can't be switched on now, or is on and customers can't book, in a sentence. */
 @JsonClass(generateAdapter = true)
 data class ServiceBookingBlockDto(
     val code: String? = null,
     val text: String? = null,
+    /** What mends it: `hours` · `location` · `payouts` · `service` · `booking_page`. */
+    val fix: String? = null,
 )
 
-/** One way customers can pay: `full`, `deposit` or `visit`, drawn in the order it comes. */
+/** One way to pay (`full`, `deposit`, `visit`) or one place (`business`, `customer`), drawn in the order it comes. */
 @JsonClass(generateAdapter = true)
-data class ServicePayChoiceDto(
+data class ServiceChoiceDto(
     val key: String = "",
     val label: String = "",
     val detail: String? = null,
@@ -31,7 +33,7 @@ data class ServiceBookingDto(
     @Json(name = "can_change") val canChange: Boolean = false,
     val blocked: ServiceBookingBlockDto? = null,
     val pay: String? = null,
-    @Json(name = "pay_choices") val payChoices: List<ServicePayChoiceDto> = emptyList(),
+    @Json(name = "pay_choices") val payChoices: List<ServiceChoiceDto> = emptyList(),
     @Json(name = "deposit_cents") val depositCents: Int? = null,
     @Json(name = "duration_min") val durationMin: Int? = null,
     @Json(name = "requires_approval") val requiresApproval: Boolean = false,
@@ -39,6 +41,11 @@ data class ServiceBookingDto(
     /** "Customers see the times you're open." */
     @Json(name = "hours_text") val hoursText: String? = null,
     @Json(name = "book_url") val bookUrl: String? = null,
+    /** Null when neither of the choices is how it's done (a phone or video call set in Scheduling). */
+    val where: String? = null,
+    @Json(name = "where_choices") val whereChoices: List<ServiceChoiceDto> = emptyList(),
+    /** After a change: a sentence to show once. */
+    val note: String? = null,
 )
 
 /** `{ booking }`. */
@@ -56,4 +63,5 @@ data class ServiceBookingRequest(
     @Json(name = "duration_min") val durationMin: Int? = null,
     @Json(name = "requires_approval") val requiresApproval: Boolean? = null,
     @Json(name = "staff_user_ids") val staffUserIds: List<String>? = null,
+    val where: String? = null,
 )

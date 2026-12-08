@@ -64,13 +64,22 @@ async function getBookingContext(bookingId) {
 }
 
 /**
- * Who may legitimately host this booking: the owner themselves (personal pages, and the
- * owning user of a home/business page) plus the event type's active assignees — the same set
- * the availability engine draws from in `resolveMembers`.
+ * Who may legitimately host this booking. Personal and home: the owner themselves, plus the event type's active
+ * assignees. A business: anyone on its team, never the business itself (a booking's host is whose time it takes).
  * @returns {Promise<Set<string>>}
  */
 async function eligibleHostIds(booking, eventType) {
   const ids = new Set();
+  if (booking.owner_type === 'business') {
+    const { data: team, error } = await supabaseAdmin
+      .from('BusinessTeam')
+      .select('user_id')
+      .eq('business_user_id', booking.owner_id)
+      .eq('is_active', true);
+    if (error) throw error;
+    for (const m of team || []) ids.add(m.user_id);
+    return ids;
+  }
   if (booking.owner_user_id) ids.add(booking.owner_user_id);
   if (booking.owner_type === 'user' && booking.owner_id) ids.add(booking.owner_id);
   if (eventType && eventType.id) {
@@ -228,12 +237,15 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   await assertBookingLimits(eventType, startMs, invitee, recurrenceGroupId);
 
   // Resolve host + attendees by assignment mode.
+  // The host is the person whose time the booking takes, never the business: the overlap guard and everyone's busy
+  // times are keyed on it, so one person can't be booked twice at once across a business's services.
   const mode = eventType.assignment_mode || 'one_on_one';
+  const ownerHostId = eventType.owner_type === 'business' ? null : oc.owner_user_id;
   let hostUserId = null;
   let enforceExclusive = true;
   let attendees = [];
   if (mode === 'group') {
-    hostUserId = oc.owner_user_id || avail.eligibleHosts[0] || null;
+    hostUserId = ownerHostId || avail.eligibleHosts[0] || null;
     // Only opt out of the exclusion constraint when the slot genuinely holds more than one
     // seat. A group event left at the default seat_cap=1 would otherwise fall through BOTH
     // guards — the constraint skips enforce_exclusive=false rows, and the
@@ -241,7 +253,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     // constraint covers it — leaving concurrent bookings completely unguarded.
     enforceExclusive = Math.max(1, eventType.seat_cap || 1) <= 1;
   } else if (mode === 'collective') {
-    hostUserId = avail.eligibleHosts[0] || oc.owner_user_id || null;
+    hostUserId = avail.eligibleHosts[0] || ownerHostId || null;
     attendees = avail.eligibleHosts; // all required members
   } else if (mode === 'round_robin') {
     const eligible = requestedHostId && avail.eligibleHosts.includes(requestedHostId) ? [requestedHostId] : avail.eligibleHosts;
@@ -249,7 +261,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     if (!hostUserId) throw new BookingError('No host is available for that time.', 409, 'NO_HOST');
   } else {
     // one_on_one
-    hostUserId = oc.owner_user_id || avail.eligibleHosts[0] || null;
+    hostUserId = ownerHostId || avail.eligibleHosts[0] || null;
   }
 
   // Group seat-cap is enforced atomically by the booking_enforce_group_cap DB trigger
@@ -570,6 +582,19 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host')
 }
 
 /**
+ * The policy snapshot to store when the guest moves a paid booking after its free cancellation ended: the snapshot with
+ * free_cancel_until set to when that was (the earliest such end is kept). Null when nothing changes.
+ */
+function policyAfterGuestMove(booking, actorRole, nowMs = Date.now()) {
+  if (actorRole !== 'invitee' || !booking.payment_id) return null;
+  const policy = booking.policy_snapshot || {};
+  const freeUntilMs = payments.freeCancelUntilMs(policy, Date.parse(booking.start_at));
+  if (!Number.isFinite(freeUntilMs) || nowMs <= freeUntilMs) return null;
+  if (Date.parse(policy.free_cancel_until || '') <= freeUntilMs) return null;
+  return { ...policy, free_cancel_until: new Date(freeUntilMs).toISOString() };
+}
+
+/**
  * Reschedule a booking to a new start (same duration). Re-checks availability; the exclusion
  * constraint guarantees atomicity (the booking's own row releases its old range on UPDATE).
  */
@@ -609,15 +634,20 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     viewerTimezone: booking.invitee_timezone,
     excludeBookingId: booking.id, // don't let the booking block its own new (possibly overlapping) time
   });
+  // A business's one-to-one or group booking whose host can't keep it goes to the person free at the new time: an older
+  // booking hosted by the business itself, or one whose host has left the team.
+  const switchesHost = !avail.available && avail.eligibleHosts.length > 0
+    && booking.owner_type === 'business' && ['one_on_one', 'group'].includes(mode);
   if (!avail.available) {
     // Round-robin may switch to a different eligible host below, but only if SOME host is free;
     // for every other mode (and round-robin with no eligible host) the slot must be free.
-    if (mode !== 'round_robin' || !avail.eligibleHosts.length) {
+    if ((mode !== 'round_robin' && !switchesHost) || !avail.eligibleHosts.length) {
       throw new BookingError('That time is not available.', 409, 'SLOT_UNAVAILABLE');
     }
   }
 
   let nextHost = booking.host_user_id;
+  if (switchesHost) nextHost = avail.eligibleHosts[0];
   if (mode === 'round_robin') {
     const eligible = requestedHostId && avail.eligibleHosts.includes(requestedHostId) ? [requestedHostId] : avail.eligibleHosts;
     nextHost = (await pickRoundRobinHost(eventType.id, eligible)) || booking.host_user_id;
@@ -626,12 +656,18 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   // Moving into a different day must respect that day's cap (the trigger backstops this).
   await assertBookingLimits(eventType, newStartMs, {});
 
+  // A paid booking the guest moves after its free cancellation ended keeps that end: a later cancel is refunded under
+  // the policy as it was when they moved it, not from the new time. A move made while cancelling was still free, and
+  // every host move, leave the refund measured from the new time.
+  const policySnapshot = policyAfterGuestMove(booking, actorRole);
+
   const { data: updated, error } = await supabaseAdmin
     .from('Booking')
     .update({
       start_at: newStartIso,
       end_at: newEndIso,
       previous_start_at: booking.start_at,
+      ...(policySnapshot ? { policy_snapshot: policySnapshot } : {}),
       host_user_id: nextHost,
       // iTIP revision: strictly increasing, so calendar clients apply the update. The old
       // boolean (`previous_start_at ? 1 : 0`) re-issued SEQUENCE:1 on every later move.
@@ -639,14 +675,16 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
       updated_at: new Date().toISOString(),
     })
     .eq('id', bookingId)
+    .in('status', ['pending', 'confirmed']) // a cancel that landed meanwhile wins
     .select('*')
-    .single();
+    .maybeSingle();
   if (error) {
     if (/GROUP_SLOT_FULL/.test(error.message || '')) throw new BookingError('This time is fully booked.', 409, 'SLOT_FULL');
     if (/DAILY_CAP_REACHED/.test(error.message || '')) throw new BookingError('This day is fully booked for this event type.', 409, 'DAILY_CAP_REACHED');
     if (isOverlapViolation(error)) throw new BookingError('That time was just taken.', 409, 'SLOT_TAKEN');
     throw new BookingError('Could not reschedule.', 500, 'RESCHEDULE_FAILED');
   }
+  if (!updated) throw new BookingError('Cannot reschedule: the booking is no longer active.', 409, 'BAD_STATE');
 
   // Move collective co-host reservations with the primary (single statement — all-or-nothing).
   // If a co-host's new time was taken between the pre-check and now, the meeting cannot move:
@@ -662,6 +700,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
         start_at: booking.start_at,
         end_at: booking.end_at,
         previous_start_at: booking.previous_start_at,
+        ...(policySnapshot ? { policy_snapshot: booking.policy_snapshot } : {}),
         host_user_id: booking.host_user_id,
         ics_sequence: booking.ics_sequence || 0, // nothing was mailed for the failed move
         updated_at: new Date().toISOString(),
@@ -675,6 +714,9 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     logger.error('[bookingService] co-host sibling move failed', { bookingId, error: sibMoveErr.message });
     throw new BookingError('Could not reschedule.', 500, 'RESCHEDULE_FAILED');
   }
+
+  // A business is paid 48 hours after the visit, so the payout moves with it.
+  if (updated.payment_id) await payments.movePayout(updated);
 
   // Round-robin fairness: count the rotation against the newly-assigned host.
   if (mode === 'round_robin' && nextHost && nextHost !== booking.host_user_id) {
@@ -713,12 +755,14 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
     .from('Booking')
     .update({ host_user_id: newHostId, updated_at: new Date().toISOString() })
     .eq('id', bookingId)
+    .in('status', ['pending', 'confirmed'])
     .select('*')
-    .single();
+    .maybeSingle();
   if (error) {
     if (isOverlapViolation(error)) throw new BookingError('That host is busy at this time.', 409, 'HOST_BUSY');
     throw new BookingError('Could not reassign.', 500, 'REASSIGN_FAILED');
   }
+  if (!updated) throw new BookingError('Cannot reassign: the booking is no longer active.', 409, 'BAD_STATE');
   return updated;
 }
 

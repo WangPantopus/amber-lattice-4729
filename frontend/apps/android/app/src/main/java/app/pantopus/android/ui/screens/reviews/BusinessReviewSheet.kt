@@ -8,10 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,7 +100,7 @@ internal fun BusinessReviewSheetHost(viewModel: BusinessReviewViewModel) {
     }
 }
 
-/** Five stars to tap, each a full touch target. */
+/** Five stars to tap, sharing the width there is. */
 @Composable
 internal fun StarRow(
     rating: Int,
@@ -107,12 +108,13 @@ internal fun StarRow(
     starSize: Dp,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier = modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+    Row(modifier = modifier.widthIn(max = 260.dp).fillMaxWidth().selectableGroup()) {
         for (value in 1..5) {
             Box(
                 modifier =
                     Modifier
-                        .size(48.dp)
+                        .weight(1f)
+                        .height(48.dp)
                         .clip(RoundedCornerShape(Radii.pill))
                         .clickable(role = Role.RadioButton) { onRate(value) }
                         .semantics {

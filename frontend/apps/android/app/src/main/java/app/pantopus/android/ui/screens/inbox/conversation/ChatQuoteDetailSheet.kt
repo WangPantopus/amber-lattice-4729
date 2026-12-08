@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteDetailDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteLineDto
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteRowDto
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.theme.PantopusColors
@@ -54,33 +55,18 @@ internal fun ChatQuoteDetailSheet(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = Spacing.s5)
                     .padding(bottom = Spacing.s5)
                     .testTag("quoteDetail"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s4),
         ) {
-            val card = open.card
-            QuoteHeading(card)
-            card.title?.takeIf { it.isNotBlank() }?.let {
-                Text(text = it, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-                QuotePrice(card, tagPrefix = "quoteDetail")
-                card.detailText?.takeIf { it.isNotBlank() }?.let {
-                    Text(text = it, fontSize = 14.sp, color = PantopusColors.appTextSecondary)
-                }
-            }
-            QuoteWhen(card)
-            val detail = open.detail
-            when {
-                detail != null -> QuoteLines(detail, card)
-                open.error != null -> {
-                    Text(text = open.error, fontSize = 14.sp, color = PantopusColors.appTextSecondary)
-                    GhostButton(title = "Try again", onClick = onRetry)
-                }
-                else -> repeat(LOADING_ROWS) { Shimmer(width = 320.dp, height = 20.dp, modifier = Modifier.fillMaxWidth()) }
+            // A long quote scrolls; its buttons stay in reach.
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s4),
+            ) {
+                QuoteDetailBody(open, onRetry)
             }
             open.notice?.let {
                 Text(
@@ -91,8 +77,36 @@ internal fun ChatQuoteDetailSheet(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("quoteDetail.notice"),
                 )
             }
-            QuoteButtons(card = card, actions = actions, tagPrefix = "quoteDetail")
+            QuoteButtons(card = open.card, actions = actions, tagPrefix = "quoteDetail")
         }
+    }
+}
+
+@Composable
+private fun QuoteDetailBody(
+    open: ChatQuoteDetail,
+    onRetry: () -> Unit,
+) {
+    val card = open.card
+    val detail = open.detail
+    QuoteHeading(card)
+    card.title?.takeIf { it.isNotBlank() }?.let {
+        Text(text = it, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+        QuotePrice(card, tagPrefix = "quoteDetail")
+        card.detailText?.takeIf { it.isNotBlank() }?.let {
+            Text(text = it, fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+        }
+    }
+    QuoteWhen(card)
+    when {
+        detail != null -> QuoteLines(detail, card)
+        open.error != null -> {
+            Text(text = open.error, fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+            GhostButton(title = "Try again", onClick = onRetry)
+        }
+        else -> repeat(LOADING_ROWS) { Shimmer(width = 320.dp, height = 20.dp, modifier = Modifier.fillMaxWidth()) }
     }
 }
 
@@ -112,12 +126,13 @@ private fun QuoteLines(
     ) {
         Text(text = "What's included", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary)
         detail.lines.forEach { line -> QuoteLine(line.words(), line.totalText ?: line.amountText.orEmpty()) }
-        detail.taxText?.takeIf { it.isNotBlank() && (detail.taxCents ?: 1) > 0 }?.let { QuoteLine("Sales tax", it) }
-        card.totalText?.takeIf { it.isNotBlank() }?.let { total ->
-            HorizontalDivider(color = PantopusColors.appBorder)
-            QuoteLine("Total", total, bold = true)
+        if (detail.rows.isNotEmpty() || card.totalText != null) HorizontalDivider(color = PantopusColors.appBorder)
+        val rows = detail.rows.ifEmpty { listOf(BusinessQuoteRowDto(key = "total", label = "Total", text = card.totalText)) }
+        rows.forEach { row ->
+            val label = row.label?.takeIf { it.isNotBlank() } ?: return@forEach
+            val amount = row.text?.takeIf { it.isNotBlank() } ?: return@forEach
+            QuoteLine(label, amount, bold = row.key == "total")
         }
-        DepositLines(card)
     }
     detail.note?.trim()?.takeIf { it.isNotEmpty() }?.let { Words(heading = "Note", body = it) }
     // The card's own line already gives a declined quote's reason to the business.
@@ -125,16 +140,6 @@ private fun QuoteLines(
         ?.trim()
         ?.takeIf { it.isNotEmpty() && it != card.detailText }
         ?.let { Words(heading = "Why they declined", body = it) }
-}
-
-@Composable
-private fun DepositLines(card: BusinessQuoteCardDto) {
-    val deposit = card.depositText?.takeIf { it.isNotBlank() && (card.depositCents ?: 0) > 0 } ?: return
-    // Now and later only while the customer still has both to pay.
-    val ahead = !card.viewerIsBusiness && card.depositState == "to_pay" && card.standing
-    QuoteLine(if (ahead) "Deposit now" else "Deposit", deposit)
-    val balance = card.balanceText?.takeIf { it.isNotBlank() && (card.balanceCents ?: 0) > 0 } ?: return
-    QuoteLine(if (ahead) "Balance later" else "Balance", balance)
 }
 
 private fun BusinessQuoteLineDto.words(): String {

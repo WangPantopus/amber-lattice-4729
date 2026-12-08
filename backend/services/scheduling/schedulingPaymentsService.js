@@ -26,6 +26,10 @@ function resolvePayeeId(booking) {
 
 // A business's booking is paid out 48 hours after it ends (Wave A fee matrix), not 48 hours after its capture.
 const BOOKING_PAYOUT_AFTER_MS = 48 * 60 * 60 * 1000;
+function payoutAfter(booking) {
+  const endMs = Date.parse(booking.end_at || booking.start_at);
+  return Number.isFinite(endMs) ? new Date(endMs + BOOKING_PAYOUT_AFTER_MS).toISOString() : null;
+}
 
 /** How the guest found the business: its own booking link, or Pantopus (booked in the app). */
 function bookingWayIn(booking) {
@@ -67,8 +71,7 @@ async function createPaymentForBooking({ booking, eventType }) {
     }
     const basis = await businessMoney.feeBasisFor({ businessUserId: businessId, customerUserId: payerId,
       discovered: bookingWayIn(booking) === 'directory' });
-    const endMs = Date.parse(booking.end_at || booking.start_at);
-    sale = { ...sale, basis, payoutAfter: Number.isFinite(endMs) ? new Date(endMs + BOOKING_PAYOUT_AFTER_MS).toISOString() : null };
+    sale = { ...sale, basis, payoutAfter: payoutAfter(booking) };
   }
 
   const res = await stripeService.createPaymentIntentForGig({
@@ -109,6 +112,16 @@ async function createPaymentForBooking({ booking, eventType }) {
   return { success: true, clientSecret: res.clientSecret, paymentId: res.paymentId };
 }
 
+/**
+ * A business's booking moved: its payout waits for the new time. Only a payment that already waits for its visit (a
+ * person's doesn't) and hasn't been paid out. Never fails the move.
+ */
+async function movePayout(booking) {
+  const { error } = await supabaseAdmin.from('Payment').update({ payout_after: payoutAfter(booking) })
+    .eq('id', booking.payment_id).not('payout_after', 'is', null).is('transfer_completed_at', null);
+  if (error) logger.error('[schedulingPaymentsService] payout not moved with its booking', { bookingId: booking.id, error: error.message });
+}
+
 /** Capture the authorized hold when a booking is confirmed. Best-effort; logs on failure. */
 async function captureForBooking(paymentId) {
   if (!paymentId) return { success: true };
@@ -123,6 +136,16 @@ async function captureForBooking(paymentId) {
   }
 }
 
+/**
+ * When free cancellation ends for a booking starting at startAtMs: the cancellation window before the start, or the
+ * earlier end the booking kept when its guest moved it after free cancellation had ended (free_cancel_until).
+ */
+function freeCancelUntilMs(policy, startAtMs) {
+  const freeWindowMs = (policy.cancellation_window_min || 0) * 60 * 1000;
+  const kept = Date.parse(policy.free_cancel_until || '');
+  return Number.isFinite(kept) ? Math.min(startAtMs - freeWindowMs, kept) : startAtMs - freeWindowMs;
+}
+
 /** Refund amount (cents) for a cancellation/no-show, per the booking's frozen policy. */
 function computeRefundCents({ policy, amountTotal, startAtMs, nowMs, noShow }) {
   if (noShow) {
@@ -130,8 +153,7 @@ function computeRefundCents({ policy, amountTotal, startAtMs, nowMs, noShow }) {
     const fee = policy.no_show_fee_cents || 0;
     return Math.max(0, amountTotal - fee);
   }
-  const freeWindowMs = (policy.cancellation_window_min || 0) * 60 * 1000;
-  if (nowMs <= startAtMs - freeWindowMs) return amountTotal; // cancelled within the free window
+  if (nowMs <= freeCancelUntilMs(policy, startAtMs)) return amountTotal; // cancelled within the free window
   switch (policy.refund_policy) {
     case 'none':
       return 0;
@@ -256,8 +278,10 @@ module.exports = {
   bookingWayIn,
   createPaymentForBooking,
   captureForBooking,
+  movePayout,
   refundForBooking,
   computeRefundCents,
+  freeCancelUntilMs,
   cancelPaidBooking,
   cancellationPayment,
 };

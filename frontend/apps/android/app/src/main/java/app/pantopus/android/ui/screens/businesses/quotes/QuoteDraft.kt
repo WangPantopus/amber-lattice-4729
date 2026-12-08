@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.businesses.quotes
 
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteChangeDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteDetailDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteLineItem
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
@@ -32,18 +33,23 @@ data class QuoteDraft(
     val startAt: LocalDateTime? = null,
     val durationMin: Int? = null,
     val goodUntil: LocalDate? = null,
+    /** Kept when changing a quote that has a name of its own, or is for one of the business's services. */
+    val title: String? = null,
+    val catalogItemId: String? = null,
     val shown: Set<QuoteExtra> = emptySet(),
 ) {
     companion object {
-        /** The quote being changed, as it was sent; how long the new one is good for starts again. */
+        /** The quote being changed, as it was sent, less a time that has passed. */
         fun from(detail: BusinessQuoteDetailDto): QuoteDraft {
             val card = detail.card
+            val change = detail.change ?: BusinessQuoteChangeDto(startAt = card.startAt, durationMin = card.durationMin)
             val deposit = card.depositCents?.takeIf { it > 0 }
             val tax = detail.taxCents?.takeIf { it > 0 }
             val start =
-                card.startAt?.let { at ->
-                    runCatching { OffsetDateTime.parse(at).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime() }.getOrNull()
+                change.startAt?.let { at ->
+                    runCatching { OffsetDateTime.parse(at).atZoneSameInstant(zoneOf(card.timeZone)).toLocalDateTime() }.getOrNull()
                 }
+            val goodUntil = change.expiresAt?.let { day -> runCatching { LocalDate.parse(day) }.getOrNull() }
             val note = detail.note?.trim().orEmpty()
             val lines =
                 detail.lines.mapIndexed { index, line ->
@@ -60,18 +66,26 @@ data class QuoteDraft(
                 tax = tax?.let(MoneyText::dollarsField).orEmpty(),
                 note = note,
                 startAt = start,
-                durationMin = card.durationMin.takeIf { start != null },
+                durationMin = change.durationMin.takeIf { start != null },
+                goodUntil = goodUntil,
+                // Named after its first line: the new one takes its own first line's words.
+                title = change.title?.takeIf { it.isNotBlank() && it != lines.firstOrNull()?.description },
+                catalogItemId = change.catalogItemId,
                 shown =
                     setOfNotNull(
                         QuoteExtra.Deposit.takeIf { deposit != null },
                         QuoteExtra.Tax.takeIf { tax != null },
                         QuoteExtra.When.takeIf { start != null },
                         QuoteExtra.Note.takeIf { note.isNotEmpty() },
+                        QuoteExtra.GoodUntil.takeIf { goodUntil != null },
                     ),
             )
         }
     }
 }
+
+/** The business's time zone, where the server has said it; the phone's until then. */
+internal fun zoneOf(id: String?): ZoneId = id?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
 
 /** The lines that are complete, or the sentence that says what one still needs. Blank lines are left out. */
 internal sealed interface CheckedLines {

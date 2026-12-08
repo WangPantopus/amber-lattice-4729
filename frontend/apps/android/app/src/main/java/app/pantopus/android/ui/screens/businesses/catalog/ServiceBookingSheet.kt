@@ -1,19 +1,22 @@
-@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "TooManyFunctions")
+@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "LongParameterList", "TooManyFunctions")
 
 package app.pantopus.android.ui.screens.businesses.catalog
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -36,8 +40,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.scheduling.ServiceBookingBlockDto
 import app.pantopus.android.data.api.models.scheduling.ServiceBookingDto
-import app.pantopus.android.data.api.models.scheduling.ServicePayChoiceDto
+import app.pantopus.android.data.api.models.scheduling.ServiceChoiceDto
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.PrimaryButton
@@ -52,14 +57,18 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
-/** Online booking for one service (Wave C): one switch, then how customers pay and who does it. */
+/** Online booking for one service (Wave C): one switch, then how customers pay, where it is and who does it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ServiceBookingSheet(
     viewModel: ServiceBookingViewModel,
     onDismiss: () -> Unit,
-    onSaved: (on: Boolean) -> Unit,
+    onSaved: (ServiceBookingDto) -> Unit,
+    /** The page customers book on is open again. */
+    onOpened: () -> Unit,
     onCopied: () -> Unit,
+    /** Opens the screen that mends what stands in the way (`hours`, `payouts`…). */
+    onFix: (fix: String) -> Unit,
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val saved = ui.saved
@@ -93,7 +102,7 @@ internal fun ServiceBookingSheet(
                 Text(text = ui.serviceName, color = PantopusColors.appTextSecondary, fontSize = 13.sp)
             }
             when {
-                saved != null -> ServiceBookingForm(viewModel, ui, saved, onSaved, onCopied)
+                saved != null -> ServiceBookingForm(viewModel, ui, saved, onSaved, onOpened, onCopied, onFix)
                 loadError != null -> {
                     Text(text = loadError, color = PantopusColors.appTextSecondary, fontSize = 14.sp)
                     GhostButton(title = "Try again", onClick = viewModel::load)
@@ -109,23 +118,40 @@ private fun ServiceBookingForm(
     viewModel: ServiceBookingViewModel,
     ui: ServiceBookingUi,
     saved: ServiceBookingDto,
-    onSaved: (on: Boolean) -> Unit,
+    onSaved: (ServiceBookingDto) -> Unit,
+    onOpened: () -> Unit,
     onCopied: () -> Unit,
+    onFix: (String) -> Unit,
 ) {
-    val blocked = saved.blocked?.text?.takeIf { it.isNotBlank() && !saved.on }
     val editable = saved.canChange && !ui.saving
+    val cantSwitchOn = saved.blocked != null && !saved.on && saved.blocked.code !in ServiceBookingViewModel.PAGE_CODES
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
         MoneySwitchRow(
             title = "Allow online booking",
-            subtitle = blocked ?: saved.hoursText,
+            subtitle = saved.hoursText,
             checked = ui.on,
             onCheckedChange = viewModel::setOn,
             testTag = "serviceBooking.on",
             // What is already on can always be switched off.
-            enabled = editable && (blocked == null || ui.on),
+            enabled = editable && (!cantSwitchOn || ui.on),
         )
+        if (!saved.canChange) {
+            Text(text = "Your role can see this but not change it.", color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+        }
+        saved.blocked?.let { block ->
+            val reopens = saved.on && block.code in ServiceBookingViewModel.PAGE_CODES
+            BlockNote(
+                block = block,
+                canChange = saved.canChange,
+                isLoading = ui.saving,
+                onReopen = { viewModel.reopen(onOpened) }.takeIf { reopens },
+                onFix = onFix,
+            )
+        }
         if (ui.on) {
-            PayChoices(viewModel, ui, saved.payChoices, editable)
+            Choices("When they book, customers pay", ui.payChoices, ui.pay, editable, "serviceBooking.pay", viewModel::setPay)
+            if (ui.pay == ServiceBookingViewModel.PAY_DEPOSIT) DepositField(viewModel, ui, editable)
+            Choices("Where", saved.whereChoices, ui.where, editable, "serviceBooking.where", viewModel::setWhere)
             HowLong(viewModel, ui, editable)
             MoneySwitchRow(
                 title = "Approve each booking first",
@@ -163,32 +189,84 @@ private fun GroupLabel(text: String) {
     )
 }
 
+/** Why customers can't book this now, with the one thing that mends it. */
 @Composable
-private fun PayChoices(
-    viewModel: ServiceBookingViewModel,
-    ui: ServiceBookingUi,
-    choices: List<ServicePayChoiceDto>,
+private fun BlockNote(
+    block: ServiceBookingBlockDto,
+    canChange: Boolean,
+    isLoading: Boolean,
+    onReopen: (() -> Unit)?,
+    onFix: (String) -> Unit,
+) {
+    val text = block.text?.takeIf { it.isNotBlank() } ?: return
+    val fix = block.fix
+    val fixWords =
+        when (fix) {
+            "hours" -> "Add your hours"
+            "location" -> "Add your address"
+            "payouts" -> "Set up payouts"
+            else -> null
+        }
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.warningBg)
+                .padding(Spacing.s3)
+                .testTag("serviceBooking.blocked"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        Text(text = text, color = PantopusColors.appText, fontSize = 14.sp)
+        when {
+            !canChange -> Unit
+            onReopen != null ->
+                GhostButton(
+                    title = if (block.code == ServiceBookingViewModel.PAGE_PAUSED) "Take bookings again" else "Open bookings",
+                    onClick = onReopen,
+                    isEnabled = !isLoading,
+                    modifier = Modifier.fillMaxWidth().testTag("serviceBooking.reopen"),
+                )
+            fix != null && fixWords != null ->
+                GhostButton(
+                    title = fixWords,
+                    onClick = { onFix(fix) },
+                    modifier = Modifier.fillMaxWidth().testTag("serviceBooking.fix"),
+                )
+        }
+    }
+}
+
+/** A few ways to do it, as the server sends them: one that isn't possible says why. */
+@Composable
+private fun Choices(
+    label: String,
+    choices: List<ServiceChoiceDto>,
+    chosen: String?,
     editable: Boolean,
+    tagPrefix: String,
+    onPick: (String) -> Unit,
 ) {
     if (choices.isEmpty()) return
     Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-        GroupLabel("When they book, customers pay")
+        GroupLabel(label)
         choices.forEach { choice ->
             val enabled = editable && choice.available
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .selectable(
-                            selected = ui.pay == choice.key,
+                            selected = chosen == choice.key,
                             enabled = enabled,
                             role = Role.RadioButton,
-                            onClick = { viewModel.setPay(choice.key) },
-                        ).testTag("serviceBooking.pay.${choice.key}"),
+                            onClick = { onPick(choice.key) },
+                        ).testTag("$tagPrefix.${choice.key}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(
-                    selected = ui.pay == choice.key,
+                    selected = chosen == choice.key,
                     onClick = null,
                     enabled = enabled,
                     colors = RadioButtonDefaults.colors(selectedColor = PantopusColors.business),
@@ -205,18 +283,24 @@ private fun PayChoices(
                 }
             }
         }
-        if (ui.pay == ServiceBookingViewModel.PAY_DEPOSIT) {
-            PantopusTextField(
-                label = "Deposit",
-                value = ui.deposit,
-                onValueChange = viewModel::setDeposit,
-                placeholder = "$0.00",
-                enabled = editable,
-                fieldTestTag = "serviceBooking.deposit",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-            )
-        }
     }
+}
+
+@Composable
+private fun DepositField(
+    viewModel: ServiceBookingViewModel,
+    ui: ServiceBookingUi,
+    editable: Boolean,
+) {
+    PantopusTextField(
+        label = "Deposit",
+        value = ui.deposit,
+        onValueChange = viewModel::setDeposit,
+        placeholder = "$0.00",
+        enabled = editable,
+        fieldTestTag = "serviceBooking.deposit",
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
