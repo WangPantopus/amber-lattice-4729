@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
@@ -3114,6 +3115,15 @@ private fun AiWelcomeCard(
  */
 private const val NEAR_BOTTOM_ROW_SLACK = 2
 
+/** The key of a row the server wrote: a card, or the line it starts as. */
+private const val CARD_ROW_PREFIX = "system_"
+
+/** How tall each card on screen is. */
+private fun LazyListState.cardSizes(): Map<Any, Int> =
+    layoutInfo.visibleItemsInfo
+        .filter { it.key.toString().startsWith(CARD_ROW_PREFIX) }
+        .associate { it.key to it.size }
+
 private val PHOTO_BUBBLE_WIDTH = 200.dp
 private val PHOTO_BUBBLE_HEIGHT = 130.dp
 
@@ -3268,6 +3278,22 @@ internal fun PopulatedFrame(
                     wasAtBottom = atBottom
                 }
                 lastHeight = height
+            }
+    }
+    // A card arrives as its one line and grows once it's read, and can gain a button or its stars later. A reader at the
+    // newest message stays there, and sees all of it.
+    LaunchedEffect(listState) {
+        var sizes = emptyMap<Any, Int>()
+        var wasAtBottom = false
+        snapshotFlow { listState.cardSizes() to !listState.canScrollForward }
+            .collect { (now, atBottom) ->
+                val grew = now.any { (key, size) -> size > (sizes[key] ?: size) }
+                if (grew && wasAtBottom && !atBottom) {
+                    listState.scrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+                } else {
+                    wasAtBottom = atBottom
+                }
+                sizes = now
             }
     }
     // Backwards pagination: fetch an older page only when the FIRST item

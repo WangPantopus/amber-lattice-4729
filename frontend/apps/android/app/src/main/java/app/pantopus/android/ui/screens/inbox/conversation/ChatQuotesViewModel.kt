@@ -21,13 +21,13 @@ import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -71,8 +71,10 @@ class ChatQuotesViewModel
         /** Quotes with something going through; their buttons wait. */
         val busy: StateFlow<Set<String>> = _busy.asStateFlow()
 
-        private val _events = MutableSharedFlow<ChatQuoteEvent>(extraBufferCapacity = 4)
-        val events: SharedFlow<ChatQuoteEvent> = _events.asSharedFlow()
+        private val _events = Channel<ChatQuoteEvent>(Channel.BUFFERED)
+
+        /** Each waits for the screen, so a card sheet asked for as the phone turns still opens. */
+        val events: Flow<ChatQuoteEvent> = _events.receiveAsFlow()
 
         private val _detail = MutableStateFlow<ChatQuoteDetail?>(null)
         val detail: StateFlow<ChatQuoteDetail?> = _detail.asStateFlow()
@@ -93,7 +95,11 @@ class ChatQuotesViewModel
         init {
             viewModelScope.launch {
                 quotes.cards.collect { card ->
-                    _detail.update { open -> open?.takeIf { it.card.id == card.id }?.copy(card = card) ?: open }
+                    val open = _detail.value ?: return@collect
+                    if (open.card.id != card.id || open.card == card) return@collect
+                    _detail.value = open.copy(card = card)
+                    // The rows under its lines moved on with it ("Deposit now" is "Deposit paid").
+                    readDetail(card.id)
                 }
             }
         }
@@ -121,7 +127,7 @@ class ChatQuotesViewModel
 
         fun retryDetail() {
             val open = _detail.value ?: return
-            _detail.value = open.copy(error = null)
+            _detail.value = open.copy(error = null, notice = null)
             readDetail(open.card.id)
         }
 
@@ -154,12 +160,13 @@ class ChatQuotesViewModel
                     is NetworkResult.Success -> {
                         val invoiceId = result.data.pay?.invoiceId?.takeIf { it.isNotBlank() }
                         if (invoiceId == null) {
-                            notice("Quote accepted.")
+                            notice(ACCEPTED)
                         } else {
                             payDeposit(card.id, invoiceId, result.data.pay?.amountCents ?: card.depositCents)
                         }
                     }
-                    is NetworkResult.Failure -> refused(card.id, result.error, "Couldn't accept the quote. Try again.")
+                    is NetworkResult.Failure ->
+                        refused(card.id, result.error, "accepted", ACCEPTED, "Couldn't accept the quote. Try again.")
                 }
             }
 
@@ -175,9 +182,9 @@ class ChatQuotesViewModel
                     } else {
                         savedState[PAYING_QUOTE] = quoteId
                         savedState[PAYING_INVOICE] = invoiceId
-                        _events.emit(ChatQuoteEvent.PresentCheckout(result.data))
+                        _events.send(ChatQuoteEvent.PresentCheckout(result.data))
                     }
-                is NetworkResult.Failure -> refused(quoteId, result.error, "Couldn't start this payment. Try again.")
+                is NetworkResult.Failure -> refused(quoteId, result.error, "accepted", ACCEPTED, "Couldn't start this payment. Try again.")
             }
         }
 
@@ -214,9 +221,9 @@ class ChatQuotesViewModel
             }
             repeat(CONFIRM_READS) { attempt ->
                 if (attempt > 0) delay(CONFIRM_PAUSE_MILLIS)
-                val state = (quotes.quote(quoteId) as? NetworkResult.Success)?.data?.card?.state
+                val state = quotes.quote(quoteId).cardState()
                 if (state == "accepted" || state == "done") {
-                    notice("Quote accepted.")
+                    notice(ACCEPTED)
                     return
                 }
             }
@@ -229,7 +236,8 @@ class ChatQuotesViewModel
         ) = act(card.id) {
             when (val result = quotes.decline(card.id, reason.trim().ifEmpty { null })) {
                 is NetworkResult.Success -> notice("Quote declined.")
-                is NetworkResult.Failure -> refused(card.id, result.error, "Couldn't decline the quote. Try again.")
+                is NetworkResult.Failure ->
+                    refused(card.id, result.error, "declined", "Quote declined.", "Couldn't decline the quote. Try again.")
             }
         }
 
@@ -237,9 +245,11 @@ class ChatQuotesViewModel
 
         fun withdraw(card: BusinessQuoteCardDto) =
             act(card.id) {
-                when (val result = quotes.withdraw(businessOf(card), card.id)) {
-                    is NetworkResult.Success -> notice("Quote withdrawn.")
-                    is NetworkResult.Failure -> refused(card.id, result.error, "Couldn't withdraw the quote. Try again.")
+                val done = if (card.cancelsTheJob) "Job cancelled." else "Quote withdrawn."
+                when (val result = quotes.withdraw(businessOf(card), card.id, card.state)) {
+                    is NetworkResult.Success -> notice(done)
+                    is NetworkResult.Failure ->
+                        refused(card.id, result.error, "withdrawn", done, "That didn't go through. Try again.")
                 }
             }
 
@@ -247,7 +257,8 @@ class ChatQuotesViewModel
             act(card.id) {
                 when (val result = quotes.done(businessOf(card), card.id)) {
                     is NetworkResult.Success -> notice("Marked as done.")
-                    is NetworkResult.Failure -> refused(card.id, result.error, "Couldn't mark it as done. Try again.")
+                    is NetworkResult.Failure ->
+                        refused(card.id, result.error, "done", "Marked as done.", "Couldn't mark it as done. Try again.")
                 }
             }
 
@@ -273,20 +284,27 @@ class ChatQuotesViewModel
             }
         }
 
-        /** The server's sentence. Its answer carried the quote as it is now when it could; otherwise it's read again. */
+        /**
+         * The server's sentence. Its answer carried the quote as it is now when it could; otherwise it's read again, and a
+         * quote that is already in the [wanted] state means the answer was lost on its way back, not the tap.
+         */
         private suspend fun refused(
             quoteId: String,
             error: NetworkError,
+            wanted: String,
+            done: String,
             fallback: String,
         ) {
-            notice(error.moneyMessage(fallback))
-            if (error is NetworkError.ClientError && error.bodyObject("card") == null) quotes.quote(quoteId)
+            val state = if (error.bodyObject("card") == null) quotes.quote(quoteId).cardState() else null
+            notice(if (state == wanted) done else error.moneyMessage(fallback))
         }
+
+        private fun NetworkResult<BusinessQuoteDetailDto>.cardState(): String? = (this as? NetworkResult.Success)?.data?.card?.state
 
         /** Said where the person is looking: in the full quote while it's open, else in the chat. */
         private suspend fun notice(message: String) {
             if (_detail.value == null) {
-                _events.emit(ChatQuoteEvent.Notice(message))
+                _events.send(ChatQuoteEvent.Notice(message))
             } else {
                 _detail.update { it?.copy(notice = message) }
             }
@@ -295,6 +313,7 @@ class ChatQuotesViewModel
         private companion object {
             const val PAYING_QUOTE = "chatQuotes.payingQuote"
             const val PAYING_INVOICE = "chatQuotes.payingInvoice"
+            const val ACCEPTED = "Quote accepted."
             const val CONFIRM_READS = 3
             const val CONFIRM_PAUSE_MILLIS = 1_500L
         }
