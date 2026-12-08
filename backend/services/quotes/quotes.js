@@ -38,6 +38,7 @@ const MAX_TOTAL_CENTS = 2_500_000;
 const GOOD_FOR_DAYS = 14;
 const MAX_GOOD_FOR_DAYS = 90;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
 // A deposit whose payment began while the quote was good may finish a little after.
 const LATE_DEPOSIT_MS = 60 * 60 * 1000;
 const STATES = ['sent', 'accepted', 'declined', 'expired', 'withdrawn', 'replaced', 'done'];
@@ -129,7 +130,29 @@ async function detail(quoteId, userId) {
     tax_cents: tax,
     tax_text: tax > 0 ? money(tax) : null,
     note: row.quote.note || null,
+    change: card.actions.revise ? changeForm(row) : null,
     decline_reason: role === 'business' ? row.quote.decline_reason || null : null,
+  };
+}
+
+/**
+ * The form "Change quote" opens with: what POST /businesses/:id/quotes took, less what has passed (a time, an expiry).
+ * Sent back with replaces_quote_id and a new client_request_id, it is the same quote again.
+ */
+function changeForm({ quote, time_zone }) {
+  const zone = quoteCards.zoneOf({ time_zone });
+  const ahead = (at) => Boolean(at) && Date.parse(at) > Date.now();
+  return {
+    customer_user_id: quote.customer_user_id,
+    title: quote.title,
+    line_items: quote.line_items.map((item) => ({ description: item.description, amount_cents: item.amount_cents, quantity: item.quantity || 1 })),
+    tax_cents: quote.tax_cents,
+    deposit_cents: quote.deposit_cents,
+    start_at: ahead(quote.start_at) ? new Date(quote.start_at).toISOString() : null,
+    duration_min: ahead(quote.start_at) ? quote.duration_min || null : null,
+    note: quote.note || null,
+    expires_at: ahead(quote.expires_at) ? DateTime.fromISO(quote.expires_at, { zone }).toISODate() : null,
+    catalog_item_id: quote.catalog_item_id || null,
   };
 }
 
@@ -137,7 +160,8 @@ const encodeCursor = (quote) => Buffer.from(`${quote.created_at}|${quote.id}`).t
 function decodeCursor(value) {
   if (!value) return null;
   const [at, id] = Buffer.from(String(value), 'base64url').toString('utf8').split('|');
-  return at && !Number.isNaN(Date.parse(at)) && UUID.test(id || '') ? { at, id } : null;
+  // As the database writes a time: it goes into the query's text.
+  return TIMESTAMP.test(at || '') && UUID.test(id || '') ? { at, id } : null;
 }
 
 /** GET /businesses/:id/quotes — a page of the business's quotes, newest first. */
@@ -253,8 +277,10 @@ async function preview(businessId, body) {
     businessZone(businessId),
   ]);
   const most = depositMax(subtotal, tax);
-  const choices = [['25%', 0.25], ['Half', 0.5]].map(([label, share]) => ({ label, cents: Math.round((total * share) / 100) * 100 }))
-    .filter((choice) => choice.cents >= MIN_TOTAL_CENTS && choice.cents <= most);
+  // One-tap deposits, in whole dollars; none the rules refuse.
+  const choices = [['quarter', '25%', 0.25], ['half', 'Half', 0.5]].map(([key, label, share]) => ({ key, label, cents: Math.round((total * share) / 100) * 100 }))
+    .filter((choice) => choice.cents >= MIN_TOTAL_CENTS && choice.cents <= most)
+    .concat(total >= MIN_TOTAL_CENTS ? [{ key: 'all', label: 'All of it', cents: total }] : []);
   return {
     quote: {
       ...(await priced(businessId, { subtotal, tax, deposit, basis })),
@@ -352,7 +378,7 @@ async function send({ businessId, businessName, actorId, body }) {
 /** The refusal for a quote that is no longer open, for the side that asked. */
 function closedError(status, quoteId, side) {
   if (status === 'accepted') return fail(409, 'QUOTE_ALREADY_ACCEPTED', side === 'customer' ? 'You already accepted this quote.' : 'The customer already accepted this quote.', { quoteId });
-  if (status === 'paid') return fail(409, 'QUOTE_ALREADY_ACCEPTED', 'The customer accepted this and paid. To cancel the job, refund them first.', { quoteId });
+  if (status === 'paid') return fail(409, 'QUOTE_ALREADY_ACCEPTED', 'Refund the deposit first.', { quoteId });
   if (status === 'replaced') return fail(409, 'QUOTE_CHANGED', 'This quote was replaced by a newer one.', { quoteId });
   if (status === 'expired') return fail(409, 'QUOTE_EXPIRED', side === 'customer' ? 'This quote has expired. Ask for a new one.' : 'This quote has expired.', { quoteId });
   return fail(409, 'QUOTE_CLOSED', status === 'declined' ? 'This quote was declined.' : status === 'withdrawn' ? 'This quote was withdrawn.' : 'This quote is finished.', { quoteId });
@@ -369,7 +395,7 @@ async function settlePayments(quote, side = 'business') {
   if (error) throw unavailable();
   for (const invoice of data || []) {
     const check = await invoicePayments.finalize(invoice.id, { source: 'quote_close_check' });
-    if (check.outcome === 'paid') throw closedError(invoice.quote_part === 'deposit' ? 'accepted' : 'paid', quoteId, side);
+    if (check.outcome === 'paid') throw invoice.quote_part === 'deposit' ? closedError('accepted', quoteId, side) : fail(409, 'QUOTE_CLOSED', 'The customer just paid the final bill.', { quoteId });
     if (check.outcome === 'not_paid' && ['authorized', 'capture_pending'].includes(check.paymentStatus)) {
       throw fail(409, 'PAYMENT_IN_PROGRESS', 'A payment for this is going through right now. Try again in a moment.', { quoteId });
     }

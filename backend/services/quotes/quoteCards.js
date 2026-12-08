@@ -89,6 +89,18 @@ function whenText(quote, zone, now = Date.now()) {
   return `${from} to ${end.hasSame(start, 'day') ? '' : `${day(end)}, `}${time(end)}`;
 }
 
+/**
+ * What's in it, under the title: "Deep clean and 1 more"; or, where the title already says the first line, only what it
+ * adds ("plus Oven and fridge", "plus 3 more"). Null when there is nothing to add.
+ */
+function linesText(quote) {
+  const [first, ...rest] = quote.line_items.map((item) => String(item.description || '').trim());
+  if (first.slice(0, 120).toLowerCase() !== quote.title.toLowerCase()) return moneyCards.whatFor(quote);
+  if (rest.length === 0) return null;
+  const text = rest.length === 1 ? `plus ${rest[0]}` : `plus ${rest.length} more`;
+  return text.length > 140 ? `${text.slice(0, 139)}…` : text;
+}
+
 /** The pill and the line under it, for this viewer. */
 function wordsFor(row, role, state, zone) {
   const { quote } = row;
@@ -108,7 +120,9 @@ function wordsFor(row, role, state, zone) {
   }
   if (deposit === 'refunded') return { label: 'Accepted', detail: 'Deposit refunded' };
   if (deposit === 'paid') {
-    return { label: 'Accepted', detail: left > 0 ? `${money(quote.deposit_cents)} deposit paid, ${money(left)} left to pay` : `${money(quote.deposit_cents)} paid` };
+    const back = Number(row.deposit.refunded_cents || 0);
+    const paid = back > 0 ? `${money(back)} of the deposit refunded` : `${money(quote.deposit_cents)} ${left > 0 ? 'deposit ' : ''}paid`;
+    return { label: 'Accepted', detail: left > 0 ? `${paid}, ${money(left)} left to pay` : paid };
   }
   return { label: 'Accepted', detail: `${money(left)} left to pay` };
 }
@@ -126,7 +140,6 @@ function cardFromRow(row, role, now = Date.now()) {
   const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
   const business = moneyCards.partyOf(quote.business_user_id, people, accounts);
   const customer = moneyCards.partyOf(quote.customer_user_id, people, accounts);
-  const lines = moneyCards.whatFor(quote);
   const open = !row.blocked;
   const accept = open && role === 'customer' && state === 'sent';
   const staff = open && role === 'business';
@@ -139,7 +152,7 @@ function cardFromRow(row, role, now = Date.now()) {
     business: { id: business.id, name: business.name, username: business.username, avatar_url: business.profile_picture_url },
     customer: { id: customer.id, name: customer.name, avatar_url: customer.profile_picture_url },
     title: quote.title,
-    lines_text: lines && lines !== quote.title ? lines : null,
+    lines_text: linesText(quote),
     line_count: quote.line_items.length,
     total_cents: quote.total_cents,
     total_text: money(quote.total_cents),
@@ -157,8 +170,9 @@ function cardFromRow(row, role, now = Date.now()) {
     detail_text: words.detail,
     accept_text: !accept ? null : deposit === 0 ? 'Accept' : deposit === quote.total_cents
       ? `Accept and pay ${money(deposit)}` : `Accept and pay ${money(deposit)} deposit`,
-    withdraw_text: !withdraw ? null : state === 'sent' ? 'Withdraw' : 'Cancel the job',
-    previous_total_text: row.previous_total_cents && row.previous_total_cents !== quote.total_cents ? money(row.previous_total_cents) : null,
+    withdraw_text: !withdraw ? null : state === 'sent' ? 'Withdraw' : 'Cancel job',
+    // The price it replaces, while there is still something to decide.
+    previous_total_text: state === 'sent' && row.previous_total_cents && row.previous_total_cents !== quote.total_cents ? money(row.previous_total_cents) : null,
     deposit_state: depositStateOf(row, state),
     balance_state: balanceState,
     balance_invoice_id: row.balance?.id || null,

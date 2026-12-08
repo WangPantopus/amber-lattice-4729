@@ -10,6 +10,9 @@ const logger = require('../../utils/logger');
 const { money } = require('../businessMoney/shared');
 
 const TEAM = ['quotes.manage'];
+// The conversation; or, once it is gone, where conversations are.
+const customerLink = (quote) => (quote.room_id ? `/chat/${quote.room_id}` : '/app/chat');
+const teamLink = (quote) => (quote.room_id ? `/app/businesses/${quote.business_user_id}/chat/${quote.room_id}` : `/app/businesses/${quote.business_user_id}/dashboard`);
 
 async function acrossBlock(quote) {
   return require('../blockService').isBlocked(quote.customer_user_id, quote.business_user_id);
@@ -25,7 +28,7 @@ async function quoteArrived(quote, businessName) {
       type: 'quote_received',
       title: changed ? `${businessName} changed your quote to ${money(quote.total_cents)}` : `${businessName} sent you a quote for ${money(quote.total_cents)}`,
       body: quote.title,
-      link: `/chat/${quote.room_id}`,
+      link: customerLink(quote),
       // user_id is the sender: lists and counts leave the notice out across a later block.
       metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.business_user_id, amount_cents: quote.total_cents },
       context: 'personal',
@@ -46,7 +49,7 @@ async function jobCancelled(quote, businessName) {
       type: 'quote_cancelled',
       title: `${businessName} cancelled: ${quote.title}`,
       body: 'Open your messages to ask about it.',
-      link: `/chat/${quote.room_id}`,
+      link: customerLink(quote),
       metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.business_user_id },
       context: 'personal',
       idempotencyKey: `quote-cancelled:${quote.id}`,
@@ -65,7 +68,7 @@ async function tellTeam(quote, { type, title, body, permissions = TEAM }) {
       title,
       body,
       icon: '🧾',
-      link: `/app/businesses/${quote.business_user_id}/chat/${quote.room_id}`,
+      link: teamLink(quote),
       metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.customer_user_id, amount_cents: quote.total_cents },
       idempotencyKeyPrefix: `${type.replaceAll('_', '-')}:${quote.id}`,
     });
