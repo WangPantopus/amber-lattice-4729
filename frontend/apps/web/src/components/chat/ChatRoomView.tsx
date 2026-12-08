@@ -155,7 +155,7 @@ export default function ChatRoomView({
           if (!candidateId) return;
           try {
             const access = await api.businessIam.getMyBusinessAccess(candidateId);
-            if (!cancelled && access?.hasAccess && (access.isOwner || access.permissions?.some((permission) => ['gigs.manage', 'gigs.post', 'inbox.reply'].includes(permission)))) {
+            if (!cancelled && access?.hasAccess && (access.isOwner || access.permissions?.some((permission) => permission === 'gigs.manage' || permission === 'gigs.post'))) {
               represented.add(candidateId);
             }
           } catch {}

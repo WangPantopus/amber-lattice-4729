@@ -199,7 +199,7 @@ export default function AdminReportsPage() {
     if (acting) return;
     const confirmed = await confirmStore.open({
       title: 'Remove this review?',
-      description: 'It is deleted for good and the rating changes at once. Its writer is told, and every open report on it is closed.',
+      description: 'It is deleted for good, with no undo, and its writer can’t review that business again. They are told, the rating changes at once, and every open report on it is closed.',
       confirmLabel: 'Remove review',
       variant: 'destructive',
     });

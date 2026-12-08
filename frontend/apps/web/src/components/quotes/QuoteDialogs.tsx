@@ -161,6 +161,8 @@ function PayDeposit({ dialog, onClose }: { dialog: Extract<QuoteDialog, { kind: 
   const queryClient = useQueryClient();
   const [sheet, setSheet] = useState<businessMoney.PaymentSheet | null>(null);
   const [problem, setProblem] = useState('');
+  // While the card is being charged the dialog stays: closed, it would show Accept again as if nothing had happened.
+  const [charging, setCharging] = useState(false);
   const started = useRef(false);
 
   const readCard = useCallback(async () => {
@@ -195,7 +197,7 @@ function PayDeposit({ dialog, onClose }: { dialog: Extract<QuoteDialog, { kind: 
 
   const back = typeof window === 'undefined' ? '' : `${window.location.pathname}${window.location.search}`;
   return (
-    <BottomSheet open onClose={onClose} title={`Pay the ${amountText} deposit`} subhead={`${card.title}, from ${card.business.name}`}>
+    <BottomSheet open onClose={() => { if (!charging) onClose(); }} title={`Pay the ${amountText} deposit`} subhead={`${card.title}, from ${card.business.name}`}>
       <div className="space-y-4" data-testid="quote-pay">
         <p className="text-sm text-app-text">
           {card.balance_cents > 0
@@ -220,6 +222,7 @@ function PayDeposit({ dialog, onClose }: { dialog: Extract<QuoteDialog, { kind: 
               onClose();
             }}
             onCancel={onClose}
+            onBusy={setCharging}
           />
         ) : !problem && <div className="h-40 animate-pulse rounded-xl bg-app-surface-sunken" role="status" aria-label="Loading the payment form" />}
       </div>
