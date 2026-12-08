@@ -37,6 +37,8 @@ data class ChatQuoteDetail(
     val card: BusinessQuoteCardDto,
     val detail: BusinessQuoteDetailDto? = null,
     val error: String? = null,
+    /** How the last tap here went; the chat's own line would be behind the sheet. */
+    val notice: String? = null,
 )
 
 /** What a chat's quotes ask the screen to do, once. */
@@ -260,6 +262,7 @@ class ChatQuotesViewModel
         ) {
             if (quoteId in _busy.value) return
             _busy.update { it + quoteId }
+            _detail.update { it?.copy(notice = null) }
             viewModelScope.launch {
                 try {
                     work()
@@ -280,8 +283,13 @@ class ChatQuotesViewModel
             if (error is NetworkError.ClientError && error.bodyObject("card") == null) quotes.quote(quoteId)
         }
 
+        /** Said where the person is looking: in the full quote while it's open, else in the chat. */
         private suspend fun notice(message: String) {
-            _events.emit(ChatQuoteEvent.Notice(message))
+            if (_detail.value == null) {
+                _events.emit(ChatQuoteEvent.Notice(message))
+            } else {
+                _detail.update { it?.copy(notice = message) }
+            }
         }
 
         private companion object {
