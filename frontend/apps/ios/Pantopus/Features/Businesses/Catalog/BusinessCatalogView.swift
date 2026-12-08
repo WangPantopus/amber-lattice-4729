@@ -72,6 +72,7 @@ public struct BusinessCatalogView: View {
                 categories: viewModel.state.categories,
                 isSaving: viewModel.isMutating,
                 errorMessage: viewModel.mutationError,
+                businessId: viewModel.businessId,
                 onCancel: { editorTarget = nil },
                 onSave: { draft in
                     let ok: Bool = switch target {

@@ -57,6 +57,19 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
     public let rescheduleCutoffMin: Int?
     public let requiresApproval: Bool?
     public let questions: [EventTypeQuestionDTO]?
+    /// What is paid when booking, in the server's words (business Wave C); nil when nothing is.
+    public var payNowText: String?
+    public var payNowCents: Int?
+    /// What is left to pay after a deposit; nil when it is all paid now.
+    public var balanceText: String?
+    /// What cancelling gives back of it, in the server's words; nil when nothing is paid when booking.
+    public var refundText: String?
+    /// What is paid and when, in one line ("Pay after the visit").
+    public var payText: String?
+    /// Where it happens, in the server's words, for a business's service; nil or missing draws no place.
+    public var whereText: String?
+    /// The customer's address goes with the booking: it is done at theirs.
+    public var addressNeeded: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -77,6 +90,13 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
         case rescheduleCutoffMin = "reschedule_cutoff_min"
         case requiresApproval = "requires_approval"
         case questions
+        case payNowText = "pay_now_text"
+        case payNowCents = "pay_now_cents"
+        case balanceText = "balance_text"
+        case payText = "pay_text"
+        case refundText = "refund_text"
+        case whereText = "where_text"
+        case addressNeeded = "address_needed"
     }
 }
 
@@ -121,8 +141,11 @@ public struct PublicBookingCreateRequest: Encodable, Sendable {
     public var timezone: String?
     /// Dynamic intake answers keyed by question.
     public var answers: JSONValue?
+    /// Where they should come, when `address_needed`.
+    public var address: String?
 
     enum CodingKeys: String, CodingKey {
+        case address
         case startAt = "start_at"
         case durationMin = "duration_min"
         case name
@@ -139,8 +162,10 @@ public struct PublicBookingCreateRequest: Encodable, Sendable {
         durationMin: Int? = nil,
         phone: String? = nil,
         timezone: String? = nil,
-        answers: JSONValue? = nil
+        answers: JSONValue? = nil,
+        address: String? = nil
     ) {
+        self.address = address
         self.startAt = startAt
         self.name = name
         self.email = email
@@ -249,6 +274,23 @@ public struct ManageBookingResponse: Decodable, Sendable, Hashable {
     public let payment: ManagePayment?
     public let eventType: PublicEventTypeView?
     public let page: PublicPageView?
+    /// What was paid and what is left (business Wave C); nil when no money is involved.
+    public var money: BookingMoneyDTO?
+    /// Where it happens, in the server's words: the customer's own address only for the account that booked.
+    public var whereText: String?
+    /// The business it is with, for the account that booked to write to.
+    public var business: BookingBusinessDTO?
+
+    private enum CodingKeys: String, CodingKey {
+        case booking, actions, payment, eventType, page, money, business
+        case whereText = "where_text"
+    }
+
+    /// The host says yes to each of these, as it stood when it was booked.
+    public var asksApproval: Bool {
+        booking.policySnapshot?.dictValue?["requires_approval"]?.boolValue
+            ?? booking.requiresApproval ?? eventType?.requiresApproval ?? false
+    }
 }
 
 /// Envelope for the public reschedule / cancel / accept / decline mutations →

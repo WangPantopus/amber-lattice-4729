@@ -601,6 +601,10 @@ public struct ChatConversationView: View {
     @State private var canSendCard = false
     /// Invoices and requests: the send sheet, the toast, the cards' Pay.
     @State private var money = ChatMoneyPresenter()
+    /// Quotes: the quote sheet, the whole quote, the final bill.
+    @State private var quoting = ChatQuotePresenter()
+    /// "How was it?" under a paid bill.
+    @State private var reviewing = ChatReviewPresenter()
     @Environment(\.openMoneyInvoice) private var openMoneyInvoice
     /// Presentation mode — drives the AI chrome (avatar, welcome card,
     /// reply bubbles). Default `.dm`.
@@ -980,6 +984,8 @@ public struct ChatConversationView: View {
         }
         .refreshFailureToast($viewModel.actionFailure)
         .modifier(ChatMoneySheets(presenter: money, chat: viewModel, onLeave: leaveWithoutKeyboard))
+        .modifier(ChatReviewSheets(presenter: reviewing, target: viewModel.reviewTarget))
+        .modifier(ChatQuoteSheets(presenter: quoting, chat: viewModel, openInvoice: openMoneyCard, onLeave: leaveWithoutKeyboard))
         .accessibilityIdentifier("chatConversation")
     }
 
@@ -2165,6 +2171,7 @@ extension ChatConversationView {
         case let .broadcastReference(reference): reference.id
         case let .systemLine(line): line.id
         case let .moneyCard(card): card.id
+        case let .quoteCard(card): card.id
         case .dayDivider, .topicDivider: nil
         }
         if let messageId, acceptedIds.contains(messageId) {
@@ -2253,8 +2260,12 @@ extension ChatConversationView {
         guard let newLast, !viewModel.isViewingEarlierHistory else { return }
         let isNewRow = oldLast?.id != newLast.id
         let isOwnSend: Bool = {
-            guard isNewRow, case let .bubble(bubble) = newLast else { return false }
-            return bubble.side == .outgoing
+            guard isNewRow else { return false }
+            switch newLast {
+            case let .bubble(bubble): return bubble.side == .outgoing
+            case let .quoteCard(quote): return quote.side == .outgoing
+            default: return false
+            }
         }()
         guard isAtBottom || isOwnSend else { return }
         viewModel.isReadingLatest = true
@@ -2303,6 +2314,22 @@ extension ChatConversationView {
                     Task { await viewModel.moneyCardAction(action, invoiceId: invoiceId) }
                 }
             )
+            reviewStars(about: card.card.invoiceId)
+        case let .quoteCard(quote):
+            ChatQuoteCardView(
+                row: quote,
+                onOpen: { quoting.open(quote.card) },
+                onAction: { quoting.act($0, on: quote.card, chat: viewModel, openInvoice: openMoneyCard) }
+            )
+            // A quote can be reviewable on the business's page without its card asking.
+            if quote.card.actions.review { reviewStars(about: quote.card.id) }
+        }
+    }
+
+    @ViewBuilder
+    private func reviewStars(about id: String) -> some View {
+        if let ask = reviewing.ask(about: id) {
+            ChatReviewStars(ask: ask) { reviewing.write(ask, stars: $0) }
         }
     }
 
@@ -2442,6 +2469,10 @@ extension ChatConversationView {
         if let businessId = viewModel.actingBusinessId, let customer = viewModel.businessCustomer {
             Button("Send invoice") { money.startInvoice(businessId: businessId, customer: customer) }
                 .accessibilityIdentifier("chatAttach.sendInvoice")
+            if quoting.offersQuote {
+                Button("Send quote") { quoting.startQuote(businessId: businessId, customer: customer) }
+                    .accessibilityIdentifier("chatAttach.sendQuote")
+            }
         }
         // A one-to-one chat between two people: ask for money, or pay, for a named thing.
         if mode == .dm, planContext == nil, let people = viewModel.moneyPeople {

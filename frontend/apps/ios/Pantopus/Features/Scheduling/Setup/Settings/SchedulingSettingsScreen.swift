@@ -121,7 +121,8 @@ struct SchedulingSettingsScreen: View {
             ) { model.openAvailability() }
             // The policy editor is a paid surface; with paid scheduling off it only
             // says "coming soon", so the row is gated like the Payments group.
-            if model.paidEnabled {
+            // A business's customers get what each of its services says.
+            if model.paidEnabled, model.owner.businessIdValue == nil {
                 SettingsDivider()
                 SettingsRow(
                     label: "Cancellation policy",

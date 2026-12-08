@@ -36,12 +36,17 @@ final class MyBookingsViewModel {
     private let client: SchedulingClient
 
     private(set) var state: State = .loading
+    /// A bill waits to be paid: above both lists, wherever the visit is.
+    private(set) var toPay: [BookingDTO] = []
     private(set) var upcomingGroups: [BookingGroup] = []
     private(set) var pastGroups: [BookingGroup] = []
     var segment: Segment = .upcoming
     var toastMessage: String?
+    /// The row being opened.
+    private(set) var openingId: String?
     private var didLoad = false
-    private var isFetching = false
+    /// Counts the reads: only the latest is shown.
+    private var reads = 0
 
     init(
         push: @escaping @MainActor (SchedulingRoute) -> Void,
@@ -52,9 +57,18 @@ final class MyBookingsViewModel {
     }
 
     func load() async {
-        guard !didLoad else { return }
+        guard !didLoad else {
+            await reread()
+            return
+        }
         didLoad = true
         await fetch()
+    }
+
+    /// Back from a booking that may have been made, moved, cancelled or paid for.
+    func reread() async {
+        guard didLoad, state != .loading else { return }
+        await fetch(quietly: true)
     }
 
     func refresh() async {
@@ -68,10 +82,20 @@ final class MyBookingsViewModel {
         push(.inviteeLanding(slug: slug))
     }
 
-    /// The list has no manage token (only the confirmation email carries
-    /// it), so a row says where to manage the booking, as Android does.
-    func rowTapped() {
-        toastMessage = "Manage this booking from your confirmation email link."
+    /// Opens the booking in the manage screen. The list has no manage token,
+    /// so it is asked for when a row is tapped, one row at a time.
+    func rowTapped(_ booking: BookingDTO) async {
+        guard openingId == nil else { return }
+        openingId = booking.id
+        defer { openingId = nil }
+        do {
+            let answer: MyBookingManageResponse = try await client.request(ServiceBookingEndpoints.manageMine(bookingId: booking.id))
+            push(.inviteeManageBooking(token: answer.manageToken))
+        } catch let error as SchedulingError {
+            toastMessage = error.userMessage ?? "Couldn't open this booking. Try again."
+        } catch {
+            toastMessage = "Couldn't open this booking. Try again."
+        }
     }
 
     /// Whether the currently-selected segment has any rows.
@@ -82,17 +106,25 @@ final class MyBookingsViewModel {
         }
     }
 
-    private func fetch() async {
-        guard !isFetching else { return }
-        isFetching = true
-        defer { isFetching = false }
-        state = .loading
+    /// `quietly` keeps what is on screen while it reads, and when it can't.
+    private func fetch(quietly: Bool = false) async {
+        reads += 1
+        let read = reads
+        if !quietly { state = .loading }
         do {
             let response: BookingsResponse = try await client.request(SchedulingEndpoints.getMyBookings())
+            guard read == reads else { return }
             apply(response.bookings)
-        } catch let error as SchedulingError {
-            state = .error(message: error.userMessage ?? "We couldn't load your bookings.")
         } catch {
+            guard read == reads, !quietly else { return }
+            show(error)
+        }
+    }
+
+    private func show(_ error: any Error) {
+        if let error = error as? SchedulingError {
+            state = .error(message: error.userMessage ?? "We couldn't load your bookings.")
+        } else {
             state = .error(message: "We couldn't load your bookings.")
         }
     }
@@ -102,17 +134,19 @@ final class MyBookingsViewModel {
         var seen = Set<String>()
         let unique = bookings.filter { seen.insert($0.id).inserted }
 
+        toPay = unique.filter { $0.money?.payPlace != nil }
+        let rest = unique.filter { $0.money?.payPlace == nil }
         let now = Date()
-        let upcoming = unique
+        let upcoming = rest
             .filter { startDate($0).map { $0 >= now } ?? true }
             .sorted { (startDate($0) ?? .distantFuture) < (startDate($1) ?? .distantFuture) }
-        let past = unique
+        let past = rest
             .filter { startDate($0).map { $0 < now } ?? false }
             .sorted { (startDate($0) ?? .distantPast) > (startDate($1) ?? .distantPast) }
 
         upcomingGroups = groupUpcoming(upcoming, now: now)
         pastGroups = groupPast(past, now: now)
-        state = (upcomingGroups.isEmpty && pastGroups.isEmpty) ? .empty : .loaded
+        state = (toPay.isEmpty && upcomingGroups.isEmpty && pastGroups.isEmpty) ? .empty : .loaded
     }
 
     // MARK: - Grouping

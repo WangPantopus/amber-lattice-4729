@@ -1,0 +1,177 @@
+//
+//  QuoteBillSheet.swift
+//  Pantopus
+//
+//  "Send the final bill" from an accepted quote (business Wave C): what is
+//  left to pay, as the server filled it in, and one button. Another line,
+//  sales tax and a due date are one tap each.
+//
+
+import SwiftUI
+
+struct QuoteBillSheet: View {
+    @Bindable var viewModel: QuoteBillViewModel
+    /// The bill went out; the host closes the sheet and says so.
+    let onSent: @MainActor (BusinessQuoteCardDTO) -> Void
+    let onDismiss: @MainActor () -> Void
+    let onOpenPayouts: @MainActor () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(viewModel.card.title)
+                            .scaledFont(17, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                        if let customer = viewModel.card.customer?.displayName {
+                            Text("For \(customer)")
+                                .scaledFont(14)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    if !viewModel.payoutsReady {
+                        QuotePayoutsBanner(
+                            text: viewModel.preview?.payoutsText,
+                            identifier: "quoteBill",
+                            onOpenPayouts: onOpenPayouts
+                        )
+                    }
+                    bill
+                    additions
+                }
+                .padding(Spacing.s4)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Theme.Color.appBg)
+            .navigationTitle("Final bill")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel", action: onDismiss)
+                        .disabled(viewModel.isSending)
+                        .accessibilityIdentifier("quoteBill.cancel")
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                QuoteSendBar(
+                    title: "Send final bill",
+                    error: viewModel.sendError,
+                    isSending: viewModel.isSending,
+                    isEnabled: viewModel.preview != nil && viewModel.payoutsReady,
+                    identifier: "quoteBill"
+                ) {
+                    Keyboard.close()
+                    if let card = await viewModel.send() { onSent(card) }
+                }
+            }
+        }
+        .interactiveDismissDisabled(viewModel.isSending)
+        .presentationDragIndicator(.visible)
+        .accessibilityIdentifier("quoteBill")
+        .onChange(of: viewModel.previewInput, initial: true) { _, _ in viewModel.schedulePreview() }
+    }
+
+    // MARK: - The bill
+
+    @ViewBuilder private var bill: some View {
+        if let preview = viewModel.preview {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                ForEach(Array(preview.bill.lines.enumerated()), id: \.offset) { _, line in
+                    QuoteAmountRow(
+                        label: line.quantity > 1 ? "\(line.description) × \(line.quantity)" : line.description,
+                        text: line.totalText ?? ""
+                    )
+                }
+                Divider()
+                if let tax = preview.bill.taxText, preview.bill.taxCents > 0 {
+                    if let subtotal = preview.bill.subtotalText { QuoteAmountRow(label: "Subtotal", text: subtotal, isQuiet: true) }
+                    QuoteAmountRow(label: "Sales tax", text: tax, isQuiet: true)
+                }
+                if let total = preview.bill.totalText { QuoteAmountRow(label: "Total", text: total, isTotal: true) }
+                if let deposit = preview.bill.depositPaidText {
+                    Text("\(deposit) deposit paid, already taken off")
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .quotePanel()
+            .opacity(viewModel.isPreviewing ? 0.5 : 1)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("quoteBill.lines")
+            if let quote = preview.quote, !quote.lines.isEmpty {
+                SendQuoteBlock(quote: quote, identifier: "quoteBill")
+                    .opacity(viewModel.isPreviewing ? 0.5 : 1)
+            }
+        } else if let error = viewModel.previewError {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Text(error)
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                GhostButton(title: "Try again") { viewModel.schedulePreview() }
+                    .accessibilityIdentifier("quoteBill.retry")
+            }
+            .quotePanel()
+        } else {
+            Shimmer(height: 140, cornerRadius: Radii.lg)
+            Shimmer(height: 110, cornerRadius: Radii.lg)
+        }
+    }
+
+    // MARK: - What can be added
+
+    @ViewBuilder private var additions: some View {
+        ForEach($viewModel.extraLines) { $line in
+            QuoteLineFields(line: $line) { viewModel.removeLine(line.id) }
+        }
+        if viewModel.has(.tax) {
+            QuoteExtraSection(title: "Sales tax", identifier: "quoteBill.tax") { viewModel.remove(.tax) } content: {
+                PantopusTextField(
+                    "Sales tax",
+                    text: $viewModel.taxText,
+                    placeholder: "0.00",
+                    keyboardType: .decimalPad,
+                    identifier: "quoteBill.tax.text",
+                    leadingText: "$"
+                )
+            }
+        }
+        if viewModel.has(.dueDate) {
+            QuoteExtraSection(title: "Due date", identifier: "quoteBill.dueDate") { viewModel.remove(.dueDate) } content: {
+                QuotePickerRow(title: "Pay by") {
+                    DatePicker("Pay by", selection: $viewModel.dueDate, in: Date()..., displayedComponents: .date)
+                        .labelsHidden()
+                        .tint(Theme.Color.business)
+                        .accessibilityIdentifier("quoteBill.dueDate.date")
+                }
+            }
+        }
+        if viewModel.preview?.bill.tipsAvailable == true {
+            Toggle(isOn: Binding(get: { viewModel.tipsOn }, set: { viewModel.setTips($0) })) {
+                Text("Accept tips")
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+            }
+            .tint(Theme.Color.business)
+            .quotePanel()
+            .accessibilityIdentifier("quoteBill.tips")
+        }
+        ClaimChipFlow(spacing: Spacing.s2) {
+            if viewModel.extraLines.count < 10 {
+                QuoteAddChip(label: "Add a line", spoken: "Add a line", identifier: "quoteBill.addLine") { viewModel.addLine() }
+            }
+            ForEach(viewModel.offeredExtras) { extra in
+                QuoteAddChip(
+                    label: extra.label,
+                    spoken: extra == .tax ? "Add sales tax" : "Add a due date",
+                    identifier: "quoteBill.\(extra.rawValue)"
+                ) { viewModel.add(extra) }
+            }
+        }
+    }
+}

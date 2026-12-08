@@ -35,6 +35,7 @@ struct MyBookingsView: View {
         .navigationTitle("My bookings")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
+        .onBookingsChanged { await viewModel.reread() }
         .refreshable { await viewModel.refresh() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.myBookings")
@@ -64,6 +65,12 @@ struct MyBookingsView: View {
     private var loaded: some View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
+                if !viewModel.toPay.isEmpty {
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        EdgeOverline(text: "To pay", alert: true)
+                        ForEach(viewModel.toPay) { bookingRow($0, isToPay: true) }
+                    }
+                }
                 segmented
                 if showTagline {
                     Text("Everything you've booked, in one place.")
@@ -124,46 +131,54 @@ struct MyBookingsView: View {
         .accessibilityIdentifier("scheduling.myBookings.segment.\(title)")
     }
 
-    // swiftlint:disable:next function_body_length
-    private func bookingRow(_ booking: BookingDTO) -> some View {
-        let isPast = viewModel.segment == .past
+    private func bookingRow(_ booking: BookingDTO, isToPay: Bool = false) -> some View {
+        let isPast = viewModel.segment == .past && !isToPay
         let tz = booking.inviteeTimezone ?? SchedulingTime.deviceTimeZoneIdentifier
-        let isBalanceDue = isBalanceDueStatus(booking.status)
         let showBookAgain = isPast && !(booking.pageSlug ?? "").isEmpty
-        let showPayAffordance = isBalanceDue
 
         return VStack(spacing: 0) {
             // Main row content
-            HStack(spacing: 11) {
-                EdgePillarAvatar(name: booking.inviteeName, ownerType: booking.ownerType, size: 42)
-                VStack(alignment: .leading, spacing: 2) {
-                    // Design primary line is the event-type name. The lean
-                    // /my-bookings payload omits it, so we fall back to the
-                    // pillar label as the title (event name is deferredBackend).
-                    Text(titleLabel(booking.ownerType))
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundStyle(Theme.Color.appText)
-                        .tracking(-0.1)
-                        .lineLimit(1)
-                    // Design secondary line is "with {host} · {when}". The host
-                    // name is deferredBackend, so we render the {when} alone.
-                    Text(EdgeFormat.dayTime(booking.startAt, tz: tz) ?? "Time to be confirmed")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: Spacing.s2)
-                VStack(alignment: .trailing, spacing: 6) {
-                    statusPill(for: booking.status)
-                    if !showBookAgain && !showPayAffordance {
-                        Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
+            Button { Task { await viewModel.rowTapped(booking) } } label: {
+                HStack(spacing: 11) {
+                    EdgePillarAvatar(name: booking.withName ?? booking.inviteeName, ownerType: booking.ownerType, size: 42)
+                    VStack(alignment: .leading, spacing: 2) {
+                        // Design primary line is the event-type name. The lean
+                        // /my-bookings payload omits it, so we fall back to the
+                        // pillar label as the title (event name is deferredBackend).
+                        Text(booking.serviceName ?? booking.withName ?? titleLabel(booking.ownerType))
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundStyle(Theme.Color.appText)
+                            .tracking(-0.1)
+                            .lineLimit(1)
+                        // When, with whom (a business's booking names its business) and where: a line each, so that no
+                        // date breaks in two.
+                        ForEach([
+                            EdgeFormat.dayTime(booking.startAt, tz: tz) ?? "Time to be confirmed",
+                            booking.serviceName == nil ? nil : booking.withName.map { "with \($0)" },
+                            booking.whereText
+                        ].compactMap { $0 }, id: \.self) { line in
+                            Text(line)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: Spacing.s2)
+                    VStack(alignment: .trailing, spacing: 6) {
+                        statusPill(for: booking.status)
+                        if !showBookAgain && !isToPay {
+                            Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
+                        }
                     }
                 }
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 13)
+                .padding(.vertical, Spacing.s3)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, Spacing.s3)
-            .contentShape(Rectangle())
-            .onTapGesture { viewModel.rowTapped() }
+            .buttonStyle(.plain)
+            .opacity(viewModel.openingId == booking.id ? 0.5 : 1)
+            .accessibilityElement(children: .combine)
 
             // Past rows: Book again footer (design: my-bookings-frames.jsx:184-189)
             if showBookAgain {
@@ -190,35 +205,9 @@ struct MyBookingsView: View {
                 .padding(.vertical, Spacing.s2)
             }
 
-            // Needs-attention rows: Pay footer for balance-due bookings
-            // (design: my-bookings-frames.jsx:191-196)
-            // Balance amount is deferredBackend (not in lean payload); footer
-            // structure ships as designed, amount placeholder shown.
-            if showPayAffordance {
-                Rectangle()
-                    .fill(Theme.Color.appBorder)
-                    .frame(height: 1)
-                HStack {
-                    Text("Balance due at confirm")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.Color.warning)
-                    Spacer()
-                    Button {
-                        // deferredBackend: payment amount not in lean payload
-                    } label: {
-                        Text("Pay")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(Theme.Color.appTextInverse)
-                            .padding(.horizontal, 14)
-                            .frame(height: 28)
-                            .background(Theme.Color.primarySolid)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("scheduling.myBookings.pay.\(booking.id)")
-                }
-                .padding(.horizontal, 13)
-                .padding(.vertical, Spacing.s2)
+            // Pay footer (design: my-bookings-frames.jsx:191-196), in the server's words.
+            if isToPay, let money = booking.money {
+                BookingPayFooter(money: money, identifier: "scheduling.myBookings.pay.\(booking.id)")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -230,7 +219,7 @@ struct MyBookingsView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .edgeShadow(.sm)
         .opacity(isPast ? 0.66 : 1)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     /// Status pill with a local "Approve pending" label for the pending-approval
@@ -271,12 +260,6 @@ struct MyBookingsView: View {
         } else {
             SchedulingStatusPill(status: status)
         }
-    }
-
-    /// Whether a booking status signals a balance-due state.
-    private func isBalanceDueStatus(_ status: String) -> Bool {
-        let key = status.lowercased().replacingOccurrences(of: "-", with: "_")
-        return key == "balance_due"
     }
 
     /// Design primary-line fallback: the host pillar as a title until the

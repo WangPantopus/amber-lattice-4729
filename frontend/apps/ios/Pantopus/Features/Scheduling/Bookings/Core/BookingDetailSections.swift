@@ -27,10 +27,6 @@ extension BookingDetailView {
         case .noShow:
             // Design frame 5: "Marked no-show · <name> didn't attend" (user-x).
             banner(noShowBannerText, icon: .userX, tone: .error)
-        case .completed, .past:
-            // Design frame 3: blue "Send a follow-up" promo (sparkles), not a
-            // success "complete" line.
-            followUpPromoBanner
         default:
             EmptyView()
         }
@@ -47,38 +43,6 @@ extension BookingDetailView {
             return "Marked no-show · \(first) didn't attend"
         }
         return "Marked no-show · the invitee didn't attend"
-    }
-
-    /// Design frame 3 — blue `sparkles` promo above the past-booking dock.
-    var followUpPromoBanner: some View {
-        let first = (viewModel.booking?.inviteeName ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .split(separator: " ")
-            .first
-            .map(String.init)
-        let subject = first.flatMap { $0.isEmpty ? nil : $0 } ?? "them"
-        return HStack(alignment: .top, spacing: Spacing.s2) {
-            Icon(.sparkles, size: 16, color: Theme.Color.primaryInk)
-                .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Send a follow-up")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                Text("Thank \(subject) and offer a time to book again.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: Spacing.s0)
-        }
-        .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.primary50)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.primary200, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
 
     var refundLine: some View {
@@ -122,29 +86,36 @@ extension BookingDetailView {
                     }
                 }
                 Spacer(minLength: Spacing.s0)
-                // Design `AttendeeRow`: trailing 36×36 outlined `message-circle`
-                // icon button in the brand blue. Routes to the (deferred) message
-                // handler.
-                Button { viewModel.message() } label: {
-                    Icon(.messageCircle, size: 17, color: Theme.Color.primaryInk)
-                        .frame(width: 36, height: 36)
-                        .background(Theme.Color.appSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Message")
-                .accessibilityIdentifier("scheduling.bookingDetail.message")
+                if viewModel.canMessage { messageButton }
             }
         }
     }
 
+    /// Design `AttendeeRow`: trailing 36×36 outlined `message-circle` icon button in the brand blue.
+    private var messageButton: some View {
+        Button(action: openChat) {
+            Icon(.messageCircle, size: 17, color: Theme.Color.primaryInk)
+                .frame(width: 36, height: 36)
+                .background(Theme.Color.appSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .hitArea(horizontal: 4, vertical: 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Message")
+        .accessibilityIdentifier("scheduling.bookingDetail.message")
+    }
+
     @ViewBuilder
     var locationCard: some View {
-        if let label = locationLabel {
+        if let place = viewModel.detail?.whereText {
+            detailCard(overline: "Location", icon: .mapPin) {
+                infoRow(icon: .mapPin, value: place, sub: nil)
+            }
+        } else if let label = locationLabel, viewModel.makesOwnPlace {
             detailCard(overline: "Location", icon: locationIcon) {
                 infoRow(icon: locationIcon, value: label.title, sub: label.detail)
             }
@@ -153,24 +124,26 @@ extension BookingDetailView {
 
     @ViewBuilder
     func assignedMemberCard(_ booking: BookingDTO) -> some View {
-        if viewModel.canReassign, booking.hostUserId != nil {
+        if viewModel.canReassign, booking.hostUserId != nil, let name = viewModel.assignedName {
             detailCard(overline: "Assigned member", icon: .userRound) {
                 HStack(spacing: Spacing.s3) {
                     ZStack {
                         Circle().fill(viewModel.owner.theme.accentBg).frame(width: 30, height: 30)
                         Icon(.userRound, size: 15, color: viewModel.accent)
                     }
-                    Text("Team member")
+                    Text(name)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
                     Spacer()
-                    Button { viewModel.presentReschedule() } label: {
-                        Text("Reassign")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(viewModel.accent)
+                    if viewModel.may(\.reassign) {
+                        Button { viewModel.presentReschedule() } label: {
+                            Text("Reassign")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(viewModel.accent)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("scheduling.bookingDetail.reassign")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("scheduling.bookingDetail.reassign")
                 }
             }
         }

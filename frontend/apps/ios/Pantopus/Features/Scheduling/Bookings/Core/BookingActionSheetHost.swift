@@ -35,12 +35,14 @@ enum BookingActionSheet: Identifiable, Equatable {
 }
 
 /// Builds the right sheet for an `BookingActionSheet`, wiring its completion back
-/// to the parent (which refreshes + dismisses). E3's "propose another time"
-/// hands off to the reschedule sheet in propose mode via `onSwitchToReschedule`.
+/// to the parent (which refreshes + dismisses). E3's "Pick another time instead"
+/// hands off to the reschedule sheet via `onSwitchToReschedule`.
 struct BookingActionSheetView: View {
     let sheet: BookingActionSheet
     let owner: SchedulingOwner
     let eventName: String?
+    /// What cancelling gives back, when the server says.
+    var cancelText: String?
     let onCompleted: () async -> Void
     var onSwitchToReschedule: ((BookingDTO) -> Void)?
 
@@ -84,7 +86,7 @@ struct BookingActionSheetView: View {
         case let .cancel(booking):
             CancelRefundSheet(
                 viewModel: CancelRefundViewModel(
-                    owner: owner, booking: booking, eventName: eventName, actions: actions
+                    owner: owner, booking: booking, eventName: eventName, cancelText: cancelText, actions: actions
                 ),
                 onCompleted: onCompleted
             )

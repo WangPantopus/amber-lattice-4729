@@ -61,8 +61,13 @@ struct InviteeReviewConfirmView: View {
                 if viewModel.slotTakenActive { slotTakenBanner }
                 Group {
                     BookingSummaryCard(summary: viewModel.summary, showAnswers: true)
-                    if viewModel.showsPaidSurfaces { priceSection }
-                    refundLink
+                    if viewModel.showsPaidSurfaces {
+                        priceSection
+                    } else if let pay = viewModel.eventType?.payText {
+                        payLine(pay)
+                    }
+                    if viewModel.asksApproval { approvalLine }
+                    if viewModel.showsPaidSurfaces { refund }
                     // ApplyCreditRow: dashed-border tappable button (design Frames 1–5).
                     // Backend doesn't expose credit/promo data yet; rendered as a
                     // placeholder (no action) so the design structure is present.
@@ -82,7 +87,7 @@ struct InviteeReviewConfirmView: View {
     private var footer: some View {
         ConfirmFooter {
             if viewModel.state == .confirming {
-                ConfirmShimmerButton(label: "Confirming your booking")
+                ConfirmShimmerButton(label: viewModel.asksApproval ? "Sending your request" : "Confirming your booking")
             } else {
                 ConfirmPrimaryButton(
                     label: viewModel.ctaLabel,
@@ -106,6 +111,29 @@ struct InviteeReviewConfirmView: View {
     }
 
     // MARK: - Price block
+
+    /// Nothing is paid now: when it is, in the server's words.
+    private func payLine(_ text: String) -> some View {
+        noteLine(text, icon: .creditCard)
+            .accessibilityIdentifier("scheduling.inviteeReviewConfirm.pay")
+    }
+
+    private var approvalLine: some View {
+        noteLine("\(viewModel.page?.businessName ?? "The host") confirms each booking", icon: .clock)
+            .accessibilityIdentifier("scheduling.inviteeReviewConfirm.approval")
+    }
+
+    private func noteLine(_ text: String, icon: PantopusIcon) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(icon, size: 14, color: Theme.Color.appTextSecondary)
+                .accessibilityHidden(true)
+            Text(text)
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
     private var priceSection: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -136,10 +164,7 @@ struct InviteeReviewConfirmView: View {
     }
 
     private var totalsBox: some View {
-        let price = viewModel.eventType?.priceCents ?? 0
-        let deposit = viewModel.eventType?.depositCents ?? 0
-        let currency = viewModel.eventType?.currency
-        return VStack(spacing: Spacing.s0) {
+        VStack(spacing: Spacing.s0) {
             // Itemized fee rows (the lead line item is the priced event; fee/tax
             // breakdown rows are deferred — the model exposes no fee/tax fields).
             ForEach(Array(viewModel.priceRows.enumerated()), id: \.offset) { _, row in
@@ -150,21 +175,21 @@ struct InviteeReviewConfirmView: View {
                 .frame(height: 1)
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, 6)
-            if viewModel.isDeposit {
-                totalRow(title: "Due now", amount: ConfirmFormat.money(cents: deposit, currency: currency), hero: true)
+            if let balance = viewModel.balanceLabel {
+                totalRow(title: "Due now", amount: viewModel.dueNowLabel, hero: true)
                 HStack(alignment: .firstTextBaseline) {
                     Text("Balance at your visit")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     Spacer()
-                    Text(ConfirmFormat.money(cents: price - deposit, currency: currency))
+                    Text(balance)
                         .font(.system(size: 13, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.Color.appTextStrong)
                 }
                 .padding(.top, 6)
             } else {
-                totalRow(title: "Total", amount: ConfirmFormat.money(cents: price, currency: currency), hero: true)
+                totalRow(title: "Total", amount: viewModel.dueNowLabel, hero: true)
             }
         }
         .padding(.horizontal, 13)
@@ -210,7 +235,7 @@ struct InviteeReviewConfirmView: View {
         // Bold the "<amount> deposit" span, matching the JSX `DepositNote` <b>.
         (
             Text("You pay a ")
-                + Text("\(viewModel.depositAmountLabel) deposit").fontWeight(.bold).foregroundColor(Theme.Color.appTextStrong)
+                + Text("\(viewModel.dueNowLabel) deposit").fontWeight(.bold).foregroundColor(Theme.Color.appTextStrong)
                 + Text(" now. The rest is due at your visit.")
         )
         .font(.system(size: 11))
@@ -244,6 +269,17 @@ struct InviteeReviewConfirmView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.inviteeReviewConfirm.applyCredit")
+    }
+
+    /// What comes back on cancelling, where something is paid now: in the server's words at a business, and nothing else.
+    @ViewBuilder
+    private var refund: some View {
+        if let text = viewModel.eventType?.refundText {
+            noteLine(text, icon: .shieldCheck)
+                .accessibilityIdentifier("scheduling.inviteeReviewConfirm.refund")
+        } else if viewModel.page?.businessName == nil {
+            refundLink
+        }
     }
 
     private var refundLink: some View {
@@ -311,7 +347,7 @@ struct InviteeReviewConfirmView: View {
         ConfirmBanner(
             tone: .error,
             icon: .calendarX,
-            title: "This time was just taken",
+            title: viewModel.slotTakenTitle,
             message: viewModel.slotTakenBannerBody,
             linkLabel: "See other times"
         ) { viewModel.presentSlotTaken() }

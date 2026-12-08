@@ -219,6 +219,10 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
     /// Price sub-line ("per visit", "flat").
     public let unit: String?
     public let icon: PantopusIcon
+    /// "Ask for a quote" shows on it (business Wave C).
+    public let asksQuote: Bool
+    /// "Book" shows on it instead: a time can be picked online.
+    public let booking: BusinessServiceBooking?
 
     public init(
         id: String,
@@ -226,7 +230,9 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
         detail: String?,
         priceLabel: String,
         unit: String? = nil,
-        icon: PantopusIcon = .tag
+        icon: PantopusIcon = .tag,
+        asksQuote: Bool = false,
+        booking: BusinessServiceBooking? = nil
     ) {
         self.id = id
         self.name = name
@@ -234,6 +240,8 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
         self.priceLabel = priceLabel
         self.unit = unit
         self.icon = icon
+        self.asksQuote = asksQuote
+        self.booking = booking
     }
 }
 
@@ -300,6 +308,11 @@ public struct BusinessReviewCard: Sendable, Hashable, Identifiable {
     public let verified: Bool
     /// The business's published reply; `nil` until it answers.
     public internal(set) var ownerReply: String?
+    /// From someone who paid the business through Pantopus: the "Paid customer" mark.
+    public let paidCustomer: Bool
+    /// Who wrote it, for a report.
+    public let reviewerId: String?
+    public let photos: [PostMediaItem]
 
     public init(
         id: String,
@@ -309,8 +322,12 @@ public struct BusinessReviewCard: Sendable, Hashable, Identifiable {
         body: String,
         timestamp: String,
         verified: Bool = false,
-        ownerReply: String? = nil
+        ownerReply: String? = nil,
+        paidCustomer: Bool = false,
+        reviewerId: String? = nil,
+        photoURLs: [String]? = nil
     ) {
+        photos = PostMediaItem.items(urls: photoURLs ?? []).filter { $0.url.pathExtension.lowercased() != "pdf" }
         self.id = id
         self.reviewerName = reviewerName
         self.reviewerAvatarURL = reviewerAvatarURL
@@ -319,6 +336,8 @@ public struct BusinessReviewCard: Sendable, Hashable, Identifiable {
         self.timestamp = timestamp
         self.verified = verified
         self.ownerReply = ownerReply
+        self.paidCustomer = paidCustomer
+        self.reviewerId = reviewerId
     }
 }
 
@@ -337,9 +356,10 @@ public enum BusinessReviewsRead: Sendable, Hashable {
 
 // MARK: - Action dock
 
-/// The sticky bottom dock. Primary is always "Contact" (message); the
-/// secondary swaps between "Book" (open, established) and "Call"
-/// (newly-claimed / closed), with an optional closed note.
+/// The sticky bottom dock. Primary is "Ask for a quote" (business Wave C),
+/// with "Contact" (message) beside it, or "Contact" alone where no quote can
+/// be asked for; the secondary swaps between "Book" (open, established) and
+/// "Call" (newly-claimed / closed), with an optional closed note.
 public struct BusinessActionDock: Sendable, Hashable {
     public enum Secondary: Sendable, Hashable {
         case book
@@ -350,10 +370,12 @@ public struct BusinessActionDock: Sendable, Hashable {
     public let secondary: Secondary?
     /// Closed note ("Closed now — messages answered at 8 AM"); `nil` when open.
     public let note: String?
+    public let asksQuote: Bool
 
-    public init(secondary: Secondary?, note: String?) {
+    public init(secondary: Secondary?, note: String?, asksQuote: Bool = false) {
         self.secondary = secondary
         self.note = note
+        self.asksQuote = asksQuote
     }
 }
 

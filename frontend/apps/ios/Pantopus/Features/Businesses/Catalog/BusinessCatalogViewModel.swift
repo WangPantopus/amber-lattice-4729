@@ -35,7 +35,7 @@ public final class BusinessCatalogViewModel {
     private var pendingItemCreate: (body: BusinessCatalogItemRequest, id: String)?
     private var pendingCategoryCreate: (name: String, id: String)?
 
-    private let businessId: String
+    let businessId: String
     private let client: APIClient
     private let logger = Logger(label: "app.pantopus.ios.BusinessCatalog")
 

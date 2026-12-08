@@ -21,12 +21,14 @@ final class CancelRefundViewModel {
     let owner: SchedulingOwner
     let booking: BookingDTO
     let eventName: String?
+    /// What cancelling gives back, in the server's words (business Wave C). It stands in for the refund choices: a
+    /// business that cancels gives everything back.
+    let cancelText: String?
     private let actions: BookingActions
 
     var reason: CancelReason?
     var otherDetail = ""
     var note = ""
-    var notifyInvitee = true
 
     /// View-only refund-mode selector (E5 frames 2–4). The cancel endpoint takes
     /// no amount and the owner-side `BookingDTO` carries no price, so this drives
@@ -43,10 +45,11 @@ final class CancelRefundViewModel {
     private(set) var refundFailed = false
     var error: String?
 
-    init(owner: SchedulingOwner, booking: BookingDTO, eventName: String?, actions: BookingActions) {
+    init(owner: SchedulingOwner, booking: BookingDTO, eventName: String?, cancelText: String? = nil, actions: BookingActions) {
         self.owner = owner
         self.booking = booking
         self.eventName = eventName
+        self.cancelText = cancelText
         self.actions = actions
     }
 
@@ -64,7 +67,7 @@ final class CancelRefundViewModel {
     /// Whether to render the money/preset refund section (E5 frames 2–4). A
     /// credit booking takes the restore-credit switch instead.
     var showsRefundSection: Bool {
-        isPaid && !creditRedeemed
+        isPaid && !creditRedeemed && cancelText == nil
     }
 
     /// Non-refundable deposit (E5 frame 4) dims the whole refund section, disables
@@ -214,6 +217,13 @@ struct CancelRefundSheet: View {
                         Text(viewModel.subtitle)
                             .pantopusTextStyle(.caption)
                             .foregroundStyle(Theme.Color.appTextSecondary)
+                        if let cancelText = viewModel.cancelText {
+                            Text(cancelText)
+                                .scaledFont(14, weight: .semibold)
+                                .foregroundStyle(Theme.Color.appText)
+                                .padding(.top, Spacing.s1)
+                                .accessibilityIdentifier("scheduling.cancel.refundText")
+                        }
                     }
                     // Refund-failed banner sits directly under the header (E5 frame 7).
                     if viewModel.refundFailed, let error = viewModel.error { inlineError(error) }
@@ -225,7 +235,6 @@ struct CancelRefundSheet: View {
                     )
                     if viewModel.showsRefundSection { refundCard($viewModel.refundPreset) }
                     if viewModel.creditRedeemed { restoreCreditCard($viewModel.restoreCredit) }
-                    notifyRow($viewModel.notifyInvitee)
                     // Non-refund errors render inline at the foot of the form.
                     if !viewModel.refundFailed, let error = viewModel.error { inlineError(error) }
                 }
@@ -380,23 +389,6 @@ struct CancelRefundSheet: View {
         .accessibilityIdentifier("scheduling.cancel.restoreCredit")
     }
 
-    private func notifyRow(_ notify: Binding<Bool>) -> some View {
-        Toggle(isOn: notify) {
-            HStack(spacing: Spacing.s2) {
-                Icon(.bell, size: 17, color: Theme.Color.appTextStrong)
-                Text("Notify invitee")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-            }
-        }
-        .tint(viewModel.accent)
-        .padding(Spacing.s3)
-        .background(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-        )
-    }
-
     private var footer: some View {
         SheetCTAButton(
             title: viewModel.confirmTitle,
@@ -439,10 +431,12 @@ struct CancelRefundSheet: View {
         }
         return "The invitee has been notified."
     }
+}
 
+private extension CancelRefundSheet {
     // MARK: - Already cancelled (read-only)
 
-    private var terminalView: some View {
+    var terminalView: some View {
         terminalScaffold(
             icon: .circleSlash,
             iconTint: Theme.Color.appTextSecondary,
@@ -453,7 +447,7 @@ struct CancelRefundSheet: View {
         )
     }
 
-    private func terminalScaffold(
+    func terminalScaffold(
         icon: PantopusIcon,
         iconTint: Color,
         iconBg: Color,
@@ -503,7 +497,7 @@ struct CancelRefundSheet: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func inlineError(_ message: String) -> some View {
+    func inlineError(_ message: String) -> some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.alertCircle, size: 16, color: Theme.Color.error)
             Text(message)

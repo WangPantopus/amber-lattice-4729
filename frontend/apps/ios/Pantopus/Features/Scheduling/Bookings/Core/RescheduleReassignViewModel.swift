@@ -4,7 +4,7 @@
 //
 //  E4 Reschedule / Reassign (Stream I8) — the slot-picker view-model. Fetches
 //  host reschedule slots (`GET /bookings/:id/available-slots`, always passing
-//  `tz`), drives propose vs reschedule-now, recovers 409 SLOT_CONFLICT via the
+//  `tz`), moves the booking, recovers 409 SLOT_CONFLICT via the
 //  SlotTakenSheet, and surfaces PAST_DEADLINE / INVALID_HOST inline. The sheet
 //  view lives in `RescheduleReassignSheet.swift`.
 //
@@ -48,8 +48,6 @@ final class RescheduleReassignViewModel {
     private(set) var selectedDate: Date
     private(set) var selectedSlot: SlotDTO?
 
-    var mode: RescheduleMode = .propose
-    var notifyInvitee = true
     /// Reassign the booking to an available teammate (home/business). The named
     /// roster isn't in this stream's data (whos-free / team-availability return
     /// ids only, booking detail returns host_user_id only), so reassignment
@@ -64,7 +62,8 @@ final class RescheduleReassignViewModel {
 
     private(set) var submitting = false
     private(set) var succeeded = false
-    private(set) var proposalSent = false
+    /// The business's team by name, for "Assign to".
+    private var team: [AssignmentMember] = []
     var error: String?
 
     private(set) var conflictAlternatives: [SchedulingSlotAlternative] = []
@@ -106,6 +105,20 @@ final class RescheduleReassignViewModel {
         BookingsCalendar.slots(rangeSlots, on: selectedDate, tz: timezoneId)
     }
 
+    /// "December 2026"
+    var monthLabel: String {
+        let formatter = DateFormatter()
+        formatter.calendar = BookingsCalendar.calendar(tz: timezoneId)
+        formatter.timeZone = formatter.calendar.timeZone
+        formatter.locale = .current
+        formatter.setLocalizedDateFormatFromTemplate("MMMMyyyy")
+        return formatter.string(from: monthAnchor)
+    }
+
+    var canGoBackAMonth: Bool {
+        !BookingsCalendar.calendar(tz: timezoneId).isDate(monthAnchor, equalTo: Date(), toGranularity: .month)
+    }
+
     /// The horizontal weekday strip (JSX DayStrip): every day with at least one
     /// open slot in the visible range, soonest-first, with the selected flag.
     var dayStripEntries: [DayStripEntry] {
@@ -120,7 +133,7 @@ final class RescheduleReassignViewModel {
         dayFmt.calendar = cal
         dayFmt.timeZone = cal.timeZone
         dayFmt.dateFormat = "d"
-        return availableDays.sorted().map { day in
+        return daysOfMonth.map { day in
             DayStripEntry(
                 date: day,
                 weekday: weekdayFmt.string(from: day),
@@ -157,13 +170,6 @@ final class RescheduleReassignViewModel {
         selectedSlot.map { BookingsTime.headerWhen(startUTC: $0.start, endUTC: $0.end, tz: timezoneId) }
     }
 
-    /// Copy for the "Proposal sent" confirmation.
-    var proposalSentDetail: String {
-        let name = booking.inviteeName ?? "Your invitee"
-        let time = newTimeLabel ?? "the new time"
-        return "\(name) will get a push and a message to accept \(time)."
-    }
-
     /// Teammates free at the chosen slot (drives the reassign subtitle).
     var eligibleHostCount: Int {
         let hosts = selectedSlot?.eligibleHosts ?? []
@@ -177,20 +183,30 @@ final class RescheduleReassignViewModel {
     /// Android's `MemberOption` uses).
     var reassignCandidates: [ReassignCandidate] {
         let hosts = (selectedSlot?.eligibleHosts ?? []).filter { $0 != booking.hostUserId }
-        return hosts.map { ReassignCandidate(id: $0, initials: BookingsAvatar.initials(fromId: $0), label: "Member") }
+        return hosts.map { id in
+            guard let name = team.first(where: { $0.id == id })?.name else {
+                return ReassignCandidate(id: id, initials: BookingsAvatar.initials(fromId: id), label: "Member")
+            }
+            let first = name.split(separator: " ").first.map(String.init) ?? name
+            return ReassignCandidate(id: id, initials: BookingsAvatar.initials(from: name), label: first)
+        }
+    }
+
+    /// The team's names, when this person can read them.
+    func readTeam() async {
+        guard let businessId = owner.businessIdValue, team.isEmpty else { return }
+        team = await AssignmentLoader.members(businessId: businessId, client: .shared)
     }
 
     /// CTA copy. After a failed submit the design's error frame swaps the
     /// primary to "Try again" / `rotate-cw` (reschedule-frames.jsx FrameError);
-    /// otherwise it follows the apply mode.
+    /// otherwise it moves the booking.
     var ctaTitle: String {
-        if error != nil { return "Try again" }
-        return mode == .propose ? "Send proposal" : "Reschedule now"
+        error == nil ? "Reschedule" : "Try again"
     }
 
     var ctaIcon: PantopusIcon {
-        if error != nil { return .rotateCw }
-        return mode == .propose ? .send : .calendarCheck
+        error == nil ? .calendarCheck : .rotateCw
     }
 
     var canSubmit: Bool {
@@ -235,10 +251,12 @@ final class RescheduleReassignViewModel {
     func selectDate(_ date: Date) {
         selectedDate = date
         selectedSlot = nil
+        error = nil
     }
 
     func selectSlot(_ slot: SlotDTO) {
         selectedSlot = slot
+        error = nil
         if eligibleHostCount == 0 {
             reassign = false
             selectedReassignHostId = nil
@@ -312,14 +330,20 @@ final class RescheduleReassignViewModel {
         guard daySlots.isEmpty else { return }
         let cal = BookingsCalendar.calendar(tz: timezoneId)
         let todayStart = cal.startOfDay(for: Date())
-        if let first = availableDays.filter({ $0 >= todayStart }).min() { selectedDate = first }
+        if let first = daysOfMonth.first(where: { $0 >= todayStart }) { selectedDate = first }
+    }
+
+    /// The open days of the month on screen. The server's answer can start a day early.
+    private var daysOfMonth: [Date] {
+        let cal = BookingsCalendar.calendar(tz: timezoneId)
+        let days = availableDays.sorted()
+        let inMonth = days.filter { cal.isDate($0, equalTo: monthAnchor, toGranularity: .month) }
+        return inMonth.isEmpty ? days : inMonth
     }
 
     // MARK: - Submit
 
-    /// Returns whether the booking was rescheduled now (so the view can chain
-    /// `onCompleted`). A successful *proposal* returns `false` — the view re-renders
-    /// to the proposal-sent confirmation instead.
+    /// Returns whether the booking was moved (so the view can chain `onCompleted`).
     @discardableResult
     func submit() async -> Bool {
         guard let slot = selectedSlot else { return false }
@@ -327,13 +351,8 @@ final class RescheduleReassignViewModel {
         error = nil
         let host = reassignHostUserId(for: slot)
         do {
-            if mode == .propose {
-                _ = try await actions.proposeReschedule(id: booking.id, startAt: slot.start, hostUserId: host)
-                proposalSent = true
-            } else {
-                _ = try await actions.reschedule(id: booking.id, startAt: slot.start, hostUserId: host)
-                succeeded = true
-            }
+            _ = try await actions.reschedule(id: booking.id, startAt: slot.start, hostUserId: host)
+            succeeded = true
         } catch let scheduling as SchedulingError {
             handle(scheduling)
         } catch {
@@ -373,9 +392,9 @@ final class RescheduleReassignViewModel {
             showSlotTaken = true
         case let .conflict(code, message):
             switch code {
-            case "PAST_DEADLINE": error = "It's past the reschedule cutoff for this booking."
-            case "INVALID_HOST": error = "That teammate can't take this booking."
-            case "INVALID_TIME": error = "That time isn't open anymore — pick another."
+            case "PAST_DEADLINE": error = message ?? "It's past the reschedule cutoff for this booking."
+            case "INVALID_HOST": error = message ?? "That teammate can't take this booking."
+            case "INVALID_TIME": error = message ?? "That time isn't open anymore — pick another."
             default: error = message ?? "Couldn't save the new time — try again."
             }
         default:

@@ -176,7 +176,7 @@ enum BookingsTime {
         format(date, tz: tz) { fmt in
             fmt.locale = Locale(identifier: "en_US_POSIX")
             // 12-hour clock without the trailing AM/PM (shown once on the range end).
-            fmt.dateFormat = date.minute(in: tz) == 0 ? "h" : "h:mm"
+            fmt.dateFormat = "h:mm"
         }
     }
 
@@ -189,14 +189,6 @@ enum BookingsTime {
         fmt.timeZone = TimeZone(identifier: tz) ?? .current
         configure(fmt)
         return fmt.string(from: date)
-    }
-}
-
-private extension Date {
-    func minute(in tz: String) -> Int {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: tz) ?? .current
-        return cal.component(.minute, from: self)
     }
 }
 
@@ -348,20 +340,6 @@ enum RefundPreset: String, CaseIterable, Hashable {
         case .full: "Full"
         case .partial: "Partial"
         case .perPolicy: "Per policy"
-        }
-    }
-}
-
-/// E4 apply-mode segmented control (host only). "Propose" sends the new time for
-/// the invitee to accept; "Reschedule now" moves it immediately.
-enum RescheduleMode: String, CaseIterable, Hashable {
-    case propose
-    case now
-
-    var label: String {
-        switch self {
-        case .propose: "Propose to invitee"
-        case .now: "Reschedule now"
         }
     }
 }

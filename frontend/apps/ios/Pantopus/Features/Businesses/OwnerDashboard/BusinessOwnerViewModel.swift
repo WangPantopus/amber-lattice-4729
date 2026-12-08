@@ -447,7 +447,8 @@ extension BusinessOwnerViewModel {
             meta: meta,
             rating: dto.rating,
             body: dto.comment ?? "",
-            reply: nonEmpty(dto.ownerResponse)
+            reply: nonEmpty(dto.ownerResponse),
+            paidCustomer: dto.paidCustomer ?? false
         )
     }
 

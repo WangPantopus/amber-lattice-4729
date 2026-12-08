@@ -106,12 +106,15 @@ public final class ReportUserSheetViewModel {
     private let userId: String
     /// "Report this card": the card shared with admins with this report.
     private let mailId: String?
+    /// "Report this review": the review this person wrote.
+    private let reviewId: String?
     private let client: APIClient
     private let logger = Logger(label: "app.pantopus.ios.ReportUser")
 
-    init(userId: String, mailId: String? = nil, client: APIClient = .shared) {
+    init(userId: String, mailId: String? = nil, reviewId: String? = nil, client: APIClient = .shared) {
         self.userId = userId
         self.mailId = mailId
+        self.reviewId = reviewId
         self.client = client
     }
 
@@ -144,7 +147,8 @@ public final class ReportUserSheetViewModel {
         )
         do {
             _ = try await client.request(
-                UserReportsEndpoints.report(userId: userId, body: body),
+                reviewId.map { ReviewsEndpoints.report(reviewId: $0, body: body) }
+                    ?? UserReportsEndpoints.report(userId: userId, body: body),
                 as: EmptyResponse.self
             )
             state = .succeeded
@@ -168,7 +172,7 @@ public final class ReportUserSheetViewModel {
 
     private func friendlyMessage(for error: APIError) -> String {
         switch error {
-        case .notFound: "We couldn't find that user."
+        case .notFound: reviewId == nil ? "We couldn't find that user." : "That review isn't there any more."
         case .forbidden: "You don't have permission to do that."
         case .transport: "Check your connection and try again."
         default: "Couldn't submit your report."
@@ -196,6 +200,7 @@ public struct ReportUserSheet: View {
     private let handle: String?
     private let displayName: String
     private let card: ReportedCard?
+    private let isReview: Bool
     private let onClose: @MainActor () -> Void
     private let onSubmitted: @MainActor () -> Void
     @FocusState private var detailsFocused: Bool
@@ -205,13 +210,15 @@ public struct ReportUserSheet: View {
         handle: String?,
         displayName: String,
         card: ReportedCard? = nil,
+        reviewId: String? = nil,
         onClose: @escaping @MainActor () -> Void,
         onSubmitted: @escaping @MainActor () -> Void
     ) {
-        _viewModel = State(initialValue: ReportUserSheetViewModel(userId: userId, mailId: card?.mailId))
+        _viewModel = State(initialValue: ReportUserSheetViewModel(userId: userId, mailId: card?.mailId, reviewId: reviewId))
         self.handle = handle
         self.displayName = displayName
         self.card = card
+        isReview = reviewId != nil
         self.onClose = onClose
         self.onSubmitted = onSubmitted
     }
@@ -264,7 +271,7 @@ public struct ReportUserSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("reportUser_cardDisclosure")
         } else {
-            Text("Tell us why you're reporting this account. Our moderators review every report.")
+            Text("Tell us why you're reporting this \(isReview ? "review" : "account"). Our moderators review every report.")
                 .pantopusTextStyle(.small)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
@@ -272,6 +279,7 @@ public struct ReportUserSheet: View {
 
     private var titleText: String {
         if card != nil { return "Report this card" }
+        if isReview { return "Report this review" }
         if let handle, !handle.isEmpty { return "Report @\(handle)" }
         return "Report \(displayName)"
     }

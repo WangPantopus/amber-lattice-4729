@@ -91,10 +91,12 @@ enum ConfirmFormat {
 
 /// Maps the page `owner_type` wire string to the pillar display name.
 enum ConfirmPillar {
-    static func title(forOwnerType ownerType: String?) -> String {
+    /// Nil when the server doesn't say whose it is: a business's booking is never called Personal.
+    static func title(forOwnerType ownerType: String?) -> String? {
         switch (ownerType ?? "").lowercased() {
         case "home": "Home"
         case "business": "Business"
+        case "": nil
         default: "Personal"
         }
     }
@@ -134,6 +136,8 @@ struct InviteeBookingDraft: Hashable {
     /// Answers keyed by question id (falls back to the question label).
     var answers: [String: InviteeAnswer] = [:]
     var guests: [String] = []
+    /// Where they should come, for a service done at the customer's.
+    var address = ""
 
     var fullName: String {
         "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces)
@@ -464,51 +468,6 @@ struct ConfirmShimmerButton: View {
     }
 }
 
-/// Add-to-calendar cluster (Google / Apple / Outlook chips + Download .ics).
-/// All taps surface the Foundation `AddToCalendarSheet` (the real wiring).
-struct CalendarClusterView: View {
-    let accent: Color
-    let onAdd: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            ConfirmOverline("Add to your calendar")
-            HStack(spacing: Spacing.s2) {
-                ForEach(["Google", "Apple", "Outlook"], id: \.self) { name in
-                    Button(action: onAdd) {
-                        HStack(spacing: Spacing.s1) {
-                            Icon(.calendar, size: 13, strokeWidth: 2.1, color: accent)
-                            Text(name)
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(Theme.Color.appText)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 38)
-                        .background(Theme.Color.appSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radii.pill, style: .continuous)
-                                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Add to \(name) Calendar")
-                }
-            }
-            Button(action: onAdd) {
-                HStack(spacing: Spacing.s1) {
-                    Icon(.download, size: 13, strokeWidth: 2.1, color: Theme.Color.appTextSecondary)
-                    Text("Download .ics")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-            }
-            .buttonStyle(.plain)
-            .padding(.top, Spacing.s1)
-        }
-    }
-}
-
 // MARK: - Booking summary card (who / what / when / where)
 
 /// The data the read-only summary card renders. Optional rows are omitted when nil.
@@ -523,6 +482,7 @@ struct BookingSummary {
     var tzLabel: String?
     var locationTitle: String?
     var locationSub: String?
+    var locationIcon: PantopusIcon = .video
     var attendeePrimary: String?
     var attendeeSecondary: String?
     var answers: [(question: String, answer: String)] = []
@@ -629,7 +589,7 @@ struct BookingSummaryCard: View {
     }
 
     private func locationRow(_ title: String) -> some View {
-        summaryRow(icon: .video) {
+        summaryRow(icon: summary.locationIcon) {
             Text(title)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
@@ -701,9 +661,23 @@ struct BookingSummaryCard: View {
     }
 }
 
+// MARK: - Page helpers
+
+extension PublicPageView {
+    /// "Marlow & Co."; nil for a person's or a home's page, whose title is the page's own.
+    var businessName: String? {
+        ownerType?.lowercased() == "business" ? title : nil
+    }
+}
+
 // MARK: - Event-type helpers
 
 extension PublicEventTypeView {
+    /// False while money is asked for and this app takes none for bookings.
+    var isBookableHere: Bool {
+        SchedulingFeatureFlags.paidEnabled || (payNowText == nil && (payNowCents ?? 0) == 0)
+    }
+
     /// The booking duration in minutes (default → first listed → 30).
     var bookingDuration: Int {
         defaultDuration ?? durations?.first ?? 30
@@ -711,13 +685,8 @@ extension PublicEventTypeView {
 
     /// "30 min · with Maria Kessler" style sub-line for the D1 header.
     func durationLine(host: String?) -> String {
-        var parts = ["\(bookingDuration) min"]
+        var parts = [EdgeFormat.duration(bookingDuration)]
         if let host, !host.isEmpty { parts.append("with \(host)") }
         return parts.joined(separator: " · ")
-    }
-
-    /// Whether this event type is priced (gates the paid surfaces with the flag).
-    var isPriced: Bool {
-        (priceCents ?? 0) > 0
     }
 }

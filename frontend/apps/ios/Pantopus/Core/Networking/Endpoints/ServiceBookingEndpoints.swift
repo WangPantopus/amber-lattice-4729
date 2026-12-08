@@ -1,0 +1,48 @@
+//
+//  ServiceBookingEndpoints.swift
+//  Pantopus
+//
+//  Booking a business's service online (business Wave C, behind
+//  `public_scheduling`): the owner's switch, paying for a booking, and what
+//  the business does when the visit is over. Shapes in `ServiceBookingDTOs.swift`.
+//
+
+import Foundation
+
+public enum ServiceBookingEndpoints {
+    /// `GET /api/businesses/:businessId/catalog/items/:itemId/booking` — route `backend/routes/businesses.js`.
+    public static func booking(businessId: String, itemId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/booking")
+    }
+
+    /// `POST /api/businesses/:businessId/catalog/items/:itemId/booking` — route `backend/routes/businesses.js`.
+    public static func setBooking(businessId: String, itemId: String, body: ServiceBookingRequest) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/booking", body: body)
+    }
+
+    /// `POST /api/public/booking/:manageToken/confirm-payment` — route `backend/routes/schedulingPublic.js`. Safe to repeat.
+    public static func confirmPayment(manageToken: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/public/booking/\(Endpoint.pathSegment(manageToken))/confirm-payment")
+    }
+
+    /// `POST /api/scheduling/my-bookings/:bookingId/manage` → `{ manageToken }` — route `backend/routes/scheduling.js`: the
+    /// signed-in customer's own booking, on any device. Asked when a row is tapped; asking again answers the same token.
+    public static func manageMine(bookingId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/scheduling/my-bookings/\(bookingId)/manage")
+    }
+
+    /// `POST /api/scheduling/bookings/:bookingId/complete` — route `backend/routes/scheduling.js`: the visit is done.
+    public static func complete(bookingId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/scheduling/bookings/\(bookingId)/complete")
+    }
+
+    /// `POST /api/scheduling/bookings/:bookingId/collect-balance` — route `backend/routes/scheduling.js`: an ordinary
+    /// invoice for what's left. A second tap answers the same one.
+    public static func collectBalance(bookingId: String, clientRequestId: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/scheduling/bookings/\(bookingId)/collect-balance",
+            body: CollectBalanceRequest(clientRequestId: clientRequestId)
+        )
+    }
+}

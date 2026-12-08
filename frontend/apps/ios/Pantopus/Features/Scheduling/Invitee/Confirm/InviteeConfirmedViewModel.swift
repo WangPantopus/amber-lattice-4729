@@ -28,6 +28,7 @@ final class InviteeConfirmedViewModel {
     private(set) var response: ManageBookingResponse?
 
     private var didLoad = false
+    @ObservationIgnored private var isReading = false
 
     init(
         manageToken: String,
@@ -62,12 +63,58 @@ final class InviteeConfirmedViewModel {
     }
 
     /// Pending host approval → info hero + timeline; else success hero.
+    /// Only what the server says now: a booking that asked for approval and has it isn't pending.
     var isPending: Bool {
-        (booking?.status.lowercased() == "pending") || (booking?.requiresApproval ?? false)
+        booking?.status.lowercased() == "pending"
+    }
+
+    /// Let go, cancelled or turned down while this screen was on its way.
+    var isOff: Bool {
+        ["cancelled", "declined"].contains(booking?.status.lowercased() ?? "")
+    }
+
+    /// How the booking stands, only as the server says it: never booked before it does.
+    enum Stage: Equatable {
+        case booked
+        /// The host has to say yes.
+        case requested
+        /// Nobody has to do anything: a payment is on its way.
+        case paying
+        case off
+    }
+
+    var stage: Stage {
+        if isOff { return .off }
+        guard isPending else { return .booked }
+        return response?.asksApproval != true && response?.money != nil ? .paying : .requested
     }
 
     var heroTitle: String {
-        isPending ? "Request sent" : "You're booked"
+        switch stage {
+        case .booked: "You're booked"
+        case .requested: "Request sent"
+        case .paying: "Almost there"
+        case .off: "This isn't booked"
+        }
+    }
+
+    /// The money in the server's one line. While a payment is on its way that line is a step behind, so it waits.
+    var money: BookingMoneyDTO? {
+        stage == .paying ? nil : response?.money
+    }
+
+    var celebrates: Bool {
+        stage == .booked || stage == .requested
+    }
+
+    /// A business's customers write to it in its chat, not on its booking page.
+    var canMessageHost: Bool {
+        stage == .requested && page?.ownerType?.lowercased() != "business"
+    }
+
+    /// Someone signed in is told in the app; a booking's emails go only to guests with no account.
+    var isEmailed: Bool {
+        !BookingPlace.isSignedIn
     }
 
     /// The success-hero variant, derived from the payment shape. Each carries its
@@ -84,18 +131,25 @@ final class InviteeConfirmedViewModel {
     }
 
     var heroBody: String {
-        if isPending {
-            return "The host reviews each request before it's confirmed. We'll email you the moment it's set."
+        switch stage {
+        case .off:
+            return "The time was let go. Pick a time again if you still want one."
+        case .paying:
+            return "We're waiting to hear that your payment went through. This can take a moment."
+        case .requested:
+            return "\(page?.businessName ?? "The host") confirms each booking. "
+                + (isEmailed ? "We'll email you the moment it's set." : "We'll let you know the moment it's set.")
+        case .booked:
+            if variant == .deposit { return "Your deposit is in. The rest is due when you arrive." }
+            return isEmailed ? emailedBody : "It's in My bookings."
         }
+    }
+
+    private var emailedBody: String {
         switch variant {
-        case .deposit:
-            return "Your deposit is in. The rest is due when you arrive."
-        case .paid:
-            return "We've sent the details and receipt to your email."
-        case .sending:
-            return "We're sending the details to your email."
-        case .free:
-            return "We've sent the details to your email."
+        case .paid: "We've sent the details and receipt to your email."
+        case .sending: "We're sending the details to your email."
+        case .deposit, .free: "We've sent the details to your email."
         }
     }
 
@@ -111,9 +165,12 @@ final class InviteeConfirmedViewModel {
             SchedulingTime.parseUTC(start).map { endISO(for: $0, durationMin: duration) }
         }
         let tz = bookingTz
-        let location = DiscoveryLocation.label(
+        let place = BookingPlace.line(
+            whereText: response?.whereText,
+            ownerType: page?.ownerType,
             mode: eventType?.locationMode ?? booking?.locationMode,
-            detail: eventType?.locationDetail ?? booking?.locationDetail
+            detail: eventType?.locationDetail ?? booking?.locationDetail,
+            usualSub: isEmailed ? "Join link is in your email and calendar invite." : nil
         )
         return BookingSummary(
             initials: ConfirmFormat.initials(from: page?.title),
@@ -124,10 +181,9 @@ final class InviteeConfirmedViewModel {
             pillarTitle: nil,
             dateLine: booking?.startAt.map { ConfirmFormat.dayAndTime(startUTC: $0, endUTC: endAtISO, tz: tz) },
             tzLabel: ConfirmFormat.tzChipLabel(tz: tz),
-            locationTitle: location ?? "Details to follow",
-            locationSub: isPending
-                ? "Join link is sent once the host confirms."
-                : (location == nil ? nil : "Join link is in your email and calendar invite.")
+            locationTitle: place.title,
+            locationSub: isPending && place.sub != nil ? "Join link is sent once the host confirms." : place.sub,
+            locationIcon: place.icon
         )
     }
 
@@ -141,9 +197,14 @@ final class InviteeConfirmedViewModel {
         return "\(name) · \(ConfirmFormat.dayAndTime(startUTC: start, endUTC: booking?.endAt, tz: bookingTz))"
     }
 
-    /// Receipt capsule shown only for paid bookings when the flag is on.
+    var calendarEvent: BookingCalendarEvent? {
+        BookingCalendarEvent(response, manageToken: manageToken, recap: eventRecap)
+    }
+
+    /// Receipt capsule shown only for paid bookings when the flag is on. Where the server words the money itself
+    /// (`money`), that line is drawn instead; one that isn't booked has no receipt.
     var showsReceipt: Bool {
-        SchedulingFeatureFlags.paidEnabled && (payment?.amountTotal ?? 0) > 0
+        SchedulingFeatureFlags.paidEnabled && (payment?.amountTotal ?? 0) > 0 && response?.money == nil && !isOff
     }
 
     var receiptAmount: String? {
@@ -209,11 +270,32 @@ final class InviteeConfirmedViewModel {
         await fetch()
     }
 
+    /// Reads the booking again, keeping what is on screen; one that can't be read changes nothing.
+    func readAgain() async {
+        guard state == .loaded, !isReading else { return }
+        isReading = true
+        defer { isReading = false }
+        let now: ManageBookingResponse? = try? await client.request(
+            SchedulingPublicEndpoints.manage(token: manageToken, signedIn: BookingPlace.isSignedIn)
+        )
+        if let now { response = now }
+    }
+
+    /// While a payment is on its way: looks 2, 5 and 10 seconds later.
+    func waitForPayment() async {
+        for pause in [2, 3, 5] {
+            guard stage == .paying else { return }
+            try? await Task.sleep(for: .seconds(pause))
+            guard !Task.isCancelled else { return }
+            await readAgain()
+        }
+    }
+
     private func fetch() async {
         state = .loading
         do {
             let response: ManageBookingResponse = try await client.request(
-                SchedulingPublicEndpoints.manage(token: manageToken)
+                SchedulingPublicEndpoints.manage(token: manageToken, signedIn: BookingPlace.isSignedIn)
             )
             self.response = response
             state = .loaded

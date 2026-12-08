@@ -4,19 +4,15 @@
 //
 //  C5 Booking Landing / Booker Profile (Stream I5). Public, full-screen invitee
 //  landing built to the Calendarly design: a host-pillar gradient banner with an
-//  overlapping avatar + verified check + share action, a pillar-colored headline,
-//  an "Open in app" banner, a "Book a time" event-type list, and a
-//  view-profile / Powered-by footer. Renders loading / loaded / paused / empty /
-//  error, wrapped in the offline banner. Tapping an event type hands off to C6.
+//  overlapping avatar, a pillar-colored headline and a "Book a time" event-type
+//  list. Renders loading / loaded / paused / empty / error, wrapped in the offline
+//  banner. Tapping an event type hands off to C6.
 //
-
-// swiftlint:disable type_body_length
 
 import SwiftUI
 
 struct BookingLandingView: View {
     @State private var viewModel: BookingLandingViewModel
-    @State private var openInAppDismissed = false
     @Environment(\.dismiss) private var dismiss
 
     init(viewModel: BookingLandingViewModel) {
@@ -39,14 +35,11 @@ struct BookingLandingView: View {
         case .loading:
             loadingScroll
         case let .loaded(view):
-            landing(view.page) {
-                if view.eventTypes.count > 1, !openInAppDismissed { openInAppBanner }
-                eventTypeSection(view.eventTypes, single: view.eventTypes.count == 1)
-            }
+            landing(view.page) { eventTypeSection(view.eventTypes) }
         case let .paused(view):
             landing(view.page) { pausedCard(hostFirstName(view.page)) }
         case let .empty(view):
-            landing(view.page) { emptyCard(hostFirstName(view.page)) }
+            landing(view.page) { emptyCard }
         case let .error(message):
             errorScroll(message)
         }
@@ -62,10 +55,10 @@ struct BookingLandingView: View {
                 VStack(spacing: Spacing.s3) {
                     headerCard(page, ownerType: ownerType)
                     middle()
-                    footer(hostFirstName(page))
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, -34) // overlap the banner
+                .padding(.bottom, Spacing.s6)
             }
         }
         .ignoresSafeArea(edges: .top)
@@ -96,7 +89,6 @@ struct BookingLandingView: View {
                 .offset(y: -36)
                 .padding(.bottom, -28)
                 Spacer(minLength: Spacing.s0)
-                shareButton
             }
             Text(page.title ?? "Booking")
                 .font(.system(size: 18, weight: .bold))
@@ -121,71 +113,13 @@ struct BookingLandingView: View {
         .background(card())
     }
 
-    private var shareButton: some View {
-        Button {} label: {
-            Icon(.share, size: 15, color: Theme.Color.appTextStrong)
-                .frame(width: 32, height: 32)
-                .background(Theme.Color.appSurface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                        .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Share")
-    }
-
-    // MARK: - Open-in-app banner
-
-    private var openInAppBanner: some View {
-        HStack(spacing: Spacing.s2) {
-            Icon(.smartphone, size: 16, color: Theme.Color.primaryInk)
-                .frame(width: 30, height: 30)
-                .background(Theme.Color.appSurface)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            Text("Get a faster booking experience")
-                .pantopusTextStyle(.caption)
-                .fontWeight(.bold)
-                .foregroundStyle(Theme.Color.appText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button {} label: {
-                Text("Open")
-                    .pantopusTextStyle(.caption)
-                    .fontWeight(.bold)
-                    .foregroundStyle(Theme.Color.appTextInverse)
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.vertical, Spacing.s2)
-                    .background(Theme.Color.primarySolid)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            Button { openInAppDismissed = true } label: {
-                Icon(.x, size: 14, color: Theme.Color.appTextMuted)
-                    .frame(width: 22, height: 22)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss")
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, Spacing.s2)
-        .background(Theme.Color.primary50)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.primary100, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-    }
-
     // MARK: - Event-type list
 
-    private func eventTypeSection(_ eventTypes: [PublicEventTypeView], single: Bool) -> some View {
+    private func eventTypeSection(_ eventTypes: [PublicEventTypeView]) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             sectionLabel("Book a time")
             ForEach(eventTypes) { eventType in
                 EventTypeCardRow(eventType: eventType) { viewModel.selectEventType(eventType) }
-            }
-            if single {
-                inlineNote("Going straight to pick a time.")
             }
         }
     }
@@ -195,25 +129,6 @@ struct BookingLandingView: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .padding(.horizontal, Spacing.s1)
             .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func inlineNote(_ text: String) -> some View {
-        HStack(spacing: Spacing.s2) {
-            Icon(.arrowRightCircle, size: 14, color: Theme.Color.primaryInk)
-            Text(text)
-                .pantopusTextStyle(.caption)
-                .fontWeight(.semibold)
-                .foregroundStyle(Theme.Color.primary700)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.primary50)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.primary100, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
 
     // MARK: - Calm state cards (paused / empty)
@@ -226,43 +141,14 @@ struct BookingLandingView: View {
         )
     }
 
-    private func emptyCard(_ firstName: String) -> some View {
+    private var emptyCard: some View {
         DiscoveryNotice(
             icon: .calendarOff,
-            title: "No times are set up yet",
-            message: "\(firstName) hasn't added any availability. Check back soon.",
+            title: "Nothing to book right now",
+            message: "Check back soon.",
             dashed: true,
             iconRounded: true
         )
-    }
-
-    // MARK: - Footer
-
-    private func footer(_ firstName: String) -> some View {
-        VStack(spacing: Spacing.s3) {
-            if !firstName.isEmpty {
-                Button {} label: {
-                    HStack(spacing: Spacing.s1) {
-                        Text("View \(firstName)'s profile")
-                            .pantopusTextStyle(.caption)
-                            .fontWeight(.bold)
-                            .foregroundStyle(Theme.Color.primaryInk)
-                        Icon(.arrowUpRight, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryInk)
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-            HStack(spacing: Spacing.s1) {
-                Icon(.calendarClock, size: 12, color: Theme.Color.appTextMuted)
-                Text("Powered by Pantopus")
-                    .pantopusTextStyle(.caption)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Theme.Color.appTextMuted)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, Spacing.s5)
-        .padding(.bottom, Spacing.s6)
     }
 
     // MARK: - Loading + error
@@ -398,17 +284,22 @@ struct EventTypeCardRow: View {
     let action: () -> Void
 
     private var durationLabel: String? {
-        (eventType.defaultDuration ?? eventType.durations?.first).map { "\($0) min" }
+        (eventType.defaultDuration ?? eventType.durations?.first).map(EdgeFormat.duration)
     }
 
+    /// A business's service says where in the server's words.
     private var locationLabel: String? {
-        DiscoveryLocation.label(mode: eventType.locationMode, detail: eventType.locationDetail)
+        eventType.whereText ?? DiscoveryLocation.label(mode: eventType.locationMode, detail: eventType.locationDetail)
+    }
+
+    private var icon: PantopusIcon {
+        eventType.whereText == nil ? DiscoveryLocation.icon(mode: eventType.locationMode) : .mapPin
     }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Spacing.s3) {
-                Icon(DiscoveryLocation.icon(mode: eventType.locationMode), size: 18, color: Theme.Color.appTextStrong)
+                Icon(icon, size: 18, color: Theme.Color.appTextStrong)
                     .frame(width: 38, height: 38)
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
@@ -427,9 +318,13 @@ struct EventTypeCardRow: View {
                                     .foregroundStyle(Theme.Color.appTextSecondary)
                             }
                         }
-                        if let locationLabel {
-                            modeChip(locationLabel, icon: DiscoveryLocation.icon(mode: eventType.locationMode))
-                        }
+                        if eventType.whereText == nil, let locationLabel { modeChip(locationLabel, icon: icon) }
+                    }
+                    ForEach([eventType.whereText, eventType.payText].compactMap { $0 }, id: \.self) { line in
+                        Text(line)
+                            .pantopusTextStyle(.caption)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 Spacer(minLength: Spacing.s2)
@@ -449,7 +344,9 @@ struct EventTypeCardRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel([eventType.name, durationLabel, locationLabel].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(
+            [eventType.name, durationLabel, locationLabel, eventType.payText].compactMap { $0 }.joined(separator: ", ")
+        )
         .accessibilityIdentifier("scheduling.bookingLanding.eventType")
     }
 
