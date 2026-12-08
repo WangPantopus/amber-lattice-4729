@@ -11,7 +11,7 @@ const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const { businessTimeZone, money, payerShortName, readByIds } = require('../businessMoney/shared');
-const { MIN_CARD_CENTS, backText, cancelRefundCents, cancellationPayment } = require('./schedulingPaymentsService');
+const { MIN_CARD_CENTS, backText, cancelRefundCents, cancellationPayment, payoutAfter } = require('./schedulingPaymentsService');
 const { schedulingOn } = require('./schedulingShared');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
@@ -548,17 +548,34 @@ async function tellMoneyPeople(booking, { key, who: whoId = booking.invitee_user
   })));
 }
 
+const isAhead = (booking) => ['pending', 'confirmed'].includes(booking.status) && Date.parse(booking.end_at) > Date.now();
+
 /**
- * How the rest of a deposit's price is priced when it is paid: as the booking was, for who brought the guest then.
- * Otherwise a small deposit would buy the rest an invoice's lower rate. Null for any other invoice, a booking's with
- * nothing paid online included: that one costs what the same invoice sent by hand would. Every invoice paid asks this, so
- * it never stops one: while scheduling is off nothing is read, and what can't be read is priced as any other invoice.
+ * How a booking's bill is sold when it is paid; null for any other invoice.
+ *  - The rest of a deposit's price is priced as the booking was, for who brought the guest then (soldType, basis).
+ *    Otherwise a small deposit would buy the rest an invoice's lower rate. With nothing paid online there is neither: it
+ *    costs what the same invoice sent by hand would.
+ *  - Paid before the visit, it is paid out when a deposit is (payoutAfter), so that until then it can be given back.
+ * Every invoice and pay-link paid asks this, so it never stops one: while scheduling is off nothing is read, and one whose
+ * booking can't be read is sold as any other.
+ * @returns {Promise<{ soldType?: string, basis?: string|null, payoutAfter: string|null }|null>}
  */
 async function saleOfBill(invoiceId) {
   if (!schedulingOn()) return null;
-  const { data, error } = await supabaseAdmin.from('Booking').select('id, payment:payment_id(fee_basis)').eq('balance_invoice_id', invoiceId).maybeSingle();
-  if (error) logger.warn('[bookingMoney] bill priced as an invoice: its booking is unread', { invoiceId, error: error.message });
-  return data?.payment ? { soldType: 'booking', basis: data.payment.fee_basis || null } : null;
+  const { data, error } = await supabaseAdmin.from('Booking').select('id, status, start_at, end_at, payment:payment_id(fee_basis)')
+    .eq('balance_invoice_id', invoiceId).maybeSingle();
+  if (error) logger.warn('[bookingMoney] bill sold as an invoice: its booking is unread', { invoiceId, error: error.message });
+  if (!data) return null;
+  return { ...(data.payment ? { soldType: 'booking', basis: data.payment.fee_basis || null } : {}), payoutAfter: isAhead(data) ? payoutAfter(data) : null };
+}
+
+/** When what a business is about to ask for one of its bookings is paid out, in words; null when as any invoice is. */
+async function billPayoutText(businessId, bookingId) {
+  if (!schedulingOn()) return null;
+  const { data, error } = await supabaseAdmin.from('Booking').select('status, end_at')
+    .eq('id', bookingId).eq('owner_type', 'business').eq('owner_id', businessId).maybeSingle();
+  if (error) throw error;
+  return data && isAhead(data) ? "Paid out 48 hours after the visit, or after they pay if that's later." : null;
 }
 
 /** A visit is over with something left to pay: whoever handles the business's money hears once. Never fails the visit. */
@@ -579,4 +596,4 @@ async function remindToCollect(booking) {
 }
 
 module.exports = { CHECKOUT_HOLD_MS, payUntilMs, moneyFor, moneyShown, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance,
-  ifCancelled, cancelOutcome, settleBillOnCancel, sweepCancelledBills, saleOfBill, remindToCollect };
+  ifCancelled, cancelOutcome, settleBillOnCancel, sweepCancelledBills, saleOfBill, billPayoutText, remindToCollect };

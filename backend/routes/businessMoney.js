@@ -380,6 +380,7 @@ async function tipsAndTax(req, res, subtotal) {
 const quoteSchema = Joi.object({
   recipient_user_id: Joi.string().uuid().allow(null).optional(),
   gig_id: Joi.string().uuid().allow(null).optional(),
+  booking_id: Joi.string().uuid().allow(null).optional(), // the booking this would be the bill of
   line_items: Joi.array().items(Joi.object({
     description: Joi.string().max(255).allow('').optional(),
     amount_cents: Joi.number().integer().min(0).required(),
@@ -406,8 +407,11 @@ router.post('/:businessId/invoices/quote', verifyToken, validate(quoteSchema), a
       shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, lead: Boolean(req.body.gig_id) }),
       shared.payoutAccountReady(businessId).then(Boolean),
     ]);
-    const quote = await senderQuote.senderQuote({ payeeUserId: businessId, amountCents: subtotal, taxCents, basis });
-    res.json({ quote: { ...quote, payouts_ready: ready, payouts_text: ready ? null : 'Set up payouts first.' } });
+    const [quote, bookingText] = await Promise.all([
+      senderQuote.senderQuote({ payeeUserId: businessId, amountCents: subtotal, taxCents, basis }),
+      req.body.booking_id ? require('../services/scheduling/bookingMoney').billPayoutText(businessId, req.body.booking_id) : null,
+    ]);
+    res.json({ quote: { ...quote, payout_text: bookingText || quote.payout_text, payouts_ready: ready, payouts_text: ready ? null : 'Set up payouts first.' } });
   } catch (err) {
     sendError(res, err, 'Failed to price this invoice', 'Invoice sender quote error');
   }

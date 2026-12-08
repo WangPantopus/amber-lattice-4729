@@ -288,8 +288,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   // never handed back by Stripe's idempotency for the next try, while two identical taps at once still share one.
   const [{ count: attempts, error: attemptsError }, booked] = await Promise.all([
     supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }).eq('payer_id', viewer.id).eq('metadata->>invoice_id', invoice.id),
-    // The bill for what a booking's deposit left (Wave C) is one sale with it: priced as a booking, for who brought them then.
-    way === 'invoice' && !invoice.quote_id ? require('../scheduling/bookingMoney').saleOfBill(invoice.id) : null,
+    // A booking's bill (Wave C) is one sale with it: priced with its deposit, and paid out with it when it's paid before the visit.
+    ['invoice', 'pay_link'].includes(way) && !invoice.quote_id ? require('../scheduling/bookingMoney').saleOfBill(invoice.id) : null,
   ]);
   if (attemptsError) throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
   const saleBasis = booked?.basis || basis;
@@ -310,7 +310,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     description: (person ? `Payment to ${businessName} via Pantopus` : `${businessName} via Pantopus`).slice(0, 200),
     statementDescriptorSuffix: suffix,
     idempotencyKey: `invoice-pay:${invoice.id}:${viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}`,
-    sale: { soldType: booked?.soldType || soldTypeOf(invoice), soldId: invoice.id, basis: saleBasis, tipCents: tip, taxCents: priced.tax_cents },
+    sale: { soldType: booked?.soldType || soldTypeOf(invoice), soldId: invoice.id, basis: saleBasis, tipCents: tip, taxCents: priced.tax_cents,
+      payoutAfter: booked?.payoutAfter || null },
   });
   if (!made?.success) throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
 
@@ -713,9 +714,11 @@ async function notifyPaid(invoice, payment) {
   const base = payment.amount_total - tip;
   const title = tip > 0 ? `${who} paid ${shared.money(base)} + ${shared.money(tip)} tip` : `${who} paid ${shared.money(payment.amount_total)}`;
   const toBusiness = payment.payee_id === invoice.business_user_id;
-  const body = toBusiness
-    ? `${wayOf(invoice) === 'counter_qr' ? 'At your counter. ' : ''}It reaches your payout account after a 48-hour review.`
-    : 'It reaches your wallet after a 48-hour review.';
+  // Paid before a visit, it waits for it.
+  const waits = Date.parse(payment.payout_after) > Date.parse(payment.cooling_off_ends_at || payment.captured_at);
+  const when = waits ? `after ${shared.dayText(payment.payout_after, await shared.businessTimeZone(invoice.business_user_id))}, 48 hours after the visit`
+    : 'after a 48-hour review';
+  const body = `${toBusiness && wayOf(invoice) === 'counter_qr' ? 'At your counter. ' : ''}It reaches your ${toBusiness ? 'payout account' : 'wallet'} ${when}.`;
   const { createNotification } = require('../notificationService');
   await Promise.all(staff.map((userId) => createNotification({
     userId,
