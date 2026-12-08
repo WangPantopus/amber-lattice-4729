@@ -87,10 +87,11 @@ export default function BookingsSearchPage() {
   const [followUp, setFollowUp] = useState<FollowUpTarget | null>(null);
   const [noShow, setNoShow] = useState<NoShowTarget | null>(null);
 
-  const eventTypeName = useMemo(() => {
+  const nameOf = useMemo(() => {
     const map = new Map<string, string>();
     for (const et of eventTypes) map.set(et.id, et.name);
-    return (id: string | null) => (id ? (map.get(id) ?? "Booking") : "Booking");
+    // A quoted visit has no service of its own to look up.
+    return (b: Booking) => b.service_name || (b.event_type_id && map.get(b.event_type_id)) || "Booking";
   }, [eventTypes]);
 
   // Event types (for the filter facet + row titles) — best effort.
@@ -252,12 +253,12 @@ export default function BookingsSearchPage() {
               <BookingRow
                 key={b.id}
                 booking={b}
-                title={eventTypeName(b.event_type_id)}
+                title={nameOf(b)}
                 pillar={pillar}
                 onNudge={() =>
                   setNudge({
                     id: b.id,
-                    title: eventTypeName(b.event_type_id),
+                    title: nameOf(b),
                     subtitle: `${b.invitee_name ?? "Invitee"} · ${fmtDateTime(b.start_at, b.invitee_timezone)}`,
                     inviteeName: b.invitee_name,
                   })
@@ -266,7 +267,7 @@ export default function BookingsSearchPage() {
                   setFollowUp({
                     id: b.id,
                     eventTypeId: b.event_type_id,
-                    title: eventTypeName(b.event_type_id),
+                    title: nameOf(b),
                     subtitle: `${b.invitee_name ?? "Invitee"} · ${fmtDateTime(b.start_at, b.invitee_timezone)}`,
                     inviteeName: b.invitee_name,
                   })
