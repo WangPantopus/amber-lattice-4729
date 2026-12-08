@@ -15,6 +15,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { moneyCardKey } from '@/components/chat/MoneyRequestCard';
 import { refreshMoney } from '@/components/money/useToPay';
+import { safeRedirectPath } from '@/lib/auth-utils';
 
 function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
@@ -62,7 +63,8 @@ function InvoiceContent() {
         toast.success('Payment received');
       })
       .catch((e: unknown) => toast.error(e instanceof Error && e.message ? e.message : "This payment hasn't gone through yet."))
-      .finally(() => router.replace(`/app/invoice/${invoiceId}`));
+      // Paid from a conversation (a quote's deposit): back to it. Only our own pages, whatever the link says.
+      .finally(() => router.replace(safeRedirectPath(searchParams.get('back'), `/app/invoice/${invoiceId}`)));
   }, [invoiceId, searchParams, router, queryClient]);
 
   useEffect(() => {

@@ -46,7 +46,8 @@ function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel }: FormProps<T>) 
       }
     }}>
       {accepted ? <p className="text-sm text-app-text">Your card was accepted.</p>
-        : <PaymentElement options={{ wallets: { applePay: 'auto', googlePay: 'auto' } }} />}
+        : <PaymentElement options={{ wallets: { applePay: 'auto', googlePay: 'auto' } }}
+            onLoadError={() => setMessage('The card form didn’t load. Check your connection, go back and try again.')} />}
       {message && <p role="alert" className="text-sm text-red-600">{message}</p>}
       <div className="flex gap-3">
         {!accepted && onCancel && (

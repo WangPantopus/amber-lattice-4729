@@ -78,6 +78,8 @@ export interface MoneyHub {
   can_view: boolean;
   can_manage: boolean;
   can_see_customers: boolean;
+  /** May send quotes (absent from older servers). */
+  can_quote?: boolean;
   switches: { pay_links: boolean; invoice_tips: boolean; invoice_refunds: boolean; statement: boolean };
   payouts_ready: boolean;
   verified_published: boolean;
