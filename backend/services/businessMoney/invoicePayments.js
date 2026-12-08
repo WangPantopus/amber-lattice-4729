@@ -16,6 +16,8 @@
  *  - One live payment per invoice. A payment for another total (the payer changed the tip) is cancelled at Stripe
  *    before a new one is made; when it can't be cancelled the payer is told it is still processing, never charged
  *    twice. A captured payment that turns out to belong to a voided invoice is refunded in full.
+ *  - A quote's deposit and final bill (Wave C, services/quotes) are invoices here too. A deposit is taken only while its
+ *    quote is open; what follows a paid one (the quote accepted, or done) is part of the follow-ups below.
  *  - Nobody pays their own business (the business's team and seats are refused), and a business is paid only into its
  *    own Stripe payout account (W4); an invoice sent before Wave A keeps paying its owner's wallet until then.
  */
@@ -60,6 +62,12 @@ function wayOf(invoice) {
   if (invoice.way_in) return invoice.way_in;
   return invoice.pay_link_token ? 'pay_link' : 'invoice';
 }
+/** The deposit of a quote (Wave C): a step of accepting it, with no card, bill or email of its own. */
+function isDeposit(invoice) {
+  return invoice.quote_part === 'deposit';
+}
+const quotes = () => require('../quotes/quotes');
+
 /** A person asked a person, or a person paid a person (money loop): business_user_id is the person who is paid. */
 function isPersonWay(invoice) {
   return ['person_request', 'person_pay'].includes(wayOf(invoice));
@@ -196,7 +204,9 @@ async function readInvoice(invoiceId) {
  */
 async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents = null, paymentMethodId = null } = {}) {
   if (invoice.plan_post_id) throw fail(409, 'PLAN_CHECK', 'Pay this check from its plan.');
-  if (invoice.status === 'void') throw fail(400, 'INVOICE_VOID', 'This payment request has been cancelled.');
+  if (invoice.status === 'void') {
+    throw isDeposit(invoice) ? await quotes().depositCalledOff(invoice) : fail(400, 'INVOICE_VOID', 'This payment request has been cancelled.');
+  }
   if (invoice.status === 'paid') throw fail(400, 'ALREADY_PAID', 'This has already been paid.');
   if (!['sent', 'viewed', 'overdue'].includes(invoice.status)) throw fail(400, 'NOT_PAYABLE', 'This is not payable.');
   if (invoice.recipient_user_id && invoice.recipient_user_id !== viewer.id) {
@@ -211,6 +221,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     throw fail(409, 'checkout_in_progress', 'Someone else is completing this payment right now. Try again in a few minutes.');
   }
   const person = isPersonWay(invoice);
+  // A quote's deposit: the quote is still open.
+  if (isDeposit(invoice)) await quotes().checkDepositPayable(invoice);
   // A person's request: the payer may still pay it (no block since, an adult, the person can take payments).
   if (person && wayOf(invoice) === 'person_request') await require('../moneyRequests').checkPayable(invoice, viewer.id);
   const tip = checkedTip(invoice, tipCents);
@@ -277,10 +289,12 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   if (!payeeId) throw fail(shared.CANNOT_RECEIVE.status, shared.CANNOT_RECEIVE.code, shared.CANNOT_RECEIVE.error);
   const way = wayOf(invoice);
   // Who brought the customer (W1): a named invoice tied to a Pantopus lead, or a customer Pantopus brought making their
-  // first purchase, is Pantopus's; a pay-link or the counter is the business's own.
-  const basis = way === 'invoice'
+  // first purchase, is Pantopus's; a pay-link or the counter is the business's own. A quote's final bill is charged as
+  // its deposit was: one sale, so a small deposit never buys the rest a lower rate.
+  const quoteBasis = invoice.quote_id && !isDeposit(invoice) ? await quotes().feeBasisOf(invoice.quote_id) : null;
+  const basis = quoteBasis || (way === 'invoice'
     ? await shared.feeBasisFor({ businessUserId: invoice.business_user_id, customerUserId: viewer.id, lead: Boolean(invoice.gig_id) })
-    : 'own';
+    : 'own');
   // A person's name never goes on the payer's card statement.
   const suffix = person ? null : statementSuffix(businessName);
   const prior = invoice.stripe_payment_intent_id || 'first';
@@ -404,8 +418,12 @@ async function captureNow(paymentId, { beforeCapture = null } = {}) {
   return statusNow();
 }
 
-/** What must hold before a payment for `invoice` is captured: a person's totals (money between people); else nothing. */
+/**
+ * What must hold before a payment for `invoice` is captured: a person's totals (money between people), a deposit's quote
+ * still open; else nothing.
+ */
 function captureGate(invoice) {
+  if (isDeposit(invoice)) return () => quotes().checkDepositCapture(invoice);
   return isPersonWay(invoice) ? () => require('../moneyRequests').reserveForCapture(invoice) : null;
 }
 
@@ -582,9 +600,9 @@ async function afterPaid(invoice, payment, source) {
     done = (await require('../moneyRequests').afterPersonPaid(invoice, payment)) !== false;
   } else {
     const invoiceBills = require('../invoiceBills');
-    // A named invoice's bill in Mail shows Paid and moves to Receipts; a pay-link or counter payment has no bill, so
-    // its receipt is filed in the payer's Receipts instead.
-    if (wayOf(invoice) === 'invoice') await invoiceBills.onInvoicePaid(invoice.id);
+    // A named invoice's bill in Mail shows Paid and moves to Receipts; a pay-link, a counter payment or a quote's deposit
+    // has no bill, so its receipt is filed in the payer's Receipts instead.
+    if (wayOf(invoice) === 'invoice' && !isDeposit(invoice)) await invoiceBills.onInvoicePaid(invoice.id);
     else await fileReceipt(invoice, payment);
     // The customer record sets what the business pays on this customer's next sale (who brought them, first sale).
     const customer = await require('../businessCustomers').recordBusinessContact({
@@ -592,7 +610,9 @@ async function afterPaid(invoice, payment, source) {
       basis: payment.fee_basis || 'own', at: invoice.paid_at,
     });
     if (!customer) done = false;
-    await notifyPaid(invoice, payment).catch((err) => {
+    // The quote it belongs to is accepted (its deposit) or done (its final bill). A deposit's notice says both.
+    if (invoice.quote_id && !(await quotes().onInvoicePaid(invoice))) done = false;
+    if (!isDeposit(invoice)) await notifyPaid(invoice, payment).catch((err) => {
       done = false;
       logger.warn('invoicePayments.paid_notice_skipped', { invoiceId: invoice.id, error: err.message });
     });
@@ -818,7 +838,7 @@ async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit 
 
 module.exports = {
   TIP_PERCENTS, MIN_CARD_CENTS, MAX_INVOICE_CENTS, PAID_STATES,
-  wayOf, soldTypeOf, isPersonWay, checkedTip, quote, businessNameOf, payeeFor, statementSuffix,
+  wayOf, soldTypeOf, isPersonWay, isDeposit, checkedTip, quote, businessNameOf, payeeFor, statementSuffix,
   startPayment, captureNow, finalize, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,
-  readInvoice, uuidFrom,
+  readInvoice, readPayment, uuidFrom,
 };
