@@ -90,6 +90,7 @@ class ChatQuotesViewModel
         val canOpenPayouts: StateFlow<Boolean> = _canOpenPayouts.asStateFlow()
 
         private var boundBusiness: String? = null
+        private var hubJob: Job? = null
         private var detailJob: Job? = null
 
         init {
@@ -104,14 +105,19 @@ class ChatQuotesViewModel
             }
         }
 
-        /** A business's chat with a customer: reads what this person may send from it. */
+        /**
+         * A business's chat with a customer: reads what this person may send from it. Asked again (the + menu opening),
+         * it reads only while it still doesn't know, so one failed read doesn't hide "Send quote" for the whole visit.
+         */
         fun bindBusiness(businessId: String) {
-            if (boundBusiness == businessId && _hub.value != null) return
+            if (boundBusiness == businessId && (_hub.value != null || hubJob?.isActive == true)) return
             boundBusiness = businessId
-            viewModelScope.launch {
-                val result = money.hub(businessId)
-                if (boundBusiness == businessId && result is NetworkResult.Success) _hub.value = result.data
-            }
+            hubJob?.cancel()
+            hubJob =
+                viewModelScope.launch {
+                    val result = money.hub(businessId)
+                    if (boundBusiness == businessId && result is NetworkResult.Success) _hub.value = result.data
+                }
             viewModelScope.launch {
                 val access = (team.access(businessId) as? NetworkResult.Success)?.data
                 if (boundBusiness == businessId) _canOpenPayouts.value = access?.let { it.hasAccess && it.isOwner } == true

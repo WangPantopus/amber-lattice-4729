@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.models.profile.GigReviewsResponse
 import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessPagesRepository
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
@@ -99,6 +100,8 @@ class BusinessProfileViewModel
         private val quotes: BusinessQuotesRepository? = null,
         private val reviewNumbers: ReviewsRepository? = null,
         private val bookingFlags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
+        /** Who is looking, so their own reviews have nothing to report. */
+        private val viewer: AuthRepository? = null,
     ) : ViewModel() {
         /**
          * The business id. A `/b/:username` link opens with the username, which
@@ -441,8 +444,16 @@ class BusinessProfileViewModel
                     content.copy(
                         reviewsRead = reviewsRead,
                         reviewSummary = BusinessProfileMapper.withNumbers(content.reviewSummary, numbers),
+                        reviews = withoutReportOnOwn(content.reviews),
                     ),
                 )
+        }
+
+        /** The viewer's own reviews, every one of them, have no Report: the server would refuse it. */
+        private fun withoutReportOnOwn(cards: List<BusinessReviewCard>): List<BusinessReviewCard> {
+            val viewerId = (viewer?.state?.value as? AuthRepository.State.SignedIn)?.user?.id ?: return cards
+            val own = reviews?.reviews.orEmpty().filter { it.reviewerId == viewerId }.mapNotNull { it.id }.toSet()
+            return if (own.isEmpty()) cards else cards.map { if (it.reportId in own) it.copy(reportId = null) else it }
         }
 
         /**

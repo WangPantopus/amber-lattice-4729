@@ -93,6 +93,8 @@ class QuoteSheetViewModel
             replaces = change
             pendingRequest = null
             previewJob?.cancel()
+            // A quote still being read for "Change quote" belongs to the sheet that asked for it, not to this one.
+            loadJob?.cancel()
             _ui.value = QuoteSheetUi(customerName = customerName, changing = change != null)
             if (change != null) retryLoad()
         }
@@ -176,7 +178,10 @@ class QuoteSheetViewModel
             _ui.update { it.copy(draft = change(it.draft), error = null) }
             val after = _ui.value.draft
             val priceMoved = before.lines != after.lines || before.deposit != after.deposit || before.tax != after.tax
-            if (priceMoved) preview(wait = true)
+            if (!priceMoved) return
+            // What the last price said about the deposit was about the old numbers; the next one says it again.
+            _ui.update { it.copy(depositError = null) }
+            preview(wait = true)
         }
 
         // ─── The price ────────────────────────────────────────────────

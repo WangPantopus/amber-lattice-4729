@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.reviews
 
 import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.reviews.ReviewEligibilityDto
@@ -12,7 +13,9 @@ import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.reviews.ReviewPhoto
 import app.pantopus.android.data.reviews.ReviewPhotos
 import app.pantopus.android.data.reviews.ReviewsRepository
+import app.pantopus.android.data.reviews.savedReviewId
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -38,9 +41,18 @@ data class BusinessReviewDraft(
     val error: String? = null,
 )
 
+/** The stars and words of a review that was open when Android ended the app; its photos are picked again. */
+private data class InterruptedReview(
+    val businessId: String,
+    val aboutId: String,
+    val rating: Int,
+    val comment: String,
+)
+
 /**
  * Reviewing a business one has paid (Wave C), on its page and in its chat: what the server says this person can review
- * there now, and the sheet that posts one. Any trouble finding out shows nothing at all.
+ * there now, and the sheet that posts one. Any trouble finding out shows nothing at all. An open review's stars and
+ * words outlive the app being ended under it (the photo picker is another app's screen).
  */
 @HiltViewModel
 class BusinessReviewViewModel
@@ -48,6 +60,7 @@ class BusinessReviewViewModel
     constructor(
         private val reviews: ReviewsRepository,
         private val reviewPhotos: ReviewPhotos,
+        private val saved: SavedStateHandle,
     ) : ViewModel() {
         private val _eligibility = MutableStateFlow<ReviewEligibilityDto?>(null)
         val eligibility: StateFlow<ReviewEligibilityDto?> = _eligibility.asStateFlow()
@@ -58,6 +71,15 @@ class BusinessReviewViewModel
         /** A review put away unposted, for the next time it's opened. */
         private var putAway: BusinessReviewDraft? = null
 
+        /** The review that was open when the app was ended: back up once the server lists it again. */
+        private var interrupted: InterruptedReview? =
+            saved.get<String>(KEY_ABOUT)?.let { aboutId ->
+                InterruptedReview(saved[KEY_BUSINESS] ?: "", aboutId, saved[KEY_RATING] ?: 0, saved[KEY_COMMENT] ?: "")
+            }
+
+        /** Pictures being made ready; put away with the sheet, so none arrives on a later one. */
+        private val preparingJobs = mutableListOf<Job>()
+
         private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 2)
         val notices: SharedFlow<String> = _notices.asSharedFlow()
 
@@ -66,13 +88,44 @@ class BusinessReviewViewModel
         /** A review of this business was saved here: its page reads its reviews again. */
         val posted: SharedFlow<String> = _posted.asSharedFlow()
 
+        init {
+            viewModelScope.launch { _draft.collect(::keep) }
+        }
+
         /** Asks what can be reviewed at the business now. Asking again keeps what is shown until it answers. */
         fun check(businessId: String) {
             if (businessId.isBlank()) return
             if (_eligibility.value?.businessId != businessId) _eligibility.value = null
             viewModelScope.launch {
                 val result = reviews.eligible(businessId)
-                _eligibility.value = (result as? NetworkResult.Success)?.data?.copy(businessId = businessId)
+                val answer = (result as? NetworkResult.Success)?.data?.copy(businessId = businessId)
+                _eligibility.value = answer
+                if (answer != null) reopen(answer)
+            }
+        }
+
+        /** The open review's stars and words, kept for a restart; nothing once it's closed or posted. */
+        private fun keep(draft: BusinessReviewDraft?) {
+            val aboutId = draft?.takeIf { it.savedId == null }?.about?.aboutId
+            if (draft != null && aboutId != null) {
+                saved[KEY_BUSINESS] = draft.businessId
+                saved[KEY_ABOUT] = aboutId
+                saved[KEY_RATING] = draft.rating
+                saved[KEY_COMMENT] = draft.comment
+            } else if (interrupted == null) {
+                KEYS.forEach { saved.remove<Any>(it) }
+            }
+        }
+
+        /** Puts the review that was open back up, when the server still lists what it was about. */
+        private fun reopen(answer: ReviewEligibilityDto) {
+            val was = interrupted?.takeIf { it.businessId == answer.businessId } ?: return
+            interrupted = null
+            val about = answer.eligible.firstOrNull { it.aboutId == was.aboutId }
+            if (about != null && _draft.value == null) {
+                _draft.value = BusinessReviewDraft(was.businessId, about, rating = was.rating, comment = was.comment)
+            } else {
+                keep(_draft.value)
             }
         }
 
@@ -93,7 +146,9 @@ class BusinessReviewViewModel
                 viewModelScope.launch { finish(draft.businessId, POSTED) }
                 return
             }
-            // Pictures still being made ready when it's put away aren't kept.
+            // Pictures still being made ready when it's put away aren't kept, and stop there.
+            preparingJobs.forEach { it.cancel() }
+            preparingJobs.clear()
             putAway = draft.copy(error = null, preparing = 0)
             _draft.value = null
         }
@@ -104,24 +159,32 @@ class BusinessReviewViewModel
 
         /** Makes the picked pictures ready, up to the five a review holds. */
         fun addPhotos(uris: List<Uri>) {
+            if (uris.isEmpty()) return
             val about = _draft.value?.about ?: return
             val room = _draft.value?.let { ReviewPhotos.MAX - it.photos.size - it.preparing } ?: 0
             val picked = uris.take(room.coerceAtLeast(0))
+            // The phone's picker always offers five: the ones there was no room for are said, not dropped quietly.
+            val leftOut = (uris.size - picked.size).takeIf { it > 0 }?.let(::noRoomFor)
+            _draft.update { it?.copy(preparing = it.preparing + picked.size, error = leftOut) }
             if (picked.isEmpty()) return
-            _draft.update { it?.copy(preparing = it.preparing + picked.size, error = null) }
-            viewModelScope.launch {
-                for (uri in picked) {
-                    val photo = reviewPhotos.prepare(uri)
-                    _draft.update { draft ->
-                        draft?.takeIf { it.about.post == about.post }?.copy(
-                            photos = draft.photos + listOfNotNull(photo),
-                            preparing = (draft.preparing - 1).coerceAtLeast(0),
-                            error = if (photo == null) UNREADABLE else draft.error,
-                        ) ?: draft
+            preparingJobs.removeAll { !it.isActive }
+            preparingJobs +=
+                viewModelScope.launch {
+                    for (uri in picked) {
+                        val photo = reviewPhotos.prepare(uri)
+                        _draft.update { draft ->
+                            draft?.takeIf { it.about.post == about.post }?.copy(
+                                photos = (draft.photos + listOfNotNull(photo)).take(ReviewPhotos.MAX),
+                                preparing = (draft.preparing - 1).coerceAtLeast(0),
+                                error = if (photo == null) UNREADABLE else draft.error,
+                            ) ?: draft
+                        }
                     }
                 }
-            }
         }
+
+        private fun noRoomFor(count: Int): String =
+            "A review can have ${ReviewPhotos.MAX} photos, so " + if (count == 1) "1 wasn't added." else "$count weren't added."
 
         fun removePhoto(id: String) = _draft.update { draft -> draft?.copy(photos = draft.photos.filterNot { it.id == id }, error = null) }
 
@@ -140,16 +203,24 @@ class BusinessReviewViewModel
                         val savedId = result.data.review?.id
                         if (savedId == null || draft.photos.isEmpty()) finish(draft.businessId, POSTED) else sendPhotos(draft, savedId)
                     }
-                    is NetworkResult.Failure -> {
-                        val said = result.error.moneyMessage("Couldn't post your review. Try again.")
-                        // It is in already, or can't be any more: the sheet has nothing left to do.
-                        if (result.error.serverCode in CLOSED_CODES) {
-                            finish(draft.businessId, said)
-                        } else {
-                            _draft.update { it?.copy(posting = false, error = said) }
-                        }
-                    }
+                    is NetworkResult.Failure -> refused(draft, result.error)
                 }
+            }
+        }
+
+        private suspend fun refused(
+            draft: BusinessReviewDraft,
+            error: NetworkError,
+        ) {
+            val said = error.moneyMessage("Couldn't post your review. Try again.")
+            val code = error.serverCode
+            // Saved by a post whose answer was lost, then sent again with other words: the photos still go on it.
+            val savedId = error.savedReviewId()?.takeIf { code == ALREADY_REVIEWED && draft.photos.isNotEmpty() }
+            when {
+                savedId != null -> sendPhotos(draft, savedId, notice = said)
+                // It is in already, or can't be any more: the sheet has nothing left to do.
+                code in CLOSED_CODES -> finish(draft.businessId, said)
+                else -> _draft.update { it?.copy(posting = false, error = said) }
             }
         }
 
@@ -157,14 +228,15 @@ class BusinessReviewViewModel
         private suspend fun sendPhotos(
             draft: BusinessReviewDraft,
             reviewId: String,
+            notice: String = POSTED,
         ) {
             if (draft.photos.isEmpty()) {
-                finish(draft.businessId, POSTED)
+                finish(draft.businessId, notice)
                 return
             }
             _draft.value = draft.copy(posting = true, savedId = reviewId, error = null)
             when (val result = reviewPhotos.add(reviewId, draft.photos)) {
-                is NetworkResult.Success -> finish(draft.businessId, POSTED)
+                is NetworkResult.Success -> finish(draft.businessId, notice)
                 is NetworkResult.Failure -> {
                     // Only a refusal has words for a person ("A review can have up to 5 photos").
                     val said = (result.error as? NetworkError.ClientError)?.moneyMessage(TRY_AGAIN) ?: TRY_AGAIN
@@ -191,9 +263,15 @@ class BusinessReviewViewModel
             const val TRY_AGAIN = "Try again, or leave them out."
             const val POSTED = "Thanks! Your review is posted."
             const val UNREADABLE = "This picture couldn't be read. Try another."
+            const val ALREADY_REVIEWED = "ALREADY_REVIEWED"
+            const val KEY_BUSINESS = "businessReview.business"
+            const val KEY_ABOUT = "businessReview.about"
+            const val KEY_RATING = "businessReview.rating"
+            const val KEY_COMMENT = "businessReview.comment"
+            val KEYS = listOf(KEY_BUSINESS, KEY_ABOUT, KEY_RATING, KEY_COMMENT)
             val CLOSED_CODES =
                 setOf(
-                    "ALREADY_REVIEWED",
+                    ALREADY_REVIEWED,
                     "REVIEWED_RECENTLY",
                     "OWN_BUSINESS",
                     "REVIEW_NOT_ALLOWED",
