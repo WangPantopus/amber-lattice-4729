@@ -13,7 +13,8 @@ const availabilityService = require('./availabilityService');
 const notify = require('./bookingNotifyService');
 const payments = require('./schedulingPaymentsService');
 const packages = require('./packageService');
-const { ownerColumns, generateToken, normalizeEmail } = require('./schedulingShared');
+const bookingMoney = require('./bookingMoney');
+const { ownerColumns, generateToken, normalizeEmail, schedulingOn } = require('./schedulingShared');
 
 const MIN_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MIN_MS;
@@ -694,6 +695,7 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
   if (result.transitioned) {
     await syncCohostSiblings(bookingId, { status: 'cancelled' });
     if (ctx.booking.package_credit_id) await packages.restoreForBooking(ctx.booking);
+    await bookingMoney.dropUnpaidBill(updated);
     if (!quiet) await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'cancelled' });
   }
   return { ...updated, cancellation_payment: await payments.cancellationPayment(updated, true) };
@@ -854,7 +856,13 @@ async function completeBooking(bookingId) {
   const updated = await transitionBooking(bookingId, ['confirmed'], { status: 'completed' });
   if (!updated) throw new BookingError('Cannot complete: the booking already reached a terminal state.', 409, 'BAD_STATE');
   await syncCohostSiblings(bookingId, { status: 'completed' });
+  await onCompleted(updated);
   return updated;
+}
+
+/** What follows a visit that is over, once for each: by hand above, or by the job that closes what has ended. */
+async function onCompleted(booking) {
+  if (booking.owner_type === 'business' && !booking.cohost_of_booking_id && schedulingOn()) await bookingMoney.remindToCollect(booking);
 }
 
 async function markNoShow(bookingId, actorUserId) {
@@ -864,6 +872,7 @@ async function markNoShow(bookingId, actorUserId) {
   const updated = await transitionBooking(bookingId, ['confirmed', 'completed'], { status: 'no_show' });
   if (!updated) throw new BookingError('Cannot mark no-show: the booking already reached a terminal state.', 409, 'BAD_STATE');
   await syncCohostSiblings(bookingId, { status: 'no_show' });
+  await bookingMoney.dropUnpaidBill(updated);
   // Winner-only, so a double-tap can't issue the no-show fee/refund adjustment twice.
   if (ctx.booking.payment_id) await payments.refundForBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason: 'no_show', noShow: true });
   return updated;
@@ -977,6 +986,7 @@ module.exports = {
   declineProposedReschedule,
   markNoShow,
   completeBooking,
+  onCompleted,
   reassignBooking,
   getBookingContext,
   getEventTypeById,

@@ -50,12 +50,14 @@ async function completePastBookings(nowMs) {
     .update({ status: 'completed', updated_at: new Date(nowMs).toISOString() })
     .eq('status', 'confirmed')
     .lt('end_at', new Date(nowMs).toISOString())
-    .select('id');
+    .select('*');
   if (error) {
     logger.error('[bookingReminders] complete sweep failed', { error: error.message });
     return;
   }
   if (data && data.length) logger.info('[bookingReminders] bookings completed', { count: data.length });
+  // The update answers each booking it closed to this run alone, so what follows happens once.
+  for (const booking of data || []) await bookingService.onCompleted(booking);
 }
 
 async function runBookingReminders() {

@@ -26,7 +26,7 @@ const { hostBookingLink } = require('../services/scheduling/bookingNotifyService
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
-const { moneyFor } = require('../services/scheduling/bookingMoney');
+const { moneyFor, canCollect, collectBalance } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
@@ -713,15 +713,17 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     });
   }
   const business = booking.owner_type === 'business' && schedulingOn();
-  const [{ data: attendees }, { data: et }, money, canChange] = await Promise.all([
+  const [{ data: attendees }, { data: et }, money, canChange, canBill] = await Promise.all([
     supabaseAdmin.from('BookingAttendee').select('*').eq('booking_id', booking.id),
     supabaseAdmin.from('EventType').select('id, name, location_mode').eq('id', booking.event_type_id).maybeSingle(),
     business ? moneyFor([booking], 'business') : null,
     business ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : false,
+    business ? canManageOwner('business', booking.owner_id, req.user.id, 'finance.manage') : false,
   ]);
+  const owed = money?.get(booking.id) || null;
   res.json({
     booking, attendees: attendees || [], eventType: et || null,
-    ...(business ? { money: money.get(booking.id) || null, actions: bookingActions(booking, canChange) } : {}),
+    ...(business ? { money: owed, actions: { ...bookingActions(booking, canChange), collect_balance: canBill && canCollect(booking, owed) } } : {}),
   });
 }));
 
@@ -822,6 +824,28 @@ router.post('/bookings/:id/approve', asyncHandler((req, res) => lifecycleHandler
 router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason))));
 router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host'))));
 router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id))));
+// What is left to pay for a business's booking, as an invoice to its guest (bookingMoney.collectBalance).
+const collectSchema = Joi.object({
+  extra_lines: Joi.array().max(20).items(Joi.object({
+    description: Joi.string().trim().max(255).required(), amount_cents: Joi.number().integer().positive().required(), quantity: Joi.number().integer().min(1).max(10000).default(1),
+  })),
+  tax_cents: Joi.number().integer().min(0),
+  tips_on: Joi.boolean(),
+  due_date: Joi.date().iso().allow(null),
+  client_request_id: Joi.string().uuid(), // accepted and not needed: a booking has one standing bill
+});
+router.post('/bookings/:id/collect-balance', requireSchedulingOn, validate(collectSchema), asyncHandler(async (req, res) => {
+  const booking = await loadOwnedBooking(req, 'finance.manage');
+  if (booking.owner_type !== 'business') return res.status(409).json({ error: 'NOTHING_TO_COLLECT', message: 'There is nothing left to collect for this booking.' });
+  try {
+    const { invoiceId, made } = await collectBalance({ booking, actorId: req.user.id, body: req.body });
+    const money = await moneyFor([{ ...booking, balance_invoice_id: invoiceId }], 'business');
+    res.status(made ? 201 : 200).json({ invoice_id: invoiceId, money: money.get(booking.id) || null });
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    throw err;
+  }
+}));
 router.post('/bookings/:id/complete', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.completeBooking(b.id))));
 router.post('/bookings/:id/no-show', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.markNoShow(b.id, req.user.id))));
 router.post('/bookings/:id/reassign', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.reassignBooking(b.id, req.user.id, req.body.host_user_id))));
