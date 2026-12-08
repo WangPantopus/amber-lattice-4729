@@ -204,7 +204,9 @@ async function readInvoice(invoiceId) {
  */
 async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents = null, paymentMethodId = null } = {}) {
   if (invoice.plan_post_id) throw fail(409, 'PLAN_CHECK', 'Pay this check from its plan.');
-  if (invoice.status === 'void') throw fail(400, 'INVOICE_VOID', 'This payment request has been cancelled.');
+  if (invoice.status === 'void') {
+    throw isDeposit(invoice) ? await quotes().depositCalledOff(invoice) : fail(400, 'INVOICE_VOID', 'This payment request has been cancelled.');
+  }
   if (invoice.status === 'paid') throw fail(400, 'ALREADY_PAID', 'This has already been paid.');
   if (!['sent', 'viewed', 'overdue'].includes(invoice.status)) throw fail(400, 'NOT_PAYABLE', 'This is not payable.');
   if (invoice.recipient_user_id && invoice.recipient_user_id !== viewer.id) {
@@ -833,7 +835,7 @@ async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit 
 
 module.exports = {
   TIP_PERCENTS, MIN_CARD_CENTS, MAX_INVOICE_CENTS, PAID_STATES,
-  wayOf, soldTypeOf, isPersonWay, checkedTip, quote, businessNameOf, payeeFor, statementSuffix,
+  wayOf, soldTypeOf, isPersonWay, isDeposit, checkedTip, quote, businessNameOf, payeeFor, statementSuffix,
   startPayment, captureNow, finalize, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,
-  readInvoice, uuidFrom,
+  readInvoice, readPayment, uuidFrom,
 };

@@ -52,6 +52,7 @@ const customers = require('../services/businessMoney/customers');
 const moneyCards = require('../services/moneyCards');
 const senderQuote = require('../services/businessMoney/senderQuote');
 const quoteCards = require('../services/quotes/quoteCards');
+const quotes = require('../services/quotes/quotes');
 const { financialWriteLimiter } = require('../middleware/rateLimiter');
 
 const { knownInvoiceRecipients, subtotalOf, MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT } = invoiceSending;
@@ -262,11 +263,20 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
   try {
     const { invoiceId } = req.params;
     const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice')
-      .select('id, status, recipient_user_id, payment_id, stripe_payment_intent_id, plan_post_id').eq('id', invoiceId).maybeSingle();
+      .select('id, status, business_user_id, recipient_user_id, payment_id, stripe_payment_intent_id, plan_post_id, quote_id, quote_part').eq('id', invoiceId).maybeSingle();
     if (error || !invoice) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
     if (invoice.plan_post_id) return res.status(409).json({ error: 'Pay this check from its plan.', code: 'PLAN_CHECK' });
     if (invoice.recipient_user_id !== req.user.id) return res.status(403).json({ error: 'Not authorized', code: 'NOT_RECIPIENT' });
-    if (invoice.status === 'void') return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
+    const deposit = invoicePayments.isDeposit(invoice);
+    if (invoice.status === 'void') {
+      if (!deposit) return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
+      // Its payment is let go now, so the answer can say what became of it.
+      if (invoice.payment_id) {
+        await invoicePayments.finalize(invoiceId, { source: 'confirm' })
+          .catch((err) => logger.warn('Invoice confirm: payment not let go yet', { invoiceId, error: err.message }));
+      }
+      throw await quotes.depositCalledOff(invoice);
+    }
     if (invoice.status !== 'paid' && (!invoice.payment_id || !invoice.stripe_payment_intent_id)) {
       return res.status(400).json({ error: 'No payment initiated for this invoice', code: 'NO_PAYMENT' });
     }
@@ -277,6 +287,7 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
       logger.warn('Invoice confirm: payment check failed', { invoiceId, error: err.message });
       return res.status(503).json({ error: "We couldn't confirm this payment yet. Please try again in a moment.", code: 'PAYMENT_CHECK_FAILED' });
     }
+    if (deposit && ['void', 'refused'].includes(result.outcome)) throw await quotes.depositCalledOff(result.invoice);
     if (result.outcome === 'void') return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
     // Money between people: a total would be passed, so nothing was taken and the card hold was let go.
     if (result.outcome === 'refused') {
