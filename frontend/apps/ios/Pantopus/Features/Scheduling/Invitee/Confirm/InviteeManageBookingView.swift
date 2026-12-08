@@ -77,6 +77,7 @@ struct InviteeManageBookingView: View {
                         DeepLinkRouter.shared.handle(url: url)
                     }
                 }
+                if let label = viewModel.messageLabel { messageRow(label) }
 
                 switch viewModel.lifecycle {
                 case .confirmed:
@@ -102,6 +103,20 @@ struct InviteeManageBookingView: View {
 
     // MARK: - Action region
 
+    /// "Message Marlow & Co.": a business is written to in its chat, never through its booking page.
+    @ViewBuilder
+    private func messageRow(_ label: String) -> some View {
+        actionButton(icon: .messageCircle, label: label, identifier: "message") {
+            Task { await viewModel.messageBusiness() }
+        }
+        if let error = viewModel.chatError {
+            Text(error)
+                .scaledFont(12, weight: .semibold)
+                .foregroundStyle(Theme.Color.error)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var actionRegion: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ConfirmOverline("Manage")
@@ -109,15 +124,16 @@ struct InviteeManageBookingView: View {
                 icon: .calendarClock,
                 label: "Reschedule",
                 sub: "Pick a new time that works for you.",
-                tone: .neutral,
-                disabled: viewModel.windowClosed
+                disabled: viewModel.windowClosed,
+                identifier: "reschedule"
             ) { viewModel.tapReschedule() }
             actionButton(
                 icon: .xCircle,
                 label: "Cancel booking",
                 sub: "Cancelling frees the slot for someone else.",
                 tone: .destructive,
-                disabled: viewModel.windowClosed
+                disabled: viewModel.windowClosed,
+                identifier: "cancel"
             ) { viewModel.tapCancel() }
             if viewModel.windowClosed {
                 HStack(alignment: .top, spacing: Spacing.s2) {
@@ -139,9 +155,10 @@ struct InviteeManageBookingView: View {
     private func actionButton(
         icon: PantopusIcon,
         label: String,
-        sub: String,
-        tone: ActionTone,
-        disabled: Bool,
+        sub: String? = nil,
+        tone: ActionTone = .neutral,
+        disabled: Bool = false,
+        identifier: String,
         action: @escaping () -> Void
     ) -> some View {
         let isErr = tone == .destructive
@@ -160,10 +177,13 @@ struct InviteeManageBookingView: View {
                     Text(label)
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(labelColor)
-                    Text(sub)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    if let sub {
+                        Text(sub)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
                 }
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: Spacing.s0)
                 if !disabled { Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted) }
             }
@@ -178,7 +198,7 @@ struct InviteeManageBookingView: View {
         }
         .buttonStyle(.plain)
         .disabled(false) // keep tappable when window-closed → routes to policy-blocked
-        .accessibilityIdentifier("scheduling.inviteeManageBooking.\(isErr ? "cancel" : "reschedule")")
+        .accessibilityIdentifier("scheduling.inviteeManageBooking.\(identifier)")
     }
 
     // MARK: - Notes / banners
@@ -250,19 +270,18 @@ struct InviteeManageBookingView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .fixedSize(horizontal: false, vertical: true)
-                // A business is written to in its chat, never through its booking page.
-                if let label = viewModel.messageLabel {
-                    contactButton(.messageCircle, label, identifier: "messageBusiness") { Task { await viewModel.messageBusiness() } }
-                    if let error = viewModel.chatError {
-                        Text(error)
-                            .scaledFont(12, weight: .semibold)
-                            .foregroundStyle(Theme.Color.error)
-                            .fixedSize(horizontal: false, vertical: true)
+                // A business has its own Message row.
+                if !viewModel.isBusiness {
+                    Button { viewModel.contactHost(openURL) } label: {
+                        HStack(spacing: Spacing.s1) {
+                            Icon(.mail, size: 12, strokeWidth: 2.2, color: viewModel.accent)
+                            Text("Contact \(viewModel.hostContactName)")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundStyle(viewModel.accent)
+                        }
                     }
-                } else if !viewModel.isBusiness {
-                    contactButton(.mail, "Contact \(viewModel.hostContactName)", identifier: "contactHost") {
-                        viewModel.contactHost(openURL)
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("scheduling.inviteeManageBooking.contactHost")
                 }
             }
             Spacer(minLength: Spacing.s0)
@@ -277,25 +296,6 @@ struct InviteeManageBookingView: View {
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
         )
-    }
-
-    private func contactButton(
-        _ icon: PantopusIcon,
-        _ label: String,
-        identifier: String,
-        action: @escaping @MainActor () -> Void
-    ) -> some View {
-        Button { action() } label: {
-            HStack(spacing: Spacing.s1) {
-                Icon(icon, size: 12, strokeWidth: 2.2, color: viewModel.accent)
-                Text(label)
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(viewModel.accent)
-            }
-            .hitArea(vertical: 12)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("scheduling.inviteeManageBooking.\(identifier)")
     }
 
     // MARK: - Token expired
