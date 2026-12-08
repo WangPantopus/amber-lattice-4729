@@ -464,8 +464,9 @@ extension BusinessProfileViewModel {
         }()
         let serviceArea = buildServiceArea(location: primaryLocation, profile: profile)
         let phoneNumber = profile?.publicPhone ?? primaryLocation?.phone
-        // The server says which businesses and services a quote can be asked of; a business's own team asks none.
-        let mayAsk = detail.access?.isOnTeam != true
+        // The server says which businesses and services a quote can be asked of. The business's answer is the signed-in
+        // one, which knows who is looking; the public page, read signed out, only says which services.
+        let mayAsk = detail.canAskQuote == true && detail.access?.isOnTeam != true
         let pendingSavePlace = savedPlace(
             business: business,
             label: resolvedDisplayName,
@@ -489,7 +490,7 @@ extension BusinessProfileViewModel {
             reviewSummary: buildReviewSummary(business: business, reviewsResponse: reviewsResponse),
             reviews: (reviewsResponse?.reviews ?? []).map(buildReview),
             reviewsRead: reviewsRead,
-            dock: buildDock(status: status, phoneNumber: phoneNumber, asksQuote: mayAsk && publicResponse?.canAskQuote == true),
+            dock: buildDock(status: status, phoneNumber: phoneNumber, asksQuote: mayAsk),
             savedPlace: pendingSavePlace,
             isNewlyClaimed: isNewlyClaimed,
             phoneNumber: phoneNumber,

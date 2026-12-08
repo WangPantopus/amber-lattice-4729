@@ -449,9 +449,12 @@ public struct BusinessDetailResponse: Decodable, Sendable, Hashable {
     public let profile: BusinessProfileDetailDTO?
     public let locations: [BusinessLocationDTO]
     public let access: BusinessAccessDTO?
+    /// The viewer can ask this business for a quote (business Wave C); absent for its own team and from an older server.
+    public var canAskQuote: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case business, profile, locations, access
+        case canAskQuote = "can_ask_quote"
     }
 }
 
@@ -543,12 +546,9 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
     public let trustLines: [BusinessTrustLine]
     public let trustSource: String?
     public let trustCheckedOn: String?
-    /// "Ask for a quote" is the page's main button (business Wave C); absent means it isn't there.
-    public let canAskQuote: Bool
 
     private enum CodingKeys: String, CodingKey {
         case business, hours, catalog
-        case canAskQuote = "can_ask_quote"
         case trustLines = "trust_lines"
         case trustSource = "trust_source"
         case trustCheckedOn = "trust_checked_on"
@@ -556,7 +556,6 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
 
     private enum BusinessKeys: String, CodingKey {
         case id
-        case canAskQuote = "can_ask_quote"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -568,7 +567,6 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         trustLines = c.lossyList(BusinessTrustLine.self, forKey: .trustLines)
         trustSource = c.lenient(String.self, forKey: .trustSource)
         trustCheckedOn = c.lenient(String.self, forKey: .trustCheckedOn)
-        canAskQuote = c.lenient(Bool.self, forKey: .canAskQuote) ?? business?.lenient(Bool.self, forKey: .canAskQuote) ?? false
     }
 }
 
