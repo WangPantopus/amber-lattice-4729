@@ -54,6 +54,7 @@ import {
 } from "@/components/scheduling/bookings/owners";
 import { isPast } from "@/components/scheduling/bookings/bookingActions";
 import { viewerTz } from "@/components/scheduling/bookings/format";
+import { useBookingNews } from "@/components/scheduling/useBookingNews";
 import { fetchMe } from "@/lib/me";
 import { apiError, requestId } from "@/components/money/money";
 import { payLinkForBookingHref } from "@/components/business/money/payLinkForBooking";
@@ -144,6 +145,29 @@ export default function BookingDetailPage() {
   const refetch = useCallback(() => {
     load();
   }, [load]);
+
+  // The other side changed it: the same page with what's new. Never under an open sheet, which would start over.
+  const refresh = useCallback(() => {
+    const requestGeneration = generation.current;
+    const actor = actorId.current;
+    if (!actor) return;
+    api.scheduling.getBooking(id, addressOwner).then((d) => {
+      if (generation.current !== requestGeneration || actorId.current !== actor) return;
+      setDetail(d);
+      setPhase("ready");
+    }).catch(() => {});
+  }, [id, addressOwner]);
+  const occupied = sheet !== null || busy;
+  const missed = useRef(false);
+  useBookingNews(() => {
+    if (occupied) missed.current = true;
+    else refresh();
+  }, id);
+  useEffect(() => {
+    if (occupied || !missed.current) return;
+    missed.current = false;
+    refresh();
+  }, [occupied, refresh]);
 
   const booking = detail && !detail.participant ? detail.booking : null;
   const eventName = detail?.eventType?.name || "Booking";

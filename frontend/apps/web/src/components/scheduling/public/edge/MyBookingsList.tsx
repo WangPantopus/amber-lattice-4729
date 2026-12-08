@@ -11,7 +11,7 @@
 //   - Bills to pay first, above the tabs; then Needs attention: waiting for a yes.
 //   - Pending pill: INFO blue (handled by shared BookingStatusPill primitive).
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Calendar, AlertCircle, RotateCcw } from "lucide-react";
@@ -29,6 +29,7 @@ import {
 } from "@/components/scheduling";
 import { confirmedPath } from "@/components/scheduling/public/confirm/bookingPayment";
 import { webFeatureFlags } from "@/lib/featureFlags";
+import { useBookingNews } from "@/components/scheduling/useBookingNews";
 import EmptyState from "@/components/ui/EmptyState";
 import ErrorState from "@/components/ui/ErrorState";
 import {
@@ -332,19 +333,30 @@ export default function MyBookingsList() {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // The business changed one: the list stays while it is read again.
+  const quietly = useRef(false);
+  useBookingNews(() => {
+    quietly.current = true;
+    setReloadKey((k) => k + 1);
+  });
 
   useEffect(() => {
     let cancelled = false;
-    setBookings(null);
-    setError(null);
+    const quiet = quietly.current;
+    quietly.current = false;
+    if (!quiet) {
+      setBookings(null);
+      setError(null);
+    }
     scheduling
       .getMyBookings(owner)
       .then((res) => {
         if (cancelled) return;
         setBookings(res.bookings ?? []);
+        setError(null);
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (cancelled || quiet) return;
         setError(decodeError(err).message);
       });
     return () => {

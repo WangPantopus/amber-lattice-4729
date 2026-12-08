@@ -146,7 +146,9 @@ export default function BookingDetailView({
       {/* Status banner */}
       {booking.status === "cancelled" && (
         <Banner tone="neutral" icon={CircleSlash}>
-          Cancelled
+          {booking.cancelled_by && booking.cancelled_by === booking.invitee_user_id
+            ? `Cancelled by ${booking.invitee_name || "the customer"}`
+            : "Cancelled"}
           {booking.cancel_reason ? ` · ${booking.cancel_reason}` : ""}
         </Banner>
       )}

@@ -7,7 +7,7 @@
 // group under day buckets; pending rows offer inline approve/decline. Every
 // fetchable surface ships loading / empty / loaded / error+Retry.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import {
   CalendarClock,
@@ -39,6 +39,7 @@ import ScopePills from "@/components/scheduling/bookings/ScopePills";
 import ShareBookingSheet from "@/components/scheduling/bookings/ShareBookingSheet";
 import { SegmentedTabs } from "@/components/scheduling/bookings/primitives";
 import { useScopeOwners } from "@/components/scheduling/bookings/useScopeOwners";
+import { useBookingNews } from "@/components/scheduling/useBookingNews";
 import {
   availablePillars,
   ownerQueryString,
@@ -106,6 +107,12 @@ export default function BookingsInboxPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  // Someone else changed a booking: the list stays while it is read again.
+  const quietly = useRef(false);
+  useBookingNews(() => {
+    quietly.current = true;
+    setReloadKey((k) => k + 1);
+  });
 
   // Saying yes or no to a business's request is for whoever runs its bookings; the others only read them.
   const businessIds = ownersForScope("business", owners).flatMap((t) => t.owner.ownerId ?? []);
@@ -167,7 +174,9 @@ export default function BookingsInboxPage() {
   // Bookings for the active scope + tab + search.
   useEffect(() => {
     let alive = true;
-    setPhase("loading");
+    const quiet = quietly.current;
+    quietly.current = false;
+    if (!quiet) setPhase("loading");
     const targets = ownersForScope(scope, owners);
     if (targets.length === 0) {
       setRows([]);
@@ -186,7 +195,7 @@ export default function BookingsInboxPage() {
         r.status === "fulfilled" ? [r.value] : [],
       );
       if (ok.length === 0) {
-        setPhase("error");
+        if (!quiet) setPhase("error");
         return;
       }
       const merged: Row[] = [];
