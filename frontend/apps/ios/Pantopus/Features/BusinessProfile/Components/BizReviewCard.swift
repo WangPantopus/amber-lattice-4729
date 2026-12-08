@@ -77,7 +77,10 @@ struct BizReviewCard: View {
     }
 
     private var canReport: Bool {
-        onReport != nil && card.reviewerId != nil
+        guard onReport != nil, let writer = card.reviewerId else { return false }
+        // Nobody reports their own review; the server refuses it.
+        if case let .signedIn(user) = AuthManager.shared.state, user.id.lowercased() == writer.lowercased() { return false }
+        return true
     }
 
     private var avatar: some View {

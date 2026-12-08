@@ -69,7 +69,7 @@ struct ReviewPhotoPicker: View {
     }
 
     private func add(_ items: [PhotosPickerItem]) async {
-        await model.addPhotos {
+        await model.addPhotos(of: items.count) {
             var photos: [ReviewPhoto] = []
             for item in items {
                 guard let data = try? await item.loadTransferable(type: Data.self),

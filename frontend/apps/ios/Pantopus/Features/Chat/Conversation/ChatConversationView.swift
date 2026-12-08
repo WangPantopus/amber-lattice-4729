@@ -2314,7 +2314,9 @@ extension ChatConversationView {
                     Task { await viewModel.moneyCardAction(action, invoiceId: invoiceId) }
                 }
             )
-            reviewStars(about: card.card.invoiceId)
+            if let ask = reviewing.ask(aboutBill: card.card.invoiceId) {
+                ChatReviewStars(ask: ask) { reviewing.write(ask, stars: $0) }
+            }
         case let .quoteCard(quote):
             ChatQuoteCardView(
                 row: quote,

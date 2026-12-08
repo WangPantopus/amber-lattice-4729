@@ -14,10 +14,10 @@ import Observation
 /// What someone can review at one business.
 @MainActor
 enum BusinessReviewAsk {
-    /// What can be reviewed now; empty when nothing can, or it couldn't be read.
-    static func eligible(businessId: String, api: APIClient = .shared) async -> [EligibleReviewDTO] {
+    /// What can be reviewed now; nil when it couldn't be read, which isn't the same as nothing.
+    static func read(businessId: String, api: APIClient = .shared) async -> [EligibleReviewDTO]? {
         let answer: EligibleReviewsResponse? = try? await api.request(ReviewsEndpoints.eligible(businessId: businessId))
-        return answer?.eligible ?? []
+        return answer?.eligible
     }
 
     // MARK: - From a link
@@ -104,14 +104,20 @@ final class BusinessReviewModel: Identifiable {
         max(0, 5 - photos.count)
     }
 
-    func addPhotos(_ read: @MainActor () async -> [ReviewPhoto]) async {
+    /// `count` is how many were picked: any that couldn't be read are named, not left out silently.
+    func addPhotos(of count: Int, _ read: @MainActor () async -> [ReviewPhoto]) async {
         guard !isReadingPhotos else { return }
         isReadingPhotos = true
         error = nil
         let picked = await read()
         photos += picked.prefix(photoRoom)
         isReadingPhotos = false
-        if picked.isEmpty { error = "That photo couldn't be added. Try another." }
+        let missing = count - picked.count
+        if missing == 1 {
+            error = "\(count == 1 ? "That photo" : "One photo") couldn't be added. Try another."
+        } else if missing > 1 {
+            error = "\(missing) photos couldn't be added. Try others."
+        }
     }
 
     func removePhoto(_ id: UUID) {
@@ -142,31 +148,69 @@ final class BusinessReviewModel: Identifiable {
             posted = answer
             return await sendPhotos(of: answer)
         } catch {
-            let message = MoneyErrorBody.message(for: error, fallback: "Couldn't post your review. Try again.")
-            let over = [
-                "OWN_BUSINESS", "REVIEW_NOT_ALLOWED", "REVIEW_NOT_FOUND", "ALREADY_REVIEWED", "REVIEWED_RECENTLY", "NOT_PAID",
-                "NOT_COMPLETED",
-                "REFUNDED", "DISPUTED", "REVIEW_CLOSED"
-            ]
-            if let code = MoneyErrorBody.from(error)?.code, over.contains(code) { return .closed(message: message) }
-            // The words stay for another try.
-            self.error = message
-            return .stay
+            guard let message = Self.refusal(error) else {
+                // The words stay for another try.
+                self.error = MoneyErrorBody.message(for: error, fallback: "Couldn't post your review. Try again.")
+                return .stay
+            }
+            // Already there, with other words (an answer that was lost, then a change): the photos go on that review.
+            if MoneyErrorBody.from(error)?.code == "ALREADY_REVIEWED", !photos.isEmpty {
+                let went = await sendPhotos(toSaved: error)
+                return .closed(message: went ? message : "\(message) Your photos weren't added.")
+            }
+            return .closed(message: message)
         }
+    }
+
+    /// The sentence for a refusal nothing will change (it can't be reviewed, or not any more); nil for one worth
+    /// another try. A 403 and a 404 keep no code (`APIClient`): they are OWN_BUSINESS or REVIEW_NOT_ALLOWED, and
+    /// REVIEW_NOT_FOUND.
+    private static func refusal(_ error: any Error) -> String? {
+        switch error as? APIError {
+        case let .forbidden(message):
+            return message ?? "You can't review this business."
+        case .notFound:
+            return "This can't be reviewed any more."
+        default:
+            let over = ["ALREADY_REVIEWED", "REVIEWED_RECENTLY", "NOT_PAID", "NOT_COMPLETED", "REFUNDED", "DISPUTED", "REVIEW_CLOSED"]
+            guard let code = MoneyErrorBody.from(error)?.code, over.contains(code) else { return nil }
+            return MoneyErrorBody.message(for: error, fallback: "This can't be reviewed any more.")
+        }
+    }
+
+    /// The saved review a 409 names takes the photos picked for it. False when they didn't go.
+    private func sendPhotos(toSaved error: any Error) async -> Bool {
+        guard let data = MoneyErrorBody.rawBody(of: error)?.data(using: .utf8),
+              let saved = try? JSONDecoder().decode(BusinessReviewPostedResponse.self, from: data),
+              let reviewId = saved.reviewId else { return false }
+        return await upload(to: reviewId) == nil
     }
 
     /// The review is there either way; photos that didn't go can be sent again, the same ones.
     private func sendPhotos(of answer: BusinessReviewPostedResponse) async -> Outcome {
         guard !photos.isEmpty, let reviewId = answer.reviewId else { return .posted(answer) }
+        guard let error = await upload(to: reviewId) else { return .posted(answer) }
+        let code = MoneyErrorBody.from(error)
+        self.error = code?.code == "TOO_MANY_REVIEW_FILES"
+            ? MoneyErrorBody.message(for: error, fallback: "A review can have up to 5 photos.")
+            : "Your review is posted, but its photos didn't upload."
+        return .stay
+    }
+
+    /// Sends the photos; nil when they went. They wait on the phone only while this runs, so an app closed before
+    /// the answer sends them at its next opening (`ReviewPhotoOutbox`); once it has answered, the sheet is there to
+    /// try again.
+    private func upload(to reviewId: String) async -> (any Error)? {
+        let jpegs = photos.map(\.jpeg)
+        if case let .signedIn(user) = AuthManager.shared.state {
+            ReviewPhotoOutbox.keep(reviewId: reviewId, account: user.id, jpegs: jpegs)
+        }
+        defer { ReviewPhotoOutbox.clear(reviewId: reviewId) }
         do {
-            try await MultipartUploader.shared.uploadReviewPhotos(reviewId: reviewId, jpegs: photos.map(\.jpeg))
-            return .posted(answer)
+            try await MultipartUploader.shared.uploadReviewPhotos(reviewId: reviewId, jpegs: jpegs)
+            return nil
         } catch {
-            let code = MoneyErrorBody.from(error)
-            self.error = code?.code == "TOO_MANY_REVIEW_FILES"
-                ? MoneyErrorBody.message(for: error, fallback: "A review can have up to 5 photos.")
-                : "Your review is posted, but its photos didn't upload."
-            return .stay
+            return error
         }
     }
 }

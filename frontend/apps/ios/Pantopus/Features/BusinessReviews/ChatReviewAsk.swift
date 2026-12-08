@@ -16,10 +16,21 @@ struct ChatReviewTarget: Hashable {
     let businessName: String
     /// The card, so a later one asks again.
     let cardId: String
+    /// The quotes whose cards say they can be reviewed: one that becomes so asks again, whatever card is newest.
+    var reviewable: [String] = []
 
     /// The newest bill, when the viewer has paid it; or a quote whose own card says it can be reviewed, whatever bills
     /// came after it.
     static func find(in rows: [ChatTimelineRow]) -> ChatReviewTarget? {
+        guard var target = newest(in: rows) else { return nil }
+        target.reviewable = rows.compactMap { row -> String? in
+            guard case let .quoteCard(quote) = row, quote.card.actions.review else { return nil }
+            return quote.card.id
+        }
+        return target
+    }
+
+    private static func newest(in rows: [ChatTimelineRow]) -> ChatReviewTarget? {
         var sawBill = false
         for row in rows.reversed() {
             switch row {
@@ -49,12 +60,13 @@ final class ChatReviewPresenter {
 
     func look(_ target: ChatReviewTarget?) async {
         guard target != self.target else { return }
+        // The same business asked again (a quote's card now says it can be reviewed): the stars stay meanwhile.
+        if target?.businessId != self.target?.businessId { asks = [] }
         self.target = target
-        asks = []
         guard let target else { return }
-        let eligible = await BusinessReviewAsk.eligible(businessId: target.businessId)
-        guard !Task.isCancelled, target == self.target else {
-            // Left the thread before the answer: ask again next time.
+        let eligible = await BusinessReviewAsk.read(businessId: target.businessId)
+        guard !Task.isCancelled, target == self.target, let eligible else {
+            // Left the thread before the answer, or it couldn't be read: ask again next time.
             if target == self.target { self.target = nil }
             return
         }
@@ -64,6 +76,11 @@ final class ChatReviewPresenter {
     /// What can be reviewed under this card; nil draws no stars.
     func ask(about id: String) -> EligibleReviewDTO? {
         asks.first { $0.isAbout(id) }
+    }
+
+    /// The same, for a bill: only the newest one asks, so a chat with several paid bills has one row of stars.
+    func ask(aboutBill id: String) -> EligibleReviewDTO? {
+        target?.cardId == id ? ask(about: id) : nil
     }
 
     func write(_ ask: EligibleReviewDTO, stars: Int) {

@@ -327,7 +327,9 @@ public struct BusinessReviewCard: Sendable, Hashable, Identifiable {
         reviewerId: String? = nil,
         photoURLs: [String]? = nil
     ) {
-        photos = PostMediaItem.items(urls: photoURLs ?? []).filter { $0.url.pathExtension.lowercased() != "pdf" }
+        // A review can carry documents too (every kind the upload takes); only its pictures are drawn.
+        let documents: Set<String> = ["pdf", "doc", "docx", "xls", "xlsx", "txt"]
+        photos = PostMediaItem.items(urls: photoURLs ?? []).filter { !documents.contains($0.url.pathExtension.lowercased()) }
         self.id = id
         self.reviewerName = reviewerName
         self.reviewerAvatarURL = reviewerAvatarURL

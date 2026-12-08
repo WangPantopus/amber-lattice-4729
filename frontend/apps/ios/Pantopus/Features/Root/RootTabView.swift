@@ -387,6 +387,8 @@ public struct RootTabView: View {
             .task(id: signedInUserID) {
                 drawerModel.signedIn(account: signedInUserID)
                 await drawerModel.loadSwitchTargets()
+                // A review's photos whose upload the app's closing cut short.
+                await ReviewPhotoOutbox.sendWaiting(account: signedInUserID)
             }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }

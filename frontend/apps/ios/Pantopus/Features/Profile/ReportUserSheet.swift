@@ -175,6 +175,8 @@ public final class ReportUserSheetViewModel {
         case .notFound: reviewId == nil ? "We couldn't find that user." : "That review isn't there any more."
         case .forbidden: "You don't have permission to do that."
         case .transport: "Check your connection and try again."
+        // A review's report says why it was refused ("You can't report your own review.").
+        case .clientError where reviewId != nil: MoneyErrorBody.message(for: error, fallback: "Couldn't submit your report.")
         default: "Couldn't submit your report."
         }
     }
