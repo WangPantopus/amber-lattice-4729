@@ -67,8 +67,7 @@ struct InviteeReviewConfirmView: View {
                         payLine(pay)
                     }
                     if viewModel.asksApproval { approvalLine }
-                    // What comes back on cancelling, where something is paid now.
-                    if viewModel.showsPaidSurfaces { refundLink }
+                    if viewModel.showsPaidSurfaces { refund }
                     // ApplyCreditRow: dashed-border tappable button (design Frames 1–5).
                     // Backend doesn't expose credit/promo data yet; rendered as a
                     // placeholder (no action) so the design structure is present.
@@ -270,6 +269,17 @@ struct InviteeReviewConfirmView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.inviteeReviewConfirm.applyCredit")
+    }
+
+    /// What comes back on cancelling, where something is paid now: in the server's words at a business, and nothing else.
+    @ViewBuilder
+    private var refund: some View {
+        if let text = viewModel.eventType?.refundText {
+            noteLine(text, icon: .shieldCheck)
+                .accessibilityIdentifier("scheduling.inviteeReviewConfirm.refund")
+        } else if viewModel.page?.businessName == nil {
+            refundLink
+        }
     }
 
     private var refundLink: some View {

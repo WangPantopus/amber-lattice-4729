@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  G5 Business Scheduling Settings (Stream I13). Grouped settings index on the
-//  Business violet pillar — Confirmation · Scheduling · Policy · Notifications ·
+//  Business violet pillar — Confirmation · Scheduling · Notifications ·
 //  Payments. Matches `bizsettings-frames.jsx` (saved / loading / auto-confirm /
 //  payments-required / permission-gated). Tokens only; functional chrome sky.
 //
@@ -68,7 +68,6 @@ struct BusinessSchedulingSettingsView: View {
 
                 confirmationCard
                 schedulingGroup
-                if !model.isGated { policyGroup }
                 notificationsGroup
                 if !model.isGated { paymentsGroup }
                 if model.isGated { gatedNote }
@@ -174,20 +173,6 @@ struct BusinessSchedulingSettingsView: View {
             Shimmer(width: 70, height: 14, cornerRadius: Radii.sm)
         } else {
             gatedChevron
-        }
-    }
-
-    // MARK: Policy
-
-    private var policyGroup: some View {
-        BizGroup(title: "Policy") {
-            BizSettingsRow(
-                icon: .shield,
-                label: "Cancellation & no-show policy",
-                sub: model.cancellationValue,
-                trailing: { gatedChevron },
-                onTap: rowTap { model.openCancellationPolicy() }
-            )
         }
     }
 

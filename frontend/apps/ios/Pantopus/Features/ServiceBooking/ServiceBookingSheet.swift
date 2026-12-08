@@ -3,9 +3,9 @@
 //  Pantopus
 //
 //  "Online booking" on one of a business's services (business Wave C, behind
-//  `public_scheduling`): the switch, what the customer pays when they book,
-//  and whether the business says yes to each one. The server answers what can
-//  be chosen and why something can't.
+//  `public_scheduling`): the switch, what the customer pays when they book, what
+//  they get back if they cancel, and whether the business says yes to each one.
+//  The server answers what can be chosen and why something can't.
 //
 
 import Observation
@@ -28,6 +28,8 @@ final class ServiceBookingModel {
     var requiresApproval = false
     /// Where it is done.
     var place: String?
+    /// What a customer who cancels gets back.
+    var cancel: String?
     private(set) var isSaving = false
     private(set) var error: String?
     /// The server's sentence after a save, shown once.
@@ -64,6 +66,7 @@ final class ServiceBookingModel {
         depositText = booking.depositCents.map(QuoteDraft.typed) ?? ""
         requiresApproval = booking.requiresApproval
         place = booking.place
+        cancel = booking.cancel
     }
 
     var canChange: Bool {
@@ -128,6 +131,12 @@ final class ServiceBookingModel {
         pay == "deposit"
     }
 
+    /// Asked while the way to pay that is picked takes money when they book.
+    var cancelChoices: [ServiceBookingDTO.PayChoice] {
+        guard let saved, saved.payChoices.first(where: { $0.key == pay })?.asksCancel == true else { return [] }
+        return saved.cancelChoices
+    }
+
     /// True when it is saved (the sheet closes).
     func save() async -> Bool {
         guard !isSaving, canChange else { return false }
@@ -152,7 +161,8 @@ final class ServiceBookingModel {
                     pay: isOn ? pay : nil,
                     depositCents: deposit,
                     requiresApproval: isOn ? requiresApproval : nil,
-                    place: isOn ? place : nil
+                    place: isOn ? place : nil,
+                    cancel: isOn && !cancelChoices.isEmpty ? cancel : nil
                 )
             ))
             take(answer.booking)
@@ -234,8 +244,13 @@ struct ServiceBookingSheet: View {
                     blockedNote(blocked)
                 }
                 if model.isOn {
-                    if let choices = model.saved?.placeChoices, !choices.isEmpty { places(choices) }
+                    if let choices = model.saved?.placeChoices, !choices.isEmpty {
+                        list("Where it's done", choices, picked: $model.place, group: "where")
+                    }
                     payment
+                    if !model.cancelChoices.isEmpty {
+                        list("If they cancel", model.cancelChoices, picked: $model.cancel, group: "cancel")
+                    }
                     approval
                 }
             }
@@ -304,14 +319,19 @@ struct ServiceBookingSheet: View {
         .quotePanel()
     }
 
-    private func places(_ choices: [ServiceBookingDTO.PayChoice]) -> some View {
+    private func list(
+        _ title: String,
+        _ choices: [ServiceBookingDTO.PayChoice],
+        picked: Binding<String?>,
+        group: String
+    ) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("Where it's done")
+            Text(title)
                 .scaledFont(14, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             ForEach(choices) { choice in
-                row(choice, isPicked: model.place == choice.key, group: "where") { model.place = choice.key }
+                row(choice, isPicked: picked.wrappedValue == choice.key, group: group) { picked.wrappedValue = choice.key }
             }
         }
         .quotePanel()
