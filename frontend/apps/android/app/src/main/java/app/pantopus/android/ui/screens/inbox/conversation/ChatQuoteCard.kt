@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -174,9 +175,8 @@ internal fun QuotePrice(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.align(Alignment.CenterVertically),
-            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
             Text(
@@ -185,7 +185,7 @@ internal fun QuotePrice(
                 fontSize = if (card.standing) 24.sp else 15.sp,
                 fontWeight = if (card.standing) FontWeight.Bold else FontWeight.Normal,
                 color = if (card.standing) PantopusColors.appText else PantopusColors.appTextSecondary,
-                modifier = Modifier.testTag("$tagPrefix.amount"),
+                modifier = Modifier.align(Alignment.CenterVertically).testTag("$tagPrefix.amount"),
             )
             // What it was matters while there's still a choice to make.
             card.previousTotalText?.takeIf { it.isNotBlank() && card.state == "sent" }?.let { before ->
@@ -194,7 +194,7 @@ internal fun QuotePrice(
                     fontSize = 14.sp,
                     color = PantopusColors.appTextSecondary,
                     textDecoration = TextDecoration.LineThrough,
-                    modifier = Modifier.semantics { contentDescription = "was $before" },
+                    modifier = Modifier.align(Alignment.CenterVertically).semantics { contentDescription = "was $before" },
                 )
             }
         }
@@ -202,7 +202,12 @@ internal fun QuotePrice(
             StatusChip(
                 text = it,
                 variant = card.chipVariant(),
-                modifier = Modifier.align(Alignment.CenterVertically).testTag("$tagPrefix.status"),
+                // Read out as the words on it, without the colour's ("New quote, warning").
+                modifier =
+                    Modifier
+                        .align(Alignment.CenterVertically)
+                        .testTag("$tagPrefix.status")
+                        .clearAndSetSemantics { contentDescription = it },
             )
         }
     }

@@ -55,33 +55,18 @@ internal fun ChatQuoteDetailSheet(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = Spacing.s5)
                     .padding(bottom = Spacing.s5)
                     .testTag("quoteDetail"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s4),
         ) {
-            val card = open.card
-            QuoteHeading(card)
-            card.title?.takeIf { it.isNotBlank() }?.let {
-                Text(text = it, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-                QuotePrice(card, tagPrefix = "quoteDetail")
-                card.detailText?.takeIf { it.isNotBlank() }?.let {
-                    Text(text = it, fontSize = 14.sp, color = PantopusColors.appTextSecondary)
-                }
-            }
-            QuoteWhen(card)
-            val detail = open.detail
-            when {
-                detail != null -> QuoteLines(detail, card)
-                open.error != null -> {
-                    Text(text = open.error, fontSize = 14.sp, color = PantopusColors.appTextSecondary)
-                    GhostButton(title = "Try again", onClick = onRetry)
-                }
-                else -> repeat(LOADING_ROWS) { Shimmer(width = 320.dp, height = 20.dp, modifier = Modifier.fillMaxWidth()) }
+            // A long quote scrolls; its buttons stay in reach.
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s4),
+            ) {
+                QuoteDetailBody(open, onRetry)
             }
             open.notice?.let {
                 Text(
@@ -92,8 +77,36 @@ internal fun ChatQuoteDetailSheet(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("quoteDetail.notice"),
                 )
             }
-            QuoteButtons(card = card, actions = actions, tagPrefix = "quoteDetail")
+            QuoteButtons(card = open.card, actions = actions, tagPrefix = "quoteDetail")
         }
+    }
+}
+
+@Composable
+private fun QuoteDetailBody(
+    open: ChatQuoteDetail,
+    onRetry: () -> Unit,
+) {
+    val card = open.card
+    val detail = open.detail
+    QuoteHeading(card)
+    card.title?.takeIf { it.isNotBlank() }?.let {
+        Text(text = it, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+        QuotePrice(card, tagPrefix = "quoteDetail")
+        card.detailText?.takeIf { it.isNotBlank() }?.let {
+            Text(text = it, fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+        }
+    }
+    QuoteWhen(card)
+    when {
+        detail != null -> QuoteLines(detail, card)
+        open.error != null -> {
+            Text(text = open.error, fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+            GhostButton(title = "Try again", onClick = onRetry)
+        }
+        else -> repeat(LOADING_ROWS) { Shimmer(width = 320.dp, height = 20.dp, modifier = Modifier.fillMaxWidth()) }
     }
 }
 
