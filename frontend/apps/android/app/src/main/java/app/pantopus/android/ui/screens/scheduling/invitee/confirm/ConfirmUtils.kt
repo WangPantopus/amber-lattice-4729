@@ -51,8 +51,10 @@ object ConfirmUtils {
     fun validateIntake(
         values: IntakeValues,
         questions: List<IntakeQuestion> = emptyList(),
+        addressNeeded: Boolean = false,
     ): Map<String, String> {
         val errors = linkedMapOf<String, String>()
+        if (addressNeeded && values.address.trim().length < MIN_ADDRESS) errors["address"] = "Enter the address they should come to"
 
         if (values.firstName.isBlank()) errors["firstName"] = "Enter your first name"
         if (values.lastName.isBlank()) errors["lastName"] = "Enter your last name"
@@ -97,6 +99,7 @@ object ConfirmUtils {
         durationMin: Int? = null,
         timezone: String? = null,
         questions: List<IntakeQuestion> = emptyList(),
+        addressNeeded: Boolean = false,
     ): PublicCreateBookingRequest {
         val name = "${values.firstName.trim()} ${values.lastName.trim()}".trim()
         val answers = linkedMapOf<String, Any?>()
@@ -120,6 +123,7 @@ object ConfirmUtils {
 
         val phone = values.phone.trim()
         return PublicCreateBookingRequest(
+            address = values.address.trim().takeIf { addressNeeded && it.isNotEmpty() },
             startAt = startAtUtc,
             name = name,
             email = values.email.trim(),
@@ -222,6 +226,24 @@ object ConfirmUtils {
             else -> LocationLabel("Details to follow", null)
         }
 
+    /**
+     * Where a booking is. A business's is the server's words (Wave C) or, for a call, what it was; with neither there is
+     * no place to show, rather than one made up.
+     */
+    fun placeLabel(
+        ownerType: String?,
+        whereText: String?,
+        mode: String?,
+        detail: String?,
+    ): LocationLabel? {
+        val where = whereText?.trim().orEmpty()
+        return when {
+            where.isNotEmpty() -> LocationLabel(where, null)
+            ownerType != OWNER_BUSINESS || mode in CALL_MODES -> locationLabel(mode, detail)
+            else -> null
+        }
+    }
+
     /** "30 min" · "1 hr" · "1 hr 30 min". */
     fun durationLabel(min: Int?): String {
         if (min == null || min <= 0) return ""
@@ -283,10 +305,13 @@ object ConfirmUtils {
     private val TIME_NO_MERIDIEM: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm", Locale.US)
     private val MERIDIEM_ONLY: DateTimeFormatter = DateTimeFormatter.ofPattern("a", Locale.US)
     private val ABBR_ONLY: DateTimeFormatter = DateTimeFormatter.ofPattern("zzz", Locale.US)
+    private const val MIN_ADDRESS = 5
+    const val MAX_ADDRESS = 300
+    const val OWNER_BUSINESS = "business"
+    private val CALL_MODES = setOf("phone", "video", "custom")
     private val TXN_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
     private val TXN_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 }
-
 
 /** Plain-language location summary for the booking. */
 data class LocationLabel(

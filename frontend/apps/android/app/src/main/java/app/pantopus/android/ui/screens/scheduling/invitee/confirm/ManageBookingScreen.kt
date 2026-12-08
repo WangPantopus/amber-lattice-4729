@@ -358,19 +358,22 @@ private fun ManageSummaryCard(
             )
             TimezoneChip(label = data.tzLabel, accent = pillar.accent, modifier = Modifier.padding(top = Spacing.s1))
         }
-        SummaryDetailRow(icon = PantopusIcon.Video, divider = data.inviteeName != null) {
-            Text(
-                text = data.locationLabel,
-                style = PantopusTextStyle.caption,
-                fontWeight = FontWeight.SemiBold,
-                color = PantopusColors.appText,
-            )
-            if (data.locationSub != null) {
+        if (data.locationLabel != null) {
+            val isBusiness = data.ownerType == ConfirmUtils.OWNER_BUSINESS
+            SummaryDetailRow(icon = if (isBusiness) PantopusIcon.MapPin else PantopusIcon.Video, divider = data.inviteeName != null) {
                 Text(
-                    text = data.locationSub,
+                    text = data.locationLabel,
                     style = PantopusTextStyle.caption,
-                    color = PantopusColors.appTextSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
                 )
+                if (data.locationSub != null) {
+                    Text(
+                        text = data.locationSub,
+                        style = PantopusTextStyle.caption,
+                        color = PantopusColors.appTextSecondary,
+                    )
+                }
             }
         }
         if (data.inviteeName != null) {

@@ -183,6 +183,19 @@ fun IntakeFormBody(
             Column {
                 ConfirmOverline("A few questions")
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+                    if (args.eventType.addressNeeded == true) {
+                        LabeledField(label = "Address", required = true) {
+                            ConfirmTextInput(
+                                value = values.address,
+                                onValueChange = { onPatch(values.copy(address = it.take(ConfirmUtils.MAX_ADDRESS))) },
+                                modifier = Modifier.testTag("scheduling.confirm.address"),
+                                placeholder = "Street, unit and city",
+                                enabled = !disabled,
+                                error = errors["address"],
+                                helper = "Where ${args.hostName} should come.",
+                            )
+                        }
+                    }
                     // Design intake-booking-frames.jsx:274 marks phone required (red asterisk).
                     LabeledField(label = "Phone number", required = true) {
                         ConfirmTextInput(
@@ -192,7 +205,12 @@ fun IntakeFormBody(
                             leading = "+1",
                             keyboardType = KeyboardType.Phone,
                             enabled = !disabled,
-                            helper = "For a text reminder before the call.",
+                            helper =
+                                if (args.ownerType == ConfirmUtils.OWNER_BUSINESS) {
+                                    "So ${args.hostName} can reach you."
+                                } else {
+                                    "For a text reminder before the call."
+                                },
                         )
                     }
                     questions.forEachIndexed { index, question ->

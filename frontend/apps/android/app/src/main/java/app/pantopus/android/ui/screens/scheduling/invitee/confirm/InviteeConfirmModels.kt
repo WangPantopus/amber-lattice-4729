@@ -49,6 +49,8 @@ data class IntakeValues(
     val lastName: String = "",
     val email: String = "",
     val phone: String = "",
+    /** Where a service done at the customer's is (Wave C). */
+    val address: String = "",
     /** Keyed by `ConfirmUtils.questionKey(q, i)`. */
     val answers: Map<String, AnswerValue> = emptyMap(),
     /** Optional guest emails (sent inside `answers.guest_emails`). */
@@ -95,6 +97,8 @@ data class ConfirmedData(
     val confirmationMessage: String?,
     /** Non-null for priced bookings (paid flag + Stripe test mode). */
     val paid: PaidConfirmInfo? = null,
+    /** Where it is, in the server's words (Wave C). */
+    val whereText: String? = null,
 )
 
 /** Receipt summary once the payment is in; both amounts are the server's own text (Wave C). */
@@ -137,6 +141,8 @@ data class ConfirmFlowState(
      */
     val createdBookingId: String? = null,
     val confirmed: ConfirmedData? = null,
+    /** Where the booking made is, in the server's words. */
+    val whereText: String? = null,
     /**
      * True when the entered email resolves to an existing account — surfaces the
      * D1 "You have an account" info banner. No public lookup endpoint exists yet,
@@ -178,7 +184,8 @@ data class ManageBookingData(
     val endUtc: String?,
     val whenLabel: String,
     val tzLabel: String,
-    val locationLabel: String,
+    /** Null: no place to show. */
+    val locationLabel: String?,
     val locationSub: String?,
     val inviteeName: String?,
     val cancelledOnLabel: String?,

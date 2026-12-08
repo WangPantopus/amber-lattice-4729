@@ -50,6 +50,7 @@ import app.pantopus.android.data.api.models.scheduling.GetWaitlistResponse
 import app.pantopus.android.data.api.models.scheduling.GetWorkflowsResponse
 import app.pantopus.android.data.api.models.scheduling.HostRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.InvoiceResponse
+import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.MessageTemplateResponse
 import app.pantopus.android.data.api.models.scheduling.MyPackagesResponse
 import app.pantopus.android.data.api.models.scheduling.NoShowReportResponse
@@ -457,6 +458,12 @@ interface SchedulingApi {
         @Path("eventTypeSlug") eventTypeSlug: String,
         @Body body: PublicCreateBookingRequest,
     ): PublicBookingCreatedResponse
+
+    /** `GET /api/public/booking/:token` with the sign-in token: the customer's own address is only for them. */
+    @GET("api/public/booking/{token}")
+    suspend fun getManageBooking(
+        @Path("token") token: String,
+    ): ManageBookingResponse
 
     /** `POST /api/scheduling/bookings/:id/approve`. */
     @POST("api/{base}/bookings/{id}/approve")

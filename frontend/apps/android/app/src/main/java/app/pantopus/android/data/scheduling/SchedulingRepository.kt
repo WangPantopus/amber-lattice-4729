@@ -639,6 +639,10 @@ open class SchedulingRepository
             body: PublicCreateBookingRequest,
         ): NetworkResult<PublicBookingCreatedResponse> = safeApiCall { publicApi.createOneOffBooking(token, body) }
 
+        /** The same, as the signed-in customer (Wave C): the address they gave comes with it. */
+        open suspend fun getManageBookingSignedIn(token: String): NetworkResult<ManageBookingResponse> =
+            safeApiCall { api.getManageBooking(token) }
+
         open suspend fun publicGetManageBooking(token: String): NetworkResult<ManageBookingResponse> =
             safeApiCall { publicApi.getManageBooking(token) }
 

@@ -13,7 +13,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 data class IntakeAnswer(val label: String, val value: String)
 
 /** A booking's location, mapped from the event type's `location_mode`. */
-data class LocationInfo(val icon: PantopusIcon, val value: String, val sub: String)
+data class LocationInfo(val icon: PantopusIcon, val value: String, val sub: String?)
 
 /**
  * One node in the booking status timeline (design frames 1/3/5 · "Status" card).
@@ -57,6 +57,8 @@ data class BookingDetailData(
     val participant: BookingParticipantDto? = null,
     /** "$60.00 deposit paid · $160.00 to collect", from the server (Wave C). */
     val moneyText: String? = null,
+    /** What cancelling it does, in the server's words (Wave C). */
+    val cancelText: String? = null,
     /** Set while this person may send the bill for what's left. */
     val collectText: String? = null,
 ) {
@@ -149,7 +151,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         requesterFirstName = name.split(" ").firstOrNull()?.takeIf { it.isNotBlank() } ?: name,
         requesterInitials = initialsOf(name),
         requesterSub = sub,
-        location = locationInfoFor(eventType?.locationMode),
+        location = placeFor(pillar),
         intakeAnswers = answers,
         assignedHostInitials =
             booking.hostUserId?.takeIf {
@@ -177,8 +179,20 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         canCancel = participant == null && status == BookingStatus.Confirmed,
         participant = participant,
         moneyText = moneyText(),
+        cancelText = cancelText?.takeIf { it.isNotBlank() },
         collectText = collectText(),
     )
+}
+
+/** A business's booking says where it is or, for a call, what it is; never a place made up from its kind. */
+private fun BookingDetailResponse.placeFor(pillar: SchedulingPillar): LocationInfo? {
+    val where = (whereText ?: booking.whereText)?.takeIf { it.isNotBlank() }
+    val mode = eventType?.locationMode
+    return when {
+        where != null -> LocationInfo(PantopusIcon.MapPin, where, null)
+        pillar == SchedulingPillar.Business && mode !in setOf("phone", "video", "custom") -> null
+        else -> locationInfoFor(mode)
+    }
 }
 
 private fun BookingDetailResponse.moneyText(): String? = (money ?: booking.money)?.text?.takeIf { it.isNotBlank() }

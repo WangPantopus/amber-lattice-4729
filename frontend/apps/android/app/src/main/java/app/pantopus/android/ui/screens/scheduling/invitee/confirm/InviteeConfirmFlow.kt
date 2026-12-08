@@ -452,7 +452,7 @@ private fun addToCalendar(
             putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
             putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
             putExtra(CalendarContract.Events.DESCRIPTION, "Booking with ${args.hostName}")
-            args.eventType.locationDetail?.let { putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
+            (state.whereText ?: args.eventType.locationDetail)?.let { putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
         }
     runCatching { context.startActivity(intent) }
 }

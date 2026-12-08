@@ -5,8 +5,10 @@ package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
@@ -48,6 +50,7 @@ class InviteeConfirmViewModel
         private val flags: SchedulingFeatureFlags,
         private val errors: SchedulingErrorDecoder,
         private val auth: AuthRepository? = null,
+        private val homes: HomesRepository? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow(ConfirmFlowState())
         val state: StateFlow<ConfirmFlowState> = _state.asStateFlow()
@@ -65,6 +68,8 @@ class InviteeConfirmViewModel
         val paidEnabled: Boolean
             get() = flags.paidSchedulingEnabled && paysNow
 
+        private val addressNeeded: Boolean get() = args?.eventType?.addressNeeded == true
+
         private val paysNow: Boolean get() = (args?.eventType?.payNowCents ?: 0) > 0
 
         /** A time was picked. Another one picked later keeps what the person already typed. */
@@ -81,6 +86,18 @@ class InviteeConfirmViewModel
                     tz = newArgs.tz.ifBlank { ConfirmUtils.deviceTimezone() },
                 )
             startHoldCountdown()
+            if (addressNeeded && _state.value.values.address.isBlank()) fillInHome()
+        }
+
+        /** A service done at the customer's starts as their home, theirs to change. */
+        private fun fillInHome() {
+            val repo = homes?.takeIf { auth?.state?.value is AuthRepository.State.SignedIn } ?: return
+            viewModelScope.launch {
+                val mine = repo.myHomesStored().data?.homes.orEmpty()
+                val home = mine.firstOrNull { it.isPrimaryOwner == true } ?: mine.firstOrNull() ?: return@launch
+                val address = listOfNotNull(home.address, home.city).filter { it.isNotBlank() }.joinToString(", ")
+                _state.update { if (it.values.address.isBlank()) it.copy(values = it.values.copy(address = address)) else it }
+            }
         }
 
         /** Collapse a signed-in identity into the prefilled name/email values. */
@@ -125,7 +142,7 @@ class InviteeConfirmViewModel
                     if (current.shownErrors.isEmpty()) {
                         current.shownErrors
                     } else {
-                        ConfirmUtils.validateIntake(values, questions)
+                        ConfirmUtils.validateIntake(values, questions, addressNeeded)
                     }
                 current.copy(values = values, shownErrors = if (current.shownErrors.isEmpty()) emptyMap() else cleared)
             }
@@ -150,7 +167,7 @@ class InviteeConfirmViewModel
             if (current.holdExpired) return // composable routes "pick another time" via onPickAnother
             when (current.step) {
                 ConfirmStep.Details -> {
-                    val live = ConfirmUtils.validateIntake(current.values, questions)
+                    val live = ConfirmUtils.validateIntake(current.values, questions, addressNeeded)
                     if (live.isNotEmpty()) {
                         _state.update { it.copy(shownErrors = live) }
                         return
@@ -210,6 +227,7 @@ class InviteeConfirmViewModel
                         durationMin = a.eventType.defaultDuration,
                         timezone = _state.value.tz,
                         questions = a.questions,
+                        addressNeeded = addressNeeded,
                     )
                 val oneOff = a.oneOffToken
                 val result =
@@ -234,6 +252,7 @@ class InviteeConfirmViewModel
             val token = data.manageToken
             if (token != null) manageTokens.save(data.booking.id, token)
             val requiresApproval = data.booking.requiresApproval ?: a.eventType.requiresApproval ?: false
+            _state.update { it.copy(whereText = data.whereText) }
             if (data.clientSecret != null) {
                 _state.update {
                     it.copy(
@@ -263,13 +282,14 @@ class InviteeConfirmViewModel
                             requiresApproval = requiresApproval,
                             confirmationMessage = data.page?.confirmationMessage,
                             paid = null,
+                            whereText = data.whereText,
                         ),
                 )
             }
         }
 
         private fun onCreateFailed(
-            error: app.pantopus.android.data.api.net.NetworkError,
+            error: NetworkError,
             oneOff: Boolean,
         ) {
             val decoded =
@@ -298,7 +318,13 @@ class InviteeConfirmViewModel
                 is SchedulingError.Unavailable ->
                     _state.update { it.copy(errorMessage = "This booking page is unavailable.", submitting = false) }
                 is SchedulingError.Generic ->
-                    _state.update { it.copy(errorMessage = decoded.message, submitting = false) }
+                    if (decoded.code in ADDRESS_CODES) {
+                        _state.update {
+                            it.copy(step = ConfirmStep.Details, shownErrors = mapOf("address" to decoded.message), submitting = false)
+                        }
+                    } else {
+                        _state.update { it.copy(errorMessage = decoded.message, submitting = false) }
+                    }
                 else ->
                     _state.update { it.copy(errorMessage = "Something went wrong. Please try again.", submitting = false) }
             }
@@ -328,16 +354,28 @@ class InviteeConfirmViewModel
             viewModelScope.launch {
                 when (val result = repo.confirmBookingPayment(token)) {
                     is NetworkResult.Success -> paymentConfirmed(pending = result.data.booking.status == STATUS_PENDING)
-                    is NetworkResult.Failure -> {
-                        val notPaid = result.error.code == HTTP_CONFLICT
-                        _state.update {
-                            it.copy(
-                                submitting = false,
-                                paymentTaken = !notPaid,
-                                errorMessage = if (notPaid) NOT_PAID else CANNOT_CHECK,
-                            )
-                        }
-                    }
+                    is NetworkResult.Failure -> paymentNotConfirmed(result.error)
+                }
+            }
+        }
+
+        private fun paymentNotConfirmed(error: NetworkError) {
+            val closed = (errors.decode(error) as? SchedulingError.Generic)?.code == BOOKING_CLOSED
+            val notPaid = error.code == HTTP_CONFLICT
+            _state.update {
+                if (closed) {
+                    // They took too long and the time was let go: another one is picked, as when its hold runs out.
+                    it.copy(
+                        step = ConfirmStep.Review,
+                        holdSecondsLeft = 0,
+                        clientSecret = null,
+                        manageToken = null,
+                        paymentTaken = false,
+                        submitting = false,
+                        errorMessage = TOO_LATE,
+                    )
+                } else {
+                    it.copy(submitting = false, paymentTaken = !notPaid, errorMessage = if (notPaid) NOT_PAID else CANNOT_CHECK)
                 }
             }
         }
@@ -356,6 +394,7 @@ class InviteeConfirmViewModel
                             sentToEmail = it.values.email.trim(),
                             requiresApproval = pending,
                             confirmationMessage = null,
+                            whereText = it.whereText,
                             // Until the business says yes the card is only held: nothing was paid yet.
                             paid =
                                 eventType.payNowText?.takeIf { _ -> !pending }?.let { paidText ->
@@ -386,6 +425,9 @@ class InviteeConfirmViewModel
             const val HTTP_CONFLICT = 409
             const val STATUS_PENDING = "pending"
             const val NOT_PAID = "The payment didn't go through. You can try again."
+            const val BOOKING_CLOSED = "BOOKING_CLOSED"
+            val ADDRESS_CODES = setOf("ADDRESS_REQUIRED", "ADDRESS_TOO_LONG")
+            const val TOO_LATE = "That time is no longer held, and you weren't booked. Pick a time again."
             const val CANNOT_CHECK = "We couldn't check your payment yet. Try again in a moment."
         }
     }

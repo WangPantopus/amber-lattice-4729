@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.scheduling.ManageActions
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -42,6 +43,7 @@ class ManageBookingViewModel
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
         savedStateHandle: SavedStateHandle,
+        private val auth: AuthRepository? = null,
     ) : ViewModel() {
         private val token: String = savedStateHandle.get<String>(SchedulingRoutes.ARG_MANAGE_TOKEN).orEmpty()
 
@@ -76,13 +78,21 @@ class ManageBookingViewModel
             fetch()
         }
 
+        /** Signed in, it's read as that person: the address they gave is only for them. */
+        private suspend fun readBooking(): NetworkResult<ManageBookingResponse> =
+            if (auth?.state?.value is AuthRepository.State.SignedIn) {
+                repo.getManageBookingSignedIn(token)
+            } else {
+                repo.publicGetManageBooking(token)
+            }
+
         private fun fetch() {
             if (token.isBlank()) {
                 _state.value = ManageBookingUiState.Expired
                 return
             }
             viewModelScope.launch {
-                when (val result = repo.publicGetManageBooking(token)) {
+                when (val result = readBooking()) {
                     is NetworkResult.Success -> _state.value = ManageBookingUiState.Loaded(map(result.data))
                     is NetworkResult.Failure -> {
                         when (errors.decode(result.error, notFoundAs = SchedulingError.Expired)) {
@@ -195,7 +205,9 @@ class ManageBookingViewModel
             val canReschedule = isActive && (actions.canReschedule == true) && (actions.inviteeRescheduleAllowed != false)
             val canCancel = isActive && (actions.canCancel == true) && (actions.inviteeCancelAllowed != false)
             val location =
-                ConfirmUtils.locationLabel(
+                ConfirmUtils.placeLabel(
+                    page?.ownerType,
+                    whereText,
                     booking.locationMode ?: et?.locationMode,
                     booking.locationDetail ?: et?.locationDetail,
                 )
@@ -209,8 +221,8 @@ class ManageBookingViewModel
                 endUtc = booking.endAt,
                 whenLabel = ConfirmUtils.formatSlotRange(booking.startAt.orEmpty(), booking.endAt, tz),
                 tzLabel = ConfirmUtils.tzChipLabel(tz, booking.startAt),
-                locationLabel = location.label,
-                locationSub = location.sub,
+                locationLabel = location?.label,
+                locationSub = location?.sub,
                 inviteeName = booking.inviteeName,
                 cancelledOnLabel = if (status == ManageStatus.Cancelled) cancelledOn(booking.startAt) else null,
                 cancellationPolicy = CancellationRefundPolicyViewModel.policySentence(page?.cancellationPolicy),

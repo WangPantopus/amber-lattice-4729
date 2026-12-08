@@ -195,17 +195,26 @@ class MyBookingsViewModel
         ): MyBookingRow {
             val pillar = pillarFor(ownerType)
             val whenRange = formatWhenRange(startAt, endAt, zone)
+            val date = formatDate(startAt, zone)
+            val time = whenRange.substringAfter("· ", whenRange)
+            val service = serviceName?.takeIf { it.isNotBlank() }
+            val business = withName?.takeIf { it.isNotBlank() }
             return MyBookingRow(
                 id = id,
-                // /my-bookings doesn't return the event/host name, so the row leads
-                // with the date and carries the host pillar + status.
-                title = formatDate(startAt, zone) ?: "Booking",
-                subtitle = whenRange.substringAfter("· ", whenRange),
+                // Only a business's row names what it is and who it's with (Wave C); the others lead with the date
+                // and carry the host pillar + status.
+                title = service ?: business ?: date ?: "Booking",
+                subtitle =
+                    if (service == null && business == null) {
+                        time
+                    } else {
+                        listOfNotNull(business.takeIf { service != null }, date, time).filter { it.isNotBlank() }.joinToString(" · ")
+                    },
                 pillar = pillar,
                 pill = pillFor(status),
                 // Lean payload omits the host name; the avatar mirrors iOS by
                 // deriving initials from the booker's own name (falling back to "·").
-                initials = initialsOf(inviteeName),
+                initials = initialsOf(business ?: inviteeName),
                 dimmed = dimmed,
                 manageable = status?.lowercase() !in TERMINAL_STATUSES,
                 // Design FramePast: past rows carry a "Book again" link to the booking

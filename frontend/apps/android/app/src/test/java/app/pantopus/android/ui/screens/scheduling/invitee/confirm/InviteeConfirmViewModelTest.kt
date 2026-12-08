@@ -164,7 +164,9 @@ class InviteeConfirmViewModelTest {
         runTest(dispatcher) {
             flags.environment = "local" // paid scheduling enabled outside production
             coEvery { repo.publicCreateBooking(any(), any(), any()) } returns
-                NetworkResult.Success(PublicBookingCreatedResponse(booking = PublicBookingRef(id = "b3"), manageToken = "mt3", clientSecret = "cs_test_123"))
+                NetworkResult.Success(
+                    PublicBookingCreatedResponse(booking = PublicBookingRef(id = "b3"), manageToken = "mt3", clientSecret = "cs_test_123"),
+                )
             val vm = vm()
             vm.start(args(priceCents = 4800))
             fillValid(vm)

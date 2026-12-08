@@ -86,7 +86,14 @@ fun ConfirmedBody(
                 )
             }
 
-            ConfirmedSummary(args = args, pillar = pillar, whenLabel = whenLabel, tzLabel = tzLabel, pending = pending)
+            ConfirmedSummary(
+                args = args,
+                pillar = pillar,
+                whenLabel = whenLabel,
+                tzLabel = tzLabel,
+                pending = pending,
+                whereText = confirmed.whereText ?: args.eventType.whereText,
+            )
 
             confirmed.paid?.let { ReceiptCapsule(it) }
 
@@ -117,8 +124,11 @@ private fun ConfirmedSummary(
     whenLabel: String,
     tzLabel: String,
     pending: Boolean,
+    whereText: String?,
 ) {
-    val location = ConfirmUtils.locationLabel(args.eventType.locationMode, args.eventType.locationDetail)
+    val eventType = args.eventType
+    val isCall = args.ownerType != ConfirmUtils.OWNER_BUSINESS
+    val location = ConfirmUtils.placeLabel(args.ownerType, whereText, eventType.locationMode, eventType.locationDetail)
     ConfirmCard {
         SummaryDetailRow(icon = PantopusIcon.User) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -134,22 +144,26 @@ private fun ConfirmedSummary(
                 }
             }
         }
-        SummaryDetailRow(icon = PantopusIcon.Calendar) {
+        SummaryDetailRow(icon = PantopusIcon.Calendar, divider = location != null) {
             Text(text = whenLabel, style = PantopusTextStyle.caption, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
             TimezoneChip(label = tzLabel, accent = pillar.accent, modifier = Modifier.padding(top = Spacing.s1))
         }
-        SummaryDetailRow(icon = PantopusIcon.Video, divider = false) {
-            Text(text = location.label, style = PantopusTextStyle.caption, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-            Text(
-                text =
-                    if (pending) {
-                        "Join link is sent once the host confirms."
-                    } else {
-                        location.sub ?: "Join link is in your email and calendar invite."
-                    },
-                style = PantopusTextStyle.caption,
-                color = PantopusColors.appTextSecondary,
-            )
+        location?.let { place ->
+            SummaryDetailRow(icon = if (isCall) PantopusIcon.Video else PantopusIcon.MapPin, divider = false) {
+                Text(
+                    text = place.label,
+                    style = PantopusTextStyle.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
+                )
+                val sub =
+                    when {
+                        !isCall -> place.sub
+                        pending -> "Join link is sent once the host confirms."
+                        else -> place.sub ?: "Join link is in your email and calendar invite."
+                    }
+                sub?.let { Text(text = it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
+            }
         }
     }
 }

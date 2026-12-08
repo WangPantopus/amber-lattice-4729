@@ -158,8 +158,9 @@ fun BookingDetailScreen(
                     cancelViewModel.open(
                         d.owner,
                         d.pillar,
-                        "${d.eventName} · ${d.requesterName} · ${d.whenRange}",
-                        hasPayment = d.hasPayment,
+                        listOfNotNull("${d.eventName} · ${d.requesterName} · ${d.whenRange}", d.cancelText).joinToString("\n"),
+                        // A business that cancels gives everything back; the server's line above says how much.
+                        hasPayment = d.hasPayment && d.cancelText == null,
                         creditRedeemed = d.creditRedeemed,
                         alreadyCancelled =
                             d.status == BookingStatus.Cancelled ||
@@ -967,12 +968,14 @@ private fun LocationCard(
                     fontWeight = FontWeight.SemiBold,
                     color = PantopusColors.appText,
                 )
-                Text(
-                    text = location.sub,
-                    fontSize = 11.sp,
-                    color = PantopusColors.appTextMuted,
-                    modifier = Modifier.padding(top = 1.dp),
-                )
+                location.sub?.let { sub ->
+                    Text(
+                        text = sub,
+                        fontSize = 11.sp,
+                        color = PantopusColors.appTextMuted,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                }
             }
         }
     }

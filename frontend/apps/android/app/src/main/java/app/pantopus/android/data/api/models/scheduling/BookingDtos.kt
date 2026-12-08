@@ -50,6 +50,10 @@ data class BookingDto(
     @Json(name = "page_slug") val pageSlug: String? = null,
     /** The booking's money for this viewer; null when none is involved (Wave C). */
     val money: BookingMoneyDto? = null,
+    /** A business's booking in words (Wave C): where it is, what it is, who it's with. */
+    @Json(name = "where_text") val whereText: String? = null,
+    @Json(name = "service_name") val serviceName: String? = null,
+    @Json(name = "with_name") val withName: String? = null,
 )
 
 /** One attendee on a booking (seats / RSVP). */
@@ -86,6 +90,9 @@ data class BookingDetailResponse(
     val participant: BookingParticipantDto? = null,
     val money: BookingMoneyDto? = null,
     val actions: BookingActionsDto? = null,
+    @Json(name = "where_text") val whereText: String? = null,
+    /** What cancelling it does, for the business ("Priya gets $60.00 back."). */
+    @Json(name = "cancel_text") val cancelText: String? = null,
 )
 
 /** Minimal signed-in participant capability; no owner or invitee details. */

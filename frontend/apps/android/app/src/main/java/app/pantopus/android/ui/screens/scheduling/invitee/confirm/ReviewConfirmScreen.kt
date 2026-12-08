@@ -103,7 +103,8 @@ private fun ReviewSummaryCard(
     answersExpanded: Boolean,
     onToggleAnswers: () -> Unit,
 ) {
-    val location = ConfirmUtils.locationLabel(args.eventType.locationMode, args.eventType.locationDetail)
+    val eventType = args.eventType
+    val location = ConfirmUtils.placeLabel(args.ownerType, eventType.whereText, eventType.locationMode, eventType.locationDetail)
     ConfirmCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HostAvatar(pillar = pillar, initials = ConfirmUtils.initials(args.hostName), diameter = 38.dp)
@@ -126,9 +127,17 @@ private fun ReviewSummaryCard(
             Text(text = whenLabel, style = PantopusTextStyle.caption, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
             TimezoneChip(label = tzLabel, accent = pillar.accent, modifier = Modifier.padding(top = Spacing.s1))
         }
-        SummaryDetailRow(icon = locationIcon(args.eventType.locationMode)) {
-            Text(text = location.label, style = PantopusTextStyle.caption, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-            if (location.sub != null) Text(text = location.sub, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+        location?.let { place ->
+            val icon = if (eventType.whereText.isNullOrBlank()) locationIcon(eventType.locationMode) else PantopusIcon.MapPin
+            SummaryDetailRow(icon = icon) {
+                Text(
+                    text = place.label,
+                    style = PantopusTextStyle.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
+                )
+                place.sub?.let { Text(text = it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
+            }
         }
         SummaryDetailRow(icon = PantopusIcon.Users, divider = answers.isNotEmpty()) {
             Row {
