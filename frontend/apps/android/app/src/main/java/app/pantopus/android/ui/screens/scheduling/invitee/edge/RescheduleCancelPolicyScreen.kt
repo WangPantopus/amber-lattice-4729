@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +50,7 @@ import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
+import app.pantopus.android.ui.screens.scheduling._shared.MOVE_SHEET_HEIGHT
 import app.pantopus.android.ui.screens.scheduling._shared.MoveTimePicker
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingLoadingSkeleton
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
@@ -499,8 +501,14 @@ private fun RescheduleSheet(
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.sheetKeyboardRules(),
     ) {
+        val picking = state !is RescheduleSheetState.Error && state !is RescheduleSheetState.NoSlots
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(bottom = Spacing.s6),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (picking) Modifier.fillMaxHeight(MOVE_SHEET_HEIGHT) else Modifier)
+                    .padding(horizontal = Spacing.s4)
+                    .padding(bottom = Spacing.s6),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             Column {
@@ -516,7 +524,7 @@ private fun RescheduleSheet(
                         title = "No open times in this range",
                         body = "Widen the window or check back soon — availability changes often.",
                     )
-                is RescheduleSheetState.Slots -> MoveTimePicker(state.slots, pillar.accent, onMove, Modifier.weight(1f, fill = false))
+                is RescheduleSheetState.Slots -> MoveTimePicker(state.slots, pillar.accent, onMove, Modifier.weight(1f))
                 is RescheduleSheetState.Conflict -> {
                     EdgeHalo(
                         tone = EdgeTone.Warn,
@@ -524,7 +532,7 @@ private fun RescheduleSheet(
                         title = "That time was just taken",
                         body = "These are still open.",
                     )
-                    MoveTimePicker(state.alternatives, pillar.accent, onMove, Modifier.weight(1f, fill = false))
+                    MoveTimePicker(state.alternatives, pillar.accent, onMove, Modifier.weight(1f))
                 }
                 is RescheduleSheetState.Error ->
                     Text(text = state.message, style = PantopusTextStyle.small, color = PantopusColors.error)

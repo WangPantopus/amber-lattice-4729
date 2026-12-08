@@ -49,6 +49,9 @@ import java.util.Locale
 private val LONG_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US)
 private val SHORT_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 
+/** How much of the screen a sheet with [MoveTimePicker] takes, whatever a day has free: the days stay under the finger. */
+const val MOVE_SHEET_HEIGHT = 0.9f
+
 /** The days that have a time free, one of them chosen. [days] are epoch days. */
 @Composable
 fun DayStrip(
@@ -136,7 +139,7 @@ fun MoveTimePicker(
                 slots = times,
                 selectedStart = picked?.start,
                 onSelect = { pickedStart = it.start },
-                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 accent = accent,
             )
         }
