@@ -6299,6 +6299,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenProfile = { reviewerId ->
                             navController.navigate(ChildRoutes.publicProfile(reviewerId))
                         },
+                        // A business's name in its chat, say: Back from its page goes to where the name was tapped.
+                        onOpenBusiness = openBusiness@{ businessId ->
+                            if (navController.currentBackStackEntry?.id != profileEntry.id) return@openBusiness
+                            navController.leaveFor(ChildRoutes.businessProfile(businessId), leaving = profileEntry.destination.id)
+                        },
                         // A Posts tab card opens the post's page, as in Pulse.
                         onOpenPost = openPost@{ postId ->
                             if (navController.currentBackStackEntry?.id != profileEntry.id) return@openPost
