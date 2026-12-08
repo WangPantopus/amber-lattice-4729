@@ -247,7 +247,7 @@ class BusinessProfileViewModel
                         )
                     }
                     is NetworkResult.Failure -> {
-                        _toastMessage.value = friendlyMessage(result.error)
+                        _toastMessage.value = refusalMessage(result.error)
                     }
                 }
                 isStartingInquiry = false
@@ -276,7 +276,7 @@ class BusinessProfileViewModel
                                 draftText = result.data.draftText?.takeIf { it.isNotBlank() },
                             ),
                         )
-                    is NetworkResult.Failure -> _toastMessage.value = friendlyMessage(result.error)
+                    is NetworkResult.Failure -> _toastMessage.value = refusalMessage(result.error)
                 }
                 isStartingInquiry = false
             }
@@ -502,6 +502,13 @@ class BusinessProfileViewModel
                 NetworkError.Forbidden -> "This business profile is private."
                 is NetworkError.Transport -> "Check your connection and try again."
                 else -> "Something went wrong. Try again."
+            }
+
+        /** Contact or Ask refused: the server's own words, as when either has blocked the other. */
+        private fun refusalMessage(error: NetworkError): String =
+            when (error) {
+                is NetworkError.Forbidden, is NetworkError.ClientError -> error.message
+                else -> friendlyMessage(error)
             }
 
         private fun initialsFromName(name: String): String {
