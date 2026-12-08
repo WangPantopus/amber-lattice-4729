@@ -94,6 +94,8 @@ data class BookingDetailResponse(
     val money: BookingMoneyDto? = null,
     val actions: BookingActionsDto? = null,
     @Json(name = "pay_link") val payLink: BookingPayLinkDto? = null,
+    /** What a business's booking is and where, in words. */
+    @Json(name = "service_name") val serviceName: String? = null,
     @Json(name = "where_text") val whereText: String? = null,
     /** What cancelling it does, for the business ("Priya gets $60.00 back."). */
     @Json(name = "cancel_text") val cancelText: String? = null,
