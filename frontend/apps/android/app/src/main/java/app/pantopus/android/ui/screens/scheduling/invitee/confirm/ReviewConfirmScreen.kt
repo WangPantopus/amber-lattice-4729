@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,8 +37,8 @@ import app.pantopus.android.ui.theme.Spacing
 
 /**
  * D2 — Review & confirm (the scrollable body). A who/what/when/where summary
- * card with a collapsible "Your answers" disclosure, an optional price
- * breakdown (full vs deposit) behind the paid flag, and a represented payment
+ * card with a collapsible "Your answers" disclosure, the price (broken down,
+ * full vs deposit, behind the paid flag when some is paid now), and a represented payment
  * region (the real Stripe PaymentSheet lives behind A14). What cancelling gives
  * back is said only in the server's words, to someone about to pay.
  */
@@ -87,6 +88,8 @@ fun ReviewConfirmBody(
                     )
                 }
             }
+        } else {
+            PriceLater(et)
         }
 
         PaidGate(enabled = paidEnabled) {
@@ -225,13 +228,26 @@ private fun ReviewSummaryCard(
     }
 }
 
+/** What it costs when nothing is paid now, and when that's paid, in the server's words; a free one says nothing. */
 @Composable
-private fun PriceBreakdown(
-    et: PublicEventTypeView,
-    accent: androidx.compose.ui.graphics.Color,
-) {
-    val payNow = et.payNowText.orEmpty()
-    val balance = et.balanceText?.takeIf { it.isNotBlank() }
+private fun PriceLater(et: PublicEventTypeView) {
+    val price = et.priceText?.takeIf { it.isNotBlank() }
+    val pay = et.payText?.takeIf { it.isNotBlank() }
+    if (price == null && pay == null) return
+    Column {
+        ConfirmOverline("Price")
+        PriceCard {
+            price?.let { LineRow(label = priceLabel(et), value = it, strong = true) }
+            pay?.let { Text(text = it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
+        }
+    }
+}
+
+private fun priceLabel(et: PublicEventTypeView): String =
+    listOfNotNull(et.name, ConfirmUtils.durationLabel(et.defaultDuration).ifEmpty { null }).joinToString(" · ").ifEmpty { "Booking" }
+
+@Composable
+private fun PriceCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier =
             Modifier
@@ -241,12 +257,22 @@ private fun PriceBreakdown(
                 .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
                 .padding(Spacing.s3),
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
-    ) {
-        val lineLabel = listOfNotNull(et.name, ConfirmUtils.durationLabel(et.defaultDuration).ifEmpty { null }).joinToString(" · ")
+        content = content,
+    )
+}
+
+@Composable
+private fun PriceBreakdown(
+    et: PublicEventTypeView,
+    accent: androidx.compose.ui.graphics.Color,
+) {
+    val payNow = et.payNowText.orEmpty()
+    val balance = et.balanceText?.takeIf { it.isNotBlank() }
+    PriceCard {
         // With a deposit, the service's own price; the two amounts under it are its parts.
         val price = if (balance == null) payNow else et.priceText ?: et.priceCents?.let { MoneyAndFlag.formatPrice(it, et.currency) }
         if (price != null) {
-            LineRow(label = lineLabel.ifEmpty { "Booking" }, value = price, strong = true)
+            LineRow(label = priceLabel(et), value = price, strong = true)
             HorizontalDivider(color = PantopusColors.appBorder, modifier = Modifier.padding(vertical = Spacing.s1))
         }
         if (balance == null) {
@@ -278,6 +304,8 @@ private fun LineRow(
             style = PantopusTextStyle.caption,
             fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal,
             color = if (strong) PantopusColors.appText else PantopusColors.appTextStrong,
+            // A long name wraps rather than pushing the price out.
+            modifier = Modifier.weight(1f, fill = false).padding(end = Spacing.s2),
         )
         Text(text = value, style = PantopusTextStyle.caption, color = PantopusColors.appTextStrong)
     }
