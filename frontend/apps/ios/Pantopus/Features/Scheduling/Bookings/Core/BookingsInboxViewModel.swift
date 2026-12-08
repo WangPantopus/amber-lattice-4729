@@ -111,7 +111,7 @@ final class BookingsInboxViewModel {
     }
 
     func eventName(for booking: BookingDTO) -> String? {
-        booking.eventTypeId.flatMap { eventNames[$0] }
+        booking.serviceName ?? booking.eventTypeId.flatMap { eventNames[$0] }
     }
 
     // MARK: - Loading
