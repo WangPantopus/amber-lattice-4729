@@ -93,7 +93,8 @@ END $$;
 
 REVOKE ALL ON FUNCTION public.direct_message_block_admission() FROM PUBLIC, anon, authenticated;
 
--- Who a chat push may reach (20261023210000). A task's own chat keeps asking for the task permissions below.
+-- Who a chat push may reach (20261023210000): the business's people who answer for it, in its customers' conversations
+-- and in its tasks' chats (backend/services/chatGigRoomAccess.js getGigOwnerMessagingContext asks the same).
 CREATE OR REPLACE FUNCTION public.chat_push_recipient_allowed(p_room uuid, p_recipient uuid, p_identity uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 SELECT EXISTS (
@@ -105,8 +106,7 @@ SELECT EXISTS (
    WHERE t.business_user_id = p_identity AND t.user_id = p_recipient AND t.is_active AND b.account_type = 'business'
    AND public.business_can_reply(p_identity, p_recipient)))
  AND (r.type <> 'gig' OR g.accepted_by IS NULL OR p_identity IN (g.user_id, g.accepted_by)
-   OR (public.business_has_permission(g.user_id, 'gigs.manage', p_recipient)
-     OR public.business_has_permission(g.user_id, 'gigs.post', p_recipient)))
+   OR public.business_can_reply(g.user_id, p_recipient))
 );
 $$;
 REVOKE ALL ON FUNCTION public.chat_push_recipient_allowed(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated;
