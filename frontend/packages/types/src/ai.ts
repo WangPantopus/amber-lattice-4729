@@ -687,6 +687,8 @@ export interface UserNotificationPreferences {
   /** Beacon device alerts only; disabling keeps in-app notifications. */
   beacon_push_enabled: boolean;
   moments_enabled?: boolean;
+  /** "How was your visit?" a day after paying a business (absent from older servers). */
+  review_reminders_enabled?: boolean;
   home_reminders_enabled: boolean;
   quiet_hours_start_local: string | null;
   quiet_hours_end_local: string | null;

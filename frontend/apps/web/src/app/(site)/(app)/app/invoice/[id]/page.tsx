@@ -16,6 +16,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { moneyCardKey } from '@/components/chat/MoneyRequestCard';
 import { refreshMoney } from '@/components/money/useToPay';
 import { safeRedirectPath } from '@/lib/auth-utils';
+import HowWasIt from '@/components/reviews/HowWasIt';
 
 function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
@@ -278,6 +279,10 @@ function InvoiceContent() {
             {invoice.paid_at && <p className="text-xs text-green-600">Paid on {new Date(invoice.paid_at).toLocaleDateString()}</p>}
           </div>
         </div>
+      )}
+
+      {card?.kind === 'invoice' && card.state === 'paid' && card.viewer_role === 'payer' && card.from?.is_business && (
+        <HowWasIt businessId={card.from.id} invoiceId={invoiceId} className="bg-app-surface border border-app-border rounded-xl p-4 mb-4" />
       )}
 
       {/* Voided banner */}

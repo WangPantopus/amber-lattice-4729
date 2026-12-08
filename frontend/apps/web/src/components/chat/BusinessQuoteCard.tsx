@@ -4,6 +4,7 @@ import { CalendarDays, ClipboardList } from 'lucide-react';
 import type { businessQuotes } from '@pantopus/api';
 import QuoteActions, { hasQuoteActions } from '@/components/quotes/QuoteActions';
 import QuotePill from '@/components/quotes/QuotePill';
+import HowWasIt from '@/components/reviews/HowWasIt';
 import { useQuoteDialogs } from '@/components/quotes/QuoteContext';
 import { useBusinessQuoteCard } from '@/components/quotes/useBusinessQuote';
 
@@ -62,6 +63,10 @@ export default function BusinessQuoteCard({ quoteId, embedded, version, fallback
           <button type="button" onClick={() => dialogs.showMessage?.(card.replaced_by_message_id!)} data-testid="quote-see-new"
             className="h-8 w-full rounded-lg text-sm font-semibold text-violet-700 hover:bg-app-hover">See the new quote</button>
         </div>
+      )}
+      {card.actions.review && (
+        <HowWasIt businessId={card.business.id} quoteId={quoteId} className="border-t border-app-border px-4 py-2.5"
+          onOpen={(opening, stars) => dialogs.open({ kind: 'review', businessId: card.business.id, opening, stars })} />
       )}
       {hasQuoteActions(card) && <div className="border-t border-app-border px-3 py-2.5"><QuoteActions card={card} /></div>}
     </div>

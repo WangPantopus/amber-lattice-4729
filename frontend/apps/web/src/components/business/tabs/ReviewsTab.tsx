@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import * as api from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
+import PaidCustomerPill from '@/components/reviews/PaidCustomerPill';
 
 interface ReviewsTabProps {
   businessId: string;
@@ -128,9 +129,12 @@ export default function ReviewsTab({ businessId, businessName }: ReviewsTabProps
                     {review.created_at ? new Date(review.created_at).toLocaleDateString() : ''}
                   </div>
                 </div>
+                <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+                {review.paid_customer && <PaidCustomerPill />}
                 <div className="text-yellow-500 text-sm">
                   {'★'.repeat(review.rating || 0)}
                   <span className="text-app-muted">{'★'.repeat(5 - (review.rating || 0))}</span>
+                </div>
                 </div>
               </div>
 

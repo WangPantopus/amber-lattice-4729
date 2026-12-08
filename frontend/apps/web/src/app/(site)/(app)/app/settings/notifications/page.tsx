@@ -6,7 +6,7 @@ import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import {
   ArrowLeft, Sun, Clock, CloudLightning, Wind, Home, Briefcase, Mail,
-  Moon, Navigation, Smartphone, Check, Megaphone, Monitor,
+  Moon, Navigation, Smartphone, Check, Megaphone, Monitor, Star,
 } from 'lucide-react';
 import type { UserNotificationPreferences } from '@pantopus/types';
 import { useMomentsAccess } from '@/components/moments/useMomentsAccess';
@@ -175,7 +175,10 @@ export default function NotificationPreferencesPage() {
             value={prefs.home_reminders_enabled} onChange={(v) => update({ home_reminders_enabled: v })} />
           <ToggleRow icon={<Briefcase className="w-5 h-5" />}
             title="Gig Updates" subtitle="Active gig status changes"
-            value={prefs.gig_updates_enabled} onChange={(v) => update({ gig_updates_enabled: v })} last={!launchFeatures.mailbox} />
+            value={prefs.gig_updates_enabled} onChange={(v) => update({ gig_updates_enabled: v })} last={!launchFeatures.mailbox && prefs.review_reminders_enabled === undefined} />
+          {prefs.review_reminders_enabled !== undefined && <ToggleRow icon={<Star className="w-5 h-5" />}
+            title="Review reminders" subtitle="A day after you pay or visit a business"
+            value={prefs.review_reminders_enabled} onChange={(v) => update({ review_reminders_enabled: v })} last={!launchFeatures.mailbox} />}
           {/* Launch cut #10 (Mailbox): no mailbox digest. */}
           {launchFeatures.mailbox && <ToggleRow icon={<Mail className="w-5 h-5" />}
             title="Mail Summary" subtitle="Daily mailbox digest"

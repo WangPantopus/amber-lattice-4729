@@ -80,6 +80,7 @@ export * as businesses from './endpoints/businesses';       // Business profiles
 export * as businessMoney from './endpoints/businessMoney'; // Invoices, pay-links, counter QR, refunds, statement, customers (Wave A)
 export * as money from './endpoints/money'; // The request card in a chat, "To pay", money between two people (money loop)
 export * as businessQuotes from './endpoints/businessQuotes'; // A business's quotes in chat (Wave C)
+export * as businessReviews from './endpoints/businessReviews'; // Reviews of a business by people who paid it (Wave C)
 export * as businessIam from './endpoints/businessIam';     // Business IAM
 export * as wallet from './endpoints/wallet';               // Wallet/balance
 export * as relationships from './endpoints/relationships'; // Trust graph (connections)
