@@ -158,6 +158,7 @@ import app.pantopus.android.data.api.services.ReviewsApi
 import app.pantopus.android.data.api.services.SavedPlacesApi
 import app.pantopus.android.data.api.services.SchedulingApi
 import app.pantopus.android.data.api.services.SchedulingPublicApi
+import app.pantopus.android.data.api.services.ServiceBookingApi
 import app.pantopus.android.data.api.services.SportsApi
 import app.pantopus.android.data.api.services.StudioApi
 import app.pantopus.android.data.api.services.SupportFeedbackApi
@@ -565,6 +566,10 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideMoneyApi(retrofit: Retrofit): MoneyApi = retrofit.create(MoneyApi::class.java)
+
+    /** Wave C: online booking on a business's service. */
+    @Provides @Singleton
+    fun provideServiceBookingApi(retrofit: Retrofit): ServiceBookingApi = retrofit.create(ServiceBookingApi::class.java)
 
     /** Wave C: a business's quotes in chat. */
     @Provides @Singleton

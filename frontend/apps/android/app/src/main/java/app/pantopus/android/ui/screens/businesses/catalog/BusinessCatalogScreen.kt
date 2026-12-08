@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.Toast
@@ -90,6 +91,7 @@ private sealed interface CatalogEditorTarget {
 fun BusinessCatalogScreen(
     onBack: () -> Unit,
     viewModel: BusinessCatalogViewModel = hiltViewModel(),
+    serviceBooking: ServiceBookingViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isMutating by viewModel.isMutating.collectAsStateWithLifecycle()
@@ -114,6 +116,7 @@ fun BusinessCatalogScreen(
 
     var editorTarget by remember { mutableStateOf<CatalogEditorTarget?>(null) }
     var showsCategories by remember { mutableStateOf(false) }
+    var showsBooking by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }
     // An editor's or panel's failed save stays visible while it is open, but not over the list after it closes.
     val closeSubview = {
@@ -165,6 +168,16 @@ fun BusinessCatalogScreen(
                     },
                     canSave = canEditItems,
                     accessNotice = { accessNotice("You don't have permission to edit catalog items.".takeUnless { canEditItems }) },
+                    onOnlineBooking =
+                        (target as? CatalogEditorTarget.Edit)
+                            ?.row
+                            ?.takeIf { LaunchFeatures.publicScheduling && it.canBeBooked }
+                            ?.let { row ->
+                                {
+                                    serviceBooking.open(row.id, row.name)
+                                    showsBooking = true
+                                }
+                            },
                 )
             showsCategories ->
                 BusinessCatalogCategoriesPanel(
@@ -198,6 +211,19 @@ fun BusinessCatalogScreen(
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp),
             )
         }
+    }
+
+    if (showsBooking) {
+        ServiceBookingSheet(
+            viewModel = serviceBooking,
+            onDismiss = { showsBooking = false },
+            onSaved = { on ->
+                showsBooking = false
+                viewModel.showNotice(if (on) "Customers can book this online." else "Online booking is off.")
+                viewModel.refresh()
+            },
+            onCopied = { viewModel.showNotice("Link copied.") },
+        )
     }
 
     pendingDelete?.takeIf { canManage }?.let { row ->

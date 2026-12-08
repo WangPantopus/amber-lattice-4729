@@ -89,6 +89,14 @@ data class BusinessCatalogManagedItemDto(
     @Json(name = "sort_order") val sortOrder: Int? = null,
     @Json(name = "category_id") val categoryId: String? = null,
     val category: BusinessCatalogItemCategoryRefDto? = null,
+    /** Whether customers can book it online; only while public scheduling is on (Wave C). */
+    val booking: BusinessCatalogItemBookingDto? = null,
+)
+
+/** An item's online booking, as the catalog list tells it. */
+@JsonClass(generateAdapter = true)
+data class BusinessCatalogItemBookingDto(
+    val on: Boolean = false,
 )
 
 /** `GET …/catalog/items` decoded with the owner-editable row shape. */

@@ -139,6 +139,11 @@ class BusinessCatalogViewModel
                 }
         }
 
+        /** A line for something done in a sheet over the catalog (online booking). */
+        fun showNotice(text: String) {
+            _toast.value = BusinessCatalogToast(text, BusinessCatalogToastKind.Success)
+        }
+
         fun dismissToast() {
             _toast.value = null
         }
@@ -393,5 +398,6 @@ class BusinessCatalogViewModel
                 suggestedAmounts = dto.suggestedAmounts.orEmpty(),
                 categoryId = dto.categoryId,
                 categoryName = dto.category?.name,
+                booksOnline = dto.booking?.on == true,
             )
     }
