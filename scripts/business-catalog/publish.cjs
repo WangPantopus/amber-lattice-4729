@@ -21,7 +21,9 @@ const { spawnSync } = require('node:child_process');
 const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
 
 function aws(args, { allowMissing = false } = {}) {
-  const result = spawnSync('aws', [...args, '--region', process.env.BUSINESS_CATALOG_REGION || 'us-west-2', '--only-show-errors'],
+  // --only-show-errors belongs to `aws s3`; `aws s3api` stops at it.
+  const quiet = args[0] === 's3' ? ['--only-show-errors'] : [];
+  const result = spawnSync('aws', [...args, '--region', process.env.BUSINESS_CATALOG_REGION || 'us-west-2', ...quiet],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   if (result.status !== 0) {
     const said = (result.stderr || '').split('\n').filter(Boolean)[0] || `exit ${result.status}`;

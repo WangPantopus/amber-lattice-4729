@@ -12,6 +12,7 @@ import ErrorState from '@/components/ui/ErrorState';
 import { failureMessage } from './share/shareFailure';
 import { useHomePermissions } from './useHomePermissions';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
+import { shareBusinessInvite } from '@/lib/businessInvite';
 
 export default function VendorsTab({ homeId }: { homeId: string }) {
   type BusinessLinkKind = HomeBusinessLink['kind'];
@@ -339,6 +340,9 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
                     {v.notes && (
                       <div className="text-xs text-app-muted mt-1">{v.notes}</div>
                     )}
+                    <button type="button" onClick={() => void shareBusinessInvite(v.name)} className="mt-1 text-xs font-medium text-violet-600 hover:underline">
+                      Invite to Pantopus
+                    </button>
                     {v.rating && (
                       <div className="flex items-center gap-0.5 text-yellow-500 mt-0.5">{Array.from({ length: v.rating }, (_, i) => <Star key={`f${i}`} className="w-3 h-3 fill-current" />)}{Array.from({ length: 5 - v.rating }, (_, i) => <Star key={`e${i}`} className="w-3 h-3" />)}</div>
                     )}

@@ -150,7 +150,7 @@ async function createPart(body: NewMoment, signal: AbortSignal, refresh: () => P
   try {
     return await moments.create(body, signal);
   } catch (error) {
-    if (!rejectedFix(error) || body.location.source !== 'gps') throw error;
+    if (!rejectedFix(error) || !body.location || body.location.source !== 'gps') throw error;
   }
 
   const fix = await refresh();

@@ -16,22 +16,32 @@
 
 const config = require('../../../config/publicRecordSources');
 const { entityKind } = require('./registries');
+const { looksLikePersonName } = require('../normalize');
 
 const ORG_SIGNAL = /\b(llc|l\.l\.c|inc|corp|corporation|company|co\.|ltd|llp|lp|lllp|pc|p\.c|pllc|pa|p\.a|association|associates|partners|partnership|group|holdings|enterprises|ventures|trust|foundation|church|ministries|ministry|school|academy|clinic|hospital|center|centre|medical|dental|health|pharmacy|bank|credit union|insurance|realty|properties|management|consulting|services|solutions|systems|technologies|tech|studio|studios|salon|spa|barber|grill|cafe|coffee|bakery|pizza|kitchen|restaurant|bar|pub|tavern|brewery|winery|market|mart|store|shop|auto|motors|garage|plumbing|electric|electrical|heating|cooling|hvac|roofing|construction|builders|contracting|contractors|landscaping|lawn|cleaning|cleaners|janitorial|moving|storage|transport|trucking|logistics|supply|supplies|manufacturing|industries|industrial|design|media|productions|photography|law|legal|cpa|accounting|tax|financial|capital|investments|fitness|gym|yoga|vet|veterinary|animal|pet|care|daycare|preschool|childcare|learning|hotel|motel|inn|resort|apartments|homes|housing)\b/i;
 
 const isOrgName = (name) => ORG_SIGNAL.test(String(name || ''));
 
-/** Heuristic for bare "LAST, FIRST" or personal names on sole-proprietor tax records with no distinct commercial DBA. */
+const nameTokens = (text) => String(text || '').toLowerCase().split(/[^\p{L}']+/u).filter(Boolean);
+
+/** Is every word of the trade name one of the owner's own ("JOHN SMITH" for "SMITH JOHN A")? */
+function isOwnName(dbaName, legalName) {
+  const own = new Set(nameTokens(legalName));
+  const words = nameTokens(dbaName);
+  return words.length > 0 && !/\d/.test(String(dbaName)) && words.every((w) => own.has(w));
+}
+
+/** A sole proprietor listed under their own name, with no trade name of their own to search by. */
 function looksLikeIndividualSoleProp(legalName, dbaName, ownershipType) {
   const legal = String(legalName || '').trim();
   const dba = String(dbaName || '').trim();
   const distinctDba = Boolean(dba) && dba.toLowerCase() !== legal.toLowerCase();
-  if (distinctDba) return false;
+  const sole = /sole\s*prop|individual|person|natural/i.test(String(ownershipType || ''));
+  if (distinctDba && legal) return isOwnName(dba, legal) && (sole || looksLikePersonName(legal));
   const text = dba || legal;
   if (!text || isOrgName(text)) return false;
-  if (/sole\s*prop|individual|person|natural/i.test(String(ownershipType || ''))) return true;
-  if (/^[A-Z][A-Z'-]+,\s*[A-Z][A-Z'-]+(\s+[A-Z]\.?)?$/i.test(text)) return true;
-  return false;
+  // "LAST, FIRST" is a person's name whatever the words.
+  return sole || /^[A-Z][A-Z'-]+,\s*[A-Z][A-Z'-]+(\s+[A-Z]\.?)?$/i.test(text) || looksLikePersonName(text);
 }
 
 const titleCase = (text) => {
@@ -278,9 +288,9 @@ const txSalesTax = {
       const legal = n.clean(row.taxpayername);
       const name = dba || legal;
       if (!id || !name) continue;
-      const isSole = /^(IS|SP|I)$/i.test(String(row.taxpayerorganizationtype || '').trim())
-        || looksLikeIndividualSoleProp(legal, dba, row.taxpayerorganizationtype);
-      const individual = isSole && !dba && !isOrgName(name);
+      // IS is the Comptroller's "individual - sole owner", so the taxpayer name is a person's and an outlet under it too.
+      const isSole = /^(IS|SP|I)$/i.test(String(row.taxpayerorganizationtype || '').trim());
+      const individual = isSole && (!dba || isOwnName(dba, legal));
       const issued = n.isoDate(row.outletpermitissuedate);
       const more = await ctx.put({
         source_id: id,

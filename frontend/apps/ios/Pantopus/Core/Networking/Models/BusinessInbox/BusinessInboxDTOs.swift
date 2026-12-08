@@ -69,6 +69,28 @@ public struct BusinessInboxRoomDTO: Codable, Sendable, Hashable, Identifiable {
 public struct BusinessMatchedPostsResponse: Decodable, Sendable {
     public let posts: [BusinessMatchedPostDTO]
     public let pagination: BusinessMatchedPostsPageDTO?
+    public let weeklyReplies: BusinessReplyWeeklyQuotaDTO?
+    public let canReplyAsBusiness: Bool
+    public let verificationRequired: Bool
+    public let attachmentChoices: BusinessReplyAttachmentChoicesDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case posts, pagination
+        case weeklyReplies = "weekly_replies"
+        case canReplyAsBusiness = "can_reply_as_business"
+        case verificationRequired = "verification_required"
+        case attachmentChoices = "attachment_choices"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        posts = (try? c.decodeIfPresent([BusinessMatchedPostDTO].self, forKey: .posts)) ?? []
+        pagination = try? c.decodeIfPresent(BusinessMatchedPostsPageDTO.self, forKey: .pagination)
+        weeklyReplies = try? c.decodeIfPresent(BusinessReplyWeeklyQuotaDTO.self, forKey: .weeklyReplies)
+        canReplyAsBusiness = (try? c.decodeIfPresent(Bool.self, forKey: .canReplyAsBusiness)) ?? false
+        verificationRequired = (try? c.decodeIfPresent(Bool.self, forKey: .verificationRequired)) ?? false
+        attachmentChoices = try? c.decodeIfPresent(BusinessReplyAttachmentChoicesDTO.self, forKey: .attachmentChoices)
+    }
 }
 
 public struct BusinessMatchedPostsPageDTO: Decodable, Sendable, Hashable {
@@ -86,7 +108,7 @@ public struct BusinessMatchedPostsPageDTO: Decodable, Sendable, Hashable {
 }
 
 /// One neighborhood post whose `matched_business_ids` contains this
-/// business.
+/// business (or mentions / venue-tags it).
 public struct BusinessMatchedPostDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let title: String?
@@ -96,6 +118,9 @@ public struct BusinessMatchedPostDTO: Decodable, Sendable, Hashable, Identifiabl
     public let commentCount: Int?
     public let createdAt: String?
     public let creator: BusinessMatchedPostCreatorDTO?
+    public let replyBasis: String?
+    public let alreadyReplied: Bool
+    public let canReply: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, title, content, creator
@@ -103,6 +128,24 @@ public struct BusinessMatchedPostDTO: Decodable, Sendable, Hashable, Identifiabl
         case likeCount = "like_count"
         case commentCount = "comment_count"
         case createdAt = "created_at"
+        case replyBasis = "reply_basis"
+        case alreadyReplied = "already_replied"
+        case canReply = "can_reply"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        content = try? c.decodeIfPresent(String.self, forKey: .content)
+        postType = try? c.decodeIfPresent(String.self, forKey: .postType)
+        likeCount = try? c.decodeIfPresent(Int.self, forKey: .likeCount)
+        commentCount = try? c.decodeIfPresent(Int.self, forKey: .commentCount)
+        createdAt = try? c.decodeIfPresent(String.self, forKey: .createdAt)
+        creator = try? c.decodeIfPresent(BusinessMatchedPostCreatorDTO.self, forKey: .creator)
+        replyBasis = try? c.decodeIfPresent(String.self, forKey: .replyBasis)
+        alreadyReplied = (try? c.decodeIfPresent(Bool.self, forKey: .alreadyReplied)) ?? false
+        canReply = (try? c.decodeIfPresent(Bool.self, forKey: .canReply)) ?? false
     }
 }
 

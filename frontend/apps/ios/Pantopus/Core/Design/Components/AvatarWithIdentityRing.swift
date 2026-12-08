@@ -106,6 +106,9 @@ public struct AvatarWithIdentityRing: View {
                 Text(initials)
                     .pantopusTextStyle(.small)
                     .foregroundStyle(identity.color)
+                    // Two wide letters ("WB") in a reply's small circle read "…" otherwise.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
             }
         }
     }

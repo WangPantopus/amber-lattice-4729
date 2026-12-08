@@ -31,11 +31,19 @@ enum TogetherEndpoints {
         )
     }
 
-    /// `POST /api/reinvented/moments/:id/replies` `{ text }` (1 to 500 characters). Route
+    /// `POST /api/reinvented/moments/:id/replies` `{ text, acting_as_business_id? }` (1 to 500 characters). Route
     /// `backend/routes/reinvented.js:459`. `clientRequestId`: one id per tap of Send (a UUID), sent as
     /// `client_request_id`, so a send repeated after a lost answer isn't stored twice; nil leaves the key out.
-    static func addReply(momentId: String, text: String, clientRequestId: String? = nil) -> Endpoint {
-        let body = TogetherTapBody(body: MomentReplyBody(text: text), clientRequestId: clientRequestId)
+    static func addReply(
+        momentId: String,
+        text: String,
+        clientRequestId: String? = nil,
+        actingAsBusinessId: String? = nil
+    ) -> Endpoint {
+        let body = TogetherTapBody(
+            body: MomentReplyBody(text: text, actingAsBusinessId: actingAsBusinessId),
+            clientRequestId: clientRequestId
+        )
         return Endpoint(method: .post, path: "\(path(momentId))/replies", body: body)
     }
 

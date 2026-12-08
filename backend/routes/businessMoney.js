@@ -619,11 +619,14 @@ const createPayLinkSchema = Joi.object({
   customer_label: Joi.string().max(120).allow('', null).optional(),
   recipient_email: Joi.string().email().max(320).allow('', null).optional(),
   client_request_id: Joi.string().uuid().optional(),
+  // One of the business's bookings, whose guest has no account: the link becomes its bill.
+  booking_id: Joi.string().uuid().allow(null).optional(),
 });
 
 /**
  * POST /:businessId/pay-links — a single-use pay-link (https://pantopus.com/pay/<token>), optionally emailed once. A
- * verified business with a published page and payouts set up; finance.manage. Answers { invoice, email }.
+ * verified business with a published page and payouts set up; finance.manage. Answers { invoice, email }; with a
+ * `booking_id` that has a link already, that one, with 200.
  */
 router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema), async (req, res) => {
   try {
@@ -631,18 +634,24 @@ router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema)
     if (!(await isFeatureEnabled('business_pay_links', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     const acting = await actingFor(req, res, 'finance.manage', { needsVerified: true });
     if (!acting) return;
+    const bill = req.body.booking_id
+      ? await require('../services/scheduling/bookingMoney').payLinkBill({ businessId, bookingId: req.body.booking_id }) : null;
+    if (bill?.standing) {
+      const [standing] = await businessRows([bill.standing]);
+      return res.json({ invoice: standing, email: { sent: Boolean(bill.standing.recipient_email), repeated: true } });
+    }
     const subtotal = subtotalOf(req.body.line_items);
     const options = await tipsAndTax(req, res, subtotal);
     if (!options) return;
     const made = await payLinks.createPayLink({
       businessId, actorId: req.user.id, lineItems: req.body.line_items, taxCents: options.taxCents, tipsOn: options.tipsOn,
       memo: req.body.memo || null, dueDate: req.body.due_date || null, customerLabel: req.body.customer_label || null,
-      recipientEmail: req.body.recipient_email || null, clientRequestId: req.body.client_request_id || null,
+      recipientEmail: req.body.recipient_email || null, clientRequestId: req.body.client_request_id || null, bill,
     });
     void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.pay_link_create', targetType: 'BusinessInvoice',
       targetId: made.invoice.id, metadata: { total_cents: made.invoice.total_cents, emailed: Boolean(made.email?.sent) } });
     const [row] = await businessRows([made.invoice]);
-    res.status(201).json({ invoice: row, email: made.email });
+    res.status(bill && made.email.repeated ? 200 : 201).json({ invoice: row, email: made.email });
   } catch (err) {
     sendError(res, err, 'Failed to make the payment link', 'Create pay-link error');
   }

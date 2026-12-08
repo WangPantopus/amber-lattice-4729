@@ -125,6 +125,8 @@ extension MomentsComposerModel {
         // Never under a made-up name: "taken here, now" (and the way the camera faced, sent with it) says where its
         // writer is standing, which a made-up name is there to keep to themselves.
         guard !postsUnderMadeUpName else { return false }
+        // A business's Moment is pinned at its storefront: Live only for a shot taken there.
+        if isBusinessMode { return live.holds(pin: pin) }
         return place?.atHome == false && !floats && !noLocationOn && live.holds(pin: basePin)
     }
 

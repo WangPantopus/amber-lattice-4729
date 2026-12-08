@@ -40,12 +40,19 @@ export default function MomentComposerEntry({
   const behind = useServerBehind();
   const [studio, setStudio] = useState(() => flag.data?.enabled === true && !behind);
   const [kept, setKept] = useState<MomentChatDraft | null>(null);
+  // "As <business>" in the Studio: the composer that makes a Business Moment, with what the Studio held.
+  const [asBusiness, setAsBusiness] = useState<{ id: string; files: File[] } | null>(null);
   const reread = useRereadSwitch();
   return studio ? (
     <Studio
       {...props}
       onPost={onPost}
       startWith={startWith}
+      onAsBusiness={(id, words, files) => {
+        setKept(words);
+        setAsBusiness({ id, files });
+        setStudio(false);
+      }}
       onSwitchedOff={(words) => {
         void (async () => {
           if (onHandBack && (await onHandBack(words))) return;
@@ -56,6 +63,10 @@ export default function MomentComposerEntry({
       }}
     />
   ) : (
-    <MomentComposer {...props} draft={kept ?? props.draft} />
+    <MomentComposer
+      {...props}
+      draft={kept ?? props.draft}
+      {...(asBusiness ? { initialBusinessId: asBusiness.id, initialFiles: asBusiness.files } : {})}
+    />
   );
 }
