@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, BadgeCheck, Building2, ChevronDown, ChevronUp, Heart, ImagePlus, Link2, MessageSquare, Smile, X } from 'lucide-react';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
@@ -18,6 +19,7 @@ import type { Post, PostComment } from '@pantopus/types';
 import { PostLinkContent } from './LinkPreviewCard';
 import { chosenUsername } from '@pantopus/utils';
 import { useMe } from '@/lib/me';
+import { queryKeys } from '@/lib/query-keys';
 import PostAsChoice, { type PostAsValue } from '@/components/penName/PostAsChoice';
 import { MadeUpAuthorName, MadeUpAuthorPicture, MadeUpNameMarks, OnlyYouLine, PenNameAvatar } from '@/components/penName/MadeUpName';
 import {
@@ -112,19 +114,29 @@ export default function CommentThread({
   const replyAsPen = !replyAsBusiness && (voice === 'pen_name' || (voice == null && replyAs === 'pen_name' && ownPen != null && penMe?.allowed === true));
   const viewerName = meQuery.data?.name || meQuery.data?.firstName || meQuery.data?.username || 'Your name';
 
+  // Most people are on no business's team: only someone who is asks which of their businesses may reply here. Their
+  // teams are read once and kept (the side menu's read fills the same copy), not asked for with every post opened.
+  const onBusinessTeam = (useQuery({
+    queryKey: queryKeys.myBusinesses(),
+    queryFn: () => api.businesses.getMyBusinesses(),
+    enabled: canCompose && Boolean(currentUserId),
+    staleTime: 5 * 60_000,
+    retry: false,
+  }).data?.businesses?.length ?? 0) > 0;
+
   useEffect(() => {
     let active = true;
     setBusinessOptions([]);
     setSelectedBusinessId(null);
     setBusinessAttachmentKey('');
-    if (!canCompose || !post?.id || !currentUserId) return undefined;
+    if (!canCompose || !post?.id || !currentUserId || !onBusinessTeam) return undefined;
     void api.posts.getBusinessReplyOptions(post.id)
       .then((res) => {
         if (active) setBusinessOptions(res.options || []);
       })
       .catch(() => {});
     return () => { active = false; };
-  }, [canCompose, post?.id, currentUserId]);
+  }, [canCompose, post?.id, currentUserId, onBusinessTeam]);
   const [newComment, setNewComment] = useState('');
   const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
   // Why the chosen business can't send this reply, or null when it can.
