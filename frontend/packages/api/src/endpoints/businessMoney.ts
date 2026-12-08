@@ -150,6 +150,8 @@ export const createPayLink = (businessId: string, data: {
   due_date?: string | null;
   customer_label?: string | null;
   recipient_email?: string | null;
+  /** One of the business's bookings: the link becomes its bill. If it has one already, that one is the answer. */
+  booking_id?: string;
   client_request_id: string;
 }) => post<{ invoice: MoneyInvoiceRow; email: { sent: boolean; reason?: string; text?: string; repeated?: boolean } }>(
   `/api/businesses/${businessId}/pay-links`, data);

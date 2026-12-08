@@ -4,10 +4,11 @@
 // (slots fetched via getOneOff — offered slots or computed availability), then a
 // compact intake → create. Single-use/expired links and 409 conflicts surface
 // here (D5/D7). Paid one-offs (TEST, behind schedulingPaid) hand off to the
-// Stripe CheckoutPanel; a payment failure shows the D6 PaymentRetryPanel.
+// Stripe CheckoutPanel, and the confirmed page says how it went.
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChevronLeft, Ticket, CheckCircle2, ArrowLeft } from "lucide-react";
 import clsx from "clsx";
 import type {
@@ -22,20 +23,20 @@ import {
   decodeError,
   asSlotConflict,
   type Pillar,
+  UnavailableView,
 } from "@/components/scheduling";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import ConflictView from "./ConflictView";
+import { bankReturnUrl, checkPayment, confirmedPath, keepPayment } from "../confirm/bookingPayment";
+import { payNowText, priceMode } from "../confirm/confirmUtils";
 import StateRouter from "./StateRouter";
 import AddToCalendarPanel from "./AddToCalendarPanel";
-import CheckoutPanel from "./CheckoutPanel";
-import PaymentRetryPanel from "./PaymentRetryPanel";
+import CheckoutPanel from "../confirm/CheckoutPanel";
 import {
   durationLabel,
   eventTypeSummary,
   formatRange,
-  formatTime,
   locationIcon,
-  money,
   viewerTimezone,
 } from "./edgeUtils";
 
@@ -60,21 +61,22 @@ export default function OneOffLanding({
   eventType: PublicEventType;
   pillar?: Pillar;
 }) {
+  const router = useRouter();
   const [tz, setTz] = useState<string>(() => viewerTimezone());
   const [step, setStep] = useState<Step>("pick");
   const [picked, setPicked] = useState<BookingSlot | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  const [address, setAddress] = useState("");
+  const [errors, setErrors] = useState<{ name?: string; email?: string; address?: string }>({});
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
   const [created, setCreated] = useState<CreatedState | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [payError, setPayError] = useState<string | null>(null);
 
   const LocationIcon = locationIcon(eventType.location_mode);
-  const priced = eventType.price_cents > 0;
+  const priced = priceMode(eventType) !== "free";
   const paidEnabled = webFeatureFlags.schedulingPaid;
 
   const fetchSlots = useMemo(
@@ -96,6 +98,7 @@ export default function OneOffLanding({
         email: email.trim(),
         phone: phone.trim() || null,
         timezone: tz,
+        ...(eventType.address_needed ? { address: address.trim() } : {}),
       });
       const next: CreatedState = {
         manageToken: res.manageToken,
@@ -103,8 +106,10 @@ export default function OneOffLanding({
         slot,
       };
       setCreated(next);
-      if (next.clientSecret && priced && paidEnabled) setStep("checkout");
-      else setStep("success");
+      if (next.clientSecret && priced && paidEnabled) {
+        keepPayment(next.manageToken, next.clientSecret);
+        setStep("checkout");
+      } else setStep("success");
     } catch (err) {
       const d = decodeError(err);
       const c = asSlotConflict(d);
@@ -120,6 +125,10 @@ export default function OneOffLanding({
         setStep("used");
         return;
       }
+      if (d.kind === "error" && (d.code === "ADDRESS_REQUIRED" || d.code === "ADDRESS_TOO_LONG")) {
+        setErrors({ address: d.message });
+        return;
+      }
       setSubmitError(d.message);
     } finally {
       setSubmitting(false);
@@ -127,13 +136,21 @@ export default function OneOffLanding({
   };
 
   const submitIntake = () => {
-    const next: { name?: string; email?: string } = {};
+    const next: { name?: string; email?: string; address?: string } = {};
     if (!name.trim()) next.name = "Enter your name.";
     if (!validEmail(email)) next.email = "Enter a valid email.";
+    if (eventType.address_needed && address.trim().length < 5) next.address = "Add the address they should come to.";
     setErrors(next);
     if (Object.keys(next).length || !picked) return;
     create(picked);
   };
+
+  // Paying to book has its own switch: until it is on, nobody holds a time here that they can't pay for.
+  if (priced && !paidEnabled) {
+    return (
+      <UnavailableView title="This can't be booked here yet" message="Ask your host for a time instead." pillar={pillar} />
+    );
+  }
 
   if (step === "used") {
     return (
@@ -190,34 +207,22 @@ export default function OneOffLanding({
           Complete your payment
         </h1>
         <p className="mt-1 text-sm text-app-text-muted">
-          {eventType.name} · {money(eventType.price_cents, eventType.currency)}
+          {eventType.name} · {payNowText(eventType)}
         </p>
-        {payError ? (
-          <div className="mt-4">
-            <PaymentRetryPanel
-              state="declined"
-              reason={payError}
-              amountCents={eventType.price_cents}
-              currency={eventType.currency}
-              timeLabel={formatTime(created.slot.start, tz)}
-              onRetry={() => setPayError(null)}
-              onPickAnotherTime={() => {
-                setPayError(null);
-                setCreated(null);
-                setStep("pick");
-              }}
-            />
-          </div>
-        ) : (
-          <div className="mt-4">
-            <CheckoutPanel
-              clientSecret={created.clientSecret}
-              payLabel={`Pay ${money(eventType.price_cents, eventType.currency)}`}
-              onPaid={() => setStep("success")}
-              onError={(m) => setPayError(m)}
-            />
-          </div>
-        )}
+        <div className="mt-4">
+          <CheckoutPanel
+            clientSecret={created.clientSecret}
+            payLabel={`Pay ${payNowText(eventType)}`}
+            pillar={pillar}
+            returnUrl={bankReturnUrl(created.manageToken)}
+            // Stripe has the card; the server says whether it's paid, and the next page says whether it's booked.
+            onPaid={async () => {
+              const check = await checkPayment(created.manageToken);
+              if (check.state === "unpaid" || check.state === "unknown") throw new Error(check.message);
+              router.push(confirmedPath(created.manageToken));
+            }}
+          />
+        </div>
       </div>
     );
   }
@@ -364,6 +369,35 @@ export default function OneOffLanding({
                 className="w-full rounded-xl border border-app-border bg-app-surface px-3 py-2.5 text-sm text-app-text focus:border-app-personal focus:outline-none"
               />
             </div>
+
+            {eventType.address_needed && (
+              <div>
+                <label
+                  htmlFor="oneoff-address"
+                  className="mb-1 block text-xs font-semibold text-app-text-secondary"
+                >
+                  Address
+                </label>
+                <input
+                  id="oneoff-address"
+                  value={address}
+                  maxLength={300}
+                  autoComplete="street-address"
+                  onChange={(e) => setAddress(e.target.value)}
+                  className={clsx(
+                    "w-full rounded-xl border bg-app-surface px-3 py-2.5 text-sm text-app-text focus:outline-none",
+                    errors.address
+                      ? "border-app-error"
+                      : "border-app-border focus:border-app-personal",
+                  )}
+                />
+                {errors.address ? (
+                  <p className="mt-1 text-xs text-app-error">{errors.address}</p>
+                ) : (
+                  <p className="mt-1 text-xs text-app-text-secondary">Where they should come. Only the business sees it.</p>
+                )}
+              </div>
+            )}
 
             {submitError && (
               <div className="rounded-xl border border-app-error-light bg-app-error-bg p-3 text-xs font-semibold text-app-error">

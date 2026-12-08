@@ -4,7 +4,7 @@
 // "going straight to pick a time" note. Reuses the shared design tokens.
 
 import Link from "next/link";
-import { ChevronRight, Clock, ArrowRightCircle } from "lucide-react";
+import { ChevronRight, Clock, ArrowRightCircle, MapPin } from "lucide-react";
 import type { PublicEventType } from "@pantopus/types";
 import { buildBookingEventPath } from "@pantopus/utils";
 import type { Pillar } from "@/components/scheduling";
@@ -13,11 +13,15 @@ import { durationLabel, locationIcon, locationLabel } from "./discoveryUtils";
 function EventTypeRow({
   slug,
   eventType,
+  pillar,
 }: {
   slug: string;
   eventType: PublicEventType;
+  pillar: Pillar;
 }) {
-  const LocationIcon = locationIcon(eventType.location_mode);
+  const LocationIcon = eventType.where_text ? MapPin : locationIcon(eventType.location_mode);
+  // A business's place is the server's words, or nothing.
+  const meets = !eventType.where_text && !(pillar === "business" && (eventType.location_mode === "in_person" || eventType.location_mode === "ask"));
   const dur = durationLabel(eventType.default_duration);
   return (
     <Link
@@ -38,10 +42,11 @@ function EventTypeRow({
               {dur}
             </span>
           )}
-          <span className="inline-flex items-center gap-1 rounded-full bg-app-info-bg px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-app-info">
+          {meets && <span className="inline-flex items-center gap-1 rounded-full bg-app-info-bg px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-app-info">
             <LocationIcon className="h-2.5 w-2.5" aria-hidden />
             {locationLabel(eventType.location_mode, eventType.location_detail)}
-          </span>
+          </span>}
+          {eventType.where_text && <span className="min-w-0 break-words text-xs text-app-text-secondary">{eventType.where_text}</span>}
         </span>
       </span>
       <ChevronRight
@@ -55,6 +60,7 @@ function EventTypeRow({
 export default function EventTypeMenu({
   slug,
   eventTypes,
+  pillar,
 }: {
   slug: string;
   eventTypes: PublicEventType[];
@@ -67,7 +73,7 @@ export default function EventTypeMenu({
         Book a time
       </p>
       {eventTypes.map((et) => (
-        <EventTypeRow key={et.id} slug={slug} eventType={et} />
+        <EventTypeRow key={et.id} slug={slug} eventType={et} pillar={pillar} />
       ))}
       {single && (
         <div className="flex items-center gap-2 rounded-xl border border-app-info-light bg-app-info-bg px-3 py-2.5">

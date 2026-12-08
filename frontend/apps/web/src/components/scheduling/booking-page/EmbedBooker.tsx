@@ -40,6 +40,7 @@ function detectTz(): string {
 }
 
 function modeMeta(et: PublicEventType): { icon: LucideIcon; label: string } {
+  if (et.where_text) return { icon: MapPin, label: et.where_text };
   switch (et.location_mode) {
     case "video":
       return { icon: Video, label: "Video call" };

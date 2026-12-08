@@ -47,9 +47,6 @@ function PaymentsContent() {
   return (
     <div className="pb-8">
       <header className="mb-5">
-        <p className="text-xs font-bold uppercase tracking-wider text-app-business">
-          Calendarly · Payments
-        </p>
         <h1 className="text-xl font-bold text-app-text">Payments</h1>
         <p className="mt-0.5 text-sm text-app-text-secondary">
           Connect Stripe to take booking payments, then track payouts and

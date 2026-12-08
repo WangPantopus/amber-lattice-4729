@@ -35,9 +35,6 @@ export default function RefundPolicyPage() {
           <ArrowLeft className="h-4 w-4" aria-hidden />
           Payments
         </Link>
-        <p className="text-xs font-bold uppercase tracking-wider text-app-business">
-          Calendarly · Policy
-        </p>
         <h1 className="text-xl font-bold text-app-text">
           Cancellation &amp; refund policy
         </h1>

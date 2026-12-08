@@ -58,6 +58,8 @@ export interface IntakeValues {
   lastName: string;
   email: string;
   phone: string;
+  /** Where the business should come to; only asked for when it says so. */
+  address: string;
   /** Keyed by questionKey(q, i). */
   answers: Record<string, AnswerValue>;
   /** Optional guest emails (sent inside answers — see buildBookingInput). */
@@ -70,10 +72,15 @@ export function emptyIntake(): IntakeValues {
     lastName: "",
     email: "",
     phone: "",
+    address: "",
     answers: {},
     guests: [],
   };
 }
+
+// The server's own limits for the address.
+const MIN_ADDRESS = 5;
+export const MAX_ADDRESS = 300;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -90,13 +97,17 @@ function answerIsEmpty(v: AnswerValue | undefined): boolean {
 
 /**
  * Validate the intake form. Returns a `{ field: message }` map; empty = valid.
- * Field keys: firstName · lastName · email · `${questionKey}` · `guest${i}`.
+ * Field keys: firstName · lastName · email · address · `${questionKey}` · `guest${i}`.
  */
 export function validateIntake(
   values: IntakeValues,
   questions: PublicIntakeQuestion[] = [],
+  addressNeeded = false,
 ): Record<string, string> {
   const errors: Record<string, string> = {};
+
+  if (addressNeeded && values.address.trim().length < MIN_ADDRESS)
+    errors.address = "Add the address they should come to";
 
   if (!values.firstName.trim()) errors.firstName = "Enter your first name";
   if (!values.lastName.trim()) errors.lastName = "Enter your last name";
@@ -148,6 +159,7 @@ export function buildBookingInput(
     durationMin?: number | null;
     timezone?: string | null;
     questions?: PublicIntakeQuestion[];
+    addressNeeded?: boolean;
   },
 ): PublicBookingInput {
   const name = `${values.firstName.trim()} ${values.lastName.trim()}`.trim();
@@ -171,6 +183,7 @@ export function buildBookingInput(
     phone: phone || null,
     timezone: opts.timezone || null,
     answers,
+    ...(opts.addressNeeded ? { address: values.address.trim() } : {}),
   };
 }
 
@@ -178,9 +191,18 @@ export function buildBookingInput(
 
 export type PriceMode = "free" | "full" | "deposit";
 
-export function priceMode(
-  et: Pick<PublicEventType, "price_cents" | "deposit_cents">,
-): PriceMode {
+type Priced = Pick<PublicEventType, "price_cents" | "deposit_cents"> &
+  Partial<Pick<PublicEventType, "pay_now_cents" | "pay_now_text" | "balance_cents" | "balance_text">>;
+
+/**
+ * What booking costs now. The server says (`pay_now_cents`: null when nothing is paid online, though the visit has a
+ * price); the price and deposit are read only from a server that doesn't.
+ */
+export function priceMode(et: Priced): PriceMode {
+  if (et.pay_now_cents !== undefined) {
+    if (!et.pay_now_cents) return "free";
+    return et.balance_cents ? "deposit" : "full";
+  }
   const price = et.price_cents ?? 0;
   if (price <= 0) return "free";
   const deposit = et.deposit_cents ?? 0;
@@ -219,11 +241,21 @@ export function formatCents(cents: number, currency = "usd"): string {
 
 /** Primary CTA label for the review step. */
 export function reviewCtaLabel(
-  et: Pick<PublicEventType, "price_cents" | "deposit_cents" | "currency">,
+  et: Priced & Pick<PublicEventType, "currency">,
   paidEnabled: boolean,
 ): string {
   if (!paidEnabled || priceMode(et) === "free") return "Confirm booking";
-  return `Pay ${formatCents(dueNowCents(et), et.currency)} & book`;
+  return `Pay ${payNowText(et)} & book`;
+}
+
+/** "$60.00": what is paid to book. */
+export function payNowText(et: Priced & Pick<PublicEventType, "currency">): string {
+  return et.pay_now_text || formatCents(dueNowCents(et), et.currency);
+}
+
+/** "$160.00": what is left for the visit. */
+export function balanceText(et: Priced & Pick<PublicEventType, "currency">): string {
+  return et.balance_text || formatCents(balanceCents(et), et.currency);
 }
 
 // ─── Time + timezone formatting ─────────────────────────────────────────────
@@ -303,6 +335,21 @@ export function tzChipLabel(tz: string, atISO?: string): string {
 // ─── Misc ───────────────────────────────────────────────────────────────────
 
 /** Plain-language location summary for the booking ("Video call", "In person", …). */
+/**
+ * Where a booking is. A business's is the server's words or nothing: no place is made up from the kind of visit. Anyone
+ * else's is worked out from how they meet, as before.
+ */
+export function placeLabel({ business, mode, detail, whereText }: {
+  business: boolean;
+  mode?: EventTypeLocationMode | null;
+  detail?: string | null;
+  whereText?: string | null;
+}): { label: string; sub: string | null } | null {
+  if (whereText) return { label: whereText, sub: null };
+  if (!mode || (business && (mode === "in_person" || mode === "ask"))) return null;
+  return locationLabel(mode, detail);
+}
+
 export function locationLabel(
   mode: EventTypeLocationMode | null | undefined,
   detail?: string | null,

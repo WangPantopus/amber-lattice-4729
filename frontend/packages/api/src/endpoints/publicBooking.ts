@@ -95,6 +95,17 @@ export function getBookingByToken(token: string) {
   );
 }
 
+/**
+ * After the card form closes: has the booking been paid? Safe to ask again. 409 PAYMENT_NOT_COMPLETE (closed without
+ * paying), 409 BOOKING_CLOSED (they took too long and the time was let go), 503 (ask again in a moment).
+ */
+export function confirmBookingPayment(token: string) {
+  return post<{ booking: Pick<Booking, "id" | "status">; paid: boolean }>(
+    `${PUBLIC}/booking/${encodeURIComponent(token)}/confirm-payment`,
+    {},
+  );
+}
+
 /** GET /public/booking/:token/available-slots — reschedule slots (excludes current booking). */
 export function getManageSlots(
   token: string,

@@ -35,6 +35,7 @@ import type {
   NotificationPreferences,
   Booking,
   BookingDetail,
+  BookingMoney,
   BookingsSummary,
   BookingCreateInput,
   BookingSlot,
@@ -560,6 +561,26 @@ export function noShowBooking(id: string, owner?: SchedulingOwnerRef) {
   );
 }
 
+/** The visit is done (it happens by itself after the end time). */
+export function completeBooking(id: string, owner?: SchedulingOwnerRef) {
+  return post<{ booking: Booking }>(
+    `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/complete`,
+    { ...ownerParams(owner) },
+  );
+}
+
+/** Bills the customer for what is left, as an ordinary invoice. Reuse the id for a retry. */
+export function collectBookingBalance(
+  id: string,
+  clientRequestId: string,
+  owner?: SchedulingOwnerRef,
+) {
+  return post<{ invoice_id: string; money: BookingMoney | null }>(
+    `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/collect-balance`,
+    { ...ownerParams(owner), client_request_id: clientRequestId },
+  );
+}
+
 export function reassignBooking(
   id: string,
   data: { host_user_id: string; reason?: string },
@@ -742,6 +763,11 @@ export function getMyPackages(owner?: SchedulingOwnerRef) {
 
 export function getMyBookings(owner?: SchedulingOwnerRef) {
   return get<{ bookings: Booking[] }>(`${ownerBase(owner)}/my-bookings`);
+}
+
+/** The signed-in customer's own booking: its manage page, on any device. Asked when a row is opened, not for a list. */
+export function openMyBooking(id: string) {
+  return post<{ manageToken: string }>(`${BASE}/my-bookings/${encodeURIComponent(id)}/manage`);
 }
 
 // ─── Home: find-a-time, who's-free ──────────────────────────

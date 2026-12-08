@@ -123,14 +123,6 @@ function SchedulingNav() {
   return (
     <nav aria-label="Scheduling" className="lg:w-60 lg:shrink-0">
       <div className="mb-4 hidden lg:block">
-        <p
-          className={clsx(
-            "text-xs font-bold uppercase tracking-wider",
-            tk.text,
-          )}
-        >
-          Calendarly
-        </p>
         <h2 className="text-lg font-bold text-app-text-strong">Scheduling</h2>
       </div>
 

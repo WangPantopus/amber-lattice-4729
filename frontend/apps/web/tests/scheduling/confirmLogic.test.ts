@@ -157,6 +157,7 @@ describe("buildBookingInput", () => {
         lastName: "Chen",
         email: " maya@x.com ",
         phone: "",
+        address: "",
         answers: { q1: "Q3 rollout" },
         guests: ["sam@x.com", ""],
       },

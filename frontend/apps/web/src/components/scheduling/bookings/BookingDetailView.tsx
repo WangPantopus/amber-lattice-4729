@@ -6,11 +6,13 @@
 // page; this is the read surface.
 
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   ChevronDown,
   CircleSlash,
   HelpCircle,
+  Mail,
   MapPin,
   MessageCircle,
   Phone,
@@ -22,6 +24,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import clsx from "clsx";
+import { businessIam } from "@pantopus/api";
 import type { BookingDetail, EventTypeLocationMode } from "@pantopus/types";
 import {
   pillarTokens,
@@ -43,6 +46,7 @@ import {
   inviteeDisplay,
 } from "./format";
 import { isPast } from "./bookingActions";
+import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 
 const LOCATION: Record<
   EventTypeLocationMode,
@@ -63,6 +67,7 @@ export default function BookingDetailView({
   onRespond,
   savingResponse = false,
   responseError,
+  onMessage,
 }: {
   detail: BookingDetail;
   pillar: Pillar;
@@ -71,6 +76,8 @@ export default function BookingDetailView({
   onRespond?: (status: "going" | "maybe" | "declined") => void;
   savingResponse?: boolean;
   responseError?: string | null;
+  /** A business's chat with its customer; a guest is emailed instead. */
+  onMessage?: (() => void) | null;
 }) {
   if (detail.participant) {
     const { booking, eventType, participant } = detail;
@@ -106,9 +113,17 @@ export default function BookingDetailView({
   const tk = pillarTokens(pillar);
   const past = isPast(booking);
   const title = eventType?.name || "Booking";
-  const loc = eventType?.location_mode
-    ? LOCATION[eventType.location_mode]
-    : null;
+  const contact = clsx(
+    "flex h-9 w-9 items-center justify-center rounded-lg border border-app-border bg-app-surface transition hover:bg-app-hover",
+    tk.text,
+  );
+  const mode = eventType?.location_mode;
+  // A business's place is the server's words, or nothing.
+  const loc = detail.where_text
+    ? { icon: MapPin, label: detail.where_text }
+    : mode && !(booking.owner_type === "business" && (mode === "in_person" || mode === "ask"))
+      ? LOCATION[mode]
+      : null;
   const intakeEntries = booking.intake_answers
     ? Object.entries(booking.intake_answers)
     : [];
@@ -136,7 +151,7 @@ export default function BookingDetailView({
         </Banner>
       )}
       {/* Dedicated Refund card for cancelled bookings (design Frame 4) */}
-      {booking.status === "cancelled" && booking.refund_issued && (
+      {booking.status === "cancelled" && booking.refund_issued && !detail.money && (
         <SectionCard overline="Refund" icon={Receipt} accentClass="text-app-text-muted">
           <div className="flex items-center justify-between">
             <span className="text-sm text-app-text-secondary">
@@ -165,6 +180,8 @@ export default function BookingDetailView({
         </Banner>
       )}
 
+      {detail.money && <BookingMoneyLine money={detail.money} />}
+
       {/* Requester */}
       <SectionCard overline="Requester" icon={User} accentClass={tk.text}>
         <div className="flex items-center gap-3">
@@ -179,16 +196,13 @@ export default function BookingDetailView({
               </div>
             )}
           </div>
-          {booking.invitee_email && (
-            <a
-              href={`mailto:${booking.invitee_email}`}
-              aria-label={`Email ${inviteeDisplay(booking.invitee_name)}`}
-              className={clsx(
-                "flex h-9 w-9 items-center justify-center rounded-lg border border-app-border bg-app-surface transition hover:bg-app-hover",
-                tk.text,
-              )}
-            >
+          {onMessage ? (
+            <button type="button" onClick={onMessage} aria-label={`Message ${inviteeDisplay(booking.invitee_name)}`} className={contact}>
               <MessageCircle className="h-4 w-4" aria-hidden />
+            </button>
+          ) : booking.invitee_email && !(booking.owner_type === "business" && booking.invitee_user_id) && (
+            <a href={`mailto:${booking.invitee_email}`} aria-label={`Email ${inviteeDisplay(booking.invitee_name)}`} className={contact}>
+              <Mail className="h-4 w-4" aria-hidden />
             </a>
           )}
         </div>
@@ -201,10 +215,9 @@ export default function BookingDetailView({
           icon={UserRound}
           accentClass={tk.text}
         >
-          <InfoRow
-            icon={UserRound}
-            value="Team member"
-            label="Assigned"
+          <AssignedMember
+            businessId={booking.owner_type === "business" ? booking.owner_id : null}
+            userId={booking.host_user_id}
             accentClass={tk.text}
           />
         </SectionCard>
@@ -237,6 +250,34 @@ export default function BookingDetailView({
         <Timeline steps={buildTimeline(detail, tz, past)} />
       </SectionCard>
     </div>
+  );
+}
+
+/** Who does it, from the business's own team list; someone whose role can't read that sees "Team member". */
+function AssignedMember({
+  businessId,
+  userId,
+  accentClass,
+}: {
+  businessId: string | null;
+  userId: string;
+  accentClass: string;
+}) {
+  const members = useQuery({
+    queryKey: ["business-members", businessId],
+    queryFn: async () => (await businessIam.getTeamMembers(businessId!)).members,
+    enabled: businessId !== null,
+    staleTime: 60_000,
+    retry: false,
+  }).data;
+  const user = members?.find((m) => m.user?.id === userId)?.user;
+  return (
+    <InfoRow
+      icon={UserRound}
+      value={user?.name || user?.username || "Team member"}
+      label="Assigned"
+      accentClass={accentClass}
+    />
   );
 }
 

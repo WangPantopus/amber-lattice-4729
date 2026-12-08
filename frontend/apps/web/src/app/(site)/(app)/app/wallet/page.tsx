@@ -90,7 +90,7 @@ function WalletContent() {
               Booking earnings
             </p>
             <p className="text-xs text-app-text-secondary">
-              Track Calendarly payouts &amp; earnings from your bookings.
+              Track payouts and earnings from your bookings.
             </p>
           </div>
           <ChevronRight className="w-4 h-4 text-app-text-muted" />

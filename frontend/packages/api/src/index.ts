@@ -140,6 +140,7 @@ export * as linkPreview from './endpoints/linkPreview';            // Link previ
 export * as supportTrains from './endpoints/supportTrains';        // Support Train (activities)
 export * as scheduling from './endpoints/scheduling';              // Calendarly scheduling (host)
 export * as publicBooking from './endpoints/publicBooking';        // Calendarly public booking flow
+export * as serviceBooking from './endpoints/serviceBooking';      // "Book online" on a business's service (Wave C)
 export type { BookingListParams } from './endpoints/scheduling';
 
 // Also export individual endpoint functions for convenience

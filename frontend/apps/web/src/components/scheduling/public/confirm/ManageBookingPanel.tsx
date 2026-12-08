@@ -20,6 +20,7 @@ import Link from "next/link";
 import {
   CalendarClock,
   Check,
+  ChevronLeft,
   ChevronRight,
   Info,
   Link2Off,
@@ -31,7 +32,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import clsx from "clsx";
-import { publicBooking } from "@pantopus/api";
+import { getAuthToken, publicBooking } from "@pantopus/api";
 import type {
   BookingManageView,
   CancellationPolicyValue,
@@ -55,6 +56,7 @@ import {
 } from "@/components/scheduling";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
+import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { formatSlotRange, isPastBooking } from "./confirmUtils";
 import {
@@ -352,6 +354,8 @@ export default function ManageBookingPanel({ token }: { token: string }) {
   const isPast = isPastBooking(status, booking.end_at);
   const isActive = !isCancelled && !isPast;
   const managePath = buildBookingManagePath(token);
+  // Nothing is drawn until the booking has loaded, so this is always the browser's answer.
+  const signedIn = getAuthToken() !== null;
 
   const canReschedule =
     isActive && actions.can_reschedule && actions.invitee_reschedule_allowed;
@@ -368,10 +372,22 @@ export default function ManageBookingPanel({ token }: { token: string }) {
 
   return (
     <div className="mx-auto w-full max-w-md">
-      <div className="flex h-12 items-center justify-center border-b border-app-border bg-app-surface px-2">
-        <h1 className="text-[15px] font-semibold text-app-text">
+      <div className="flex h-12 items-center border-b border-app-border bg-app-surface px-2">
+        {signedIn ? (
+          <Link
+            href="/app/scheduling/my-bookings"
+            aria-label="My bookings"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
+          >
+            <ChevronLeft className="h-5 w-5" aria-hidden />
+          </Link>
+        ) : (
+          <span className="h-9 w-9" aria-hidden />
+        )}
+        <h1 className="flex-1 text-center text-[15px] font-semibold text-app-text">
           Your booking
         </h1>
+        <span className="h-9 w-9" aria-hidden />
       </div>
 
       <div className="flex flex-col gap-3.5 px-4 py-4">
@@ -390,10 +406,13 @@ export default function ManageBookingPanel({ token }: { token: string }) {
           tz={tz}
           locationMode={eventType?.location_mode}
           locationDetail={eventType?.location_detail}
+          whereText={view.where_text}
           inviteeName={booking.invitee_name}
           dimmed={isPast || isCancelled}
           struck={isCancelled}
         />
+
+        {view.money && <BookingMoneyLine money={view.money} canPay />}
 
         {isCancelled ? (
           <div className="flex items-start gap-2.5 rounded-xl border border-app-error-light bg-app-error-bg px-3.5 py-3">
@@ -403,7 +422,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
             />
             <div className="min-w-0">
               <p className="text-[12px] font-bold text-app-error">
-                This booking was cancelled
+                {status === "declined" ? "This booking was declined" : "This booking was cancelled"}
               </p>
               <p className="mt-0.5 text-[11px] leading-[15px] text-app-error">
                 {view.cancellation_payment?.message ||
@@ -417,7 +436,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
                     href={`${managePath}/cancel`}
                     className="mt-2 inline-flex text-[12px] font-bold underline"
                   >
-                    Check payment recovery
+                    Check again
                   </Link>
                 )}
               {page?.slug && (
@@ -448,13 +467,13 @@ export default function ManageBookingPanel({ token }: { token: string }) {
           // D10: window is closed — derive the policy state and show PolicyCard +
           // state-specific dock CTAs. The disabled ActionRow fallback is replaced.
           (() => {
-            const hasPaid = !!(booking as { payment_id?: string }).payment_id;
+            const hasPaid = Boolean(view.payment || view.money?.paid_cents);
             const currency =
               (booking as { currency?: string }).currency ?? "usd";
             const reschedulePolicy = deriveReschedulePolicy(actions);
             const cancelPolicy = deriveCancelPolicy(actions, hasPaid);
             const rCopy = reschedulePolicyCopy(reschedulePolicy, tz);
-            const cCopy = cancelPolicyCopy(cancelPolicy, currency, tz);
+            const cCopy = cancelPolicyCopy(cancelPolicy, currency, tz, hasPaid);
             // Choose the most relevant policy card: cancel policy when it has
             // its own message (not generic), otherwise reschedule policy.
             const primaryCopy = cCopy ?? rCopy;
@@ -581,7 +600,9 @@ export default function ManageBookingPanel({ token }: { token: string }) {
         )}
         {isPast && !isCancelled && (
           <PolicyCard pillarText={tk.text}>
-            Booked a follow-up? Manage it from the new confirmation email.
+            {signedIn
+              ? "Booked a follow-up? It's in My bookings."
+              : "Booked a follow-up? Manage it from the new confirmation email."}
           </PolicyCard>
         )}
       </div>
