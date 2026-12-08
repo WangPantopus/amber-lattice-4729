@@ -114,6 +114,8 @@ struct CommentRow: View {
     var onDelete: (@MainActor () -> Void)?
     /// Someone else's reply, under any name: the post's own report reasons.
     var onReport: (@MainActor () -> Void)?
+    /// Wave B: taps the hydrated action chip on a verified business comment.
+    var onBusinessAction: (@MainActor (PostCommentBusinessAttachmentDTO) -> Void)?
 
     @State private var attachmentViewerIndex: MediaViewerSelection?
 
@@ -138,24 +140,31 @@ struct CommentRow: View {
 
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
-                        Button(action: { onAvatarTap() }) {
-                            Text(comment.authorName)
-                                .font(.system(size: PantopusTextStyle.caption.size, weight: .semibold))
-                                .foregroundStyle(Theme.Color.appText)
+                    if comment.isVerifiedBusiness {
+                        // A step or two into a thread the badge goes under the name instead of breaking in two.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
+                                authorName.lineLimit(1)
+                                VerifiedBusinessBadge(commentId: comment.id)
+                                timestamp
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
+                                    authorName
+                                    timestamp
+                                }
+                                VerifiedBusinessBadge(commentId: comment.id)
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(authorTapLabel)
-                        if comment.penNameId != nil {
-                            PenNameMark()
-                                .accessibilityIdentifier("pulsePostDetail-commentMadeUp-\(comment.id)")
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
+                            authorName
+                            if comment.penNameId != nil {
+                                PenNameMark()
+                                    .accessibilityIdentifier("pulsePostDetail-commentMadeUp-\(comment.id)")
+                            }
+                            timestamp
                         }
-                        Text("·")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.Color.appTextMuted)
-                        Text(comment.timestamp)
-                            .font(.system(size: 10, weight: .regular))
-                            .foregroundStyle(Theme.Color.appTextMuted)
                     }
                     if !comment.body.isEmpty {
                         Text(comment.body)
@@ -169,6 +178,12 @@ struct CommentRow: View {
                     }
                     if !comment.attachmentURLs.isEmpty {
                         attachmentStrip
+                    }
+                    if let businessAttachment = comment.businessAttachment {
+                        PostCommentBusinessChip(commentId: comment.id, item: businessAttachment) {
+                            onBusinessAction?(businessAttachment)
+                        }
+                        .padding(.top, 4)
                     }
                 }
                 .padding(.horizontal, Spacing.s3)
@@ -234,9 +249,31 @@ struct CommentRow: View {
         .padding(.vertical, 2)
     }
 
+    private var authorName: some View {
+        Button(action: { onAvatarTap() }) {
+            Text(comment.authorName)
+                .font(.system(size: PantopusTextStyle.caption.size, weight: .semibold))
+                .foregroundStyle(Theme.Color.appText)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(authorTapLabel)
+    }
+
+    @ViewBuilder private var timestamp: some View {
+        Text("·")
+            .font(.system(size: 10))
+            .foregroundStyle(Theme.Color.appTextMuted)
+        Text(comment.timestamp)
+            .font(.system(size: 10, weight: .regular))
+            .foregroundStyle(Theme.Color.appTextMuted)
+            .lineLimit(1)
+            .fixedSize(horizontal: comment.isVerifiedBusiness, vertical: false)
+    }
+
     /// A made-up name opens its small card; anyone else's name their profile.
     private var authorTapLabel: String {
-        comment.penNameId == nil ? "Open \(comment.authorName)'s profile" : "About \(comment.authorName)"
+        if comment.businessAuthorId != nil { return "Open \(comment.authorName)'s page" }
+        return comment.penNameId == nil ? "Open \(comment.authorName)'s profile" : "About \(comment.authorName)"
     }
 
     /// Up to four square image attachments inside the bubble. Tapping

@@ -64,9 +64,12 @@ extension MomentsComposerModel {
         noLocation = on
     }
 
-    /// What the place row says: the place (the venue or the name picked, when one was), the town for an area, or
+    /// What the place row says: the verified storefront in Business mode, else the place, the town for an area, or
     /// "Your home".
     var placeLine: String {
+        if isBusinessMode {
+            return businessPreview?.placeLabel ?? selectedBusinessLocation?.label ?? selectedBusiness?.name ?? "Storefront"
+        }
         if noLocationOn { return "No location" }
         // The Sky: "At Esther Short Park"; at home "Around Washougal, WA"; else the name of where it was taken.
         if let sky {
@@ -82,9 +85,10 @@ extension MomentsComposerModel {
     }
 
     /// The names to pick from: more than one fits the exact pin, and neither the area nor the home hides it. None
-    /// under the Sky, where a pin is only at a public place picked in the place picker.
+    /// under the Sky or in Business mode (storefront location is locked).
     var placeChoices: [MomentPlaceChoiceDTO] {
-        guard let place, place.sky == nil, place.places.count > 1, !showArea, !noLocationOn, !place.atHome else { return [] }
+        guard !isBusinessMode, let place, place.sky == nil, place.places.count > 1, !showArea, !noLocationOn,
+              !place.atHome else { return [] }
         return place.places
     }
 
@@ -102,13 +106,21 @@ extension MomentsComposerModel {
 
     /// A venue picked in the place picker moves the pin off the home (the server checks its point again).
     var showsHomeNotice: Bool {
-        sky == nil && place?.atHome == true && !showArea && pickedVenue == nil && !noLocationOn
+        !isBusinessMode && sky == nil && place?.atHome == true && !showArea && pickedVenue == nil && !noLocationOn
     }
 
-    /// The pin the sheet's map shows: at the venue picked, else `basePin`. Under the Sky a place whose own point is
-    /// farther off than a place may be picked (the middle of a big park the photo was taken in) names the Moment and
-    /// the pin stays where it was taken, as the server keeps it.
+    /// The pin the sheet's map shows: verified storefront coordinate in Business mode (never staff home/GPS),
+    /// else at the venue picked, else `basePin`.
     var pin: CLLocationCoordinate2D? {
+        if isBusinessMode {
+            if let preview = businessPreview {
+                return CLLocationCoordinate2D(latitude: preview.business.latitude, longitude: preview.business.longitude)
+            }
+            if let loc = selectedBusinessLocation {
+                return CLLocationCoordinate2D(latitude: loc.latitude, longitude: loc.longitude)
+            }
+            return nil
+        }
         guard let pickedVenue else { return basePin }
         if sky != nil, let basePin {
             let spot = CLLocation(latitude: basePin.latitude, longitude: basePin.longitude)
@@ -120,26 +132,27 @@ extension MomentsComposerModel {
 
     /// The venue that names the Moment: for an exact pin, while the pin is still the one it was picked around.
     var pickedVenue: MomentVenue? {
-        guard let venue, !showArea, let basePin, venue.around.latitude == basePin.latitude,
+        guard !isBusinessMode, let venue, !showArea, let basePin, venue.around.latitude == basePin.latitude,
               venue.around.longitude == basePin.longitude else { return nil }
         return venue
     }
 
     /// An exact pin can name a venue from the place picker (around the photo's spot, or where you are).
     var canFindPlace: Bool {
+        guard !isBusinessMode else { return false }
         // The Sky: the place picker picks the place to pin at, anywhere but at home.
         if let sky { return sky.canPin && basePin != nil && draft != nil && !noLocationOn }
         return !showArea && basePin != nil && draft != nil && !noLocationOn
     }
 
-    /// No location: switched on, or there's no pin at all (location off and nothing in the file).
+    /// No location: switched on, or there's no pin at all (location off and nothing in the file). Never in Business mode.
     var noLocationOn: Bool {
-        noLocation || basePin == nil
+        !isBusinessMode && (noLocation || basePin == nil)
     }
 
     /// With no pin at all the switch stays on: there's nowhere to pin the Moment.
     var noLocationLocked: Bool {
-        basePin == nil
+        !isBusinessMode && basePin == nil
     }
 
     /// How far from the pin the picker's places may be (the server's number, else 1500 m). Under the Sky the server
@@ -166,10 +179,17 @@ extension MomentsComposerModel {
     }
 
     var canPost: Bool {
-        !isPosting && (pin != nil || noLocationOn) && draft != nil && !asksAdult
+        if isBusinessMode {
+            return !isPosting && selectedBusinessLocation != nil && !businessCapReached && draft != nil && !asksAdult
+        }
+        return !isPosting && (pin != nil || noLocationOn) && draft != nil && !asksAdult
     }
 
     var postLabel: String {
+        if isBusinessMode, let biz = selectedBusiness {
+            let effectiveHours = allowedBusinessHours.contains(hours) ? hours : 24
+            return "Post as \(biz.name) · \(effectiveHours)h"
+        }
         // Several picked together: which one this is. The hours are on the sheet's own row either way.
         if let pickedPosition { return "Post \(pickedPosition)" }
         // A video longer than one Moment's: said on the button, before it posts.
@@ -177,6 +197,115 @@ extension MomentsComposerModel {
         // The Sky's "Share later": "Share at 6:40 pm · shows for 24 hours".
         if let sharesAt { return SkyWords.shareAtButton(sharesAt, hours: hours) }
         return "Post · shows for \(hours == 1 ? "1 hour" : "\(hours) hours")"
+    }
+
+    // MARK: - Wave B: Business Moments
+
+    var selectedBusiness: BusinessMomentOptionDTO? {
+        guard let selectedBusinessId else { return nil }
+        return businessOptions.first { $0.id == selectedBusinessId }
+    }
+
+    /// The business as the Moment's author, for the face on the small map's pin.
+    var selectedBusinessAuthor: MomentAuthorDTO? {
+        selectedBusiness.map { business in
+            MomentAuthorDTO(
+                id: business.id,
+                name: business.name,
+                firstName: nil,
+                avatarURL: business.avatarURL,
+                initials: nil,
+                verified: business.verified,
+                kind: .business
+            )
+        }
+    }
+
+    var selectedBusinessLocation: BusinessMomentLocationDTO? {
+        guard let biz = selectedBusiness else { return nil }
+        if let selectedBusinessLocationId,
+           let matched = biz.locations.first(where: { $0.id == selectedBusinessLocationId }) {
+            return matched
+        }
+        return biz.locations.first
+    }
+
+    var isBusinessMode: Bool {
+        selectedBusiness != nil
+    }
+
+    var allowedBusinessHours: [Int] {
+        let allowed = businessPreview?.allowedHours ?? [6, 24]
+        return allowed.isEmpty ? [6, 24] : allowed
+    }
+
+    var businessCap: BusinessMomentDailyCapDTO? {
+        businessPreview?.business.dailyCap ?? selectedBusinessLocation?.dailyCap
+    }
+
+    var businessCapReached: Bool {
+        (businessCap?.remaining ?? 1) <= 0
+    }
+
+    func loadBusinessOptions() async {
+        businessError = nil
+        do {
+            let reply: BusinessMomentsOptionsResponse = try await MomentsAPI.send(MomentsEndpoints.businessOptions)
+            businessOptions = reply.enabled ? reply.businesses : []
+            guard let initialBusinessId else { return }
+            if businessOptions.contains(where: { $0.id == initialBusinessId }) {
+                await selectBusiness(initialBusinessId)
+            } else {
+                businessError = "This business can't post Moments right now. It needs to be verified, with a public storefront."
+            }
+        } catch {
+            businessError = (error as? MomentsFailure)?.message ?? MomentsFailure.offline.message
+        }
+    }
+
+    func selectBusiness(_ id: String?) async {
+        if id != nil, selectedBusinessId == nil { personalHours = hours }
+        selectedBusinessId = id
+        selectedBusinessAction = nil
+        businessPreview = nil
+        error = nil
+        guard let id, let biz = businessOptions.first(where: { $0.id == id }) else {
+            selectedBusinessLocationId = nil
+            // Their own name was picked: "How long" goes back to what it was.
+            initialBusinessId = nil
+            if let personalHours { hours = personalHours }
+            personalHours = nil
+            return
+        }
+        selectedBusinessLocationId = biz.locations.first?.id
+        if !allowedBusinessHours.contains(hours) {
+            hours = allowedBusinessHours.contains(24) ? 24 : (allowedBusinessHours.first ?? 24)
+        }
+        await refreshBusinessPreview()
+    }
+
+    func selectBusinessLocation(_ locationId: String) async {
+        selectedBusinessLocationId = locationId
+        error = nil
+        await refreshBusinessPreview()
+    }
+
+    func refreshBusinessPreview() async {
+        guard let bizId = selectedBusiness?.id, let locId = selectedBusinessLocation?.id else { return }
+        do {
+            let reply: BusinessMomentPlacePreviewDTO = try await MomentsAPI.send(
+                MomentsEndpoints.businessPlacePreview(businessUserId: bizId, locationId: locId)
+            )
+            // Another name or storefront was picked meanwhile.
+            guard bizId == selectedBusiness?.id, locId == selectedBusinessLocation?.id else { return }
+            businessPreview = reply
+            if !reply.allowedHours.contains(hours) {
+                hours = reply.allowedHours.contains(24) ? 24 : (reply.allowedHours.first ?? 24)
+            }
+            if reply.adultConfirmed == false { asksAdult = true }
+        } catch {
+            businessError = (error as? MomentsFailure)?.message ?? MomentsFailure.offline.message
+        }
     }
 }
 

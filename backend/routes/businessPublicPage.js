@@ -17,11 +17,14 @@ const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const businessReviews = require('../services/businessReviews');
 const optionalAuth = require('../middleware/optionalAuth');
 const { clientIpKey } = require('../utils/clientIpKey');
 const { trustFor } = require('../services/businessClaim/trust');
 const { withoutServerKeys } = require('../services/businessClaim/attributes');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../services/businessAddressService');
+const { canAskQuote, withAskQuote } = require('../services/quotes/askForQuote');
+const { attachBooking } = require('../services/scheduling/serviceBooking');
 
 const SITEMAP_LIMIT = 5000;
 
@@ -183,6 +186,10 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       .order('is_featured', { ascending: false })
       .order('sort_order')
       .limit(20);
+    // "Ask for a quote" (never throws); checked while the rest of the page is read.
+    const asking = canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: featuredItems || [], viewerId: req.user?.id });
+    // Which of them can be booked online (never throws); read while the rest of the page is.
+    const catalog = attachBooking(featuredItems || []);
 
     let reviewSummary = {
       average_rating: parseFloat(bizUser.average_rating) || null,
@@ -191,17 +198,12 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
     };
 
     if (bizUser.review_count > 0) {
-      const { data: distRows } = await supabaseAdmin
-        .from('Review')
-        .select('rating')
-        .eq('reviewee_id', bizUser.id);
-
-      for (const r of (distRows || [])) {
-        const star = Math.round(r.rating);
-        if (star >= 1 && star <= 5) {
-          reviewSummary.distribution[star] = (reviewSummary.distribution[star] || 0) + 1;
-        }
-      }
+      // Counted in the database: reading the rows stops at the Data API's 1,000.
+      const numbers = await businessReviews.summary(bizUser.id).catch((err) => {
+        logger.warn('Public business page: review stars unread', { businessId: bizUser.id, error: err.message });
+        return null;
+      });
+      if (numbers) reviewSummary = { ...reviewSummary, distribution: numbers.distribution, paid_customer_count: numbers.paid_customer_count };
     }
 
     const completedGigs = bizUser.gigs_completed || 0;
@@ -254,7 +256,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
         .catch(() => {});
     }
 
-    const officialTrust = await trustFor(bizUser.id, req.user || null);
+    const [officialTrust, canAsk] = await Promise.all([trustFor(bizUser.id, req.user || null), asking]);
     if (req.user) {
       res.set('Cache-Control', 'private, no-store');
     } else {
@@ -280,7 +282,8 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       },
       locations: locations || [],
       hours: allHours,
-      catalog: featuredItems || [],
+      catalog: withAskQuote(await catalog, canAsk),
+      can_ask_quote: canAsk,
       review_summary: reviewSummary,
       trust: {
         is_new_business: isNewBusiness,
@@ -382,6 +385,10 @@ router.get('/:username', optionalAuth, async (req, res) => {
       .order('is_featured', { ascending: false })
       .order('sort_order')
       .limit(20);
+    // "Ask for a quote" (never throws); checked while the rest of the page is read.
+    const asking = canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: featuredItems || [], viewerId: req.user?.id });
+    // Which of them can be booked online (never throws); read while the rest of the page is.
+    const catalog = attachBooking(featuredItems || []);
 
     // 6. Review summary: distribution by star + totals
     let reviewSummary = {
@@ -391,17 +398,12 @@ router.get('/:username', optionalAuth, async (req, res) => {
     };
 
     if (bizUser.review_count > 0) {
-      const { data: distRows } = await supabaseAdmin
-        .from('Review')
-        .select('rating')
-        .eq('reviewee_id', bizUser.id);
-
-      for (const r of (distRows || [])) {
-        const star = Math.round(r.rating);
-        if (star >= 1 && star <= 5) {
-          reviewSummary.distribution[star] = (reviewSummary.distribution[star] || 0) + 1;
-        }
-      }
+      // Counted in the database: reading the rows stops at the Data API's 1,000.
+      const numbers = await businessReviews.summary(bizUser.id).catch((err) => {
+        logger.warn('Public business page: review stars unread', { businessId: bizUser.id, error: err.message });
+        return null;
+      });
+      if (numbers) reviewSummary = { ...reviewSummary, distribution: numbers.distribution, paid_customer_count: numbers.paid_customer_count };
     }
 
     // 7. New business status
@@ -454,7 +456,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
     }
 
     // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer).
-    const officialTrust = await trustFor(bizUser.id, req.user || null);
+    const [officialTrust, canAsk] = await Promise.all([trustFor(bizUser.id, req.user || null), asking]);
     if (req.user) {
       res.set('Cache-Control', 'private, no-store');
     } else {
@@ -480,7 +482,8 @@ router.get('/:username', optionalAuth, async (req, res) => {
       },
       locations: locations || [],
       hours: allHours,
-      catalog: featuredItems || [],
+      catalog: withAskQuote(await catalog, canAsk),
+      can_ask_quote: canAsk,
       review_summary: reviewSummary,
       trust: {
         is_new_business: isNewBusiness,

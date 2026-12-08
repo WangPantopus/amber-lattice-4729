@@ -47,7 +47,8 @@ class TogetherRepository
         suspend fun reply(
             momentId: String,
             text: String,
-        ): NetworkResult<MomentReplyDto> = guarded { api.reply(momentId, MomentReplyBody(text)).reply }
+            actingAsBusinessId: String? = null,
+        ): NetworkResult<MomentReplyDto> = guarded { api.reply(momentId, MomentReplyBody(text, actingAsBusinessId)).reply }
 
         suspend fun remove(
             momentId: String,

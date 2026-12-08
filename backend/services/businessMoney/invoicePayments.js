@@ -296,6 +296,9 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   // A person's name never goes on the payer's card statement.
   const suffix = person ? null : statementSuffix(businessName);
   const prior = invoice.stripe_payment_intent_id || 'first';
+  // The bill for what a booking's deposit left (Wave C) is one sale with it: priced as a booking, for who brought them then.
+  const booked = way === 'invoice' && !invoice.quote_id ? await require('../scheduling/bookingMoney').saleOfBill(invoice.id) : null;
+  const saleBasis = booked?.basis || basis;
   // Each payment this payer started for this invoice counts: one that was let go (a lost claim, an expired hold) is
   // never handed back by Stripe's idempotency for the next try, while two identical taps at once still share one.
   const { count: attempts, error: attemptsError } = await supabaseAdmin.from('Payment')
@@ -318,13 +321,13 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     description: (person ? `Payment to ${businessName} via Pantopus` : `${businessName} via Pantopus`).slice(0, 200),
     statementDescriptorSuffix: suffix,
     idempotencyKey: `invoice-pay:${invoice.id}:${viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}`,
-    sale: { soldType: soldTypeOf(invoice), soldId: invoice.id, basis, tipCents: tip, taxCents: priced.tax_cents },
+    sale: { soldType: booked?.soldType || soldTypeOf(invoice), soldId: invoice.id, basis: saleBasis, tipCents: tip, taxCents: priced.tax_cents },
   });
   if (!made?.success) throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
 
   // The invoice points at its one live payment; a concurrent start that got there first wins and this one is let go.
   let claim = supabaseAdmin.from('BusinessInvoice').update({
-    payment_id: made.paymentId, stripe_payment_intent_id: made.paymentIntentId, fee_basis: basis,
+    payment_id: made.paymentId, stripe_payment_intent_id: made.paymentIntentId, fee_basis: saleBasis,
     fee_cents: Number.isInteger(made.payment?.amount_platform_fee) ? made.payment.amount_platform_fee : invoice.fee_cents,
     status: invoice.status === 'sent' ? 'viewed' : invoice.status,
   }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);

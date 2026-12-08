@@ -9,7 +9,7 @@
  *    paid out by the invoice rail. This file takes no money: the rail tells it when one is paid (onInvoicePaid, part of
  *    invoicePayments' follow-ups, which the hourly job finishes after a crash).
  *  - Races are decided in the database under the quote's row lock (send_, accept_ and close_business_quote): see the
- *    migration 20261209100300. Before a quote is closed, a deposit being paid is settled with Stripe first, so one that
+ *    migration 20261209125000. Before a quote is closed, a deposit being paid is settled with Stripe first, so one that
  *    went through counts as accepted.
  *  - Expiry is read from the clock (`expires_at`), never stored.
  *

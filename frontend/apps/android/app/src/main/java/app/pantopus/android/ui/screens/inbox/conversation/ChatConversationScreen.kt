@@ -752,6 +752,7 @@ fun ChatConversationScreen(
                                         onDecline = { id -> moneyConfirm = MoneyConfirm.Decline(id) },
                                         onCancel = { id -> moneyConfirm = MoneyConfirm.Cancel(id) },
                                         onRefund = { id -> moneyConfirm = MoneyConfirm.Refund(id) },
+                                        onListBusiness = { DeepLinkRouter.handle("/businesses/new") },
                                     ),
                             )
                         }
@@ -3138,7 +3139,7 @@ internal fun PopulatedFrame(
     var previousTailKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var previousRowCount by remember { mutableIntStateOf(0) }
     var prependAnchor by remember { mutableStateOf<ChatPrependAnchor?>(null) }
-    val oldestMessageId = rows.firstOrNull { it is ChatTimelineRow.Bubble }?.rowId
+    val oldestMessageId = rows.firstOrNull { it.messageId != null }?.rowId
     // Leading non-row items (pagination spacer + any pinned welcome card)
     // offset row indices inside the LazyColumn.
     val headerCount =
@@ -3160,12 +3161,12 @@ internal fun PopulatedFrame(
         if (rows.isEmpty()) return@LaunchedEffect
         val lastIndex = headerCount + rows.lastIndex
         val previousIndex = rows.indexOfLast { it.rowId == previousNewestId }
-        val appended = if (previousIndex >= 0) rows.drop(previousIndex + 1).count { it is ChatTimelineRow.Bubble } else 0
+        val appended = if (previousIndex >= 0) rows.drop(previousIndex + 1).count { it.messageId != null } else 0
         val oldTailKeys = previousTailKeys
         val addedRows = rows.size - previousRowCount
         previousRowCount = rows.size
         previousTailKeys = rows.takeLast(NEAR_BOTTOM_ROW_SLACK + 1).map { it.rowId }.toSet()
-        previousNewestId = rows.lastOrNull { it is ChatTimelineRow.Bubble }?.rowId
+        previousNewestId = rows.lastOrNull { it.messageId != null }?.rowId
         if (!initialScrollDone) {
             // Open at the latest message. A Chat Search deep-link owns the
             // first scroll instead (the effect below lands on the match).
@@ -3208,10 +3209,9 @@ internal fun PopulatedFrame(
     LaunchedEffect(listState, rowsByKey) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.key } to !listState.canScrollForward }
             .collect { (visibleKeys, atBottom) ->
+                // Cards and the server's lines are messages too: a chat that ends in one is read once it's on screen.
                 val visibleMessages =
-                    visibleKeys.mapNotNull { key ->
-                        (rowsByKey[key] as? ChatTimelineRow.Bubble)?.content?.id?.takeUnless { it.startsWith("client_") }
-                    }
+                    visibleKeys.mapNotNull { key -> rowsByKey[key]?.messageId?.takeUnless { it.startsWith("client_") } }
                 if (initialScrollDone) onViewport(visibleMessages.firstOrNull(), atBottom)
                 // A person thread can interleave several rooms. Report every visible room's messages so
                 // reading its newest bubble cannot acknowledge a different room's unseen history.
@@ -3247,13 +3247,13 @@ internal fun PopulatedFrame(
         derivedStateOf { initialScrollDone && listState.firstVisibleItemIndex <= 1 }
     }
     val loadOlderAnchored: () -> Unit = {
-        val visibleBubbles = listState.layoutInfo.visibleItemsInfo.filter { rowsByKey[it.key] is ChatTimelineRow.Bubble }
+        val visibleMessages = listState.layoutInfo.visibleItemsInfo.filter { rowsByKey[it.key]?.messageId != null }
         // The oldest bubble can lose its sender heading when its preceding bubble arrives. Anchor a
-        // following visible bubble, whose contents keep the same height, whenever one is available.
-        val firstBubble = visibleBubbles.firstOrNull { it.key != oldestMessageId } ?: visibleBubbles.firstOrNull()
+        // following visible message, whose contents keep the same height, whenever one is available.
+        val firstMessage = visibleMessages.firstOrNull { it.key != oldestMessageId } ?: visibleMessages.firstOrNull()
         prependAnchor =
-            firstBubble?.let { bubble ->
-                oldestMessageId?.let { ChatPrependAnchor(bubble.key.toString(), -bubble.offset, it) }
+            firstMessage?.let { message ->
+                oldestMessageId?.let { ChatPrependAnchor(message.key.toString(), -message.offset, it) }
             }
         onLoadOlder()
     }

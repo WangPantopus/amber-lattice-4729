@@ -2,6 +2,8 @@
 
 package app.pantopus.android.ui.screens.businesses.inbox
 
+import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentChoicesDto
+import app.pantopus.android.data.api.models.posts.BusinessReplyWeeklyQuotaDto
 import app.pantopus.android.ui.theme.PantopusIcon
 
 // Render models for the business-side inbox — the native counterpart of
@@ -52,6 +54,12 @@ data class BusinessInboxMention(
     val timeAgo: String,
     /** "3 likes · 2 comments"; empty when both counts are zero. */
     val engagement: String,
+    /** The post's title, over the question in [body]; empty without one. */
+    val title: String = "",
+    /** Wave B: mention | place_tag | organic_match, whether already replied, and whether reply is allowed. */
+    val replyBasis: String? = null,
+    val alreadyReplied: Boolean = false,
+    val canReply: Boolean = false,
 )
 
 /**
@@ -69,7 +77,13 @@ sealed interface BusinessInboxUiState {
         val retryFromStart: Boolean = false,
     ) : BusinessInboxUiState
 
-    data class LoadedMentions(val mentions: List<BusinessInboxMention>) : BusinessInboxUiState
+    data class LoadedMentions(
+        val mentions: List<BusinessInboxMention>,
+        val weeklyReplies: BusinessReplyWeeklyQuotaDto? = null,
+        val canReplyAsBusiness: Boolean = false,
+        val verificationRequired: Boolean = false,
+        val attachmentChoices: BusinessReplyAttachmentChoicesDto? = null,
+    ) : BusinessInboxUiState
 
     data object Empty : BusinessInboxUiState
 
