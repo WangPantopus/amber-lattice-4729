@@ -28,6 +28,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -38,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +68,7 @@ import app.pantopus.android.ui.components.BizStatusBadge
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.GalleryStrip
 import app.pantopus.android.ui.components.GalleryTile
+import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.IdentityPillar
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.MapPreview
@@ -87,6 +91,9 @@ import app.pantopus.android.ui.screens.businesses.claim.ClaimTrustLines
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.RepliedBox
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import app.pantopus.android.ui.screens.profile.ReportUserSheet
+import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
+import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
+import app.pantopus.android.ui.screens.reviews.PaidCustomerPill
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
 import app.pantopus.android.ui.screens.saved_places.SaveBookmarkButton
 import app.pantopus.android.ui.screens.saved_places.SavePlaceSheet
@@ -122,7 +129,10 @@ fun BusinessProfileScreen(
     onEdit: () -> Unit = {},
     /** Opens one of the business's upcoming plans (Plans with businesses, B6). */
     onOpenPlan: (String) -> Unit = {},
+    /** "How was your visit?" opened this page: the review sheet comes up once the server says there is one to write. */
+    openReview: Boolean = false,
     viewModel: BusinessProfileViewModel = hiltViewModel(),
+    review: BusinessReviewViewModel = hiltViewModel(),
     savedPlacesStore: SavedPlacesStoreViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -137,6 +147,10 @@ fun BusinessProfileScreen(
     val sheetState = rememberModalBottomSheetState()
     val reportSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showReportSheet by remember { mutableStateOf(false) }
+    var reportedReview by remember { mutableStateOf<String?>(null) }
+    val reviewCheck by review.eligibility.collectAsStateWithLifecycle()
+    var reviewOpened by rememberSaveable { mutableStateOf(false) }
+    val loadedId = (state as? BusinessProfileUiState.Loaded)?.content?.businessId
     // The loaded page's dock, so the toasts stay above it once large text makes it taller. The designed offsets
     // already clear it at normal sizes.
     var dockHeightPx by remember { mutableIntStateOf(0) }
@@ -152,6 +166,16 @@ fun BusinessProfileScreen(
     LaunchedEffect(Unit) {
         viewModel.openChatEvents.collect { event -> onOpenMessages(event) }
     }
+    LaunchedEffect(loadedId) { loadedId?.let(review::check) }
+    LaunchedEffect(reviewCheck) {
+        val about = reviewCheck?.eligible?.firstOrNull() ?: return@LaunchedEffect
+        if (openReview && !reviewOpened) {
+            reviewOpened = true
+            review.open(about)
+        }
+    }
+    LaunchedEffect(Unit) { review.notices.collect { viewModel.showToast(it) } }
+    LaunchedEffect(Unit) { review.posted.collect { viewModel.reviewPosted() } }
     LaunchedEffect(toast) {
         if (toast != null) {
             delay(toastDurationMillis(toast.orEmpty(), minimumMillis = 2_000))
@@ -204,6 +228,8 @@ fun BusinessProfileScreen(
                         upcomingPlans = upcomingPlans,
                         onOpenPlan = onOpenPlan,
                         onAskForQuote = viewModel::askForQuote.takeIf { current.content.canAskForQuote },
+                        onWriteReview = reviewCheck?.eligible?.firstOrNull()?.let { about -> { review.open(about) } },
+                        onReportReview = { reportedReview = it },
                     )
                 }
         }
@@ -262,6 +288,23 @@ fun BusinessProfileScreen(
                 )
             }
         }
+
+        reportedReview?.let { reviewId ->
+            ReportUserSheet(
+                userId = loadedId.orEmpty(),
+                handle = null,
+                displayName = "",
+                sheetState = reportSheetState,
+                onDismiss = { reportedReview = null },
+                onSubmitted = {
+                    reportedReview = null
+                    viewModel.showToast("Report received")
+                },
+                viewModel = hiltViewModel(key = "reportReview.$reviewId"),
+                reviewId = reviewId,
+            )
+        }
+        BusinessReviewSheetHost(review)
 
         if (showOverflow) {
             val content = (state as? BusinessProfileUiState.Loaded)?.content
@@ -344,6 +387,9 @@ internal fun BusinessProfileLoadedFrame(
     onOpenPlan: (String) -> Unit = {},
     // "Ask for a quote" (Wave C), about a service by its id or in general; null leaves the page as it was.
     onAskForQuote: ((serviceId: String?) -> Unit)? = null,
+    // "Write a review" (Wave C), while the server says there is one to write.
+    onWriteReview: (() -> Unit)? = null,
+    onReportReview: ((reviewId: String) -> Unit)? = null,
 ) {
     // The page ends clear of the dock: 132dp as designed, more once large text makes the dock taller.
     var dockHeightPx by remember { mutableIntStateOf(0) }
@@ -383,6 +429,8 @@ internal fun BusinessProfileLoadedFrame(
                     upcomingPlans = upcomingPlans,
                     onOpenPlan = onOpenPlan,
                     onAskForQuote = onAskForQuote,
+                    onWriteReview = onWriteReview,
+                    onReportReview = onReportReview,
                 )
             }
         }
@@ -436,6 +484,8 @@ private fun Sections(
     upcomingPlans: List<PlanDto> = emptyList(),
     onOpenPlan: (String) -> Unit = {},
     onAskForQuote: ((serviceId: String?) -> Unit)? = null,
+    onWriteReview: (() -> Unit)? = null,
+    onReportReview: ((reviewId: String) -> Unit)? = null,
 ) {
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
@@ -554,7 +604,13 @@ private fun Sections(
     }
 
     // Reviews
-    ReviewsSection(content, onContact = onContact, onRetry = onRetryReviews)
+    ReviewsSection(
+        content = content,
+        onContact = onContact,
+        onRetry = onRetryReviews,
+        onWriteReview = onWriteReview,
+        onReportReview = onReportReview,
+    )
 
     // Footer
     Row(
@@ -575,6 +631,8 @@ private fun ReviewsSection(
     content: BusinessProfileContent,
     onContact: () -> Unit,
     onRetry: () -> Unit,
+    onWriteReview: (() -> Unit)? = null,
+    onReportReview: ((reviewId: String) -> Unit)? = null,
 ) {
     val summary = content.reviewSummary?.takeIf { it.count > 0 }
     val read = content.reviewsRead
@@ -586,6 +644,21 @@ private fun ReviewsSection(
             average = summary.average,
             count = summary.count,
             distribution = summary.distribution?.map { it.toFloat() },
+        )
+        if (summary.paidCustomers > 0) {
+            Text(
+                text = "${summary.paidCustomers} from paid customers",
+                color = PantopusColors.appTextSecondary,
+                fontSize = 12.5.sp,
+                modifier = Modifier.padding(top = Spacing.s2),
+            )
+        }
+    }
+    if (onWriteReview != null) {
+        GhostButton(
+            title = "Write a review",
+            onClick = onWriteReview,
+            modifier = Modifier.padding(vertical = Spacing.s2).testTag("businessProfile.writeReview"),
         )
     }
     if (read is BusinessReviewsRead.RefreshFailed) {
@@ -603,10 +676,17 @@ private fun ReviewsSection(
                 ctaIcon = PantopusIcon.RefreshCw,
                 onCta = onRetry,
             )
-        summary != null ->
+        summary != null -> {
             content.reviews.forEach { review ->
-                ReviewCard(card = review, businessName = content.header.displayName, modifier = Modifier.padding(top = Spacing.s2))
+                ReviewCard(
+                    card = review,
+                    businessName = content.header.displayName,
+                    onReport = review.reportId?.let { id -> onReportReview?.let { report -> { report(id) } } },
+                    modifier = Modifier.padding(top = Spacing.s2),
+                )
             }
+            if (content.reviews.any { it.paidCustomer }) PaidCustomerNote(content.header.displayName)
+        }
         else ->
             EmptyBlock(
                 icon = PantopusIcon.MessageSquarePlus,
@@ -614,7 +694,8 @@ private fun ReviewsSection(
                 body =
                     "Be the first to hire ${content.header.displayName}. Your review helps the next " +
                         "person decide.",
-                ctaLabel = "Hire to review",
+                // Someone who can write the first one has the button above.
+                ctaLabel = if (onWriteReview == null) "Hire to review" else null,
                 ctaIcon = PantopusIcon.Pencil,
                 onCta = onContact,
             )
@@ -818,11 +899,32 @@ private fun ServiceAreaCard(area: BusinessServiceArea) {
     }
 }
 
+/** What the mark means, once a review on the page has it. */
+@Composable
+private fun PaidCustomerNote(businessName: String) {
+    Row(modifier = Modifier.padding(top = Spacing.s3), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        PantopusIconImage(
+            icon = PantopusIcon.ShieldCheck,
+            contentDescription = null,
+            size = 14.dp,
+            tint = PantopusColors.appTextSecondary,
+        )
+        Text(
+            text =
+                "“Paid customer” means this person paid $businessName through Pantopus before writing. " +
+                    "A business can’t add or remove it.",
+            color = PantopusColors.appTextSecondary,
+            fontSize = 12.sp,
+        )
+    }
+}
+
 @Composable
 private fun ReviewCard(
     card: BusinessReviewCard,
     businessName: String,
     modifier: Modifier = Modifier,
+    onReport: (() -> Unit)? = null,
 ) {
     Column(
         modifier =
@@ -869,12 +971,52 @@ private fun ReviewCard(
                     )
                 }
             }
+            onReport?.let { ReviewMenu(reviewerName = card.reviewerName, onReport = it) }
         }
+        if (card.paidCustomer) PaidCustomerPill()
         if (card.body.isNotEmpty()) {
             Text(text = card.body, color = PantopusColors.appTextStrong, fontSize = 12.5.sp)
         }
         card.ownerReply?.let { reply ->
             RepliedBox(title = "Response from $businessName", reply = reply)
+        }
+    }
+}
+
+/** The review's own menu: Report. */
+@Composable
+private fun ReviewMenu(
+    reviewerName: String,
+    onReport: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            modifier =
+                Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(Radii.pill))
+                    .clickable(role = Role.Button) { open = true }
+                    .semantics { contentDescription = "More about $reviewerName's review" }
+                    .testTag("businessProfile.review.more"),
+            contentAlignment = Alignment.Center,
+        ) {
+            PantopusIconImage(
+                icon = PantopusIcon.MoreHorizontal,
+                contentDescription = null,
+                size = 16.dp,
+                tint = PantopusColors.appTextSecondary,
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Report") },
+                onClick = {
+                    open = false
+                    onReport()
+                },
+                modifier = Modifier.testTag("businessProfile.review.report"),
+            )
         }
     }
 }

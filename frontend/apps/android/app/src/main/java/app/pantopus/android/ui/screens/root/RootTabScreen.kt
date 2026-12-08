@@ -115,6 +115,7 @@ import app.pantopus.android.ui.screens.beacon_profile.BEACON_HANDLE_KEY
 import app.pantopus.android.ui.screens.beacon_profile.BeaconProfileScreen
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_BUSINESS_ID_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PAGE_SLUG_KEY
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_REVIEW_KEY
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileScreen
 import app.pantopus.android.ui.screens.businesses.BusinessAccessGate
 import app.pantopus.android.ui.screens.businesses.MyBusinessesScreen
@@ -1108,10 +1109,13 @@ private object ChildRoutes {
     /** P1.6 — Typed Business **public** profile screen (A10.6). `businessId`
      *  is the business User UUID. Lives at the singular `business/{id}` so the
      *  plural `businesses/{id}` is free for the A10.7 owner view (B1.6). */
-    const val BUSINESS_PROFILE = "business/{$BUSINESS_PROFILE_BUSINESS_ID_KEY}"
+    const val BUSINESS_PROFILE = "business/{$BUSINESS_PROFILE_BUSINESS_ID_KEY}?$BUSINESS_PROFILE_REVIEW_KEY={$BUSINESS_PROFILE_REVIEW_KEY}"
 
     /** Build the concrete path for a Business Profile. */
-    fun businessProfile(businessId: String): String = "business/$businessId"
+    fun businessProfile(
+        businessId: String,
+        review: Boolean = false,
+    ): String = if (review) "business/$businessId?$BUSINESS_PROFILE_REVIEW_KEY=true" else "business/$businessId"
 
     /** P4.2 — A13.10 Edit Business Page (owner-only). Pushed from the
      *  `BusinessProfileScreen` overflow when `viewerIsOwner` is true,
@@ -3496,7 +3500,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessProfile -> {
-                navController.navigate(ChildRoutes.businessProfile(pending.businessId))
+                navController.navigate(ChildRoutes.businessProfile(pending.businessId, review = pending.review))
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessPage -> {
@@ -6279,7 +6283,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = ChildRoutes.BUSINESS_PROFILE,
-                    arguments = listOf(navArgument(BUSINESS_PROFILE_BUSINESS_ID_KEY) { type = NavType.StringType }),
+                    arguments =
+                        listOf(
+                            navArgument(BUSINESS_PROFILE_BUSINESS_ID_KEY) { type = NavType.StringType },
+                            navArgument(BUSINESS_PROFILE_REVIEW_KEY) {
+                                type = NavType.BoolType
+                                defaultValue = false
+                            },
+                        ),
                 ) { backStackEntry ->
                     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                     val businessId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_BUSINESS_ID_KEY) ?: ""
@@ -6289,6 +6300,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onShare = { text -> appContext.shareText(text, "Share business") },
                         onOpenWebsite = { uri -> runCatching { uriHandler.openUri(uri) } },
                         onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId, via = PlansRoutes.VIA_BUSINESS_PAGE)) },
+                        openReview = backStackEntry.arguments?.getBoolean(BUSINESS_PROFILE_REVIEW_KEY) == true,
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
                 }

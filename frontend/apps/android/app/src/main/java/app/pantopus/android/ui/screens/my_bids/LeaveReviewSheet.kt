@@ -228,7 +228,7 @@ private fun ratingHint(rating: Int): String =
     }
 
 @Composable
-private fun CommentField(
+internal fun CommentField(
     value: String,
     onValueChange: (String) -> Unit,
 ) {

@@ -333,6 +333,9 @@ fun ChatConversationScreen(
     val quotesBusy by quotes.viewModel.busy.collectAsStateWithLifecycle()
     val moneyHub by quotes.viewModel.hub.collectAsStateWithLifecycle()
     val quoteActions = remember(quotes, quotesBusy, viewModel) { quotes.actions(quotesBusy, context, viewModel::showMessage) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    // Reviewing a business one has paid (Wave C): stars under its card.
+    val reviewPrompt = rememberChatReviewPrompt((state as? ChatConversationUiState.Loaded)?.rows.orEmpty(), snackbarHostState)
     // Coming back (from paying, or after the other person acted) reads the cards in this chat again.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshMoneyCards() }
     var showGigPicker by remember { mutableStateOf(false) }
@@ -349,7 +352,6 @@ fun ChatConversationScreen(
     // Photos (and the tapped index) shown in the full-screen viewer.
     var viewerPhotos by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
     var viewerFile by remember { mutableStateOf<ChatOpenFile?>(null) }
-    val snackbarHostState = remember { SnackbarHostState() }
     // Images and videos share the same private attachment upload and viewer.
     val photoPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5)) { uris ->
@@ -765,6 +767,7 @@ fun ChatConversationScreen(
                                         onRefund = { id -> moneyConfirm = MoneyConfirm.Refund(id) },
                                     ),
                                 quoteCardActions = quoteActions,
+                                reviewPrompt = reviewPrompt,
                             )
                         }
                     is ChatConversationUiState.Error -> ErrorFrame(message = s.message, onRetry = viewModel::refresh)
@@ -3157,6 +3160,8 @@ internal fun PopulatedFrame(
     moneyCardActions: ChatMoneyCardActions = ChatMoneyCardActions(),
     /** What a quote card's buttons do (Wave C). */
     quoteCardActions: ChatQuoteCardActions = ChatQuoteCardActions(),
+    /** The one card that asks "How was it?" (Wave C); null: none does. */
+    reviewPrompt: ChatReviewPrompt? = null,
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -3339,8 +3344,10 @@ internal fun PopulatedFrame(
                     is ChatTimelineRow.TopicDivider -> TopicDividerRow(label = row.label)
                     is ChatTimelineRow.BroadcastReference -> BroadcastReferenceCard(reference = row.reference)
                     is ChatTimelineRow.SystemNote -> SystemNoteRow(text = row.text)
-                    is ChatTimelineRow.MoneyCard -> ChatMoneyCardRow(model = row.model, actions = moneyCardActions)
-                    is ChatTimelineRow.QuoteCard -> ChatQuoteCardRow(card = row.card, actions = quoteCardActions)
+                    is ChatTimelineRow.MoneyCard ->
+                        ChatMoneyCardRow(row.model, moneyCardActions, footer = reviewPrompt.footerFor(row.model.card.invoiceId))
+                    is ChatTimelineRow.QuoteCard ->
+                        ChatQuoteCardRow(row.card, quoteCardActions, footer = reviewPrompt.footerFor(row.card.id))
                     is ChatTimelineRow.Bubble ->
                         BubbleRow(
                             content = row.content,

@@ -84,6 +84,8 @@ internal val BusinessQuoteCardDto.standing: Boolean get() = state !in setOf("dec
 internal fun ChatQuoteCardRow(
     card: BusinessQuoteCardDto,
     actions: ChatQuoteCardActions,
+    /** Drawn inside the card, under everything else ("How was it?"). */
+    footer: (@Composable () -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s1),
@@ -122,6 +124,7 @@ internal fun ChatQuoteCardRow(
                 tagPrefix = "chatQuoteCard",
                 modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s4),
             )
+            footer?.invoke()
         }
     }
 }

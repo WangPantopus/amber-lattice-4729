@@ -121,6 +121,8 @@ data class BusinessReviewSummary(
     val count: Int,
     /** Five fractions in `0..1`, ordered 5★→1★; null when they aren't known, which shows no bars. */
     val distribution: List<Double>?,
+    /** How many came from people who paid the business through Pantopus; 0 says nothing (Wave C). */
+    val paidCustomers: Int = 0,
 )
 
 /** One review card. */
@@ -134,6 +136,10 @@ data class BusinessReviewCard(
     val verified: Boolean = false,
     /** The business's published reply; `null` until it answers. */
     val ownerReply: String? = null,
+    /** The "Paid customer" mark (Wave C). */
+    val paidCustomer: Boolean = false,
+    /** Set when the review can be reported. */
+    val reportId: String? = null,
 )
 
 /**

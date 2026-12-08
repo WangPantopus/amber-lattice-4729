@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
 import app.pantopus.android.data.api.models.businesses.BusinessHoursDto
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.plans.PlanDto
+import app.pantopus.android.data.api.models.profile.GigReviewsResponse
 import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -17,6 +18,7 @@ import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.profile.ProfileRepository
+import app.pantopus.android.data.reviews.ReviewsRepository
 import app.pantopus.android.ui.screens.businesses.page_blocks.BusinessPageBlock
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -46,6 +48,9 @@ private const val PAGE_EMPTY_MESSAGE = "This business page has no published cont
  * (RN's `?pageSlug=`). Present only on the named-page route.
  */
 const val BUSINESS_PROFILE_PAGE_SLUG_KEY = "pageSlug"
+
+/** "How was your visit?" opened the page (Wave C). */
+const val BUSINESS_PROFILE_REVIEW_KEY = "review"
 
 /**
  * C4 — state of the named custom page the deep link asked for. [None] when
@@ -89,6 +94,7 @@ class BusinessProfileViewModel
         savedStateHandle: SavedStateHandle,
         private val plans: PlansRepository,
         private val quotes: BusinessQuotesRepository? = null,
+        private val reviewNumbers: ReviewsRepository? = null,
     ) : ViewModel() {
         /**
          * The business id. A `/b/:username` link opens with the username, which
@@ -145,6 +151,8 @@ class BusinessProfileViewModel
         private var reviews: PublicProfileDto? = null
         private var reviewsFetchedAt = 0L
         private var reviewsRead: BusinessReviewsRead = BusinessReviewsRead.Loading
+        private var numbers: GigReviewsResponse? = null
+        private var numbersJob: Job? = null
 
         /**
          * Entry and every return. Back on a loaded page, it stays as it is while its reads check for what changed
@@ -164,6 +172,12 @@ class BusinessProfileViewModel
             page = null
             _state.value = BusinessProfileUiState.Loading
             loadJob = viewModelScope.launch { fetch() }
+        }
+
+        /** A review was posted from here: the page's rating and its reviews are read again, behind what it shows. */
+        fun reviewPosted() {
+            refreshQuietly()
+            readReviews(force = true)
         }
 
         /** The Reviews section's retry; the rest of the page stays as it is. */
@@ -352,6 +366,7 @@ class BusinessProfileViewModel
          * read asks the server.
          */
         private fun readReviews(force: Boolean = false) {
+            readNumbers()
             reviewsJob?.cancel()
             // What the section already shows stays during the read; only a section with no answer yet waits.
             val unanswered = reviews == null && reviewsRead != BusinessReviewsRead.Loaded
@@ -370,6 +385,20 @@ class BusinessProfileViewModel
                             is NetworkResult.Failure -> reviewsAfterFailure(result.error)
                         }
                     publish()
+                }
+        }
+
+        /** Each star's share and the paid customers (Wave C); without them the summary reads as it did. */
+        private fun readNumbers() {
+            val repo = reviewNumbers ?: return
+            numbersJob?.cancel()
+            numbersJob =
+                viewModelScope.launch {
+                    val result = repo.numbers(businessId)
+                    if (result is NetworkResult.Success) {
+                        numbers = result.data
+                        publish()
+                    }
                 }
         }
 
@@ -398,11 +427,13 @@ class BusinessProfileViewModel
         /** Shows the page with the reviews as they stand. Until the page's own reads answer, there is no page to show. */
         private fun publish() {
             val current = page ?: return
+            val content = BusinessProfileMapper.build(current.detail, current.publicResponse, reviews)
             _state.value =
                 BusinessProfileUiState.Loaded(
-                    BusinessProfileMapper
-                        .build(current.detail, current.publicResponse, reviews)
-                        .copy(reviewsRead = reviewsRead),
+                    content.copy(
+                        reviewsRead = reviewsRead,
+                        reviewSummary = BusinessProfileMapper.withNumbers(content.reviewSummary, numbers),
+                    ),
                 )
         }
 

@@ -360,7 +360,11 @@ object DeepLinkRouter {
          * `pantopus://business/:username` — A10.6 public business profile
          * (singular path). Mirrors iOS `businessProfile`.
          */
-        data class BusinessProfile(val businessId: String) : Destination
+        data class BusinessProfile(
+            val businessId: String,
+            /** `?review=1`, from "How was your visit?" (Wave C): the review sheet comes up over the page. */
+            val review: Boolean = false,
+        ) : Destination
 
         /**
          * C4 — `pantopus://b/:username/:slug` (and
@@ -1275,7 +1279,7 @@ object DeepLinkRouter {
                 when {
                     id.isNullOrBlank() -> Destination.Unknown(raw)
                     !pageSlug.isNullOrBlank() -> Destination.BusinessPage(id, pageSlug)
-                    else -> Destination.BusinessProfile(id)
+                    else -> Destination.BusinessProfile(id, review = Paths.queryParam(queryPart, "review") == "1")
                 }
             }
             "persona" -> {

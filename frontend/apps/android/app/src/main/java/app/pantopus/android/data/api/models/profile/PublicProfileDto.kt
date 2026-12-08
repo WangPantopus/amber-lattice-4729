@@ -24,6 +24,8 @@ data class PublicProfileReview(
     val comment: String? = null,
     /** The reviewed business's published reply (the Review row's `owner_response`); null until it answers. */
     @Json(name = "owner_response") val ownerResponse: String? = null,
+    /** They paid the business through Pantopus before writing; only the server says so (Wave C). */
+    @Json(name = "paid_customer") val paidCustomer: Boolean? = null,
 )
 
 /**

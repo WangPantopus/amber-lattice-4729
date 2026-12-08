@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessLocationDto
 import app.pantopus.android.data.api.models.businesses.BusinessProfileDetailDto
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.businesses.BusinessUserDetailDto
+import app.pantopus.android.data.api.models.profile.GigReviewsResponse
 import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.models.profile.PublicProfileReview
 import app.pantopus.android.ui.screens.businesses.MyBusinessesViewModel
@@ -519,7 +520,25 @@ object BusinessProfileMapper {
             timestamp = relativeTimestamp(review.createdAt),
             verified = false,
             ownerReply = review.ownerResponse?.takeIf { it.isNotBlank() },
+            paidCustomer = review.paidCustomer == true,
+            reportId = review.id,
         )
+
+    /** The summary with each star's share and the paid customers, once their own read has them (Wave C). */
+    fun withNumbers(
+        summary: BusinessReviewSummary?,
+        numbers: GigReviewsResponse?,
+    ): BusinessReviewSummary? {
+        if (summary == null || numbers == null) return summary
+        val counts = STARS_DOWN.map { numbers.distribution?.get(it.toString()) ?: 0 }
+        val total = counts.sum()
+        return summary.copy(
+            distribution = if (total > 0) counts.map { it.toDouble() / total } else summary.distribution,
+            paidCustomers = numbers.paidCustomerCount ?: 0,
+        )
+    }
+
+    private val STARS_DOWN = 5 downTo 1
 
     private fun relativeTimestamp(iso: String?): String {
         if (iso.isNullOrEmpty()) return ""
