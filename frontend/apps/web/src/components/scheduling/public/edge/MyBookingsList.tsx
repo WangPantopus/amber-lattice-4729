@@ -13,11 +13,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Calendar, AlertCircle, RotateCcw } from "lucide-react";
 import clsx from "clsx";
 import type { Booking, BookingMoney } from "@pantopus/types";
 import { scheduling } from "@pantopus/api";
-import { buildBookingPagePath } from "@pantopus/utils";
+import { buildBookingManagePath, buildBookingPagePath } from "@pantopus/utils";
 import { toast } from "@/components/ui/toast-store";
 import {
   BookingStatusPill,
@@ -122,12 +123,6 @@ function BookAgainFooter({ slug }: { slug: string }) {
   );
 }
 
-// The list has no manage token (only the confirmation email carries it), so a
-// row says where to manage the booking, as Android does.
-function showManageHint() {
-  toast.info("Manage this booking from your confirmation email link.");
-}
-
 // ─── Pay footer (balance-due attention rows) ───────────────────────────────────
 
 // The bill for what is left was sent: Pay opens it.
@@ -161,6 +156,21 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
 
   const hasFooter = Boolean(bookAgainSlug) || hasBalance;
 
+  // The list carries no link to a booking's page: the server gives it to the person who booked when they open one.
+  const router = useRouter();
+  const [opening, setOpening] = useState(false);
+  const open = async () => {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const { manageToken } = await scheduling.openMyBooking(booking.id);
+      router.push(buildBookingManagePath(manageToken));
+    } catch (err) {
+      toast.error(decodeError(err).message);
+      setOpening(false);
+    }
+  };
+
   return (
     <div
       className={clsx(
@@ -172,14 +182,15 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
       <div
         role="button"
         tabIndex={0}
-        onClick={showManageHint}
+        aria-busy={opening}
+        onClick={() => void open()}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            showManageHint();
+            void open();
           }
         }}
-        className="flex cursor-pointer flex-wrap items-center gap-3"
+        className={clsx("flex cursor-pointer flex-wrap items-center gap-3", opening && "opacity-60")}
       >
         <HostAvatar pillar={pillar} initials={initials} dim={past && !hasBalance} />
         <div className="min-w-[min(9rem,100%)] flex-1">

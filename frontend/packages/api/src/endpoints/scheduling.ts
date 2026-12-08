@@ -765,6 +765,11 @@ export function getMyBookings(owner?: SchedulingOwnerRef) {
   return get<{ bookings: Booking[] }>(`${ownerBase(owner)}/my-bookings`);
 }
 
+/** The signed-in customer's own booking: its manage page, on any device. Asked when a row is opened, not for a list. */
+export function openMyBooking(id: string) {
+  return post<{ manageToken: string }>(`${BASE}/my-bookings/${encodeURIComponent(id)}/manage`);
+}
+
 // ─── Home: find-a-time, who's-free ──────────────────────────
 
 export function getFindATime(

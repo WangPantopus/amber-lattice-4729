@@ -33,12 +33,12 @@ import {
 } from "./CutoffPolicyBlocked";
 import { hostName, money, viewerTimezone } from "./edgeUtils";
 
-function FlowShell({ children }: { children: ReactNode }) {
+function FlowShell({ token, children }: { token: string; children: ReactNode }) {
   return (
     <div className="mx-auto w-full max-w-md">
       <div className="flex h-12 items-center border-b border-app-border bg-app-surface px-2">
         <Link
-          href="/"
+          href={buildBookingManagePath(token)}
           aria-label="Back"
           className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
         >
@@ -104,7 +104,7 @@ export default function CancelFlow({ token }: { token: string }) {
     if (loadError.notFound)
       return <StateRouter state="expired" message={loadError.message} />;
     return (
-      <FlowShell>
+      <FlowShell token={token}>
         <ErrorState
           message={loadError.message}
           onRetry={() => setReloadKey((k) => k + 1)}
@@ -115,7 +115,7 @@ export default function CancelFlow({ token }: { token: string }) {
 
   if (!view) {
     return (
-      <FlowShell>
+      <FlowShell token={token}>
         <div className="h-28 animate-pulse rounded-2xl bg-app-surface-muted" />
         <div className="h-40 animate-pulse rounded-2xl bg-app-surface-muted" />
       </FlowShell>
@@ -231,7 +231,7 @@ export default function CancelFlow({ token }: { token: string }) {
       : "Cancel booking";
 
   return (
-    <FlowShell>
+    <FlowShell token={token}>
       <BookingSummaryCard
         booking={booking}
         eventType={eventType}

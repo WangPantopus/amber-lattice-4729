@@ -521,7 +521,9 @@ export default function ConfirmFlow({
                   aria-hidden
                 />
                 <span className="text-[11px] text-app-text-secondary">
-                  You can manage or cancel this booking anytime from your email.
+                  {bookingAs
+                    ? "You can change or cancel it anytime in My bookings."
+                    : "You can manage or cancel this booking anytime from your email."}
                 </span>
               </div>
             )}

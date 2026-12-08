@@ -323,7 +323,7 @@ export default function ConfirmedView({ token }: { token: string }) {
   }[outcome];
   const words = {
     booked: confirmationMessage || "Your booking is confirmed.",
-    requested: confirmationMessage || `${hostName} reviews each request before it's confirmed. We'll email you the moment it's set.`,
+    requested: confirmationMessage || `${hostName} reviews each request before it's confirmed. We'll let you know the moment it's set.`,
     unpaid: canPay && eventType ? `Pay ${payNowText(eventType)} to book this time.` : "It wasn't paid for, so this time isn't yours yet.",
     checking: check?.message || "This can take a moment.",
     closed: view.cancellation_payment?.message || "This time is no longer reserved.",

@@ -20,6 +20,7 @@ import Link from "next/link";
 import {
   CalendarClock,
   Check,
+  ChevronLeft,
   ChevronRight,
   Info,
   Link2Off,
@@ -31,7 +32,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import clsx from "clsx";
-import { publicBooking } from "@pantopus/api";
+import { getAuthToken, publicBooking } from "@pantopus/api";
 import type {
   BookingManageView,
   CancellationPolicyValue,
@@ -353,6 +354,8 @@ export default function ManageBookingPanel({ token }: { token: string }) {
   const isPast = isPastBooking(status, booking.end_at);
   const isActive = !isCancelled && !isPast;
   const managePath = buildBookingManagePath(token);
+  // Nothing is drawn until the booking has loaded, so this is always the browser's answer.
+  const signedIn = getAuthToken() !== null;
 
   const canReschedule =
     isActive && actions.can_reschedule && actions.invitee_reschedule_allowed;
@@ -369,10 +372,22 @@ export default function ManageBookingPanel({ token }: { token: string }) {
 
   return (
     <div className="mx-auto w-full max-w-md">
-      <div className="flex h-12 items-center justify-center border-b border-app-border bg-app-surface px-2">
-        <h1 className="text-[15px] font-semibold text-app-text">
+      <div className="flex h-12 items-center border-b border-app-border bg-app-surface px-2">
+        {signedIn ? (
+          <Link
+            href="/app/scheduling/my-bookings"
+            aria-label="My bookings"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
+          >
+            <ChevronLeft className="h-5 w-5" aria-hidden />
+          </Link>
+        ) : (
+          <span className="h-9 w-9" aria-hidden />
+        )}
+        <h1 className="flex-1 text-center text-[15px] font-semibold text-app-text">
           Your booking
         </h1>
+        <span className="h-9 w-9" aria-hidden />
       </div>
 
       <div className="flex flex-col gap-3.5 px-4 py-4">
@@ -585,7 +600,9 @@ export default function ManageBookingPanel({ token }: { token: string }) {
         )}
         {isPast && !isCancelled && (
           <PolicyCard pillarText={tk.text}>
-            Booked a follow-up? Manage it from the new confirmation email.
+            {signedIn
+              ? "Booked a follow-up? It's in My bookings."
+              : "Booked a follow-up? Manage it from the new confirmation email."}
           </PolicyCard>
         )}
       </div>

@@ -49,12 +49,12 @@ import {
 } from "./CutoffPolicyBlocked";
 import { formatRange, hostName, viewerTimezone } from "./edgeUtils";
 
-function FlowShell({ children }: { children: ReactNode }) {
+function FlowShell({ token, children }: { token: string; children: ReactNode }) {
   return (
     <div className="mx-auto w-full max-w-md">
       <div className="flex h-12 items-center border-b border-app-border bg-app-surface px-2">
         <Link
-          href="/"
+          href={buildBookingManagePath(token)}
           aria-label="Back"
           className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
         >
@@ -117,7 +117,7 @@ export default function RescheduleFlow({ token }: { token: string }) {
     if (loadError.notFound)
       return <StateRouter state="expired" message={loadError.message} />;
     return (
-      <FlowShell>
+      <FlowShell token={token}>
         <ErrorState
           message={loadError.message}
           onRetry={() => setReloadKey((k) => k + 1)}
@@ -128,7 +128,7 @@ export default function RescheduleFlow({ token }: { token: string }) {
 
   if (!view) {
     return (
-      <FlowShell>
+      <FlowShell token={token}>
         <div className="h-28 animate-pulse rounded-2xl bg-app-surface-muted" />
         <div className="h-64 animate-pulse rounded-2xl bg-app-surface-muted" />
       </FlowShell>
@@ -156,7 +156,7 @@ export default function RescheduleFlow({ token }: { token: string }) {
   // Success state.
   if (done) {
     return (
-      <FlowShell>
+      <FlowShell token={token}>
         <div className="py-4 text-center">
           <span className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-app-success-bg">
             <CheckCircle2 className="h-8 w-8 text-app-success" aria-hidden />
@@ -222,7 +222,7 @@ export default function RescheduleFlow({ token }: { token: string }) {
   const isCutoff = policy.kind !== "open";
 
   return (
-    <FlowShell>
+    <FlowShell token={token}>
       {/* Frame 8: WARN banner when cutoff */}
       {isCutoff && (
         <div
