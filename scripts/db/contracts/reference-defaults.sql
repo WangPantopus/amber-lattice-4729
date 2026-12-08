@@ -18,11 +18,12 @@ DO $$ BEGIN
     WHERE role_base = 'admin' AND permission = 'ownership.manage' AND allowed) THEN
     RAISE EXCEPTION 'Baseline introduced new permission grants';
   END IF;
-  -- Exactly the reviewed business role defaults: 124 rows, 68 grants. 116 rows and 64 grants come from
+  -- Exactly the reviewed business role defaults: 136 rows, 75 grants. 116 rows and 64 grants come from
   -- 20261020210000_business_role_defaults.sql; 20261113061000_plans_business.sql adds plans.post and plans.manage
-  -- (granted to admin and editor, refused to staff and viewer).
+  -- (granted to admin and editor, refused to staff and viewer); 20261207100100_wave_b_pulse_replies_and_moments.sql
+  -- adds pulse.reply, moments.post (admin and editor) and inbox.reply (admin, editor, staff).
   IF (SELECT md5(string_agg(role_base || ':' || permission || '=' || allowed, ',' ORDER BY role_base, permission))
-    FROM public."BusinessRolePermission") IS DISTINCT FROM '966b7adf622c8e5e935762c8c5682980' THEN
+    FROM public."BusinessRolePermission") IS DISTINCT FROM '1a4f1bfdedb44171e2d982f7b3e0caad' THEN
     RAISE EXCEPTION 'Business role defaults differ from the reviewed matrix';
   END IF;
   IF NOT EXISTS (SELECT FROM public."PostCategoryTTL" WHERE post_type = 'personal_update' AND ttl_days = 7) THEN

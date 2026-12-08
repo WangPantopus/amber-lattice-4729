@@ -41,6 +41,7 @@ const ALL_PERMS = [
   'finance.view', 'finance.manage',
   'insights.view', 'sensitive.view',
   'plans.post', 'plans.manage',
+  'pulse.reply', 'moments.post', 'inbox.reply',
 ];
 
 // A failed read can't show that someone is off the team, holds a lower role or has no explicit deny, so a check
