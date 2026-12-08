@@ -12,6 +12,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
+import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
@@ -37,6 +38,9 @@ import javax.inject.Inject
  * event types, and routes 404 (`unavailable`/`expired`) + 403 (`secret`) to the
  * shared terminal state. [confirmArgsFor] hands a picked time to A6's
  * confirm/checkout flow. Opened for one service, it goes straight to its times.
+ *
+ * While [SchedulingFeatureFlags.paidSchedulingEnabled] is off, a service that is paid for when booking isn't offered here, so
+ * nobody holds a time they can't pay for; one with nothing to pay then books as usual.
  */
 @HiltViewModel
 class BookerLandingViewModel
@@ -46,6 +50,7 @@ class BookerLandingViewModel
         private val errors: SchedulingErrorDecoder,
         savedStateHandle: SavedStateHandle,
         private val auth: AuthRepository? = null,
+        private val flags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
     ) : ViewModel() {
         private val slug: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SLUG)?.takeIf { it.isNotBlank() }
         private val oneOffToken: String? =
@@ -107,6 +112,8 @@ class BookerLandingViewModel
                     val eventType = result.data.eventType
                     if (eventType == null) {
                         _state.value = BookerLandingUiState.Terminal(SchedulingTerminalState.Expired)
+                    } else if (!eventType.canBeBooked()) {
+                        _state.value = BookerLandingUiState.Terminal(SchedulingTerminalState.Unavailable)
                     } else {
                         oneOffEventType = eventType
                         _state.value = BookerLandingUiState.DirectPicker(eventType)
@@ -117,6 +124,8 @@ class BookerLandingViewModel
                     _state.value = result.error.toLandingError(notFoundAs = SchedulingError.Expired)
             }
         }
+
+        private fun PublicEventTypeView.canBeBooked(): Boolean = flags.paidSchedulingEnabled || (payNowCents ?: 0) == 0
 
         private fun PublicBookingPageResponse.toLanding(pageSlug: String): BookerLandingUiState {
             val page = page
@@ -129,7 +138,7 @@ class BookerLandingViewModel
                 headline = page?.tagline?.takeIf { it.isNotBlank() },
                 blurb = page?.intro?.takeIf { it.isNotBlank() },
                 isPaused = status == STATUS_PAUSED,
-                eventTypes = eventTypes.map { it.toRowUi() },
+                eventTypes = eventTypes.filter { it.canBeBooked() }.map { it.toRowUi() },
                 shareUrl = "https://pantopus.com/book/$pageSlug",
                 pageTimezone = page?.timezone,
             )

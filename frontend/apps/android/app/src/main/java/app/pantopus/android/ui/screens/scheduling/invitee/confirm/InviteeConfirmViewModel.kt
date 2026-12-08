@@ -215,7 +215,7 @@ class InviteeConfirmViewModel
             val start = overrideStartUtc ?: _state.value.slotStartUtc
             if (start.isBlank()) return
             if (paysNow && !flags.paidSchedulingEnabled) {
-                _state.update { it.copy(errorMessage = "This one is paid when you book, which isn't in the app yet. Book it on the web.") }
+                _state.update { it.copy(errorMessage = NOT_IN_APP) }
                 return
             }
             _state.update { it.copy(submitting = true, conflict = null, errorMessage = null) }
@@ -253,6 +253,11 @@ class InviteeConfirmViewModel
             if (token != null) manageTokens.save(data.booking.id, token)
             val requiresApproval = data.booking.requiresApproval ?: a.eventType.requiresApproval ?: false
             _state.update { it.copy(whereText = data.whereText) }
+            if (data.clientSecret != null && !flags.paidSchedulingEnabled) {
+                // The page says what is paid when booking, so this shouldn't come up; the app still takes no money for it.
+                _state.update { it.copy(submitting = false, errorMessage = NOT_IN_APP) }
+                return
+            }
             if (data.clientSecret != null) {
                 _state.update {
                     it.copy(
@@ -425,6 +430,7 @@ class InviteeConfirmViewModel
             const val HTTP_CONFLICT = 409
             const val STATUS_PENDING = "pending"
             const val NOT_PAID = "The payment didn't go through. You can try again."
+            const val NOT_IN_APP = "This one is paid when you book, which isn't in the app yet."
             const val BOOKING_CLOSED = "BOOKING_CLOSED"
             val ADDRESS_CODES = setOf("ADDRESS_REQUIRED", "ADDRESS_TOO_LONG")
             const val TOO_LATE = "That time is no longer held, and you weren't booked. Pick a time again."
