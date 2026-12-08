@@ -35,8 +35,8 @@ enum BookingActionSheet: Identifiable, Equatable {
 }
 
 /// Builds the right sheet for an `BookingActionSheet`, wiring its completion back
-/// to the parent (which refreshes + dismisses). E3's "propose another time"
-/// hands off to the reschedule sheet in propose mode via `onSwitchToReschedule`.
+/// to the parent (which refreshes + dismisses). E3's "Pick another time instead"
+/// hands off to the reschedule sheet via `onSwitchToReschedule`.
 struct BookingActionSheetView: View {
     let sheet: BookingActionSheet
     let owner: SchedulingOwner

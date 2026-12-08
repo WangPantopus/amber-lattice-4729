@@ -29,7 +29,6 @@ final class CancelRefundViewModel {
     var reason: CancelReason?
     var otherDetail = ""
     var note = ""
-    var notifyInvitee = true
 
     /// View-only refund-mode selector (E5 frames 2–4). The cancel endpoint takes
     /// no amount and the owner-side `BookingDTO` carries no price, so this drives
@@ -236,7 +235,6 @@ struct CancelRefundSheet: View {
                     )
                     if viewModel.showsRefundSection { refundCard($viewModel.refundPreset) }
                     if viewModel.creditRedeemed { restoreCreditCard($viewModel.restoreCredit) }
-                    notifyRow($viewModel.notifyInvitee)
                     // Non-refund errors render inline at the foot of the form.
                     if !viewModel.refundFailed, let error = viewModel.error { inlineError(error) }
                 }
@@ -389,23 +387,6 @@ struct CancelRefundSheet: View {
                 )
         )
         .accessibilityIdentifier("scheduling.cancel.restoreCredit")
-    }
-
-    private func notifyRow(_ notify: Binding<Bool>) -> some View {
-        Toggle(isOn: notify) {
-            HStack(spacing: Spacing.s2) {
-                Icon(.bell, size: 17, color: Theme.Color.appTextStrong)
-                Text("Notify invitee")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-            }
-        }
-        .tint(viewModel.accent)
-        .padding(Spacing.s3)
-        .background(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-        )
     }
 
     private var footer: some View {

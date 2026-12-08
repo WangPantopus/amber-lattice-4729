@@ -196,8 +196,16 @@ public struct BookingHostActionsDTO: Decodable, Sendable, Hashable {
     public let collectBalance: Bool
     /// The guest has no account to bill: they are sent a payment link instead.
     public let payLink: Bool
+    public let approve: Bool
+    public let decline: Bool
+    public let cancel: Bool
+    public let reschedule: Bool
+    public let reassign: Bool
+    public let noShow: Bool
 
     private enum CodingKeys: String, CodingKey {
+        case approve, decline, cancel, reschedule, reassign
+        case noShow = "no_show"
         case complete
         case collectBalance = "collect_balance"
         case payLink = "pay_link"
@@ -208,6 +216,12 @@ public struct BookingHostActionsDTO: Decodable, Sendable, Hashable {
         complete = c?.lenient(Bool.self, forKey: .complete) ?? false
         collectBalance = c?.lenient(Bool.self, forKey: .collectBalance) ?? false
         payLink = c?.lenient(Bool.self, forKey: .payLink) ?? false
+        approve = c?.lenient(Bool.self, forKey: .approve) ?? false
+        decline = c?.lenient(Bool.self, forKey: .decline) ?? false
+        cancel = c?.lenient(Bool.self, forKey: .cancel) ?? false
+        reschedule = c?.lenient(Bool.self, forKey: .reschedule) ?? false
+        reassign = c?.lenient(Bool.self, forKey: .reassign) ?? false
+        noShow = c?.lenient(Bool.self, forKey: .noShow) ?? false
     }
 }
 

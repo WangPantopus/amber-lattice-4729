@@ -351,17 +351,3 @@ enum RefundPreset: String, CaseIterable, Hashable {
         }
     }
 }
-
-/// E4 apply-mode segmented control (host only). "Propose" sends the new time for
-/// the invitee to accept; "Reschedule now" moves it immediately.
-enum RescheduleMode: String, CaseIterable, Hashable {
-    case propose
-    case now
-
-    var label: String {
-        switch self {
-        case .propose: "Propose to invitee"
-        case .now: "Reschedule now"
-        }
-    }
-}

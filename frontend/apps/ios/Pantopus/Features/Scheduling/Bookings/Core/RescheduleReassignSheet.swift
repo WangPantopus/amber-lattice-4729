@@ -4,15 +4,13 @@
 //
 //  E4 Reschedule / Reassign Sheet (Stream I8). Wraps the Foundation `SlotPicker`
 //  for the host: a strikethrough current-time → new-time header, the tz-aware
-//  picker, an apply-mode toggle (propose vs reschedule now), a notify row, and —
-//  for home/business owners — a reassign-to-an-available-teammate option. A 409
+//  picker, and — for home/business owners — a reassign-to-an-available-teammate
+//  option. Moving a booking moves it at once and tells the guest. A 409
 //  `SLOT_CONFLICT` recovers through the Foundation `SlotTakenSheet`. The
 //  view-model lives in `RescheduleReassignViewModel.swift`.
 //
 
 import SwiftUI
-
-// swiftlint:disable file_length
 
 // swiftlint:disable:next type_body_length
 struct RescheduleReassignSheet: View {
@@ -27,38 +25,33 @@ struct RescheduleReassignSheet: View {
 
     var body: some View {
         @Bindable var viewModel = viewModel
-        return Group {
-            if viewModel.proposalSent {
-                proposalSentView
-            } else {
-                pickerView
+        return pickerView
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+            .background(Theme.Color.appSurface)
+            .task { await viewModel.load() }
+            .task { await viewModel.readTeam() }
+            .sheet(isPresented: $showTimezone) {
+                TimezoneSelectorSheet(
+                    selectedIdentifier: viewModel.timezoneId,
+                    accent: viewModel.accent,
+                    onSelect: { id in Task { await viewModel.changeTimezone(id) } },
+                    onDone: { showTimezone = false }
+                )
             }
-        }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .background(Theme.Color.appSurface)
-        .task { await viewModel.load() }
-        .sheet(isPresented: $showTimezone) {
-            TimezoneSelectorSheet(
-                selectedIdentifier: viewModel.timezoneId,
-                accent: viewModel.accent,
-                onSelect: { id in Task { await viewModel.changeTimezone(id) } },
-                onDone: { showTimezone = false }
-            )
-        }
-        .sheet(isPresented: $viewModel.showSlotTaken) {
-            SlotTakenSheet(
-                mode: viewModel.conflictAlternatives.isEmpty ? .fullyBooked : .alternatives,
-                alternatives: viewModel.conflictAlternatives,
-                takenTimeLabel: viewModel.newTimeLabel,
-                timeZoneIdentifier: viewModel.timezoneId,
-                accent: viewModel.accent,
-                onSelect: { alt in Task { await viewModel.chooseAlternative(alt) } },
-                onPickAnotherTime: { viewModel.dismissSlotTaken() }
-            )
-            .presentationDetents([.medium, .large])
-        }
-        .accessibilityIdentifier("scheduling.rescheduleSheet")
+            .sheet(isPresented: $viewModel.showSlotTaken) {
+                SlotTakenSheet(
+                    mode: viewModel.conflictAlternatives.isEmpty ? .fullyBooked : .alternatives,
+                    alternatives: viewModel.conflictAlternatives,
+                    takenTimeLabel: viewModel.newTimeLabel,
+                    timeZoneIdentifier: viewModel.timezoneId,
+                    accent: viewModel.accent,
+                    onSelect: { alt in Task { await viewModel.chooseAlternative(alt) } },
+                    onPickAnotherTime: { viewModel.dismissSlotTaken() }
+                )
+                .presentationDetents([.medium, .large])
+            }
+            .accessibilityIdentifier("scheduling.rescheduleSheet")
     }
 
     // MARK: - Picker
@@ -80,13 +73,10 @@ struct RescheduleReassignSheet: View {
                     }
                     slotSection
                     // FrameMemberPicker shows the reassign explainer when a
-                    // teammate is targeted; the apply-mode toggle + notify row
-                    // always drive how the change is applied.
+                    // teammate is targeted.
                     if viewModel.canReassign, viewModel.selectedReassignHostId != nil {
                         reassignExplainer
                     }
-                    authorityToggle
-                    notifyRow
                     if let error = viewModel.error { inlineError(error) }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -289,38 +279,6 @@ struct RescheduleReassignSheet: View {
         }
     }
 
-    private var authorityToggle: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("How to apply", style: .overline)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-            HStack(spacing: 3) {
-                ForEach(RescheduleMode.allCases, id: \.self) { option in
-                    let isOn = viewModel.mode == option
-                    Button { viewModel.mode = option } label: {
-                        Text(option.label)
-                            .font(.system(size: 11, weight: isOn ? .bold : .semibold))
-                            .foregroundStyle(isOn ? viewModel.accent : Theme.Color.appTextSecondary)
-                            .frame(maxWidth: .infinity, minHeight: 38)
-                            .background {
-                                if isOn {
-                                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                                        .fill(Theme.Color.appSurface)
-                                        .pantopusShadow(.sm)
-                                }
-                            }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(3)
-            .background(Theme.Color.appSurfaceSunken)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            Text("Propose sends the new time for the invitee to accept.")
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.Color.appTextMuted)
-        }
-    }
-
     /// JSX FrameMemberPicker "Assign to" block: an uppercase overline above a
     /// horizontal avatar rail. Ids only (no roster names yet, same data-gap as
     /// Android's MemberOption) — the rail shows id-initials with a leading
@@ -403,30 +361,6 @@ struct RescheduleReassignSheet: View {
         }
     }
 
-    private var notifyRow: some View {
-        @Bindable var viewModel = viewModel
-        return Toggle(isOn: $viewModel.notifyInvitee) {
-            HStack(spacing: Spacing.s3) {
-                // JSX NotifySwitch: leading `bell` glyph (fg2) before the label block.
-                Icon(.bell, size: 17, color: Theme.Color.appTextStrong)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Notify invitee")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                    Text("Push + message")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-            }
-        }
-        .tint(viewModel.accent)
-        .padding(Spacing.s3)
-        .background(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-        )
-    }
-
     private var footer: some View {
         SheetCTAButton(
             title: viewModel.ctaTitle,
@@ -442,43 +376,6 @@ struct RescheduleReassignSheet: View {
         .padding(.bottom, Spacing.s5)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
-    }
-
-    // MARK: - Proposal sent
-
-    private var proposalSentView: some View {
-        VStack(spacing: Spacing.s4) {
-            ZStack {
-                Circle()
-                    .fill(Theme.Color.successBg)
-                    .overlay(Circle().strokeBorder(Theme.Color.successLight, lineWidth: 1))
-                    .frame(width: 72, height: 72)
-                Icon(.send, size: 30, color: Theme.Color.success)
-            }
-            VStack(spacing: Spacing.s2) {
-                Text("Proposal sent")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                Text(viewModel.proposalSentDetail)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-            }
-            Text("Waiting on \(viewModel.booking.inviteeName ?? "the invitee") to accept")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.Color.appTextStrong)
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, Spacing.s2)
-                .background(Theme.Color.appSurfaceSunken)
-                .clipShape(Capsule())
-            PrimaryButton(title: "Done") { await onCompleted() }
-                .padding(.top, Spacing.s2)
-        }
-        // JSX FrameProposed: 40px top / 24px horizontal centered block.
-        .padding(.horizontal, Spacing.s6)
-        .padding(.top, Spacing.s10)
-        .padding(.bottom, Spacing.s6)
-        .frame(maxWidth: .infinity)
     }
 
     private func inlineError(_ message: String) -> some View {

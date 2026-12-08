@@ -162,21 +162,23 @@ final class BookingDetailViewModel {
         var items: [BookingRowAction] = []
         switch SchedulingPillStatus(backend: booking.status) {
         case .confirmed, .active:
-            if canReassign {
+            if canReassign, may(\.reassign) {
                 items.append(BookingRowAction(title: "Reassign", icon: .userRound) { [weak self] in
                     self?.presentReschedule()
                 })
             }
-            if eventEnded {
+            if eventEnded, may(\.noShow) {
                 items.append(BookingRowAction(title: "Mark no-show", icon: .ban, isDestructive: true) { [weak self] in
                     Task { await self?.markNoShow() }
                 })
             }
             // Cancel moves to the overflow now that the confirmed dock surfaces
             // Message as its primary (design frame 1/8); keep it reachable here.
-            items.append(BookingRowAction(title: "Cancel booking", icon: .xCircle, isDestructive: true) { [weak self] in
-                self?.presentCancel()
-            })
+            if may(\.cancel) {
+                items.append(BookingRowAction(title: "Cancel booking", icon: .xCircle, isDestructive: true) { [weak self] in
+                    self?.presentCancel()
+                })
+            }
         default:
             break
         }
@@ -311,6 +313,23 @@ final class BookingDetailViewModel {
 }
 
 extension BookingDetailViewModel {
+    /// For a business's booking the server says what this person may do; for a person's or a home's, its status does.
+    func may(_ action: KeyPath<BookingHostActionsDTO, Bool>) -> Bool {
+        detail?.actions.map { $0[keyPath: action] } ?? true
+    }
+
+    /// Whether the bar at the bottom has a button in it.
+    var hasDock: Bool {
+        guard participant == nil else { return false }
+        return switch status {
+        case .pending: may(\.approve) || may(\.decline)
+        case .confirmed, .active: may(\.reschedule) || canMessage
+        case .noShow: canMessage
+        // Rebook and Follow up have nothing behind them yet, so they aren't drawn.
+        default: false
+        }
+    }
+
     // MARK: - Message
 
     /// Whoever booked, when they have an account to write to.
@@ -343,6 +362,12 @@ extension BookingDetailViewModel {
         } catch {
             actionError = MoneyErrorBody.message(for: error, fallback: "Couldn't open the chat. Try again.")
         }
+    }
+
+    /// Declining's "Pick another time instead", for someone who may move the booking.
+    var rescheduler: ((BookingDTO) -> Void)? {
+        guard may(\.reschedule) else { return nil }
+        return { [weak self] in self?.switchToReschedule($0) }
     }
 
     // MARK: - The business

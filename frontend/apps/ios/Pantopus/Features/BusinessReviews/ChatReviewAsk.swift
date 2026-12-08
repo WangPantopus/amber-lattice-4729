@@ -17,13 +17,16 @@ struct ChatReviewTarget: Hashable {
     /// The card, so a later one asks again.
     let cardId: String
 
-    /// The newest bill decides: paid by the viewer, or nothing is asked. A quote that is done counts as one.
+    /// The newest bill, when the viewer has paid it; or a quote whose own card says it can be reviewed, whatever bills
+    /// came after it.
     static func find(in rows: [ChatTimelineRow]) -> ChatReviewTarget? {
+        var sawBill = false
         for row in rows.reversed() {
             switch row {
-            case let .moneyCard(money) where money.card.kind == "invoice":
+            case let .moneyCard(money) where money.card.kind == "invoice" && !sawBill:
                 let card = money.card
-                guard card.isPayer, card.state == "paid", let from = card.from, from.isBusiness, let id = from.id else { return nil }
+                sawBill = true
+                guard card.isPayer, card.state == "paid", let from = card.from, from.isBusiness, let id = from.id else { continue }
                 return ChatReviewTarget(businessId: id, businessName: from.displayName, cardId: card.invoiceId)
             case let .quoteCard(quote) where quote.card.actions.review:
                 guard let business = quote.card.business, let id = business.id else { return nil }

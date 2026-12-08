@@ -1312,6 +1312,7 @@ public struct HubTabRoot: View {
         switch destination {
         // Personal
         case .toPay: return .receivedInvoices
+        case .myBookings: return .scheduling(.customerMyBookings)
         case .myHomes: return .myHomes
         case .myBusinesses: return .myBusinesses
         case .connections: return .connections(initialTab: nil)
@@ -1378,6 +1379,7 @@ public struct HubTabRoot: View {
         // profile-field editor it used to alias.
         case .businessPages: .businessPages(businessId: businessId)
         case .businessInbox: .businessInbox(businessId: businessId)
+        case .businessBookings: .scheduling(.bookingsInbox(owner: .business(id: businessId)))
         case .businessPostTask: .quickPostGig(category: GigsCategory.all.rawValue)
         case .businessTeam: .businessTeam(businessId: businessId)
         case .businessMoney: .businessMoney(businessId: businessId)

@@ -46,22 +46,23 @@ final class BookingsInboxViewModel {
 
     private var didLoad = false
     private var fetchGeneration = 0
+    /// At a business: this person may change its bookings (its owner, or `bookings.manage`). Nothing is offered before
+    /// that is known.
+    private var mayManage = false
+
+    /// Approve, Decline, Reschedule and Cancel are offered.
+    var canManage: Bool {
+        owner.businessIdValue == nil || mayManage
+    }
+
+    func readAccess() async {
+        guard let id = owner.businessIdValue else { return }
+        let access = await NavigationDrawerAccess.read(for: .business(id: id, title: "", subtitle: ""))
+        if let access { mayManage = access.business("bookings.manage") }
+    }
 
     var accent: Color {
         owner.theme.accent
-    }
-
-    /// The active owner mapped to its scope-pill key, so the cross-owner pill row
-    /// (All / Personal / Home / Business) can mark the right pill filled. The
-    /// inbox is scoped to a single owner per route, so the other pills are
-    /// rendered for parity but cross-owner navigation needs an owner directory
-    /// the route doesn't carry (see `deferredBackend`).
-    var activeScopeKey: BookingScopeFilter {
-        switch owner {
-        case .personal: .personal
-        case .home: .home
-        case .business: .business
-        }
     }
 
     init(
@@ -282,6 +283,7 @@ final class BookingsInboxViewModel {
         var items: [BookingRowAction] = [
             BookingRowAction(title: "View details", icon: .arrowUpRight) { [weak self] in self?.openDetail(booking) }
         ]
+        guard canManage else { return items }
         let status = SchedulingPillStatus(backend: booking.status)
         switch status {
         case .pending:

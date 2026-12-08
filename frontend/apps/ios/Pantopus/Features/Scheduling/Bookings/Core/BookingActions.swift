@@ -116,18 +116,6 @@ struct BookingActions {
         )
     }
 
-    /// `POST /bookings/:id/propose-reschedule` — send the new time for the
-    /// invitee to accept (pending proposal).
-    func proposeReschedule(id: String, startAt: String, hostUserId: String? = nil) async throws -> BookingDTO {
-        try await mutation(
-            SchedulingEndpoints.proposeReschedule(
-                owner: owner,
-                id: id,
-                ProposeRescheduleRequest(startAt: startAt, hostUserId: hostUserId)
-            )
-        )
-    }
-
     /// `POST /bookings/:id/reassign` — home/business only; 409 `INVALID_HOST`.
     func reassign(id: String, hostUserId: String, reason: String? = nil) async throws -> BookingDTO {
         try await mutation(

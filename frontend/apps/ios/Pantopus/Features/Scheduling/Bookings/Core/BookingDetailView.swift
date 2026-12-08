@@ -38,7 +38,7 @@ struct BookingDetailView: View {
                 eventName: viewModel.eventName,
                 cancelText: viewModel.detail?.cancelText,
                 onCompleted: { await viewModel.handleSheetCompleted() },
-                onSwitchToReschedule: { booking in viewModel.switchToReschedule(booking) }
+                onSwitchToReschedule: viewModel.rescheduler
             )
         }
         .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0) }
@@ -125,14 +125,14 @@ struct BookingDetailView: View {
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s4)
-                .padding(.bottom, hasDock ? 110 : Spacing.s8)
+                .padding(.bottom, viewModel.hasDock ? 110 : Spacing.s8)
             }
             .refreshable { await viewModel.refresh() }
             .task(id: booking.hostUserId) { await viewModel.readAssigned() }
-            if hasDock || viewModel.hasConflict {
+            if viewModel.hasDock || viewModel.hasConflict {
                 VStack(spacing: Spacing.s0) {
                     if viewModel.hasConflict { conflictBanner }
-                    if hasDock { dockView }
+                    if viewModel.hasDock { dockView }
                 }
             }
         }
@@ -160,16 +160,6 @@ struct BookingDetailView: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s3)
         .accessibilityIdentifier("scheduling.bookingDetail.conflictBanner")
-    }
-
-    private var hasDock: Bool {
-        guard viewModel.participant == nil else { return false }
-        return switch viewModel.status {
-        case .pending, .confirmed, .active: true
-        case .noShow: viewModel.canMessage
-        // Rebook and Follow up have nothing behind them yet, so they aren't drawn.
-        default: false
-        }
     }
 
     // MARK: - Header
@@ -240,15 +230,21 @@ struct BookingDetailView: View {
         case .pending:
             // Design frame 2/6: Decline (ghost-danger, x) + Approve (primary, check).
             dockBar {
-                dockGhostDanger(title: "Decline", icon: .x) { viewModel.presentDecline() }
-                dockPrimary(title: "Approve", icon: .check) { viewModel.presentReview() }
+                if viewModel.may(\.decline) {
+                    dockGhostDanger(title: "Decline", icon: .x) { viewModel.presentDecline() }
+                }
+                if viewModel.may(\.approve) {
+                    dockPrimary(title: "Approve", icon: .check) { viewModel.presentReview() }
+                }
             }
         case .confirmed, .active:
             // Design frame 1/8: Reschedule (ghost, calendar-clock) + Message
             // (primary, message-circle). The design makes Message the primary;
             // Cancel lives in the overflow menu, not the dock.
             dockBar {
-                dockGhost(title: "Reschedule", icon: .calendarClock) { viewModel.presentReschedule() }
+                if viewModel.may(\.reschedule) {
+                    dockGhost(title: "Reschedule", icon: .calendarClock) { viewModel.presentReschedule() }
+                }
                 if viewModel.canMessage {
                     dockPrimary(title: "Message", icon: .messageCircle) { openChat() }
                 }

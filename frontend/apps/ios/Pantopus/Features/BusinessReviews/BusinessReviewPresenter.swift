@@ -49,7 +49,20 @@ final class BusinessReviewPresenter {
     }
 
     func write(_ ask: EligibleReviewDTO, businessName: String) {
-        show { self.writing = BusinessReviewModel(ask: ask, businessName: businessName) }
+        show { self.open(BusinessReviewModel(ask: ask, businessName: businessName)) }
+    }
+
+    /// One asked for while the app was showing something else of its own never came up: it makes way for this one.
+    private func open(_ model: BusinessReviewModel) {
+        guard writing != nil else {
+            writing = model
+            return
+        }
+        writing = nil
+        Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            writing = model
+        }
     }
 
     func report(_ card: BusinessReviewCard) {
@@ -135,6 +148,11 @@ struct BusinessReviewSheets: ViewModifier {
     private func openWanted(_ ask: EligibleReviewDTO?) {
         guard let ask, case let .loaded(page) = viewModel.state,
               BusinessReviewAsk.takeWanted(for: [page.businessId, page.header.handle]) else { return }
-        presenter.write(ask, businessName: page.header.displayName)
+        let name = page.header.displayName
+        Task {
+            // Whatever the app was showing over the last screen closes first.
+            try? await Task.sleep(for: .milliseconds(700))
+            presenter.write(ask, businessName: name)
+        }
     }
 }

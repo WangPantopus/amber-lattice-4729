@@ -135,13 +135,15 @@ extension BookingDetailView {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
                     Spacer()
-                    Button { viewModel.presentReschedule() } label: {
-                        Text("Reassign")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(viewModel.accent)
+                    if viewModel.may(\.reassign) {
+                        Button { viewModel.presentReschedule() } label: {
+                            Text("Reassign")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(viewModel.accent)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("scheduling.bookingDetail.reassign")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("scheduling.bookingDetail.reassign")
                 }
             }
         }

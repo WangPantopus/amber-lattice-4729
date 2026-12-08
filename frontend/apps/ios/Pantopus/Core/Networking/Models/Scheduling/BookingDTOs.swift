@@ -190,6 +190,8 @@ public struct CreateBookingRequest: Encodable, Sendable {
     public var inviteePhone: String?
     public var inviteeTimezone: String?
     public var intakeAnswers: JSONValue?
+    /// The customer's, for a service done at theirs.
+    public var address: String?
 
     enum CodingKeys: String, CodingKey {
         case eventTypeId = "event_type_id"
@@ -200,6 +202,7 @@ public struct CreateBookingRequest: Encodable, Sendable {
         case inviteePhone = "invitee_phone"
         case inviteeTimezone = "invitee_timezone"
         case intakeAnswers = "intake_answers"
+        case address
     }
 
     public init(
@@ -210,8 +213,10 @@ public struct CreateBookingRequest: Encodable, Sendable {
         inviteeEmail: String? = nil,
         inviteePhone: String? = nil,
         inviteeTimezone: String? = nil,
-        intakeAnswers: JSONValue? = nil
+        intakeAnswers: JSONValue? = nil,
+        address: String? = nil
     ) {
+        self.address = address
         self.eventTypeId = eventTypeId
         self.startAt = startAt
         self.durationMin = durationMin

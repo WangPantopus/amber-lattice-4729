@@ -34,6 +34,7 @@ struct BusinessReviewSheet: View {
                     ReviewStarPicker(rating: $model.rating, size: 36)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, Spacing.s2)
+                        .disabled(model.posted != nil)
                     PantopusTextField(
                         "Anything to add? (optional)",
                         text: $model.comment,
@@ -41,6 +42,7 @@ struct BusinessReviewSheet: View {
                         identifier: "reviewSheet.comment",
                         axis: .vertical
                     )
+                    .disabled(model.posted != nil)
                     ReviewPhotoPicker(model: model)
                     if model.ask.paidCustomer {
                         HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
