@@ -6,7 +6,7 @@
 
 import type { Metadata } from "next";
 import type { PublicBookingPage } from "@pantopus/types";
-import { fetchPublicBooking } from "@/lib/publicShare";
+import { fetchPublicBooking, fetchPublicEventType } from "@/lib/publicShare";
 import {
   PausedView,
   UnavailableView,
@@ -56,7 +56,7 @@ export default async function ConfirmPage({
 }) {
   const { slug, eventType } = await params;
   const sp = await searchParams;
-  const result = await fetchPublicBooking(slug);
+  const [result, asked] = await Promise.all([fetchPublicBooking(slug), fetchPublicEventType(slug, eventType)]);
   const data = result.data as PublicBookingPage | null;
 
   if (!data) {
@@ -130,7 +130,7 @@ export default async function ConfirmPage({
     <ConfirmFlow
       slug={slug}
       eventTypeSlug={eventType}
-      eventType={et}
+      eventType={{ ...et, questions: (asked.data as PublicEventTypeWithQuestions | null)?.questions }}
       page={page}
       hostName={host}
       startAt={sp.start ?? null}

@@ -131,6 +131,8 @@ export default function ManualBooking({
   const [phone, setPhone] = useState(again?.invitee_phone ?? "");
   const [note, setNote] = useState("");
   const [address, setAddress] = useState(again?.location_mode === "ask" ? again.location_detail ?? "" : "");
+  // The booking this one is made again from, until it is someone else's.
+  const [againId, setAgainId] = useState(again?.id ?? null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
@@ -164,7 +166,7 @@ export default function ManualBooking({
           invitee_timezone: tz,
           intake_answers: note.trim() ? { note: note.trim() } : undefined,
           ...(atCustomers && address.trim() ? { address: address.trim() } : {}),
-          ...(again ? { from_booking_id: again.id } : {}),
+          ...(againId ? { from_booking_id: againId } : {}),
         },
         owner,
       );
@@ -224,6 +226,8 @@ export default function ManualBooking({
               setEmail("");
               setPhone("");
               setNote("");
+              setAddress("");
+              setAgainId(null);
             }}
             className="w-full rounded-xl border border-app-border bg-app-surface px-5 py-2.5 text-sm font-semibold text-app-text transition hover:bg-app-hover"
           >

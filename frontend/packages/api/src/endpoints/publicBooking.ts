@@ -141,6 +141,14 @@ export function cancelByToken(
   }>(`${PUBLIC}/booking/${encodeURIComponent(token)}/cancel`, body || {});
 }
 
+/** Finish paying for a booking of one's own: its payment, or that it is paid already. Safe to send again. */
+export function payForBooking(token: string) {
+  return post<{ booking: Pick<Booking, "id" | "status">; paid: boolean; clientSecret: string | null }>(
+    `${PUBLIC}/booking/${encodeURIComponent(token)}/pay`,
+    {},
+  );
+}
+
 /** One-click unsubscribe from reminder emails (transactional confirmations still sent). */
 export function unsubscribeByToken(token: string) {
   return post<{ ok: true }>(

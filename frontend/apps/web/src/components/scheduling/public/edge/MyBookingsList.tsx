@@ -27,6 +27,9 @@ import {
   pillarForOwner,
   useSchedulingOwner,
 } from "@/components/scheduling";
+import FinishPaying from "@/components/scheduling/public/confirm/FinishPaying";
+import { confirmedPath } from "@/components/scheduling/public/confirm/bookingPayment";
+import { webFeatureFlags } from "@/lib/featureFlags";
 import EmptyState from "@/components/ui/EmptyState";
 import ErrorState from "@/components/ui/ErrorState";
 import {
@@ -142,16 +145,20 @@ function PayFooter({ bill, money }: { bill: string; money: BookingMoney }) {
   );
 }
 
+// One of their own that isn't paid for yet, and still can be.
+const payNowOf = (booking: Booking) => (webFeatureFlags.schedulingPaid && booking.money?.pay_now_text) || null;
+
 // ─── Row ─────────────────────────────────────────────────────────────────────
 
-function Row({ booking, tz }: { booking: Booking; tz: string }) {
+function Row({ booking, tz, onChanged = () => {} }: { booking: Booking; tz: string; onChanged?: () => void }) {
   const pillar = pillarForOwner(booking.owner_type);
   const past = isPastBooking(booking);
   const initials = getInitials(
     booking.with_name ?? (booking as { invitee_name?: string }).invitee_name ?? null,
   );
   const bill = billOf(booking);
-  const hasBalance = Boolean(bill);
+  const payNow = payNowOf(booking);
+  const hasBalance = Boolean(bill || payNow);
   const bookAgainSlug = past && !hasBalance ? booking.page_slug : null;
 
   const hasFooter = Boolean(bookAgainSlug) || hasBalance;
@@ -229,6 +236,13 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
       {/* Pay footer for balance-due bookings (Needs attention group) */}
       {bill && booking.money && (
         <PayFooter bill={bill} money={booking.money} />
+      )}
+      {payNow && (
+        <div className="flex items-center justify-end border-t border-app-border pt-2.5">
+          <FinishPaying token={async () => (await scheduling.openMyBooking(booking.id)).manageToken} amount={payNow}
+            onReady={(token) => router.push(confirmedPath(token))} onChanged={onChanged}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60" />
+        </div>
       )}
 
       {/* Book again for past rows whose booking page is live */}
@@ -318,6 +332,7 @@ export default function MyBookingsList() {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const reload = () => setReloadKey((k) => k + 1);
 
   useEffect(() => {
     let cancelled = false;
@@ -341,8 +356,9 @@ export default function MyBookingsList() {
 
   // A bill to pay is what someone comes here for: first, whether its visit is to come or long over.
   const { bills, upcoming, past } = useMemo(() => {
-    const toPay = (bookings ?? []).filter(billOf);
-    const list = (bookings ?? []).filter((b) => !billOf(b));
+    const due = (b: Booking) => Boolean(billOf(b) || payNowOf(b));
+    const toPay = (bookings ?? []).filter(due);
+    const list = (bookings ?? []).filter((b) => !due(b));
     const up = list
       .filter((b) => !isPastBooking(b))
       .sort((a, b) => a.start_at.localeCompare(b.start_at));
@@ -361,7 +377,7 @@ export default function MyBookingsList() {
           <AttentionOverline>To pay</AttentionOverline>
           <div className="space-y-2.5">
             {bills.map((b) => (
-              <Row key={b.id} booking={b} tz={tz} />
+              <Row key={b.id} booking={b} tz={tz} onChanged={reload} />
             ))}
           </div>
         </div>

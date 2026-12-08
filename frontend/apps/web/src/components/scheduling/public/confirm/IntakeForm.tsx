@@ -404,7 +404,7 @@ export default function IntakeForm({
         ) : (
           <div className="space-y-3">
             <div className="flex gap-2.5">
-              <div className="flex-1">
+              <div className="min-w-0 flex-1">
                 <TextField
                   id="intake-first"
                   label="First name"
@@ -417,7 +417,7 @@ export default function IntakeForm({
                   disabled={disabled}
                 />
               </div>
-              <div className="flex-1">
+              <div className="min-w-0 flex-1">
                 <TextField
                   id="intake-last"
                   label="Last name"
@@ -488,7 +488,7 @@ export default function IntakeForm({
               error={errors.phone}
               helper={
                 !errors.phone
-                  ? "For a text reminder before your booking."
+                  ? "So they can reach you about it."
                   : undefined
               }
               valid={!errors.phone && values.phone.trim().length > 0}

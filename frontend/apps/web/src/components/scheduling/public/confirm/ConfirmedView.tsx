@@ -39,6 +39,7 @@ import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { bankReturnUrl, checkPayment, keptPayment, type PaymentCheck } from "./bookingPayment";
+import FinishPaying from "./FinishPaying";
 import CheckoutPanel from "./CheckoutPanel";
 import { formatCents, formatSlotRange, payNowText, reviewCtaLabel } from "./confirmUtils";
 
@@ -313,6 +314,7 @@ export default function ConfirmedView({ token }: { token: string }) {
   const isPending = outcome === "requested";
   const isBooked = outcome === "booked";
   const canPay = outcome === "unpaid" && Boolean(secret && eventType) && webFeatureFlags.schedulingPaid;
+  const payNow = outcome === "unpaid" && !canPay && webFeatureFlags.schedulingPaid ? view.money?.pay_now_text : null;
   const pickAgain = page ? (eventType?.slug ? buildBookingEventPath(page.slug, eventType.slug) : buildBookingPagePath(page.slug)) : null;
   const title = {
     booked: "You're booked",
@@ -378,7 +380,11 @@ export default function ConfirmedView({ token }: { token: string }) {
             }}
           />
         )}
-        {pickAgain && (outcome === "closed" || (outcome === "unpaid" && !canPay)) && (
+        {payNow && (
+          <FinishPaying token={token} amount={payNow} onReady={() => setTries((n) => n + 1)} onChanged={() => setTries((n) => n + 1)}
+            className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14.5px] font-bold shadow-sm hover:opacity-95 disabled:opacity-60", tk.bg, tk.textOn)} />
+        )}
+        {pickAgain && !payNow && (outcome === "closed" || (outcome === "unpaid" && !canPay)) && (
           <Link href={pickAgain} className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14.5px] font-bold shadow-sm hover:opacity-95", tk.bg, tk.textOn)}>
             Pick a time again
           </Link>

@@ -259,6 +259,7 @@ export default function RescheduleReassignSheet({
           {conflict && (
             <SlotConflictAlternatives
               conflict={conflict}
+              detailsSaved={false}
               pillar={pillar}
               onPick={(slot) => {
                 setSelected(slot);

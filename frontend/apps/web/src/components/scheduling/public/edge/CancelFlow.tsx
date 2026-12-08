@@ -226,8 +226,12 @@ export default function CancelFlow({ token }: { token: string }) {
         ? (actions.refund_estimate_cents ?? null)
         : 0;
 
+  // What comes back is the server's to say. A business's booking with nothing to say about money has no words of ours either.
+  const said = canCancelOnline ? actions.cancel_text : null;
+  const quiet = canCancelOnline && !said && page?.owner_type === "business" && actions.refund_estimate_cents == null;
+
   const cancelLabel =
-    refundCents && refundCents > 0
+    !said && refundCents && refundCents > 0
       ? `Cancel and refund ${money(refundCents, currency)}`
       : "Cancel booking";
 
@@ -241,13 +245,17 @@ export default function CancelFlow({ token }: { token: string }) {
         pillar={pillar}
       />
 
-      <PolicyCard
-        tone={copy.tone}
-        icon={copy.icon}
-        title={copy.title}
-        body={copy.body}
-        still={copy.still}
-      />
+      {said ? (
+        <p className="rounded-xl border border-app-border bg-app-surface px-3.5 py-3 text-sm font-medium text-app-text" data-testid="cancel-text">{said}</p>
+      ) : !quiet && (
+        <PolicyCard
+          tone={copy.tone}
+          icon={copy.icon}
+          title={copy.title}
+          body={copy.body}
+          still={copy.still}
+        />
+      )}
 
       {hostTerms && <p className="text-xs text-app-text-secondary">{hostTerms}</p>}
 

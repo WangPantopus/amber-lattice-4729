@@ -296,7 +296,7 @@ function IntakeAnswers({ entries }: { entries: Array<[string, unknown]> }) {
         </span>
         <span className="flex-1 text-left">
           <span className="block text-sm font-semibold text-app-text">
-            Intake answers
+            Their answers
           </span>
           <span className="block text-xs text-app-text-muted">
             {entries.length} {entries.length === 1 ? "answer" : "answers"}

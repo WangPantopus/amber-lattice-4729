@@ -17,6 +17,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   CalendarClock,
   Check,
@@ -50,7 +51,10 @@ import {
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
+import { webFeatureFlags } from "@/lib/featureFlags";
 import BookingSummaryCard from "./BookingSummaryCard";
+import { confirmedPath } from "./bookingPayment";
+import FinishPaying from "./FinishPaying";
 import MessageBusiness from "./MessageBusiness";
 import { renewSignIn } from "./renewSignIn";
 import { formatSlotRange, isPastBooking } from "./confirmUtils";
@@ -263,6 +267,7 @@ function ExpiredState({ hostEmail }: { hostEmail?: string | null }) {
 // ─── Main component ──────────────────────────────────────────────────────────
 
 export default function ManageBookingPanel({ token }: { token: string }) {
+  const router = useRouter();
   const [view, setView] = useState<BookingManageView | null>(null);
   const [loading, setLoading] = useState(true);
   const [invalid, setInvalid] = useState(false);
@@ -389,6 +394,11 @@ export default function ManageBookingPanel({ token }: { token: string }) {
         />
 
         {view.money && <BookingMoneyLine money={view.money} canPay />}
+
+        {view.money?.pay_now_text && webFeatureFlags.schedulingPaid && (
+          <FinishPaying token={token} amount={view.money.pay_now_text} onReady={() => router.push(confirmedPath(token))} onChanged={() => setAttempt((n) => n + 1)}
+            className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14px] font-bold shadow-sm hover:opacity-95 disabled:opacity-60", tk.bg, tk.textOn)} />
+        )}
 
         {view.business && <MessageBusiness business={view.business} pillar={pillar} />}
 
