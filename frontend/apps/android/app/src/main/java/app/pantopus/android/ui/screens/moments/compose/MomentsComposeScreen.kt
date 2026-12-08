@@ -700,8 +700,9 @@ private fun TextStep(
             Spacer(Modifier.weight(1f))
             PlaceChip(label = state.chipPlace, locating = state.entry == ComposeGate.Locating, light = true)
             Spacer(Modifier.weight(1f))
-            // Next waits for the fix the card pins at, unless it has no location (posting with location off).
-            val canGo = state.text.isNotBlank() && (state.here != null || state.noLocation)
+            // Next waits for the fix the card pins at, unless it has no location (posting with location off) or pins at a
+            // business's storefront.
+            val canGo = state.text.isNotBlank() && (state.here != null || state.noLocation || state.isBusinessMode)
             Text(
                 text = "Next",
                 color = state.background.top.copy(alpha = if (canGo) 1f else 0.5f),
