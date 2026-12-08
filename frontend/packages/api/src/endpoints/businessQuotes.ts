@@ -87,6 +87,8 @@ export interface BusinessQuoteDetail {
   note: string | null;
   /** Filled for the business only. */
   decline_reason: string | null;
+  /** What Change quote opens with, for someone who may change it; a time or a last day that has passed is null. */
+  change?: { start_at: string | null; expires_at: string | null; catalog_item_id: string | null } | null;
 }
 
 // ---- Reading ----

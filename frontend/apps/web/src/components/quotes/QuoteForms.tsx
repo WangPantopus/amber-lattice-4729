@@ -76,7 +76,8 @@ function ChangeQuote({ card, ...rest }: FormProps & { card: businessQuotes.Busin
   const initial = useMemo<Draft | null>(() => {
     const data = detail.data;
     if (!data) return null;
-    const start = data.card.start_at ? wallTime(new Date(data.card.start_at), data.card.time_zone) : null;
+    const startAt = data.change ? data.change.start_at : data.card.start_at;
+    const start = startAt ? wallTime(new Date(startAt), data.card.time_zone) : null;
     return {
       // The title is the first line's words unless someone gave it others.
       title: data.card.title && data.card.title !== data.lines[0]?.description ? data.card.title : undefined,
@@ -84,9 +85,9 @@ function ChangeQuote({ card, ...rest }: FormProps & { card: businessQuotes.Busin
       deposit: data.card.deposit_cents > 0 ? dollarsText(data.card.deposit_cents) : null,
       when: start ? { ...start, minutes: data.card.duration_min ? String(data.card.duration_min) : '' } : null,
       note: data.note || null,
-      goodUntil: null,
+      goodUntil: data.change?.expires_at ?? null,
       tax: data.tax_cents > 0 ? dollarsText(data.tax_cents) : null,
-      serviceId: null,
+      serviceId: data.change?.catalog_item_id ?? null,
     };
   }, [detail.data]);
   // Read once: a refetch behind the form must not undo what is being typed.
@@ -237,6 +238,8 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
         onClose();
         return;
       }
+      // A service since deleted has no field to take it out of: the next send goes without it.
+      if (refused.field === 'catalog_item_id') setDraft((now) => ({ ...now, serviceId: null }));
       // Set up payouts is said in its own block, under the deposit.
       if (refused.code === 'PAYOUTS_NOT_READY') setPreview((now) => (now ? { ...now, payouts_ready: false } : now));
       else setProblem({ message: refused.message, code: refused.code, field: refused.field === 'deposit_cents' ? 'deposit' : refused.field });
