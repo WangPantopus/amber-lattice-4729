@@ -791,6 +791,7 @@ const manualBookingSchema = Joi.object({
   invitee_timezone: Joi.string().max(64).allow('', null),
   intake_answers: Joi.object().unknown(true).default({}),
   address: Joi.string().allow('', null), // the customer's, for a business's service done there
+  from_booking_id: Joi.string().uuid().allow(null), // the business's earlier booking this books again: its customer's account comes with it
 });
 
 // A business's service as its own team books it for someone: confirmed at once, since nobody approves their own booking,
@@ -806,12 +807,13 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
     return res.status(403).json({ error: 'OWNER_MISMATCH' });
   }
   try {
-    await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
+    const account = await bookingService.accountToRebook(et, { fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, actorId: req.user.id });
     const result = await bookingService.createBooking({
       eventType: bookedByHand(et),
       startIso: req.body.start_at,
       durationMin: req.body.duration_min,
       invitee: {
+        user_id: account,
         name: req.body.invitee_name,
         email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null,
         phone: req.body.invitee_phone,
@@ -1695,15 +1697,16 @@ const recurringSchema = Joi.object({
   invitee_email: Joi.string().email().max(320).allow('', null),
   invitee_timezone: Joi.string().max(64).allow('', null),
   address: Joi.string().allow('', null), // as for one booking
+  from_booking_id: Joi.string().uuid().allow(null),
 });
 router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et || et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
   try {
-    await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
+    const account = await bookingService.accountToRebook(et, { fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, actorId: req.user.id });
     const result = await bookingService.createRecurringBookings({
       eventType: bookedByHand(et), sessions: req.body.sessions,
-      invitee: { name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null, timezone: req.body.invitee_timezone },
+      invitee: { user_id: account, name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null, timezone: req.body.invitee_timezone },
       createdVia: 'manual', actorUserId: req.user.id, address: customerAddress(et, req.body.address, { required: false }),
     });
     res.status(201).json(result);
