@@ -181,10 +181,12 @@ class InviteeConfirmViewModel
             return if (cannotPay) wrong + ("email" to OWN_EMAIL) else wrong
         }
 
+        /** To what was typed, to put it right. While it isn't paid for, booking it again keeps the time and takes the new details. */
         fun back() {
             _state.update { current ->
                 when (current.step) {
-                    ConfirmStep.Review -> current.copy(step = ConfirmStep.Details, errorMessage = null)
+                    ConfirmStep.Review, ConfirmStep.Payment ->
+                        current.copy(step = ConfirmStep.Details, clientSecret = null, errorMessage = null)
                     else -> current
                 }
             }
@@ -292,6 +294,7 @@ class InviteeConfirmViewModel
                             paid = null,
                             whereText = data.whereText,
                             signedIn = bookingAsThemself,
+                            hasAccount = signedIn,
                         ),
                 )
             }
@@ -432,6 +435,7 @@ class InviteeConfirmViewModel
                             confirmationMessage = it.confirmationMessage,
                             whereText = it.whereText,
                             signedIn = bookingAsThemself,
+                            hasAccount = signedIn,
                             // Until the business says yes the card is only held: nothing was paid yet.
                             paid =
                                 eventType.payNowText?.takeIf { _ -> !pending }?.let { paidText ->

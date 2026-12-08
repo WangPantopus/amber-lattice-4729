@@ -359,7 +359,8 @@ class BookingsInboxViewModel
                 ownerLabel = ctx.label,
                 initials = initialsOf(name),
                 inviteeName = name,
-                eventName = eventTypeId?.let { nameMap[it] } ?: "Booking",
+                // A visit made from a quote is of no service: only the server names it.
+                eventName = serviceName?.takeIf { it.isNotBlank() } ?: eventTypeId?.let { nameMap[it] } ?: "Booking",
                 whenLabel = rowWhenLabel(startAt),
                 pillStatus = status.toPillStatus(),
                 showOwnerGlyph = true,

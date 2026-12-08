@@ -119,11 +119,11 @@ fun InviteeConfirmFlow(
         when {
             // It's being booked: what comes back is about this time, so nobody leaves to pick another.
             state.submitting -> Unit
-            state.step == ConfirmStep.Review -> viewModel.back()
             state.step == ConfirmStep.Confirmed -> onDone()
             // The card was charged, and only the server's word is missing: its own page has it.
             paidFor != null -> onManage(paidFor)
-            else -> onClose()
+            state.step == ConfirmStep.Details -> onClose()
+            else -> viewModel.back()
         }
     }
     BackHandler(onBack = goBack)

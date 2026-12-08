@@ -472,10 +472,9 @@ private fun SlotRegion(
         }
         !state.monthHasAvailability ->
             // Frame 3: "No open times in {month}" — calendar shows no available days.
-            // The design (Frame 3) primary = "See {nextMonth}", secondary = "Get notified
-            // when times open" with a bell icon. Frame 4 ("Notify me" primary + "Join
-            // waitlist" secondary) requires a fully-blocked-host signal not yet in the API
-            // response; deferred — Frame 3 is the safe fallback for any empty month.
+            // The design's "Get notified when times open" has nothing behind it, so it isn't drawn. Frame 4
+            // ("Notify me" primary + "Join waitlist" secondary) requires a fully-blocked-host signal not yet in
+            // the API response; deferred — Frame 3 is the safe fallback for any empty month.
             NoAvailabilityState(
                 // Spec frame 3 reaches for a calendar-search glyph; the icon set has no
                 // calendar-search — calendar-clock carries the "looking for times" intent.
@@ -486,10 +485,6 @@ private fun SlotRegion(
                 primaryIcon = PantopusIcon.ArrowRight,
                 onPrimary = onSeeNextAvailable,
                 accent = accent,
-                // Frame 3 secondary CTA (design: "Get notified when times open", bell icon).
-                secondaryLabel = "Get notified when times open",
-                secondaryIcon = PantopusIcon.Bell,
-                onSecondary = { /* notify-me subscription — no API yet; no-op placeholder */ },
             )
         state.selectedDay == null ->
             NoAvailabilityState(

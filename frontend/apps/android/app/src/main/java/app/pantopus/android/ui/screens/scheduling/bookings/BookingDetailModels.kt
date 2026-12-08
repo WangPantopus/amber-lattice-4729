@@ -169,7 +169,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         ownerLabel = ownerLabelFor(pillar),
         status = status,
         pillStatus = status.toPillStatus(),
-        eventName = eventType?.name?.takeIf { it.isNotBlank() } ?: "Booking",
+        eventName = listOfNotNull(serviceName, eventType?.name).firstOrNull { it.isNotBlank() } ?: "Booking",
         whenRange = rangeLabel(booking.startAt, booking.endAt),
         startUtc = booking.startAt,
         endUtc = booking.endAt,
