@@ -198,7 +198,8 @@ struct QuoteButtons: View {
     private func title(_ question: Question) -> String {
         switch question {
         case .accept: "Accept this quote for \(card.totalText)?"
-        case .withdraw: card.withdrawText.map { "\($0)?" } ?? "Withdraw this quote?"
+        // An accepted job is called off ("Cancel the job"); a quote still out is taken back.
+        case .withdraw: card.state == "sent" ? "Withdraw this quote?" : "\(withdrawLabel)?"
         case .done: "Mark this job as done?"
         }
     }

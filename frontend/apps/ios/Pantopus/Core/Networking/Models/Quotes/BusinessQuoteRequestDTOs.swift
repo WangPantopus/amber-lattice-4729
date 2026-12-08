@@ -27,13 +27,12 @@ public struct BusinessQuotePreviewRequest: Encodable, Sendable, Hashable {
 
 /// A deposit the server offers for the draft's total ("25%", $80.00).
 public struct BusinessQuoteDepositChoiceDTO: Decodable, Sendable, Hashable, Identifiable {
-    public let key: String
     public let label: String
     public let cents: Int
     public let text: String
 
     public var id: String {
-        key
+        label
     }
 }
 
@@ -117,6 +116,16 @@ public struct BusinessQuoteSentResponse: Decodable, Sendable, Hashable {
         card = try? c.decodeIfPresent(BusinessQuoteCardDTO.self, forKey: .card)
         roomId = try? c.decodeIfPresent(String.self, forKey: .roomId)
         messageId = try? c.decodeIfPresent(String.self, forKey: .messageId)
+    }
+}
+
+/// `POST …/quotes/:quoteId/withdraw` body: the state the business saw, so taking back a sent quote never cancels one
+/// accepted a moment before.
+public struct BusinessQuoteWithdrawRequest: Encodable, Sendable, Hashable {
+    public let expectedState: String
+
+    private enum CodingKeys: String, CodingKey {
+        case expectedState = "expected_state"
     }
 }
 

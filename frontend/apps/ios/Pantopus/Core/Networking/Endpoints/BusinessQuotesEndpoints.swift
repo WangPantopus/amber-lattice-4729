@@ -48,8 +48,12 @@ public enum BusinessQuotesEndpoints {
     }
 
     /// `POST /api/businesses/:businessId/quotes/:quoteId/withdraw` → `{ card }` — route `backend/routes/quotes.js`.
-    public static func withdraw(businessId: String, id: String) -> Endpoint {
-        Endpoint(method: .post, path: "/api/businesses/\(businessId)/quotes/\(id)/withdraw")
+    public static func withdraw(businessId: String, id: String, expectedState: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/businesses/\(businessId)/quotes/\(id)/withdraw",
+            body: BusinessQuoteWithdrawRequest(expectedState: expectedState)
+        )
     }
 
     /// `POST /api/businesses/:businessId/quotes/:quoteId/bill/preview` → the final bill as it would be sent —

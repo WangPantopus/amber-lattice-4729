@@ -191,7 +191,7 @@ struct QuoteSendSheet: View {
                                 .hitArea(vertical: 4)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityIdentifier("quoteSheet.deposit.\(choice.key)")
+                        .accessibilityIdentifier("quoteSheet.deposit.choice")
                     }
                 }
             }

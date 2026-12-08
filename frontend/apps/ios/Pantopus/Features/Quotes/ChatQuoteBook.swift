@@ -209,7 +209,7 @@ final class ChatQuoteBook {
     func withdraw(_ card: BusinessQuoteCardDTO, businessId: String) async -> BusinessQuoteOutcome {
         await perform(card) {
             let answer: BusinessQuoteCardResponse = try await self.api.request(
-                BusinessQuotesEndpoints.withdraw(businessId: businessId, id: card.id)
+                BusinessQuotesEndpoints.withdraw(businessId: businessId, id: card.id, expectedState: card.state)
             )
             self.note(answer.card)
             return .done(message: card.state == "sent" ? "Quote withdrawn." : "Cancelled.")

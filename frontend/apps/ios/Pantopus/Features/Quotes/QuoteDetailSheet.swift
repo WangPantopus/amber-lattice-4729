@@ -95,26 +95,12 @@ struct QuoteDetailSheet: View {
                 )
             }
             Divider()
-            if let tax = detail.taxText, detail.taxCents > 0 {
-                if let subtotal = detail.subtotalText { QuoteAmountRow(label: "Subtotal", text: subtotal, isQuiet: true) }
-                QuoteAmountRow(label: "Sales tax", text: tax, isQuiet: true)
+            if detail.rows.isEmpty {
+                QuoteAmountRow(label: "Total", text: card.totalText, isTotal: true)
             }
-            QuoteAmountRow(label: "Total", text: card.totalText, isTotal: true)
-            if card.depositCents > 0, let deposit = card.depositText {
-                QuoteAmountRow(label: depositLabel(card), text: deposit, isQuiet: true)
-                // Once the final bill is out, what is left is the bill's own to say.
-                if card.balanceCents > 0, card.balanceState == "not_billed", let balance = card.balanceText {
-                    QuoteAmountRow(label: card.isCustomer ? "Balance later" : "Balance", text: balance, isQuiet: true)
-                }
+            ForEach(detail.rows) { row in
+                QuoteAmountRow(label: row.label, text: row.text, isTotal: row.key == "total", isQuiet: row.key != "total")
             }
-        }
-    }
-
-    private func depositLabel(_ card: BusinessQuoteCardDTO) -> String {
-        switch card.depositState {
-        case "paid": "Deposit paid"
-        case "refunded": "Deposit refunded"
-        default: card.isCustomer ? "Deposit now" : "Deposit"
         }
     }
 

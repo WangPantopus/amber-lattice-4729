@@ -254,18 +254,16 @@ public struct BusinessQuoteLineDTO: Decodable, Sendable, Hashable {
 public struct BusinessQuoteDetailResponse: Decodable, Sendable, Hashable {
     public let card: BusinessQuoteCardDTO
     public let lines: [BusinessQuoteLineDTO]
-    public let subtotalText: String?
+    /// What comes under the lines, in order and in the server's words: sales tax, total, deposit, balance.
+    public let rows: [MoneyLineDTO]
     public let taxCents: Int
-    public let taxText: String?
     public let note: String?
     /// Only ever filled for the business.
     public let declineReason: String?
 
     private enum CodingKeys: String, CodingKey {
-        case card, lines, note
-        case subtotalText = "subtotal_text"
+        case card, lines, rows, note
         case taxCents = "tax_cents"
-        case taxText = "tax_text"
         case declineReason = "decline_reason"
     }
 
@@ -277,9 +275,8 @@ public struct BusinessQuoteDetailResponse: Decodable, Sendable, Hashable {
         }
         card = try c.decode(BusinessQuoteCardDTO.self, forKey: .card)
         lines = (try? c.decodeIfPresent([BusinessQuoteLineDTO].self, forKey: .lines)) ?? []
-        subtotalText = text(.subtotalText)
+        rows = (try? c.decodeIfPresent([MoneyLineDTO].self, forKey: .rows)) ?? []
         taxCents = (try? c.decodeIfPresent(Int.self, forKey: .taxCents)) ?? 0
-        taxText = text(.taxText)
         note = text(.note)
         declineReason = text(.declineReason)
     }
