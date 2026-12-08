@@ -22,7 +22,7 @@ const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
 const availabilityService = require('../services/scheduling/availabilityService');
 const { customerAddress, describeBookings, forTeam, withoutAddress } = require('../services/scheduling/bookingPlace');
-const { moneyFor, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
+const { moneyFor, moneyShown, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
 const { businessNameOf, hostBookingLink } = require('../services/scheduling/bookingNotifyService');
@@ -651,7 +651,7 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
   if (error) throw error;
   const bookings = await forTeam(data || [], req.user.id, runsBookings);
   if (ownerType !== 'business' || !schedulingOn()) return res.json({ bookings });
-  const [money, described] = await Promise.all([moneyFor(bookings, 'business'), describeBookings(bookings, { viewer: 'business' })]);
+  const [money, described] = await Promise.all([moneyShown(bookings, 'business'), describeBookings(bookings, { viewer: 'business' })]);
   res.json({ bookings: bookings.map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id) })) });
 }));
 
@@ -723,7 +723,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   const [{ data: attendees }, { data: et }, money, canChange, cancelling, canBill, [shown], described] = await Promise.all([
     supabaseAdmin.from('BookingAttendee').select('*').eq('booking_id', booking.id),
     supabaseAdmin.from('EventType').select('id, name, location_mode').eq('id', booking.event_type_id).maybeSingle(),
-    business ? moneyFor([booking], 'business') : null,
+    business ? moneyShown([booking], 'business') : null,
     changing,
     business ? cancelText(booking) : null,
     business ? canManageOwner('business', booking.owner_id, req.user.id, 'finance.manage') : false,
@@ -1602,7 +1602,7 @@ router.get('/my-bookings', asyncHandler(async (req, res) => {
     for (const p of pages || []) if (p.is_live) liveSlugs.set(p.id, p.slug);
   }
   const [money, described, blocked] = schedulingOn()
-    ? await Promise.all([moneyFor(merged, 'customer'), describeBookings(merged, { viewer: 'customer', viewerId: req.user.id }), blocksOf(req.user.id, merged)]) : [];
+    ? await Promise.all([moneyShown(merged, 'customer'), describeBookings(merged, { viewer: 'customer', viewerId: req.user.id }), blocksOf(req.user.id, merged)]) : [];
   res.json({ bookings: merged.map((b) => ({
     ...customerBookingView(b, req.user.id),
     page_slug: blocked?.(b) ? null : liveSlugs.get(b.page_id) || null,

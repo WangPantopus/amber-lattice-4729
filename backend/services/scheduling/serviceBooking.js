@@ -410,10 +410,16 @@ async function attachBooking(items, { businessId, viewerId = null }) {
   }
 }
 
-/** The business's own catalog list, while scheduling is on: whether each service is booked online. */
+/** The business's own catalog list, while scheduling is on: whether each service is booked online. Unread, it isn't said. */
 async function attachOwnerBooking(items) {
   if (!schedulingOn()) return items;
-  const links = await linksByItem(items, 'owner_type, slug, is_active, price_cents, deposit_cents, pay_when');
+  let links;
+  try {
+    links = await linksByItem(items, 'owner_type, slug, is_active, price_cents, deposit_cents, pay_when');
+  } catch (err) {
+    logger.warn('serviceBooking.attach_failed', { error: err.message });
+    return items;
+  }
   return items.map((item) => {
     const link = links.get(item.id);
     return {

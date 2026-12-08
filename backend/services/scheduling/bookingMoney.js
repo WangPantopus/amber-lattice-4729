@@ -97,6 +97,16 @@ async function moneyFor(bookings, viewer) {
   return out;
 }
 
+/** moneyFor, to show beside the bookings: when it can't be read they are shown without it. */
+async function moneyShown(bookings, viewer) {
+  try {
+    return await moneyFor(bookings, viewer);
+  } catch (err) {
+    logger.warn('[bookingMoney] bookings shown without their money', { error: err.message });
+    return new Map();
+  }
+}
+
 /**
  * What cancelling a booking gives its customer, said to the business before it does ("Priya gets $60.00 back."). Null
  * when no money is involved, or the booking can no longer be cancelled.
@@ -333,11 +343,13 @@ async function tellMoneyPeople(booking, { key, title, body, link, amountCents = 
 /**
  * How the rest of a deposit's price is priced when it is paid: as the booking was, for who brought the guest then.
  * Otherwise a small deposit would buy the rest an invoice's lower rate. Null for any other invoice, a booking's with
- * nothing paid online included: that one costs what the same invoice sent by hand would.
+ * nothing paid online included: that one costs what the same invoice sent by hand would. Every invoice paid asks this, so
+ * it never stops one: while scheduling is off nothing is read, and what can't be read is priced as any other invoice.
  */
 async function saleOfBill(invoiceId) {
+  if (!schedulingOn()) return null;
   const { data, error } = await supabaseAdmin.from('Booking').select('id, payment:payment_id(fee_basis)').eq('balance_invoice_id', invoiceId).maybeSingle();
-  if (error) throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
+  if (error) logger.warn('[bookingMoney] bill priced as an invoice: its booking is unread', { invoiceId, error: error.message });
   return data?.payment ? { soldType: 'booking', basis: data.payment.fee_basis || null } : null;
 }
 
@@ -358,4 +370,4 @@ async function remindToCollect(booking) {
   }
 }
 
-module.exports = { moneyFor, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance, settleBillOnCancel, saleOfBill, remindToCollect };
+module.exports = { moneyFor, moneyShown, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance, settleBillOnCancel, saleOfBill, remindToCollect };
