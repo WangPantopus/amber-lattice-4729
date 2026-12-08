@@ -617,7 +617,6 @@ extension PulsePostDetailView {
         }
     }
 
-    /// A quote's original opens on its own page, in this stack when the host can push it.
     /// The chip on a business's reply: a chat with it, its plan in Plans, or its page (which lists its items).
     private func openBusinessAction(_ comment: PostCommentRow, _ attachment: PostCommentBusinessAttachmentDTO) {
         guard let businessId = attachment.businessId ?? comment.businessAuthorId else { return }
@@ -644,6 +643,7 @@ extension PulsePostDetailView {
         }
     }
 
+    /// A quote's original opens on its own page, in this stack when the host can push it.
     private func openQuotedPost(_ postId: String) {
         if let onOpenPost {
             onOpenPost(postId)
