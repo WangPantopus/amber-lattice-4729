@@ -596,8 +596,9 @@ router.get('/user/:reportId/card', async (req, res) => {
 });
 
 /**
- * Remove a reported review: it is deleted (the rating follows at once), its writer is told, and every open report on it
- * is closed as resolved. What it said stays in the reports' details. Repeating it changes nothing.
+ * Remove a reported review: it is deleted (the rating follows at once), its writer is told and can't review that
+ * business again, and every open report on it is closed as resolved (remove_review, all or nothing). What it said stays
+ * in the reports' details. Repeating it changes nothing.
  */
 router.post('/user/:reportId/remove-review', async (req, res) => {
   try {
@@ -609,39 +610,24 @@ router.post('/user/:reportId/remove-review', async (req, res) => {
     if (!report) return res.status(404).json({ error: 'Report not found' });
     if (!report.review_id) return res.status(409).json({ error: 'That review is already gone' });
 
-    // Read before the delete: the reports' link to the review goes with it.
-    const { data: reports, error: reportsError } = await supabaseAdmin
-      .from('UserReport').select('id').eq('review_id', report.review_id);
-    if (reportsError) throw new Error(reportsError.message);
-    const { data: removed, error: removeError } = await supabaseAdmin
-      .from('Review').delete().eq('id', report.review_id).select('id, reviewer_id').maybeSingle();
-    if (removeError) throw new Error(removeError.message);
-    const { data: closed, error: closeError } = await supabaseAdmin
-      .from('UserReport')
-      .update({ status: 'resolved', resolved_at: new Date().toISOString() })
-      .in('id', (reports || []).map((r) => r.id))
-      .in('status', ['pending', 'reviewed'])
-      .select('id');
-    if (closeError) {
-      logger.error('Admin review removal: closing reports failed', { reportId, error: closeError.message });
-      return res.status(500).json({ error: 'The review was removed, but its reports could not be closed' });
-    }
-    if (removed) {
-      notificationService.createNotification({
-        userId: removed.reviewer_id,
-        type: 'content_removed',
-        title: 'Your review was removed',
-        body: 'A Pantopus moderator removed it after a report. Others can no longer see it.',
-        icon: '🛡️',
-        idempotencyKey: `review-removed:${removed.id}`,
-      }).catch((err) => {
-        logger.warn('Review removal notification failed (non-blocking)', { reviewId: removed.id, error: err.message });
-      });
-    }
-    logger.info('admin.review_removed', {
-      report_id: reportId, review_id: report.review_id, reports_closed: (closed || []).length, admin_id: req.user.id,
+    const { data: done, error: removeError } = await supabaseAdmin.rpc('remove_review', { p_review_id: report.review_id });
+    if (removeError || !done) throw new Error(removeError?.message || 'No answer');
+    if (!done.removed) return res.status(409).json({ error: 'That review is already gone' });
+
+    notificationService.createNotification({
+      userId: done.reviewer_id,
+      type: 'content_removed',
+      title: 'Your review was removed',
+      body: 'A Pantopus moderator removed it after a report. Others can no longer see it.',
+      icon: '🛡️',
+      idempotencyKey: `review-removed:${report.review_id}`,
+    }).catch((err) => {
+      logger.warn('Review removal notification failed (non-blocking)', { reviewId: report.review_id, error: err.message });
     });
-    return res.json({ removed: Boolean(removed), review_id: report.review_id, reports_closed: (closed || []).length });
+    logger.info('admin.review_removed', {
+      report_id: reportId, review_id: report.review_id, reports_closed: done.reports_closed, admin_id: req.user.id,
+    });
+    return res.json({ removed: true, review_id: report.review_id, reports_closed: done.reports_closed });
   } catch (err) {
     logger.error('Admin review removal error', { error: err.message });
     return res.status(500).json({ error: 'Failed to remove the review' });

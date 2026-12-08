@@ -13,6 +13,8 @@
 --   "Review".paid_customer  the reviewer paid the business through Pantopus. Set only by create_business_review, from
 --                           the captured payment; no client role can write the table.
 --   "BusinessCustomer".review_asked_at  when the customer was last asked "How was your visit?" (once in 30 days).
+--   "BusinessCustomer".review_removed_at  when a moderator removed this customer's review of the business. It stays
+--                           removed: they can't review that business again.
 --   "UserNotificationPreferences".review_reminders_enabled  the person's switch for that question. On by default.
 --   "UserReport".review_id  the review a report of its writer is about.
 --
@@ -20,6 +22,7 @@
 --   create_business_review  the one writer of these reviews: one a job, and one a person and business in 30 days.
 --   review_summary          the average, count and stars over all of an account's reviews.
 --   review_eligibility      what a person can review at a business now, for its page.
+--   remove_review           a moderator's removal, with its mark and its reports closed, all or nothing.
 --   claim_review_nudges     the customers to ask today, each claimed once.
 --   update_user_rating      (the existing trigger) now locks the reviewed account before counting, so two reviews
 --                           saved at once can't leave a rating that is missing one of them.
@@ -50,7 +53,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS review_invoice_reviewer_uidx
 CREATE UNIQUE INDEX IF NOT EXISTS review_booking_reviewer_uidx
   ON public."Review" (booking_id, reviewer_id) WHERE booking_id IS NOT NULL;
 
-ALTER TABLE public."BusinessCustomer" ADD COLUMN IF NOT EXISTS review_asked_at timestamptz;
+ALTER TABLE public."BusinessCustomer"
+  ADD COLUMN IF NOT EXISTS review_asked_at timestamptz,
+  ADD COLUMN IF NOT EXISTS review_removed_at timestamptz;
 ALTER TABLE public."UserNotificationPreferences" ADD COLUMN IF NOT EXISTS review_reminders_enabled boolean NOT NULL DEFAULT true;
 
 ALTER TABLE public."UserReport" ADD COLUMN IF NOT EXISTS review_id uuid REFERENCES public."Review"(id) ON DELETE SET NULL;
@@ -65,6 +70,7 @@ COMMENT ON COLUMN public."Review".paid_customer IS 'Wave C: the reviewer paid th
 COMMENT ON COLUMN public."Review".invoice_id IS 'Wave C: the paid invoice reviewed. Never sent to anyone but the reviewer.';
 COMMENT ON COLUMN public."Review".booking_id IS 'Wave C: the completed booking reviewed. Never sent to anyone but the reviewer.';
 COMMENT ON COLUMN public."BusinessCustomer".review_asked_at IS 'Wave C: when this customer was last asked for a review of this business.';
+COMMENT ON COLUMN public."BusinessCustomer".review_removed_at IS 'Wave C: when a moderator removed this customer''s review of this business; they can''t review it again. Never shown to the business.';
 COMMENT ON COLUMN public."UserNotificationPreferences".review_reminders_enabled IS 'Wave C: "Review reminders" in Settings: the one notice asking for a review of a business. On by default.';
 COMMENT ON COLUMN public."UserReport".review_id IS 'Wave C: the review reported; null on every other report, and once the review is removed.';
 
@@ -163,13 +169,14 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   FROM judged j
 $$;
 
--- Whether this person may review this business at all: not its team, and no block either way.
+-- Whether this person may review this business at all: not its team, hasn't blocked it, and no moderator removed their
+-- review of it. A business that blocks a customer doesn't stop their review: it can't block its way out of a bad one.
 CREATE OR REPLACE FUNCTION public.may_review_business(p_user_id uuid, p_business_user_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   SELECT NOT public.business_insider(p_business_user_id, p_user_id)
-    AND NOT EXISTS (SELECT 1 FROM "UserBlock"
-      WHERE (blocker_user_id = p_user_id AND blocked_user_id = p_business_user_id)
-         OR (blocker_user_id = p_business_user_id AND blocked_user_id = p_user_id))
+    AND NOT EXISTS (SELECT 1 FROM "UserBlock" WHERE blocker_user_id = p_user_id AND blocked_user_id = p_business_user_id)
+    AND NOT EXISTS (SELECT 1 FROM "BusinessCustomer"
+      WHERE business_user_id = p_business_user_id AND user_id = p_user_id AND review_removed_at IS NOT NULL)
 $$;
 
 -- This person's latest review of the business from the last 30 days (a task's aside: each task is its own). Paying a
@@ -261,9 +268,33 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
          ORDER BY j.happened_at DESC, j.source_id LIMIT 10) x), '[]'::jsonb) END)
 $$;
 
+-- A moderator takes a review down: the review goes (the rating follows), the customer is marked so it stays down, and
+-- every open report on it is closed, all or nothing. Waits for a review the writer is saving right now, so the mark is
+-- there for whatever they send next. A task's review has no customer record to mark: it can be written again.
+CREATE OR REPLACE FUNCTION public.remove_review(p_review_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE r "Review"; closed integer;
+BEGIN
+  SELECT * INTO r FROM "Review" WHERE id = p_review_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('removed', false); END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('review:' || r.reviewer_id::text, 0));
+  UPDATE "UserReport" SET status = 'resolved', resolved_at = now()
+   WHERE review_id = p_review_id AND status IN ('pending', 'reviewed');
+  GET DIAGNOSTICS closed = ROW_COUNT;
+  DELETE FROM "Review" WHERE id = p_review_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('removed', false); END IF;
+  IF r.source <> 'gig' THEN
+    INSERT INTO "BusinessCustomer" (business_user_id, user_id, first_met_at, first_feature, first_basis,
+      last_activity_at, last_feature, review_removed_at)
+    VALUES (r.reviewee_id, r.reviewer_id, r.created_at, r.source, 'own', r.created_at, r.source, now())
+    ON CONFLICT (business_user_id, user_id) DO UPDATE SET review_removed_at = now();
+  END IF;
+  RETURN jsonb_build_object('removed', true, 'reviewer_id', r.reviewer_id, 'reports_closed', closed);
+END $$;
+
 -- Customers to ask "How was your visit?": a day after they paid or came (and not once three more have passed), once a
--- business in 30 days. Never one who can't review it, reviewed it lately, hid from the business, or turned
--- review reminders off. The stamp is the claim, so two runs at once never ask someone twice, and asking again never depends on
+-- business in 30 days. Never one who can't review it, whom it blocked, who reviewed it lately, hid from it, or
+-- turned review reminders off. The stamp is the claim, so two runs at once never ask someone twice, and asking again never depends on
 -- the notice still being there.
 CREATE OR REPLACE FUNCTION public.claim_review_nudges(p_limit integer DEFAULT 100)
 RETURNS TABLE(user_id uuid, business_user_id uuid, source text, source_id uuid, business_name text, business_username text)
@@ -285,6 +316,7 @@ LANGUAGE sql SET search_path = public, pg_temp AS $$
         AND c.hidden_at IS NULL AND (c.review_asked_at IS NULL OR c.review_asked_at <= now() - interval '30 days')
       JOIN LATERAL public.reviewable_jobs(d.user_id, d.business_user_id, d.source, d.source_id) j ON j.refusal IS NULL
      WHERE public.may_review_business(d.user_id, d.business_user_id)
+       AND NOT EXISTS (SELECT 1 FROM "UserBlock" x WHERE x.blocker_user_id = d.business_user_id AND x.blocked_user_id = d.user_id)
        AND public.recent_business_review(d.user_id, d.business_user_id) IS NULL
        AND NOT EXISTS (SELECT 1 FROM "UserNotificationPreferences" n WHERE n.user_id = d.user_id AND n.review_reminders_enabled = false)
      ORDER BY d.user_id, d.business_user_id, d.at DESC
@@ -302,10 +334,10 @@ $$;
 REVOKE ALL ON FUNCTION public.reviewable_jobs(uuid, uuid, text, uuid), public.may_review_business(uuid, uuid),
   public.recent_business_review(uuid, uuid), public.review_public_json(uuid), public.review_business_json(uuid), public.review_summary(uuid),
   public.create_business_review(uuid, text, uuid, integer, text), public.review_eligibility(uuid, uuid),
-  public.claim_review_nudges(integer) FROM PUBLIC, anon, authenticated;
+  public.remove_review(uuid), public.claim_review_nudges(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.reviewable_jobs(uuid, uuid, text, uuid), public.may_review_business(uuid, uuid),
   public.recent_business_review(uuid, uuid), public.review_public_json(uuid), public.review_business_json(uuid), public.review_summary(uuid),
   public.create_business_review(uuid, text, uuid, integer, text), public.review_eligibility(uuid, uuid),
-  public.claim_review_nudges(integer) TO service_role;
+  public.remove_review(uuid), public.claim_review_nudges(integer) TO service_role;
 
 COMMIT;

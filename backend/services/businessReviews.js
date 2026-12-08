@@ -5,9 +5,9 @@
  * completed booking. A task's review is routes/reviews.js's own and unchanged.
  *
  *  - The database decides who may review what (reviewable_jobs) and is the one writer (create_business_review): one
- *    review a job, one a person and business in 30 days, within 60 days, never the business's own team, across a
- *    block, or after a full refund or a dispute. "Paid customer" comes from the captured payment there; nothing a
- *    client sends reaches it.
+ *    review a job, one a person and business in 30 days, within 60 days; never the business's own team, someone who
+ *    blocked it or whose review of it a moderator removed, or after a full refund or a dispute. "Paid customer" comes
+ *    from the captured payment there; nothing a client sends reaches it.
  *  - No reader ever gets the invoice or booking behind a review (utils/reviewColumns.js), so nobody can tie one to a bill.
  *  - A business's rating is its account's average_rating and review_count, kept by the database as reviews come and
  *    go (update_user_rating): every page that shows a rating shows that one.
@@ -115,7 +115,8 @@ async function notifyReceived({ review, gigId = null, reviewerId }) {
     const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
     const { isBusinessAccount } = require('./businessMoney/shared');
     const reviewerName = await loadTaskPersonName(reviewerId, 'Someone');
-    if (await isBusinessAccount(review.reviewee_id)) {
+    // An invoice or a booking is always a business's; only a task's review needs asking.
+    if (!gigId || await isBusinessAccount(review.reviewee_id)) {
       await require('./businessNotifications').notifyBusinessTeam(review.reviewee_id, {
         permissions: ['reviews.respond'],
         type: 'review_received',
