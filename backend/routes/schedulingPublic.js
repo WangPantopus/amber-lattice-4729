@@ -32,7 +32,7 @@ const { buildIcs } = require('../services/scheduling/icsService');
 const { cancelOutcome, ifCancelled, moneyShown } = require('../services/scheduling/bookingMoney');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
 const { isBlocked } = require('../services/blockService');
-const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
+const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, serviceNameOf, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
 const { money: moneyText } = require('../services/businessMoney/shared');
 const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
@@ -587,7 +587,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       business: await businessToMessage(booking, req.user?.id),
     } : {}),
     // What this booking costs and gives back is its own, from when it was booked: the service's may have changed.
-    eventType: eventType ? { ...await publicEventType(eventType), price_text: undefined, refund_text: undefined } : null,
+    eventType: eventType ? { ...await publicEventType(eventType), name: serviceNameOf(booking, eventType), price_text: undefined, refund_text: undefined } : null,
     page: page ? { ...publicPageView(page), cancellation_policy: pagePolicy(page) } : null,
   });
 }));
@@ -620,7 +620,7 @@ router.get('/booking/:token/ics', previewLimiter, asyncHandler(async (req, res) 
     uid: booking.id,
     start: booking.start_at,
     end: booking.end_at,
-    summary: eventType ? eventType.name : 'Appointment',
+    summary: serviceNameOf(booking, eventType) || 'Appointment',
     description: eventType ? eventType.description || '' : '',
     location: (await placeForGuest(booking, eventType)).calendar,
     attendeeEmail: booking.invitee_email || undefined,
