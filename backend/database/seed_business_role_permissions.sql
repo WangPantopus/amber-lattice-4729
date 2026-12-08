@@ -172,25 +172,17 @@ VALUES
   ('viewer', 'inbox.reply',      false),
 
   -- ============================================================
-  -- WAVE C (quotes, bookings, businesses on tasks)
+  -- WAVE C (quotes, bookings)
   -- (matches supabase/migrations/20261209100100_wave_c_business_role_defaults.sql)
   -- ============================================================
   ('admin',  'quotes.manage',    true),
   ('admin',  'bookings.manage',  true),
-  ('admin',  'gigs.bid',         true),
-  ('admin',  'gigs.work',        true),
   ('editor', 'quotes.manage',    true),
   ('editor', 'bookings.manage',  true),
-  ('editor', 'gigs.bid',         true),
-  ('editor', 'gigs.work',        true),
   ('staff',  'quotes.manage',    false),
   ('staff',  'bookings.manage',  false),
-  ('staff',  'gigs.bid',         false),
-  ('staff',  'gigs.work',        true),
   ('viewer', 'quotes.manage',    false),
-  ('viewer', 'bookings.manage',  false),
-  ('viewer', 'gigs.bid',         false),
-  ('viewer', 'gigs.work',        false)
+  ('viewer', 'bookings.manage',  false)
 
 ON CONFLICT ("role_base", "permission") DO UPDATE
   SET "allowed" = EXCLUDED."allowed";
