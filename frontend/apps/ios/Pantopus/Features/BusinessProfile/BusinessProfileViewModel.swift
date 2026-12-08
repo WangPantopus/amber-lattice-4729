@@ -482,7 +482,8 @@ extension BusinessProfileViewModel {
         let phoneNumber = profile?.publicPhone ?? primaryLocation?.phone
         // The server says which businesses and services a quote can be asked of. The business's answer is the signed-in
         // one, which knows who is looking; the public page, read signed out, only says which services.
-        let mayAsk = detail.canAskQuote == true && detail.access?.isOnTeam != true
+        let isCustomer = detail.access?.isOnTeam != true
+        let mayAsk = isCustomer && detail.canAskQuote == true
         let pendingSavePlace = savedPlace(
             business: business,
             label: resolvedDisplayName,
@@ -501,7 +502,7 @@ extension BusinessProfileViewModel {
             status: status,
             hours: hours,
             serviceArea: serviceArea,
-            services: (publicResponse?.catalog ?? []).map { buildService($0, mayAsk: mayAsk) },
+            services: (publicResponse?.catalog ?? []).map { buildService($0, mayAsk: mayAsk, mayBook: isCustomer) },
             gallery: [],
             reviewSummary: buildReviewSummary(business: business, reviewsResponse: reviewsResponse),
             reviews: (reviewsResponse?.reviews ?? []).map(buildReview),
@@ -837,7 +838,7 @@ extension BusinessProfileViewModel {
 
     // MARK: Services
 
-    private func buildService(_ item: BusinessCatalogItemDTO, mayAsk: Bool) -> BusinessServiceRow {
+    private func buildService(_ item: BusinessCatalogItemDTO, mayAsk: Bool, mayBook: Bool) -> BusinessServiceRow {
         BusinessServiceRow(
             id: item.id,
             name: item.name,
@@ -846,7 +847,7 @@ extension BusinessProfileViewModel {
             unit: nil,
             icon: .tag,
             asksQuote: mayAsk && item.canAskQuote == true,
-            booking: mayAsk ? BusinessServiceBooking(item) : nil
+            booking: mayBook ? BusinessServiceBooking(item) : nil
         )
     }
 
