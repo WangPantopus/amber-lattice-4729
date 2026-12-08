@@ -21,6 +21,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -79,6 +81,15 @@ internal fun ChatQuoteDetailSheet(
                     GhostButton(title = "Try again", onClick = onRetry)
                 }
                 else -> repeat(LOADING_ROWS) { Shimmer(width = 320.dp, height = 20.dp, modifier = Modifier.fillMaxWidth()) }
+            }
+            open.notice?.let {
+                Text(
+                    text = it,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("quoteDetail.notice"),
+                )
             }
             QuoteButtons(card = card, actions = actions, tagPrefix = "quoteDetail")
         }
