@@ -40,14 +40,17 @@ function formatWindow(min?: number | null): string | null {
   return `${min} min before`;
 }
 
-function plainSentence(policy: CancellationPolicyData): string {
-  const cutoff = formatWindow(policy.cutoff_min);
+function plainSentence(policy: CancellationPolicyData): string | null {
+  const min = policy.cutoff_min;
+  const cutoff = min ? formatWindow(min) : null;
   const refund = policy.refund_policy;
   if (refund === "none") {
     return cutoff
       ? `Cancellations are accepted up to ${cutoff} the start; this booking is non-refundable.`
       : "This booking is non-refundable.";
   }
+  // The host said nothing about refunds.
+  if (refund == null && min == null) return null;
   if (refund === "full" || refund == null) {
     return cutoff
       ? `Cancel up to ${cutoff} the start for a full refund.`
@@ -87,7 +90,9 @@ export default function CancellationPolicy({
     );
   }
 
-  const cutoff = formatWindow(policy.cutoff_min);
+  const sentence = plainSentence(policy);
+  // Only where cancelling in time gives everything back.
+  const cutoff = policy.refund_policy === "none" ? null : formatWindow(policy.cutoff_min);
   const reschedule = formatWindow(policy.reschedule_cutoff_min);
   const refund = policy.refund_policy
     ? REFUND_LABEL[policy.refund_policy]
@@ -100,7 +105,7 @@ export default function CancellationPolicy({
         className,
       )}
     >
-      <p className="text-sm text-app-text">{plainSentence(policy)}</p>
+      {sentence && <p className="text-sm text-app-text">{sentence}</p>}
       {(cutoff || reschedule || refund) && (
         <dl className="mt-3 space-y-2 border-t border-app-border-subtle pt-3">
           {cutoff && (

@@ -1,10 +1,9 @@
 // C5 — "Book a time" event-type list. Each row links to the slot picker
 // (C6) at /book/:slug/:eventTypeSlug. Presentational + server-safe (no hooks):
-// renders inside the server landing page. Single-type pages show a calm
-// "going straight to pick a time" note. Reuses the shared design tokens.
+// renders inside the server landing page. Reuses the shared design tokens.
 
 import Link from "next/link";
-import { ChevronRight, Clock, ArrowRightCircle, MapPin } from "lucide-react";
+import { ChevronRight, Clock, MapPin } from "lucide-react";
 import type { PublicEventType } from "@pantopus/types";
 import { buildBookingEventPath } from "@pantopus/utils";
 import type { Pillar } from "@/components/scheduling";
@@ -66,7 +65,6 @@ export default function EventTypeMenu({
   eventTypes: PublicEventType[];
   pillar: Pillar;
 }) {
-  const single = eventTypes.length === 1;
   return (
     <section className="flex flex-col gap-2.5 px-4 pt-4">
       <p className="px-0.5 text-[10px] font-bold uppercase tracking-wider text-app-text-secondary">
@@ -75,17 +73,6 @@ export default function EventTypeMenu({
       {eventTypes.map((et) => (
         <EventTypeRow key={et.id} slug={slug} eventType={et} pillar={pillar} />
       ))}
-      {single && (
-        <div className="flex items-center gap-2 rounded-xl border border-app-info-light bg-app-info-bg px-3 py-2.5">
-          <ArrowRightCircle
-            className="h-3.5 w-3.5 shrink-0 text-app-info"
-            aria-hidden
-          />
-          <span className="text-xs font-semibold text-app-info">
-            Going straight to pick a time.
-          </span>
-        </div>
-      )}
     </section>
   );
 }

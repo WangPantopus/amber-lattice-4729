@@ -29,6 +29,7 @@ import { webFeatureFlags } from "@/lib/featureFlags";
 import ConflictView from "./ConflictView";
 import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "../confirm/bookingPayment";
 import { payNowText, priceMode } from "../confirm/confirmUtils";
+import { renewSignIn } from "../confirm/renewSignIn";
 import StateRouter from "./StateRouter";
 import AddToCalendarPanel from "./AddToCalendarPanel";
 import CheckoutPanel from "../confirm/CheckoutPanel";
@@ -94,6 +95,7 @@ export default function OneOffLanding({
     setTryAgain(false);
     setConflict(null);
     try {
+      await renewSignIn();
       const res = await publicBooking.createOneOffBooking(token, {
         start_at: slot.start,
         name: name.trim(),
