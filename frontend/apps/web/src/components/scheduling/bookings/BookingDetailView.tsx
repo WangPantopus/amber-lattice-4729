@@ -195,6 +195,11 @@ export default function BookingDetailView({
                 {booking.invitee_email}
               </div>
             )}
+            {booking.invitee_phone && (
+              <a href={`tel:${booking.invitee_phone.replace(/[^\d+]/g, "")}`} data-testid="booking-phone" className={clsx("block w-fit max-w-full truncate py-0.5 text-xs font-semibold hover:underline", tk.text)}>
+                {booking.invitee_phone}
+              </a>
+            )}
           </div>
           {onMessage ? (
             <button type="button" onClick={onMessage} aria-label={`Message ${inviteeDisplay(booking.invitee_name)}`} className={contact}>

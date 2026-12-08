@@ -352,7 +352,7 @@ export default function IntakeForm({
     onPatch({ guests: [...values.guests, ""] });
   };
 
-  // "A few questions" section is always shown: phone (required) is the first field
+  // "A few questions" section is always shown: phone (optional) is the first field
   // there per design spec (intake-booking-frames.jsx:263-289 — HostQuestions
   // places phone first, then schema-driven questions). "Your info" has no phone.
   const hasQuestionSection = true;
@@ -478,8 +478,7 @@ export default function IntakeForm({
                 (HostQuestions in intake-booking-frames.jsx:263-289). */}
             <TextField
               id="intake-phone"
-              label="Phone number"
-              required
+              label="Phone number (optional)"
               type="tel"
               leading="+1"
               value={values.phone}
