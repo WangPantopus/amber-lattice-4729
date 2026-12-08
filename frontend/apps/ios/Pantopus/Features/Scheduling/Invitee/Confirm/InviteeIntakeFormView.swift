@@ -188,12 +188,13 @@ struct InviteeIntakeFormView: View {
                 required: true,
                 value: bind(\.email, touch: "email"),
                 placeholder: "you@email.com",
-                helper: "We'll only email you about this booking.",
+                helper: viewModel.usesAccountEmail ? "Your account's email." : "We'll only email you about this booking.",
                 showValid: showValid(for: "email", value: viewModel.email, error: viewModel.emailError),
                 error: viewModel.emailError,
                 keyboard: .emailAddress,
                 textContentType: .emailAddress
             )
+            .disabled(viewModel.usesAccountEmail)
             // Frame 4: when the host app detects the typed email belongs to a
             // Pantopus account, show a nudge to open in-app for prefill.
             if viewModel.existingAccountDetected {

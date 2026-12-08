@@ -26,7 +26,7 @@ struct PreviewBar: View {
                     .font(.system(size: 12, weight: .bold))
                     .tracking(-0.1)
                     .foregroundStyle(Theme.Color.appTextInverse)
-                Text("Some buttons show only to customers")
+                Text("Customers' buttons show here, but don't work")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Theme.Color.appTextInverse.opacity(0.65))
             }
@@ -53,7 +53,7 @@ struct PreviewBar: View {
         // words on a white bar; the light appearance's colors are the bar's.
         .environment(\.colorScheme, .light)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Previewing as the public. Some buttons show only to customers.")
+        .accessibilityLabel("Previewing as the public. Customers' buttons show here, but don't work.")
         .accessibilityIdentifier("businessOwner.previewBar")
     }
 }

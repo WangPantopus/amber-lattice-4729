@@ -244,6 +244,12 @@ final class InviteeIntakeFormViewModel {
         page?.ownerType?.lowercased() != "business"
     }
 
+    /// Signed in and booking a business: the booking goes with the account's own email, whatever else they type (an
+    /// account with no name yet types one).
+    var usesAccountEmail: Bool {
+        prefill != nil && !canBookAsSomeoneElse
+    }
+
     func clearPrefill() {
         isPrefilled = false
         firstName = ""
@@ -397,7 +403,7 @@ final class InviteeIntakeFormViewModel {
         var draft = InviteeBookingDraft(
             firstName: firstName.trimmingCharacters(in: .whitespaces),
             lastName: lastName.trimmingCharacters(in: .whitespaces),
-            email: (isPrefilled ? (prefill?.email ?? email) : email).trimmingCharacters(in: .whitespaces),
+            email: (isPrefilled || usesAccountEmail ? (prefill?.email ?? email) : email).trimmingCharacters(in: .whitespaces),
             answers: answers,
             guests: guests.map(\.email),
             address: needsAddress ? trimmedAddress : ""

@@ -346,15 +346,17 @@ final class RescheduleReassignViewModel {
         return succeeded
     }
 
-    /// Recovery from the SlotTakenSheet: take an alternative and submit it.
-    func chooseAlternative(_ alt: SchedulingSlotAlternative) async {
+    /// Recovery from the SlotTakenSheet: take an alternative and submit it. Returns whether the booking was moved, as
+    /// `submit()` does.
+    @discardableResult
+    func chooseAlternative(_ alt: SchedulingSlotAlternative) async -> Bool {
         showSlotTaken = false
         let slot = SlotDTO(start: alt.start, end: alt.end, startLocal: alt.startLocal)
         selectedSlot = slot
         if let date = SchedulingTime.parseUTC(alt.start) {
             selectedDate = BookingsCalendar.calendar(tz: timezoneId).startOfDay(for: date)
         }
-        await submit()
+        return await submit()
     }
 
     func dismissSlotTaken() {

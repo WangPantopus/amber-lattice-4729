@@ -147,7 +147,9 @@ final class InviteeManageBookingViewModel {
 
     /// What a booking that isn't confirmed waits for; its Pay says it for one that isn't paid.
     var pendingLine: String? {
-        guard response?.money?.payNowText == nil else { return nil }
+        guard response?.money?.payNow == nil else { return nil }
+        // Left unpaid where this app takes no money for bookings: no Pay says so, and it waits for nobody's yes.
+        if response?.money?.payNowText != nil { return "Not confirmed yet." }
         return response?.asksApproval == true ? "Waiting for \(page?.businessName ?? "the host") to confirm." : "Not confirmed yet."
     }
 
@@ -237,6 +239,7 @@ final class InviteeManageBookingViewModel {
     func messageBusiness() async {
         guard let id = response?.business?.id, !id.isEmpty, !isOpeningChat else { return }
         isOpeningChat = true
+        chatError = nil
         defer { isOpeningChat = false }
         do {
             let room: CreateDirectChatResponse = try await APIClient.shared.request(ChatEndpoints.createDirectChat(otherUserId: id))

@@ -45,7 +45,8 @@ struct RescheduleReassignSheet: View {
                     takenTimeLabel: viewModel.newTimeLabel,
                     timeZoneIdentifier: viewModel.timezoneId,
                     accent: viewModel.accent,
-                    onSelect: { alt in Task { await viewModel.chooseAlternative(alt) } },
+                    // Moved: the sheet closes and the booking is read again, as after the button below.
+                    onSelect: { alt in Task { if await viewModel.chooseAlternative(alt) { await onCompleted() } } },
                     onPickAnotherTime: { viewModel.dismissSlotTaken() }
                 )
                 .presentationDetents([.medium, .large])

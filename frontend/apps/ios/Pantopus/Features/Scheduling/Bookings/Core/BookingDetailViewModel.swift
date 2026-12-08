@@ -33,6 +33,8 @@ final class BookingDetailViewModel {
     var chat: BookingChat?
     private var isOpeningChat = false
     private var teamName: String?
+    /// The team was asked for the name of whoever has this booking, whatever came back.
+    private var teamWasRead = false
     private var mayWrite = false
     private var generation = 0
 
@@ -404,9 +406,11 @@ extension BookingDetailViewModel {
         booking?.ownerType == "business" ? booking?.ownerId : nil
     }
 
-    /// Who the booking is assigned to. At a business that is a name from its team, or nobody.
+    /// Who the booking is assigned to. At a business that is a name from its team; nobody while the team is being
+    /// read, and "Team member" when the team can't be read or doesn't name them.
     var assignedName: String? {
-        businessId == nil ? "Team member" : teamName
+        guard businessId != nil else { return "Team member" }
+        return teamName ?? (teamWasRead ? "Team member" : nil)
     }
 
     func readAssigned() async {
@@ -414,6 +418,7 @@ extension BookingDetailViewModel {
         let team = await AssignmentLoader.members(businessId: businessId, client: .shared)
         guard booking?.hostUserId == host, !Task.isCancelled else { return }
         teamName = team.first { $0.id == host }?.name
+        teamWasRead = true
     }
 }
 
