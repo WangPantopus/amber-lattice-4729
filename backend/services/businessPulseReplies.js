@@ -21,8 +21,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const blockService = require('./blockService');
 const { isFeatureEnabled } = require('./featureFlagService');
-const { actingForBusiness, isVerifiedAndPublished, audit } = require('./businessActing');
-const placeRefs = require('./placeRefs');
+const { actingForBusiness, isVerifiedAndPublished } = require('./businessActing');
 const { getBusinessIdsWithPermissions } = require('../utils/businessPermissions');
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { haversineMiles } = require('../utils/geo');
@@ -156,18 +155,18 @@ async function inOwnThread(postId, businessId, parentComment) {
 }
 
 /**
- * Rolling 7-day quota summary for unsolicited (`organic_match`) business replies.
+ * Rolling 7-day quota summary for unsolicited (`organic_match`) business replies: the replies sent, counted from the
+ * audit lines insert_business_post_comment writes, so one taken down afterwards still counts.
  */
 async function getWeeklyReplyQuota(businessId) {
   const limit = getWeeklyReplyLimit();
   const sinceIso = new Date(Date.now() - ROLLING_WEEK_MS).toISOString();
   const { data, error } = await supabaseAdmin
-    .from('PostComment')
+    .from('BusinessAuditLog')
     .select('id, created_at')
-    .eq('user_id', businessId)
-    .eq('identity_context_type', 'business')
-    .eq('reply_basis', 'organic_match')
-    .eq('is_deleted', false)
+    .eq('business_user_id', businessId)
+    .eq('action', 'pulse.reply')
+    .eq('metadata->>reply_basis', 'organic_match')
     .gte('created_at', sinceIso)
     .order('created_at', { ascending: true });
 
@@ -252,9 +251,6 @@ async function evaluateReplyEligibility({ post, businessId, businessUsername = n
     const postRef = String(post.place_ref).trim();
     for (const loc of activeLocations) {
       if (loc.place_ref && String(loc.place_ref).trim() === postRef) {
-        return 'place_tag';
-      }
-      if (loc.id && await placeRefs.samePlace(postRef, `loc:${loc.id}`)) {
         return 'place_tag';
       }
     }
@@ -442,17 +438,21 @@ async function createBusinessReply({
       blockService.isBlocked(actorUserId, parentComment.user_id),
     );
   }
-  const blockResults = await Promise.all(blockChecks);
+  // The blocks, why the business may reply and its attachment don't wait on each other: read together, refused in
+  // this order.
+  const [blockResults, replyBasis, validatedAttachment] = await Promise.all([
+    Promise.all(blockChecks),
+    evaluateReplyEligibility({
+      post,
+      businessId,
+      businessUsername: acting.business.username,
+      parentComment,
+    }),
+    validateReplyAttachment(businessId, attachment),
+  ]);
   if (blockResults.some(Boolean)) {
     return { ok: false, status: 403, code: 'USER_BLOCKED', error: "You can't reply to this post." };
   }
-
-  const replyBasis = await evaluateReplyEligibility({
-    post,
-    businessId,
-    businessUsername: acting.business.username,
-    parentComment,
-  });
   if (!replyBasis) {
     return {
       ok: false,
@@ -462,13 +462,13 @@ async function createBusinessReply({
     };
   }
 
-  const validatedAttachment = await validateReplyAttachment(businessId, attachment);
   if (!validatedAttachment.ok) return validatedAttachment;
 
   const commentId = deterministicBusinessCommentId(post.id, businessId, clientRequestId);
   const weeklyLimit = getWeeklyReplyLimit();
 
-  // Atomic advisory-locked insert (enforces 1 top-level, 4 total, and rolling 7-day organic_match cap).
+  // Atomic advisory-locked insert (enforces 1 top-level, 4 total, and rolling 7-day organic_match cap). It writes the
+  // reply's `pulse.reply` audit line and answers with the saved row.
   const { data: rpcResult, error: rpcError } = await supabaseAdmin.rpc('insert_business_post_comment', {
     p_comment_id: commentId,
     p_post_id: post.id,
@@ -518,15 +518,9 @@ async function createBusinessReply({
     return { ok: false, status: 500, code, error: 'Failed to create reply.' };
   }
 
-  const insertedId = rpcResult.comment_id || commentId;
-  const { data: saved, error: readErr } = await supabaseAdmin
-    .from('PostComment')
-    .select('*')
-    .eq('id', insertedId)
-    .maybeSingle();
-
-  if (readErr || !saved) {
-    logger.error('businessPulseReplies.read_after_insert_failed', { error: readErr?.message, insertedId, postId: post.id });
+  const saved = rpcResult.comment;
+  if (!saved?.id) {
+    logger.error('businessPulseReplies.no_row_after_insert', { insertedId: rpcResult.comment_id || commentId, postId: post.id });
     return { ok: false, status: 500, code: 'COMMENT_CREATE_FAILED', error: 'Failed to load created reply.' };
   }
 
@@ -547,20 +541,6 @@ async function createBusinessReply({
     }
     return { ok: true, idempotent: true, comment: saved, business: acting.business, replyBasis: saved.reply_basis || replyBasis };
   }
-
-  await audit({
-    businessUserId: businessId,
-    actorUserId,
-    action: 'pulse.reply',
-    targetType: 'PostComment',
-    targetId: saved.id,
-    metadata: {
-      post_id: post.id,
-      reply_basis: replyBasis,
-      parent_comment_id: parentComment?.id || null,
-      attachment_type: validatedAttachment.value?.type || null,
-    },
-  });
 
   return { ok: true, idempotent: false, comment: saved, business: acting.business, replyBasis };
 }
@@ -613,7 +593,7 @@ async function prepareBusinessCommentHydration(comments, { postId, viewerUserId 
       ? supabaseAdmin.from('Post').select('id, title, event_date, event_end_date').in('id', [...new Set(planIds)])
       : Promise.resolve({ data: [] }),
     eventTypeIds.length
-      ? supabaseAdmin.from('EventType').select('id, owner_id, name, slug, price_cents, default_duration, is_active, visibility').in('id', [...new Set(eventTypeIds)])
+      ? supabaseAdmin.from('EventType').select('id, owner_id, name, slug, price_cents, default_duration, is_active, visibility, page:page_id (slug, is_live)').in('id', [...new Set(eventTypeIds)])
       : Promise.resolve({ data: [] }),
     viewerUserId
       ? getBusinessIdsWithPermissions(viewerUserId, ['pulse.reply']).catch(() => [])
@@ -711,7 +691,9 @@ function hydrateBusinessAttachment(rawAttachment, business, ctx) {
       label: et ? `Book ${et.name}` : 'Book appointment',
       sublabel: active ? `${et.default_duration} min · ${business.name}` : 'Booking unavailable',
       status: active ? 'active' : 'ended',
-      href: active && bizHref ? `${bizHref}?book=${encodeURIComponent(et.slug || et.id)}` : null,
+      // Its own booking page (/book/:page/:type) while that page is live; the business's page otherwise.
+      href: !active ? null : et.page?.is_live && et.page.slug && et.slug
+        ? `/book/${encodeURIComponent(et.page.slug)}/${encodeURIComponent(et.slug)}` : bizHref,
     };
   }
 

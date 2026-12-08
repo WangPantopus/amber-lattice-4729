@@ -7,7 +7,9 @@
 --   PostComment.reply_basis     why the business was eligible ('mention' | 'place_tag' | 'organic_match' | 'thread_followup')
 --   PostComment.attachment      optional validated single action chip reference (hydrated server-side on read)
 --   Post.place_ref              canonical venue key (osm:node/123) linking posts & Moments to BusinessLocation.place_ref
---   insert_business_post_comment         atomic advisory-locked business reply insert (1 top-level, ≤4 total, ≤5/7d unsolicited)
+--   insert_business_post_comment         atomic advisory-locked business reply insert (1 top-level, ≤4 total, ≤5/7d unsolicited);
+--                                        it writes the reply's `pulse.reply` audit line, and the 7-day count is of those
+--                                        lines, so a reply taken down afterwards still counts
 --   enforce_business_moment_daily_cap    atomic advisory-locked 2/location/24h cap for business-authored Moments only
 --
 -- Deploy this migration before the backend that reads or writes these columns.
@@ -43,12 +45,6 @@ ALTER TABLE public."PostComment"
 ALTER TABLE public."PostComment"
   ADD CONSTRAINT post_comment_reply_basis_check
   CHECK (reply_basis IS NULL OR reply_basis IN ('mention', 'place_tag', 'organic_match', 'thread_followup'));
-
-CREATE INDEX IF NOT EXISTS idx_post_comment_business_weekly
-  ON public."PostComment" (user_id, created_at DESC)
-  WHERE identity_context_type = 'business'
-    AND reply_basis = 'organic_match'
-    AND is_deleted = false;
 
 CREATE INDEX IF NOT EXISTS idx_post_comment_business_post
   ON public."PostComment" (post_id, user_id)
@@ -106,7 +102,7 @@ DECLARE
   v_post_count integer := 0;
   v_weekly_used integer := 0;
   v_oldest timestamptz := NULL;
-  v_inserted_id uuid := NULL;
+  v_row public."PostComment"%ROWTYPE;
   v_limit integer := GREATEST(COALESCE(p_weekly_limit, 5), 0);
 BEGIN
   IF p_post_id IS NULL OR p_business_id IS NULL OR p_actor_user_id IS NULL OR p_reply_basis IS NULL THEN
@@ -122,8 +118,11 @@ BEGIN
   END IF;
 
   -- Idempotent retry check: let the route verify payload equality on the existing row.
-  IF p_comment_id IS NOT NULL AND EXISTS (SELECT 1 FROM public."PostComment" WHERE id = p_comment_id) THEN
-    RETURN jsonb_build_object('ok', true, 'idempotent', true, 'comment_id', p_comment_id);
+  IF p_comment_id IS NOT NULL THEN
+    SELECT * INTO v_row FROM public."PostComment" WHERE id = p_comment_id;
+    IF FOUND THEN
+      RETURN jsonb_build_object('ok', true, 'idempotent', true, 'comment_id', v_row.id, 'comment', to_jsonb(v_row));
+    END IF;
   END IF;
 
   -- Per-post caps: max 1 top-level reply, max 4 total comments (1 top-level + 3 follow-ups).
@@ -151,15 +150,15 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'BUSINESS_THREAD_CAP', 'used', v_post_count, 'limit', 4);
   END IF;
 
-  -- Rolling 7-day unsolicited category-match cap (mentions, place tags & follow-ups are uncapped).
+  -- Rolling 7-day unsolicited category-match cap (mentions, place tags & follow-ups are uncapped). Counted from the
+  -- audit lines written below, one per reply sent: taking a reply down gives none back (its neighbor was already told).
   IF p_reply_basis = 'organic_match' THEN
     SELECT count(*)::integer, min(created_at)
     INTO v_weekly_used, v_oldest
-    FROM public."PostComment"
-    WHERE user_id = p_business_id
-      AND identity_context_type = 'business'
-      AND reply_basis = 'organic_match'
-      AND is_deleted = false
+    FROM public."BusinessAuditLog"
+    WHERE business_user_id = p_business_id
+      AND action = 'pulse.reply'
+      AND metadata->>'reply_basis' = 'organic_match'
       AND created_at >= clock_timestamp() - interval '7 days';
 
     IF v_weekly_used >= v_limit THEN
@@ -181,9 +180,18 @@ BEGIN
     p_post_id, p_business_id, p_comment, p_parent_comment_id,
     'business', p_business_id, p_actor_user_id, p_reply_basis, p_attachment
   )
-  RETURNING id INTO v_inserted_id;
+  RETURNING * INTO v_row;
 
-  RETURN jsonb_build_object('ok', true, 'idempotent', false, 'comment_id', v_inserted_id);
+  -- The audit line, in the same transaction as the reply it counts.
+  INSERT INTO public."BusinessAuditLog" (business_user_id, actor_user_id, action, target_type, target_id, metadata)
+  VALUES (p_business_id, p_actor_user_id, 'pulse.reply', 'PostComment', v_row.id, jsonb_build_object(
+    'post_id', p_post_id,
+    'reply_basis', p_reply_basis,
+    'parent_comment_id', p_parent_comment_id,
+    'attachment_type', p_attachment->>'type'
+  ));
+
+  RETURN jsonb_build_object('ok', true, 'idempotent', false, 'comment_id', v_row.id, 'comment', to_jsonb(v_row));
 END;
 $$;
 
@@ -193,7 +201,7 @@ GRANT EXECUTE ON FUNCTION public.insert_business_post_comment(uuid, uuid, uuid, 
   TO service_role;
 
 COMMENT ON FUNCTION public.insert_business_post_comment(uuid, uuid, uuid, uuid, text, uuid, text, jsonb, integer) IS
-  'Wave B: atomically enforces business Pulse reply per-post and rolling 7-day organic_match caps under advisory locks.';
+  'Wave B: atomically enforces business Pulse reply per-post and rolling 7-day organic_match caps under advisory locks, and writes the reply''s audit line.';
 
 -- ── 5. Atomic 2/location/24h cap trigger for business-authored Moments only ──
 -- Regular users pinning their own Moments to a business location never hit this trigger (post_as != 'business').
@@ -230,6 +238,8 @@ BEGIN
     FROM public."Post"
     WHERE is_story = true
       AND post_as = 'business'::public.post_as_type
+      -- A location is one business's: naming it lets idx_post_business_moment_cap find its last day.
+      AND business_author_id = NEW.business_author_id
       -- One its team deleted doesn't count; one that ended does (the 6-hour ones are archived within the day).
       AND archive_reason IS DISTINCT FROM 'manual'::public.archive_reason
       AND (post_metadata->'moment'->'business'->>'location_id') = v_loc_id

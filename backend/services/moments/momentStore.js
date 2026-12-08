@@ -46,6 +46,7 @@ const momentWeather = require('./momentWeather');
 const businessMoments = require('./businessMoments');
 const placeRefs = require('../placeRefs');
 const { getBusinessIdsWithPermissions } = require('../../utils/businessPermissions');
+const { GeoCache } = require('../../utils/geoCache');
 const momentStamps = require('./momentStamps');
 const momentGuess = require('./momentGuess');
 const playItems = require('../pulse/play');
@@ -269,8 +270,27 @@ function isOwn(row, viewerId) {
   return Boolean(row) && (row.user_id === viewerId || row[OWN] === String(viewerId));
 }
 
+// Most people are on no business's team, and every map or list with a Business Moment in it asked again. "On none" is
+// kept a short while; someone on a team is always asked about, so leaving one is never answered from here.
+const NO_TEAM_TTL_MS = 30 * 1000;
+const onNoTeam = new GeoCache(5000);
+
+/** The businesses `viewerId` may post Moments for. `fresh`: asked again whatever is kept (before a change or a delete). */
+async function managedBusinessIds(viewerId, { fresh = false } = {}) {
+  const key = String(viewerId);
+  if (!fresh && onNoTeam.get(key)) return [];
+  try {
+    const ids = await getBusinessIdsWithPermissions(viewerId, ['moments.post']);
+    if (ids.length) onNoTeam.delete(key);
+    else onNoTeam.set(key, true, NO_TEAM_TTL_MS);
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
 /** Marks the made-up-name and Business Moments among `rows` that `viewerId` owns or manages. */
-async function markOwn(rows, viewerId) {
+async function markOwn(rows, viewerId, { fresh = false } = {}) {
   if (!viewerId || !Array.isArray(rows) || !rows.length) return rows;
   const pendingPen = rows.filter((row) => penName.isPenNameRow(row) && row[OWN] === undefined);
   const pendingBiz = rows.filter((row) => businessMoments.isBusinessMomentRow(row) && row[OWN] === undefined);
@@ -278,7 +298,7 @@ async function markOwn(rows, viewerId) {
 
   const [minePen, managedBizIds] = await Promise.all([
     pendingPen.length ? penName.owner.mine(viewerId, 'post', pendingPen.map((row) => row.id)) : new Set(),
-    pendingBiz.length ? getBusinessIdsWithPermissions(viewerId, ['moments.post']).catch(() => []) : [],
+    pendingBiz.length ? managedBusinessIds(viewerId, { fresh }) : [],
   ]);
 
   for (const row of pendingPen) row[OWN] = minePen.has(String(row.id)) ? String(viewerId) : null;
@@ -1421,7 +1441,7 @@ async function ownUnderPenName(userId) {
 async function ownMoment(id, viewerId) {
   const row = await loadMoment(id);
   if (!row) return null;
-  await markOwn([row], viewerId);
+  await markOwn([row], viewerId, { fresh: true });
   return isOwn(row, viewerId) ? row : null;
 }
 
@@ -1913,7 +1933,7 @@ async function deleteMoment(row) {
 }
 
 module.exports = {
-  KINDS, HOURS, MAX_HOURS, LONG_MAX_HOURS, validHours, storedHours, answeredEnd, BACKGROUNDS, AUDIENCES, DAILY_LIMIT, MAX_PARTS, HOUR_MS, MOMENT_SELECT,
+  KINDS, HOURS, MAX_HOURS, LONG_MAX_HOURS, validHours, storedHours, answeredEnd, BACKGROUNDS, AUDIENCES, DAILY_LIMIT, MAX_PARTS, PARTS_WINDOW_MS, HOUR_MS, MOMENT_SELECT,
   fail, meta, hasEnded, momentState, isScheduled, isPublished, sealedFor, shownAt, displayedPoint, viewerContext, canSee, loadAuthors, loadMoment,
   serializeMoments, reportedIds, openMoment, openMomentSignedOut, openMoments, mapRings, unplacedRings, peopleRings, MAX_PEOPLE, connectionIds, unseenPeople, wentLiveAt, ownMoments, viewersOf,
   EDIT_WINDOW_MS, editableUntil,
