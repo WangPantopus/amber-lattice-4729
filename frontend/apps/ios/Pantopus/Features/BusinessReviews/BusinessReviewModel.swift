@@ -53,17 +53,32 @@ final class BusinessReviewModel: Identifiable {
 
     let businessName: String
     let ask: EligibleReviewDTO
-    var rating: Int
-    var comment = ""
+    var rating: Int {
+        didSet { keep() }
+    }
+
+    var comment: String {
+        didSet { keep() }
+    }
+
     private(set) var isPosting = false
     private(set) var error: String?
     private let api: APIClient
+    /// Written and not posted yet, by what it is about: closing the sheet loses nothing.
+    private static var kept: [String: (rating: Int, comment: String)] = [:]
 
+    /// `rating` is the star tapped to get here, if one was.
     init(ask: EligibleReviewDTO, businessName: String, rating: Int = 0, api: APIClient = .shared) {
         self.ask = ask
         self.businessName = businessName
-        self.rating = rating
         self.api = api
+        let before = Self.kept[ask.id]
+        self.rating = rating > 0 ? rating : before?.rating ?? 0
+        comment = before?.comment ?? ""
+    }
+
+    private func keep() {
+        Self.kept[ask.id] = (rating, comment)
     }
 
     var title: String {
@@ -83,6 +98,7 @@ final class BusinessReviewModel: Identifiable {
                 comment: words.isEmpty ? nil : String(words.prefix(2000))
             )
             let answer: BusinessReviewPostedResponse = try await api.request(ReviewsEndpoints.createForBusiness(body))
+            Self.kept[ask.id] = nil
             return .posted(answer)
         } catch {
             let message = MoneyErrorBody.message(for: error, fallback: "Couldn't post your review. Try again.")
