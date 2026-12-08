@@ -26,6 +26,7 @@ const { hostBookingLink } = require('../services/scheduling/bookingNotifyService
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
+const invoicePayments = require('../services/businessMoney/invoicePayments');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
@@ -1282,10 +1283,19 @@ const invoiceSendSchema = Joi.object({
   owner_id: Joi.string(),
   client_request_id: Joi.string().uuid(),
 });
+/** Why an invoice can't be announced to its customer again, or null: only one sent to them by name that they still owe. */
+function whyNotSendable(invoice) {
+  if (invoice.status === 'paid') return 'This invoice is already paid.';
+  if (invoice.status === 'void') return invoice.paid_at ? 'This invoice was refunded.' : 'This invoice was cancelled.';
+  if (invoicePayments.wayOf(invoice) !== 'invoice') return 'This one is paid from its link. Copy the link and share that instead.';
+  return ['sent', 'viewed', 'overdue'].includes(invoice.status) ? null : "This invoice can't be sent.";
+}
 router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('finance.manage'), asyncHandler(async (req, res) => {
   const { data: inv } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
   // A check at a plan (B5) is never sent as an invoice (it would deliver a bill to Mail).
   if (!inv || inv.business_user_id !== req.scheduling.ownerId || inv.plan_post_id) return res.status(404).json({ error: 'NOT_FOUND' });
+  const why = whyNotSendable(inv);
+  if (why) return res.status(409).json({ error: 'INVOICE_NOT_SENDABLE', message: why });
   // Same rule as creating the invoice: someone who has blocked the business
   // (or whom it has blocked) can't be sent it, and a failed check refuses.
   if (inv.recipient_user_id) {
