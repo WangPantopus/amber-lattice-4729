@@ -351,7 +351,8 @@ private struct InviteBusinessLink: View {
 
     var body: some View {
         if let url = InviteLinks.businessInviteUrl(name: name) {
-            ShareLink(item: url, message: Text(InviteLinks.businessInviteMessage)) {
+            // One text, so Copy and apps that take a single item keep the link.
+            ShareLink(item: "\(InviteLinks.businessInviteMessage) \(url.absoluteString)") {
                 Text("Is it a business? Invite them")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.business)
