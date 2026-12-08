@@ -145,10 +145,9 @@ struct ReinventedPulseView: View {
         .alert(linkNote ?? "", isPresented: Binding(get: { linkNote != nil }, set: { if !$0 { linkNote = nil } })) {
             Button("OK", role: .cancel) {}
         }
-        // The Studio closed (`ReinventedStudioCover`, on the Pulse tab's root): refresh list and map.
+        // The Studio closed (`ReinventedStudioCover`, on the Pulse tab's root): what it posted may be in the list.
         .onChange(of: ReinventedStudioPresenter.shared.closings) { _, _ in
-            map.reread()
-            Task { await model.refresh(forgettingKept: true) }
+            Task { await model.refresh() }
         }
         // Post was chosen (a long press on +, or "Post · stays" in the Studio): today's composer, on the Pulse stack.
         .onChange(of: ReinventedCreateSwitch.shared.postOpenings) { _, _ in

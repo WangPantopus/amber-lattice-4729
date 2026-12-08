@@ -3,6 +3,7 @@
 // Co-located pins at one spot (e.g., multiple Posts sharing an approximate-area cell or a venue): lists every item
 // in the stack so tapping a cluster that can't split by zooming opens all of them, never just the lead.
 
+import { useEffect } from 'react';
 import { Play, X } from 'lucide-react';
 import { colors } from '@/components/moments/momentState';
 import { ticketWhen } from './listApi';
@@ -29,6 +30,11 @@ function pinThumb(pin: Pin): { src: string | null; bg: string | null; initials: 
   }
   if (pin.type === 'kept' || pin.type === 'explore') {
     const m = pin.moment;
+    if (pin.type === 'kept' && pin.others) {
+      if (pin.preview?.thumb_url) return { src: pin.preview.thumb_url, bg: null, initials: m.author?.initials || '' };
+      if (pin.preview?.kind === 'text') return { src: null, bg: colors[pin.preview.background || 'teal'], initials: '' };
+      return { src: m.author?.avatar_url || null, bg: null, initials: m.author?.initials || '' };
+    }
     const src = (pin.type === 'kept' ? pin.preview?.thumb_url : null) || (m.kind === 'video' ? m.poster_url : m.media_url) || null;
     if (src) return { src, bg: null, initials: m.author?.initials || '' };
     if (m.kind === 'text') return { src: null, bg: colors[m.background || 'teal'], initials: '' };
@@ -106,8 +112,23 @@ export default function SpotStack({
   onSelect(pin: Pin): void;
   onClose(): void;
 }) {
+  useEffect(() => {
+    if (framed) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [framed, onClose]);
+
   return (
-    <div className={framed ? 'rp-spot rp-spot-framed' : 'rp-spot-overlay'} role={framed ? undefined : 'dialog'} aria-modal={framed ? undefined : 'true'} aria-label="At this spot">
+    <div
+      className={framed ? 'rp-spot rp-spot-framed' : 'rp-spot-overlay'}
+      role={framed ? undefined : 'dialog'}
+      aria-modal={framed ? undefined : 'true'}
+      aria-label="At this spot"
+      onClick={framed ? undefined : (e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
       <div className={framed ? 'rp-spot-inner' : 'rp-spot-sheet'}>
         <div className="rp-spot-head">
           <div>
@@ -133,7 +154,10 @@ export default function SpotStack({
             return (
               <li key={pin.key}>
                 <button type="button" className="rp-spot-row" onClick={() => onSelect(pin)}>
-                  <span className="rp-spot-thumb" style={thumb.bg ? { background: thumb.bg } : undefined}>
+                  <span
+                    className="rp-spot-thumb"
+                    style={thumb.bg ? { background: thumb.bg, color: '#fff' } : undefined}
+                  >
                     {thumb.src ? (
                       // eslint-disable-next-line @next/next/no-img-element -- dynamic signed media or avatar thumbnail
                       <img src={thumb.src} alt="" decoding="async" />

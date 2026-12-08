@@ -67,6 +67,8 @@ final class ReinventedMapModel {
         didSet { if spotlightId != oldValue { regroup() } }
     }
 
+    @ObservationIgnored var spotlightTask: Task<Void, Never>?
+
     /// PHASE-6 L: the pins as drawn, those that overlap at this zoom as one group, worked out when the map rests.
     private(set) var groups: [ReinventedPinGroup] = []
     /// The groups whose pins draw their pictures: the 40 nearest the map's middle; the rest show faces.
@@ -168,21 +170,32 @@ final class ReinventedMapModel {
         reading = Task { [weak self] in await self?.read() }
     }
 
-    /// Reads the box again (a kept Moment deleted for good, or a new Moment/Post published).
-    func reread() {
+    /// Reads the box again (or `overrideRegion` when prefetching a flight destination).
+    func reread(in overrideRegion: MKCoordinateRegion? = nil) {
         reading?.cancel()
-        reading = Task { [weak self] in await self?.read() }
+        reading = Task { [weak self] in await self?.read(in: overrideRegion) }
     }
 
-    /// Reads the box again and waits for the answer before clearing an optimistic posting ring.
-    func rereadAndAwait() async {
+    /// Reads the box again (or `overrideRegion` during a flight) and waits for the answer before clearing a posting ring.
+    func rereadAndAwait(in overrideRegion: MKCoordinateRegion? = nil) async {
         reading?.cancel()
         let task = Task { [weak self] in
             guard let self else { return }
-            await read()
+            await read(in: overrideRegion)
         }
         reading = task
         await task.value
+    }
+
+    /// Switches off forward-only times (`tonight`/`weekend`) without launching a separate read (caller reads once).
+    func ensureShowingNow() {
+        guard time == "tonight" || time == "weekend" else { return }
+        time = Self.defaultTime
+        keep(time: Self.defaultTime, persist: false)
+    }
+
+    func containsMoment(_ momentId: String) -> Bool {
+        items.contains { $0.matches(spotlight: momentId) }
     }
 
     /// The filters changed: the map reads again with them.
@@ -226,10 +239,10 @@ final class ReinventedMapModel {
         if MapGlobe.widest(target.span) <= MapGlobe.leaveSpan { globe.coverLanding(in: seconds) }
     }
 
-    private func read() async {
-        guard let region else { return }
+    private func read(in overrideRegion: MKCoordinateRegion? = nil) async {
+        guard let targetRegion = overrideRegion ?? region else { return }
         // Held inside the world (`ReinventedMapBox`): out at the globe, the server answers it.
-        let box = ReinventedMapBox(region)
+        let box = ReinventedMapBox(targetRegion)
         if atlas { return await readAtlas(box) }
         let endpoint = ReinventedEndpoints.map(
             south: box.south,
@@ -249,13 +262,13 @@ final class ReinventedMapModel {
             let read = await Task.detached(priority: .userInitiated) {
                 try? JSONDecoder().decode(ReinventedMapResponse.self, from: data)
             }.value
-            guard !Task.isCancelled, let read, let map = answer(read, in: region) else { return }
+            guard !Task.isCancelled, let read, let map = answer(read, in: targetRegion) else { return }
             readAgain = false
             items = map.rings.filter { !$0.noLocation }.map(Item.ring) + map.marks.map(Item.mark)
                 + map.kept.map(Item.kept) + map.tickets.map(Item.ticket)
             regroup()
             MomentsGuessSpots.shared.spots = map.guessSpots
-            ReinventedLivingMap.shared.answered(floats: map.floats, region: region, time: time) // phase 4: floating, sun, beams
+            ReinventedLivingMap.shared.answered(floats: map.floats, region: targetRegion, time: time) // phase 4: floating, sun, beams
         case 404:
             ReinventedServer.shared.markBehind()
         case 403:
@@ -361,7 +374,11 @@ struct ReinventedPulseMap: View {
                 }
             }
             if !model.atlas {
-                ForEach(uploads.postings.filter { !$0.noLocation && uploads.showsPin($0) }) { posting in
+                ForEach(
+                    uploads.postings.filter {
+                        !$0.noLocation && uploads.showsPin($0) && !($0.phase == .live && $0.momentId.map(model.containsMoment) == true)
+                    }
+                ) { posting in
                     Annotation(
                         "",
                         coordinate: CLLocationCoordinate2D(latitude: posting.latitude, longitude: posting.longitude),

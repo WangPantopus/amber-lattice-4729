@@ -258,7 +258,7 @@ export default function Studio({
    */
   startWith?: FeedComposerDraft | null;
   onClose(): void;
-  onDone(msg: string, posted?: Moment | null): void;
+  onDone(msg: string, posted?: Pick<Moment, 'id' | 'state' | 'latitude' | 'longitude' | 'no_location'> | null): void;
   /** The server said the switch is off for this person (CONTRACT §1): today's composer takes over with these words. */
   onSwitchedOff?(words: MomentChatDraft): void;
   /** Adding a frame to a Retake (CONTRACT 8e): its first picture shows as a ghost to line up with. */
@@ -1316,7 +1316,14 @@ export default function Studio({
       setBoardPrompt('');
       setBusy('');
       setError(said + (step ? ` Review step ${step.index + 1}.` : ' Review the next item.'));
-    } else onDone(said, result[result.length - 1] ?? null);
+    } else {
+      const picked =
+        result.find((m) => m.state === 'checking' && !m.no_location) ??
+        result.find((m) => m.state === 'live' && !m.no_location) ??
+        result[result.length - 1] ??
+        null;
+      onDone(said, picked);
+    }
   }
   /**
    * The picture as it goes up, as the author composed it on the first screen (PHASE-5 A, CONTRACT 10c). A photo left as
@@ -1566,6 +1573,7 @@ export default function Studio({
     setBusy('Preparing…');
     setError('');
     let posted = false;
+    let postedTarget: Pick<Moment, 'id' | 'state' | 'latitude' | 'longitude' | 'no_location'> | null = null;
     try {
       if (!postUpId.current && eyesOnOffered && eyesOn && !eyesOnPlaced) throw new Error('Pick the place you’re asking about.');
       let photo: File | null = null;
@@ -1663,6 +1671,8 @@ export default function Studio({
       };
       // Up already, with only its photo to add: the post isn't asked for again, the photo goes to it.
       let id = postUpId.current;
+      let postedLat: number | null = typeof body.latitude === 'number' ? body.latitude : null;
+      let postedLng: number | null = typeof body.longitude === 'number' ? body.longitude : null;
       if (!id) {
         setBusy('Posting…');
         const res = await postsApi.createPost(await withFreshFix(body));
@@ -1671,6 +1681,11 @@ export default function Studio({
         const made = res.post?.id;
         if (typeof made !== 'string' || !made.trim()) throw new Error('Post could not be confirmed. Try again.');
         id = made;
+        const created = res.post as (typeof res.post & { effective_latitude?: number | null; effective_longitude?: number | null }) | undefined;
+        if (typeof created?.effective_latitude === 'number') postedLat = created.effective_latitude;
+        else if (typeof res.post?.latitude === 'number') postedLat = res.post.latitude;
+        if (typeof created?.effective_longitude === 'number') postedLng = created.effective_longitude;
+        else if (typeof res.post?.longitude === 'number') postedLng = res.post.longitude;
       }
       if (photo) {
         setBusy('Adding the photo…');
@@ -1692,6 +1707,7 @@ export default function Studio({
       void client.invalidateQueries({ queryKey: ['posts', 'mine'], refetchType: 'none' });
       void client.invalidateQueries({ queryKey: ['feed'], refetchType: 'none' });
       void client.invalidateQueries({ queryKey: ['reinvented'] });
+      postedTarget = { id, state: 'live', latitude: postedLat, longitude: postedLng, no_location: Boolean(noPlace) };
     } catch (e) {
       if (isSwitchedOff(e)) {
         postRequest.current = null;
@@ -1703,7 +1719,7 @@ export default function Studio({
       submitting.current = false;
       handle.current = null;
     }
-    if (posted) onDone(`${kindName(postType)} posted to Pulse.`);
+    if (posted) onDone(`${kindName(postType)} posted to Pulse.`, postedTarget);
   }
   // "Write it with AI" (today's composer card, in the Studio; StudioWriteWithAI.tsx): the caption, a text card's words,
   // or a post's words and details. The place it may name is never a street address: the venue picked, where it was

@@ -280,8 +280,8 @@ export default function ReinventedPulse() {
     spotlightAndFrame.current = (id, latitude, longitude) => {
       if (id) setSpotlight(id);
       if (time === 'tonight' || time === 'weekend') setTimeRaw(DEFAULT_TIME);
-      if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
       if (view === 'atlas') setView('pulse');
+      if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
       if (reach === 'explore') changeReach('around');
       const { box: curBox, openBox: curOpen } = boxNow.current;
       const inside =
@@ -306,26 +306,41 @@ export default function ReinventedPulse() {
   useEffect(() => {
     if (!checkingPin) return undefined;
     let active = true;
+    let timer: number | undefined;
     const controller = new AbortController();
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => {
+        timer = window.setTimeout(resolve, ms);
+      });
     const poll = async () => {
       for (let attempt = 0; attempt < 30 && active; attempt += 1) {
-        await new Promise((r) => window.setTimeout(r, 2000));
+        await wait(2000);
         if (!active) return;
         try {
           const res = await api.moments.read(checkingPin.id, controller.signal);
           if (!active) return;
           const m = res.moment;
           if (m.state === 'checking') continue;
-          setCheckingPin(null);
-          void client.invalidateQueries({ queryKey: ['reinvented'] });
           if (m.state === 'live') {
             setToast('Your Moment is live.');
             spotlightAndFrame.current(m.id, m.latitude ?? checkingPin.latitude, m.longitude ?? checkingPin.longitude);
-          } else if (m.state === 'held') {
-            setToast('Your Moment is waiting for a quick review before it shows.');
+            await client.invalidateQueries({ queryKey: ['reinvented'], refetchType: 'active' });
+          } else {
+            void client.invalidateQueries({ queryKey: ['reinvented'] });
+            if (m.state === 'held') {
+              setToast('Your Moment is waiting for a quick review before it shows.');
+            }
           }
+          if (active) setCheckingPin(null);
           return;
-        } catch {
+        } catch (err) {
+          const status = (err as { status?: number; statusCode?: number; response?: { status?: number } })?.status
+            ?? (err as { statusCode?: number })?.statusCode
+            ?? (err as { response?: { status?: number } })?.response?.status;
+          if (status === 404 || status === 410) {
+            if (active) setCheckingPin(null);
+            return;
+          }
           // Transient error: keep polling until the 60s cap.
         }
       }
@@ -334,11 +349,12 @@ export default function ReinventedPulse() {
     void poll();
     return () => {
       active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
       controller.abort();
     };
   }, [checkingPin, client]);
   const onMomentPosted = useCallback(
-    (msg: string, posted?: Moment | null) => {
+    (msg: string, posted?: Pick<Moment, 'id' | 'state' | 'latitude' | 'longitude' | 'no_location'> | null) => {
       setToast(msg);
       void client.invalidateQueries({ queryKey: ['reinvented'] });
       if (!posted || posted.no_location) return;
@@ -2626,7 +2642,7 @@ export default function ReinventedPulse() {
             pins={spotPins}
             now={now}
             framed={floating}
-            momentRunCount={spotPins.flatMap((p) => runOf(p)?.ids ?? []).length}
+            momentRunCount={new Set(spotPins.flatMap((p) => runOf(p)?.ids ?? [])).size}
             onWatchMoments={() => {
               const ids = [...new Set(spotPins.flatMap((p) => runOf(p)?.ids ?? []))];
               const firstRun = spotPins.map(runOf).find(Boolean);

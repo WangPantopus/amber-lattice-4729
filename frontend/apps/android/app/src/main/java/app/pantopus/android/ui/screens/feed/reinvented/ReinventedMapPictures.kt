@@ -33,7 +33,7 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import com.google.android.gms.maps.Projection
 import com.google.android.gms.maps.model.LatLng
 import java.time.Instant
-import kotlin.math.hypot
+import kotlin.math.floor
 
 /*
  * PHASE-6 L (the founder, 2026-11-28: "Yes, picture first"): every pin of the new Pulse map shows the small picture of
@@ -99,17 +99,15 @@ private val PICTURE_TYPES = setOf("image", "photo", "video")
 /** Pins standing as one: [lead] is drawn (spotlighted, then your fresh post, then newest unseen, else newest), [count] says how many. */
 internal data class ReinventedPinGroup(
     val lead: ReinventedMapItem,
+    /** Members already sorted in display order ([lead] first, then your fresh ones, then unseen, then newest). */
     val members: List<ReinventedMapItem>,
     /** Among the [REINVENTED_PICTURE_PINS] nearest the map's middle: its picture loads; else its face. */
     val picture: Boolean,
-    val viewerId: String? = null,
-    val spotlight: String? = null,
 ) {
     val count: Int get() = members.size
 
-    /** The members in the order the group shows them: [lead] first, then your fresh ones, then unseen, then newest. */
-    val inOrder: List<ReinventedMapItem>
-        get() = listOf(lead) + members.filter { it !== lead }.sortedWith(leadOrder(spotlight, viewerId))
+    /** The members in the order the group shows them: already pre-sorted when the group is built. */
+    val inOrder: List<ReinventedMapItem> get() = members
 }
 
 /** True when [item] is the Moment or Post currently spotlighted right after publishing. */
@@ -149,23 +147,29 @@ internal fun ReinventedMapItem.isFreshOwn(
 private const val FRESH_OWN_MS = 15L * 60L * 1000L
 private const val FRESH_CLOCK_SKEW_MS = 60L * 1000L
 
-/** A group's order: spotlighted first, then your fresh post, then the unseen, then the newest (ISO times compare as text). */
-private fun leadOrder(
-    spotlight: String?,
-    viewerId: String?,
-    nowMs: Long = System.currentTimeMillis(),
-): Comparator<ReinventedMapItem> =
-    compareByDescending<ReinventedMapItem> { it.matchesSpotlight(spotlight) }
-        .thenByDescending { it.isFreshOwn(viewerId, nowMs) }
-        .thenByDescending { it.look()?.unseen == true }
-        .thenByDescending { it.look()?.at.orEmpty() }
+/** Precomputed rank key per pin so clustering never re-parses timestamps or rebuilds [ReinventedPinLook] inside comparators. */
+private class PinRank(
+    val spotlight: Boolean,
+    val freshOwn: Boolean,
+    val unseen: Boolean,
+    val at: String,
+) : Comparable<PinRank> {
+    override fun compareTo(other: PinRank): Int =
+        when {
+            spotlight != other.spotlight -> if (spotlight) -1 else 1
+            freshOwn != other.freshOwn -> if (freshOwn) -1 else 1
+            unseen != other.unseen -> if (unseen) -1 else 1
+            else -> other.at.compareTo(at)
+        }
+}
 
 /** Pictures load for at most this many pins, the nearest the map's middle; faces beyond until the map rests nearer. */
 internal const val REINVENTED_PICTURE_PINS = 40
 
 /**
  * The pins as they stand at rest: each pin, or the pins whose points lie within [radius] pixels of each other, as one
- * group, made from the middle outwards. Heads-ups, plans, the focused pin and a freshly spotlighted pin always stand alone.
+ * group, made from the middle outwards in O(N) via a pixel spatial grid. Heads-ups, plans, the focused pin and a
+ * freshly spotlighted pin always stand alone.
  */
 internal fun reinventedGroups(
     items: List<ReinventedMapItem>,
@@ -176,49 +180,94 @@ internal fun reinventedGroups(
     spotlight: String? = null,
     viewerId: String? = null,
 ): List<ReinventedPinGroup> {
-    val points = items.map { projection.toScreenLocation(LatLng(it.latitude, it.longitude)) }
+    if (items.isEmpty()) return emptyList()
+    val points = Array(items.size) { projection.toScreenLocation(LatLng(items[it].latitude, items[it].longitude)) }
     val nowMs = System.currentTimeMillis()
-    val order = items.indices.sortedBy { hypot((points[it].x - middle.x).toFloat(), (points[it].y - middle.y).toFloat()) }
+    val ranks =
+        Array(items.size) { i ->
+            val item = items[i]
+            val look = item.look()
+            PinRank(
+                spotlight = item.matchesSpotlight(spotlight),
+                freshOwn = item.isFreshOwn(viewerId, nowMs),
+                unseen = look?.unseen == true,
+                at = look?.at.orEmpty(),
+            )
+        }
+    val groupable =
+        BooleanArray(items.size) { i ->
+            val item = items[i]
+            item.id != focused && !ranks[i].spotlight && !item.headsUp && item !is ReinventedMapItem.Ticket
+        }
+    val order =
+        items.indices.sortedBy { i ->
+            val dx = (points[i].x - middle.x).toLong()
+            val dy = (points[i].y - middle.y).toLong()
+            dx * dx + dy * dy
+        }
+    val cell = radius.coerceAtLeast(1f)
+    val radiusSq = radius.toDouble() * radius.toDouble()
+    val grid = buildPixelGrid(order, points, groupable, cell)
     val taken = BooleanArray(items.size)
-
-    // The pins not yet taken that stand within the radius of [seed], taken now.
-    fun near(seed: Int): List<ReinventedMapItem> =
-        order
-            .filter { other ->
-                !taken[other] &&
-                    items[other].groups(focused, spotlight) &&
-                    hypot((points[seed].x - points[other].x).toFloat(), (points[seed].y - points[other].y).toFloat()) < radius
-            }
-            .onEach { taken[it] = true }
-            .map { items[it] }
-    val groups = mutableListOf<ReinventedPinGroup>()
+    val groups = ArrayList<ReinventedPinGroup>(items.size)
     for (seed in order) {
         if (taken[seed]) continue
         taken[seed] = true
-        val members = listOf(items[seed]) + if (items[seed].groups(focused, spotlight)) near(seed) else emptyList()
-        groups +=
-            ReinventedPinGroup(
-                lead = members.lead(spotlight, viewerId, nowMs),
-                members = members,
-                picture = groups.size < REINVENTED_PICTURE_PINS,
-                viewerId = viewerId,
-                spotlight = spotlight,
-            )
+        val memberIndices = mutableListOf(seed)
+        if (groupable[seed]) collectNeighbors(seed, points, grid, taken, cell, radiusSq, memberIndices)
+        if (memberIndices.size > 1) memberIndices.sortWith(compareBy { ranks[it] })
+        val ordered = memberIndices.map { items[it] }
+        groups += ReinventedPinGroup(lead = ordered.first(), members = ordered, picture = groups.size < REINVENTED_PICTURE_PINS)
     }
     return groups
 }
 
-private fun ReinventedMapItem.groups(
-    focused: String?,
-    spotlight: String?,
-): Boolean = id != focused && !matchesSpotlight(spotlight) && !headsUp && this !is ReinventedMapItem.Ticket
+private fun cellKey(
+    cx: Int,
+    cy: Int,
+): Long = (cx.toLong() shl 32) or (cy.toLong() and 0xffffffffL)
 
-/** The spotlighted, fresh own, or newest unseen pin of a group, else the newest (ISO times compare as text). */
-private fun List<ReinventedMapItem>.lead(
-    spotlight: String?,
-    viewerId: String?,
-    nowMs: Long,
-): ReinventedMapItem = minWith(leadOrder(spotlight, viewerId, nowMs))
+private fun buildPixelGrid(
+    order: List<Int>,
+    points: Array<Point>,
+    groupable: BooleanArray,
+    cell: Float,
+): HashMap<Long, MutableList<Int>> {
+    val grid = HashMap<Long, MutableList<Int>>(order.size * 2)
+    for (index in order) {
+        if (!groupable[index]) continue
+        val key = cellKey(floor(points[index].x / cell).toInt(), floor(points[index].y / cell).toInt())
+        grid.getOrPut(key) { mutableListOf() }.add(index)
+    }
+    return grid
+}
+
+private fun collectNeighbors(
+    seed: Int,
+    points: Array<Point>,
+    grid: Map<Long, List<Int>>,
+    taken: BooleanArray,
+    cell: Float,
+    radiusSq: Double,
+    out: MutableList<Int>,
+) {
+    val sx = points[seed].x
+    val sy = points[seed].y
+    val cx = floor(sx / cell).toInt()
+    val cy = floor(sy / cell).toInt()
+    for (offset in 0 until 9) {
+        val bucket = grid[cellKey(cx + offset / 3 - 1, cy + offset % 3 - 1)] ?: continue
+        for (other in bucket) {
+            if (taken[other]) continue
+            val dx = (sx - points[other].x).toDouble()
+            val dy = (sy - points[other].y).toDouble()
+            if (dx * dx + dy * dy < radiusSq) {
+                taken[other] = true
+                out.add(other)
+            }
+        }
+    }
+}
 
 /**
  * A pin wearing its picture: today's ring pin (the picture, the face at the lower left, the seen ring), with the kind's

@@ -1196,7 +1196,7 @@ function pickRingsInBox(ranked, viewerId, balanceBox) {
     }
     if (!added) break;
   }
-  return picked.sort((a, b) => Date.parse(shownAt(b.newest.row)) - Date.parse(shownAt(a.newest.row)));
+  return picked.sort((a, b) => b.newestMs - a.newestMs);
 }
 
 /**
@@ -1208,13 +1208,14 @@ async function ringsOf(viewerId, shown, { keyOf = ringKey, previews = true, bala
   for (const { row, point } of shown) {
     const key = keyOf(row, point);
     if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({ row, point });
+    groups.get(key).push({ row, point, ms: Date.parse(shownAt(row)) || 0 });
   }
   // The newest MAX_RINGS rings (always keeping the viewer's own, and spatially balanced on wide views).
   const ranked = [...groups.entries()].map(([key, members]) => {
-    members.sort((a, b) => Date.parse(shownAt(a.row)) - Date.parse(shownAt(b.row)));
-    return { key, members, newest: members[members.length - 1] };
-  }).sort((a, b) => Date.parse(shownAt(b.newest.row)) - Date.parse(shownAt(a.newest.row)));
+    members.sort((a, b) => a.ms - b.ms);
+    const newest = members[members.length - 1];
+    return { key, members, newest, newestMs: newest.ms };
+  }).sort((a, b) => b.newestMs - a.newestMs);
   const kept = pickRingsInBox(ranked, viewerId, balanceBox);
   const [authors, marks, thumbs, heights] = await Promise.all([
     authorsFor(kept.map(({ newest }) => newest.row)),

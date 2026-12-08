@@ -274,7 +274,14 @@ export default function MomentComposer({
       setIndex((i) => i + 1);
       setBusy('');
       setError(msg + ' Review the next item.');
-    } else onDone(msg, result[result.length - 1] ?? null);
+    } else {
+      const picked =
+        result.find((m) => m.state === 'checking' && !m.no_location) ??
+        result.find((m) => m.state === 'live' && !m.no_location) ??
+        result[result.length - 1] ??
+        null;
+      onDone(msg, picked);
+    }
   }
   async function submit(retry?: Job) {
     if (submitting.current) return;

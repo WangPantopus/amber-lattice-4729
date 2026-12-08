@@ -68,6 +68,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pantopus.android.R
+import app.pantopus.android.data.moments.MomentPosting
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.screens.feed.living.LivingBeamsLayer
@@ -168,12 +169,20 @@ internal fun ReinventedPulseMap(
         if (ready && centered && !state.atlas) LivingBeamsLayer(camera, state.time, light.dark)
         if (ready) ReinventedMapPins(state.drawOrder, highlights, camera, light, onOpen)
         if (ready && !state.atlas && highlights.postings.isNotEmpty()) {
-            ReinventedPostingPinsLayer(
-                postings = highlights.postings,
-                avatarUrl = highlights.avatarUrl,
-                camera = camera,
-                onTap = highlights.onTapPosting,
-            )
+            val activePostings =
+                remember(highlights.postings, state.items) {
+                    highlights.postings.filterNot { posting ->
+                        posting.stage == MomentPosting.Stage.DONE && state.items.any { it.containsMoment(posting.momentId) }
+                    }
+                }
+            if (activePostings.isNotEmpty()) {
+                ReinventedPostingPinsLayer(
+                    postings = activePostings,
+                    avatarUrl = highlights.avatarUrl,
+                    camera = camera,
+                    onTap = highlights.onTapPosting,
+                )
+            }
         }
     }
 }
@@ -346,12 +355,14 @@ private fun ReinventedMapPins(
             )
     }
     // Before the first rest every pin stands alone, faces only beyond the nearest. Spotlighted pin draws last (on top).
-    val rawShown = groups ?: items.mapIndexed { n, item -> ReinventedPinGroup(item, listOf(item), n < REINVENTED_PICTURE_PINS) }
     val shown =
-        if (spotlight == null) {
-            rawShown
-        } else {
-            rawShown.filterNot { it.lead.matchesSpotlight(spotlight) } + rawShown.filter { it.lead.matchesSpotlight(spotlight) }
+        remember(groups, items, spotlight) {
+            val raw = groups ?: items.mapIndexed { n, item -> ReinventedPinGroup(item, listOf(item), n < REINVENTED_PICTURE_PINS) }
+            if (spotlight == null) {
+                raw
+            } else {
+                raw.filterNot { it.lead.matchesSpotlight(spotlight) } + raw.filter { it.lead.matchesSpotlight(spotlight) }
+            }
         }
     val scope = rememberCoroutineScope()
     val tap = { group: ReinventedPinGroup ->

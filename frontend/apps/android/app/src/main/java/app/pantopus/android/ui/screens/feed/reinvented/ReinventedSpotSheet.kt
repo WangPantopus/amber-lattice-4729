@@ -66,6 +66,23 @@ private fun ReinventedMapItem.isPlayableMoment(): Boolean =
         is ReinventedMapItem.Mark, is ReinventedMapItem.Ticket -> false
     }
 
+/** Deduplicated playable Moment count and run count matching [ReinventedWatch.group]. */
+private fun List<ReinventedMapItem>.playableMomentSummary(): Triple<Int, Int, List<ReinventedMapItem>> {
+    val playable = filter { it.isPlayableMoment() }
+    val seenIds = mutableSetOf<String>()
+    var distinctRuns = 0
+    for (item in playable) {
+        val added =
+            when (item) {
+                is ReinventedMapItem.Ring -> item.ring.moments.count { seenIds.add(it.id) }
+                is ReinventedMapItem.Kept -> if (seenIds.add(item.kept.moment.id)) 1 else 0
+                is ReinventedMapItem.Mark, is ReinventedMapItem.Ticket -> 0
+            }
+        if (added > 0) distinctRuns += 1
+    }
+    return Triple(distinctRuns, seenIds.size, playable)
+}
+
 /**
  * "N at this spot": shown when tapping a co-located stack on the map (such as multiple Posts sharing an approximate
  * area cell or a Moment stacked with Posts) that cannot split by zooming further.
@@ -78,7 +95,7 @@ internal fun ReinventedSpotSheet(
     onWatchMoments: (List<ReinventedMapItem>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val playableMoments = items.filter { it.isPlayableMoment() }
+    val (distinctRuns, momentCount, playableMoments) = items.playableMomentSummary()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -101,8 +118,8 @@ internal fun ReinventedSpotSheet(
                 color = PantopusColors.appText,
                 modifier = Modifier.padding(horizontal = Spacing.s5),
             )
-            if (playableMoments.size >= 2) {
-                WatchAllRow(count = playableMoments.size) {
+            if (distinctRuns >= 2) {
+                WatchAllRow(count = momentCount) {
                     onDismiss()
                     onWatchMoments(playableMoments)
                 }
@@ -264,7 +281,7 @@ private fun ReinventedMapItem.spotSummary(): SpotSummary =
             val place = ring.placeLabel?.takeIf { it.isNotBlank() }
             val detail =
                 listOfNotNull(if (count > 1) "$count Moments" else "Live Moment", place).joinToString(" · ")
-            SpotSummary("Moment", who, detail, ring.preview?.thumbUrl)
+            SpotSummary("Moment", who, detail, look()?.preview?.thumbUrl)
         }
         is ReinventedMapItem.Mark -> {
             val post = mark.post

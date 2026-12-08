@@ -3338,7 +3338,7 @@
   background: var(--rp-chip);
   font-size: 13px;
   font-weight: 700;
-  color: #fff;
+  color: var(--rp-ink);
 }
 .rp-spot-thumb img {
   width: 100%;

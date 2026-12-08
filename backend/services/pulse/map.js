@@ -198,21 +198,9 @@ async function filtered(answer, userId, filters) {
   };
 }
 
-/** Deduplicates Place and Connections map posts by id, newest first. */
-function mergePosts(placePosts, connectionPosts) {
-  if (!connectionPosts.length) return placePosts;
-  if (!placePosts.length) return connectionPosts;
-  const byId = new Map();
-  for (const post of placePosts) byId.set(post.id, post);
-  for (const post of connectionPosts) {
-    if (!byId.has(post.id)) byId.set(post.id, post);
-  }
-  return [...byId.values()].sort((a, b) => Date.parse(b.created_at || '') - Date.parse(a.created_at || ''));
-}
-
 /**
  * Balances marks across a 10x10 grid when merged posts exceed MAX_MARKS, so one dense city doesn't hide surrounding
- * towns while Heads-ups and the viewer's own posts are always preserved first.
+ * towns while Heads-ups and the viewer's own posts (including made-up names) are always preserved first.
  */
 function balanceMarks(marks, box, max, userId) {
   if (marks.length <= max) return marks;
@@ -220,8 +208,11 @@ function balanceMarks(marks, box, max, userId) {
   const priority = [];
   const rest = [];
   for (const mark of marks) {
-    if (mark.heads_up || String(mark.post?.user_id || '') === self) priority.push(mark);
-    else rest.push(mark);
+    if (mark.heads_up || mark.post?.viewer_is_author === true || String(mark.post?.user_id || '') === self) {
+      priority.push(mark);
+    } else {
+      rest.push(mark);
+    }
   }
   if (priority.length >= max) return priority.slice(0, max);
   const latSpan = Math.max(box.north - box.south, 1e-6);
@@ -261,39 +252,45 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
     && filtersOf.momentInTime(store.shownAt(row), true, rule);
   // Guess spots are a local game and stay off far-out views; live Moments and posts stay visible across every zoom.
   const wide = box.north - box.south > store.MAX_MAP_SPAN_DEGREES || box.east - box.west > store.MAX_MAP_SPAN_DEGREES;
+  const wantsPosts = !filters?.kinds || filters.kinds.some((name) => list.CHIPS[name]?.posts);
+  const wantsMoments = !forward && (!filters?.kinds || filters.kinds.includes('live')) && !filters?.state;
+  const wantsTickets = (!filters?.kinds || filters.kinds.includes('plans'))
+    && (!filters?.state || filters.state.includes('room'));
+  const connectionsOnly = filters?.shared === 'connections';
   const postOpts = {
-    userId, ...box, limit: MAX_MARKS, ...(forward ? { postType: 'event' } : {}),
+    userId, ...box, limit: MAX_MARKS, allowWide: true,
+    includePlace: !connectionsOnly, includeConnections: true,
+    ...(forward ? { postType: 'event' } : {}),
     ...(!forward && rule.since != null ? { createdAfter: new Date(rule.since - 60000).toISOString() } : {}),
   };
-  const connectionsOnly = filters?.shared === 'connections';
-  const [rings, placePosts, connectionPosts, tickets, spots, heights, float, stamps, kept] = await Promise.all([
-    forward ? [] : store.mapRings(userId, box, { keep: ringKeep, allowWide: true }),
-    // Read at every time: tonight and the weekend show the event posts on then. Only events are read for those: an
-    // event is posted days before it is on, and among the area's newest posts of every kind it was often not there.
-    // Live, Today and This week read from the time's start (a minute early; the time test below is the rule).
-    connectionsOnly ? [] : feedService.getMapFeed({ ...postOpts, surface: 'place', allowWide: true }),
-    // Readable Connections-only posts (and the author's own posts) with a location show on the shared map alongside
-    // Place posts, matching Moments' audience behavior and honoring `shared=connections`.
-    orEmpty(feedService.getMapFeed({ ...postOpts, surface: 'connections' }), 'map_connection_marks'),
-    orEmpty(ticketsFor(user, box, time), 'map_tickets'),
-    // Guess spots are live Moments, like the rings: none on a view of what is still to come (tonight, the weekend).
-    forward || wide ? [] : orEmpty(momentGuess.guessSpotsIn(userId, box), 'map_guess_spots'),
+  const [rings, postFeed, tickets, spots, heights, float, stamps, kept] = await Promise.all([
+    wantsMoments ? store.mapRings(userId, box, { keep: ringKeep, allowWide: true }) : [],
+    // Read Place + readable Connections posts in one shared enrichment pass (skipping when filters exclude posts).
+    wantsPosts ? feedService.getCombinedMapFeed(postOpts) : { posts: [], capped: false },
+    wantsTickets ? orEmpty(ticketsFor(user, box, time), 'map_tickets') : [],
+    // Guess spots are live Moments, like the rings: none on forward times, wide views, or connections-only.
+    wantsMoments && !wide && !connectionsOnly ? orEmpty(momentGuess.guessSpotsIn(userId, box), 'map_guess_spots') : [],
     store.heightsOn(user),
     store.floatOn(user),
     // A post made in the Studio shows its stamps (CONTRACT 6d), read alongside; a failed read only leaves them off.
-    forward ? new Map() : orEmpty(postStudio.stampsInBox(box), 'map_stamps', new Map()),
-    forward ? [] : orEmpty(keptIn(userId, box, rule), 'map_kept'),
+    wantsPosts && !forward ? orEmpty(postStudio.stampsInBox(box), 'map_stamps', new Map()) : new Map(),
+    wantsMoments ? orEmpty(keptIn(userId, box, rule), 'map_kept') : [],
   ]);
-  const posts = mergePosts(placePosts, connectionPosts);
   // Posts within the time (Live: the last 24 hours; Tonight and the weekend: events on then), Heads-ups like any other.
-  const rawMarks = postStudio.withStamps(posts, stamps)
-    .filter((post) => post.latitude != null && post.longitude != null)
-    .filter((post) => filtersOf.postInTime(post, rule))
-    .map(markOf);
-  const marks = balanceMarks(rawMarks, box, MAX_MARKS, userId)
-    // Heads-ups first (drawn on top), then newest first, as the map reads them.
-    .sort((a, b) => Number(b.heads_up) - Number(a.heads_up)
-      || Date.parse(b.post?.created_at || '') - Date.parse(a.post?.created_at || ''));
+  const stamped = postStudio.withStamps(postFeed.posts, stamps);
+  const rawEntries = [];
+  for (const post of stamped) {
+    if (post.latitude == null || post.longitude == null) continue;
+    if (!filtersOf.postInTime(post, rule)) continue;
+    rawEntries.push({ mark: markOf(post), ms: Date.parse(post.created_at || '') || 0 });
+  }
+  rawEntries.sort((a, b) => Number(b.mark.heads_up) - Number(a.mark.heads_up) || b.ms - a.ms);
+  const balanced = balanceMarks(rawEntries.map((e) => e.mark), box, MAX_MARKS, userId);
+  const tsById = new Map(rawEntries.map((e) => [e.mark.id, e.ms]));
+  // Heads-ups first (drawn on top), then newest first, as the map reads them.
+  const marks = balanced.length < rawEntries.length
+    ? balanced.sort((a, b) => Number(b.heads_up) - Number(a.heads_up) || (tsById.get(b.id) || 0) - (tsById.get(a.id) || 0))
+    : balanced;
   const answer = {
     time,
     rings,

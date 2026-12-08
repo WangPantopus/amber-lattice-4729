@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -168,14 +169,20 @@ private fun postingPillLabel(posting: MomentPosting): String =
         else -> "Posting · ${(posting.progress * 100).roundToInt()}%"
     }
 
-/** Displays [ReinventedMapViewModel]'s publishing messages ("Your Moment is live...", or held for review) as a toast. */
+/** Displays Pulse and Moment-publishing toasts and reveals the map when a placed Moment or Post publishes. */
 @Composable
-internal fun ReinventedPostingToastOverlay(mapModel: ReinventedMapViewModel) {
+internal fun ReinventedPostingToastOverlay(
+    viewModel: ReinventedPulseViewModel,
+    mapModel: ReinventedMapViewModel,
+    onRevealMap: () -> Unit = {},
+) {
+    val pulseToast by viewModel.toast.collectAsStateWithLifecycle()
     var message by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(mapModel) {
-        mapModel.postingMessages.collect { message = it }
-    }
+    val reveal by rememberUpdatedState(onRevealMap)
+    LaunchedEffect(mapModel) { mapModel.postingMessages.collect { message = it } }
+    LaunchedEffect(mapModel) { mapModel.publishFocus.collect { reveal() } }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        ReinventedToast(pulseToast, onDismiss = viewModel::dismissToast)
         ReinventedToast(message, onDismiss = { message = null })
     }
 }

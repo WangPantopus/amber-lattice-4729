@@ -37,20 +37,19 @@ extension ReinventedMapModel.Item {
 extension ReinventedMapModel {
     /// Spotlights a newly published Moment or Post above clusters for 20 seconds.
     func spotlight(_ id: String?) {
-        if time == "tonight" || time == "weekend" {
-            pick(time: Self.defaultTime, persist: false)
-        }
         guard let id, !id.isEmpty else { return }
         spotlightId = id
-        Task { [weak self] in
+        spotlightTask?.cancel()
+        spotlightTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(20))
-            guard let self, spotlightId == id else { return }
+            guard !Task.isCancelled, let self, spotlightId == id else { return }
             spotlightId = nil
         }
     }
 
-    /// Flies (and zooms in when zoomed far out) so `coordinate` is comfortably visible in view.
-    func bringIntoView(_ coordinate: CLLocationCoordinate2D, into open: ReinventedMapBox? = nil) {
+    /// Flies (and zooms in when zoomed far out) so `coordinate` is comfortably visible; returns the destination region when flying.
+    @discardableResult
+    func bringIntoView(_ coordinate: CLLocationCoordinate2D, into open: ReinventedMapBox? = nil) -> MKCoordinateRegion? {
         let tooWide: Bool = if let region = shownRegion {
             region.span.latitudeDelta > 0.35 || region.span.longitudeDelta > 0.35
         } else {
@@ -65,7 +64,7 @@ extension ReinventedMapModel {
         } else {
             false
         }
-        guard !visible || tooWide else { return }
+        guard !visible || tooWide else { return nil }
         let span = if let current = shownRegion?.span, !tooWide {
             current
         } else {
@@ -73,7 +72,9 @@ extension ReinventedMapModel {
         }
         let target = MKCoordinateRegion(center: coordinate, span: span)
         let centre = open?.centre(putting: coordinate, in: target) ?? coordinate
-        fly(MKCoordinateRegion(center: centre, span: span))
+        let destination = MKCoordinateRegion(center: centre, span: span)
+        fly(destination)
+        return destination
     }
 }
 
@@ -92,10 +93,10 @@ struct ReinventedMomentPostingHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: uploads.postings.first?.id) { _, _ in
-                guard let first = uploads.postings.first, !first.noLocation else { return }
-                prepareForSpot()
-                map.bringIntoView(CLLocationCoordinate2D(latitude: first.latitude, longitude: first.longitude))
+            .onChange(of: uploads.postings.last?.id) { _, _ in
+                guard let latest = uploads.postings.last, !latest.noLocation else { return }
+                prepareForSpot(rereadIfTimeChanged: true)
+                map.bringIntoView(CLLocationCoordinate2D(latitude: latest.latitude, longitude: latest.longitude))
             }
             .onChange(of: uploads.finished) { _, _ in
                 handleFinished()
@@ -117,10 +118,14 @@ struct ReinventedMomentPostingHost: ViewModifier {
             .animation(.easeOut(duration: 0.25), value: uploads.liveNote ?? uploads.plainNote ?? uploads.notice)
     }
 
-    private func prepareForSpot() {
+    private func prepareForSpot(rereadIfTimeChanged: Bool) {
         firstLook.moved()
-        if map.time == "tonight" || map.time == "weekend" {
-            map.pick(time: ReinventedMapModel.defaultTime, persist: false)
+        if rereadIfTimeChanged {
+            if map.time == "tonight" || map.time == "weekend" {
+                map.pick(time: ReinventedMapModel.defaultTime, persist: false)
+            }
+        } else {
+            map.ensureShowingNow()
         }
         if inAtlas {
             inAtlas = false
@@ -134,9 +139,12 @@ struct ReinventedMomentPostingHost: ViewModifier {
         uploads.liveSpot = nil
         let momentId = uploads.liveMomentId
         uploads.liveMomentId = nil
+        var destination: MKCoordinateRegion?
         if let spot {
-            prepareForSpot()
-            map.bringIntoView(spot)
+            prepareForSpot(rereadIfTimeChanged: false)
+            destination = map.bringIntoView(spot)
+        } else {
+            map.ensureShowingNow()
         }
         if let momentId {
             map.spotlight(momentId)
@@ -145,7 +153,7 @@ struct ReinventedMomentPostingHost: ViewModifier {
             if model.reach == "explore" {
                 await model.pick(reach: "around", miles: model.miles)
             }
-            async let mapDone: Void = map.rereadAndAwait()
+            async let mapDone: Void = map.rereadAndAwait(in: destination)
             async let listDone: Void = model.refresh(forgettingKept: true)
             async let stripDone: Void = strip.read()
             _ = await (mapDone, listDone, stripDone)

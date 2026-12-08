@@ -19,19 +19,65 @@ struct ReinventedSpotSheetModifier: ViewModifier {
     let onWatchMoments: ([MomentRingDTO]) -> Void
     let onPick: (ReinventedMapModel.Item) -> Void
 
+    @State private var pendingPick: ReinventedMapModel.Item?
+    @State private var pendingRun: [MomentRingDTO]?
+
     func body(content: Content) -> some View {
-        content.sheet(item: $spotGroup) { group in
+        content.sheet(item: $spotGroup, onDismiss: performPending) { group in
             ReinventedSpotSheet(
                 group: group,
-                momentRun: ReinventedPinGroup.run(of: group.items) { model.isMine($0) },
-                onWatchMoments: onWatchMoments,
-                onPick: onPick
-            ) {
-                spotGroup = nil
-            }
+                momentRun: Self.playableMoments(in: group.items) { model.isMine($0) },
+                onWatchMoments: { run in
+                    pendingRun = run
+                    spotGroup = nil
+                },
+                onPick: { item in
+                    pendingPick = item
+                    spotGroup = nil
+                },
+                onClose: {
+                    spotGroup = nil
+                }
+            )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+    }
+
+    private func performPending() {
+        if let run = pendingRun {
+            pendingRun = nil
+            onWatchMoments(run)
+        } else if let item = pendingPick {
+            pendingPick = nil
+            onPick(item)
+        }
+    }
+
+    @MainActor private static func playableMoments(
+        in pins: [ReinventedMapModel.Item],
+        isMine: (MomentDTO) -> Bool
+    ) -> [MomentRingDTO]? {
+        var played = Set<String>()
+        let now = Date()
+        let rings: [MomentRingDTO] = pins.compactMap { pin in
+            let candidate: MomentRingDTO?
+            switch pin {
+            case let .ring(ring):
+                candidate = ring.moments.isEmpty ? nil : ring
+            case let .kept(kept):
+                let m = kept.moment, t = m.together
+                if let end = m.expiresAtDate, end <= now { return nil }
+                guard t.retake == nil, t.convergence == nil, t.pinboard == nil else { return nil }
+                candidate = MomentRingDTO(moment: m, mine: isMine(m))
+            case .mark, .ticket:
+                return nil
+            }
+            guard var ring = candidate else { return nil }
+            ring.moments = ring.moments.filter { played.insert($0.id).inserted }
+            return ring.moments.isEmpty ? nil : ring
+        }
+        return rings.count > 1 ? rings : nil
     }
 }
 
@@ -47,13 +93,13 @@ struct ReinventedSpotSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     if let run = momentRun, run.count > 1 {
+                        let totalMoments = run.reduce(0) { $0 + $1.moments.count }
                         Button {
-                            onClose()
                             onWatchMoments(run)
                         } label: {
                             HStack(spacing: Spacing.s2) {
                                 Icon(.play, size: 14, strokeWidth: 2.4, color: .white)
-                                Text("Watch all \(run.count) Moments")
+                                Text("Watch all \(totalMoments) Moments")
                                     .pulseFont(14, weight: .semibold)
                                     .foregroundStyle(.white)
                             }
@@ -65,7 +111,6 @@ struct ReinventedSpotSheet: View {
                     }
                     ForEach(group.items) { item in
                         Button {
-                            onClose()
                             onPick(item)
                         } label: {
                             ReinventedSpotRow(item: item)

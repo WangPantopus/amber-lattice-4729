@@ -218,10 +218,10 @@ fun ReinventedPulseScreen(
     watch.KeptCard()
     MomentMailItHost(viewModel.viewer)
     TogetherStudioOpener(windowActions.onCompose)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        ReinventedToast(viewModel.toast.collectAsStateWithLifecycle().value, onDismiss = viewModel::dismissToast)
+    ReinventedPostingToastOverlay(viewModel, mapModel) {
+        if (atlas) atlas = false
+        if (height == ReinventedHeight.List) height = ReinventedHeight.Middle
     }
-    ReinventedPostingToastOverlay(mapModel)
 }
 
 /** + chooser shared between the floating + button and the empty state's "Post here" action. */

@@ -415,6 +415,7 @@ const timeOf = (p: Pin) =>
   ) || 0;
 /** A fresh post/Moment by the viewer (last 15 min) stays visible at the front of its cluster. */
 const FRESH_OWN_MS = 15 * 60_000;
+const FRESH_SKEW_MS = 60_000;
 const isSpotlightPin = (p: Pin, spotlight: string | null | undefined): boolean => {
   if (!spotlight) return false;
   if (p.key === spotlight) return true;
@@ -423,27 +424,46 @@ const isSpotlightPin = (p: Pin, spotlight: string | null | undefined): boolean =
   if (p.type === 'kept' || p.type === 'explore') return p.moment.id === spotlight;
   return false;
 };
-const freshOwnPin = (p: Pin, now: number) => p.type === 'ring' && p.ring.mine && now - timeOf(p) <= FRESH_OWN_MS;
+const isOwnPin = (p: Pin): boolean => {
+  if (p.type === 'ring') return Boolean(p.ring.mine);
+  if (p.type === 'mark') return Boolean((p.mark.post as { viewer_is_author?: boolean }).viewer_is_author);
+  return false;
+};
 const unseenPin = (p: Pin) => p.type === 'ring' && p.ring.unseen_count > 0;
 /** A group's pins in the order it shows them: spotlight/fresh-own first, then unseen, then newest; the first is drawn. */
-const leadFirst = (members: Pin[], now = Date.now(), spotlight?: string | null) =>
-  [...members].sort(
-    (a, b) =>
-      Number(isSpotlightPin(b, spotlight)) - Number(isSpotlightPin(a, spotlight)) ||
-      Number(freshOwnPin(b, now)) - Number(freshOwnPin(a, now)) ||
-      Number(unseenPin(b)) - Number(unseenPin(a)) ||
-      timeOf(b) - timeOf(a),
-  );
+function leadFirst(members: Pin[], now = Date.now(), spotlight?: string | null): Pin[] {
+  const keyed = members.map((pin) => {
+    const ms = timeOf(pin);
+    const age = now - ms;
+    const freshOwn = isOwnPin(pin) && age >= -FRESH_SKEW_MS && age <= FRESH_OWN_MS;
+    return {
+      pin,
+      spot: isSpotlightPin(pin, spotlight) ? 1 : 0,
+      freshOwn: freshOwn ? 1 : 0,
+      unseen: unseenPin(pin) ? 1 : 0,
+      ms,
+    };
+  });
+  keyed.sort((a, b) => b.spot - a.spot || b.freshOwn - a.freshOwn || b.unseen - a.unseen || b.ms - a.ms);
+  return keyed.map((k) => k.pin);
+}
 /** Rings, kept and Explore Moments and plain posts gather into groups; Heads-ups, tickets and a spotlighted pin stand alone. */
 const groupable = (p: Pin, spotlight?: string | null) =>
   !isSpotlightPin(p, spotlight) && (p.type === 'ring' || p.type === 'kept' || p.type === 'explore' || (p.type === 'mark' && !p.mark.heads_up));
 
 /**
- * A group (PHASE-6 L2): its newest unseen pin's clean picture and count pill at the top right, with no single-person
+ * A group (PHASE-6 L2): its highest-priority pin's clean picture and count pill at the top right, with no single-person
  * initials or colliding elevation tag.
  */
-function groupElement(members: Pin[], now: number, sky: Sky, pictured: boolean, spotlight?: string | null): { el: HTMLElement; lead: Pin } {
-  const lead = leadFirst(members, now, spotlight)[0];
+function groupElement(
+  members: Pin[],
+  now: number,
+  sky: Sky,
+  pictured: boolean,
+  spotlight?: string | null,
+): { el: HTMLElement; lead: Pin; ordered: Pin[] } {
+  const ordered = leadFirst(members, now, spotlight);
+  const lead = ordered[0];
   let { el } = pinElement(lead, now, sky, pictured, true);
   if (!el.classList.contains('rp-ring')) {
     // A post with no picture leads: the group is a circle in its kind's colour.
@@ -463,7 +483,7 @@ function groupElement(members: Pin[], now: number, sky: Sky, pictured: boolean, 
   count.setAttribute('aria-hidden', 'true');
   count.textContent = members.length > 99 ? '99+' : String(members.length);
   el.appendChild(count);
-  return { el, lead };
+  return { el, lead, ordered };
 }
 
 function pinTitle(pin: Pin): string {
@@ -955,7 +975,7 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
             lngs = unit.map((u) => u.point.longitude);
           const oneSpot = Math.max(...lats) - Math.min(...lats) < ONE_SPOT && Math.max(...lngs) - Math.min(...lngs) < ONE_SPOT;
           // The whole group goes with it, so the viewer can go through all of it (the count it showed), not only the lead.
-          if (oneSpot || map.zoom() >= 17) return latest.current.onPick(pin.key, leadFirst(unit, now, spotlight).map((u) => u.key));
+          if (oneSpot || map.zoom() >= 17) return latest.current.onPick(pin.key, (shown?.ordered ?? unit).map((u) => u.key));
           const cover = coveredInsets(ref.current);
           map.fit(
             unit.map((u) => u.point),
@@ -965,7 +985,7 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
         },
       });
     }
-    if (checkingPin) {
+    if (checkingPin && !pins.some((p) => isSpotlightPin(p, checkingPin.id))) {
       const el = document.createElement('span');
       el.className = 'rp-ring rp-ring-checking';
       const inner = document.createElement('span');

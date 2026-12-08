@@ -717,30 +717,22 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   });
   const readyRead = prepare(userId, placedMomentsRead.then(({ listed }) => listed
     .filter((item) => afterKey(item.key, from?.key ?? null)).slice(0, limit)));
+  const connectionsOnly = filters?.shared === 'connections';
   const boxPostOpts = {
-    userId, ...box, limit: MAP_CAP,
+    userId, ...box, limit: MAP_CAP, allowWide: true,
+    includePlace: !connectionsOnly, includeConnections: true,
     ...(filtersOf.FORWARD_TIMES.includes(filters?.time) ? { postType: 'event' } : {}),
     // With the time row, read from before its start (Today's midnight is the place's own, never more than a day
     // back; two days hold it anywhere): the filters' own time test below is the rule, this only spares older posts.
     ...(BOX_READ_BACK_MS[filters?.time] ? { createdAfter: new Date(Date.now() - BOX_READ_BACK_MS[filters.time]).toISOString() } : {}),
   };
-  const connectionsOnly = filters?.shared === 'connections';
-  const [placePosts, connectionPosts, { placed: placedMoments, listed }, filtered] = await Promise.all([
-    // Tonight and This weekend on the time row keep only events: only events are read then, as the map reads them.
-    connectionsOnly ? [] : feedService.getMapFeed({ ...boxPostOpts, surface: 'place', allowWide: true }),
-    // Readable Connections-only posts (and the author's own) in the box, matching GET /api/reinvented/map.
-    feedService.getMapFeed({ ...boxPostOpts, surface: 'connections' }).catch(() => []),
+  const [postFeed, { placed: placedMoments, listed }, filtered] = await Promise.all([
+    // Place + readable Connections posts in one shared enrichment pass, matching GET /api/reinvented/map.
+    feedService.getCombinedMapFeed(boxPostOpts),
     placedMomentsRead,
     filteredRead,
   ]);
-  const seenPostIds = new Set();
-  const posts = [];
-  for (const post of [...placePosts, ...connectionPosts]) {
-    if (!seenPostIds.has(post.id)) {
-      seenPostIds.add(post.id);
-      posts.push(post);
-    }
-  }
+  const { posts, capped: postsCapped } = postFeed;
   const shape = filtered ? filtered.shape : CHIPS[chip];
   const placedPosts = posts.filter((post) => inBox(post, box));
   const all = [
@@ -776,7 +768,7 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
     userId, reach: 'around', miles, chip, chipsRead, readyRead, place: null, bands, items, next, studioInBox, recentPasses,
     filters, endLine: BOX_END,
     extra: {
-      count: firstPage ? all.length : null, ...(firstPage && posts.length >= MAP_CAP ? { count_more: true } : {}),
+      count: firstPage ? all.length : null, ...(firstPage && postsCapped ? { count_more: true } : {}),
       ...(await noPlaceCountRead),
     },
   });

@@ -13,6 +13,7 @@
 //
 
 import CoreLocation
+import MapKit
 import Observation
 import Photos
 import SwiftUI
@@ -470,11 +471,14 @@ struct ReinventedPostedNote: ViewModifier {
                     }
                     return
                 }
+                map.ensureShowingNow()
                 map.spotlight(created.postId)
-                if let lat = created.latitude, let lng = created.longitude {
+                let destination: MKCoordinateRegion? = if let lat = created.latitude, let lng = created.longitude {
                     map.bringIntoView(CLLocationCoordinate2D(latitude: lat, longitude: lng))
+                } else {
+                    nil
                 }
-                map.reread()
+                map.reread(in: destination)
                 Task { note = await pulse.showPosted(created) }
             }
             .overlay(alignment: .bottom) {
