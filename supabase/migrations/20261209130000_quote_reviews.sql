@@ -222,6 +222,13 @@ $$;
 -- As in 20261209100300, and `can_review`.
 CREATE OR REPLACE FUNCTION public.business_quote_cards(p_quote_ids uuid[], p_actor_id uuid) RETURNS SETOF jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+-- The customer's own finished quotes here that they can review now, as can_review_job says. Looked up together: asking
+-- it about each card plans the whole look again, about 1 ms a card.
+WITH reviewable AS MATERIALIZED (
+  SELECT m.id FROM public."BusinessQuote" m CROSS JOIN LATERAL public.reviewable_jobs(p_actor_id, m.business_user_id, 'quote', m.id) j
+   WHERE m.id = ANY (p_quote_ids) AND m.customer_user_id = p_actor_id AND m.status = 'done'
+     AND public.may_review_business(p_actor_id, m.business_user_id) AND public.recent_business_review(p_actor_id, m.business_user_id) IS NULL
+     AND j.refusal IS NULL AND NOT EXISTS (SELECT 1 FROM public."Review" r WHERE r.reviewer_id = p_actor_id AND r.quote_id = m.id))
 SELECT jsonb_build_object(
   'quote', to_jsonb(q) - 'created_by_user_id' - 'client_request_id',
   'previous_total_cents', (SELECT p.total_cents FROM public."BusinessQuote" p WHERE p.id = q.replaces_quote_id),
@@ -243,8 +250,8 @@ SELECT jsonb_build_object(
         OR (k.blocker_user_id = q.customer_user_id AND k.blocked_user_id = q.business_user_id)),
   'can_quote', public.business_has_permission(q.business_user_id, 'quotes.manage'::public.business_permission, p_actor_id),
   'can_bill', public.business_has_permission(q.business_user_id, 'finance.manage'::public.business_permission, p_actor_id),
-  -- CASE, so only the customer's own finished quotes are looked into. (An overdue one is reviewed from the business's page.)
-  'can_review', CASE WHEN q.status = 'done' AND q.customer_user_id = p_actor_id THEN public.can_review_job(p_actor_id, 'quote', q.id) ELSE false END)
+  -- (An overdue quote is reviewed from the business's page.)
+  'can_review', q.id IN (SELECT id FROM reviewable))
 FROM public."BusinessQuote" q WHERE q.id = ANY (p_quote_ids);
 $$;
 
