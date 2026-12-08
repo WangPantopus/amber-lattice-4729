@@ -152,10 +152,20 @@ final class NavigationDrawerViewModelTests: XCTestCase {
         let vm = NavigationDrawerViewModel(context: .business(id: "b1", title: "Cortado Coffee", subtitle: ""))
         // Staff: team and the inbox, no money, legal or settings.
         vm.accessByContext["business:b1"] = NavigationDrawerAccess(
-            hasAccess: true, permissions: ["team.view", "gigs.manage", "profile.view"], moneyHubOn: false, businessFileOn: true
+            hasAccess: true,
+            permissions: ["team.view", "gigs.manage", "inbox.reply", "profile.view"],
+            moneyHubOn: false,
+            businessFileOn: true
         )
         XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
             "overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "team"
+        ])
+        // The inbox follows `inbox.reply` alone: an owner can take it from someone who still runs the business's tasks.
+        vm.accessByContext["business:b1"] = NavigationDrawerAccess(
+            hasAccess: true, permissions: ["team.view", "gigs.manage", "profile.view"], moneyHubOn: false, businessFileOn: true
+        )
+        XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
+            "overview", "profile", "locations-and-hours", "catalog", "pages", "team"
         ])
     }
 }

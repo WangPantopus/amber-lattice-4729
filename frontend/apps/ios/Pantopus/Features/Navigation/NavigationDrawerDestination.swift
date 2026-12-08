@@ -158,8 +158,9 @@ enum NavigationDrawerDestination: Hashable {
 
     /// The Business rows shown for any one of these (the owner holds all).
     private static let businessPermissions: [NavigationDrawerDestination: [String]] = [
-        // The inbox's rooms answer only roles that may act for the business (services/chatBusinessAccess).
-        .businessInbox: ["gigs.manage", "gigs.post"],
+        // The inbox's rooms answer only people who may answer for the business. The server lists `inbox.reply` for
+        // exactly those (`GET /api/businesses/:id/me`), so the row never opens on a refusal.
+        .businessInbox: ["inbox.reply"],
         .businessPostTask: ["gigs.post"],
         .businessTeam: ["team.view"],
         .businessLegal: ["sensitive.view"],
