@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.businesses.inbox
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +18,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +47,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentChoicesDto
+import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentRequest
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
@@ -44,6 +58,7 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 
 private const val INBOX_AVATAR_SIZE = 44
 private const val INBOX_SKELETON_ROW_HEIGHT = 72
@@ -58,6 +73,7 @@ private const val INBOX_SKELETON_ROWS = 5
  *
  * Mirrors iOS `BusinessInboxView.swift`.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BusinessInboxScreen(
     onBack: () -> Unit,
@@ -70,6 +86,16 @@ fun BusinessInboxScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val section by viewModel.section.collectAsStateWithLifecycle()
     val totalUnread by viewModel.totalUnread.collectAsStateWithLifecycle()
+    val replySending by viewModel.replySending.collectAsStateWithLifecycle()
+    val replyNotice by viewModel.replyNotice.collectAsStateWithLifecycle()
+    var replyingMention by remember { mutableStateOf<BusinessInboxMention?>(null) }
+
+    LaunchedEffect(replyNotice) {
+        if (replyNotice != null) {
+            delay(3_000L)
+            viewModel.consumeReplyNotice()
+        }
+    }
 
     LifecycleResumeEffect(Unit) {
         viewModel.setForeground(true)
@@ -138,17 +164,44 @@ fun BusinessInboxScreen(
                         }
                     }
                 is BusinessInboxUiState.LoadedMentions ->
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize().testTag("businessInbox.mentionsList"),
-                        contentPadding = PaddingValues(Spacing.s4),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-                    ) {
-                        items(current.mentions, key = { it.id }) { mention ->
-                            MentionCard(mention = mention, onOpen = { onOpenPost(mention.id) })
-                        }
-                    }
+                    MentionsListContent(
+                        current = current,
+                        onOpenPost = onOpenPost,
+                        onReply = { replyingMention = it },
+                    )
+            }
+            replyNotice?.let { notice ->
+                Text(
+                    text = notice,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = PantopusColors.appTextInverse,
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(Spacing.s4)
+                            .clip(RoundedCornerShape(Radii.pill))
+                            .background(PantopusColors.appText)
+                            .padding(horizontal = Spacing.s4, vertical = Spacing.s2)
+                            .testTag("businessInbox.replyNotice"),
+                )
             }
         }
+    }
+
+    val loadedMentions = state as? BusinessInboxUiState.LoadedMentions
+    replyingMention?.let { target ->
+        InboxBusinessReplySheet(
+            mention = target,
+            attachmentChoices = loadedMentions?.attachmentChoices,
+            sending = replySending,
+            onDismiss = { replyingMention = null },
+            onSubmit = { text, attachment ->
+                viewModel.submitBusinessReply(target.id, text, attachment) {
+                    replyingMention = null
+                }
+            },
+        )
     }
 }
 
@@ -204,6 +257,61 @@ private fun SectionToggle(
 }
 
 // ── Rows ──
+
+@Composable
+private fun MentionsListContent(
+    current: BusinessInboxUiState.LoadedMentions,
+    onOpenPost: (String) -> Unit,
+    onReply: (BusinessInboxMention) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("businessInbox.mentionsList"),
+        contentPadding = PaddingValues(Spacing.s4),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        if (current.verificationRequired) {
+            item(key = "verification-banner") {
+                Text(
+                    text = "Verify your business to reply publicly to nearby Pulse posts.",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = PantopusColors.warning,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radii.md))
+                            .background(PantopusColors.warningBg)
+                            .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+                            .testTag("businessInbox.mentions.verifyBanner"),
+                )
+            }
+        } else if (current.weeklyReplies != null) {
+            item(key = "quota-banner") {
+                val q = current.weeklyReplies
+                Text(
+                    text = "${q.used} of ${q.limit} weekly unsolicited Pulse replies used · Mentions & tags are unlimited",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = PantopusColors.business,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radii.md))
+                            .background(PantopusColors.businessBg)
+                            .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+                            .testTag("businessInbox.mentions.quotaBanner"),
+                )
+            }
+        }
+        items(current.mentions, key = { it.id }) { mention ->
+            MentionCard(
+                mention = mention,
+                onOpen = { onOpenPost(mention.id) },
+                onReply = if (current.canReplyAsBusiness && mention.canReply) ({ onReply(mention) }) else null,
+            )
+        }
+    }
+}
 
 @Composable
 private fun RoomCard(
@@ -304,6 +412,7 @@ private fun RoomCard(
 private fun MentionCard(
     mention: BusinessInboxMention,
     onOpen: () -> Unit,
+    onReply: (() -> Unit)? = null,
 ) {
     Row(
         modifier =
@@ -369,6 +478,57 @@ private fun MentionCard(
                     modifier = Modifier.padding(top = Spacing.s1),
                 )
             }
+            val basisText =
+                when (mention.replyBasis) {
+                    "mention" -> "Mentioned"
+                    "place_tag" -> "Tagged"
+                    "organic_match" -> "Local match"
+                    else -> null
+                }
+            if (basisText != null || mention.alreadyReplied || onReply != null) {
+                Row(
+                    modifier = Modifier.padding(top = Spacing.s2),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (basisText != null) {
+                        Text(
+                            text = basisText,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PantopusColors.business,
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(Radii.pill))
+                                    .background(PantopusColors.businessBg)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                    if (mention.alreadyReplied) {
+                        Text(
+                            text = "Replied",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = PantopusColors.appTextSecondary,
+                        )
+                    }
+                    if (onReply != null) {
+                        Text(
+                            text = if (mention.alreadyReplied) "Follow up" else "Reply as business",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PantopusColors.appTextInverse,
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(Radii.pill))
+                                    .background(PantopusColors.business)
+                                    .clickable(onClick = onReply)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .testTag("businessInbox.mention.reply.${mention.id}"),
+                        )
+                    }
+                }
+            }
         }
         PantopusIconImage(
             icon = PantopusIcon.ChevronRight,
@@ -377,6 +537,136 @@ private fun MentionCard(
             tint = PantopusColors.appTextMuted,
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InboxBusinessReplySheet(
+    mention: BusinessInboxMention,
+    attachmentChoices: BusinessReplyAttachmentChoicesDto?,
+    sending: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (String, BusinessReplyAttachmentRequest?) -> Unit,
+) {
+    var draft by remember(mention.id) { mutableStateOf("") }
+    var attachment by remember(mention.id) { mutableStateOf<BusinessReplyAttachmentRequest?>(null) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PantopusColors.appSurface,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(bottom = Spacing.s6),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+        ) {
+            Text(
+                text = "Reply to ${mention.authorName}",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = PantopusColors.appText,
+            )
+            if (mention.body.isNotEmpty()) {
+                Text(
+                    text = mention.body,
+                    fontSize = 13.sp,
+                    color = PantopusColors.appTextSecondary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { if (it.length <= 600) draft = it },
+                placeholder = { Text("Write a helpful verified business reply…") },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth().testTag("businessInbox.replySheet.input"),
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    text = "No external links — attach a Pantopus action below.",
+                    fontSize = 11.5.sp,
+                    color = PantopusColors.appTextMuted,
+                )
+                Text(
+                    text = "${draft.length} / 600",
+                    fontSize = 11.5.sp,
+                    color = PantopusColors.appTextMuted,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            ) {
+                InboxAttachmentChip(
+                    label = "No action",
+                    selected = attachment == null,
+                    onClick = { attachment = null },
+                )
+                InboxAttachmentChip(
+                    label = "Business page",
+                    selected = attachment?.type == "business_page",
+                    onClick = { attachment = BusinessReplyAttachmentRequest(type = "business_page") },
+                )
+                InboxAttachmentChip(
+                    label = "Message for a quote",
+                    selected = attachment?.type == "message_quote",
+                    onClick = { attachment = BusinessReplyAttachmentRequest(type = "message_quote") },
+                )
+                attachmentChoices?.catalogItems.orEmpty().forEach { item ->
+                    InboxAttachmentChip(
+                        label = item.name,
+                        selected = attachment?.type == "catalog_item" && attachment?.id == item.id,
+                        onClick = { attachment = BusinessReplyAttachmentRequest(type = "catalog_item", id = item.id) },
+                    )
+                }
+                attachmentChoices?.plans.orEmpty().forEach { plan ->
+                    InboxAttachmentChip(
+                        label = plan.title,
+                        selected = attachment?.type == "plan" && attachment?.planId == plan.planId,
+                        onClick = { attachment = BusinessReplyAttachmentRequest(type = "plan", planId = plan.planId) },
+                    )
+                }
+                attachmentChoices?.bookingLinks.orEmpty().forEach { link ->
+                    InboxAttachmentChip(
+                        label = link.name,
+                        selected = attachment?.type == "booking_link" && attachment?.eventTypeId == link.eventTypeId,
+                        onClick = { attachment = BusinessReplyAttachmentRequest(type = "booking_link", eventTypeId = link.eventTypeId) },
+                    )
+                }
+            }
+            Button(
+                onClick = { onSubmit(draft, attachment) },
+                enabled = draft.trim().isNotEmpty() && !sending,
+                colors = ButtonDefaults.buttonColors(containerColor = PantopusColors.business),
+                modifier = Modifier.fillMaxWidth().testTag("businessInbox.replySheet.submit"),
+            ) {
+                Text(if (sending) "Posting…" else "Post reply as business", color = PantopusColors.appTextInverse)
+            }
+        }
+    }
+}
+
+@Composable
+private fun InboxAttachmentChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(Radii.pill)
+    Text(
+        text = label,
+        fontSize = 12.sp,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        color = if (selected) PantopusColors.appTextInverse else PantopusColors.appText,
+        modifier =
+            Modifier
+                .clip(shape)
+                .background(if (selected) PantopusColors.business else PantopusColors.appSurface)
+                .border(1.dp, if (selected) PantopusColors.business else PantopusColors.appBorder, shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+    )
 }
 
 // ── States ──

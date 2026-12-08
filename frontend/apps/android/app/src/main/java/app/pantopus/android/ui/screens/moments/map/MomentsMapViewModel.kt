@@ -92,7 +92,11 @@ data class MomentRingUi(
             if (live) "live" else null,
             placeLabel?.let { "at $it" },
             height?.spoken,
-            if (author.verified) "verified resident" else null,
+            if (author.verified) {
+                if (author.kind == "business") "verified business" else "verified resident"
+            } else {
+                null
+            },
         ).joinToString(", ")
     }
 }
@@ -122,7 +126,11 @@ data class MomentStripPerson(
                 if (count == 1) "1 Moment" else "$count Moments",
                 if (seen.any { !it }) "new" else "watched",
                 "at ${rings.size} places",
-                if (author.verified) "verified resident" else null,
+                if (author.verified) {
+                    if (author.kind == "business") "verified business" else "verified resident"
+                } else {
+                    null
+                },
             ).joinToString(", ")
         }
 }

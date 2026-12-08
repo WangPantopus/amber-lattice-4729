@@ -18,6 +18,7 @@ import com.squareup.moshi.ToJson
 data class MomentAuthorDto(
     val id: String,
     val name: String? = null,
+    val username: String? = null,
     @Json(name = "first_name") val firstName: String? = null,
     @Json(name = "avatar_url") val avatarUrl: String? = null,
     val initials: String? = null,
@@ -210,6 +211,10 @@ data class MomentDto(
     val placement: Map<String, Any?>? = null,
     /** "Pulse, reinvented" (CONTRACT 7g): this step's deck, for a reader whose switch is on; else null. */
     val deck: app.pantopus.android.data.moments.deck.MomentDeckDto? = null,
+    /** Wave B: verified business metadata on a Business Moment. */
+    val business: MomentBusinessMetaDto? = null,
+    /** Wave B: single server-hydrated action chip on a Business Moment. */
+    val action: MomentBusinessActionDto? = null,
 )
 
 /**
@@ -404,7 +409,7 @@ data class CreateMomentBody(
     val caption: String? = null,
     val text: String? = null,
     val background: String? = null,
-    val location: MomentLocationBody,
+    val location: MomentLocationBody? = null,
     /** One per Post tap: a retry of the same tap gets back the Moment it made instead of a second one. */
     @Json(name = "client_request_id") val clientRequestId: String? = null,
     /** The name picked on the Post sheet (a key from place-preview's `places`); left out for the automatic one. */
@@ -452,6 +457,122 @@ data class CreateMomentBody(
     val backdrop: MomentBackdropDto? = null,
     /** The Studio's loop (CONTRACT 7j): the whole file is the loop, `bounce` says it plays back too; left out otherwise. */
     val loop: MomentLoopBody? = null,
+    /** Wave B: verified business user id when `post_as == "business"`. */
+    @Json(name = "business_user_id") val businessUserId: String? = null,
+    /** Wave B: verified public storefront location id for Business Moments. */
+    @Json(name = "business_location_id") val businessLocationId: String? = null,
+    /** Wave B: optional single action chip reference attached to a Business Moment. */
+    val action: MomentBusinessActionRefBody? = null,
+)
+
+/** Wave B: single action reference sent on `POST /api/moments` (`{ type, id? }`). */
+@JsonClass(generateAdapter = true)
+data class MomentBusinessActionRefBody(
+    val type: String,
+    val id: String? = null,
+)
+
+/** Wave B: verified business metadata hydrated onto a Business Moment (`moment.business`). */
+@JsonClass(generateAdapter = true)
+data class MomentBusinessMetaDto(
+    val id: String,
+    @Json(name = "location_id") val locationId: String? = null,
+    @Json(name = "place_ref") val placeRef: String? = null,
+    val username: String? = null,
+)
+
+/** Wave B: single server-hydrated action chip on a Business Moment (`moment.action`). */
+@JsonClass(generateAdapter = true)
+data class MomentBusinessActionDto(
+    val type: String,
+    val id: String? = null,
+    val label: String,
+    val cta: String? = null,
+    val status: String? = null,
+    val href: String? = null,
+) {
+    val isInactive: Boolean get() = status == "ended" || status == "sold_out"
+}
+
+@JsonClass(generateAdapter = true)
+data class BusinessMomentDailyCapDto(
+    val used: Int = 0,
+    val limit: Int = 2,
+    val remaining: Int = 2,
+    @Json(name = "resets_at") val resetsAt: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessMomentLocationDto(
+    val id: String,
+    val label: String = "Main",
+    @Json(name = "is_primary") val isPrimary: Boolean = false,
+    @Json(name = "location_type") val locationType: String? = null,
+    val address: String? = null,
+    @Json(name = "place_ref") val placeRef: String? = null,
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
+    @Json(name = "daily_cap") val dailyCap: BusinessMomentDailyCapDto = BusinessMomentDailyCapDto(),
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessMomentOptionDto(
+    val id: String,
+    val name: String = "Business",
+    val username: String? = null,
+    @Json(name = "avatar_url") val avatarUrl: String? = null,
+    val verified: Boolean = false,
+    val locations: List<BusinessMomentLocationDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessMomentsOptionsResponse(
+    val enabled: Boolean = false,
+    val businesses: List<BusinessMomentOptionDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessMomentActionChoiceItemDto(
+    val id: String,
+    val label: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessMomentActionChoicesDto(
+    val plans: List<BusinessMomentActionChoiceItemDto> = emptyList(),
+    @Json(name = "pay_links") val payLinks: List<BusinessMomentActionChoiceItemDto> = emptyList(),
+    @Json(name = "catalog_items") val catalogItems: List<BusinessMomentActionChoiceItemDto> = emptyList(),
+    val bookings: List<BusinessMomentActionChoiceItemDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessMomentPreviewInfoDto(
+    val id: String,
+    val name: String = "Business",
+    val username: String? = null,
+    @Json(name = "location_id") val locationId: String,
+    @Json(name = "location_label") val locationLabel: String? = null,
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
+    @Json(name = "within_live_radius") val withinLiveRadius: Boolean = false,
+    @Json(name = "daily_cap") val dailyCap: BusinessMomentDailyCapDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessMomentPlacePreviewDto(
+    @Json(name = "place_label") val placeLabel: String? = null,
+    val business: BusinessMomentPreviewInfoDto,
+    @Json(name = "allowed_hours") val allowedHours: List<Int> = emptyList(),
+    @Json(name = "available_action_types") val availableActionTypes: List<String> = listOf("message"),
+    @Json(name = "action_choices") val actionChoices: BusinessMomentActionChoicesDto = BusinessMomentActionChoicesDto(),
+    @Json(name = "adult_confirmed") val adultConfirmed: Boolean = true,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessMomentPlacePreviewBody(
+    @Json(name = "post_as") val postAs: String = "business",
+    @Json(name = "business_user_id") val businessUserId: String,
+    @Json(name = "business_location_id") val businessLocationId: String,
 )
 
 /**

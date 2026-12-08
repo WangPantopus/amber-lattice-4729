@@ -4,6 +4,8 @@ package app.pantopus.android.ui.screens.posts
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,6 +47,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.ai.AIScreenContext
+import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentRequest
+import app.pantopus.android.data.api.models.posts.BusinessReplyOptionDto
 import app.pantopus.android.data.api.models.posts.PostDetailDto
 import app.pantopus.android.data.api.models.posts.PostReactionEmoji
 import app.pantopus.android.data.plans.PlanFormat
@@ -204,6 +208,9 @@ fun PulsePostDetailScreen(
     val replyTarget by viewModel.replyTarget.collectAsStateWithLifecycle()
     val nearbyProviders by viewModel.nearbyProviders.collectAsStateWithLifecycle()
     val commentsLoading by viewModel.commentsLoading.collectAsStateWithLifecycle()
+    val businessReplyOptions by viewModel.businessReplyOptions.collectAsStateWithLifecycle()
+    val selectedReplyBusinessId by viewModel.selectedReplyBusinessId.collectAsStateWithLifecycle()
+    val selectedReplyAttachment by viewModel.selectedReplyAttachment.collectAsStateWithLifecycle()
 
     // Saveable, so an open Report, Delete or reply Delete dialog survives a theme, font-size or rotation change.
     var showsReportReasons by rememberSaveable { mutableStateOf(false) }
@@ -245,7 +252,10 @@ fun PulsePostDetailScreen(
             viewModel.postChanges.collect { viewModel.refetchInPlace() }
         }
     }
-    LaunchedEffect(Unit) { viewModel.loadNearbyProviders() }
+    LaunchedEffect(Unit) {
+        viewModel.loadNearbyProviders()
+        viewModel.loadBusinessReplyOptions()
+    }
     LaunchedEffect(state) {
         if (state is PulsePostDetailUiState.Loaded) onContentLoaded()
     }
@@ -357,6 +367,11 @@ fun PulsePostDetailScreen(
                         penNameIsPostAuthor = isPostAuthor
                         openPenNameId = id
                     },
+                    businessReplyOptions = businessReplyOptions,
+                    selectedReplyBusinessId = selectedReplyBusinessId,
+                    selectedReplyAttachment = selectedReplyAttachment,
+                    onSelectReplyBusiness = viewModel::selectReplyBusiness,
+                    onSelectReplyAttachment = viewModel::selectReplyAttachment,
                 )
             }
         }
@@ -674,6 +689,12 @@ fun PulsePostDetailLoadedContent(
     onChooseReplyPostAs: (PenNameVoice) -> Unit = {},
     /** A made-up name's photo or name was tapped: its id, and whether it is the post's own author. */
     onOpenPenName: (String, Boolean) -> Unit = { _, _ -> },
+    /** Wave B: verified businesses eligible to reply publicly on this Pulse post. */
+    businessReplyOptions: List<BusinessReplyOptionDto> = emptyList(),
+    selectedReplyBusinessId: String? = null,
+    selectedReplyAttachment: BusinessReplyAttachmentRequest? = null,
+    onSelectReplyBusiness: (String?) -> Unit = {},
+    onSelectReplyAttachment: (BusinessReplyAttachmentRequest?) -> Unit = {},
 ) {
     // A story Today's Around you posted for an outlet: the page names the outlet and sets the headline apart from the
     // outlet's summary, as its card does. Null for every other post.
@@ -771,10 +792,40 @@ fun PulsePostDetailLoadedContent(
             }
         },
         body = {
+            val selectedBizOption = selectedReplyBusinessId?.let { id -> businessReplyOptions.firstOrNull { it.businessId == id } }
+            val aboveSlot: (@Composable () -> Unit)? =
+                when {
+                    businessReplyOptions.isNotEmpty() -> {
+                        {
+                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                                BusinessReplyComposerControls(
+                                    options = businessReplyOptions,
+                                    selectedBusinessId = selectedReplyBusinessId,
+                                    selectedAttachment = selectedReplyAttachment,
+                                    composerLength = composerText.length,
+                                    onSelectBusiness = onSelectReplyBusiness,
+                                    onSelectAttachment = onSelectReplyAttachment,
+                                )
+                                if (selectedBizOption == null) {
+                                    replyPostAs?.let { row -> PenNamePostAsRow(state = row, onChoose = onChooseReplyPostAs) }
+                                }
+                            }
+                        }
+                    }
+                    replyPostAs != null -> {
+                        { PenNamePostAsRow(state = replyPostAs, onChoose = onChooseReplyPostAs) }
+                    }
+                    else -> null
+                }
             BodyReactionsBody(
                 body = story?.summary ?: content.post.content,
                 headline = story?.headline,
-                composerPlaceholder = "What do you think? People around here can read your reply…".takeIf { story != null },
+                composerPlaceholder =
+                    when {
+                        selectedBizOption != null -> "Reply as ${selectedBizOption.name}…"
+                        story != null -> "What do you think? People around here can read your reply…"
+                        else -> null
+                    },
                 focusComposer = focusReply,
                 detailLine = dealDetailLine(content.post) ?: lostFoundDetailLine(content.post) ?: alertDetailLine(content.post),
                 eventDetails = eventDetails(content.post),
@@ -796,6 +847,11 @@ fun PulsePostDetailLoadedContent(
                 hiddenReplyCount = content.hiddenReplyCount,
                 onShowMoreReplies = onShowMoreReplies,
                 onCommentAvatarTap = onOpenProfile,
+                onCommentBusinessTap = onOpenBusiness,
+                onCommentActionTap = { row, attachment ->
+                    val target = row.businessAuthorTarget ?: attachment.businessId
+                    if (!target.isNullOrBlank()) onOpenBusiness(target)
+                },
                 mediaLocationBadge = content.post.locationName,
                 replyingToName = replyingToName,
                 onCancelReply = onCancelReply,
@@ -806,7 +862,7 @@ fun PulsePostDetailLoadedContent(
                 repliesClosedNote = if (content.post.isRemovedByModerator) "Replies are off for this post." else null,
                 commentsLoading = commentsLoading,
                 loadingCommentCount = content.post.commentCount,
-                aboveComposer = replyPostAs?.let { row -> { PenNamePostAsRow(state = row, onChoose = onChooseReplyPostAs) } },
+                aboveComposer = aboveSlot,
                 onMadeUpAuthorTap = { id -> onOpenPenName(id, false) },
                 // The post it quotes, under its own text and media (contract §8.3).
                 belowMedia =
@@ -932,3 +988,163 @@ private fun postAskLabel(post: PostDetailDto): String =
         ?: "This post"
 
 private const val POST_ASK_LABEL_MAX = 60
+
+/** Wave B: Business reply identity switcher, weekly quota status, and single action chip picker above the composer. */
+@Composable
+private fun BusinessReplyComposerControls(
+    options: List<BusinessReplyOptionDto>,
+    selectedBusinessId: String?,
+    selectedAttachment: BusinessReplyAttachmentRequest?,
+    composerLength: Int,
+    onSelectBusiness: (String?) -> Unit,
+    onSelectAttachment: (BusinessReplyAttachmentRequest?) -> Unit,
+) {
+    val selected = selectedBusinessId?.let { id -> options.firstOrNull { it.businessId == id } }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("pulsePostDetail-businessReplySwitcher"),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BusinessReplyChip(
+                label = "Personal",
+                selected = selected == null,
+                isBusiness = false,
+                tag = "pulsePostDetail-replyAs-personal",
+                onClick = { onSelectBusiness(null) },
+            )
+            options.forEach { option ->
+                BusinessReplyChip(
+                    label = option.name,
+                    selected = selected?.businessId == option.businessId,
+                    isBusiness = true,
+                    tag = "pulsePostDetail-replyAs-${option.businessId}",
+                    onClick = { onSelectBusiness(option.businessId) },
+                )
+            }
+        }
+        if (selected != null) {
+            val basisLabel =
+                when (selected.replyBasis) {
+                    "mention" -> "Mentioned · unlimited"
+                    "place_tag" -> "Tagged · unlimited"
+                    "thread_followup" -> "Thread follow-up"
+                    else ->
+                        selected.weeklyReplies?.let { q ->
+                            "${q.used} of ${q.limit} weekly unsolicited replies used"
+                        } ?: "Local match"
+                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = basisLabel,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = PantopusColors.business,
+                )
+                Text(
+                    text = "$composerLength / 600",
+                    fontSize = 11.5.sp,
+                    color = if (composerLength > 600) PantopusColors.error else PantopusColors.appTextMuted,
+                )
+            }
+            val choices = selected.attachmentChoices
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("pulsePostDetail-businessReplyActions"),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            ) {
+                BusinessReplyChip(
+                    label = "No action",
+                    selected = selectedAttachment == null,
+                    isBusiness = false,
+                    tag = "pulsePostDetail-replyAction-none",
+                    onClick = { onSelectAttachment(null) },
+                )
+                BusinessReplyChip(
+                    label = "Business page",
+                    selected = selectedAttachment?.type == "business_page",
+                    isBusiness = true,
+                    tag = "pulsePostDetail-replyAction-page",
+                    onClick = { onSelectAttachment(BusinessReplyAttachmentRequest(type = "business_page")) },
+                )
+                BusinessReplyChip(
+                    label = "Message for a quote",
+                    selected = selectedAttachment?.type == "message_quote",
+                    isBusiness = true,
+                    tag = "pulsePostDetail-replyAction-quote",
+                    onClick = { onSelectAttachment(BusinessReplyAttachmentRequest(type = "message_quote")) },
+                )
+                choices?.catalogItems.orEmpty().forEach { item ->
+                    BusinessReplyChip(
+                        label = item.name,
+                        selected = selectedAttachment?.type == "catalog_item" && selectedAttachment.id == item.id,
+                        isBusiness = true,
+                        tag = "pulsePostDetail-replyAction-catalog-${item.id}",
+                        onClick = {
+                            onSelectAttachment(BusinessReplyAttachmentRequest(type = "catalog_item", id = item.id))
+                        },
+                    )
+                }
+                choices?.plans.orEmpty().forEach { plan ->
+                    BusinessReplyChip(
+                        label = plan.title,
+                        selected = selectedAttachment?.type == "plan" && selectedAttachment.planId == plan.planId,
+                        isBusiness = true,
+                        tag = "pulsePostDetail-replyAction-plan-${plan.planId}",
+                        onClick = {
+                            onSelectAttachment(BusinessReplyAttachmentRequest(type = "plan", planId = plan.planId))
+                        },
+                    )
+                }
+                choices?.bookingLinks.orEmpty().forEach { link ->
+                    BusinessReplyChip(
+                        label = link.name,
+                        selected = selectedAttachment?.type == "booking_link" && selectedAttachment.eventTypeId == link.eventTypeId,
+                        isBusiness = true,
+                        tag = "pulsePostDetail-replyAction-booking-${link.eventTypeId}",
+                        onClick = {
+                            onSelectAttachment(BusinessReplyAttachmentRequest(type = "booking_link", eventTypeId = link.eventTypeId))
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BusinessReplyChip(
+    label: String,
+    selected: Boolean,
+    isBusiness: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val activeBg = if (isBusiness) PantopusColors.business else PantopusColors.primary600
+    val shape = RoundedCornerShape(Radii.pill)
+    Text(
+        text = label,
+        fontSize = 12.sp,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        color = if (selected) PantopusColors.appTextInverse else PantopusColors.appText,
+        modifier =
+            Modifier
+                .clip(shape)
+                .background(if (selected) activeBg else PantopusColors.appSurface)
+                .border(1.dp, if (selected) activeBg else PantopusColors.appBorder, shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .testTag(tag),
+    )
+}

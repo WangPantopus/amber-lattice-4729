@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,6 +73,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.R
+import app.pantopus.android.data.api.models.moments.BusinessMomentPlacePreviewDto
+import app.pantopus.android.data.api.models.moments.MomentBusinessActionRefBody
 import app.pantopus.android.data.moments.MomentHeight
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentExploreRow
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherStudioRows
@@ -129,6 +132,9 @@ fun MomentsPostSheet(
     // "Pulse, reinvented": the sheet as the Studio's drawer, without what the Studio's bar already holds (who sees it,
     // the caption and Post). False, the sheet is today's.
     studio: Boolean = false,
+    onSelectBusiness: (String?) -> Unit = {},
+    onSelectBusinessLocation: (String) -> Unit = {},
+    onSelectBusinessAction: (MomentBusinessActionRefBody?) -> Unit = {},
 ) {
     // "Don't show where": no pin, no map, connections only.
     val unplaced = state.noLocationOn
@@ -186,12 +192,19 @@ fun MomentsPostSheet(
                             Modifier.size(width = 36.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(PantopusColors.appBorder),
                     )
                 }
+                if (state.businessOptions.isNotEmpty()) {
+                    BusinessMomentIdentitySection(
+                        state = state,
+                        onSelectBusiness = onSelectBusiness,
+                        onSelectLocation = onSelectBusinessLocation,
+                    )
+                }
                 state.postMapSpot?.let { spot ->
                     PinMap(
                         latitude = spot.latitude,
                         longitude = spot.longitude,
                         area = spot.area,
-                        avatarUrl = avatarUrl,
+                        avatarUrl = if (state.isBusinessMode) state.selectedBusiness?.avatarUrl else avatarUrl,
                         discRadiusM = spot.discRadiusM,
                         onOpen = onOpenMap,
                     )
@@ -271,84 +284,88 @@ fun MomentsPostSheet(
                     }
                 }
                 // The Sky: the note at home, and "Pin it at a place" in place of "Show the area instead".
-                if (state.skyAtHome) SkyHomeNote()
-                if (!unplaced && state.sky) SkyPinRow(state = state, onPinAtPlace = sky.onPinAtPlace, onFindPlace = onFindPlace)
-                if (!unplaced && !state.sky) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Spacing.s5)
-                                .padding(top = 6.dp)
-                                .heightIn(min = 52.dp)
-                                .clickable(role = Role.Switch) { onShowArea(!state.showArea) }
-                                .testTag("moments.post.area")
-                                .clearAndSetSemantics {
-                                    contentDescription = "Show the area instead. $AREA_LINE"
-                                    role = Role.Switch
-                                    selected = state.showArea
-                                },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                text = "Show the area instead",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = PantopusColors.appText,
-                            )
-                            Text(
-                                text = AREA_LINE,
-                                fontSize = 12.5.sp,
-                                lineHeight = 16.sp,
-                                color = PantopusColors.appTextSecondary,
+                if (!state.isBusinessMode) {
+                    if (state.skyAtHome) SkyHomeNote()
+                    if (!unplaced && state.sky) SkyPinRow(state = state, onPinAtPlace = sky.onPinAtPlace, onFindPlace = onFindPlace)
+                    if (!unplaced && !state.sky) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Spacing.s5)
+                                    .padding(top = 6.dp)
+                                    .heightIn(min = 52.dp)
+                                    .clickable(role = Role.Switch) { onShowArea(!state.showArea) }
+                                    .testTag("moments.post.area")
+                                    .clearAndSetSemantics {
+                                        contentDescription = "Show the area instead. $AREA_LINE"
+                                        role = Role.Switch
+                                        selected = state.showArea
+                                    },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = "Show the area instead",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = PantopusColors.appText,
+                                )
+                                Text(
+                                    text = AREA_LINE,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 16.sp,
+                                    color = PantopusColors.appTextSecondary,
+                                )
+                            }
+                            Switch(
+                                checked = state.showArea,
+                                onCheckedChange = onShowArea,
+                                colors =
+                                    SwitchDefaults.colors(
+                                        checkedTrackColor = PantopusColors.primary600,
+                                        uncheckedTrackColor = PantopusColors.momentSwitchTrack,
+                                        uncheckedBorderColor = PantopusColors.momentSwitchTrack,
+                                        uncheckedThumbColor = Color.White,
+                                    ),
                             )
                         }
-                        Switch(
-                            checked = state.showArea,
-                            onCheckedChange = onShowArea,
-                            colors =
-                                SwitchDefaults.colors(
-                                    checkedTrackColor = PantopusColors.primary600,
-                                    uncheckedTrackColor = PantopusColors.momentSwitchTrack,
-                                    uncheckedBorderColor = PantopusColors.momentSwitchTrack,
-                                    uncheckedThumbColor = Color.White,
-                                ),
-                        )
+                    }
+                    if (!(studio && state.madeUp)) NoLocationRow(state = state, onNoLocation = onNoLocation)
+                    if (studio) MomentExploreRow(state)
+                    if (studio) TogetherStudioRows(state)
+                    state.heightFeet?.takeIf { state.offersHeight }?.let { feet ->
+                        // The Sky: a floating Moment's height is "About 4,400 ft above sea level".
+                        val line = if (state.sky && state.floats) SkyWords.aboutHeight(feet) else MomentHeight.line(feet)
+                        HeightRow(line = line, on = state.showHeight, onShowHeight = onShowHeight)
+                    }
+                    if (state.greysHeight && !state.offersHeight) SkyGreyHeightRow()
+                    // The weather at the fix, for a Moment with the Live line; none when no fresh reading came (API v4.1).
+                    state.weatherLine?.let { line -> WeatherRow(line = line, on = state.showWeather, onShowWeather = onShowWeather) }
+                    if (state.shareLaterChoices.isNotEmpty()) {
+                        SkyShareLaterRow(state = state, onShareLater = sky.onShareLater, onChoice = sky.onShareLaterChoice)
                     }
                 }
-                if (!(studio && state.madeUp)) NoLocationRow(state = state, onNoLocation = onNoLocation)
-                if (studio) MomentExploreRow(state)
-                if (studio) TogetherStudioRows(state)
-                state.heightFeet?.takeIf { state.offersHeight }?.let { feet ->
-                    // The Sky: a floating Moment's height is "About 4,400 ft above sea level".
-                    val line = if (state.sky && state.floats) SkyWords.aboutHeight(feet) else MomentHeight.line(feet)
-                    HeightRow(line = line, on = state.showHeight, onShowHeight = onShowHeight)
-                }
-                if (state.greysHeight && !state.offersHeight) SkyGreyHeightRow()
-                // The weather at the fix, for a Moment with the Live line; none when no fresh reading came (API v4.1).
-                state.weatherLine?.let { line -> WeatherRow(line = line, on = state.showWeather, onShowWeather = onShowWeather) }
-                if (state.shareLaterChoices.isNotEmpty()) {
-                    SkyShareLaterRow(state = state, onShareLater = sky.onShareLater, onChoice = sky.onShareLaterChoice)
-                }
                 SectionLabel("How long")
+                val hourChoices = if (state.isBusinessMode) state.allowedBusinessHours else HOURS
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).semantics { contentDescription = "How long" },
                     horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
                 ) {
-                    HOURS.forEach { hours ->
+                    hourChoices.forEach { hours ->
                         val on = hours == state.hours
+                        val accent = if (state.isBusinessMode) PantopusColors.business else PantopusColors.primary600
                         Box(
                             modifier =
                                 Modifier
                                     .weight(1f)
                                     .height(40.dp)
                                     .clip(RoundedCornerShape(Radii.lg))
-                                    .background(if (on) PantopusColors.primary600 else Color.Transparent)
+                                    .background(if (on) accent else Color.Transparent)
                                     .border(
                                         1.dp,
-                                        if (on) PantopusColors.primary600 else PantopusColors.appBorder,
+                                        if (on) accent else PantopusColors.appBorder,
                                         RoundedCornerShape(Radii.lg),
                                     )
                                     .clickable(role = Role.RadioButton) { onHours(hours) }
@@ -369,7 +386,14 @@ fun MomentsPostSheet(
                         }
                     }
                 }
-                if (!studio) {
+                if (state.isBusinessMode) {
+                    BusinessMomentActionPicker(
+                        preview = state.businessPreview,
+                        selected = state.selectedBusinessAction,
+                        onSelect = onSelectBusinessAction,
+                    )
+                }
+                if (!studio && !state.isBusinessMode) {
                     SectionLabel("Who sees it")
                     Row(
                         modifier =
@@ -482,10 +506,17 @@ fun MomentsPostSheet(
                             state.videoParts > 1 -> "Post as ${state.videoParts} Moments"
                             // The Sky's "Share later": "Share at 6:40 pm · shows for 24 hours".
                             sharesAt != null -> SkyWords.shareAtButton(sharesAt, state.hours)
+                            state.isBusinessMode -> "Post as ${state.selectedBusiness?.name ?: "Business"} · ${state.hours}h"
                             else -> "Post · shows for ${if (state.hours == 1) "1 hour" else "${state.hours} hours"}"
                         },
                     onClick = onPost,
-                    enabled = !state.posting && (state.pin != null || unplaced),
+                    enabled =
+                        !state.posting &&
+                            if (state.isBusinessMode) {
+                                state.selectedBusinessLocation != null && !state.businessCapReached
+                            } else {
+                                state.pin != null || unplaced
+                            },
                     modifier = Modifier.padding(horizontal = Spacing.s4).testTag("moments.post.submit"),
                 )
             }
@@ -504,9 +535,13 @@ internal data class PostMapSpot(
     val discRadiusM: Double?,
 )
 
-/** The map's point: the pin, a picked venue's, or under the Sky at home the area's disc around the area's own point. */
+/** The map's point: the verified storefront in business mode, or the personal pin / venue / area disc. */
 internal val MomentsComposeUiState.postMapSpot: PostMapSpot?
     get() {
+        if (isBusinessMode) {
+            val loc = selectedBusinessLocation ?: return null
+            return PostMapSpot(latitude = loc.latitude, longitude = loc.longitude, area = false, discRadiusM = null)
+        }
         val pin = pin?.takeIf { !noLocationOn } ?: return null
         val disc = place?.area?.takeIf { sky && floats }
         val atVenue = venuePoint(pin.latitude, pin.longitude)
@@ -520,12 +555,13 @@ internal val MomentsComposeUiState.postMapSpot: PostMapSpot?
 
 /** At your own home, away from the Sky: a venue picked in the place picker moves the pin off it. */
 internal val MomentsComposeUiState.postAtHome: Boolean
-    get() = !sky && place?.atHome == true && pickedVenue == null && !noLocationOn
+    get() = !isBusinessMode && !sky && place?.atHome == true && pickedVenue == null && !noLocationOn
 
-/** The place others will read: the venue's name (or the one picked), or the town with "Show the area instead". */
+/** The place others will read: storefront in business mode, or the venue's name / town. */
 internal val MomentsComposeUiState.postPlaceLabel: String
     get() =
         when {
+            isBusinessMode -> businessPreview?.placeLabel ?: selectedBusinessLocation?.label ?: selectedBusiness?.name ?: "Storefront"
             noLocationOn -> NO_LOCATION
             sky -> skyLine
             postAtHome && !showArea -> "Your home"
@@ -533,10 +569,11 @@ internal val MomentsComposeUiState.postPlaceLabel: String
             else -> pickedVenue?.name ?: pickedPlace?.label ?: place?.placeLabel ?: "Where you are"
         }
 
-/** What the place row says on its right: "Exact spot" or "Area" ("Exact" or "Area" under the Sky). */
+/** What the place row says on its right: "Verified storefront" in business mode, else "Exact spot" or "Area". */
 internal val MomentsComposeUiState.postPlaceKind: String
     get() =
         when {
+            isBusinessMode -> "Verified storefront"
             noLocationOn -> "Not on the map"
             sky -> if (floats) SkyWords.AREA else SkyWords.EXACT
             showArea -> "Area"
@@ -1070,3 +1107,169 @@ private const val EQUATOR_METERS_PER_DP = 156_543.03392
 
 /** The area switch's second line (REVIEW P7: people here read miles, and the pin can sit that far from the spot). */
 private const val AREA_LINE = "People see a pin within about half a mile, not the exact spot"
+
+/** Wave B: Personal vs verified business storefront switcher + daily cap badge. */
+@Composable
+private fun BusinessMomentIdentitySection(
+    state: MomentsComposeUiState,
+    onSelectBusiness: (String?) -> Unit,
+    onSelectLocation: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s2),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BusinessOptionChip(
+                label = "Personal",
+                selected = !state.isBusinessMode,
+                isBusiness = false,
+                tag = "moments.post.as.personal",
+                onClick = { onSelectBusiness(null) },
+            )
+            state.businessOptions.forEach { biz ->
+                BusinessOptionChip(
+                    label = biz.name,
+                    selected = state.selectedBusinessId == biz.id,
+                    isBusiness = true,
+                    tag = "moments.post.as.${biz.id}",
+                    onClick = { onSelectBusiness(biz.id) },
+                )
+            }
+        }
+        val biz = state.selectedBusiness
+        if (biz != null) {
+            if (biz.locations.size > 1) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                ) {
+                    biz.locations.forEach { loc ->
+                        BusinessOptionChip(
+                            label = loc.label,
+                            selected = state.selectedBusinessLocation?.id == loc.id,
+                            isBusiness = true,
+                            tag = "moments.post.loc.${loc.id}",
+                            onClick = { onSelectLocation(loc.id) },
+                        )
+                    }
+                }
+            }
+            state.businessCap?.let { cap ->
+                val tone = if (state.businessCapReached) PantopusColors.error else PantopusColors.business
+                Text(
+                    text = "${cap.used} of ${cap.limit} Business Moments today",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tone,
+                    modifier = Modifier.padding(horizontal = Spacing.s1).testTag("moments.post.businessCap"),
+                )
+            }
+        }
+    }
+}
+
+/** Wave B: Attach up to one verified action chip (Message, Catalog item, Plan, Pay link, Booking). */
+@Composable
+private fun BusinessMomentActionPicker(
+    preview: BusinessMomentPlacePreviewDto?,
+    selected: MomentBusinessActionRefBody?,
+    onSelect: (MomentBusinessActionRefBody?) -> Unit,
+) {
+    val choices = preview?.actionChoices
+    SectionLabel("Attach an action (optional)")
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.s4)
+                .testTag("moments.post.businessActions"),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        BusinessOptionChip(
+            label = "None",
+            selected = selected == null,
+            isBusiness = false,
+            tag = "moments.post.action.none",
+            onClick = { onSelect(null) },
+        )
+        BusinessOptionChip(
+            label = "Message business",
+            selected = selected?.type == "message",
+            isBusiness = true,
+            tag = "moments.post.action.message",
+            onClick = { onSelect(MomentBusinessActionRefBody(type = "message")) },
+        )
+        choices?.catalogItems.orEmpty().forEach { item ->
+            BusinessOptionChip(
+                label = item.label,
+                selected = selected?.type == "catalog_item" && selected.id == item.id,
+                isBusiness = true,
+                tag = "moments.post.action.catalog.${item.id}",
+                onClick = { onSelect(MomentBusinessActionRefBody(type = "catalog_item", id = item.id)) },
+            )
+        }
+        choices?.plans.orEmpty().forEach { item ->
+            BusinessOptionChip(
+                label = item.label,
+                selected = selected?.type == "plan" && selected.id == item.id,
+                isBusiness = true,
+                tag = "moments.post.action.plan.${item.id}",
+                onClick = { onSelect(MomentBusinessActionRefBody(type = "plan", id = item.id)) },
+            )
+        }
+        choices?.payLinks.orEmpty().forEach { item ->
+            BusinessOptionChip(
+                label = item.label,
+                selected = selected?.type == "pay_link" && selected.id == item.id,
+                isBusiness = true,
+                tag = "moments.post.action.pay.${item.id}",
+                onClick = { onSelect(MomentBusinessActionRefBody(type = "pay_link", id = item.id)) },
+            )
+        }
+        choices?.bookings.orEmpty().forEach { item ->
+            BusinessOptionChip(
+                label = item.label,
+                selected = selected?.type == "booking" && selected.id == item.id,
+                isBusiness = true,
+                tag = "moments.post.action.booking.${item.id}",
+                onClick = { onSelect(MomentBusinessActionRefBody(type = "booking", id = item.id)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BusinessOptionChip(
+    label: String,
+    selected: Boolean,
+    isBusiness: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val activeBg = if (isBusiness) PantopusColors.business else PantopusColors.primary600
+    val bg = if (selected) activeBg else PantopusColors.appSurface
+    val border = if (selected) activeBg else PantopusColors.appBorder
+    val fg = if (selected) Color.White else PantopusColors.appText
+    Text(
+        text = label,
+        color = fg,
+        fontSize = 13.5.sp,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(Radii.pill))
+                .background(bg)
+                .border(1.dp, border, RoundedCornerShape(Radii.pill))
+                .clickable(role = Role.RadioButton, onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 7.dp)
+                .testTag(tag),
+    )
+}

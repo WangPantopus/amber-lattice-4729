@@ -9,10 +9,13 @@ import app.pantopus.android.core.identity.MadeUpUsername
 import app.pantopus.android.data.api.models.businessinbox.BusinessInboxRoomDto
 import app.pantopus.android.data.api.models.businessinbox.BusinessInboxRoomsResponse
 import app.pantopus.android.data.api.models.businessinbox.BusinessMatchedPostDto
+import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentRequest
+import app.pantopus.android.data.api.models.posts.PostCommentRequest
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.refusesStoredCopy
 import app.pantopus.android.data.businessinbox.BusinessInboxRepository
+import app.pantopus.android.data.posts.PostsRepository
 import app.pantopus.android.data.realtime.SocketManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -41,6 +44,7 @@ class BusinessInboxViewModel
     @Inject
     constructor(
         private val repository: BusinessInboxRepository,
+        private val postsRepository: PostsRepository,
         private val socket: SocketManager,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
@@ -58,6 +62,58 @@ class BusinessInboxViewModel
         /** `totalUnread` from the chat route — renders in the header title. */
         private val _totalUnread = MutableStateFlow(0)
         val totalUnread: StateFlow<Int> = _totalUnread.asStateFlow()
+
+        /** Wave B: inline reply submission state from Business Inbox -> Mentions. */
+        private val _replySending = MutableStateFlow(false)
+        val replySending: StateFlow<Boolean> = _replySending.asStateFlow()
+
+        private val _replyNotice = MutableStateFlow<String?>(null)
+        val replyNotice: StateFlow<String?> = _replyNotice.asStateFlow()
+
+        fun consumeReplyNotice() {
+            _replyNotice.value = null
+        }
+
+        fun submitBusinessReply(
+            postId: String,
+            text: String,
+            attachment: BusinessReplyAttachmentRequest?,
+            onSuccess: () -> Unit,
+        ) {
+            val trimmed = text.trim()
+            if (trimmed.isEmpty() || _replySending.value) return
+            if (trimmed.length > BUSINESS_REPLY_MAX_CHARS) {
+                _replyNotice.value = "Business replies can be up to $BUSINESS_REPLY_MAX_CHARS characters."
+                return
+            }
+            if (INBOX_URL_REGEX.containsMatchIn(trimmed)) {
+                _replyNotice.value = "Use an attached Pantopus action instead of external links."
+                return
+            }
+            _replySending.value = true
+            _replyNotice.value = null
+            viewModelScope.launch {
+                val request =
+                    PostCommentRequest(
+                        comment = trimmed,
+                        clientRequestId = java.util.UUID.randomUUID().toString(),
+                        postAs = "business",
+                        businessId = businessId,
+                        attachment = attachment,
+                    )
+                when (val result = postsRepository.createComment(postId, request)) {
+                    is NetworkResult.Success -> {
+                        _replyNotice.value = "Reply posted as business."
+                        onSuccess()
+                        refresh()
+                    }
+                    is NetworkResult.Failure -> {
+                        _replyNotice.value = result.error.message.ifBlank { "Couldn't post your reply." }
+                    }
+                }
+                _replySending.value = false
+            }
+        }
 
         /** Per-section cache so flipping back doesn't re-blank the list. */
         private var messagesState: BusinessInboxUiState? = null
@@ -269,7 +325,13 @@ class BusinessInboxViewModel
                         if (mentions.isEmpty()) {
                             BusinessInboxUiState.Empty
                         } else {
-                            BusinessInboxUiState.LoadedMentions(mentions)
+                            BusinessInboxUiState.LoadedMentions(
+                                mentions = mentions,
+                                weeklyReplies = result.data.weeklyReplies,
+                                canReplyAsBusiness = result.data.canReplyAsBusiness,
+                                verificationRequired = result.data.verificationRequired,
+                                attachmentChoices = result.data.attachmentChoices,
+                            )
                         },
                         BusinessInboxSection.Mentions,
                     )
@@ -351,8 +413,19 @@ class BusinessInboxViewModel
                     body = dto.title?.takeIf { it.isNotEmpty() } ?: dto.content.orEmpty(),
                     timeAgo = relativeTime(dto.createdAt),
                     engagement = parts.joinToString(" · "),
+                    replyBasis = dto.replyBasis,
+                    alreadyReplied = dto.alreadyReplied,
+                    canReply = dto.canReply,
                 )
             }
+
+            private const val BUSINESS_REPLY_MAX_CHARS = 600
+            private val INBOX_URL_REGEX =
+                Regex(
+                    """(?i)\b(?:https?://|www\.)\S+|""" +
+                        """\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.""" +
+                        """(?:com|org|net|io|co|biz|info|me|app|dev|ai|shop|store|us|ca|uk|gg|ly|to)\b""",
+                )
 
             /** "2h ago" / "3d ago"; empty when missing or unparseable. */
             fun relativeTime(iso: String?): String {

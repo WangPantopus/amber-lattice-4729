@@ -91,6 +91,7 @@ import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.Pre
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.ProfileStrengthCard
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.ReviewReplyComposer
 import app.pantopus.android.ui.screens.businesses.team.BusinessRole
+import app.pantopus.android.ui.screens.moments.compose.MomentsComposeScreen
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -222,6 +223,7 @@ fun BusinessOwnerScreen(
                                             onPreview = { mode = OwnerViewMode.Preview },
                                             onManageCatalog = { mode = OwnerViewMode.Catalog },
                                             onOpenInbox = { mode = OwnerViewMode.Inbox },
+                                            onShareMoment = { mode = OwnerViewMode.ShareMoment },
                                             onSubmitReply = { id, text -> viewModel.submitReply(id, text) },
                                             onClaimFounding = viewModel::claimFoundingOffer,
                                             onDismissFounding = viewModel::dismissFoundingBanner,
@@ -235,6 +237,11 @@ fun BusinessOwnerScreen(
                                         OwnerPreviewFrame(
                                             content = current.content.previewProfile,
                                             onExit = { mode = OwnerViewMode.Owner },
+                                        )
+                                    OwnerViewMode.ShareMoment ->
+                                        MomentsComposeScreen(
+                                            onClose = { mode = OwnerViewMode.Owner },
+                                            initialBusinessId = current.content.businessId,
                                         )
                                     // Drawn by the outer frame; nothing here while it fades in.
                                     OwnerViewMode.Catalog, OwnerViewMode.Inbox -> Unit
@@ -291,6 +298,9 @@ enum class OwnerViewMode {
     /** The business-side inbox — rooms addressed to the business identity
      *  plus neighborhood posts matched to it. */
     Inbox,
+
+    /** Wave B — compose a verified Business Moment pinned at the business storefront. */
+    ShareMoment,
 }
 
 // MARK: - Owner / edit frame
@@ -316,6 +326,8 @@ internal fun OwnerEditFrame(
     onManageCatalog: () -> Unit = {},
     /** Opens the business inbox frame (Messages + Mentions). */
     onOpenInbox: () -> Unit = {},
+    /** Wave B — opens the Moments composer preselected for this verified business storefront. */
+    onShareMoment: () -> Unit = {},
     /** Founding-business offer banner actions. */
     onClaimFounding: () -> Unit = {},
     onDismissFounding: () -> Unit = {},
@@ -369,6 +381,7 @@ internal fun OwnerEditFrame(
                         onOpenMoney = onOpenMoney,
                         onManageCatalog = onManageCatalog,
                         onOpenInbox = onOpenInbox,
+                        onShareMoment = onShareMoment,
                         onSubmitReply = onSubmitReply,
                         onClaimFounding = onClaimFounding,
                         onDismissFounding = onDismissFounding,
@@ -406,6 +419,7 @@ private fun OwnerSections(
     onOpenMoney: () -> Unit,
     onManageCatalog: () -> Unit,
     onOpenInbox: () -> Unit,
+    onShareMoment: () -> Unit,
     onSubmitReply: (String, String) -> Unit,
     onClaimFounding: () -> Unit,
     onDismissFounding: () -> Unit,
@@ -577,6 +591,22 @@ private fun OwnerSections(
             subtitle = "Conversations with this business and posts that mention it",
             testTagValue = "businessOwner.inboxRow",
             onOpen = onOpenInbox,
+        )
+    }
+
+    if (content.isVerified && content.allows(BusinessPermission.MOMENTS_POST)) {
+        OwnerSectionHeader(
+            title = "Moments",
+            actionLabel = "Share",
+            actionIcon = PantopusIcon.Camera,
+            onAction = onShareMoment,
+        )
+        OwnerNavRow(
+            icon = PantopusIcon.Camera,
+            title = "Share a Business Moment",
+            subtitle = "Pin a 6h or 24h update at your verified storefront",
+            testTagValue = "businessOwner.shareMomentRow",
+            onOpen = onShareMoment,
         )
     }
 

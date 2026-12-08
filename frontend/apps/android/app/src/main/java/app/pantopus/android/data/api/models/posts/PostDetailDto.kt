@@ -34,6 +34,10 @@ data class PostCreatorDto(
     val badges: List<String>? = null,
     /** Reaches only the person who wrote it under their made-up name. */
     val isYou: Boolean? = null,
+    /** Wave B: business comment author fields (`kind == "business"`, `verified`, `href`). */
+    val kind: String? = null,
+    val verified: Boolean? = null,
+    val href: String? = null,
 ) {
     /** A made-up name's projection (`type: "pen_name"`). */
     val isPenName: Boolean get() = madeUp == true || identityType == PEN_NAME_TYPE
@@ -77,6 +81,22 @@ data class PostHomeRefDto(
     val state: String?,
 )
 
+/** Wave B: single server-hydrated action chip on a verified business Pulse comment. */
+@JsonClass(generateAdapter = true)
+data class PostCommentBusinessAttachmentDto(
+    val type: String,
+    val id: String? = null,
+    @Json(name = "plan_id") val planId: String? = null,
+    @Json(name = "event_type_id") val eventTypeId: String? = null,
+    @Json(name = "business_id") val businessId: String? = null,
+    val label: String,
+    val sublabel: String? = null,
+    val status: String? = null,
+    val href: String? = null,
+) {
+    val isInactive: Boolean get() = status == "ended" || status == "sold_out"
+}
+
 /**
  * A single comment on a post. Route reference:
  * `backend/routes/posts.js:2157`. A reply whose account was deleted keeps its row without a `user_id` and may
@@ -98,6 +118,11 @@ data class PostCommentDto(
     @Json(name = "made_up_name") val madeUpName: Boolean? = null,
     /** True only for the person who wrote it under their made-up name. */
     @Json(name = "viewer_is_author") val viewerIsAuthor: Boolean? = null,
+    /** Wave B: `'business'` when written by a verified business. */
+    @Json(name = "identity_context_type") val identityContextType: String? = null,
+    @Json(name = "reply_basis") val replyBasis: String? = null,
+    @Json(name = "can_delete") val canDelete: Boolean = false,
+    val attachment: PostCommentBusinessAttachmentDto? = null,
 ) {
     /** A reply under a made-up name. */
     val isMadeUp: Boolean get() = madeUpName == true || author?.isPenName == true

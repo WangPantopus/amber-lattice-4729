@@ -92,6 +92,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.moments.MomentBusinessActionRefBody
 import app.pantopus.android.data.moments.MomentMedia
 import app.pantopus.android.data.moments.MomentMediaFile
 import app.pantopus.android.ui.components.keepsKeyboard
@@ -136,9 +137,11 @@ fun MomentsComposeScreen(
     // "Pulse, reinvented" (its switch on for the person): a photo, a video or a text card opens the Studio instead of the
     // Post sheet.
     studio: Boolean = false,
+    initialBusinessId: String? = null,
     viewModel: MomentsComposeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(initialBusinessId) { viewModel.loadBusinessOptions(initialBusinessId) }
     // Back from the Studio to today's Post screen (the switch went off): the Studio's own choices go.
     LaunchedEffect(studio) { if (!studio) viewModel.leaveStudio() }
     var bothCameras by rememberSaveable { mutableStateOf(false) }
@@ -176,7 +179,7 @@ fun MomentsComposeScreen(
             }
         if (allowed) {
             viewModel.start()
-        } else {
+        } else if (initialBusinessId == null) {
             location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
     }
@@ -295,6 +298,9 @@ fun MomentsComposeScreen(
                         waitingPicked = viewModel.waitingPicked,
                         onPickNext = viewModel::pickNext,
                         onLeaveOut = viewModel::leaveOut,
+                        onSelectBusiness = viewModel::selectBusiness,
+                        onSelectBusinessLocation = viewModel::selectBusinessLocation,
+                        onSelectBusinessAction = viewModel::selectBusinessAction,
                     )
                 } else {
                     ReviewStep(
@@ -314,6 +320,9 @@ fun MomentsComposeScreen(
                         onShowHeight = viewModel::setShowHeight,
                         onShowWeather = viewModel::setShowWeather,
                         sky = MomentsSkyActions(viewModel::setPinAtPlace, viewModel::setShareLater, viewModel::pickShareLater),
+                        onSelectBusiness = viewModel::selectBusiness,
+                        onSelectBusinessLocation = viewModel::selectBusinessLocation,
+                        onSelectBusinessAction = viewModel::selectBusinessAction,
                     )
                 }
         }
@@ -801,6 +810,9 @@ private fun ReviewStep(
     onShowHeight: (Boolean) -> Unit,
     onShowWeather: (Boolean) -> Unit,
     sky: MomentsSkyActions,
+    onSelectBusiness: (String?) -> Unit = {},
+    onSelectBusinessLocation: (String) -> Unit = {},
+    onSelectBusinessAction: (MomentBusinessActionRefBody?) -> Unit = {},
 ) {
     // Over a photo or a video the sheet pulls down to show it as it will post ([MomentsPostLowering]).
     val lowering = remember { MomentsPostLowering() }.takeIf { state.media != null }
@@ -911,6 +923,9 @@ private fun ReviewStep(
             sky = sky,
             lowering = lowering,
             onOpenMap = { fullMap = true },
+            onSelectBusiness = onSelectBusiness,
+            onSelectBusinessLocation = onSelectBusinessLocation,
+            onSelectBusinessAction = onSelectBusinessAction,
         )
         if (fullMap) {
             state.postMapSpot?.let { spot ->

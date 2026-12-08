@@ -136,13 +136,16 @@ class MomentRepliesViewModel
             }
         }
 
-        fun send(text: String) {
+        fun send(
+            text: String,
+            actingAsBusinessId: String? = null,
+        ) {
             val id = _ui.value.momentId ?: return
             val words = text.trim()
             if (words.isEmpty() || _ui.value.sending) return
             _ui.update { it.copy(sending = true, note = null) }
             viewModelScope.launch {
-                when (val answer = repository.reply(id, words.take(REPLY_MAX))) {
+                when (val answer = repository.reply(id, words.take(REPLY_MAX), actingAsBusinessId)) {
                     is NetworkResult.Success -> _ui.update { it.copy(replies = it.replies + answer.data, sending = false) }
                     is NetworkResult.Failure -> _ui.update { it.copy(sending = false, note = answer.error.displayMessage(SEND_FAILED)) }
                 }
@@ -306,6 +309,8 @@ private fun RepliesSheet(
     onDismiss: () -> Unit,
 ) {
     var draft by remember { mutableStateOf("") }
+    val isBusinessMomentOwner = moment.author.kind == "business" && (mine || moment.viewerCount != null)
+    var replyAsBusiness by remember(moment.id) { mutableStateOf(isBusinessMomentOwner) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -351,32 +356,76 @@ private fun RepliesSheet(
                 }
             }
             if (canReply) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    BasicTextField(
-                        value = draft,
-                        onValueChange = { draft = it.take(500) },
-                        textStyle = TextStyle(color = PantopusColors.appText, fontSize = 15.sp),
-                        cursorBrush = SolidColor(PantopusColors.appText),
-                        modifier =
-                            Modifier
-                                .keepsKeyboard()
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(PantopusColors.appBg)
-                                .padding(horizontal = Spacing.s3, vertical = Spacing.s3)
-                                .testTag("moments.viewer.replies.input"),
-                    )
-                    TextButton(
-                        onClick = {
-                            viewModel.send(draft)
-                            draft = ""
-                        },
-                        enabled = draft.isNotBlank() && !ui.sending,
-                        modifier = Modifier.keepsKeyboard().testTag("moments.viewer.replies.send"),
-                    ) { Text("Send") }
-                }
+                ReplyComposerRow(
+                    moment = moment,
+                    isBusinessMomentOwner = isBusinessMomentOwner,
+                    replyAsBusiness = replyAsBusiness,
+                    onReplyAsBusinessChange = { replyAsBusiness = it },
+                    draft = draft,
+                    onDraftChange = { draft = it.take(500) },
+                    sending = ui.sending,
+                    onSend = {
+                        val bizId = (moment.business?.id ?: moment.author.id).takeIf { isBusinessMomentOwner && replyAsBusiness }
+                        viewModel.send(draft, actingAsBusinessId = bizId)
+                        draft = ""
+                    },
+                )
             }
         }
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun ReplyComposerRow(
+    moment: MomentDto,
+    isBusinessMomentOwner: Boolean,
+    replyAsBusiness: Boolean,
+    onReplyAsBusinessChange: (Boolean) -> Unit,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    sending: Boolean,
+    onSend: () -> Unit,
+) {
+    if (isBusinessMomentOwner) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Reply as ${moment.author.name ?: "business"}",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = PantopusColors.appTextSecondary,
+            )
+            Switch(
+                checked = replyAsBusiness,
+                onCheckedChange = onReplyAsBusinessChange,
+                modifier = Modifier.testTag("moments.viewer.replies.asBusiness"),
+            )
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        BasicTextField(
+            value = draft,
+            onValueChange = onDraftChange,
+            textStyle = TextStyle(color = PantopusColors.appText, fontSize = 15.sp),
+            cursorBrush = SolidColor(PantopusColors.appText),
+            modifier =
+                Modifier
+                    .keepsKeyboard()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(PantopusColors.appBg)
+                    .padding(horizontal = Spacing.s3, vertical = Spacing.s3)
+                    .testTag("moments.viewer.replies.input"),
+        )
+        TextButton(
+            onClick = onSend,
+            enabled = draft.isNotBlank() && !sending,
+            modifier = Modifier.keepsKeyboard().testTag("moments.viewer.replies.send"),
+        ) { Text("Send") }
     }
 }
 

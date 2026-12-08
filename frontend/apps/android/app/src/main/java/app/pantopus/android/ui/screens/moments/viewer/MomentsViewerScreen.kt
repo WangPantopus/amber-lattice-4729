@@ -137,6 +137,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import app.pantopus.android.data.api.models.moments.MomentAuthorDto
+import app.pantopus.android.data.api.models.moments.MomentBusinessActionDto
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentViewerDto
 import app.pantopus.android.data.moments.MomentGallerySaver
@@ -244,7 +245,7 @@ fun MomentsViewerScreen(
     val ring = state.ring
     val brief = state.brief
     val moment = state.moment
-    val mine = ring?.ring?.mine == true
+    val mine = ring?.ring?.mine == true || moment?.viewerCount != null
     // The gestures below are set up once (their pointerInput has a fixed key), so they read this through a state.
     val mineNow by rememberUpdatedState(mine)
     val curator = ring?.ring?.author?.kind == "pantopus"
@@ -826,8 +827,8 @@ fun MomentsViewerScreen(
                         confirmingBlock = true
                     },
                     onPlace = if (ring?.ring?.noLocation == false) viewModel::showPlace else null,
-                    // The face and the name open the author's profile; your own Moment's header opens nothing.
-                    onAuthor = ring?.ring?.author?.takeIf { !mine }?.profileOpener(onOpenProfile),
+                    // The face and the name open the author's profile (including a Business Moment's storefront).
+                    onAuthor = ring?.ring?.author?.takeIf { !mine || it.kind == "business" }?.profileOpener(onOpenProfile),
                     onCopyLink =
                         moment?.takeIf { it.state == "live" }?.let { live ->
                             {
@@ -907,6 +908,19 @@ fun MomentsViewerScreen(
                     Spacer(Modifier.height(2.dp))
                 } else {
                     Spacer(Modifier.height(Spacing.s6))
+                }
+            }
+            if (!typing && !reacting) {
+                moment?.action?.let { action ->
+                    BusinessMomentActionPill(
+                        action = action,
+                        onOpen = {
+                            viewModel.recordActionTap(moment.id)
+                            val targetId = moment.business?.id ?: moment.author.id
+                            if (targetId.isNotBlank()) onOpenProfile(targetId, true)
+                        },
+                        modifier = Modifier.padding(horizontal = Spacing.s4).padding(bottom = Spacing.s2),
+                    )
                 }
             }
             Box(modifier = Modifier.fillMaxWidth().height(BOTTOM_BAR), contentAlignment = Alignment.TopCenter) {
@@ -1412,8 +1426,9 @@ private fun ViewerHeader(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
+                        val isBusinessAuthor = ring.author.kind == "business"
                         Text(
-                            text = if (mine) "Your Moment" else ring.author.name ?: ring.author.firstName ?: "",
+                            text = if (mine && !isBusinessAuthor) "Your Moment" else ring.author.name ?: ring.author.firstName ?: "",
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1421,11 +1436,14 @@ private fun ViewerHeader(
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(shadow = STAGE_SHADOW),
                         )
-                        if (ring.author.verified && !mine) {
+                        if (ring.author.verified && (!mine || isBusinessAuthor)) {
                             MomentVerifiedCheck(
                                 size = 14.dp,
                                 ring = 0.dp,
-                                modifier = Modifier.semantics { contentDescription = "Verified resident" },
+                                modifier =
+                                    Modifier.semantics {
+                                        contentDescription = if (isBusinessAuthor) "Verified business" else "Verified resident"
+                                    },
                             )
                         }
                     }
@@ -2254,3 +2272,45 @@ private const val POP_MS = 550
 
 /** How fast a card's words fade for the quick reactions and the reply. */
 private const val WORDS_FADE_MS = 150
+
+/** Wave B: Action chip attached to a verified Business Moment. */
+@Composable
+private fun BusinessMomentActionPill(
+    action: MomentBusinessActionDto,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val inactive = action.isInactive
+    val bg = if (inactive) PantopusColors.momentCaptionPill else PantopusColors.business
+    val fg = if (inactive) Color.White.copy(alpha = 0.72f) else Color.White
+    val inactiveTitle = if (action.status == "sold_out") "Sold out" else "Offer ended"
+    val ctaText = action.cta?.takeIf { it.isNotBlank() }
+    val title =
+        when {
+            inactive -> inactiveTitle
+            action.label.isNotBlank() && ctaText != null && action.label != ctaText -> "${action.label} · $ctaText"
+            action.label.isNotBlank() -> action.label
+            else -> ctaText ?: "View business"
+        }
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.pill))
+                .background(bg)
+                .then(if (!inactive) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
+                .padding(horizontal = Spacing.s4, vertical = 10.dp)
+                .testTag("moments.viewer.businessAction"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = title,
+            color = fg,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
