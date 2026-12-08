@@ -213,36 +213,46 @@ struct QuoteSendSheet: View {
 
     private var when: some View {
         section(.when) {
-            DatePicker("Starts", selection: $viewModel.startAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-                .scaledFont(14)
-                .tint(Theme.Color.business)
-                .environment(\.timeZone, viewModel.timeZone)
-                .accessibilityIdentifier("quoteSheet.when.start")
-            HStack {
-                Text("Takes")
-                    .foregroundStyle(Theme.Color.appText)
-                Spacer(minLength: Spacing.s2)
-                Picker("Takes", selection: $viewModel.duration) {
-                    Text("Not sure yet").tag(Int?.none)
-                    ForEach(viewModel.durations, id: \.self) { minutes in
-                        Text(QuoteTime.length(minutes)).tag(Int?.some(minutes))
-                    }
-                }
-                .pickerStyle(.menu)
-                .tint(Theme.Color.business)
+            QuotePickerRow(title: "Starts") {
+                DatePicker("Starts", selection: $viewModel.startAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                    .labelsHidden()
+                    .tint(Theme.Color.business)
+                    .environment(\.timeZone, viewModel.timeZone)
+                    .accessibilityIdentifier("quoteSheet.when.start")
             }
-            .scaledFont(14)
-            .accessibilityIdentifier("quoteSheet.when.duration")
+            QuotePickerRow(title: "Takes") {
+                Menu {
+                    Picker("Takes", selection: $viewModel.duration) {
+                        Text("Not sure yet").tag(Int?.none)
+                        ForEach(viewModel.durations, id: \.self) { minutes in
+                            Text(QuoteTime.length(minutes)).tag(Int?.some(minutes))
+                        }
+                    }
+                } label: {
+                    HStack(spacing: Spacing.s1) {
+                        Text(viewModel.duration.map(QuoteTime.length) ?? "Not sure yet")
+                            .scaledFont(16)
+                        Icon(.chevronDown, size: 14, color: Theme.Color.business)
+                    }
+                    .foregroundStyle(Theme.Color.business)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Takes, \(viewModel.duration.map(QuoteTime.length) ?? "Not sure yet")")
+                .accessibilityIdentifier("quoteSheet.when.duration")
+            }
         }
     }
 
     private var goodUntil: some View {
         section(.goodUntil) {
-            DatePicker("Last day", selection: $viewModel.goodUntil, in: Date()...lastDay, displayedComponents: .date)
-                .scaledFont(14)
-                .tint(Theme.Color.business)
-                .environment(\.timeZone, viewModel.timeZone)
-                .accessibilityIdentifier("quoteSheet.goodUntil.date")
+            QuotePickerRow(title: "Last day") {
+                DatePicker("Last day", selection: $viewModel.goodUntil, in: Date()...lastDay, displayedComponents: .date)
+                    .labelsHidden()
+                    .tint(Theme.Color.business)
+                    .environment(\.timeZone, viewModel.timeZone)
+                    .accessibilityIdentifier("quoteSheet.goodUntil.date")
+            }
         }
     }
 

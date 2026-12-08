@@ -112,6 +112,30 @@ struct QuoteExtraSection<Content: View>: View {
     }
 }
 
+/// A date or a choice beside its name; large text puts it underneath.
+struct QuotePickerRow<Control: View>: View {
+    let title: String
+    @ViewBuilder let control: Control
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        let layout = isLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
+            : AnyLayout(HStackLayout(spacing: Spacing.s2))
+        layout {
+            Text(title)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityHidden(true)
+            if !isLarge { Spacer(minLength: Spacing.s2) }
+            control
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// The sending button, always in reach, with what stopped it just above.
 struct QuoteSendBar: View {
     let title: String

@@ -140,10 +140,12 @@ struct QuoteBillSheet: View {
         }
         if viewModel.has(.dueDate) {
             QuoteExtraSection(title: "Due date", identifier: "quoteBill.dueDate") { viewModel.remove(.dueDate) } content: {
-                DatePicker("Pay by", selection: $viewModel.dueDate, in: Date()..., displayedComponents: .date)
-                    .scaledFont(14)
-                    .tint(Theme.Color.business)
-                    .accessibilityIdentifier("quoteBill.dueDate.date")
+                QuotePickerRow(title: "Pay by") {
+                    DatePicker("Pay by", selection: $viewModel.dueDate, in: Date()..., displayedComponents: .date)
+                        .labelsHidden()
+                        .tint(Theme.Color.business)
+                        .accessibilityIdentifier("quoteBill.dueDate.date")
+                }
             }
         }
         if viewModel.preview?.bill.tipsAvailable == true {
