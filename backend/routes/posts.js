@@ -38,6 +38,10 @@ const { encodeGeohash6: _encodeGeohash6 } = require('../utils/geohash');
 const { resolveLocation } = require('../services/context/locationResolver');
 const { taggedPlaceKind } = require('../utils/postPlaceTag');
 const skyPlaces = require('../services/skyPlaces');
+const placeRefs = require('../services/placeRefs');
+const businessPulseReplies = require('../services/businessPulseReplies');
+const { notifyBusinessTeam } = require('../services/businessNotifications');
+const { audit: auditBusiness } = require('../services/businessActing');
 
 // ── Cold-start seeding helpers ──────────────────────────────────────────
 
@@ -344,6 +348,9 @@ const createPostSchema = Joi.object({
   geocodeProvider: Joi.string().max(50).allow('', null).optional(),
   geocodeAccuracy: Joi.string().max(50).allow('', null).optional(),
   geocodePlaceId: Joi.string().max(255).allow('', null).optional(),
+  // Canonical venue key (osm:node/123) for public venue tags (Wave B / business graph)
+  placeRef: Joi.string().max(80).allow('', null).optional(),
+  place_ref: Joi.string().max(80).allow('', null).optional(),
   // Sports topic lane (Phase 1)
   topic: Joi.string().valid(...TOPIC_VALUES).optional(),
   sportsScope: Joi.string().valid(...SPORTS_SCOPES).optional(),
@@ -440,7 +447,15 @@ const createCommentSchema = Joi.object({
   parentCommentId: Joi.string().uuid().optional(),
   clientRequestId: Joi.string().uuid().optional(),
   // 'pen_name': under the person's made-up name (services/penName).
-  postAs: Joi.string().valid('personal', 'pen_name').optional(),
+  // 'business': verified business reply on eligible Pulse posts (services/businessPulseReplies).
+  postAs: Joi.string().valid('personal', 'pen_name', 'business').optional(),
+  businessId: Joi.string().uuid().optional(),
+  attachment: Joi.object({
+    type: Joi.string().valid('business_page', 'catalog_item', 'booking_link', 'plan', 'message_quote').required(),
+    id: Joi.string().uuid().optional(),
+    plan_id: Joi.string().uuid().optional(),
+    event_type_id: Joi.string().uuid().optional(),
+  }).allow(null).optional(),
 });
 
 const updateCommentSchema = Joi.object({
@@ -711,7 +726,7 @@ async function loadPersonaCommentAuthors(post, userIds) {
 
 function serializeCommentForViewer(comment, audienceAuthor, viewerUserId, person) {
   if (!comment) return null;
-  const { author: rawAuthor, user_id: actorUserId, ...safe } = comment;
+  const { author: rawAuthor, user_id: actorUserId, actor_user_id: _staffActorId, ...safe } = comment;
   return {
     ...safe,
     user_id: audienceAuthor ? (actorUserId === viewerUserId ? actorUserId : '') : actorUserId,
@@ -724,8 +739,10 @@ function serializeCommentForViewer(comment, audienceAuthor, viewerUserId, person
 // business (or anyone without a Local Profile) by the account. A chat names people that way, so its lookup is reused;
 // `id` stays the account id the web's hover card follows and connects by.
 async function loadCommentNames(comments, post, preparedAuthors) {
-  // A reply under a made-up name is named by penName.present, not by the account it is stored under.
-  const userIds = comments.filter((comment) => !penName.isPenNameRow(comment)).map((comment) => comment.user_id);
+  // Made-up-name and business replies carry their own serializers.
+  const userIds = comments
+    .filter((comment) => !penName.isPenNameRow(comment) && !businessPulseReplies.isBusinessCommentRow(comment))
+    .map((comment) => comment.user_id);
   const authors = preparedAuthors ?? await loadPersonaCommentAuthors(post, userIds);
   return { authors, people: authors ? null : await loadChatPeople(userIds) };
 }
@@ -739,18 +756,23 @@ async function serializeCommentsForViewer(comments, post, viewerUserId, prepared
   // Replies under a made-up name: hidden by the made-up names this person muted or blocked (or by the brake), named
   // by the made-up name, and the viewer's own marked as theirs. Read only when the list holds one.
   const hasPenNames = unblocked.some(penName.isPenNameRow);
+  const hasBusinessReplies = unblocked.some(businessPulseReplies.isBusinessCommentRow);
   const [hiddenPenNames, allPenNamesHidden] = hasPenNames
     ? await Promise.all([penName.present.hiddenIds(viewerUserId), penName.gate.isHidden()]) : [new Set(), false];
   const visible = hasPenNames ? unblocked.filter((comment) => !penName.isPenNameRow(comment)
     || (!allPenNamesHidden && !hiddenPenNames.has(String(comment.identity_context_id)))) : unblocked;
-  const [{ authors, people }, penNames] = await Promise.all([
+  const [{ authors, people }, penNames, bizHydration] = await Promise.all([
     prepared.names || loadCommentNames(visible, post, preparedAuthors),
     hasPenNames ? penName.present.read('comment', visible, viewerUserId) : null,
+    hasBusinessReplies ? businessPulseReplies.prepareBusinessCommentHydration(visible, { postId: post?.id, viewerUserId }) : null,
   ]);
   return visible.map((comment) => {
     if (penName.isPenNameRow(comment)) {
-      const { author: _storedUnder, ...row } = comment;
+      const { author: _storedUnder, actor_user_id: _staffActorId, ...row } = comment;
       return penName.present.presentComment(row, viewerUserId, penNames);
+    }
+    if (businessPulseReplies.isBusinessCommentRow(comment)) {
+      return businessPulseReplies.presentBusinessComment(comment, bizHydration);
     }
     return serializeCommentForViewer(comment,
       authors ? authors.get(comment.user_id) || { id: '', displayName: 'Fan', href: null } : null,
@@ -871,6 +893,7 @@ function readerPostView(post) {
 
 const POST_VISIBILITY_SELECT = POST_READ_SELECT;
 const POST_REFS_SELECT = `${POST_VISIBILITY_SELECT},ref_task_id,ref_listing_id`;
+const POST_BUSINESS_REPLY_SELECT = `${POST_REFS_SELECT},matched_business_ids,service_category,latitude,longitude,state,created_at,content,title,place_ref,post_metadata`;
 
 /** Web notification `link` + metadata extras for gig/listing-backed posts (canonical public URLs). */
 function postEngagementNotificationLink(post, postId) {
@@ -1311,20 +1334,9 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
     if (hasCountryDistributionTarget && requestedAudience !== 'national') {
       return res.status(400).json({ error: 'Country-wide distribution requires national audience.' });
     }
-    // Businesses reply; they don't post to the Place feed. Their other audiences are unchanged.
-    if (postAs === 'business'
-      && (LOCAL_AUDIENCES.includes(requestedAudience) || requestedDistributionTargets.includes('place'))) {
+    // Businesses never start Pulse feed posts (standing founder rule; Wave B closes the public audience loophole).
+    if (postAs === 'business') {
       return res.status(403).json({ error: BUSINESS_CANNOT_POST_ERROR, code: 'BUSINESS_CANNOT_POST' });
-    }
-    // A business has no connections: a business post for the writer's own connections would tell them who is behind
-    // the business (and notify them by the writer's name).
-    if (postAs === 'business' && (['connections', 'network'].includes(requestedAudience)
-      || requestedVisibility === 'connections'
-      || requestedDistributionTargets.some((target) => ['connections', 'followers'].includes(target)))) {
-      return res.status(400).json({
-        error: "Business posts can't go to your connections. Use Public instead.",
-        code: 'business_connections_audience',
-      });
     }
     const alertRefusal = alertKindRefusal(safetyAlertKind, req.user.accountType, sourceUrl);
     if (alertRefusal) {
@@ -1373,32 +1385,6 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
 
       if (postAs === 'home' && requestedAudience === 'neighborhood' && !['owner', 'admin'].includes(roleBase)) {
           return res.status(403).json({ error: 'Only Home Owners and Admins can publish nearby posts as this Home.' });
-      }
-    }
-
-    if (postAs === 'business' && businessId) {
-      // Verify user has at least editor role on this business
-      const { getSeatForUser } = require('../utils/seatPermissions');
-      const seat = await getSeatForUser(businessId, userId);
-      const seatRole = seat?.role_base;
-      let hasEditorAccess = seatRole && ['owner', 'admin', 'editor'].includes(seatRole);
-
-      if (!hasEditorAccess) {
-        // Fallback to legacy BusinessTeam
-        const { data: team } = await supabaseAdmin
-          .from('BusinessTeam')
-          .select('id, role_base')
-          .eq('business_user_id', businessId)
-          .eq('user_id', userId)
-          .eq('is_active', true)
-          .single();
-        if (team && ['owner', 'admin', 'editor'].includes(team.role_base)) {
-          hasEditorAccess = true;
-        }
-      }
-
-      if (!hasEditorAccess) {
-        return res.status(403).json({ error: 'You need at least editor role to post as this business' });
       }
     }
 
@@ -1686,6 +1672,9 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
       post_as: postAs || 'personal',
       audience: requestedAudience,
       target_place_id: targetPlaceId || null,
+      place_ref: (postAs !== 'home' && !skyVenue?.atHome)
+        ? placeRefs.namedPlaceRef(req.body.placeRef || req.body.place_ref || geocodePlaceId)
+        : null,
       business_id: businessId || null,
       business_author_id: (postAs === 'business' && businessId) ? businessId : null,
       // Stories are Moments now (routes/moments.js, with their own rules and map); a post made here is never one.
@@ -4065,18 +4054,149 @@ router.get('/:id/likes', verifyToken, async (req, res) => {
 
 // ============ COMMENTS ============
 
-router.post('/:id/comments', verifyToken, validate(createCommentSchema), async (req, res) => {
+router.get('/:id/business-reply-options', verifyToken, async (req, res) => {
   try {
     const { id: postId } = req.params;
-    const { comment, parentCommentId, clientRequestId } = req.body;
     const userId = req.user.id;
     const post = await requireVisiblePost({
       postId,
       userId,
       res,
-      select: POST_REFS_SELECT,
+      select: POST_BUSINESS_REPLY_SELECT,
     });
     if (!post) return;
+    const options = await businessPulseReplies.getEligibleBusinessesForPost(post, userId);
+    res.json({ options });
+  } catch (err) {
+    logger.error('Business reply options error', { error: err.message, postId: req.params.id });
+    res.status(500).json({ error: 'Failed to load business reply options' });
+  }
+});
+
+router.post('/:id/comments', verifyToken, validate(createCommentSchema), async (req, res) => {
+  try {
+    const { id: postId } = req.params;
+    const { comment, parentCommentId, clientRequestId, postAs, businessId, attachment } = req.body;
+    const userId = req.user.id;
+    const isBusinessReply = postAs === 'business';
+    const post = await requireVisiblePost({
+      postId,
+      userId,
+      res,
+      select: isBusinessReply ? POST_BUSINESS_REPLY_SELECT : POST_REFS_SELECT,
+    });
+    if (!post) return;
+
+    if (isBusinessReply) {
+      if (!businessId) {
+        return res.status(400).json({ error: 'Choose which business is replying.', code: 'BUSINESS_ID_REQUIRED' });
+      }
+      let parent = null;
+      if (parentCommentId) {
+        ({ data: parent } = await supabaseAdmin.from('PostComment')
+          .select('id, post_id, user_id, moderation_state, identity_context_type')
+          .eq('id', parentCommentId).eq('is_deleted', false).maybeSingle());
+        if (!parent || parent.post_id !== postId || !canReadReply(parent, userId)) {
+          return res.status(400).json({ error: 'Invalid parent comment' });
+        }
+      }
+
+      const result = await businessPulseReplies.createBusinessReply({
+        post,
+        parentComment: parent,
+        actorUserId: userId,
+        businessId,
+        comment,
+        attachment: attachment || null,
+        clientRequestId: clientRequestId || null,
+      });
+
+      if (!result.ok) {
+        return res.status(result.status).json({
+          error: result.error,
+          code: result.code,
+          ...(result.used !== undefined ? { used: result.used, limit: result.limit } : {}),
+          ...(result.resets_at !== undefined ? { resets_at: result.resets_at } : {}),
+        });
+      }
+
+      const newComment = result.comment;
+      const businessName = result.business.name || 'A local business';
+      const normalizedComment = newComment.comment || '';
+      const previewBody = normalizedComment.length > 100 ? `${normalizedComment.substring(0, 100)}…` : normalizedComment;
+
+      if (!result.idempotent) {
+        const aroundYouThread = require('../services/aroundYou/threadNotices');
+        const aroundYouStory = aroundYouThread.isAroundYouPost(post);
+        if (aroundYouStory) {
+          aroundYouThread.replyCreated({
+            post, reply: newComment, replierName: businessName, skipUserIds: [parent?.user_id],
+          }).catch(err => {
+            logger.warn('Around you thread notice failed (non-blocking)', { error: err.message, postId });
+          });
+        }
+
+        if (post.user_id !== businessId && !aroundYouStory) {
+          blockService.isBlocked(businessId, post.user_id).then((blocked) => (blocked ? null : notificationService.createNotification({
+            userId: post.user_id,
+            type: 'post_commented',
+            title: `${businessName} replied to your post`,
+            body: previewBody,
+            icon: '💬',
+            link: `/posts/${postId}`,
+            metadata: {
+              post_id: postId,
+              comment_id: newComment.id,
+              business_user_id: businessId,
+            },
+          }))).catch(err => {
+            logger.warn('Business comment notification failed (non-blocking)', { error: err.message, postId });
+          });
+        }
+
+        if (parent && parent.user_id !== businessId && (penName.isPenNameRow(parent) || parent.user_id !== post.user_id)) {
+          if (businessPulseReplies.isBusinessCommentRow(parent)) {
+            notifyBusinessTeam(parent.user_id, {
+              permissions: ['pulse.reply'],
+              excludeUserId: userId,
+              type: 'comment_replied',
+              title: `${businessName} replied to your comment`,
+              body: previewBody,
+              icon: '💬',
+              link: `/posts/${postId}`,
+              metadata: { post_id: postId, comment_id: newComment.id, parent_comment_id: parentCommentId, replying_business_user_id: businessId },
+              idempotencyKeyPrefix: `biz-comment-reply:${newComment.id}`,
+            }).catch(err => {
+              logger.warn('Business team reply notification failed (non-blocking)', { error: err.message, postId });
+            });
+          } else {
+            notificationService.createNotification({
+              userId: parent.user_id,
+              type: 'comment_replied',
+              title: `${businessName} replied to your comment`,
+              body: previewBody,
+              icon: '💬',
+              link: `/posts/${postId}`,
+              metadata: { post_id: postId, comment_id: newComment.id, parent_comment_id: parentCommentId, business_user_id: businessId },
+            }).catch(err => {
+              logger.warn('Business reply notification failed (non-blocking)', { error: err.message, postId });
+            });
+          }
+        }
+
+        require('../services/pulse/followAlerts').replyCreated({
+          postId, reply: newComment, skipUserIds: [post.user_id, parent?.user_id, businessId, userId],
+        }).catch(err => {
+          logger.warn('Follow alerts failed (non-blocking)', { error: err.message, postId });
+        });
+      }
+
+      return res.status(201).json({
+        message: 'Comment added successfully',
+        comment: await require('../services/pulse/conversation').addCreatedReplyFields(
+          (await serializeCommentsForViewer([{ ...newComment, attachments: [] }], post, userId, null))[0], post, userId),
+      });
+    }
     // One voice per conversation (services/penName): which name this person already has here. Read while the checks
     // below run; it is needed only just before the reply is saved.
     const voiceRead = penName.owner.voiceIn(userId, postId).then((voice) => ({ voice }), () => ({ failed: true }));
@@ -4259,11 +4379,25 @@ router.post('/:id/comments', verifyToken, validate(createCommentSchema), async (
     // notice goes out and penName/notices.js drops it when the post's notice above already reaches the same person.)
     if (parent && parent.user_id !== userId && (penName.isPenNameRow(parent) || parent.user_id !== post.user_id)) {
       commenterName().then(name => {
-        notificationService.createNotification({
+        const previewBody = normalizedComment.length > 100 ? normalizedComment.substring(0, 100) + '…' : normalizedComment;
+        if (businessPulseReplies.isBusinessCommentRow(parent)) {
+          return notifyBusinessTeam(parent.user_id, {
+            permissions: ['pulse.reply'],
+            excludeUserId: userId,
+            type: 'comment_replied',
+            title: `${name} replied to your comment`,
+            body: previewBody,
+            icon: '💬',
+            link: `/posts/${postId}`,
+            metadata: { post_id: postId, comment_id: newComment.id, parent_comment_id: parentCommentId, ...actorMetadata },
+            idempotencyKeyPrefix: `biz-comment-reply:${newComment.id}`,
+          });
+        }
+        return notificationService.createNotification({
           userId: parent.user_id,
           type: 'comment_replied',
           title: `${name} replied to your comment`,
-          body: normalizedComment.length > 100 ? normalizedComment.substring(0, 100) + '…' : normalizedComment,
+          body: previewBody,
           icon: '💬',
           ...(audienceAuthors ? { context: 'audience' } : {}),
           link: `/posts/${postId}`,
@@ -4506,7 +4640,7 @@ router.delete('/:postId/comments/:commentId', verifyToken, async (req, res) => {
     const userId = req.user.id;
     const { data: existing, error: existingErr } = await supabaseAdmin
       .from('PostComment')
-      .select('id, user_id, post_id')
+      .select('id, user_id, post_id, identity_context_type, identity_context_id')
       .eq('id', commentId)
       .eq('post_id', postId)
       .maybeSingle();
@@ -4516,7 +4650,11 @@ router.delete('/:postId/comments/:commentId', verifyToken, async (req, res) => {
     }
     // An already absent target is the desired result of a retried delete.
     if (!existing) return res.json({ message: 'Comment deleted successfully' });
-    if (!await isWriter(existing, userId, 'comment', commentId)) return res.status(403).json({ error: 'You can only delete your own comments' });
+    const isBusinessDelete = businessPulseReplies.isBusinessCommentRow(existing);
+    const canDelete = isBusinessDelete
+      ? await businessPulseReplies.canDeleteBusinessComment(existing, userId)
+      : await isWriter(existing, userId, 'comment', commentId);
+    if (!canDelete) return res.status(403).json({ error: 'You can only delete your own comments' });
     // The database cascades descendant comments and File rows, but cannot
     // delete their object bytes. Discover the same subtree before that cascade.
     const subtree = new Set([existing.id]);
@@ -4569,6 +4707,16 @@ router.delete('/:postId/comments/:commentId', verifyToken, async (req, res) => {
     if (error) { logger.error('Error deleting comment', { error: error.message, commentId }); return res.status(500).json({ error: 'Failed to delete comment' }); }
     // The record of who wrote a made-up-name reply goes with it.
     if (existing.user_id === penName.SYSTEM_ACCOUNT_ID) await penName.owner.unseal({ kind: 'comment', contentId: commentId, ownerId: userId });
+    if (isBusinessDelete) {
+      await auditBusiness({
+        businessUserId: existing.user_id,
+        actorUserId: userId,
+        action: 'pulse.reply_deleted',
+        targetType: 'PostComment',
+        targetId: commentId,
+        metadata: { post_id: postId },
+      });
+    }
     res.json({ message: 'Comment deleted successfully' });
   } catch (err) {
     logger.error('Comment delete error', { error: err.message });
