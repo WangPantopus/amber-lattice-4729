@@ -77,7 +77,7 @@ internal fun BusinessQuoteCardDto.chipVariant(): StatusChipVariant =
         else -> StatusChipVariant.Neutral
     }
 
-/** The quote's price is the one to go by; a replaced, declined or expired one is drawn quieter. */
+/** The quote's price is the one to go by. A replaced, declined, withdrawn or expired one is drawn quietly. */
 internal val BusinessQuoteCardDto.standing: Boolean get() = state !in setOf("declined", "expired", "withdrawn", "replaced")
 
 @Composable
@@ -113,9 +113,11 @@ internal fun ChatQuoteCardRow(
                 QuoteHeading(card)
                 QuoteTitle(card)
                 QuotePrice(card, tagPrefix = "chatQuoteCard")
-                QuoteWhen(card)
-                card.detailText?.takeIf { it.isNotBlank() }?.let {
-                    Text(text = it, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+                if (card.standing) {
+                    QuoteWhen(card)
+                    card.detailText?.takeIf { it.isNotBlank() }?.let {
+                        Text(text = it, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+                    }
                 }
             }
             QuoteButtons(
@@ -152,7 +154,7 @@ internal fun QuoteHeading(card: BusinessQuoteCardDto) {
 @Composable
 private fun QuoteTitle(card: BusinessQuoteCardDto) {
     val title = card.title?.takeIf { it.isNotBlank() }
-    val lines = card.linesText?.takeIf { it.isNotBlank() && it != title }
+    val lines = card.linesText?.takeIf { it.isNotBlank() && it != title && card.standing }
     if (title == null && lines == null) return
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         title?.let { Text(text = it, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appText, maxLines = 3) }
@@ -175,8 +177,9 @@ internal fun QuotePrice(
         card.totalText?.takeIf { it.isNotBlank() }?.let {
             Text(
                 text = it,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
+                // Two big prices one above the other wouldn't say which is real.
+                fontSize = if (card.standing) 24.sp else 15.sp,
+                fontWeight = if (card.standing) FontWeight.Bold else FontWeight.Normal,
                 color = if (card.standing) PantopusColors.appText else PantopusColors.appTextSecondary,
                 modifier = Modifier.align(Alignment.CenterVertically).testTag("$tagPrefix.amount"),
             )
