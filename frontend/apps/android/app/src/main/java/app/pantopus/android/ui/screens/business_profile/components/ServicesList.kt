@@ -21,8 +21,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +36,9 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+
+/** Where a service's words start, past its tile. */
+private val ServiceTextInset = 34.dp + Spacing.s3
 
 /**
  * A10.6 — the Services card: priced rows with a business-tinted glyph
@@ -92,70 +97,80 @@ private fun ServiceRow(
     }
 }
 
-/** What booking costs, and "Book", in line with the service's name. */
+/** What booking costs, and "Book". */
 @Composable
 private fun BookButton(
     serviceName: String,
     payText: String?,
     onClick: () -> Unit,
 ) {
-    Column(modifier = Modifier.padding(start = 34.dp + Spacing.s3)) {
-        payText?.let {
-            Text(
-                text = it,
-                color = PantopusColors.appTextSecondary,
-                fontSize = 11.sp,
-                modifier = Modifier.padding(top = Spacing.s1),
-            )
-        }
-        // The pill is 32 tall in a full touch target.
-        Box(
-            modifier =
-                Modifier
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(Radii.pill))
-                    .clickable(role = Role.Button, onClick = onClick)
-                    .semantics { contentDescription = "Book $serviceName" }
-                    .testTag("businessProfile.service.book"),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Text(
-                text = "Book",
-                color = PantopusColors.appTextInverse,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(Radii.pill))
-                        .background(PantopusColors.business)
-                        .heightIn(min = 32.dp)
-                        .wrapContentHeight()
-                        .padding(horizontal = Spacing.s4),
-            )
-        }
+    payText?.let {
+        Text(
+            text = it,
+            color = PantopusColors.appTextSecondary,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(start = ServiceTextInset, top = Spacing.s1),
+        )
     }
+    ServicePill(
+        text = "Book",
+        label = "Book $serviceName",
+        tag = "businessProfile.service.book",
+        background = PantopusColors.business,
+        color = PantopusColors.appTextInverse,
+        onClick = onClick,
+    )
 }
 
-/** Under the service's name, a full touch target tall. */
 @Composable
 private fun AskForQuoteButton(
     serviceName: String,
     onClick: () -> Unit,
 ) {
+    ServicePill(
+        text = "Ask for a quote",
+        label = "Ask for a quote for $serviceName",
+        tag = "businessProfile.service.askQuote",
+        background = PantopusColors.businessBg,
+        color = PantopusColors.business,
+        onClick = onClick,
+    )
+}
+
+/** Under the service's words, in line with them: a small pill, in a full touch target. */
+@Composable
+private fun ServicePill(
+    text: String,
+    label: String,
+    tag: String,
+    background: Color,
+    color: Color,
+    onClick: () -> Unit,
+) {
     Box(
         modifier =
             Modifier
-                // In line with the service's name, past its tile.
-                .padding(start = 34.dp + Spacing.s1)
+                .padding(start = ServiceTextInset)
                 .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(Radii.md))
+                .clip(RoundedCornerShape(Radii.pill))
                 .clickable(role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = "Ask for a quote for $serviceName" }
-                .padding(horizontal = Spacing.s2)
-                .testTag("businessProfile.service.askQuote"),
+                .testTag(tag),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Text(text = "Ask for a quote", color = PantopusColors.business, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = text,
+            color = color,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(Radii.pill))
+                    .background(background)
+                    .heightIn(min = 32.dp)
+                    .wrapContentHeight()
+                    .padding(horizontal = Spacing.s4)
+                    .clearAndSetSemantics { contentDescription = label },
+        )
     }
 }
 

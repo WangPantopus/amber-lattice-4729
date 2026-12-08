@@ -30,8 +30,8 @@ import javax.inject.Inject
  * [HomesRepository]/[AuthRepository]; the segment maps 1:1 to the backend
  * `?status=` filter (upcoming|pending|past|cancelled). "All" unions every
  * resolved owner. Event-type names are resolved from `GET /event-types` (the
- * list endpoint omits them). Quick approve/decline on a pending row flips
- * optimistically and refetches on error.
+ * list endpoint omits them). Quick approve/decline takes a pending row off at
+ * once, and the list is read again when the server answers.
  */
 @HiltViewModel
 class BookingsInboxViewModel
@@ -82,6 +82,10 @@ class BookingsInboxViewModel
         val query: StateFlow<String> = _query.asStateFlow()
 
         private var searchJob: Job? = null
+        private var readJob: Job? = null
+
+        /** Requests being approved or declined: a list read meanwhile may still have them waiting. */
+        private val answering = mutableSetOf<String>()
         private var started = false
         private var owners: List<OwnerContext> = emptyList()
         private var currentRows: List<Pair<BookingDto, OwnerContext>> = emptyList()
@@ -98,31 +102,29 @@ class BookingsInboxViewModel
 
         fun load() {
             _state.value = BookingsInboxUiState.Loading
-            viewModelScope.launch {
-                if (owners.isEmpty()) resolveOwners()
-                fetch()
-            }
+            refresh()
         }
 
+        /** Reads the list; an earlier read still on its way can't put what it says over this one's. */
         fun refresh() {
-            viewModelScope.launch {
-                if (owners.isEmpty()) resolveOwners()
-                fetch()
-            }
+            readJob?.cancel()
+            readJob =
+                viewModelScope.launch {
+                    if (owners.isEmpty()) resolveOwners()
+                    fetch()
+                }
         }
 
         fun selectScope(target: ScopeId) {
             if (target == _scope.value) return
             _scope.value = target
-            _state.value = BookingsInboxUiState.Loading
-            viewModelScope.launch { fetch() }
+            load()
         }
 
         fun selectSegment(target: BookingSegment) {
             if (target == _segment.value) return
             _segment.value = target
-            _state.value = BookingsInboxUiState.Loading
-            viewModelScope.launch { fetch() }
+            load()
         }
 
         fun toastConsumed() {
@@ -134,8 +136,8 @@ class BookingsInboxViewModel
             _searching.value = next
             if (!next && _query.value.isNotBlank()) {
                 _query.value = ""
-                _state.value = BookingsInboxUiState.Loading
-                viewModelScope.launch { fetch() }
+                searchJob?.cancel()
+                load()
             }
         }
 
@@ -145,7 +147,7 @@ class BookingsInboxViewModel
             searchJob =
                 viewModelScope.launch {
                     delay(SEARCH_DEBOUNCE_MS)
-                    fetch()
+                    refresh()
                 }
         }
 
@@ -255,12 +257,12 @@ class BookingsInboxViewModel
                     names[it.id] = it.name
                 }
                 val pendingResult = pendingDeferred.await()
-                if (pendingResult is NetworkResult.Success) pendingCount += pendingResult.data.bookings.size
+                if (pendingResult is NetworkResult.Success) pendingCount += pendingResult.data.bookings.count(::stillWaits)
 
                 when (val shown = dataDeferred?.await() ?: pendingResult) {
                     is NetworkResult.Success -> {
                         anySuccess = true
-                        data += shown.data.bookings.map { it to ctx }
+                        data += shown.data.bookings.filter { !viewingPending || stillWaits(it) }.map { it to ctx }
                     }
                     is NetworkResult.Failure -> anyFailure = true
                 }
@@ -285,6 +287,8 @@ class BookingsInboxViewModel
             }
             _state.value = BookingsInboxUiState.Content(buildSections(rows))
         }
+
+        private fun stillWaits(booking: BookingDto): Boolean = booking.id !in answering
 
         /** As the side menu reads a business: its owner holds every permission. A failed read keeps what was known. */
         private suspend fun readRunsBookings() {
@@ -382,6 +386,7 @@ class BookingsInboxViewModel
             val target = currentRows.firstOrNull { it.first.id == id } ?: return
             val owner = target.second.owner
             // Optimistic: drop it from the pending list + badge.
+            answering += id
             currentRows = currentRows.filterNot { it.first.id == id }
             _pendingBadge.value = (_pendingBadge.value - 1).coerceAtLeast(0)
             rebuildOptimistic()
@@ -395,10 +400,11 @@ class BookingsInboxViewModel
                     } else {
                         repo.declineBooking(owner, id)
                     }
+                answering -= id
                 if (result is NetworkResult.Failure) {
                     _toast.value = if (approve) "Couldn't approve. Pulling the latest." else "Couldn't decline. Pulling the latest."
-                    fetch()
                 }
+                refresh()
             }
         }
 

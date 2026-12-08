@@ -59,6 +59,7 @@ class MyBookingsViewModel
         /** Null until they were read, which isn't having none. */
         private var all: List<BookingDto>? = null
         private var started = false
+        private var readJob: Job? = null
         private var openJob: Job? = null
 
         fun start() {
@@ -71,25 +72,33 @@ class MyBookingsViewModel
         }
 
         fun load() {
-            viewModelScope.launch {
-                _state.value = MyBookingsUiState.Loading
-                fetch()
-            }
+            _state.value = MyBookingsUiState.Loading
+            refresh()
         }
 
+        /** Reads them; an earlier read still on its way can't put what it says over this one's. */
         fun refresh() {
-            viewModelScope.launch { fetch() }
+            readJob?.cancel()
+            readJob = viewModelScope.launch { fetch() }
         }
 
         private suspend fun fetch() {
             when (val r = repo.getMyBookings()) {
                 is NetworkResult.Success -> {
+                    showIfNew(r.data.bookings)
                     all = r.data.bookings
                     rebuild()
                 }
                 // What is on screen stays there when it can't be read again.
                 is NetworkResult.Failure -> if (all == null) _state.value = MyBookingsUiState.Error("Couldn't load your bookings.")
             }
+        }
+
+        /** Someone who booked again from Past comes back to the booking they made. */
+        private fun showIfNew(bookings: List<BookingDto>) {
+            val known = all?.mapTo(mutableSetOf()) { it.id } ?: return
+            val now = Instant.now()
+            if (bookings.any { it.id !in known && it.isUpcoming(now) }) _tab.value = MyBookingsTab.Upcoming
         }
 
         fun selectTab(tab: MyBookingsTab) {
