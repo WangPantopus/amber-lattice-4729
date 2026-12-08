@@ -93,7 +93,7 @@ struct InviteeManageBookingView: View {
                     actionRegion
                     policyCard(viewModel.windowClosed ? viewModel.windowClosedPolicySentence : viewModel.policySentence)
                 case .pending:
-                    note(viewModel.pendingLine, icon: .hourglass)
+                    if let line = viewModel.pendingLine { note(line, icon: .hourglass) }
                     if viewModel.offersReschedule || viewModel.offersCancel { actionRegion }
                     policyCard(viewModel.policySentence)
                 case .past:
@@ -145,7 +145,7 @@ struct InviteeManageBookingView: View {
             if viewModel.offersCancel {
                 actionButton(
                     icon: .xCircle,
-                    label: viewModel.lifecycle == .pending ? "Cancel request" : "Cancel booking",
+                    label: viewModel.isRequest ? "Cancel request" : "Cancel booking",
                     tone: .destructive,
                     disabled: viewModel.windowClosed,
                     identifier: "cancel"
