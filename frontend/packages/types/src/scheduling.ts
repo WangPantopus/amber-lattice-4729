@@ -390,6 +390,8 @@ export interface Booking extends Invitee {
   created_via?: BookingSource;
   previous_start_at?: string | null;
   cancel_reason?: string | null;
+  /** Who cancelled it, when they were signed in. */
+  cancelled_by?: string | null;
   refund_issued?: boolean | null;
   no_show_fee_applied?: boolean | null;
   policy_snapshot?: Record<string, unknown> | null;
