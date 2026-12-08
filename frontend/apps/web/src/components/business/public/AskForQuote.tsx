@@ -55,7 +55,7 @@ interface ServiceItem {
   name: string;
   can_ask_quote?: boolean;
   book_url?: string | null;
-  booking?: { pay_text?: string | null } | null;
+  booking?: { pay_text?: string | null; pay_now_cents?: number | null } | null;
 }
 
 /**
@@ -64,7 +64,9 @@ interface ServiceItem {
  */
 function bookPath(item: ServiceItem): string | null {
   if (!launchFeatures.publicScheduling || !webFeatureFlags.scheduling) return null;
-  if (item.booking?.pay_text && !webFeatureFlags.schedulingPaid) return null;
+  // `pay_text` can also say "Pay after the visit", so it decides only for a server that doesn't send the amount.
+  const payNow = item.booking?.pay_now_cents !== undefined ? item.booking.pay_now_cents : item.booking?.pay_text;
+  if (payNow && !webFeatureFlags.schedulingPaid) return null;
   return ownPath(item.book_url);
 }
 
