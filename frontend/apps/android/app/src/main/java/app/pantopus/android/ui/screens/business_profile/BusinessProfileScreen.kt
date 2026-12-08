@@ -134,6 +134,8 @@ fun BusinessProfileScreen(
     onEdit: () -> Unit = {},
     /** Opens one of the business's upcoming plans (Plans with businesses, B6). */
     onOpenPlan: (String) -> Unit = {},
+    /** Opens a service's times ("Book", Wave C). */
+    onBookService: (BusinessServiceBooking) -> Unit = {},
     /** "How was your visit?" opened this page: the review sheet comes up once the server says there is one to write. */
     openReview: Boolean = false,
     viewModel: BusinessProfileViewModel = hiltViewModel(),
@@ -233,6 +235,7 @@ fun BusinessProfileScreen(
                         upcomingPlans = upcomingPlans,
                         onOpenPlan = onOpenPlan,
                         onAskForQuote = viewModel::askForQuote.takeIf { current.content.canAskForQuote },
+                        onBookService = onBookService,
                         onWriteReview = reviewCheck?.eligible?.firstOrNull()?.let { about -> { review.open(about) } },
                         onReportReview = { reportedReview = it },
                         ownReviewId = reviewCheck?.myReview?.id,
@@ -393,6 +396,8 @@ internal fun BusinessProfileLoadedFrame(
     onOpenPlan: (String) -> Unit = {},
     // "Ask for a quote" (Wave C), about a service by its id or in general; null leaves the page as it was.
     onAskForQuote: ((serviceId: String?) -> Unit)? = null,
+    // "Book" on a service (Wave C); null leaves it out.
+    onBookService: ((BusinessServiceBooking) -> Unit)? = null,
     // "Write a review" (Wave C), while the server says there is one to write.
     onWriteReview: (() -> Unit)? = null,
     onReportReview: ((reviewId: String) -> Unit)? = null,
@@ -437,6 +442,7 @@ internal fun BusinessProfileLoadedFrame(
                     upcomingPlans = upcomingPlans,
                     onOpenPlan = onOpenPlan,
                     onAskForQuote = onAskForQuote,
+                    onBookService = onBookService,
                     onWriteReview = onWriteReview,
                     onReportReview = onReportReview,
                     ownReviewId = ownReviewId,
@@ -493,6 +499,7 @@ private fun Sections(
     upcomingPlans: List<PlanDto> = emptyList(),
     onOpenPlan: (String) -> Unit = {},
     onAskForQuote: ((serviceId: String?) -> Unit)? = null,
+    onBookService: ((BusinessServiceBooking) -> Unit)? = null,
     onWriteReview: (() -> Unit)? = null,
     onReportReview: ((reviewId: String) -> Unit)? = null,
     ownReviewId: String? = null,
@@ -598,7 +605,7 @@ private fun Sections(
             body = "Services and prices show up here once they're listed.",
         )
     } else {
-        ServicesList(services = content.services, onAskForQuote = onAskForQuote)
+        ServicesList(services = content.services, onAskForQuote = onAskForQuote, onBook = onBookService)
     }
 
     // Recent work

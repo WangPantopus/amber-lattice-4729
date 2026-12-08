@@ -5,6 +5,8 @@ package app.pantopus.android.ui.screens.business_profile
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogBookingDto
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
 import app.pantopus.android.data.api.models.businesses.BusinessHoursDto
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
@@ -19,6 +21,7 @@ import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.profile.ProfileRepository
 import app.pantopus.android.data.reviews.ReviewsRepository
+import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.ui.screens.businesses.page_blocks.BusinessPageBlock
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -95,6 +98,7 @@ class BusinessProfileViewModel
         private val plans: PlansRepository,
         private val quotes: BusinessQuotesRepository? = null,
         private val reviewNumbers: ReviewsRepository? = null,
+        private val bookingFlags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
     ) : ViewModel() {
         /**
          * The business id. A `/b/:username` link opens with the username, which
@@ -424,10 +428,14 @@ class BusinessProfileViewModel
                 else -> BusinessReviewsRead.Failed(friendlyMessage(error))
             }
 
+        /** While paying to book is off, a service that takes money then isn't booked here: nobody holds a time they can't pay for. */
+        private fun booksHere(booking: BusinessCatalogBookingDto): Boolean =
+            LaunchFeatures.publicScheduling && (bookingFlags.paidSchedulingEnabled || (booking.payNowCents ?: 0) == 0)
+
         /** Shows the page with the reviews as they stand. Until the page's own reads answer, there is no page to show. */
         private fun publish() {
             val current = page ?: return
-            val content = BusinessProfileMapper.build(current.detail, current.publicResponse, reviews)
+            val content = BusinessProfileMapper.build(current.detail, current.publicResponse, reviews, booksHere = ::booksHere)
             _state.value =
                 BusinessProfileUiState.Loaded(
                     content.copy(

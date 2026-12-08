@@ -6352,6 +6352,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onShare = { text -> appContext.shareText(text, "Share business") },
                         onOpenWebsite = { uri -> runCatching { uriHandler.openUri(uri) } },
                         onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId, via = PlansRoutes.VIA_BUSINESS_PAGE)) },
+                        onBookService = { navController.navigate(SchedulingRoutes.publicBooking(it.pageSlug, service = it.eventTypeSlug)) },
                         openReview = backStackEntry.arguments?.getBoolean(BUSINESS_PROFILE_REVIEW_KEY) == true,
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
@@ -6392,6 +6393,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onShare = { text -> appContext.shareText(text, "Share business") },
                         onOpenWebsite = { uri -> runCatching { uriHandler.openUri(uri) } },
                         onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId, via = PlansRoutes.VIA_BUSINESS_PAGE)) },
+                        onBookService = { navController.navigate(SchedulingRoutes.publicBooking(it.pageSlug, service = it.eventTypeSlug)) },
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
                 }

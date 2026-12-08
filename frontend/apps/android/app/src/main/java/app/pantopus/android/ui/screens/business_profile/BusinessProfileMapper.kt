@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.business_profile
 
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogBookingDto
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
 import app.pantopus.android.data.api.models.businesses.BusinessHoursDto
@@ -37,11 +38,13 @@ object BusinessProfileMapper {
     private const val MINUTES_PER_DAY = 24 * 60
     private const val LAST_MINUTE_OF_DAY = MINUTES_PER_DAY - 1
 
+    /** [booksHere] says which services this app can book; left out (the owner's own frame), none is offered. */
     fun build(
         detail: BusinessDetailResponse,
         publicResponse: BusinessPublicResponse?,
         reviewsResponse: PublicProfileDto?,
         now: LocalDateTime? = null,
+        booksHere: (BusinessCatalogBookingDto) -> Boolean = { false },
     ): BusinessProfileContent {
         val business = detail.business
         val profile = detail.profile
@@ -94,7 +97,7 @@ object BusinessProfileMapper {
             status = status,
             hours = hours,
             serviceArea = serviceArea,
-            services = (publicResponse?.catalog ?: emptyList()).map { buildService(it) },
+            services = (publicResponse?.catalog ?: emptyList()).map { buildService(it, detail, booksHere) },
             gallery = emptyList(),
             reviewSummary = buildReviewSummary(business, reviewsResponse),
             reviews = (reviewsResponse?.reviews ?: emptyList()).map { buildReview(it) },
@@ -104,6 +107,7 @@ object BusinessProfileMapper {
             phoneNumber = phoneNumber,
             websiteUrl = normalizedWebsite(profile?.website),
             viewerIsOwner = detail.access?.isOwner == true,
+            canAskForQuote = canAskForQuote(detail),
             hasPublicPage = publicResponse != null,
             trust = trustCard(publicResponse),
         )
@@ -465,7 +469,11 @@ object BusinessProfileMapper {
 
     // MARK: Services
 
-    private fun buildService(item: BusinessCatalogItemDto): BusinessServiceRow =
+    private fun buildService(
+        item: BusinessCatalogItemDto,
+        business: BusinessDetailResponse,
+        booksHere: (BusinessCatalogBookingDto) -> Boolean,
+    ): BusinessServiceRow =
         BusinessServiceRow(
             id = item.id,
             name = item.name,
@@ -473,7 +481,25 @@ object BusinessProfileMapper {
             priceLabel = priceLabel(item),
             unit = null,
             icon = PantopusIcon.Tag,
+            quotable = canAskForQuote(business) && item.canAskQuote == true,
+            booking = if (isCustomer(business)) booking(item, booksHere) else null,
         )
+
+    /** Nobody books or asks for a quote from a business they work for. */
+    private fun isCustomer(business: BusinessDetailResponse): Boolean = business.access?.hasAccess != true
+
+    private fun canAskForQuote(business: BusinessDetailResponse): Boolean = isCustomer(business) && business.canAskQuote == true
+
+    /** Only a service the server says can be booked (`book_url`), and this app can book. */
+    private fun booking(
+        item: BusinessCatalogItemDto,
+        booksHere: (BusinessCatalogBookingDto) -> Boolean,
+    ): BusinessServiceBooking? {
+        val booking = item.booking?.takeIf { !item.bookUrl.isNullOrBlank() && booksHere(it) } ?: return null
+        val pageSlug = booking.pageSlug?.takeIf(String::isNotBlank) ?: return null
+        val eventTypeSlug = booking.eventTypeSlug?.takeIf(String::isNotBlank) ?: return null
+        return BusinessServiceBooking(pageSlug, eventTypeSlug, payText = booking.payText?.takeIf(String::isNotBlank))
+    }
 
     private fun priceLabel(item: BusinessCatalogItemDto): String {
         val currency = item.currency?.uppercase(Locale.US) ?: "USD"

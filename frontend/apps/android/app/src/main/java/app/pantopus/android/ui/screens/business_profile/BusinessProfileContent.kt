@@ -99,8 +99,17 @@ data class BusinessServiceRow(
     val priceLabel: String,
     val unit: String? = null,
     val icon: PantopusIcon = PantopusIcon.Tag,
-    /** The server says customers can ask for a quote on it (Wave C). */
+    /** The viewer can ask for a quote on it (Wave C). */
     val quotable: Boolean = false,
+    /** The viewer can book it in this app (Wave C): "Book" takes the place of "Ask for a quote". */
+    val booking: BusinessServiceBooking? = null,
+)
+
+/** Where a service's times are, and what it costs to book one, in the server's words. */
+data class BusinessServiceBooking(
+    val pageSlug: String,
+    val eventTypeSlug: String,
+    val payText: String? = null,
 )
 
 /** Tint role for a "Recent work" gallery tile placeholder. */

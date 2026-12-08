@@ -494,6 +494,7 @@ class BusinessOwnerViewModel
                 rating = dto.rating,
                 body = dto.comment.orEmpty(),
                 reply = dto.ownerResponse?.takeIf { it.isNotEmpty() },
+                paidCustomer = dto.paidCustomer == true,
             )
         }
 

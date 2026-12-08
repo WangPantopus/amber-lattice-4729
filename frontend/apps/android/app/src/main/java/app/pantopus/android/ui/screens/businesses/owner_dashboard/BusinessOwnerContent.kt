@@ -51,6 +51,8 @@ data class OwnerReviewItem(
     val body: String,
     /** The owner's reply, if sent. `null` → show the reply composer. */
     val reply: String? = null,
+    /** They paid the business through Pantopus before writing (Wave C). */
+    val paidCustomer: Boolean = false,
 )
 
 /**

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -27,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceRow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -45,6 +47,8 @@ fun ServicesList(
     modifier: Modifier = Modifier,
     /** "Ask for a quote" on each service priced by the job (Wave C); null leaves it out. */
     onAskForQuote: ((serviceId: String) -> Unit)? = null,
+    /** "Book" on each service with times to book (Wave C), instead of asking; null leaves it out. */
+    onBook: ((BusinessServiceBooking) -> Unit)? = null,
 ) {
     Column(
         modifier =
@@ -56,7 +60,11 @@ fun ServicesList(
                 .testTag("businessProfile.services"),
     ) {
         services.forEachIndexed { index, service ->
-            ServiceRow(service, onAskForQuote = onAskForQuote?.takeIf { service.quotable }?.let { ask -> { ask(service.id) } })
+            ServiceRow(
+                service = service,
+                onAskForQuote = onAskForQuote?.takeIf { service.quotable }?.let { ask -> { ask(service.id) } },
+                onBook = onBook,
+            )
             if (index != services.lastIndex) {
                 HorizontalDivider(
                     color = PantopusColors.appBorderSubtle,
@@ -71,10 +79,60 @@ fun ServicesList(
 private fun ServiceRow(
     service: BusinessServiceRow,
     onAskForQuote: (() -> Unit)?,
+    onBook: ((BusinessServiceBooking) -> Unit)?,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
         ServiceLine(service)
-        onAskForQuote?.let { AskForQuoteButton(serviceName = service.name, onClick = it) }
+        val booking = service.booking
+        when {
+            booking != null && onBook != null ->
+                BookButton(serviceName = service.name, payText = booking.payText, onClick = { onBook(booking) })
+            onAskForQuote != null -> AskForQuoteButton(serviceName = service.name, onClick = onAskForQuote)
+        }
+    }
+}
+
+/** What booking costs, and "Book", in line with the service's name. */
+@Composable
+private fun BookButton(
+    serviceName: String,
+    payText: String?,
+    onClick: () -> Unit,
+) {
+    Column(modifier = Modifier.padding(start = 34.dp + Spacing.s3)) {
+        payText?.let {
+            Text(
+                text = it,
+                color = PantopusColors.appTextSecondary,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = Spacing.s1),
+            )
+        }
+        // The pill is 32 tall in a full touch target.
+        Box(
+            modifier =
+                Modifier
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(Radii.pill))
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .semantics { contentDescription = "Book $serviceName" }
+                    .testTag("businessProfile.service.book"),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                text = "Book",
+                color = PantopusColors.appTextInverse,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(Radii.pill))
+                        .background(PantopusColors.business)
+                        .heightIn(min = 32.dp)
+                        .wrapContentHeight()
+                        .padding(horizontal = Spacing.s4),
+            )
+        }
     }
 }
 
