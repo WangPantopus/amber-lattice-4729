@@ -14,6 +14,7 @@ import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.cancelRefund
 import app.pantopus.android.ui.screens.scheduling.payments.CancellationRefundPolicyViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,8 +93,11 @@ class ManageBookingViewModel
                     is NetworkResult.Failure -> {
                         when (errors.decode(result.error, notFoundAs = SchedulingError.Expired)) {
                             is SchedulingError.Expired, is SchedulingError.Unavailable -> _state.value = ManageBookingUiState.Expired
+                            // What is on screen stays there when it can't be read again.
                             is SchedulingError.Generic ->
-                                _state.value = ManageBookingUiState.Error("We couldn't load this booking. Please try again.")
+                                if (_state.value !is ManageBookingUiState.Loaded) {
+                                    _state.value = ManageBookingUiState.Error("We couldn't load this booking. Please try again.")
+                                }
                             else -> _state.value = ManageBookingUiState.Expired
                         }
                     }
@@ -174,8 +178,11 @@ class ManageBookingViewModel
                         _cancel.value = null
                         refresh()
                     }
-                    is NetworkResult.Failure ->
-                        _cancel.update { it?.copy(submitting = false, errorMessage = "Couldn't cancel. Please try again.") }
+                    is NetworkResult.Failure -> {
+                        // Why it was refused, in the server's words: the visit may have started.
+                        val why = (errors.decode(r.error) as? SchedulingError.Generic)?.message
+                        _cancel.update { it?.copy(submitting = false, errorMessage = why ?: "Couldn't cancel. Please try again.") }
+                    }
                 }
             }
         }
@@ -221,11 +228,11 @@ class ManageBookingViewModel
                 canReschedule = canReschedule,
                 canCancel = canCancel,
                 windowClosed = isActive && !canReschedule && !canCancel,
-                refundEstimateCents = actions.refundEstimateCents,
-                currency = response.payment?.currency,
+                refundText = response.cancelRefund()?.text,
                 moneyText = response.money?.text?.takeIf { it.isNotBlank() },
                 bill = response.money?.payableBill,
                 billText = response.money?.balanceText,
+                payNowText = response.money?.payNowText?.takeIf { it.isNotBlank() },
             )
         }
 

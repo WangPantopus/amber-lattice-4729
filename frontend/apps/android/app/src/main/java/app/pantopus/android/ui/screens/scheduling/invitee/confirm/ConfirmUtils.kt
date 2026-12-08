@@ -46,7 +46,7 @@ object ConfirmUtils {
 
     /**
      * Validate the intake form. Returns a `{ field -> message }` map; empty = valid.
-     * Field keys: `firstName` · `lastName` · `email` · `<questionKey>` · `guest<i>`.
+     * Field keys: `firstName` · `email` · `<questionKey>` · `guest<i>`.
      */
     fun validateIntake(
         values: IntakeValues,
@@ -56,8 +56,8 @@ object ConfirmUtils {
         val errors = linkedMapOf<String, String>()
         if (addressNeeded && values.address.trim().length < MIN_ADDRESS) errors["address"] = "Enter the address they should come to"
 
+        // One name is enough: not everyone has two.
         if (values.firstName.isBlank()) errors["firstName"] = "Enter your first name"
-        if (values.lastName.isBlank()) errors["lastName"] = "Enter your last name"
 
         val email = values.email.trim()
         when {

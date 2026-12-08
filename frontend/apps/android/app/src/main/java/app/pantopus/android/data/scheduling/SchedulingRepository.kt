@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.scheduling.BookResourceRequest
 import app.pantopus.android.data.api.models.scheduling.BookResourceResponse
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
 import app.pantopus.android.data.api.models.scheduling.BookingPageResponse
+import app.pantopus.android.data.api.models.scheduling.BookingPayDto
 import app.pantopus.android.data.api.models.scheduling.BookingPaymentConfirmedDto
 import app.pantopus.android.data.api.models.scheduling.BookingReasonRequest
 import app.pantopus.android.data.api.models.scheduling.BookingResponse
@@ -644,6 +645,9 @@ open class SchedulingRepository
         /** The same, as the signed-in customer (Wave C): the address they gave comes with it. */
         open suspend fun getManageBookingSignedIn(token: String): NetworkResult<ManageBookingResponse> =
             safeApiCall { api.getManageBooking(token) }
+
+        /** The way to pay for a booking the signed-in customer left unpaid (Wave C). */
+        open suspend fun payForBooking(manageToken: String): NetworkResult<BookingPayDto> = safeApiCall { api.payForBooking(manageToken) }
 
         open suspend fun publicGetManageBooking(token: String): NetworkResult<ManageBookingResponse> =
             safeApiCall { publicApi.getManageBooking(token) }

@@ -71,6 +71,13 @@ class InviteeConfirmViewModel
 
         private val signedIn: Boolean get() = auth?.state?.value is AuthRepository.State.SignedIn
 
+        /** Booked with their own email, so it's theirs: in My bookings, and they can pay. With another it's a guest's. */
+        private val bookingAsThemself: Boolean
+            get() {
+                val own = (auth?.state?.value as? AuthRepository.State.SignedIn)?.user?.email?.trim() ?: return false
+                return own.equals(_state.value.values.email.trim(), ignoreCase = true)
+            }
+
         private val paysNow: Boolean get() = (args?.eventType?.payNowCents ?: 0) > 0
 
         /** A time was picked. Another one (or this one again, once it was let go) keeps what the person already typed. */
@@ -153,9 +160,11 @@ class InviteeConfirmViewModel
             if (current.timeLetGo) return // composable routes "pick another time" via onPickAnother
             when (current.step) {
                 ConfirmStep.Details -> {
-                    val live = ConfirmUtils.validateIntake(current.values, questions, addressNeeded)
+                    val live = checkDetails(current.values)
                     if (live.isNotEmpty()) {
-                        _state.update { it.copy(shownErrors = live) }
+                        // What's wrong with a name or email that was filled in is shown where it can be put right.
+                        val shows = current.values.isPrefilled && live.keys.none { it in PREFILLED_FIELDS }
+                        _state.update { it.copy(values = it.values.copy(isPrefilled = shows), shownErrors = live) }
                         return
                     }
                     _state.update { it.copy(step = ConfirmStep.Review, shownErrors = emptyMap(), errorMessage = null) }
@@ -164,6 +173,12 @@ class InviteeConfirmViewModel
                 ConfirmStep.Payment -> if (current.paymentTaken) confirmPayment() else presentCheckout()
                 ConfirmStep.Confirmed -> Unit
             }
+        }
+
+        private fun checkDetails(values: IntakeValues): Map<String, String> {
+            val wrong = ConfirmUtils.validateIntake(values, questions, addressNeeded)
+            val cannotPay = paysNow && signedIn && !bookingAsThemself && "email" !in wrong
+            return if (cannotPay) wrong + ("email" to OWN_EMAIL) else wrong
         }
 
         fun back() {
@@ -276,7 +291,7 @@ class InviteeConfirmViewModel
                             confirmationMessage = data.page?.confirmationMessage,
                             paid = null,
                             whereText = data.whereText,
-                            signedIn = signedIn,
+                            signedIn = bookingAsThemself,
                         ),
                 )
             }
@@ -329,8 +344,10 @@ class InviteeConfirmViewModel
                     } else {
                         _state.update { it.copy(errorMessage = decoded.message, submitting = false) }
                     }
-                else ->
-                    _state.update { it.copy(errorMessage = "Something went wrong. Please try again.", submitting = false) }
+                else -> {
+                    val why = (error as? NetworkError.Forbidden)?.reason
+                    _state.update { it.copy(errorMessage = why ?: "Something went wrong. Please try again.", submitting = false) }
+                }
             }
         }
 
@@ -414,7 +431,7 @@ class InviteeConfirmViewModel
                             requiresApproval = pending,
                             confirmationMessage = it.confirmationMessage,
                             whereText = it.whereText,
-                            signedIn = signedIn,
+                            signedIn = bookingAsThemself,
                             // Until the business says yes the card is only held: nothing was paid yet.
                             paid =
                                 eventType.payNowText?.takeIf { _ -> !pending }?.let { paidText ->
@@ -446,6 +463,8 @@ class InviteeConfirmViewModel
             const val STATUS_PENDING = "pending"
             const val STATUS_CONFIRMED = "confirmed"
             val LET_GO_STATUSES = setOf("cancelled", "canceled", "declined")
+            val PREFILLED_FIELDS = setOf("firstName", "email")
+            const val OWN_EMAIL = "To pay when you book, use the email you signed in with."
             const val NOT_PAID = "The payment didn't go through. You can try again."
             const val NOT_IN_APP = "This one is paid when you book, which isn't in the app yet."
             const val BOOKING_CLOSED = "BOOKING_CLOSED"

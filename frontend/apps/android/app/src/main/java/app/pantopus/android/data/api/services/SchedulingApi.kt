@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.scheduling.BookResourceRequest
 import app.pantopus.android.data.api.models.scheduling.BookResourceResponse
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
 import app.pantopus.android.data.api.models.scheduling.BookingPageResponse
+import app.pantopus.android.data.api.models.scheduling.BookingPayDto
 import app.pantopus.android.data.api.models.scheduling.BookingReasonRequest
 import app.pantopus.android.data.api.models.scheduling.BookingResponse
 import app.pantopus.android.data.api.models.scheduling.BookingSummaryResponse
@@ -471,6 +472,12 @@ interface SchedulingApi {
     suspend fun getManageBooking(
         @Path("token") token: String,
     ): ManageBookingResponse
+
+    /** `POST /api/public/booking/:token/pay` with the sign-in token: paying for a booking left unpaid. */
+    @POST("api/public/booking/{token}/pay")
+    suspend fun payForBooking(
+        @Path("token") token: String,
+    ): BookingPayDto
 
     /** `POST /api/scheduling/bookings/:id/approve`. */
     @POST("api/{base}/bookings/{id}/approve")

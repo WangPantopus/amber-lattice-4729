@@ -78,6 +78,8 @@ fun InviteeConfirmFlow(
     /** Leaving once it's booked; before that [onClose] goes back to the times. */
     onDone: () -> Unit = onClose,
     onMessage: (BookedBusiness) -> Unit = {},
+    /** The booking being paid for, by its manage token; null when none is. */
+    onPaying: (manageToken: String?) -> Unit = {},
     viewModel: InviteeConfirmViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { viewModel.start(args) }
@@ -101,19 +103,26 @@ fun InviteeConfirmFlow(
         }
     }
 
+    val payingFor = state.manageToken.takeIf { state.step == ConfirmStep.Payment }
+    LaunchedEffect(payingFor) { onPaying(payingFor) }
+
     var tzOpen by remember { mutableStateOf(false) }
     var tzQuery by remember { mutableStateOf("") }
     var answersExpanded by remember { mutableStateOf(false) }
     val conflictSheetState = rememberModalBottomSheetState()
     val tzSheetState = rememberModalBottomSheetState()
 
-    val isValid = ConfirmUtils.isIntakeValid(state.values, args.questions)
     val paidEnabled = viewModel.paidEnabled
 
     val goBack: () -> Unit = {
-        when (state.step) {
-            ConfirmStep.Review -> viewModel.back()
-            ConfirmStep.Confirmed -> onDone()
+        val paidFor = payingFor.takeIf { state.paymentTaken }
+        when {
+            // It's being booked: what comes back is about this time, so nobody leaves to pick another.
+            state.submitting -> Unit
+            state.step == ConfirmStep.Review -> viewModel.back()
+            state.step == ConfirmStep.Confirmed -> onDone()
+            // The card was charged, and only the server's word is missing: its own page has it.
+            paidFor != null -> onManage(paidFor)
             else -> onClose()
         }
     }
@@ -178,7 +187,6 @@ fun InviteeConfirmFlow(
             state = state,
             pillar = pillar,
             paidEnabled = paidEnabled,
-            isValid = isValid,
             ctaLabel =
                 when {
                     state.timeLetGo -> "Pick another time"
@@ -280,7 +288,6 @@ private fun ConfirmFooter(
     state: ConfirmFlowState,
     pillar: SchedulingPillar,
     paidEnabled: Boolean,
-    isValid: Boolean,
     ctaLabel: String,
     onPrimary: () -> Unit,
     onAddToCalendar: () -> Unit,
@@ -365,7 +372,6 @@ private fun ConfirmFooter(
                         )
                     }
                 } else {
-                    val enabled = !(state.step == ConfirmStep.Details && !state.timeLetGo && !isValid)
                     val icon =
                         when {
                             state.timeLetGo -> PantopusIcon.CalendarClock
@@ -373,7 +379,8 @@ private fun ConfirmFooter(
                             paidEnabled && state.step != ConfirmStep.Details -> PantopusIcon.Lock
                             else -> null
                         }
-                    FilledCta(label = ctaLabel, icon = icon, accent = pillar.accent, enabled = enabled, onClick = onPrimary)
+                    // Always there to tap: what's missing is then said where it's missing.
+                    FilledCta(label = ctaLabel, icon = icon, accent = pillar.accent, enabled = true, onClick = onPrimary)
                 }
                 if (paidEnabled && state.step == ConfirmStep.Review) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {

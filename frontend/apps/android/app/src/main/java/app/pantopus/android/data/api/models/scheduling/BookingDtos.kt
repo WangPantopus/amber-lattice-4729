@@ -43,6 +43,8 @@ data class BookingDto(
     @Json(name = "package_credit_id") val packageCreditId: String? = null,
     @Json(name = "previous_start_at") val previousStartAt: String? = null,
     @Json(name = "cancel_reason") val cancelReason: String? = null,
+    /** Who cancelled it or turned it down; null when it was nobody with an account. */
+    @Json(name = "cancelled_by") val cancelledBy: String? = null,
     @Json(name = "created_via") val createdVia: String? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     @Json(name = "updated_at") val updatedAt: String? = null,

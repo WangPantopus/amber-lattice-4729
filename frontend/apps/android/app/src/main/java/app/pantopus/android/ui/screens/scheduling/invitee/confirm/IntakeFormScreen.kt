@@ -124,14 +124,13 @@ fun IntakeFormBody(
                                 }
                             }
                             Box(modifier = Modifier.weight(1f)) {
-                                LabeledField(label = "Last name", required = true) {
+                                LabeledField(label = "Last name") {
                                     ConfirmTextInput(
                                         value = values.lastName,
                                         onValueChange = { onPatch(values.copy(lastName = it)) },
                                         placeholder = "Chen",
                                         enabled = !disabled,
-                                        error = errors["lastName"],
-                                        valid = errors["lastName"] == null && values.lastName.isNotBlank(),
+                                        valid = values.lastName.isNotBlank(),
                                     )
                                 }
                             }
@@ -185,12 +184,7 @@ fun IntakeFormBody(
                             leading = "+1",
                             keyboardType = KeyboardType.Phone,
                             enabled = !disabled,
-                            helper =
-                                if (args.ownerType == ConfirmUtils.OWNER_BUSINESS) {
-                                    "So ${args.hostName} can reach you."
-                                } else {
-                                    "For a text reminder before the call."
-                                },
+                            helper = "So ${args.hostName} can reach you.",
                         )
                     }
                     questions.forEachIndexed { index, question ->

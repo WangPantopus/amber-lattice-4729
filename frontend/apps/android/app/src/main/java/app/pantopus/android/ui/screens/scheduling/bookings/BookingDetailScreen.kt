@@ -66,6 +66,7 @@ import app.pantopus.android.ui.screens.businesses.money.BookingPayLink
 import app.pantopus.android.ui.screens.businesses.money.SendMoneySheet
 import app.pantopus.android.ui.screens.businesses.money.SendMoneyViewModel
 import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSheet
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
 import app.pantopus.android.ui.theme.PantopusColors
@@ -185,13 +186,13 @@ fun BookingDetailScreen(
                         d.owner,
                         d.pillar,
                         listOfNotNull("${d.eventName} · ${d.requesterName} · ${d.whenRange}", d.cancelText).joinToString("\n"),
-                        // A business that cancels gives everything back; the server's line above says how much.
-                        hasPayment = d.hasPayment && d.cancelText == null,
+                        // A business that cancels gives everything back; the server's line above says how much, or
+                        // isn't there when nothing was paid.
+                        hasPayment = d.hasPayment && d.pillar != SchedulingPillar.Business,
                         creditRedeemed = d.creditRedeemed,
                         alreadyCancelled =
                             d.status == BookingStatus.Cancelled ||
                                 d.status == BookingStatus.Declined,
-                        refundIssued = d.refundIssued,
                     )
                 },
                 onDecline = viewModel::openDecline,
@@ -503,7 +504,7 @@ private fun ParticipantCard(
 
 /**
  * The status-contextual banner above the cards (design frames 3/4/5).
- * Cancelled/declined → neutral circle-slash + optional refund line; no-show →
+ * Cancelled/declined → neutral circle-slash, the money being in the payment card; no-show →
  * error user-x with the requester's first name; completed → nothing to say.
  * Mirrors iOS `statusBanner`.
  */
@@ -511,17 +512,18 @@ private fun ParticipantCard(
 private fun StatusBanner(data: BookingDetailData) {
     when {
         data.status == BookingStatus.Cancelled || data.status == BookingStatus.Declined -> {
-            val verb = if (data.status == BookingStatus.Declined) "Declined" else "Cancelled"
-            val note = data.cancelledNote
+            val said =
+                when {
+                    data.status == BookingStatus.Declined -> "Declined"
+                    data.cancelledByRequester -> "Cancelled by ${data.requesterName}"
+                    else -> "Cancelled"
+                }
             Banner(
                 icon = PantopusIcon.CircleSlash,
                 tint = PantopusColors.appTextSecondary,
                 bg = PantopusColors.appSurfaceSunken,
-                text = if (note != null) "$verb by host · “$note”" else "$verb by host",
+                text = listOfNotNull(said, data.cancelledNote?.let { "“$it”" }).joinToString(" · "),
             )
-            if (data.hasPayment) {
-                RefundLine()
-            }
         }
         data.status == BookingStatus.NoShow ->
             Banner(
@@ -540,35 +542,6 @@ private fun StatusBanner(data: BookingDetailData) {
                 bg = PantopusColors.primary50,
                 text = "This booking was rescheduled",
             )
-    }
-}
-
-/**
- * Design frame 4 · "Refund" card under the cancelled banner. The owner-side
- * BookingDto carries no price/amount, so the figure is deferred; mirrors iOS
- * refundLine ("Refunded to card · Issued" in the success tone).
- */
-@Composable
-private fun RefundLine() {
-    DetailCard {
-        CardOverline(PantopusIcon.Receipt, "Refund", PantopusColors.appTextSecondary)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Refunded to card",
-                fontSize = 13.sp,
-                color = PantopusColors.appTextSecondary,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "Issued",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.success,
-            )
-        }
     }
 }
 

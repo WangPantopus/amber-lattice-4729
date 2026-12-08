@@ -50,6 +50,8 @@ import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
+import app.pantopus.android.ui.screens.scheduling._shared.CancelRefund
+import app.pantopus.android.ui.screens.scheduling._shared.FinishPaying
 import app.pantopus.android.ui.screens.scheduling._shared.MOVE_SHEET_HEIGHT
 import app.pantopus.android.ui.screens.scheduling._shared.MoveTimePicker
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingLoadingSkeleton
@@ -62,6 +64,7 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import java.time.Instant
 
 const val MANAGE_POLICY_TAG = "schedulingManagePolicy"
 
@@ -117,6 +120,7 @@ fun RescheduleCancelPolicyScreen(
                             onKeep = onBack,
                             onMessage = onMessage,
                             onPay = rememberOpenBill(onNavigate),
+                            finishPaying = { FinishPaying(manageToken, payNowText = it, onChanged = viewModel::refresh) },
                         )
                     else -> Unit
                 }
@@ -135,7 +139,12 @@ fun RescheduleCancelPolicyScreen(
         )
     }
     if (cancelState !is CancelSheetState.Hidden) {
-        CancelSheet(state = cancelState, onConfirm = viewModel::confirmCancel, onDismiss = viewModel::closeCancel)
+        CancelSheet(
+            state = cancelState,
+            refund = view?.refund,
+            onConfirm = viewModel::confirmCancel,
+            onDismiss = viewModel::closeCancel,
+        )
     }
 }
 
@@ -177,11 +186,14 @@ fun ManageContent(
     @Suppress("UNUSED_PARAMETER") onAddToCalendar: () -> Unit = {},
     onMessage: (BookedBusiness) -> Unit = {},
     onPay: (bill: String) -> Unit = {},
+    /** The button that pays for a booking left unpaid. */
+    finishPaying: @Composable (payNowText: String) -> Unit = {},
 ) {
     // Within-policy (baseline) shows the Manage rows inline with no dock; every
     // blocked / proposed mode pins its CTAs in a fixed bottom dock (spec Dock).
-    // One that's over has only Message, so a person's or a home's has none.
-    val showDock = mode != ManagePolicyMode.FreeToChange && (mode != ManagePolicyMode.Over || view.business != null)
+    // One that's over or under way has only Message, so a person's or a home's has none.
+    val onlyMessage = mode == ManagePolicyMode.Over || mode == ManagePolicyMode.TooLate
+    val showDock = mode != ManagePolicyMode.FreeToChange && (!onlyMessage || view.business != null)
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4),
@@ -196,6 +208,7 @@ fun ManageContent(
                 tzLabel = view.tzLabel,
             )
             view.facts.forEach { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.appText) }
+            view.payNowText?.let { finishPaying(it) }
             view.bill?.let { bill ->
                 PrimaryButton(title = listOfNotNull("Pay", view.billText).joinToString(" "), onClick = { onPay(bill) })
             }
@@ -229,7 +242,7 @@ fun ManageContent(
                         ManageActionRow(
                             icon = PantopusIcon.XCircle,
                             label = "Cancel booking",
-                            sub = view.refundEstimateLabel?.let { "Refund: $it" } ?: "Release this time.",
+                            sub = view.refund?.text ?: "Release this time.",
                             destructive = true,
                             pillar = view.pillar,
                             onClick = onCancel,
@@ -284,11 +297,13 @@ private fun ManageDock(
                 GhostButton(title = "Keep my current time", onClick = onDecline)
             }
             ManagePolicyMode.PartialRefund -> {
-                val label = view.refundEstimateLabel?.let { "Cancel and refund $it" } ?: "Cancel and refund"
-                DestructiveButton(title = label, onClick = onCancel)
+                DestructiveButton(
+                    title = view.refund?.let { "Cancel and refund ${it.backText}" } ?: "Cancel booking",
+                    onClick = onCancel,
+                )
                 GhostButton(title = "Keep my booking", onClick = onKeep)
             }
-            ManagePolicyMode.Over -> view.business?.let { MessageButton(it, view.pillar, onMessage) }
+            ManagePolicyMode.Over, ManagePolicyMode.TooLate -> view.business?.let { MessageButton(it, view.pillar, onMessage) }
             ManagePolicyMode.NotOnline -> {
                 view.business?.let { PrimaryButton(title = "Message ${it.name}", onClick = { onMessage(it) }) }
                 GhostButton(title = "Keep my booking", onClick = onKeep)
@@ -419,17 +434,22 @@ private fun policyNote(
     view: ManageView,
 ): PolicyNote? {
     val freeUntil = view.freeCancelUntilLabel?.let { " until $it" } ?: ""
+    val notAllBack = view.refund?.takeIf { !it.isAll }
     val rescheduleBy = view.rescheduleDeadlineLabel?.let { " ended $it" } ?: " has ended"
     return when (mode) {
         ManagePolicyMode.Over -> null
         ManagePolicyMode.FreeToChange ->
-            PolicyNote(
-                EdgeTone.Success,
-                PantopusIcon.ShieldCheck,
-                "You're free to change this",
-                "Reschedule or cancel at no charge$freeUntil.",
-                null,
-            )
+            if (notAllBack == null) {
+                PolicyNote(
+                    EdgeTone.Success,
+                    PantopusIcon.ShieldCheck,
+                    "You're free to change this",
+                    if (view.canCancel) "Reschedule or cancel at no charge$freeUntil." else "Reschedule at no charge.",
+                    null,
+                )
+            } else {
+                refundNote(notAllBack, still = "You can still move it to another time.")
+            }
         ManagePolicyMode.FreeCancel ->
             PolicyNote(
                 EdgeTone.Warn,
@@ -444,26 +464,16 @@ private fun policyNote(
                 PantopusIcon.Clock,
                 "Reschedule window has closed",
                 "Free reschedules$rescheduleBy.",
-                "Cancelling is still open.",
+                notAllBack?.let { "You can still cancel. ${it.text}" } ?: "Cancelling is still open.",
             )
-        ManagePolicyMode.PartialRefund ->
+        ManagePolicyMode.PartialRefund -> view.refund?.let { refundNote(it, still = null) }
+        ManagePolicyMode.TooLate ->
             PolicyNote(
                 EdgeTone.Warn,
-                PantopusIcon.FileWarning,
-                "You'll get a partial refund",
-                view.refundEstimateLabel
-                    ?.let { "Cancelling now, within 24 hours of your visit, refunds $it of what you paid." }
-                    ?: "Cancelling now, within 24 hours of your visit, refunds part of what you paid.",
-                view.freeCancelUntilLabel?.let { "Cancel before $it for a full refund." }
-                    ?: "Cancel earlier for a full refund.",
-            )
-        ManagePolicyMode.CancelClosedNoRefund ->
-            PolicyNote(
-                EdgeTone.Warn,
-                PantopusIcon.FileWarning,
-                "It's too late to cancel for a refund",
-                "Free cancellation$rescheduleBy.",
-                "You can still cancel without a refund, or message your host.",
+                PantopusIcon.Clock,
+                "It's too late to change this",
+                if (hasStarted(view)) "It has already started." else "It can't be changed online any more.",
+                view.business?.let { "Message ${it.name} about any change." },
             )
         ManagePolicyMode.NotOnline ->
             PolicyNote(
@@ -483,6 +493,20 @@ private fun policyNote(
             )
     }
 }
+
+private fun refundNote(
+    refund: CancelRefund,
+    still: String?,
+): PolicyNote =
+    PolicyNote(
+        EdgeTone.Warn,
+        PantopusIcon.FileWarning,
+        "If you cancel now",
+        refund.text,
+        still,
+    )
+
+private fun hasStarted(view: ManageView): Boolean = parseInstant(view.startUtc)?.isAfter(Instant.now()) == false
 
 // ─── Reschedule sheet ───────────────────────────────────────────────────────
 
@@ -547,6 +571,7 @@ private fun RescheduleSheet(
 @Composable
 private fun CancelSheet(
     state: CancelSheetState,
+    refund: CancelRefund?,
     onConfirm: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -566,10 +591,7 @@ private fun CancelSheet(
                 tone = EdgeTone.Error,
                 icon = PantopusIcon.XCircle,
                 title = "Cancel this booking?",
-                body =
-                    (state as? CancelSheetState.Confirm)?.refundLabel?.let {
-                        "You'll be refunded $it."
-                    } ?: "This releases your time. Nothing further is owed.",
+                body = refund?.text ?: "This releases your time.",
             )
             Box(
                 modifier =

@@ -20,9 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,7 +34,6 @@ import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.PausedExpiredUnavailableState
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.TerminalAction
-import app.pantopus.android.ui.screens.scheduling.invitee.confirm.InviteeConfirmArgs
 import app.pantopus.android.ui.screens.scheduling.invitee.confirm.InviteeConfirmFlow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -71,36 +67,44 @@ fun BookerLandingScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    // Local step state: when set, the slot picker takes over the route.
-    var pickerArgs by remember { mutableStateOf<SlotPickerArgs?>(null) }
-    var confirming by remember { mutableStateOf<InviteeConfirmArgs?>(null) }
+    // When set, the slot picker or the booking takes over the route.
+    val activeArgs by viewModel.picking.collectAsStateWithLifecycle()
+    val confirmArgs by viewModel.confirming.collectAsStateWithLifecycle()
+    val interrupted by viewModel.interrupted.collectAsStateWithLifecycle()
+    LaunchedEffect(interrupted) {
+        interrupted?.let {
+            viewModel.interruptedOpened()
+            onManage(it)
+        }
+    }
     // A page opened for one service goes straight to its times, and Back from them leaves the page.
     val straightToTimes = viewModel.isOneOff || viewModel.service != null
 
-    val activeArgs = pickerArgs
-    val confirmArgs = confirming
-    if (confirmArgs != null) {
+    val confirming = confirmArgs
+    val picking = activeArgs
+    if (confirming != null) {
         InviteeConfirmFlow(
-            args = confirmArgs,
-            onClose = { confirming = null },
+            args = confirming,
+            onClose = viewModel::leaveConfirming,
             onDone = onBack,
             onManage = onManage,
             onMessage = onMessage,
+            onPaying = viewModel::paying,
         )
-    } else if (activeArgs != null) {
-        val leavePicker: () -> Unit = { if (straightToTimes) onBack() else pickerArgs = null }
+    } else if (picking != null) {
+        val leavePicker: () -> Unit = { if (straightToTimes) onBack() else viewModel.pick(null) }
         BackHandler(onBack = leavePicker)
         SlotPickerScreen(
-            args = activeArgs,
+            args = picking,
             onBack = leavePicker,
-            onContinue = { confirming = viewModel.confirmArgsFor(it) },
+            onContinue = viewModel::confirm,
         )
     } else {
         BookerLandingBody(
             state = state,
             onShare = { url -> context.shareLink(url) },
             onPickEventType = { row ->
-                (state as? BookerLandingUiState.Landing)?.let { pickerArgs = viewModel.pickerArgsFor(row, it) }
+                (state as? BookerLandingUiState.Landing)?.let { viewModel.pick(viewModel.pickerArgsFor(row, it)) }
             },
             onRetry = viewModel::refresh,
             onTerminalBack = onBack,
@@ -108,12 +112,12 @@ fun BookerLandingScreen(
         // One-off links skip the landing list and go straight to the picker.
         val direct = state as? BookerLandingUiState.DirectPicker
         LaunchedEffect(direct) {
-            if (direct != null) pickerArgs = viewModel.oneOffPickerArgs(direct.eventType)
+            if (direct != null) viewModel.pick(viewModel.oneOffPickerArgs(direct.eventType))
         }
         LaunchedEffect(state) {
             val landing = (state as? BookerLandingUiState.Landing)?.takeUnless { it.isPaused }
             val row = landing?.eventTypes?.firstOrNull { it.slug == viewModel.service }
-            if (landing != null && row != null) pickerArgs = viewModel.pickerArgsFor(row, landing)
+            if (landing != null && row != null) viewModel.pick(viewModel.pickerArgsFor(row, landing))
         }
     }
 }
