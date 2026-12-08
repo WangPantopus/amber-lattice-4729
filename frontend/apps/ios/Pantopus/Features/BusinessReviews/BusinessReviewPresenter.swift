@@ -76,55 +76,65 @@ struct BusinessReviewSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $presenter.writing) { model in
-                BusinessReviewSheet(
-                    model: model,
-                    onPosted: { _ in
-                        presenter.writing = nil
-                        viewModel.toastMessage = "Thanks! Your review is posted."
-                        // The list and the rating, as the server now has them.
-                        Task { await viewModel.refresh() }
-                    },
-                    onClose: { message in
-                        presenter.writing = nil
-                        guard let message else { return }
-                        viewModel.toastMessage = message
-                        Task { await viewModel.refresh() }
-                    }
-                )
-            }
-            .sheet(item: $presenter.all, onDismiss: { presenter.allClosed() }, content: { target in
-                BusinessReviewsSheet(
-                    businessId: target.id,
-                    businessName: target.businessName,
-                    onWrite: target.canWrite ? { writeFromList(target.businessName) } : nil,
-                    onReport: { presenter.report($0) },
-                    onClose: { presenter.all = nil }
-                )
-            })
-            .sheet(item: $presenter.reporting) { card in
-                ReportUserSheet(
-                    userId: card.reviewerId ?? "",
-                    handle: nil,
-                    displayName: card.reviewerName,
-                    reviewId: card.id,
-                    onClose: { presenter.reporting = nil },
-                    onSubmitted: {
-                        presenter.reporting = nil
-                        viewModel.toastMessage = "Report received"
-                    }
-                )
-            }
+            .sheet(item: $presenter.writing) { writing($0) }
+            .sheet(item: $presenter.all, onDismiss: { presenter.allClosed() }, content: { all($0) })
+            .sheet(item: $presenter.reporting) { reporting($0) }
             // A review reminder opened this page: the review opens once there is one to write.
-            .onChange(of: viewModel.reviewAsk) { _, ask in
-                guard let ask, case let .loaded(page) = viewModel.state,
-                      BusinessReviewAsk.takeWanted(for: [page.businessId, page.header.handle]) else { return }
-                presenter.write(ask, businessName: page.header.displayName)
-            }
+            .onChange(of: viewModel.reviewAsk) { _, ask in openWanted(ask) }
     }
 
-    private func writeFromList(_ businessName: String) {
-        guard let ask = viewModel.reviewAsk else { return }
-        presenter.write(ask, businessName: businessName)
+    private func writing(_ model: BusinessReviewModel) -> some View {
+        BusinessReviewSheet(
+            model: model,
+            onPosted: { _ in closed("Thanks! Your review is posted.") },
+            onClose: { message in closed(message) }
+        )
+    }
+
+    /// Says what happened, and reads the list and the rating as the server now has them.
+    private func closed(_ message: String?) {
+        presenter.writing = nil
+        guard let message else { return }
+        viewModel.toastMessage = message
+        Task { await viewModel.refresh() }
+    }
+
+    private func all(_ target: BusinessReviewPresenter.AllReviews) -> some View {
+        BusinessReviewsSheet(
+            businessId: target.id,
+            businessName: target.businessName,
+            onWrite: writer(for: target),
+            onReport: { presenter.report($0) },
+            onClose: { presenter.all = nil }
+        )
+    }
+
+    /// "Write a review" from the full list, when there is something to review.
+    private func writer(for target: BusinessReviewPresenter.AllReviews) -> (@MainActor () -> Void)? {
+        guard target.canWrite else { return nil }
+        return {
+            guard let ask = viewModel.reviewAsk else { return }
+            presenter.write(ask, businessName: target.businessName)
+        }
+    }
+
+    private func reporting(_ card: BusinessReviewCard) -> some View {
+        ReportUserSheet(
+            userId: card.reviewerId ?? "",
+            handle: nil,
+            displayName: card.reviewerName,
+            reviewId: card.id,
+            onClose: { presenter.reporting = nil },
+            onSubmitted: {
+                presenter.reporting = nil
+                viewModel.toastMessage = "Report received"
+            }
+        )
+    }
+
+    private func openWanted(_ ask: EligibleReviewDTO?) {
+        guard let ask, case let .loaded(page) = viewModel.state,
+              BusinessReviewAsk.takeWanted(for: [page.businessId, page.header.handle]) else { return }
+        presenter.write(ask, businessName: page.header.displayName)
     }
 }
