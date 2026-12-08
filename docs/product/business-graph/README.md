@@ -22,6 +22,7 @@ start the day the founder says go.
 | [06-design.md](06-design.md) | The screens: which boards, what each shows. All fifteen are drawn, with pictures |
 | [07-data-design.md](07-data-design.md) | The business data, measured: how every US business is fetched, stored, indexed, queried and refreshed; the matching test; what it costs; what to add next |
 | [08-coverage-survey-waves-2-4.md](08-coverage-survey-waves-2-4.md) | Source-by-source US business coverage survey for Waves 2–4 (terms, size, tie keys, refresh, cost, Wave 0→1 national baseline, and founder decisions) |
+| [09-coverage-next-steps.md](09-coverage-next-steps.md) | What the founder's December 8 approvals need from them: storage, the lawyer's four lists, the Foursquare token, the paid lists |
 
 Beside this folder:
 
