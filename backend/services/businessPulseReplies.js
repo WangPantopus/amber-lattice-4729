@@ -593,7 +593,7 @@ async function prepareBusinessCommentHydration(comments, { postId, viewerUserId 
       ? supabaseAdmin.from('Post').select('id, title, event_date, event_end_date').in('id', [...new Set(planIds)])
       : Promise.resolve({ data: [] }),
     eventTypeIds.length
-      ? supabaseAdmin.from('EventType').select('id, owner_id, name, slug, price_cents, default_duration, is_active, visibility').in('id', [...new Set(eventTypeIds)])
+      ? supabaseAdmin.from('EventType').select('id, owner_id, name, slug, price_cents, default_duration, is_active, visibility, page:page_id (slug, is_live)').in('id', [...new Set(eventTypeIds)])
       : Promise.resolve({ data: [] }),
     viewerUserId
       ? getBusinessIdsWithPermissions(viewerUserId, ['pulse.reply']).catch(() => [])
@@ -691,7 +691,9 @@ function hydrateBusinessAttachment(rawAttachment, business, ctx) {
       label: et ? `Book ${et.name}` : 'Book appointment',
       sublabel: active ? `${et.default_duration} min · ${business.name}` : 'Booking unavailable',
       status: active ? 'active' : 'ended',
-      href: active && bizHref ? `${bizHref}?book=${encodeURIComponent(et.slug || et.id)}` : null,
+      // Its own booking page (/book/:page/:type) while that page is live; the business's page otherwise.
+      href: !active ? null : et.page?.is_live && et.page.slug && et.slug
+        ? `/book/${encodeURIComponent(et.page.slug)}/${encodeURIComponent(et.slug)}` : bizHref,
     };
   }
 
