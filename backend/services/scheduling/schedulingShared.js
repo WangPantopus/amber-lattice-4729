@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { hasPermission } = require('../../utils/homePermissions');
+const { getUserAccess } = require('../../utils/businessPermissions');
 const logger = require('../../utils/logger');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 
@@ -57,8 +58,13 @@ function resolveOwner(req) {
   return { ownerType: 'business', ownerId: src.owner_id };
 }
 
+// The levels that are business permissions themselves: a business's invoices are its money.
+const FINANCE_LEVELS = new Set(['finance.view', 'finance.manage']);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * Can `userId` manage scheduling for this owner? `level` is 'view' or 'edit'.
+ * Can `userId` manage scheduling for this owner? `level` is 'view' or 'edit', or for a business's invoices
+ * 'finance.view' or 'finance.manage' (a failed permission read there throws a 503 error instead of answering).
  * @returns {Promise<boolean>}
  */
 async function canManageOwner(ownerType, ownerId, userId, level = 'edit') {
@@ -69,6 +75,11 @@ async function canManageOwner(ownerType, ownerId, userId, level = 'edit') {
   }
   if (ownerType === 'business') {
     if (ownerId === userId) return true; // the business owner
+    if (FINANCE_LEVELS.has(level)) {
+      if (!UUID.test(String(ownerId))) return false;
+      const access = await getUserAccess(ownerId, userId);
+      return access.hasAccess && access.permissions.includes(level);
+    }
     const { data } = await supabaseAdmin
       .from('BusinessTeam')
       .select('id, role_base')
