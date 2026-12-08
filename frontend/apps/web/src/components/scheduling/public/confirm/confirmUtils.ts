@@ -253,6 +253,11 @@ export function payNowText(et: Priced & Pick<PublicEventType, "currency">): stri
   return et.pay_now_text || formatCents(dueNowCents(et), et.currency);
 }
 
+/** What it costs and when, on one line: "$60.00 deposit now, $160.00 after", "$140.00 · Pay after the visit". */
+export function priceLine(et: Pick<PublicEventType, "pay_now_cents" | "pay_text" | "price_text">): string | null {
+  return [et.pay_now_cents ? null : et.price_text, et.pay_text].filter(Boolean).join(" · ") || null;
+}
+
 /** "$160.00": what is left for the visit. */
 export function balanceText(et: Priced & Pick<PublicEventType, "currency">): string {
   return et.balance_text || formatCents(balanceCents(et), et.currency);

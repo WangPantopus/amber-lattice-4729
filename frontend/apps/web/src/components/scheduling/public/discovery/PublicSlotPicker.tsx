@@ -24,6 +24,7 @@ import {
   type Pillar,
 } from "@/components/scheduling";
 import WaitlistJoinSheet from "@/components/scheduling/bookings-extras/WaitlistJoinSheet";
+import { priceLine } from "@/components/scheduling/public/confirm/confirmUtils";
 import { durationLabel, locationIcon } from "./discoveryUtils";
 import { fetchMe } from "@/lib/me";
 
@@ -52,6 +53,7 @@ export default function PublicSlotPicker({
   );
   const LocationIcon = eventType.where_text ? MapPin : locationIcon(eventType.location_mode);
   const dur = durationLabel(eventType.default_duration);
+  const price = priceLine(eventType);
 
   // A signed-in visitor gets their email filled in. The join links the entry
   // to their account when the emails match (trimmed, case-insensitive), so a
@@ -130,9 +132,7 @@ export default function PublicSlotPicker({
           {eventType.where_text && (
             <p className="mt-0.5 break-words text-xs text-app-text-secondary">{eventType.where_text}</p>
           )}
-          {eventType.pay_text && (
-            <p className="mt-0.5 text-xs font-medium text-app-text">{eventType.pay_text}</p>
-          )}
+          {price && <p className="mt-0.5 text-xs font-medium text-app-text">{price}</p>}
         </div>
       </div>
 

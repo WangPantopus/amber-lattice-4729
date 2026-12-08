@@ -2,8 +2,8 @@
 // Invoice totals: a line-item row, a hero total in the host pillar accent, and
 // (for deposits) a "Due now / After your visit" split. The public payload
 // only exposes price_cents + deposit_cents, so we render those honestly — no
-// fabricated service-fee / tax rows. Free event types render no money block
-// (the parent shows the refund/policy line only).
+// fabricated service-fee / tax rows. One paid for after the visit shows its
+// price and that; one that costs nothing has no money block.
 
 "use client";
 
@@ -31,7 +31,23 @@ export default function ReviewSummary({
   pillar: Pillar;
 }) {
   const mode = priceMode(eventType);
-  if (mode === "free") return null;
+  if (mode === "free") {
+    if (!eventType.price_text && !eventType.pay_text) return null;
+    return (
+      <section data-testid="price-later">
+        <Overline>Price</Overline>
+        <div className="rounded-xl border border-app-border bg-app-surface-muted px-3.5 py-3">
+          {eventType.price_text && (
+            <div className="flex justify-between gap-3 text-[12.5px] font-semibold text-app-text">
+              <span className="min-w-0 break-words">{lineLabel}</span>
+              <span className="shrink-0 tabular-nums">{eventType.price_text}</span>
+            </div>
+          )}
+          {eventType.pay_text && <p className={clsx("text-xs text-app-text-secondary", eventType.price_text && "mt-1")}>{eventType.pay_text}</p>}
+        </div>
+      </section>
+    );
+  }
 
   const tk = pillarTokens(pillar);
 

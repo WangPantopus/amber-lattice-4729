@@ -581,6 +581,8 @@ export interface PublicEventType {
   balance_cents?: number | null;
   balance_text?: string | null;
   pay_text?: string | null;
+  /** What it costs, whenever it is paid (`price_cents` is 0 for one paid after the visit). Absent from older servers. */
+  price_text?: string | null;
   /** What cancelling gives back, in the server's words, for someone about to pay; null when nothing is paid now. */
   refund_text?: string | null;
   /** A business's: where it is done ("They come to you"), and whether booking it needs the customer's address. */

@@ -28,7 +28,7 @@ import {
 import { webFeatureFlags } from "@/lib/featureFlags";
 import ConflictView from "./ConflictView";
 import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "../confirm/bookingPayment";
-import { payNowText, priceMode } from "../confirm/confirmUtils";
+import { payNowText, priceLine, priceMode } from "../confirm/confirmUtils";
 import RefundText from "../confirm/RefundText";
 import { renewSignIn } from "../confirm/renewSignIn";
 import StateRouter from "./StateRouter";
@@ -235,6 +235,7 @@ export default function OneOffLanding({
   }
 
   // ── Pick / intake / conflict ──────────────────────────────────────────
+  const price = priceLine(eventType);
   const summary = (
     <div className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-3 py-3 shadow-sm">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-app-personal-bg text-app-personal">
@@ -248,6 +249,7 @@ export default function OneOffLanding({
           {eventTypeSummary(eventType) ||
             durationLabel(eventType.default_duration)}
         </p>
+        {price && <p className="mt-0.5 text-xs font-medium text-app-text">{price}</p>}
       </div>
       <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-app-surface-muted px-2 py-1 text-[10px] font-bold uppercase text-app-text-muted">
         <Ticket className="h-3 w-3" aria-hidden />
