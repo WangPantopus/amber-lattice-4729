@@ -1722,7 +1722,7 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
       // post's named place only from Pulse mode, the plan mark only from Plans (planActions.js),
       // since the apps read a plan's event times as real moments, and a photo's place only from the check above.
       post_metadata: Object.fromEntries(Object.entries(postMetadata || {})
-        .filter(([key]) => !['source_url', 'pulse_about', 'plan', 'location_basis', 'photo_taken_at'].includes(key))),
+        .filter(([key]) => !['source_url', 'pulse_about', 'plan', 'location_basis', 'photo_taken_at', 'mentioned_business_ids'].includes(key))),
       origin,
     };
     if (postType === 'alert' && sourceUrl && SOURCED_ALERT_ACCOUNT_TYPES.includes(req.user.accountType)) {
@@ -1734,6 +1734,12 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
         location_basis: 'photo',
         ...(photoPlace.takenAt ? { photo_taken_at: photoPlace.takenAt } : {}),
       };
+    }
+
+    // The businesses its words mention (@username): they find the post in their inbox and may reply to it.
+    const mentionedBusinesses = await businessPulseReplies.mentionedBusinessIds(title, content);
+    if (mentionedBusinesses.length) {
+      postData.post_metadata = { ...postData.post_metadata, mentioned_business_ids: mentionedBusinesses };
     }
 
     // v1.1: Compute distribution_targets from audience + cross-post toggles
@@ -3454,7 +3460,7 @@ router.patch('/:id', verifyToken, validate(updatePostSchema), async (req, res) =
 
     const { data: existing } = await supabaseAdmin.from('Post')
       .select(`user_id, media_urls, media_types, media_thumbnails, media_live_urls, safety_alert_kind, post_metadata,
-        post_type, content, topic, area_id, read_scope, latitude, longitude, location_precision,
+        post_type, title, content, topic, area_id, read_scope, latitude, longitude, location_precision,
         visibility, visibility_scope, radius_miles, event_date, event_end_date, audience, distribution_targets, post_as, home_id,
         is_story`)
       .eq('id', id).single();
@@ -3576,6 +3582,17 @@ router.patch('/:id', verifyToken, validate(updatePostSchema), async (req, res) =
     if (existing.read_scope) {
       const edit = await pulseCompose.prepareEdit({ userId, existing, body: req.body, updates });
       if (edit.refusal) return res.status(edit.refusal.status).json(edit.refusal.body);
+    }
+    // New words mention who they mention now.
+    if (updates.content !== undefined || updates.title !== undefined) {
+      const mentionedBusinesses = await businessPulseReplies.mentionedBusinessIds(
+        updates.title !== undefined ? updates.title : existing.title,
+        updates.content !== undefined ? updates.content : existing.content,
+      );
+      const { mentioned_business_ids: before = [], ...metadata } = updates.post_metadata || existing.post_metadata || {};
+      if (mentionedBusinesses.length || before.length) {
+        updates.post_metadata = { ...metadata, ...(mentionedBusinesses.length ? { mentioned_business_ids: mentionedBusinesses } : {}) };
+      }
     }
 
     const { data: post, error } = await supabaseAdmin
@@ -4160,7 +4177,7 @@ router.post('/:id/comments', verifyToken, validate(createCommentSchema), async (
               permissions: ['pulse.reply'],
               excludeUserId: userId,
               type: 'comment_replied',
-              title: `${businessName} replied to your comment`,
+              title: (business) => `${businessName} replied to ${business}`,
               body: previewBody,
               icon: '💬',
               link: `/posts/${postId}`,
@@ -4315,7 +4332,9 @@ router.post('/:id/comments', verifyToken, validate(createCommentSchema), async (
       : audienceAuthors ? { persona_id: post.identity_context_id } : { user_id: userId };
 
     // comment_count auto-incremented by DB trigger
+    const mentionedBusinesses = await businessPulseReplies.mentionedBusinessIds(normalizedComment);
     const row = { post_id: postId, user_id: userId, comment: normalizedComment, parent_comment_id: parentCommentId || null,
+      ...(mentionedBusinesses.length ? { mentioned_business_ids: mentionedBusinesses } : {}),
       ...(pen ? penName.write.identityFields(pen, 'comment') : {}) };
     const insertComment = (id) => (id
       ? supabaseAdmin.from('PostComment').upsert({ ...row, id }, { onConflict: 'id', ignoreDuplicates: true })
@@ -4385,7 +4404,7 @@ router.post('/:id/comments', verifyToken, validate(createCommentSchema), async (
             permissions: ['pulse.reply'],
             excludeUserId: userId,
             type: 'comment_replied',
-            title: `${name} replied to your comment`,
+            title: (business) => `${name} replied to ${business}`,
             body: previewBody,
             icon: '💬',
             link: `/posts/${postId}`,
@@ -4623,7 +4642,10 @@ router.patch('/:postId/comments/:commentId', verifyToken, validate(updateComment
     if (postError || !parentPost) return res.status(500).json({ error: 'Failed to load comment context' });
     const audienceAuthors = await loadPersonaCommentAuthors(parentPost, [userId]);
     const { data: updated, error } = await supabaseAdmin.from('PostComment')
-      .update({ comment, is_edited: true, edited_at: new Date().toISOString() })
+      .update({
+        comment, is_edited: true, edited_at: new Date().toISOString(),
+        mentioned_business_ids: await businessPulseReplies.mentionedBusinessIds(comment),
+      })
       .eq('id', commentId)
       .select(`*, author:user_id (id, username, name, first_name, last_name, profile_picture_url)`).single();
     if (error) { logger.error('Error updating comment', { error: error.message, commentId }); return res.status(500).json({ error: 'Failed to update comment' }); }

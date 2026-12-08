@@ -81,8 +81,78 @@ function textMentionsUsername(text, username) {
   return re.test(String(text));
 }
 
+/** Whether a plan can still be joined or come to: open, and not over (its row stays `open` until the job ends it). */
+function planIsOpen(plan, planPost) {
+  const ends = Date.parse(planPost?.event_end_date || planPost?.event_date || '');
+  return plan?.status === 'open' && !(Number.isFinite(ends) && ends <= Date.now());
+}
+
 function normalizeCategory(value) {
   return String(value || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+}
+
+// "@handle" in a post's or reply's words (never the middle of an email address), and how many are looked up.
+const MENTION_RE = /(?:^|[^a-z0-9_@])@([a-z0-9_]{3,40})(?![a-z0-9_])/gi;
+const MAX_MENTIONS = 10;
+
+/**
+ * The published businesses these words mention by @username. A post keeps them in
+ * `post_metadata.mentioned_business_ids` and a reply in `mentioned_business_ids`, so the business finds the mention in
+ * its inbox and may reply to it. No read when nothing is mentioned; a failed read mentions nobody and never fails the
+ * post or reply.
+ */
+async function mentionedBusinessIds(...texts) {
+  const handles = new Set();
+  for (const text of texts) {
+    for (const match of String(text || '').matchAll(MENTION_RE)) {
+      if (handles.size < MAX_MENTIONS) handles.add(match[1].toLowerCase());
+    }
+  }
+  if (handles.size === 0) return [];
+  try {
+    const { data: accounts, error } = await supabaseAdmin
+      .from('User')
+      .select('id')
+      .in('username', [...handles])
+      .eq('account_type', 'business');
+    if (error) throw error;
+    const ids = (accounts || []).map((account) => account.id);
+    if (ids.length === 0) return [];
+    const { data: published, error: profileError } = await supabaseAdmin
+      .from('BusinessProfile')
+      .select('business_user_id')
+      .in('business_user_id', ids)
+      .eq('is_published', true);
+    if (profileError) throw profileError;
+    return (published || []).map((profile) => String(profile.business_user_id));
+  } catch (err) {
+    logger.warn('businessPulseReplies.mentions_read_failed', { error: err.message });
+    return [];
+  }
+}
+
+/** Whether the reply being answered is in a thread this business is already in (its own reply, or one above or beside it). */
+async function inOwnThread(postId, businessId, parentComment) {
+  const { data, error } = await supabaseAdmin
+    .from('PostComment')
+    .select('id, parent_comment_id, user_id, identity_context_type')
+    .eq('post_id', postId)
+    .eq('is_deleted', false)
+    .order('created_at', { ascending: false })
+    .limit(1000);
+  if (error) throw new Error(`Failed to read the thread: ${error.message}`);
+  const parents = new Map((data || []).map((row) => [String(row.id), row.parent_comment_id ? String(row.parent_comment_id) : null]));
+  const rootOf = (id) => {
+    let at = String(id);
+    const seen = new Set();
+    while (parents.get(at) && !seen.has(at)) {
+      seen.add(at);
+      at = parents.get(at);
+    }
+    return at;
+  };
+  const root = rootOf(parentComment.id);
+  return (data || []).some((row) => isBusinessCommentRow(row) && String(row.user_id) === String(businessId) && rootOf(row.id) === root);
 }
 
 /**
@@ -133,37 +203,31 @@ async function evaluateReplyEligibility({ post, businessId, businessUsername = n
   if (!isPostPubliclyEligible(post)) return null;
   const bizIdStr = String(businessId);
 
-  // 1. Direct mention in post metadata, post text (@username), or any non-deleted comment on the post.
-  const metaMentions = Array.isArray(post.post_metadata?.mentions)
-    ? post.post_metadata.mentions.map(String)
-    : [];
-  const postMentionedIds = Array.isArray(post.mentioned_business_ids)
-    ? post.mentioned_business_ids.map(String)
+  // 1. Direct mention in the post (kept when it was written, or in its words) or in any non-deleted comment on it.
+  const postMentionedIds = Array.isArray(post.post_metadata?.mentioned_business_ids)
+    ? post.post_metadata.mentioned_business_ids.map(String)
     : [];
   if (
-    metaMentions.includes(bizIdStr)
-    || postMentionedIds.includes(bizIdStr)
+    postMentionedIds.includes(bizIdStr)
     || textMentionsUsername(post.content, businessUsername)
     || textMentionsUsername(post.title, businessUsername)
   ) {
     return 'mention';
   }
 
-  const [commentMentionsRes, existingBizCommentsRes, locationsRes, profileRes] = await Promise.all([
+  const [commentMentionsRes, teamRes, locationsRes, profileRes] = await Promise.all([
     supabaseAdmin
       .from('PostComment')
-      .select('id')
+      .select('id, user_id')
       .eq('post_id', post.id)
       .eq('is_deleted', false)
       .contains('mentioned_business_ids', [bizIdStr])
-      .limit(1),
+      .limit(50),
     supabaseAdmin
-      .from('PostComment')
-      .select('id, parent_comment_id')
-      .eq('post_id', post.id)
-      .eq('user_id', bizIdStr)
-      .eq('identity_context_type', 'business')
-      .eq('is_deleted', false),
+      .from('BusinessTeam')
+      .select('user_id')
+      .eq('business_user_id', bizIdStr)
+      .eq('is_active', true),
     supabaseAdmin
       .from('BusinessLocation')
       .select('id, place_ref, location, is_active')
@@ -176,7 +240,9 @@ async function evaluateReplyEligibility({ post, businessId, businessUsername = n
       .maybeSingle(),
   ]);
 
-  if ((commentMentionsRes.data || []).length > 0) {
+  // The business's own people don't invite it into someone else's post by mentioning it there.
+  const team = new Set((teamRes.data || []).map((member) => String(member.user_id)));
+  if ((commentMentionsRes.data || []).some((row) => !team.has(String(row.user_id)))) {
     return 'mention';
   }
 
@@ -194,9 +260,9 @@ async function evaluateReplyEligibility({ post, businessId, businessUsername = n
     }
   }
 
-  // 3. Thread follow-up: replying to someone else's comment on a post where this business already replied.
-  const existingBizComments = existingBizCommentsRes.data || [];
-  if (parentComment && existingBizComments.length > 0 && String(parentComment.user_id) !== bizIdStr) {
+  // 3. Thread follow-up: answering someone in a thread this business is already in. Anyone else's thread on the post
+  // is a new, unsolicited reply (below).
+  if (parentComment && String(parentComment.user_id) !== bizIdStr && await inOwnThread(post.id, bizIdStr, parentComment)) {
     return 'thread_followup';
   }
 
@@ -280,7 +346,13 @@ async function validateReplyAttachment(businessId, attachment) {
     if (error) {
       return { ok: false, status: 503, code: 'ATTACHMENT_CHECK_UNAVAILABLE', error: 'Could not verify plan.' };
     }
-    if (!plan || plan.status !== 'open') {
+    const { data: planPost, error: planPostError } = plan
+      ? await supabaseAdmin.from('Post').select('event_date, event_end_date').eq('id', plan.post_id).maybeSingle()
+      : { data: null, error: null };
+    if (planPostError) {
+      return { ok: false, status: 503, code: 'ATTACHMENT_CHECK_UNAVAILABLE', error: 'Could not verify plan.' };
+    }
+    if (!plan || !planIsOpen(plan, planPost)) {
       return { ok: false, status: 400, code: 'INVALID_ATTACHMENT', error: 'That plan is no longer open for this business.' };
     }
     return { ok: true, value: { type: 'plan', plan_id: plan.post_id } };
@@ -538,7 +610,7 @@ async function prepareBusinessCommentHydration(comments, { postId, viewerUserId 
       ? supabaseAdmin.from('Plan').select('post_id, business_user_id, status, place_name').in('post_id', [...new Set(planIds)])
       : Promise.resolve({ data: [] }),
     planIds.length
-      ? supabaseAdmin.from('Post').select('id, title, event_date').in('id', [...new Set(planIds)])
+      ? supabaseAdmin.from('Post').select('id, title, event_date, event_end_date').in('id', [...new Set(planIds)])
       : Promise.resolve({ data: [] }),
     eventTypeIds.length
       ? supabaseAdmin.from('EventType').select('id, owner_id, name, slug, price_cents, default_duration, is_active, visibility').in('id', [...new Set(eventTypeIds)])
@@ -615,7 +687,7 @@ function hydrateBusinessAttachment(rawAttachment, business, ctx) {
     const planId = String(rawAttachment.plan_id || rawAttachment.id || '');
     const plan = ctx.planMap.get(planId);
     const planPost = ctx.planPostMap.get(planId);
-    const active = Boolean(plan && String(plan.business_user_id) === business.id && plan.status === 'open');
+    const active = Boolean(plan && String(plan.business_user_id) === business.id && planIsOpen(plan, planPost));
     return {
       type: 'plan',
       plan_id: planId || null,
@@ -623,7 +695,7 @@ function hydrateBusinessAttachment(rawAttachment, business, ctx) {
       label: planPost?.title || plan?.place_name || 'Upcoming plan',
       sublabel: active ? business.name : 'Plan ended',
       status: active ? 'active' : 'ended',
-      href: active ? `/posts/${planId}` : null,
+      href: active ? `/plans/${planId}` : null,
     };
   }
 
@@ -745,7 +817,7 @@ async function getReplyAttachmentChoices(businessId) {
   const planIds = (plansRes.data || []).map((p) => p.post_id).filter(Boolean);
   let planTitleMap = new Map();
   if (planIds.length) {
-    const { data: posts } = await supabaseAdmin.from('Post').select('id, title, event_date').in('id', planIds);
+    const { data: posts } = await supabaseAdmin.from('Post').select('id, title, event_date, event_end_date').in('id', planIds);
     planTitleMap = new Map((posts || []).map((p) => [String(p.id), p]));
   }
 
@@ -757,7 +829,7 @@ async function getReplyAttachmentChoices(businessId) {
       price_cents: item.price_cents,
       label: item.price_cents != null ? `${item.name} · ${money(item.price_cents)}` : item.name,
     })),
-    plans: (plansRes.data || []).map((plan) => {
+    plans: (plansRes.data || []).filter((plan) => planIsOpen(plan, planTitleMap.get(String(plan.post_id)))).map((plan) => {
       const p = planTitleMap.get(String(plan.post_id));
       return {
         plan_id: plan.post_id,
@@ -870,6 +942,8 @@ module.exports = {
   getWeeklyReplyLimit,
   isBusinessCommentRow,
   isPostPubliclyEligible,
+  mentionedBusinessIds,
+  planIsOpen,
   getWeeklyReplyQuota,
   evaluateReplyEligibility,
   validateReplyAttachment,

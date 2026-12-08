@@ -4726,7 +4726,7 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(Math.max(parseInt(req.query.page_size, 10) || 20, 1), 50);
 
-    const [replyAccess, repliesEnabled, weeklyReplies, attachmentChoices, locationsRes, commentMentionRes] = await Promise.all([
+    const [replyAccess, repliesEnabled, weeklyReplies, attachmentChoices, locationsRes, commentMentionRes, teamRes] = await Promise.all([
       actingForBusiness({ businessUserId: businessId, actorUserId: userId, permission: 'pulse.reply', needsVerified: true }),
       isFeatureEnabled('business_pulse_replies', userId),
       businessPulseReplies.getWeeklyReplyQuota(businessId),
@@ -4739,15 +4739,23 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
         .not('place_ref', 'is', null),
       supabaseAdmin
         .from('PostComment')
-        .select('post_id')
+        .select('post_id, user_id')
         .eq('is_deleted', false)
         .contains('mentioned_business_ids', [businessId])
         .order('created_at', { ascending: false })
         .limit(50),
+      supabaseAdmin
+        .from('BusinessTeam')
+        .select('user_id')
+        .eq('business_user_id', businessId)
+        .eq('is_active', true),
     ]);
 
     const placeRefList = [...new Set((locationsRes.data || []).map((l) => l.place_ref).filter(Boolean))];
-    const commentMentionPostIds = [...new Set((commentMentionRes.data || []).map((c) => c.post_id).filter(Boolean))];
+    // A team member's own mention of the business isn't one (businessPulseReplies.evaluateReplyEligibility).
+    const team = new Set((teamRes.data || []).map((member) => String(member.user_id)));
+    const commentMentionPostIds = [...new Set((commentMentionRes.data || [])
+      .filter((c) => !team.has(String(c.user_id))).map((c) => c.post_id).filter(Boolean))];
     const scope = await postScopeAccess(userId);
     const selectCols = `${POST_READ_SELECT}, title, content, post_type, like_count, comment_count, created_at, place_ref, matched_business_ids, post_metadata, creator:user_id (id, name, username, profile_picture_url)`;
 
@@ -4762,25 +4770,18 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
 
-    const extraQueries = [];
-    if (page === 1 && placeRefList.length > 0) {
-      extraQueries.push(scope.query(supabaseAdmin
-        .from('Post')
-        .select(selectCols))
-        .in('place_ref', placeRefList)
-        .is('archived_at', null)
-        .order('created_at', { ascending: false })
-        .limit(20));
-    }
-    if (page === 1 && commentMentionPostIds.length > 0) {
-      extraQueries.push(scope.query(supabaseAdmin
-        .from('Post')
-        .select(selectCols))
-        .in('id', commentMentionPostIds.slice(0, 30))
-        .is('archived_at', null)
-        .order('created_at', { ascending: false })
-        .limit(20));
-    }
+    // The first page also lists the Place posts that mention this business (in the post or in a reply to it) or are
+    // tagged at one of its places.
+    const alsoRead = (narrow) => narrow(scope.query(supabaseAdmin.from('Post').select(selectCols)))
+      .contains('distribution_targets', ['place'])
+      .is('archived_at', null)
+      .order('created_at', { ascending: false })
+      .limit(20);
+    const extraQueries = page !== 1 ? [] : [
+      alsoRead((query) => query.contains('post_metadata', { mentioned_business_ids: [businessId] })),
+      ...(placeRefList.length ? [alsoRead((query) => query.in('place_ref', placeRefList))] : []),
+      ...(commentMentionPostIds.length ? [alsoRead((query) => query.in('id', commentMentionPostIds.slice(0, 30)))] : []),
+    ];
 
     const [matchedRes, ...extraRes] = await Promise.all([matchedQuery, ...extraQueries]);
     if (matchedRes.error) {
@@ -4791,13 +4792,14 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
     const mergedById = new Map();
     for (const p of matchedRes.data || []) mergedById.set(String(p.id), p);
     for (const r of extraRes) {
+      if (r.error) logger.warn('Mentions of the business not read', { businessId, error: r.error.message });
       for (const p of r.data || []) {
         if (!mergedById.has(String(p.id))) mergedById.set(String(p.id), p);
       }
     }
+    // Page two starts after page one's matches, so none of them may be left off for a mention.
     const mergedPosts = [...mergedById.values()]
-      .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
-      .slice(0, pageSize);
+      .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
 
     const readable = await readablePosts(mergedPosts, userId);
     const readableIds = readable.map((p) => p.id);
@@ -4830,8 +4832,8 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
       attachment_choices: canReplyAsBusiness ? attachmentChoices : null,
       posts: readable.map((post) => {
         const { id, title, content, post_type, like_count, comment_count, created_at, user_id, creator } = post;
-        const metaMentions = Array.isArray(post.post_metadata?.mentions) ? post.post_metadata.mentions.map(String) : [];
-        const isMention = mentionIdSet.has(String(id)) || metaMentions.includes(String(businessId));
+        const postMentions = Array.isArray(post.post_metadata?.mentioned_business_ids) ? post.post_metadata.mentioned_business_ids.map(String) : [];
+        const isMention = mentionIdSet.has(String(id)) || postMentions.includes(String(businessId));
         const isPlaceTag = Boolean(post.place_ref && placeRefSet.has(post.place_ref));
         const replyBasis = isMention ? 'mention' : isPlaceTag ? 'place_tag' : 'organic_match';
         const alreadyReplied = repliedPostIds.has(String(id));
