@@ -36,6 +36,7 @@ jest.mock('../../services/badgeService', () => ({
 // ── Mock businessPermissions ─────────────────────────────────
 jest.mock('../../utils/businessPermissions', () => ({
   hasPermission: jest.fn().mockResolvedValue(false),
+  canReplyInInbox: jest.fn().mockResolvedValue(false),
 }));
 
 const express = require('express');
