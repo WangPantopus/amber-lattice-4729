@@ -1,13 +1,15 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query-keys';
-import { blocks, moments } from '@pantopus/api';
+import { blocks, businesses, moments } from '@pantopus/api';
 import type { Moment, Point } from '@pantopus/api/endpoints/moments';
 import { POST_REACTION_EMOJIS } from '@pantopus/ui-utils';
 import {
+  ArrowUpRight,
   BadgeCheck,
   ChevronLeft,
   ChevronRight,
@@ -110,6 +112,7 @@ function withFirstLinks(kept: KeptLinks, moment: Moment, at: number): Moment {
 
 export default function MomentViewer(props: Props) {
   const { id, account, onClose, onSelect, onSeen, onRemove, wide, ids } = props;
+  const router = useRouter();
   const client = useQueryClient();
   const [sheet, setSheet] = useState<Sheet>(null);
   const [paused, setPaused] = useState(
@@ -166,7 +169,7 @@ export default function MomentViewer(props: Props) {
   useEffect(() => {
     onWatchedPlace(lat != null && lng != null ? { latitude: lat, longitude: lng } : null);
   }, [lat, lng, onWatchedPlace]);
-  const own = moment?.author.id === account;
+  const own = moment?.author.id === account || moment?.viewer_count != null;
   const viewers = useQuery({
     queryKey: ['moments', 'viewers', account, id],
     queryFn: () => moments.viewers(id),
@@ -500,6 +503,49 @@ export default function MomentViewer(props: Props) {
               )}
             </div>
             {moment.caption && <p>{props.studio?.caption ? props.studio.caption(moment) : moment.caption}</p>}
+            {moment.action && (
+              <div className="mt-2">
+                {moment.action.status !== 'active' ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold text-white/70">
+                    <span>{moment.action.label}</span>
+                    <span>· {moment.action.cta}</span>
+                  </span>
+                ) : moment.action.type === 'message' && moment.business?.id ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      void moments.recordActionTap(moment.id).catch(() => {});
+                      void act(async () => {
+                        const started = await businesses.startBusinessInquiry(
+                          moment.business!.id,
+                          `About your Moment at ${moment.place_label || moment.author.name}`,
+                        );
+                        onClose();
+                        router.push(`/app/chat/${encodeURIComponent(started.roomId)}`);
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-violet-500 transition disabled:opacity-50"
+                  >
+                    <span>{moment.action.label}</span>
+                    <ArrowUpRight size={14} />
+                  </button>
+                ) : moment.action.href ? (
+                  <Link
+                    href={moment.action.href}
+                    onClick={() => {
+                      void moments.recordActionTap(moment.id).catch(() => {});
+                      onClose();
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-violet-500 transition"
+                  >
+                    <span>{moment.action.label}</span>
+                    <span className="opacity-90">· {moment.action.cta}</span>
+                    <ArrowUpRight size={14} />
+                  </Link>
+                ) : null}
+              </div>
+            )}
           </div>
           <div className="mo-watch-bottom">
             {note && (

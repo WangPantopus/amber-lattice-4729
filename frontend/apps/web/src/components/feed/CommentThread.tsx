@@ -1,8 +1,10 @@
 'use client';
 
 import Image from 'next/image';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { ChevronDown, ChevronUp, Heart, ImagePlus, Smile, X } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, Building2, ChevronDown, ChevronUp, Heart, ImagePlus, Link2, MessageSquare, Smile, X } from 'lucide-react';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import EmojiPickerPopover from '@/components/chat/EmojiPickerPopover';
@@ -27,8 +29,16 @@ const PEN_NAME_WORDS_ONLY = 'A post or reply under a made-up name is words only 
 
 interface CommentThreadProps {
   comments: PostComment[];
-  /** `postAs: 'pen_name'`: under the person's made-up name (words only). */
-  onAddComment: (input: { text: string; parentId?: string; files?: File[]; clientRequestId: string; postAs?: 'pen_name' }) => Promise<boolean | void>;
+  /** `postAs: 'pen_name'` or `'business'` (with `businessId` and optional action `attachment`). */
+  onAddComment: (input: {
+    text: string;
+    parentId?: string;
+    files?: File[];
+    clientRequestId: string;
+    postAs?: 'pen_name' | 'business';
+    businessId?: string;
+    attachment?: api.posts.BusinessReplyAttachmentInput | null;
+  }) => Promise<boolean | void>;
   onDeleteComment: (commentId: string, deletedIds: ReadonlySet<string>) => Promise<void>;
   onLikeComment?: (commentId: string) => Promise<void>;
   currentUserId?: string;
@@ -60,6 +70,9 @@ const MAX_INDENT_DEPTH = 4;
 const INITIAL_REPLIES_SHOWN = 3;
 const COMMENT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/heic', 'image/heif'];
 
+const BUSINESS_URL_RE = /(?:https?:\/\/|www\.)/i;
+const BUSINESS_MAX_CHARS = 600;
+
 export default function CommentThread({
   comments,
   onAddComment,
@@ -75,6 +88,7 @@ export default function CommentThread({
   post = null,
   postAsOnFocus = false,
 }: CommentThreadProps) {
+  const router = useRouter();
   const [composerFocused, setComposerFocused] = useState(false);
   // Made-up names: which name this reply carries.
   const penOffered = canCompose && takesPenNameReply(post);
@@ -84,9 +98,33 @@ export default function CommentThread({
   const voice = penOffered ? voiceInConversation(post, comments, currentUserId) : null;
   const [replyAs, setReplyAs] = useState<PostAsValue>('personal');
   const ownPen = penMe?.pen_name ?? null;
+  // Wave B1: eligible verified businesses the current user manages that can reply on this post.
+  const [businessOptions, setBusinessOptions] = useState<api.posts.BusinessReplyOption[]>([]);
+  const [selectedBusinessId, setSelectedBusinessId] = useState<string | null>(null);
+  const [businessAttachmentKey, setBusinessAttachmentKey] = useState<string>('');
+  const [openingInquiryId, setOpeningInquiryId] = useState<string | null>(null);
+  const activeBusinessOption = useMemo(
+    () => (selectedBusinessId ? businessOptions.find((o) => o.business_id === selectedBusinessId) || null : null),
+    [businessOptions, selectedBusinessId],
+  );
+  const replyAsBusiness = Boolean(activeBusinessOption);
   // In a conversation the person is in under their made-up name, every reply of theirs carries it.
-  const replyAsPen = voice === 'pen_name' || (voice == null && replyAs === 'pen_name' && ownPen != null && penMe?.allowed === true);
+  const replyAsPen = !replyAsBusiness && (voice === 'pen_name' || (voice == null && replyAs === 'pen_name' && ownPen != null && penMe?.allowed === true));
   const viewerName = meQuery.data?.name || meQuery.data?.firstName || meQuery.data?.username || 'Your name';
+
+  useEffect(() => {
+    let active = true;
+    setBusinessOptions([]);
+    setSelectedBusinessId(null);
+    setBusinessAttachmentKey('');
+    if (!canCompose || !post?.id || !currentUserId) return undefined;
+    void api.posts.getBusinessReplyOptions(post.id)
+      .then((res) => {
+        if (active) setBusinessOptions(res.options || []);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [canCompose, post?.id, currentUserId]);
   const [newComment, setNewComment] = useState('');
   const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -145,6 +183,17 @@ export default function CommentThread({
   const draftRevision = useRef(0);
   const pendingComment = useRef<{ signature: string; id: string } | null>(null);
 
+  const parseBusinessAttachment = (key: string): api.posts.BusinessReplyAttachmentInput | null => {
+    if (!key) return null;
+    if (key === 'business_page') return { type: 'business_page' };
+    if (key === 'message_quote') return { type: 'message_quote' };
+    const [type, id] = key.split(':');
+    if (type === 'catalog_item' && id) return { type: 'catalog_item', id };
+    if (type === 'plan' && id) return { type: 'plan', plan_id: id };
+    if (type === 'booking_link' && id) return { type: 'booking_link', event_type_id: id };
+    return null;
+  };
+
   const resetComposer = () => {
     draftRevision.current += 1;
     pendingComment.current = null;
@@ -152,6 +201,7 @@ export default function CommentThread({
     setReplyTo(null);
     setSelectedFiles([]);
     setFileError('');
+    setBusinessAttachmentKey('');
     setEmojiOpen(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
@@ -166,11 +216,26 @@ export default function CommentThread({
       setFileError(PEN_NAME_WORDS_ONLY);
       return;
     }
+    if (replyAsBusiness) {
+      const trimmed = newComment.trim();
+      if (!trimmed) {
+        setFileError('Write a short reply from your business.');
+        return;
+      }
+      if (trimmed.length > BUSINESS_MAX_CHARS) {
+        setFileError(`Business replies must be ${BUSINESS_MAX_CHARS} characters or fewer.`);
+        return;
+      }
+      if (BUSINESS_URL_RE.test(trimmed)) {
+        setFileError('Use Attach Action instead of pasting external links.');
+        return;
+      }
+    }
     submittingRef.current = true;
     const submittedRevision = draftRevision.current;
     // Images are uploaded after the comment exists. Changing/removing an image
     // during recovery must keep the command for that same text and reply target.
-    const signature = JSON.stringify([currentUserId, newComment.trim(), replyTo?.id]);
+    const signature = JSON.stringify([currentUserId, selectedBusinessId, newComment.trim(), replyTo?.id, businessAttachmentKey]);
     if (pendingComment.current?.signature !== signature) {
       pendingComment.current = { signature, id: crypto.randomUUID() };
     }
@@ -178,12 +243,25 @@ export default function CommentThread({
       const saved = await onAddComment({
         text: newComment.trim(),
         parentId: replyTo?.id,
-        files: selectedFiles,
+        files: replyAsBusiness ? [] : selectedFiles,
         clientRequestId: pendingComment.current.id,
-        ...(replyAsPen ? { postAs: 'pen_name' as const } : {}),
+        ...(replyAsBusiness && activeBusinessOption
+          ? {
+              postAs: 'business' as const,
+              businessId: activeBusinessOption.business_id,
+              attachment: parseBusinessAttachment(businessAttachmentKey),
+            }
+          : replyAsPen
+            ? { postAs: 'pen_name' as const }
+            : {}),
       });
       if (saved !== false) {
         pendingComment.current = null;
+        if (replyAsBusiness && post?.id) {
+          void api.posts.getBusinessReplyOptions(post.id)
+            .then((res) => setBusinessOptions(res.options || []))
+            .catch(() => {});
+        }
         // A reply selection or attachment edit made during Send is a new draft.
         if (submittedRevision === draftRevision.current) resetComposer();
       }
@@ -257,12 +335,17 @@ export default function CommentThread({
   };
 
   const renderComment = (comment: PostComment, depth = 0) => {
+    const isBusinessComment = comment.author?.kind === 'business' || comment.identity_context_type === 'business';
     // P0.4: read from the new identity shape only (displayName / handle).
-    const authorName =
-      comment.author?.displayName || chosenUsername(comment.author?.handle) || 'Someone nearby';
+    const authorName = isBusinessComment
+      ? (comment.author?.name || comment.author?.displayName || 'Verified business')
+      : (comment.author?.displayName || chosenUsername(comment.author?.handle) || 'Someone nearby');
     const authorInitial = authorName[0]?.toUpperCase() || '?';
-    const avatarUrl = comment.author?.avatarUrl;
-    const isOwn = comment.user_id === currentUserId;
+    const avatarUrl = comment.author?.avatar_url || comment.author?.avatarUrl;
+    const businessHref = isBusinessComment
+      ? (comment.author?.href || (comment.author?.username ? `/b/${comment.author.username}` : null))
+      : null;
+    const isOwn = comment.user_id === currentUserId || comment.can_delete === true;
     // Under a made-up name: the drawn picture and the name open the small card; the writer reads "(you)".
     const madeUp = isMadeUp(comment);
     const madeUpByMe = madeUp && (isOwn || isMadeUpByMe(comment));
@@ -270,6 +353,7 @@ export default function CommentThread({
     const replies = repliesMap[comment.id] || [];
     const imageAttachments = (comment.attachments || []).filter((attachment) => isImageAttachment(attachment.mime_type));
     const fileAttachments = (comment.attachments || []).filter((attachment) => !isImageAttachment(attachment.mime_type));
+    const businessAttachment = comment.attachment || null;
 
     // Visual indentation capped at MAX_INDENT_DEPTH
     const indentLevel = Math.min(depth, MAX_INDENT_DEPTH);
@@ -294,16 +378,18 @@ export default function CommentThread({
             <MadeUpAuthorPicture penNameId={penNameId} name={authorName} url={avatarUrl} size={28} className="self-start mt-0.5" />
           ) : (
           <UserAvatarLink
-            href={comment.author?.type === 'persona'
-              ? comment.author.href || null
-              : comment.author?.id && comment.author.handle ? `/${comment.author.handle}` : null}
+            href={isBusinessComment
+              ? businessHref
+              : comment.author?.type === 'persona'
+                ? comment.author.href || null
+                : comment.author?.id && comment.author.handle ? `/${comment.author.handle}` : null}
             className="self-start"
           >
             {avatarUrl && !failedAvatarUrls.has(avatarUrl) ? (
               <Image
                 src={avatarUrl}
                 alt={authorName}
-                className="w-7 h-7 rounded-full object-cover flex-shrink-0 mt-0.5"
+                className={`w-7 h-7 rounded-full object-cover flex-shrink-0 mt-0.5 ${isBusinessComment ? 'ring-2 ring-violet-500/70' : ''}`}
                 width={28}
                 height={28}
                 sizes="28px"
@@ -311,7 +397,7 @@ export default function CommentThread({
                 onError={() => setFailedAvatarUrls((previous) => new Set(previous).add(avatarUrl))}
               />
             ) : (
-              <div className="w-7 h-7 rounded-full bg-surface-muted text-app-muted flex items-center justify-center text-[10px] font-semibold flex-shrink-0 mt-0.5">
+              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-semibold flex-shrink-0 mt-0.5 ${isBusinessComment ? 'bg-violet-100 text-violet-700 ring-2 ring-violet-500/50' : 'bg-surface-muted text-app-muted'}`}>
                 {authorInitial}
               </div>
             )}
@@ -319,12 +405,29 @@ export default function CommentThread({
           )}
 
           <div className="flex-1 min-w-0">
-            <div className="bg-surface-muted rounded-xl px-3 py-2 border border-app">
+            <div className={`rounded-xl px-3 py-2 border ${isBusinessComment ? 'bg-violet-50/40 dark:bg-violet-950/20 border-violet-200/80 dark:border-violet-800/60' : 'bg-surface-muted border-app'}`}>
               {madeUp ? (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <MadeUpAuthorName penNameId={penNameId} name={authorName} isYou={madeUpByMe} className="text-xs font-semibold text-app" />
                   <MadeUpNameMarks badges={comment.author?.badges} />
                   {madeUpByMe && <OnlyYouLine />}
+                </div>
+              ) : isBusinessComment ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {businessHref ? (
+                    <Link href={businessHref} className="inline-flex items-center gap-1 text-xs font-semibold text-app hover:underline">
+                      {authorName}
+                      {comment.author?.verified && <BadgeCheck className="h-3.5 w-3.5 text-violet-600 shrink-0" aria-label="Verified business" />}
+                    </Link>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-app">
+                      {authorName}
+                      {comment.author?.verified && <BadgeCheck className="h-3.5 w-3.5 text-violet-600 shrink-0" aria-label="Verified business" />}
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1 rounded-full bg-violet-100/90 dark:bg-violet-900/50 px-2 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+                    Verified business
+                  </span>
                 </div>
               ) : comment.author?.type === 'persona' && comment.author.href ? (
                 <a href={comment.author.href} className="text-xs font-semibold text-app hover:underline">{authorName}</a>
@@ -344,6 +447,51 @@ export default function CommentThread({
               <p className="text-sm text-app leading-relaxed mt-0.5 whitespace-pre-wrap break-words">
                 <PostLinkContent content={comment.comment} />
               </p>
+
+              {businessAttachment && (
+                <div className="mt-2">
+                  {businessAttachment.status !== 'active' ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-app bg-surface px-2.5 py-1.5 text-xs text-app-muted opacity-70">
+                      <Link2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>{businessAttachment.label}</span>
+                      <span className="text-[10px] font-semibold uppercase">· Ended</span>
+                    </span>
+                  ) : businessAttachment.type === 'message_quote' && businessAttachment.business_id ? (
+                    <button
+                      type="button"
+                      disabled={openingInquiryId === comment.id}
+                      onClick={async () => {
+                        setOpeningInquiryId(comment.id);
+                        try {
+                          const started = await api.businesses.startBusinessInquiry(
+                            businessAttachment.business_id!,
+                            post?.title ? `Quote inquiry: ${post.title}` : 'Quote inquiry from Pulse',
+                          );
+                          router.push(`/app/chat/${encodeURIComponent(started.roomId)}`);
+                        } catch {
+                          toast.error("Couldn't open chat with this business");
+                        } finally {
+                          setOpeningInquiryId(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-violet-300 dark:border-violet-700 bg-surface px-2.5 py-1.5 text-xs font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/40 transition disabled:opacity-50"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                      <span>{openingInquiryId === comment.id ? 'Opening chat…' : businessAttachment.label}</span>
+                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                    </button>
+                  ) : businessAttachment.href ? (
+                    <Link
+                      href={businessAttachment.href}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-violet-300 dark:border-violet-700 bg-surface px-2.5 py-1.5 text-xs font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/40 transition"
+                    >
+                      <Building2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>{businessAttachment.label}</span>
+                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                    </Link>
+                  ) : null}
+                </div>
+              )}
 
               {imageAttachments.length > 0 && (
                 <div className={`mt-2 grid gap-2 ${imageAttachments.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
@@ -509,7 +657,87 @@ export default function CommentThread({
           </div>
         ) : (
           <>
-            {penOffered && penMe && voice == null && (!postAsOnFocus || composerFocused || replyAsPen) && (
+            {businessOptions.length > 0 && (
+              <div className="mb-2 flex flex-wrap items-center gap-1.5" data-testid="replyBusinessSwitcher">
+                <span className="text-[11px] font-medium text-app-muted">Reply as:</span>
+                <button
+                  type="button"
+                  onClick={() => { setSelectedBusinessId(null); setBusinessAttachmentKey(''); setFileError(''); }}
+                  className={`rounded-full px-2.5 py-1 text-xs font-medium border transition ${
+                    !selectedBusinessId
+                      ? 'border-primary-600 bg-primary-50 text-primary-700 dark:bg-primary-950/40 dark:text-primary-300'
+                      : 'border-app bg-surface text-app-muted hover:text-app'
+                  }`}
+                >
+                  Personal
+                </button>
+                {businessOptions.map((opt) => {
+                  const selected = selectedBusinessId === opt.business_id;
+                  return (
+                    <button
+                      key={opt.business_id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedBusinessId(opt.business_id);
+                        setSelectedFiles([]);
+                        setFileError('');
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium border transition ${
+                        selected
+                          ? 'border-violet-600 bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300'
+                          : 'border-app bg-surface text-app-muted hover:text-app'
+                      }`}
+                    >
+                      <Building2 className="h-3 w-3" />
+                      <span>{opt.name}</span>
+                      <BadgeCheck className="h-3 w-3 text-violet-600" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {replyAsBusiness && activeBusinessOption && (
+              <div className="mb-2 rounded-xl border border-violet-200 dark:border-violet-800 bg-violet-50/70 dark:bg-violet-950/30 px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-violet-800 dark:text-violet-200 inline-flex items-center gap-1">
+                    <BadgeCheck className="h-3.5 w-3.5 text-violet-600" />
+                    Replying as {activeBusinessOption.name}
+                  </span>
+                  <span className="text-[11px] text-violet-700 dark:text-violet-300">
+                    {activeBusinessOption.reply_basis === 'organic_match'
+                      ? `${activeBusinessOption.weekly_replies.remaining} of ${activeBusinessOption.weekly_replies.limit} weekly replies left`
+                      : activeBusinessOption.reply_basis === 'mention'
+                        ? 'Direct mention · unlimited'
+                        : activeBusinessOption.reply_basis === 'place_tag'
+                          ? 'Tagged place · unlimited'
+                          : 'Thread follow-up · unlimited'}
+                  </span>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <label className="text-[11px] text-app-muted" htmlFor="business-reply-attachment">Attach action:</label>
+                  <select
+                    id="business-reply-attachment"
+                    value={businessAttachmentKey}
+                    onChange={(e) => setBusinessAttachmentKey(e.target.value)}
+                    className="rounded-lg border border-app bg-surface px-2 py-1 text-xs text-app"
+                  >
+                    <option value="">None</option>
+                    <option value="message_quote">Message for a quote</option>
+                    <option value="business_page">View business page</option>
+                    {activeBusinessOption.attachment_choices.catalog_items.map((item) => (
+                      <option key={item.id} value={`catalog_item:${item.id}`}>Item: {item.label}</option>
+                    ))}
+                    {activeBusinessOption.attachment_choices.plans.map((plan) => (
+                      <option key={plan.plan_id} value={`plan:${plan.plan_id}`}>Plan: {plan.title}</option>
+                    ))}
+                    {activeBusinessOption.attachment_choices.booking_links.map((et) => (
+                      <option key={et.event_type_id} value={`booking_link:${et.event_type_id}`}>Book: {et.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+            {penOffered && !replyAsBusiness && penMe && voice == null && (!postAsOnFocus || composerFocused || replyAsPen) && (
               <div className="mb-2">
                 <PostAsChoice
                   compact
@@ -604,7 +832,7 @@ export default function CommentThread({
                   />
                 </div>
 
-                {!replyAsPen && (
+                {!replyAsPen && !replyAsBusiness && (
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -625,7 +853,9 @@ export default function CommentThread({
                 />
 
                 <span className="text-[11px] text-app-muted">
-                  {selectedFiles.length > 0 ? `${selectedFiles.length}/4 images selected` : replyAsPen ? 'Words only' : 'Ctrl/Cmd + Enter to send'}
+                  {replyAsBusiness
+                    ? `${newComment.trim().length}/${BUSINESS_MAX_CHARS} · No external URLs`
+                    : selectedFiles.length > 0 ? `${selectedFiles.length}/4 images selected` : replyAsPen ? 'Words only' : 'Ctrl/Cmd + Enter to send'}
                 </span>
 
                 <button

@@ -2,15 +2,18 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { MessageCircle, AtSign, ChevronRight, FileText } from 'lucide-react';
+import { MessageCircle, AtSign, ChevronRight, FileText, BadgeCheck, Send, CheckCircle2, ShieldAlert } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { formatTimeAgo } from '@pantopus/ui-utils';
 import { chosenUsername } from '@pantopus/utils';
 import { useBusinessChatRooms } from '@/hooks/useBusinessChatRooms';
 import { useMoneyHub } from '@/components/business/money/useMoneyHub';
 import { invoiceFromChatHref } from '@/components/business/money/invoiceFromChat';
+import { toast } from '@/components/ui/toast-store';
 
 type Section = 'messages' | 'mentions';
+
+const URL_PATTERN = /(?:https?:\/\/|www\.)/i;
 
 interface Props {
   businessId: string;
@@ -20,6 +23,15 @@ export default function InboxTab({ businessId }: Props) {
   const router = useRouter();
   const [section, setSection] = useState<Section>('messages');
   const [matchedPosts, setMatchedPosts] = useState<any[]>([]);
+  const [weeklyReplies, setWeeklyReplies] = useState<{ used: number; limit: number; remaining: number; resets_at: string | null } | null>(null);
+  const [canReplyAsBusiness, setCanReplyAsBusiness] = useState(false);
+  const [verificationRequired, setVerificationRequired] = useState(false);
+  const [attachmentChoices, setAttachmentChoices] = useState<api.businesses.MatchedPostsResponse['attachment_choices']>(null);
+  const [replyingPostId, setReplyingPostId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [replyAttachmentKey, setReplyAttachmentKey] = useState('message_quote');
+  const [replySubmitting, setReplySubmitting] = useState(false);
+  const [replyError, setReplyError] = useState('');
   const [mentionsLoading, setMentionsLoading] = useState(false);
   const { rooms, totalUnread, loading: roomsLoading, failure: roomsFailure, error: roomsError, hasMore, loadingMore, refresh: loadRooms, loadMore } = useBusinessChatRooms(businessId, section === 'messages');
   const loading = section === 'messages' ? roomsLoading : mentionsLoading;
@@ -31,8 +43,56 @@ export default function InboxTab({ businessId }: Props) {
     try {
       const result = await api.businesses.getMatchedPosts(businessId, { page_size: 30 });
       setMatchedPosts(result.posts || []);
+      setWeeklyReplies(result.weekly_replies || null);
+      setCanReplyAsBusiness(Boolean(result.can_reply_as_business));
+      setVerificationRequired(Boolean(result.verification_required));
+      setAttachmentChoices(result.attachment_choices || null);
     } catch { /* ignore */ }
     finally { setMentionsLoading(false); }
+  };
+
+  const buildAttachment = (key: string): api.posts.BusinessReplyAttachmentInput | null => {
+    if (!key) return null;
+    if (key === 'business_page') return { type: 'business_page' };
+    if (key === 'message_quote') return { type: 'message_quote' };
+    const [type, id] = key.split(':');
+    if (type === 'catalog_item' && id) return { type: 'catalog_item', id };
+    if (type === 'plan' && id) return { type: 'plan', plan_id: id };
+    if (type === 'booking_link' && id) return { type: 'booking_link', event_type_id: id };
+    return null;
+  };
+
+  const handleSendBusinessReply = async (postId: string) => {
+    const trimmed = replyDraft.trim();
+    if (!trimmed || replySubmitting) return;
+    if (trimmed.length > 600) {
+      setReplyError('Keep business replies to 600 characters or fewer.');
+      return;
+    }
+    if (URL_PATTERN.test(trimmed)) {
+      setReplyError('Use Attach Action instead of pasting external links.');
+      return;
+    }
+    setReplySubmitting(true);
+    setReplyError('');
+    try {
+      await api.posts.addComment(postId, {
+        comment: trimmed,
+        clientRequestId: crypto.randomUUID(),
+        postAs: 'business',
+        businessId,
+        attachment: buildAttachment(replyAttachmentKey),
+      });
+      toast.success('Business reply posted');
+      setReplyingPostId(null);
+      setReplyDraft('');
+      setReplyAttachmentKey('message_quote');
+      void loadMentions();
+    } catch (err: unknown) {
+      setReplyError(err instanceof Error ? err.message : 'Failed to send reply.');
+    } finally {
+      setReplySubmitting(false);
+    }
   };
 
   useEffect(() => {
@@ -160,33 +220,136 @@ export default function InboxTab({ businessId }: Props) {
             <p className="text-sm text-app-text-secondary">No posts mention your business yet</p>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-3">
+            {weeklyReplies && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 dark:border-violet-800 bg-violet-50/70 dark:bg-violet-950/30 px-3.5 py-2.5 text-xs">
+                <div className="flex items-center gap-2 font-medium text-violet-800 dark:text-violet-200">
+                  <BadgeCheck className="w-4 h-4 text-violet-600 shrink-0" />
+                  <span>
+                    {weeklyReplies.remaining} of {weeklyReplies.limit} weekly matched-post replies left
+                  </span>
+                </div>
+                <span className="text-[11px] text-violet-700 dark:text-violet-300">
+                  Direct mentions &amp; venue tags are unlimited
+                </span>
+              </div>
+            )}
+            {verificationRequired && (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+                <span>Verify your business to reply publicly as your business in Pulse.</span>
+              </div>
+            )}
             {matchedPosts.map((post: any) => {
               const creator = post.creator || {};
+              const isReplying = replyingPostId === post.id;
+              const basisLabel = post.reply_basis === 'mention'
+                ? 'Direct mention'
+                : post.reply_basis === 'place_tag'
+                  ? 'Venue tag'
+                  : 'Category match';
               return (
-                <button key={post.id} onClick={() => router.push(`/app/feed/post/${post.id}`)}
-                  className="w-full flex items-center gap-3 p-3.5 rounded-xl bg-app-surface border border-app-border text-left transition hover:bg-app-hover">
-                  <div className="w-10 h-10 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0">
-                    {creator.profile_picture_url ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img src={creator.profile_picture_url} alt="" className="w-10 h-10 rounded-full" />
-                    ) : (
-                      <span className="text-sm font-bold text-violet-600">{(creator.name || '?')[0]?.toUpperCase()}</span>
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-app-text truncate">{creator.name || chosenUsername(creator.username) || 'Someone'}</span>
-                      {post.created_at && <span className="text-xs text-app-text-muted flex-shrink-0 ml-2">{formatTimeAgo(post.created_at)}</span>}
+                <div key={post.id} className="rounded-xl bg-app-surface border border-app-border p-3.5">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0">
+                      {creator.profile_picture_url ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img src={creator.profile_picture_url} alt="" className="w-10 h-10 rounded-full" />
+                      ) : (
+                        <span className="text-sm font-bold text-violet-600">{(creator.name || '?')[0]?.toUpperCase()}</span>
+                      )}
                     </div>
-                    <p className="text-xs text-app-text-secondary truncate mt-0.5">{post.title || post.content}</p>
-                    <div className="flex gap-3 mt-1">
-                      {post.like_count > 0 && <span className="text-[11px] text-app-text-muted">{post.like_count} like{post.like_count !== 1 ? 's' : ''}</span>}
-                      {post.comment_count > 0 && <span className="text-[11px] text-app-text-muted">{post.comment_count} comment{post.comment_count !== 1 ? 's' : ''}</span>}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-sm font-medium text-app-text truncate">{creator.name || chosenUsername(creator.username) || 'Someone'}</span>
+                          <span className="rounded-full bg-violet-100 dark:bg-violet-900/50 px-2 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300 shrink-0">
+                            {basisLabel}
+                          </span>
+                        </div>
+                        {post.created_at && <span className="text-xs text-app-text-muted flex-shrink-0">{formatTimeAgo(post.created_at)}</span>}
+                      </div>
+                      <p className="text-xs text-app-text-secondary line-clamp-2 mt-1">{post.title || post.content}</p>
+                      <div className="flex flex-wrap items-center gap-3 mt-2">
+                        {post.like_count > 0 && <span className="text-[11px] text-app-text-muted">{post.like_count} like{post.like_count !== 1 ? 's' : ''}</span>}
+                        {post.comment_count > 0 && <span className="text-[11px] text-app-text-muted">{post.comment_count} comment{post.comment_count !== 1 ? 's' : ''}</span>}
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/app/feed/post/${post.id}`)}
+                          className="inline-flex items-center gap-0.5 text-xs font-medium text-app-text-secondary hover:text-app-text"
+                        >
+                          Open post <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                        {post.already_replied ? (
+                          <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Replied
+                          </span>
+                        ) : canReplyAsBusiness && post.can_reply ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplyingPostId(isReplying ? null : post.id);
+                              setReplyDraft('');
+                              setReplyError('');
+                            }}
+                            className="ml-auto inline-flex items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-violet-700 transition"
+                          >
+                            <Send className="w-3 h-3" /> {isReplying ? 'Cancel' : 'Reply as business'}
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-app-text-muted flex-shrink-0" />
-                </button>
+
+                  {isReplying && (
+                    <div className="mt-3 pt-3 border-t border-app-border space-y-2">
+                      <textarea
+                        value={replyDraft}
+                        onChange={(e) => setReplyDraft(e.target.value)}
+                        maxLength={600}
+                        rows={3}
+                        placeholder="Write a helpful, specific reply (no external links — use Attach Action below)…"
+                        className="w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm text-app-text focus:outline-none focus:ring-2 focus:ring-violet-500"
+                      />
+                      <div className="flex flex-wrap items-center gap-2 justify-between">
+                        <div className="flex items-center gap-2">
+                          <label className="text-[11px] text-app-text-muted" htmlFor={`att-${post.id}`}>Attach action:</label>
+                          <select
+                            id={`att-${post.id}`}
+                            value={replyAttachmentKey}
+                            onChange={(e) => setReplyAttachmentKey(e.target.value)}
+                            className="rounded-lg border border-app-border bg-app-surface px-2 py-1 text-xs text-app-text"
+                          >
+                            <option value="">None</option>
+                            <option value="message_quote">Message for a quote</option>
+                            <option value="business_page">View business page</option>
+                            {(attachmentChoices?.catalog_items || []).map((item) => (
+                              <option key={item.id} value={`catalog_item:${item.id}`}>Item: {item.label}</option>
+                            ))}
+                            {(attachmentChoices?.plans || []).map((plan) => (
+                              <option key={plan.plan_id} value={`plan:${plan.plan_id}`}>Plan: {plan.title}</option>
+                            ))}
+                            {(attachmentChoices?.booking_links || []).map((et) => (
+                              <option key={et.event_type_id} value={`booking_link:${et.event_type_id}`}>Book: {et.name}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-app-text-muted">{replyDraft.trim().length}/600</span>
+                          <button
+                            type="button"
+                            disabled={!replyDraft.trim() || replySubmitting}
+                            onClick={() => void handleSendBusinessReply(post.id)}
+                            className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-40"
+                          >
+                            {replySubmitting ? 'Sending…' : 'Send reply'}
+                          </button>
+                        </div>
+                      </div>
+                      {replyError && <p role="alert" className="text-xs text-red-600">{replyError}</p>}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
