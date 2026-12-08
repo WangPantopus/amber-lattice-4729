@@ -258,13 +258,7 @@ class InviteeConfirmViewModel
             val pending =
                 data.booking.status?.let { it == STATUS_PENDING }
                     ?: data.booking.requiresApproval ?: a.eventType.requiresApproval ?: false
-            _state.update {
-                it.copy(
-                    whereText = data.whereText,
-                    confirmationMessage = data.page?.confirmationMessage,
-                    business = data.business?.toBookedBusiness(),
-                )
-            }
+            _state.update { it.copy(whereText = data.whereText, confirmationMessage = data.page?.confirmationMessage) }
             if (data.clientSecret != null && !flags.paidSchedulingEnabled) {
                 // The page says what is paid when booking, so this shouldn't come up; the app still takes no money for it.
                 _state.update { it.copy(submitting = false, errorMessage = NOT_IN_APP) }
@@ -303,6 +297,16 @@ class InviteeConfirmViewModel
                             signedIn = signedIn,
                         ),
                 )
+            }
+            if (pending) readBusiness()
+        }
+
+        /** Who to write to while the business decides; without it there's no such button. */
+        private fun readBusiness() {
+            val token = _state.value.manageToken?.takeIf { signedIn } ?: return
+            viewModelScope.launch {
+                val read = repo.getManageBookingSignedIn(token) as? NetworkResult.Success
+                _state.update { it.copy(business = read?.data?.business?.toBookedBusiness()) }
             }
         }
 
@@ -441,6 +445,7 @@ class InviteeConfirmViewModel
                         ),
                 )
             }
+            if (pending) readBusiness()
         }
 
         private fun mapValidation(validation: SchedulingError.Validation): Map<String, String> =
