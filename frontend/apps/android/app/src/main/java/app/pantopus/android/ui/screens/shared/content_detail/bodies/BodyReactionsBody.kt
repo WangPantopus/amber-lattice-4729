@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.posts.PostCommentBusinessAttachmentDto
@@ -115,9 +117,9 @@ data class PostCommentRow(
     val isMadeUp: Boolean = false,
     /** The signed-in person wrote it under their made-up name: "Night Gardener (you)". */
     val isMadeUpByYou: Boolean = false,
-    /** Wave B: verified business reply badge + business route target + single hydrated action chip. */
+    /** Wave B: a business's reply: its "Verified business" badge, the page its name opens, and its action chip. */
     val isVerifiedBusiness: Boolean = false,
-    val businessAuthorTarget: String? = null,
+    val businessPageId: String? = null,
     val businessAttachment: PostCommentBusinessAttachmentDto? = null,
 )
 
@@ -387,8 +389,7 @@ fun BodyReactionsBody(
                         onAvatarTap = {
                             when {
                                 row.isMadeUp -> row.authorUserId?.let(onMadeUpAuthorTap)
-                                row.isVerifiedBusiness && row.businessAuthorTarget != null && onCommentBusinessTap != null ->
-                                    onCommentBusinessTap(row.businessAuthorTarget)
+                                row.businessPageId != null && onCommentBusinessTap != null -> onCommentBusinessTap(row.businessPageId)
                                 else -> row.authorUserId?.let(onCommentAvatarTap)
                             }
                         },
@@ -801,7 +802,15 @@ private fun CommentRow(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = PantopusColors.appText,
-                        modifier = if (row.isVerifiedBusiness) Modifier.clickable(onClick = onAvatarTap) else Modifier,
+                        maxLines = if (row.businessPageId != null) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
+                        // A business's name opens its page, and gives way to the badge beside it when it is long.
+                        modifier =
+                            if (row.businessPageId != null) {
+                                Modifier.weight(1f, fill = false).clickable(onClickLabel = "Open its page", onClick = onAvatarTap)
+                            } else {
+                                Modifier
+                            },
                     )
                     if (row.isVerifiedBusiness) {
                         Text(
@@ -809,6 +818,8 @@ private fun CommentRow(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = PantopusColors.business,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier =
                                 Modifier
                                     .clip(RoundedCornerShape(Radii.pill))
@@ -822,6 +833,8 @@ private fun CommentRow(
                         text = row.timestamp,
                         fontSize = 10.sp,
                         color = PantopusColors.appTextMuted,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 if (row.isMadeUp) {
@@ -835,7 +848,7 @@ private fun CommentRow(
                     lineHeight = 16.sp,
                 )
                 row.businessAttachment?.let { attachment ->
-                    val ended = attachment.status == "ended"
+                    val ended = attachment.isInactive
                     val chipShape = RoundedCornerShape(Radii.md)
                     Row(
                         modifier =
@@ -849,7 +862,11 @@ private fun CommentRow(
                                     chipShape,
                                 )
                                 .then(
-                                    if (!ended && onActionTap != null) Modifier.clickable(onClick = onActionTap) else Modifier,
+                                    if (!ended && onActionTap != null) {
+                                        Modifier.clickable(role = Role.Button, onClick = onActionTap)
+                                    } else {
+                                        Modifier
+                                    },
                                 )
                                 .padding(horizontal = Spacing.s3, vertical = 6.dp)
                                 .testTag("pulsePostDetail-commentAttachment-${row.id}"),
@@ -858,7 +875,7 @@ private fun CommentRow(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
-                                text = if (ended) "${attachment.label} · Offer ended" else attachment.label,
+                                text = if (ended) "${attachment.label} · ${attachment.endedWord}" else attachment.label,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (ended) PantopusColors.appTextMuted else PantopusColors.business,

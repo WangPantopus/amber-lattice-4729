@@ -95,6 +95,7 @@ data class PostCommentBusinessAttachmentDto(
     val href: String? = null,
 ) {
     val isInactive: Boolean get() = status == "ended" || status == "sold_out"
+    val endedWord: String get() = if (status == "sold_out") "Sold out" else "Ended"
 }
 
 /**

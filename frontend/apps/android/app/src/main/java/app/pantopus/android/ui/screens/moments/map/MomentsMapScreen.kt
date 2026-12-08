@@ -942,7 +942,7 @@ private fun MomentsStrip(
                     MomentStripFace(
                         author = author,
                         seen = listOf(false),
-                        label = "You",
+                        label = if (author.kind == "business") author.firstName ?: author.name ?: "" else "You",
                         modifier = Modifier.testTag("moments.strip.posting"),
                     )
                     return@items

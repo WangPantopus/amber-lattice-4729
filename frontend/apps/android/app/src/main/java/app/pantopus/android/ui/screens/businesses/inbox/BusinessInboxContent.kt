@@ -55,6 +55,7 @@ data class BusinessInboxMention(
     /** "3 likes · 2 comments"; empty when both counts are zero. */
     val engagement: String,
     /** Wave B: mention | place_tag | organic_match, whether already replied, and whether reply is allowed. */
+    val title: String = "",
     val replyBasis: String? = null,
     val alreadyReplied: Boolean = false,
     val canReply: Boolean = false,

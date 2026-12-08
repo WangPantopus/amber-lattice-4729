@@ -137,11 +137,10 @@ fun MomentsComposeScreen(
     // "Pulse, reinvented" (its switch on for the person): a photo, a video or a text card opens the Studio instead of the
     // Post sheet.
     studio: Boolean = false,
-    initialBusinessId: String? = null,
     viewModel: MomentsComposeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(initialBusinessId) { viewModel.loadBusinessOptions(initialBusinessId) }
+    LaunchedEffect(Unit) { viewModel.loadBusinessOptions() }
     // Back from the Studio to today's Post screen (the switch went off): the Studio's own choices go.
     LaunchedEffect(studio) { if (!studio) viewModel.leaveStudio() }
     var bothCameras by rememberSaveable { mutableStateOf(false) }
@@ -179,7 +178,7 @@ fun MomentsComposeScreen(
             }
         if (allowed) {
             viewModel.start()
-        } else if (initialBusinessId == null) {
+        } else if (!state.asBusiness) {
             location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
     }
@@ -252,7 +251,8 @@ fun MomentsComposeScreen(
                     onLibrary = openLibrary,
                 )
             ComposeStep.Review ->
-                if (studio) {
+                // A Business Moment posts from today's Post screen: the Studio's stamps, games and people aren't on one.
+                if (studio && !state.asBusiness) {
                     MomentsStudioStep(
                         state = state,
                         avatarUrl = viewModel.avatarUrl,
@@ -337,7 +337,7 @@ fun MomentsComposeScreen(
                 onClose = viewModel::closeMarks,
                 video = (state.media as? MomentMediaFile.Video)?.file,
                 // "Pulse, reinvented": opened from the Studio, Text offers its letterings.
-                studio = studio,
+                studio = studio && !state.asBusiness,
             )
         }
         // The place picker (the Pulse composer's) around the Moment's pin: venues within reach of it, and search.
@@ -415,7 +415,16 @@ fun MomentsComposeScreen(
                 },
             )
         }
-        when (state.gate) {
+        state.businessRefusal?.let { why ->
+            AlertDialog(
+                onDismissRequest = close,
+                title = { Text("Can't share a Business Moment") },
+                text = { Text(why) },
+                confirmButton = { TextButton(onClick = close) { Text("OK") } },
+                modifier = Modifier.testTag("moments.business.refused"),
+            )
+        }
+        when (state.entry) {
             ComposeGate.NeedsLocation ->
                 GateCard(
                     title = "Turn on location",
@@ -441,7 +450,7 @@ fun MomentsComposeScreen(
             ComposeGate.NeedsAdult ->
                 AdultSheet(
                     onConfirm = {
-                        val motion = if (studio) StudioMotion.selection(state) else null
+                        val motion = if (studio && !state.asBusiness) StudioMotion.selection(state) else null
                         viewModel.confirmAdult(then = if (state.step == ComposeStep.Review) ({ viewModel.post(motion = motion) }) else null)
                     },
                     onNotNow = close,
@@ -470,8 +479,8 @@ private fun CameraStep(
     onNotice: (String?) -> Unit,
 ) {
     // Not while something shared from another app is about to take the Post screen: it needs no camera.
-    LaunchedEffect(hasCamera, state.gate, state.sharedWaiting) {
-        if (!hasCamera && state.gate == ComposeGate.Open && !state.sharedWaiting) askCamera()
+    LaunchedEffect(hasCamera, state.entry, state.sharedWaiting) {
+        if (!hasCamera && state.entry == ComposeGate.Open && !state.sharedWaiting) askCamera()
     }
     val controller = remember { MomentsCameraController() }
     var front by remember { mutableStateOf(false) }
@@ -498,7 +507,7 @@ private fun CameraStep(
         onPauseOrDispose { }
     }
     Box(modifier = Modifier.fillMaxSize().testTag("moments.camera")) {
-        if (granted && state.gate == ComposeGate.Open) {
+        if (granted && state.entry == ComposeGate.Open) {
             MomentsCameraPreview(
                 controller = controller,
                 front = front,
@@ -567,7 +576,7 @@ private fun CameraStep(
             Spacer(Modifier.weight(1f))
             PlaceChip(
                 label = state.chipPlace,
-                locating = state.gate == ComposeGate.Locating,
+                locating = state.entry == ComposeGate.Locating,
                 modifier = Modifier.testTag("moments.camera.place"),
             )
             Spacer(Modifier.weight(1f))
@@ -664,7 +673,7 @@ private fun TextStep(
     onLibrary: () -> Unit,
 ) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(state.gate) { if (state.gate == ComposeGate.Open) runCatching { focus.requestFocus() } }
+    LaunchedEffect(state.entry) { if (state.entry == ComposeGate.Open) runCatching { focus.requestFocus() } }
     val density = LocalDensity.current
     val keyboardPx = WindowInsets.ime.getBottom(density)
     val belowPx = WindowInsets.navigationBars.getBottom(density)
@@ -689,7 +698,7 @@ private fun TextStep(
                 modifier = Modifier.testTag("moments.camera.close"),
             )
             Spacer(Modifier.weight(1f))
-            PlaceChip(label = state.chipPlace, locating = state.gate == ComposeGate.Locating, light = true)
+            PlaceChip(label = state.chipPlace, locating = state.entry == ComposeGate.Locating, light = true)
             Spacer(Modifier.weight(1f))
             // Next waits for the fix the card pins at, unless it has no location (posting with location off).
             val canGo = state.text.isNotBlank() && (state.here != null || state.noLocation)
@@ -931,7 +940,7 @@ private fun ReviewStep(
             state.postMapSpot?.let { spot ->
                 MomentsPostFullMap(
                     spot = spot,
-                    avatarUrl = avatarUrl,
+                    avatarUrl = if (state.isBusinessMode) state.selectedBusiness?.avatarUrl else avatarUrl,
                     placeLabel = state.postPlaceLabel,
                     placeKind = state.postPlaceKind,
                     atHome = (state.postAtHome && !state.showArea) || state.skyAtHome,

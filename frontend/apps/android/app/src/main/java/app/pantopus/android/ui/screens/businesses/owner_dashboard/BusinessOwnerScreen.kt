@@ -91,7 +91,6 @@ import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.Pre
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.ProfileStrengthCard
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.ReviewReplyComposer
 import app.pantopus.android.ui.screens.businesses.team.BusinessRole
-import app.pantopus.android.ui.screens.moments.compose.MomentsComposeScreen
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -137,6 +136,8 @@ fun BusinessOwnerScreen(
      *  name, counterpart handle) or a matched neighborhood post. */
     onOpenChatRoom: (String, String, String) -> Unit = { _, _, _ -> },
     onOpenPost: (String) -> Unit = {},
+    /** Wave B — opens posting a Moment as this business. */
+    onShareMoment: (String) -> Unit = {},
     viewModel: BusinessOwnerViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -181,6 +182,7 @@ fun BusinessOwnerScreen(
                             onBack = { mode = OwnerViewMode.Owner },
                             onOpenRoom = onOpenChatRoom,
                             onOpenPost = onOpenPost,
+                            onVerify = onOpenLegal,
                         )
                     else -> Unit
                 }
@@ -223,7 +225,7 @@ fun BusinessOwnerScreen(
                                             onPreview = { mode = OwnerViewMode.Preview },
                                             onManageCatalog = { mode = OwnerViewMode.Catalog },
                                             onOpenInbox = { mode = OwnerViewMode.Inbox },
-                                            onShareMoment = { mode = OwnerViewMode.ShareMoment },
+                                            momentEntry = { OwnerMomentEntry(onShare = { onShareMoment(current.content.businessId) }) },
                                             onSubmitReply = { id, text -> viewModel.submitReply(id, text) },
                                             onClaimFounding = viewModel::claimFoundingOffer,
                                             onDismissFounding = viewModel::dismissFoundingBanner,
@@ -237,11 +239,6 @@ fun BusinessOwnerScreen(
                                         OwnerPreviewFrame(
                                             content = current.content.previewProfile,
                                             onExit = { mode = OwnerViewMode.Owner },
-                                        )
-                                    OwnerViewMode.ShareMoment ->
-                                        MomentsComposeScreen(
-                                            onClose = { mode = OwnerViewMode.Owner },
-                                            initialBusinessId = current.content.businessId,
                                         )
                                     // Drawn by the outer frame; nothing here while it fades in.
                                     OwnerViewMode.Catalog, OwnerViewMode.Inbox -> Unit
@@ -298,9 +295,6 @@ enum class OwnerViewMode {
     /** The business-side inbox — rooms addressed to the business identity
      *  plus neighborhood posts matched to it. */
     Inbox,
-
-    /** Wave B — compose a verified Business Moment pinned at the business storefront. */
-    ShareMoment,
 }
 
 // MARK: - Owner / edit frame
@@ -326,8 +320,8 @@ internal fun OwnerEditFrame(
     onManageCatalog: () -> Unit = {},
     /** Opens the business inbox frame (Messages + Mentions). */
     onOpenInbox: () -> Unit = {},
-    /** Wave B — opens the Moments composer preselected for this verified business storefront. */
-    onShareMoment: () -> Unit = {},
+    /** Wave B — "Share a Business Moment", where the business may share one ([OwnerMomentEntry]). */
+    momentEntry: @Composable () -> Unit = {},
     /** Founding-business offer banner actions. */
     onClaimFounding: () -> Unit = {},
     onDismissFounding: () -> Unit = {},
@@ -381,7 +375,7 @@ internal fun OwnerEditFrame(
                         onOpenMoney = onOpenMoney,
                         onManageCatalog = onManageCatalog,
                         onOpenInbox = onOpenInbox,
-                        onShareMoment = onShareMoment,
+                        momentEntry = momentEntry,
                         onSubmitReply = onSubmitReply,
                         onClaimFounding = onClaimFounding,
                         onDismissFounding = onDismissFounding,
@@ -419,7 +413,7 @@ private fun OwnerSections(
     onOpenMoney: () -> Unit,
     onManageCatalog: () -> Unit,
     onOpenInbox: () -> Unit,
-    onShareMoment: () -> Unit,
+    momentEntry: @Composable () -> Unit,
     onSubmitReply: (String, String) -> Unit,
     onClaimFounding: () -> Unit,
     onDismissFounding: () -> Unit,
@@ -594,21 +588,7 @@ private fun OwnerSections(
         )
     }
 
-    if (content.isVerified && content.allows(BusinessPermission.MOMENTS_POST)) {
-        OwnerSectionHeader(
-            title = "Moments",
-            actionLabel = "Share",
-            actionIcon = PantopusIcon.Camera,
-            onAction = onShareMoment,
-        )
-        OwnerNavRow(
-            icon = PantopusIcon.Camera,
-            title = "Share a Business Moment",
-            subtitle = "Pin a 6h or 24h update at your verified storefront",
-            testTagValue = "businessOwner.shareMomentRow",
-            onOpen = onShareMoment,
-        )
-    }
+    momentEntry()
 
     // Wave A: the Money hub when `GET /money` says this person may see the business's money and one of its switches is
     // on (the web's rule). It holds the invoices, so the Invoices row shows only while the hub doesn't (every switch
@@ -739,6 +719,42 @@ internal fun OwnerPreviewFrame(
 }
 
 // MARK: - Section header
+
+/**
+ * Wave B — "Share a Business Moment", drawn only while the business may share one: the switch on for this person, a
+ * verified business they may post for, with a public storefront (the server's list says all three).
+ */
+@Composable
+private fun OwnerMomentEntry(
+    onShare: () -> Unit,
+    viewModel: OwnerMomentEntryViewModel = hiltViewModel(),
+) {
+    val storefronts by viewModel.storefronts.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(Unit) {
+        viewModel.refresh()
+        onPauseOrDispose { }
+    }
+    if (storefronts.isEmpty()) return
+    OwnerSectionHeader(
+        title = "Moments",
+        actionLabel = "Share",
+        actionIcon = PantopusIcon.Camera,
+        onAction = onShare,
+    )
+    val cap = storefronts.singleOrNull()?.dailyCap
+    OwnerNavRow(
+        icon = PantopusIcon.Camera,
+        title = "Share a Business Moment",
+        subtitle =
+            if (cap != null && cap.used > 0) {
+                "${cap.used} of ${cap.limit} shared today at your storefront"
+            } else {
+                "A 6 or 24 hour update, pinned at your storefront"
+            },
+        testTagValue = "businessOwner.shareMomentRow",
+        onOpen = onShare,
+    )
+}
 
 @Composable
 private fun OwnerSectionHeader(

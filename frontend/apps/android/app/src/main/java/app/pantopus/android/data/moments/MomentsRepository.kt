@@ -245,8 +245,9 @@ class MomentsRepository
             zoom: Int,
         ): List<MomentRingDto>? = (safeApiCall { api.map(south, west, north, east, zoom) } as? NetworkResult.Success)?.data?.rings
 
-        suspend fun mine(): NetworkResult<List<MomentDto>> =
-            when (val result = safeApiCall { api.mine() }) {
+        /** The caller's own Moments that haven't ended, or a business's they may post as ([businessId], Wave B). */
+        suspend fun mine(businessId: String? = null): NetworkResult<List<MomentDto>> =
+            when (val result = safeApiCall { api.mine(businessId) }) {
                 is NetworkResult.Success -> NetworkResult.Success(result.data.moments)
                 is NetworkResult.Failure -> result
             }

@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +42,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,8 +55,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentChoicesDto
 import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentRequest
+import app.pantopus.android.data.posts.BusinessReplyRules
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -81,6 +89,8 @@ fun BusinessInboxScreen(
     onOpenRoom: (String, String, String) -> Unit = { _, _, _ -> },
     /** Opens a matched neighborhood post by id. */
     onOpenPost: (String) -> Unit = {},
+    /** Opens the business's verification (Wave B); null leaves the prompt without it. */
+    onVerify: (() -> Unit)? = null,
     viewModel: BusinessInboxViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -88,6 +98,7 @@ fun BusinessInboxScreen(
     val totalUnread by viewModel.totalUnread.collectAsStateWithLifecycle()
     val replySending by viewModel.replySending.collectAsStateWithLifecycle()
     val replyNotice by viewModel.replyNotice.collectAsStateWithLifecycle()
+    val replyProblem by viewModel.replyProblem.collectAsStateWithLifecycle()
     var replyingMention by remember { mutableStateOf<BusinessInboxMention?>(null) }
 
     LaunchedEffect(replyNotice) {
@@ -167,7 +178,11 @@ fun BusinessInboxScreen(
                     MentionsListContent(
                         current = current,
                         onOpenPost = onOpenPost,
-                        onReply = { replyingMention = it },
+                        onReply = {
+                            viewModel.clearReplyProblem()
+                            replyingMention = it
+                        },
+                        onVerify = onVerify,
                     )
             }
             replyNotice?.let { notice ->
@@ -195,6 +210,8 @@ fun BusinessInboxScreen(
             mention = target,
             attachmentChoices = loadedMentions?.attachmentChoices,
             sending = replySending,
+            problem = replyProblem,
+            onEdit = viewModel::clearReplyProblem,
             onDismiss = { replyingMention = null },
             onSubmit = { text, attachment ->
                 viewModel.submitBusinessReply(target.id, text, attachment) {
@@ -263,6 +280,7 @@ private fun MentionsListContent(
     current: BusinessInboxUiState.LoadedMentions,
     onOpenPost: (String) -> Unit,
     onReply: (BusinessInboxMention) -> Unit,
+    onVerify: (() -> Unit)?,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("businessInbox.mentionsList"),
@@ -271,25 +289,13 @@ private fun MentionsListContent(
     ) {
         if (current.verificationRequired) {
             item(key = "verification-banner") {
-                Text(
-                    text = "Verify your business to reply publicly to nearby Pulse posts.",
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = PantopusColors.warning,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(Radii.md))
-                            .background(PantopusColors.warningBg)
-                            .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
-                            .testTag("businessInbox.mentions.verifyBanner"),
-                )
+                VerifyBanner(onVerify = onVerify)
             }
-        } else if (current.weeklyReplies != null) {
+        } else if (current.canReplyAsBusiness && current.weeklyReplies != null) {
             item(key = "quota-banner") {
                 val q = current.weeklyReplies
                 Text(
-                    text = "${q.used} of ${q.limit} weekly unsolicited Pulse replies used · Mentions & tags are unlimited",
+                    text = "${q.used} of ${q.limit} replies to local matches used this week. Mentions and tags don't count.",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = PantopusColors.business,
@@ -303,12 +309,45 @@ private fun MentionsListContent(
                 )
             }
         }
+        if (current.mentions.isEmpty()) {
+            item(key = "empty") { EmptyFrame(BusinessInboxSection.Mentions) }
+        }
         items(current.mentions, key = { it.id }) { mention ->
             MentionCard(
-                mention = mention,
+                // While replying as a business is off, a row is the post and nothing more.
+                mention = if (current.canReplyAsBusiness || current.verificationRequired) mention else mention.copy(replyBasis = null),
                 onOpen = { onOpenPost(mention.id) },
                 onReply = if (current.canReplyAsBusiness && mention.canReply) ({ onReply(mention) }) else null,
             )
+        }
+    }
+}
+
+/** An unverified business can't reply in Pulse: where to get verified, for a host with that page ([onVerify]). */
+@Composable
+private fun VerifyBanner(onVerify: (() -> Unit)?) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.md))
+                .background(PantopusColors.warningBg)
+                .then(if (onVerify != null) Modifier.clickable(role = Role.Button, onClick = onVerify) else Modifier)
+                .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+                .testTag("businessInbox.mentions.verifyBanner"),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Verify your business to reply to these posts as your business.",
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.Medium,
+            color = PantopusColors.warning,
+            modifier = Modifier.weight(1f),
+        )
+        if (onVerify != null) {
+            Text(text = "Verify", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = PantopusColors.warning)
         }
     }
 }
@@ -461,12 +500,22 @@ private fun MentionCard(
                     )
                 }
             }
+            if (mention.title.isNotEmpty()) {
+                Text(
+                    text = mention.title,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = PantopusColors.appText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (mention.body.isNotEmpty()) {
                 Text(
                     text = mention.body,
                     fontSize = 12.5.sp,
                     color = PantopusColors.appTextSecondary,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -514,7 +563,7 @@ private fun MentionCard(
                     }
                     if (onReply != null) {
                         Text(
-                            text = if (mention.alreadyReplied) "Follow up" else "Reply as business",
+                            text = "Reply as business",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = PantopusColors.appTextInverse,
@@ -522,7 +571,7 @@ private fun MentionCard(
                                 Modifier
                                     .clip(RoundedCornerShape(Radii.pill))
                                     .background(PantopusColors.business)
-                                    .clickable(onClick = onReply)
+                                    .clickable(role = Role.Button, onClick = onReply)
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                                     .testTag("businessInbox.mention.reply.${mention.id}"),
                         )
@@ -545,18 +594,27 @@ private fun InboxBusinessReplySheet(
     mention: BusinessInboxMention,
     attachmentChoices: BusinessReplyAttachmentChoicesDto?,
     sending: Boolean,
+    problem: String?,
+    onEdit: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String, BusinessReplyAttachmentRequest?) -> Unit,
 ) {
     var draft by remember(mention.id) { mutableStateOf("") }
     var attachment by remember(mention.id) { mutableStateOf<BusinessReplyAttachmentRequest?>(null) }
+    val tooLong = draft.trim().length > BusinessReplyRules.MAX_CHARS
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = PantopusColors.appSurface,
+        modifier = Modifier.sheetKeyboardRules(),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(bottom = Spacing.s6),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Spacing.s4)
+                    .padding(bottom = Spacing.s6),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             Text(
@@ -565,33 +623,37 @@ private fun InboxBusinessReplySheet(
                 fontWeight = FontWeight.Bold,
                 color = PantopusColors.appText,
             )
-            if (mention.body.isNotEmpty()) {
+            listOf(mention.title, mention.body).filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() }?.let { words ->
                 Text(
-                    text = mention.body,
+                    text = words.joinToString("\n"),
                     fontSize = 13.sp,
                     color = PantopusColors.appTextSecondary,
-                    maxLines = 3,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             OutlinedTextField(
                 value = draft,
-                onValueChange = { if (it.length <= 600) draft = it },
-                placeholder = { Text("Write a helpful verified business reply…") },
+                onValueChange = {
+                    draft = it
+                    onEdit()
+                },
+                placeholder = { Text("Write a helpful reply…") },
                 minLines = 3,
                 maxLines = 6,
                 modifier = Modifier.fillMaxWidth().testTag("businessInbox.replySheet.input"),
             )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 Text(
-                    text = "No external links — attach a Pantopus action below.",
+                    text = "No links. Attach an action below instead.",
                     fontSize = 11.5.sp,
                     color = PantopusColors.appTextMuted,
+                    modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "${draft.length} / 600",
+                    text = "${draft.trim().length} / ${BusinessReplyRules.MAX_CHARS}",
                     fontSize = 11.5.sp,
-                    color = PantopusColors.appTextMuted,
+                    color = if (tooLong) PantopusColors.error else PantopusColors.appTextMuted,
                 )
             }
             Row(
@@ -615,7 +677,7 @@ private fun InboxBusinessReplySheet(
                 )
                 attachmentChoices?.catalogItems.orEmpty().forEach { item ->
                     InboxAttachmentChip(
-                        label = item.name,
+                        label = item.label.ifBlank { item.name },
                         selected = attachment?.type == "catalog_item" && attachment?.id == item.id,
                         onClick = { attachment = BusinessReplyAttachmentRequest(type = "catalog_item", id = item.id) },
                     )
@@ -635,9 +697,20 @@ private fun InboxBusinessReplySheet(
                     )
                 }
             }
+            (if (tooLong) BusinessReplyRules.TOO_LONG else problem)?.let { why ->
+                Text(
+                    text = why,
+                    fontSize = 13.sp,
+                    color = PantopusColors.error,
+                    modifier =
+                        Modifier
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .testTag("businessInbox.replySheet.error"),
+                )
+            }
             Button(
                 onClick = { onSubmit(draft, attachment) },
-                enabled = draft.trim().isNotEmpty() && !sending,
+                enabled = draft.isNotBlank() && !tooLong && !sending,
                 colors = ButtonDefaults.buttonColors(containerColor = PantopusColors.business),
                 modifier = Modifier.fillMaxWidth().testTag("businessInbox.replySheet.submit"),
             ) {
@@ -664,7 +737,7 @@ private fun InboxAttachmentChip(
                 .clip(shape)
                 .background(if (selected) PantopusColors.business else PantopusColors.appSurface)
                 .border(1.dp, if (selected) PantopusColors.business else PantopusColors.appBorder, shape)
-                .clickable(onClick = onClick)
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
     )
 }

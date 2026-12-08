@@ -4,7 +4,6 @@ package app.pantopus.android.ui.screens.posts
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +53,7 @@ import app.pantopus.android.data.api.models.posts.BusinessReplyOptionDto
 import app.pantopus.android.data.api.models.posts.PostDetailDto
 import app.pantopus.android.data.api.models.posts.PostReactionEmoji
 import app.pantopus.android.data.plans.PlanFormat
+import app.pantopus.android.data.posts.BusinessReplyRules
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshNotice
@@ -60,6 +62,9 @@ import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.rememberShareTextWithCompletion
+import app.pantopus.android.ui.screens.businesses.BusinessActionLink
+import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
+import app.pantopus.android.ui.screens.businesses.rememberBusinessActionOpener
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposePurpose
 import app.pantopus.android.ui.screens.compose.pulse.PulseLostFoundContactPref
 import app.pantopus.android.ui.screens.compose.pulse.PulseLostFoundKind
@@ -175,6 +180,8 @@ fun PulsePostDetailScreen(
     onEdit: (String) -> Unit = {},
     /** "Nearby Providers" tap-through. Carries the business *username*. */
     onOpenBusiness: (String) -> Unit = {},
+    /** Where the action chip on a business's reply leads (Wave B). */
+    businessActions: BusinessActionRoutes = BusinessActionRoutes(),
     onContentLoaded: () -> Unit = {},
     /** Ask Pantopus about this post (AI assistant phase 1); null hides the button. */
     onAsk: ((AIScreenContext) -> Unit)? = null,
@@ -211,6 +218,7 @@ fun PulsePostDetailScreen(
     val businessReplyOptions by viewModel.businessReplyOptions.collectAsStateWithLifecycle()
     val selectedReplyBusinessId by viewModel.selectedReplyBusinessId.collectAsStateWithLifecycle()
     val selectedReplyAttachment by viewModel.selectedReplyAttachment.collectAsStateWithLifecycle()
+    val openAction = rememberBusinessActionOpener(businessActions, onProblem = viewModel::showProblem)
 
     // Saveable, so an open Report, Delete or reply Delete dialog survives a theme, font-size or rotation change.
     var showsReportReasons by rememberSaveable { mutableStateOf(false) }
@@ -372,6 +380,7 @@ fun PulsePostDetailScreen(
                     selectedReplyAttachment = selectedReplyAttachment,
                     onSelectReplyBusiness = viewModel::selectReplyBusiness,
                     onSelectReplyAttachment = viewModel::selectReplyAttachment,
+                    onOpenAction = openAction,
                 )
             }
         }
@@ -695,6 +704,8 @@ fun PulsePostDetailLoadedContent(
     selectedReplyAttachment: BusinessReplyAttachmentRequest? = null,
     onSelectReplyBusiness: (String?) -> Unit = {},
     onSelectReplyAttachment: (BusinessReplyAttachmentRequest?) -> Unit = {},
+    /** The action chip on a business's reply was tapped. */
+    onOpenAction: (BusinessActionLink) -> Unit = {},
 ) {
     // A story Today's Around you posted for an outlet: the page names the outlet and sets the headline apart from the
     // outlet's summary, as its card does. Null for every other post.
@@ -802,7 +813,8 @@ fun PulsePostDetailLoadedContent(
                                     options = businessReplyOptions,
                                     selectedBusinessId = selectedReplyBusinessId,
                                     selectedAttachment = selectedReplyAttachment,
-                                    composerLength = composerText.length,
+                                    composerLength = composerText.trim().length,
+                                    isFollowup = replyingToName != null,
                                     onSelectBusiness = onSelectReplyBusiness,
                                     onSelectAttachment = onSelectReplyAttachment,
                                 )
@@ -849,8 +861,17 @@ fun PulsePostDetailLoadedContent(
                 onCommentAvatarTap = onOpenProfile,
                 onCommentBusinessTap = onOpenBusiness,
                 onCommentActionTap = { row, attachment ->
-                    val target = row.businessAuthorTarget ?: attachment.businessId
-                    if (!target.isNullOrBlank()) onOpenBusiness(target)
+                    (attachment.businessId ?: row.authorUserId)?.let { businessId ->
+                        onOpenAction(
+                            BusinessActionLink(
+                                type = attachment.type,
+                                id = attachment.planId ?: attachment.id,
+                                businessId = businessId,
+                                businessName = row.authorName,
+                                href = attachment.href,
+                            ),
+                        )
+                    }
                 },
                 mediaLocationBadge = content.post.locationName,
                 replyingToName = replyingToName,
@@ -989,6 +1010,24 @@ private fun postAskLabel(post: PostDetailDto): String =
 
 private const val POST_ASK_LABEL_MAX = 60
 
+/** Why this business may reply here, and what it costs of the week's replies. */
+private fun BusinessReplyOptionDto.basisLine(isFollowup: Boolean): String =
+    when {
+        replyBasis == "mention" -> "Mentions your business"
+        replyBasis == "place_tag" -> "Tagged at your business"
+        replyBasis == "thread_followup" || (isFollowup && totalRepliesOnPost > 0) -> "Following up in your own thread is free"
+        else -> "${weeklyReplies.used} of ${weeklyReplies.limit} replies to local matches used this week"
+    }
+
+/** Why the server would turn this business's reply down, said before it is written; null when it wouldn't. */
+private fun BusinessReplyOptionDto.refusal(isFollowup: Boolean): String? =
+    when {
+        if (isFollowup) canReplyFollowup || canReply else canReply -> null
+        totalRepliesOnPost > 0 && !canReplyFollowup -> "$name has sent all its replies on this post."
+        alreadyReplied -> "$name already replied. Tap Reply under a comment to answer it."
+        else -> "$name has used its ${weeklyReplies.limit} replies to local matches this week."
+    }
+
 /** Wave B: Business reply identity switcher, weekly quota status, and single action chip picker above the composer. */
 @Composable
 private fun BusinessReplyComposerControls(
@@ -996,6 +1035,7 @@ private fun BusinessReplyComposerControls(
     selectedBusinessId: String?,
     selectedAttachment: BusinessReplyAttachmentRequest?,
     composerLength: Int,
+    isFollowup: Boolean,
     onSelectBusiness: (String?) -> Unit,
     onSelectAttachment: (BusinessReplyAttachmentRequest?) -> Unit,
 ) {
@@ -1028,31 +1068,24 @@ private fun BusinessReplyComposerControls(
             }
         }
         if (selected != null) {
-            val basisLabel =
-                when (selected.replyBasis) {
-                    "mention" -> "Mentioned · unlimited"
-                    "place_tag" -> "Tagged · unlimited"
-                    "thread_followup" -> "Thread follow-up"
-                    else ->
-                        selected.weeklyReplies?.let { q ->
-                            "${q.used} of ${q.limit} weekly unsolicited replies used"
-                        } ?: "Local match"
-                }
+            val refusal = selected.refusal(isFollowup)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = basisLabel,
+                    text = refusal ?: selected.basisLine(isFollowup),
                     fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    color = PantopusColors.business,
+                    color = if (refusal != null) PantopusColors.warning else PantopusColors.business,
+                    modifier = Modifier.weight(1f).testTag("pulsePostDetail-businessReplyNote"),
                 )
                 Text(
-                    text = "$composerLength / 600",
+                    text = "$composerLength / ${BusinessReplyRules.MAX_CHARS}",
                     fontSize = 11.5.sp,
-                    color = if (composerLength > 600) PantopusColors.error else PantopusColors.appTextMuted,
+                    color = if (composerLength > BusinessReplyRules.MAX_CHARS) PantopusColors.error else PantopusColors.appTextMuted,
                 )
             }
             val choices = selected.attachmentChoices
@@ -1087,7 +1120,7 @@ private fun BusinessReplyComposerControls(
                 )
                 choices?.catalogItems.orEmpty().forEach { item ->
                     BusinessReplyChip(
-                        label = item.name,
+                        label = item.label.ifBlank { item.name },
                         selected = selectedAttachment?.type == "catalog_item" && selectedAttachment.id == item.id,
                         isBusiness = true,
                         tag = "pulsePostDetail-replyAction-catalog-${item.id}",
@@ -1143,7 +1176,7 @@ private fun BusinessReplyChip(
                 .clip(shape)
                 .background(if (selected) activeBg else PantopusColors.appSurface)
                 .border(1.dp, if (selected) activeBg else PantopusColors.appBorder, shape)
-                .clickable(onClick = onClick)
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
                 .testTag(tag),
     )

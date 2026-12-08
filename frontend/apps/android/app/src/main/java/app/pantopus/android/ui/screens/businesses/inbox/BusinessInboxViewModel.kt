@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.refusesStoredCopy
 import app.pantopus.android.data.businessinbox.BusinessInboxRepository
+import app.pantopus.android.data.posts.BusinessReplyRules
 import app.pantopus.android.data.posts.PostsRepository
 import app.pantopus.android.data.realtime.SocketManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -70,8 +71,19 @@ class BusinessInboxViewModel
         private val _replyNotice = MutableStateFlow<String?>(null)
         val replyNotice: StateFlow<String?> = _replyNotice.asStateFlow()
 
+        /** Why the reply in the open sheet couldn't be posted; what was written stays in the sheet. */
+        private val _replyProblem = MutableStateFlow<String?>(null)
+        val replyProblem: StateFlow<String?> = _replyProblem.asStateFlow()
+
+        /** The reply being posted and its post: the same words sent again are the same reply, never a second one. */
+        private var pendingReply: Pair<String, PostCommentRequest>? = null
+
         fun consumeReplyNotice() {
             _replyNotice.value = null
+        }
+
+        fun clearReplyProblem() {
+            _replyProblem.value = null
         }
 
         fun submitBusinessReply(
@@ -80,38 +92,33 @@ class BusinessInboxViewModel
             attachment: BusinessReplyAttachmentRequest?,
             onSuccess: () -> Unit,
         ) {
-            val trimmed = text.trim()
-            if (trimmed.isEmpty() || _replySending.value) return
-            if (trimmed.length > BUSINESS_REPLY_MAX_CHARS) {
-                _replyNotice.value = "Business replies can be up to $BUSINESS_REPLY_MAX_CHARS characters."
-                return
-            }
-            if (INBOX_URL_REGEX.containsMatchIn(trimmed)) {
-                _replyNotice.value = "Use an attached Pantopus action instead of external links."
-                return
-            }
-            _replySending.value = true
-            _replyNotice.value = null
-            viewModelScope.launch {
-                val request =
-                    PostCommentRequest(
-                        comment = trimmed,
+            val words = text.trim()
+            if (words.isEmpty() || _replySending.value) return
+            _replyProblem.value = BusinessReplyRules.problem(words)
+            if (_replyProblem.value != null) return
+            val request =
+                pendingReply?.takeIf { it.first == postId && it.second.comment == words && it.second.attachment == attachment }?.second
+                    ?: PostCommentRequest(
+                        comment = words,
                         clientRequestId = java.util.UUID.randomUUID().toString(),
                         postAs = "business",
                         businessId = businessId,
                         attachment = attachment,
                     )
+            pendingReply = postId to request
+            _replySending.value = true
+            viewModelScope.launch {
                 when (val result = postsRepository.createComment(postId, request)) {
                     is NetworkResult.Success -> {
-                        _replyNotice.value = "Reply posted as business."
+                        pendingReply = null
+                        _replyNotice.value = "Reply posted."
                         onSuccess()
-                        refresh()
                     }
-                    is NetworkResult.Failure -> {
-                        _replyNotice.value = result.error.message.ifBlank { "Couldn't post your reply." }
-                    }
+                    is NetworkResult.Failure -> _replyProblem.value = message(result.error, "Couldn't post your reply. Try again.")
                 }
                 _replySending.value = false
+                // The row's state and the week's count, also when a teammate's reply or the cap refused this one.
+                refresh()
             }
         }
 
@@ -322,7 +329,8 @@ class BusinessInboxViewModel
                 is NetworkResult.Success -> {
                     val mentions = result.data.posts.map { projectMention(it) }
                     apply(
-                        if (mentions.isEmpty()) {
+                        // With no posts, the prompt to verify still shows.
+                        if (mentions.isEmpty() && !result.data.verificationRequired) {
                             BusinessInboxUiState.Empty
                         } else {
                             BusinessInboxUiState.LoadedMentions(
@@ -410,7 +418,8 @@ class BusinessInboxViewModel
                             ?: MadeUpUsername.chosen(dto.creator?.username)
                             ?: "Someone",
                     avatarUrl = dto.creator?.profilePictureUrl,
-                    body = dto.title?.takeIf { it.isNotEmpty() } ?: dto.content.orEmpty(),
+                    title = dto.title?.trim().orEmpty(),
+                    body = dto.content?.trim().orEmpty(),
                     timeAgo = relativeTime(dto.createdAt),
                     engagement = parts.joinToString(" · "),
                     replyBasis = dto.replyBasis,
@@ -418,14 +427,6 @@ class BusinessInboxViewModel
                     canReply = dto.canReply,
                 )
             }
-
-            private const val BUSINESS_REPLY_MAX_CHARS = 600
-            private val INBOX_URL_REGEX =
-                Regex(
-                    """(?i)\b(?:https?://|www\.)\S+|""" +
-                        """\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.""" +
-                        """(?:com|org|net|io|co|biz|info|me|app|dev|ai|shop|store|us|ca|uk|gg|ly|to)\b""",
-                )
 
             /** "2h ago" / "3d ago"; empty when missing or unparseable. */
             fun relativeTime(iso: String?): String {

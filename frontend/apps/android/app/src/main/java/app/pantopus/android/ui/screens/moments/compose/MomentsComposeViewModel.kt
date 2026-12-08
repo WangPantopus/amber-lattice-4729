@@ -27,6 +27,7 @@ import app.pantopus.android.data.api.models.moments.MomentSeriesDto
 import app.pantopus.android.data.api.models.moments.MomentStampPlacement
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.location.HeightReading
 import app.pantopus.android.data.moments.MomentBeforeAfterPicture
@@ -279,6 +280,12 @@ data class MomentsComposeUiState(
     val selectedBusinessLocationId: String? = null,
     val selectedBusinessAction: MomentBusinessActionRefBody? = null,
     val businessPreview: BusinessMomentPlacePreviewDto? = null,
+    /** How long a Business Moment shows; the person's own "How long" stays as it was. */
+    val businessHours: Int = 24,
+    /** Opened from a business's page and not yet known to be allowed: nothing posts until it is (never as the person). */
+    val businessWaiting: Boolean = false,
+    /** Opened from a business's page that can't share a Moment now: why. */
+    val businessRefusal: String? = null,
 ) {
     val selectedBusiness: BusinessMomentOptionDto?
         get() = selectedBusinessId?.let { id -> businessOptions.firstOrNull { it.id == id } }
@@ -293,6 +300,9 @@ data class MomentsComposeUiState(
 
     val isBusinessMode: Boolean get() = selectedBusiness != null
 
+    /** As a business, or about to be: today's Post screen, pinned at the storefront, wherever the person is. */
+    val asBusiness: Boolean get() = isBusinessMode || businessWaiting || businessRefusal != null
+
     val businessCap: BusinessMomentDailyCapDto?
         get() = businessPreview?.business?.dailyCap ?: selectedBusinessLocation?.dailyCap
 
@@ -300,6 +310,23 @@ data class MomentsComposeUiState(
 
     val allowedBusinessHours: List<Int>
         get() = businessPreview?.allowedHours?.takeIf { it.isNotEmpty() } ?: listOf(6, 24)
+
+    /** "How long" as the sheet shows it: the business's while posting as one, else the person's own. */
+    val shownHours: Int get() = if (isBusinessMode) businessHours else hours
+
+    /**
+     * What stands before taking, picking or writing. A Business Moment pins at its storefront, so it never waits for
+     * where the person is: only to know the business may post one, and for the 18+ question.
+     */
+    val entry: ComposeGate
+        get() =
+            when {
+                !asBusiness || gate == ComposeGate.NeedsAdult || gate == ComposeGate.NotEligible -> gate
+                businessPreview?.adultConfirmed == false -> ComposeGate.NeedsAdult
+                isBusinessMode -> ComposeGate.Open
+                else -> ComposeGate.Locating
+            }
+
     val kind: String
         get() =
             when (media) {
@@ -321,7 +348,7 @@ data class MomentsComposeUiState(
     val chipPlace: String?
         get() =
             when {
-                isBusinessMode -> businessPreview?.placeLabel ?: selectedBusinessLocation?.label ?: selectedBusiness?.name
+                asBusiness -> businessPreview?.placeLabel ?: selectedBusiness?.name
                 here == null && gate == ComposeGate.Open -> NO_LOCATION
                 herePlace?.atHome == true -> HOME_CHIP
                 else -> herePlace?.placeLabel
@@ -390,8 +417,19 @@ data class MomentsComposeUiState(
      */
     val offersLive: Boolean
         get() =
-            !isBusinessMode && shot != null && media != null && pin?.capture == false && takenAt == null && !noLocationOn && !floats &&
-                place?.atHome == false && !madeUp
+            if (isBusinessMode) {
+                shot != null && media != null && takenAt == null && atStorefront(shot.latitude, shot.longitude)
+            } else {
+                shot != null && media != null && pin?.capture == false && takenAt == null && !noLocationOn && !floats &&
+                    place?.atHome == false && !madeUp
+            }
+
+    /** A Business Moment's Live mark: the camera's shot within 150 m of the storefront (the server checks it again). */
+    fun atStorefront(
+        latitude: Double,
+        longitude: Double,
+    ): Boolean =
+        selectedBusinessLocation?.let { metersBetween(latitude, longitude, it.latitude, it.longitude) <= CameraShot.LIVE_SHOT_M } == true
 
     /** "31°F · Snow" for "Show the weather": the preview's reading at the fix, while the Live line shows; null without one. */
     val weatherLine: String? get() = place?.weather?.takeIf { offersLive }?.line()?.first
@@ -445,7 +483,11 @@ class MomentsComposeViewModel
             )
         val state: StateFlow<MomentsComposeUiState> = _state.asStateFlow()
 
+        /** The business whose page opened posting; null everywhere else (the sheet's switcher may still pick one). */
+        private val openedAsBusiness: String? = savedState.get<String>(MomentsRoutes.BUSINESS_KEY)?.takeIf { it.isNotBlank() }
+
         init {
+            if (openedAsBusiness != null) _state.update { it.copy(businessWaiting = true) }
             // Shared from another app: taken once nothing stands before taking, picking or writing (where you are,
             // then 18+), exactly as if picked from the library. Each of several is its own Moment.
             val shared =
@@ -509,7 +551,8 @@ class MomentsComposeViewModel
             viewModelScope.launch {
                 val fix = locations.newFix()
                 if (fix == null) {
-                    _state.update { it.copy(gate = ComposeGate.NeedsLocation, notice = NO_FIX) }
+                    // As a business nothing waits for the fix, so nothing says it's missing.
+                    _state.update { it.copy(gate = ComposeGate.NeedsLocation, notice = if (it.asBusiness) it.notice else NO_FIX) }
                     return@launch
                 }
                 val here = ComposePin(fix.latitude, fix.longitude, fix.at, capture = false)
@@ -595,7 +638,13 @@ class MomentsComposeViewModel
             viewModelScope.launch {
                 when (val result = repository.adultConfirm()) {
                     is NetworkResult.Success -> {
-                        _state.update { it.copy(gate = ComposeGate.Open, herePlace = it.herePlace?.copy(adultConfirmed = true)) }
+                        _state.update {
+                            it.copy(
+                                gate = ComposeGate.Open,
+                                herePlace = it.herePlace?.copy(adultConfirmed = true),
+                                businessPreview = it.businessPreview?.copy(adultConfirmed = true),
+                            )
+                        }
                         then?.invoke()
                     }
                     is NetworkResult.Failure ->
@@ -1333,7 +1382,7 @@ class MomentsComposeViewModel
             return true
         }
 
-        fun setHours(hours: Int) = _state.update { it.copy(hours = hours) }
+        fun setHours(hours: Int) = _state.update { if (it.isBusinessMode) it.copy(businessHours = hours) else it.copy(hours = hours) }
 
         fun setAudience(audience: String) = _state.update { it.copy(audience = audience) }
 
@@ -1475,65 +1524,55 @@ class MomentsComposeViewModel
             }
         }
 
-        /** Wave B: load verified businesses this person can post Business Moments as. */
-        fun loadBusinessOptions(initialBusinessId: String? = null) {
+        private var businessesRead = false
+
+        /**
+         * Wave B: the businesses this person may post a Moment as, read once as posting opens. Opened from a business's
+         * page, that business is picked; one that can't share a Moment says why instead of posting as the person.
+         */
+        fun loadBusinessOptions() {
+            if (businessesRead) return
+            businessesRead = true
             viewModelScope.launch {
-                val res = repository.businessOptions()
-                if (res is NetworkResult.Success && res.data.enabled) {
-                    val options = res.data.businesses
-                    _state.update { it.copy(businessOptions = options) }
-                    if (initialBusinessId != null && options.any { it.id == initialBusinessId }) {
-                        selectBusiness(initialBusinessId)
-                    }
+                val result = repository.businessOptions()
+                val options = (result as? NetworkResult.Success)?.data?.takeIf { it.enabled }?.businesses.orEmpty()
+                _state.update { it.copy(businessOptions = options) }
+                if (openedAsBusiness == null) return@launch
+                if (options.any { it.id == openedAsBusiness }) {
+                    selectBusiness(openedAsBusiness)
+                } else {
+                    val failed = (result as? NetworkResult.Failure)?.error
+                    val why = failed?.displayMessage(BUSINESS_UNREADABLE) ?: BUSINESS_NOT_ALLOWED
+                    _state.update { it.copy(businessWaiting = false, businessRefusal = why) }
                 }
             }
         }
 
-        /** Wave B: switch between personal (`null`) and a verified business storefront. */
+        /** Wave B: switch between the person (`null`) and a verified business; the person's own choices stay as they were. */
         fun selectBusiness(businessId: String?) {
-            if (businessId == null) {
-                _state.update {
-                    it.copy(
-                        selectedBusinessId = null,
-                        selectedBusinessLocationId = null,
-                        selectedBusinessAction = null,
-                        businessPreview = null,
-                        notice = null,
-                    )
-                }
-                return
-            }
-            val biz = _state.value.businessOptions.firstOrNull { it.id == businessId } ?: return
-            val loc = biz.locations.firstOrNull { it.isPrimary } ?: biz.locations.firstOrNull()
+            val business = _state.value.businessOptions.firstOrNull { it.id == businessId }
+            if (businessId != null && business == null) return
+            val storefront = business?.let { found -> found.locations.firstOrNull { it.isPrimary } ?: found.locations.firstOrNull() }
             _state.update {
                 it.copy(
-                    selectedBusinessId = biz.id,
-                    selectedBusinessLocationId = loc?.id,
+                    selectedBusinessId = business?.id,
+                    selectedBusinessLocationId = storefront?.id,
                     selectedBusinessAction = null,
                     businessPreview = null,
-                    hours = if (it.hours in BUSINESS_HOURS) it.hours else DEFAULT_HOURS,
-                    audience = "nearby",
-                    showArea = false,
-                    madeUp = false,
-                    noLocation = false,
+                    businessWaiting = false,
                     notice = null,
                 )
             }
-            if (loc != null) refreshBusinessPreview(biz.id, loc.id)
+            if (business != null && storefront != null) refreshBusinessPreview(business.id, storefront.id)
+            // Opened as a business with location off, nothing asked where the person is: their own Moment does.
+            if (business == null && _state.value.gate == ComposeGate.Locating) start()
         }
 
         /** Wave B: switch between verified public locations of the selected business. */
         fun selectBusinessLocation(locationId: String) {
-            val bizId = _state.value.selectedBusinessId ?: return
-            _state.update {
-                it.copy(
-                    selectedBusinessLocationId = locationId,
-                    selectedBusinessAction = null,
-                    businessPreview = null,
-                    notice = null,
-                )
-            }
-            refreshBusinessPreview(bizId, locationId)
+            val businessId = _state.value.selectedBusinessId ?: return
+            _state.update { it.copy(selectedBusinessLocationId = locationId, businessPreview = null, notice = null) }
+            refreshBusinessPreview(businessId, locationId)
         }
 
         /** Wave B: attach or clear the single action chip on a Business Moment. */
@@ -1541,37 +1580,20 @@ class MomentsComposeViewModel
             _state.update { it.copy(selectedBusinessAction = action) }
         }
 
+        /** The storefront's answer: how many it has shared today, and what may be attached. */
         private fun refreshBusinessPreview(
             businessId: String,
             locationId: String,
         ) {
             viewModelScope.launch {
-                when (val res = repository.businessPlacePreview(businessId, locationId)) {
-                    is NetworkResult.Success -> {
-                        val preview = res.data
-                        val allowed = preview.allowedHours.ifEmpty { BUSINESS_HOURS.toList() }
-                        _state.update {
-                            if (it.selectedBusinessId != businessId || it.selectedBusinessLocationId != locationId) {
-                                it
-                            } else {
-                                val nextGate =
-                                    if (it.gate == ComposeGate.Locating || it.gate == ComposeGate.NeedsLocation) {
-                                        if (preview.adultConfirmed) ComposeGate.Open else ComposeGate.NeedsAdult
-                                    } else {
-                                        it.gate
-                                    }
-                                it.copy(
-                                    businessPreview = preview,
-                                    hours = if (it.hours in allowed) it.hours else allowed.last(),
-                                    gate = nextGate,
-                                )
-                            }
-                        }
+                val result = repository.businessPlacePreview(businessId, locationId)
+                _state.update {
+                    when {
+                        it.selectedBusinessId != businessId || it.selectedBusinessLocationId != locationId -> it
+                        result is NetworkResult.Success -> it.copy(businessPreview = result.data)
+                        result is NetworkResult.Failure -> it.copy(notice = result.error.displayMessage(BUSINESS_UNREADABLE))
+                        else -> it
                     }
-                    is NetworkResult.Failure ->
-                        _state.update {
-                            if (it.selectedBusinessId == businessId) it.copy(notice = res.error.message) else it
-                        }
                 }
             }
         }
@@ -1582,8 +1604,9 @@ class MomentsComposeViewModel
             motion: StudioMotion.Selection? = null,
         ) {
             val current = _state.value
-            if (current.posting || waitsForMarks(retried, motion)) return
-            if (current.isBusinessMode) return postAsBusiness(current, motion)
+            // Opened from a business's page: never as the person while the business isn't known.
+            if (current.posting || current.businessWaiting || waitsForMarks(retried, motion)) return
+            if (current.isBusinessMode) return postAsBusiness(current)
             if (current.noLocationOn) return postWithoutLocation(current, motion)
             val pin = current.pin ?: return
             _state.update { it.copy(posting = true, notice = null) }
@@ -1691,11 +1714,9 @@ class MomentsComposeViewModel
             if (videos != null && videos.size > 1 && media is MomentMediaFile.Video) {
                 return publishParts(body, media, videos, pinned, retried)
             }
-            return when (val result = TogetherCreate.create(body, current) ?: repository.create(body)) {
+            return when (val result = create(body, current)) {
                 is NetworkResult.Success -> {
                     val moment = result.data
-                    // "Pulse, reinvented" (CONTRACT 7e): the Studio's sound goes up for this Moment; switch on, own name only.
-                    app.pantopus.android.data.moments.sound.MomentsStudioSounds.send(moment, current.madeUp, pulse.on.value)
                     val video = videos?.firstOrNull()
                     when {
                         media == null -> posting.posted(moment)
@@ -1705,7 +1726,7 @@ class MomentsComposeViewModel
                         }
                         else -> {
                             val latitude = pinned?.let { moment.latitude ?: it.first }
-                            posting.start(moment, media, latitude, pinned?.let { moment.longitude ?: it.second })
+                            posting.start(moment, media, latitude, pinned?.let { moment.longitude ?: it.second }, account = accountId)
                             // "Pulse, reinvented"'s Studio: a motion photo's kept clip follows its photo up (PHASE-5 C).
                             if (pulse.on.value) motion?.posted(moment.id, current)
                             // The photo that posts carries its marks: the one as it came isn't needed any more.
@@ -1719,6 +1740,21 @@ class MomentsComposeViewModel
                     false
                 }
             }
+        }
+
+        /** `POST /api/moments`, with the Studio's extras; a Business Moment goes from today's Post screen, with none. */
+        private suspend fun create(
+            body: CreateMomentBody,
+            current: MomentsComposeUiState,
+        ): NetworkResult<MomentDto> {
+            val business = current.isBusinessMode
+            val result = (if (business) null else TogetherCreate.create(body, current)) ?: repository.create(body)
+            if (result is NetworkResult.Success) {
+                // "Pulse, reinvented" (CONTRACT 7e): the Studio's sound goes up for this Moment; switch on, own name only.
+                val noSound = current.madeUp || business
+                app.pantopus.android.data.moments.sound.MomentsStudioSounds.send(result.data, noSound, pulse.on.value)
+            }
+            return result
         }
 
         /** The parts of a longer video, made in order; a part the server won't make undoes the ones made before it. */
@@ -1760,7 +1796,8 @@ class MomentsComposeViewModel
             pinned: Pair<Double, Double>?,
         ) {
             val file = MomentMediaFile.Video(video.video, video.durationMs, recordedHere = true)
-            posting.start(moment, file, pinned?.let { moment.latitude ?: it.first }, pinned?.let { moment.longitude ?: it.second }, video)
+            val latitude = pinned?.let { moment.latitude ?: it.first }
+            posting.start(moment, file, latitude, pinned?.let { moment.longitude ?: it.second }, video, account = accountId)
         }
 
         /** The same id from the same words each time: a part's retry key and the series id follow the Post's own. */
@@ -1825,51 +1862,57 @@ class MomentsComposeViewModel
             place: MomentPlacePreviewDto?,
         ) = ComposePin(fix.latitude, fix.longitude, fix.at, capture = false, height = fixHeightFor(place))
 
-        /** Wave B: post a Business Moment pinned strictly at the verified storefront coordinates (never staff GPS/home). */
-        private fun postAsBusiness(
-            current: MomentsComposeUiState,
-            motion: StudioMotion.Selection?,
-        ) {
-            val biz = current.selectedBusiness ?: return
-            val loc = current.selectedBusinessLocation ?: return
-            if (current.businessCapReached) {
-                _state.update { it.copy(notice = BUSINESS_CAP_REACHED) }
-                return
-            }
+        /**
+         * Wave B: a Business Moment, pinned at its storefront wherever the person is. Where they are goes along only with
+         * the Live mark (the camera's shot at the storefront); the server checks it and keeps none of it.
+         */
+        private fun postAsBusiness(current: MomentsComposeUiState) {
+            val business = current.selectedBusiness ?: return
+            val storefront = current.selectedBusinessLocation ?: return
             _state.update { it.copy(posting = true, notice = null) }
             viewModelScope.launch {
                 val videos = (current.media as? MomentMediaFile.Video)?.let { awaitVideo(it) ?: return@launch }
-                val gps =
-                    current.here?.takeIf { !it.capture }?.let { fix ->
-                        MomentLocationBody(
-                            source = "gps",
-                            latitude = fix.latitude,
-                            longitude = fix.longitude,
-                            fixAt = fix.at.toString(),
-                        )
-                    }
-                val hours = if (current.hours in current.allowedBusinessHours) current.hours else DEFAULT_HOURS
+                val live = liveStorefrontFix(current)
                 val body =
                     CreateMomentBody(
                         kind = current.kind,
-                        hours = hours,
+                        hours = current.businessHours,
                         audience = "nearby",
                         showArea = false,
                         caption = current.caption.trim().takeIf { it.isNotEmpty() && current.media != null },
                         text = current.text.trim().takeIf { current.media == null },
                         background = current.background.wire.takeIf { current.media == null },
-                        location = gps,
+                        location =
+                            live?.let { fix ->
+                                MomentLocationBody(
+                                    source = "gps",
+                                    latitude = fix.latitude,
+                                    longitude = fix.longitude,
+                                    fixAt = fix.at.toString(),
+                                )
+                            },
                         clientRequestId = requestId,
                         takenAt = current.takenAt?.toString()?.takeIf { current.media != null },
+                        takenHere = true.takeIf { live != null },
                         postAs = "business",
-                        businessUserId = biz.id,
-                        businessLocationId = loc.id,
+                        businessUserId = business.id,
+                        businessLocationId = storefront.id,
                         action = current.selectedBusinessAction,
                     )
-                if (publish(body, current, videos, loc.latitude to loc.longitude, retried = true, motion = motion)) {
+                val pinned = storefront.latitude to storefront.longitude
+                if (publish(body, current, videos, pinned, retried = true, motion = null)) {
+                    refreshBusinessPreview(business.id, storefront.id)
                     postedOne()
                 }
             }
+        }
+
+        /** The fix a Business Moment's Live mark goes with (read again when it's old); null when the mark doesn't hold. */
+        private suspend fun liveStorefrontFix(current: MomentsComposeUiState): ComposePin? {
+            val here = current.here?.takeIf { current.offersLive } ?: return null
+            val old = Instant.now().toEpochMilli() - here.at.toEpochMilli() > FIX_REFRESH_MS
+            val fix = if (old) locations.newFix()?.let { ComposePin(it.latitude, it.longitude, it.at, capture = false) } else here
+            return fix?.takeIf { current.shot?.holdsFor(it, Instant.now()) == true && current.atStorefront(it.latitude, it.longitude) }
         }
 
         /** A Moment with no location: connections only, no pin, no place (contract v3.4). */
@@ -1907,6 +1950,11 @@ class MomentsComposeViewModel
             }
         }
 
+        private fun rereadStorefront() {
+            val storefront = _state.value.selectedBusinessLocationId ?: return
+            _state.value.selectedBusinessId?.let { refreshBusinessPreview(it, storefront) }
+        }
+
         private fun handlePostFailure(
             error: NetworkError,
             retried: Boolean,
@@ -1934,8 +1982,12 @@ class MomentsComposeViewModel
                 "NO_CONNECTIONS" -> _state.update { it.copy(hasConnections = false, noLocation = false, notice = NEEDS_CONNECTION) }
                 "MOMENTS_DAILY_LIMIT" ->
                     _state.update { it.copy(notice = "You've posted ${it.limits.dailyLimit} Moments today. Try again tomorrow.") }
-                "BUSINESS_MOMENT_DAILY_LIMIT" -> _state.update { it.copy(notice = BUSINESS_CAP_REACHED) }
-                "PUBLIC_LOCATION_REQUIRED" -> _state.update { it.copy(notice = PUBLIC_LOCATION_REQUIRED) }
+                // Wave B: the storefront's two for the day are used, or what the chip points at has ended: the sheet reads
+                // both again (the server's own sentence says which).
+                "BUSINESS_MOMENT_DAILY_CAP", "ACTION_INVALID", "ACTION_TYPE_UNAVAILABLE" -> {
+                    _state.update { it.copy(notice = error.message, selectedBusinessAction = null) }
+                    rereadStorefront()
+                }
                 "MEDIA_TOO_LONG" ->
                     _state.update { it.copy(notice = "A Moment's video can be up to ${it.limits.spoken(it.limits.videoMs)}.") }
                 // "Pulse, reinvented": the Studio's post refused, the switch is off for this person now (CONTRACT 1).
@@ -1965,10 +2017,9 @@ class MomentsComposeViewModel
             const val CHOICES_PREFS = "pantopus.moments.post"
             const val DEFAULT_HOURS = 24
             val ALLOWED_HOURS = setOf(1, 6, 24, 48)
-            val BUSINESS_HOURS = setOf(6, 24)
             val ALLOWED_AUDIENCES = setOf("nearby", "connections")
-            const val BUSINESS_CAP_REACHED = "This storefront has reached today's Business Moment limit. Try again tomorrow."
-            const val PUBLIC_LOCATION_REQUIRED = "Business Moments require a verified public storefront."
+            const val BUSINESS_NOT_ALLOWED = "Business Moments are for verified businesses with a public storefront."
+            const val BUSINESS_UNREADABLE = "Couldn't load your storefront. Try again in a moment."
             const val FIX_REFRESH_MS = 4 * 60 * 1000L
             const val NOTICE_MS = 4_000L
             const val LIMITS_WAIT_MS = 5_000L

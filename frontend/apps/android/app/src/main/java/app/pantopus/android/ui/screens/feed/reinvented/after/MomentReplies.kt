@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -62,6 +63,7 @@ import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.feed.pulseReportReasons
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -440,12 +442,33 @@ private fun ReplyRow(
         verticalAlignment = Alignment.Top,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = reply.author?.firstName ?: reply.author?.name ?: "Someone",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = PantopusColors.appText,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                Text(
+                    text = reply.author?.firstName ?: reply.author?.name ?: "Someone",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                // The business's own answer, told apart from a person's (Wave B).
+                if (reply.author?.kind == "business" && reply.author.verified) {
+                    Text(
+                        text = "Verified business",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PantopusColors.business,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(Radii.pill))
+                                .background(PantopusColors.businessBg)
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
+            }
             Text(reply.text, fontSize = 15.sp, color = PantopusColors.appText)
         }
         TextButton(onClick = { menu = true }, modifier = Modifier.testTag("moments.viewer.replies.more.${reply.id}")) { Text("•••") }

@@ -129,13 +129,24 @@ internal fun ReinventedWindowColumn(
                 .padding(bottom = with(density) { lift.toDp() })
                 .testTag("reinventedPulse.window.column"),
     ) {
-        if (ring != null) ColumnHeader(state, ring.mine, onOpenProfile)
+        // A business's Moment goes by its name for its own team too.
+        if (ring != null) ColumnHeader(state, ring.mine && ring.author.kind != "business", onOpenProfile)
         HorizontalDivider(color = PantopusColors.appBorder)
         if (ring != null && moment != null) {
             val point = ReinventedPoint(moment.latitude ?: ring.latitude, moment.longitude ?: ring.longitude)
             val onMap = !ring.noLocation && !moment.noLocation && (point.latitude != 0.0 || point.longitude != 0.0)
             ColumnBody(
-                ColumnInput(viewer, state, moment, ring.mine, ring.author.kind == "pantopus", hooks, onOpenProfile, windowFocus),
+                // A business's team runs its Moment, as in the viewer beside it: only they are told how many watched.
+                ColumnInput(
+                    viewer,
+                    state,
+                    moment,
+                    ring.mine || moment.viewerCount != null,
+                    ring.author.kind == "pantopus",
+                    hooks,
+                    onOpenProfile,
+                    windowFocus,
+                ),
                 place = point.takeIf { onMap },
             )
         }
@@ -152,7 +163,23 @@ private data class ColumnInput(
     val hooks: WindowColumnHooks,
     val onOpenProfile: (String, Boolean) -> Unit,
     val windowFocus: FocusRequester,
-)
+) {
+    val name: String get() = moment.author.firstName ?: moment.author.name ?: "them"
+
+    /** The business its own team answers as (Wave B); null for everyone else, and on a person's Moment. */
+    val asBusiness: String?
+        get() = (moment.business?.id ?: moment.author.id).takeIf { mine && moment.author.kind == "business" }
+
+    /** A business's Moment shows its replies from the start: the reader may still write to the business alone. */
+    fun offersBoth(canReply: Boolean): Boolean = canReply && !mine && moment.author.kind == "business"
+
+    fun replyHint(forEveryone: Boolean): String =
+        when {
+            asBusiness != null -> "Reply as $name"
+            forEveryone -> "Reply for everyone who sees it"
+            else -> "Reply to $name…"
+        }
+}
 
 /** Who, where and when: the face and the name open the profile (none on one's own Moment or the Pantopus account's). */
 @Composable
@@ -248,7 +275,8 @@ private fun ColumnScope.ColumnBody(
 
 /**
  * The column's foot: a reply for everyone where the Moment shows its replies and the reader may add one; where it shows
- * none, today's private reply to Messages (none on one's own Moment or to the Pantopus account).
+ * none, today's private reply to Messages (none on one's own Moment or to the Pantopus account). A business's Moment
+ * shows its replies from the start (Wave B), so there the reader picks; its team answers as the business.
  */
 @Composable
 private fun ColumnFoot(
@@ -267,26 +295,41 @@ private fun ColumnFoot(
         if (holds) MomentLayerHold.hold(HOLD, moment.id) else MomentLayerHold.release(HOLD, moment.id)
         onDispose { MomentLayerHold.release(HOLD, moment.id) }
     }
-    val toAuthor = !shown && !input.mine && !input.curator
-    val name = moment.author.firstName ?: moment.author.name ?: "them"
+    val offersBoth = input.offersBoth(canReply)
+    var privately by remember(moment.id) { mutableStateOf(false) }
+    val forEveryone = shown && !(offersBoth && privately)
+    val toAuthor = !forEveryone && !input.mine && !input.curator
     if (!canReply && !toAuthor) return
     HorizontalDivider(color = PantopusColors.appBorder)
+    if (offersBoth) PrivateReplySwitch(input.name, privately) { privately = !privately }
     ColumnReplyBox(
         draft = draft,
-        onDraft = { draft = it.take(if (shown) PUBLIC_MOST else PRIVATE_MOST) },
-        placeholder = if (shown) "Reply for everyone who sees it" else "Reply to $name…",
-        sending = shown && sending,
+        onDraft = { draft = it.take(if (forEveryone) PUBLIC_MOST else PRIVATE_MOST) },
+        placeholder = input.replyHint(forEveryone),
+        sending = forEveryone && sending,
         onFocus = { typing = it },
         windowFocus = input.windowFocus,
         onSend = {
-            if (shown) {
-                replies.send(draft)
+            if (forEveryone) {
+                replies.send(draft, actingAsBusinessId = input.asBusiness)
                 draft = ""
             } else {
                 input.viewer.reply(draft) { draft = "" }
             }
         },
     )
+}
+
+/** On a business's Moment: the reply goes to everyone who sees it, or to the business's Messages alone. */
+@Composable
+private fun PrivateReplySwitch(
+    name: String,
+    privately: Boolean,
+    onSwitch: () -> Unit,
+) {
+    TextButton(onClick = onSwitch, modifier = Modifier.testTag("reinventedPulse.window.replyTo")) {
+        Text(if (privately) "Reply for everyone instead" else "Message $name privately instead", fontSize = 13.sp)
+    }
 }
 
 /** Show on the map (where the Moment has a place) and More. */
@@ -398,6 +441,9 @@ private fun ColumnSeenBy(input: ColumnInput) {
             fontWeight = FontWeight.SemiBold,
         )
         if (read == null && count > 0) Text("Loading…", color = PantopusColors.appTextSecondary, fontSize = 14.sp)
+        if (read != null && count > 0 && moment.author.kind == "business") {
+            Text("Businesses see how many people watched, never who.", color = PantopusColors.appTextSecondary, fontSize = 14.sp)
+        }
         read?.viewers?.forEach { seen ->
             Row(
                 modifier =

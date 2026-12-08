@@ -145,6 +145,9 @@ import app.pantopus.android.ui.components.CutoutBand
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.businesses.BusinessActionLink
+import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
+import app.pantopus.android.ui.screens.businesses.rememberBusinessActionOpener
 import app.pantopus.android.ui.screens.feed.pulseReportReasons
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentKeepThis
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentPinsOverlay
@@ -217,6 +220,8 @@ fun MomentsViewerScreen(
     onClose: () -> Unit,
     /** Opens a person's profile, or a business's page (`business`), over the viewer: Back returns to the Moment. */
     onOpenProfile: (userId: String, business: Boolean) -> Unit = { _, _ -> },
+    /** Where a Business Moment's action chip leads (Wave B), over the viewer too. */
+    businessActions: BusinessActionRoutes = BusinessActionRoutes(),
     // "Pulse, reinvented" (its switch on for the person): the Moment's stamps over its picture.
     studio: Boolean = false,
     viewModel: MomentsViewerViewModel = hiltViewModel(),
@@ -229,6 +234,7 @@ fun MomentsViewerScreen(
     val toast = remember { ToastController() }
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(Unit) { viewModel.messages.collect { toast.show(it) } }
+    val openAction = rememberBusinessActionOpener(businessActions, onProblem = { toast.show(it) })
     // After a mute, a note with Undo (MOMLEAD 22:10Z), gone after a few seconds.
     var mutedNote by remember { mutableStateOf<MutedAuthor?>(null) }
     LaunchedEffect(Unit) { viewModel.muted.collect { mutedNote = it } }
@@ -911,13 +917,20 @@ fun MomentsViewerScreen(
                 }
             }
             if (!typing && !reacting) {
-                moment?.action?.let { action ->
+                moment?.action?.takeIf { state.load is ViewerLoad.Ready }?.let { action ->
                     BusinessMomentActionPill(
                         action = action,
                         onOpen = {
                             viewModel.recordActionTap(moment.id)
-                            val targetId = moment.business?.id ?: moment.author.id
-                            if (targetId.isNotBlank()) onOpenProfile(targetId, true)
+                            openAction(
+                                BusinessActionLink(
+                                    type = action.type,
+                                    id = action.id,
+                                    businessId = moment.business?.id ?: moment.author.id,
+                                    businessName = moment.author.name ?: "this business",
+                                    href = action.href,
+                                ),
+                            )
                         },
                         modifier = Modifier.padding(horizontal = Spacing.s4).padding(bottom = Spacing.s2),
                     )
@@ -1929,7 +1942,13 @@ private fun SeenBySheet(
                     )
                 (viewers?.viewers.isNullOrEmpty()) ->
                     Text(
-                        text = "When someone watches it, they show up here.",
+                        // A business sees how many watched, never who (Wave B).
+                        text =
+                            if (moment.author.kind == "business") {
+                                "Businesses see how many people watched, never who."
+                            } else {
+                                "When someone watches it, they show up here."
+                            },
                         fontSize = 14.sp,
                         color = PantopusColors.appTextSecondary,
                         modifier = Modifier.padding(Spacing.s5),
@@ -2283,12 +2302,13 @@ private fun BusinessMomentActionPill(
     val inactive = action.isInactive
     val bg = if (inactive) PantopusColors.momentCaptionPill else PantopusColors.business
     val fg = if (inactive) Color.White.copy(alpha = 0.72f) else Color.White
-    val inactiveTitle = if (action.status == "sold_out") "Sold out" else "Offer ended"
     val ctaText = action.cta?.takeIf { it.isNotBlank() }
     val title =
         when {
-            inactive -> inactiveTitle
-            action.label.isNotBlank() && ctaText != null && action.label != ctaText -> "${action.label} · $ctaText"
+            inactive -> listOf(action.label, action.endedWord).filter { it.isNotBlank() }.joinToString(" · ")
+            // "Message Wave B Nursery" already says what it does.
+            action.label.isNotBlank() && ctaText != null && !action.label.startsWith(ctaText, ignoreCase = true) ->
+                "${action.label} · $ctaText"
             action.label.isNotBlank() -> action.label
             else -> ctaText ?: "View business"
         }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -73,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.R
+import app.pantopus.android.data.api.models.moments.BusinessMomentDailyCapDto
 import app.pantopus.android.data.api.models.moments.BusinessMomentPlacePreviewDto
 import app.pantopus.android.data.api.models.moments.MomentBusinessActionRefBody
 import app.pantopus.android.data.moments.MomentHeight
@@ -97,6 +99,11 @@ import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.rememberCameraPositionState
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.log2
@@ -245,7 +252,7 @@ fun MomentsPostSheet(
                 }
                 // A photo or video the camera just took, at its exact pin away from home: everyone will see it's live (API v4.1),
                 // or, shared later, that it was taken here (it never reads Live then).
-                if (state.offersLive) LiveRow(later = state.shareLaterChoice != null)
+                if (state.offersLive) LiveRow(later = !state.isBusinessMode && state.shareLaterChoice != null)
                 if (atHome && !state.showArea) {
                     Row(
                         modifier =
@@ -354,7 +361,7 @@ fun MomentsPostSheet(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
                 ) {
                     hourChoices.forEach { hours ->
-                        val on = hours == state.hours
+                        val on = hours == state.shownHours
                         val accent = if (state.isBusinessMode) PantopusColors.business else PantopusColors.primary600
                         Box(
                             modifier =
@@ -504,18 +511,18 @@ fun MomentsPostSheet(
                             state.pickedTogether > 1 -> "Post ${state.pickedAt} of ${state.pickedTogether}"
                             // A video longer than one Moment posts as several, one after another (contract v3.11).
                             state.videoParts > 1 -> "Post as ${state.videoParts} Moments"
+                            state.isBusinessMode -> "Post as ${state.selectedBusiness?.name ?: "business"} · ${state.shownHours} hours"
                             // The Sky's "Share later": "Share at 6:40 pm · shows for 24 hours".
                             sharesAt != null -> SkyWords.shareAtButton(sharesAt, state.hours)
-                            state.isBusinessMode -> "Post as ${state.selectedBusiness?.name ?: "Business"} · ${state.hours}h"
                             else -> "Post · shows for ${if (state.hours == 1) "1 hour" else "${state.hours} hours"}"
                         },
                     onClick = onPost,
                     enabled =
                         !state.posting &&
-                            if (state.isBusinessMode) {
-                                state.selectedBusinessLocation != null && !state.businessCapReached
-                            } else {
-                                state.pin != null || unplaced
+                            when {
+                                state.isBusinessMode -> state.selectedBusinessLocation != null && !state.businessCapReached
+                                state.asBusiness -> false
+                                else -> state.pin != null || unplaced
                             },
                     modifier = Modifier.padding(horizontal = Spacing.s4).testTag("moments.post.submit"),
                 )
@@ -1162,8 +1169,9 @@ private fun BusinessMomentIdentitySection(
             state.businessCap?.let { cap ->
                 val tone = if (state.businessCapReached) PantopusColors.error else PantopusColors.business
                 Text(
-                    text = "${cap.used} of ${cap.limit} Business Moments today",
+                    text = businessCapLine(cap, Instant.now()),
                     fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = tone,
                     modifier = Modifier.padding(horizontal = Spacing.s1).testTag("moments.post.businessCap"),
@@ -1171,6 +1179,19 @@ private fun BusinessMomentIdentitySection(
             }
         }
     }
+}
+
+/** "1 of 2 Business Moments today", and once both are used, when the storefront can share the next one. */
+private fun businessCapLine(
+    cap: BusinessMomentDailyCapDto,
+    now: Instant,
+): String {
+    val used = "${cap.used} of ${cap.limit} Business Moments today"
+    if (cap.remaining > 0) return used
+    val next = cap.resetsAt?.let { runCatching { OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()) }.getOrNull() }
+    if (next == null || !next.toInstant().isAfter(now)) return "$used. You can share another later."
+    val day = if (next.toLocalDate() == now.atZone(next.zone).toLocalDate()) "" else " tomorrow"
+    return "$used. You can share another$day at ${next.format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))}."
 }
 
 /** Wave B: Attach up to one verified action chip (Message, Catalog item, Plan, Pay link, Booking). */
@@ -1268,7 +1289,7 @@ private fun BusinessOptionChip(
                 .clip(RoundedCornerShape(Radii.pill))
                 .background(bg)
                 .border(1.dp, border, RoundedCornerShape(Radii.pill))
-                .clickable(role = Role.RadioButton, onClick = onClick)
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 7.dp)
                 .testTag(tag),
     )

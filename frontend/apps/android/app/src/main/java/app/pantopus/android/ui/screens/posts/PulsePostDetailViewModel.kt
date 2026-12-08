@@ -21,6 +21,7 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.api.net.refusesStoredCopy
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.pennames.PenNameRefusal
+import app.pantopus.android.data.posts.BusinessReplyRules
 import app.pantopus.android.data.posts.MatchedBusinessesRepository
 import app.pantopus.android.data.posts.PostsRepository
 import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
@@ -127,13 +128,6 @@ sealed interface PulsePostDetailUiState {
 /** `postAs` for a reply under the person's made-up name. */
 private const val PEN_NAME_POST_AS = "pen_name"
 private const val BUSINESS_POST_AS = "business"
-private const val BUSINESS_REPLY_MAX_CHARS = 600
-private val EXTERNAL_URL_REGEX =
-    Regex(
-        """(?i)\b(?:https?://|www\.)\S+|""" +
-            """\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.""" +
-            """(?:com|org|net|io|co|biz|info|me|app|dev|ai|shop|store|us|ca|uk|gg|ly|to)\b""",
-    )
 
 internal const val POST_REPORT_SUBMITTED_TOAST = "Report submitted"
 internal const val ASK_KEPT_OPEN_TOAST = "Kept open for 7 more days."
@@ -453,6 +447,11 @@ class PulsePostDetailViewModel
             _toastAction.value = null
         }
 
+        /** Something a tap here asked for couldn't be done (a business's "Message" chip). */
+        fun showProblem(message: String) {
+            _toastMessage.value = message
+        }
+
         /**
          * The quoted post's page opens from its card: its copy goes in the store first (Instant Screens), as a feed card
          * tapped does.
@@ -619,7 +618,11 @@ class PulsePostDetailViewModel
         fun deleteComment(commentId: String) {
             viewModelScope.launch {
                 when (repo.deleteComment(postId, commentId)) {
-                    is NetworkResult.Success -> fetch(force = true)
+                    is NetworkResult.Success -> {
+                        fetch(force = true)
+                        // A business's reply taken away may be written again.
+                        if (_businessReplyOptions.value.isNotEmpty()) loadBusinessReplyOptions()
+                    }
                     is NetworkResult.Failure -> _toastMessage.value = "Couldn't delete the comment"
                 }
             }
@@ -844,7 +847,7 @@ class PulsePostDetailViewModel
             selectedBizId: String?,
         ): PostCommentRequest? {
             if (selectedBizId != null) {
-                val invalid = validateBusinessReplyBody(body)
+                val invalid = BusinessReplyRules.problem(body)
                 if (invalid != null) {
                     _toastMessage.value = invalid
                     return null
@@ -874,15 +877,6 @@ class PulsePostDetailViewModel
                     attachment = attachment,
                 )
         }
-
-        private fun validateBusinessReplyBody(body: String): String? =
-            when {
-                body.length > BUSINESS_REPLY_MAX_CHARS ->
-                    "Business replies can be up to $BUSINESS_REPLY_MAX_CHARS characters."
-                EXTERNAL_URL_REGEX.containsMatchIn(body) ->
-                    "Use an attached Pantopus action instead of external links."
-                else -> null
-            }
 
         // MARK: - Internal helpers
 
@@ -1078,10 +1072,6 @@ class PulsePostDetailViewModel
                 comment.identityContextType == "business" ||
                     comment.author?.kind == "business" ||
                     comment.author?.accountType == "business"
-            val isVerifiedBusiness = isBusinessComment && (comment.author?.verified == true || comment.identityContextType == "business")
-            val businessTarget =
-                comment.author?.username?.takeIf { it.isNotBlank() }
-                    ?: comment.author?.id?.takeIf { it.isNotBlank() }
             return PostCommentRow(
                 id = comment.id,
                 authorName = comment.author?.displayName ?: "Pantopus user",
@@ -1096,8 +1086,8 @@ class PulsePostDetailViewModel
                 isOwn = comment.canDelete || (comment.userId != null && comment.userId == signedInUserId),
                 isMadeUp = comment.isMadeUp,
                 isMadeUpByYou = comment.isMadeUp && (comment.viewerIsAuthor == true || comment.author?.isYou == true),
-                isVerifiedBusiness = isVerifiedBusiness,
-                businessAuthorTarget = businessTarget,
+                isVerifiedBusiness = isBusinessComment && comment.author?.verified == true,
+                businessPageId = comment.author?.id?.takeIf { isBusinessComment && it.isNotBlank() },
                 businessAttachment = comment.attachment,
             )
         }
