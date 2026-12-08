@@ -105,4 +105,23 @@ async function quoteDeclined(quote) {
   });
 }
 
-module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined };
+/**
+ * An accepted quote's visit isn't on the calendar and nothing took its time: it couldn't be put there (`unavailable`), or
+ * the time had passed when the quote was accepted (`past`). The people who run the business's bookings hear, once.
+ */
+async function visitNotBooked(quote, reason) {
+  const { DateTime } = require('luxon');
+  const { businessTimeZone } = require('../businessMoney/shared');
+  const zone = require('./quoteCards').zoneOf({ time_zone: await businessTimeZone(quote.business_user_id) });
+  const when = DateTime.fromISO(quote.start_at, { zone }).setLocale('en-US').toFormat("ccc, LLL d 'at' h:mm a").replace(/[  ]/g, ' ');
+  const name = await customerName(quote);
+  await tellTeam(quote, {
+    type: 'quote_visit_not_booked',
+    title: reason === 'past' ? `Pick another time with ${name}` : `Add ${name}'s visit to your calendar`,
+    body: reason === 'past' ? `They accepted your quote, but ${when} had already passed.`
+      : `They accepted your quote for ${when}, but it couldn't be put on your calendar.`,
+    permissions: [require('../scheduling/schedulingShared').bookingsPermission()],
+  });
+}
+
+module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked };

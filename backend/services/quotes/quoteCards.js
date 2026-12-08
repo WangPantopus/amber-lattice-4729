@@ -132,7 +132,8 @@ function wordsFor(row, role, state, zone) {
   // Taken back before it was accepted, or the job called off after.
   if (state === 'withdrawn') return { label: quote.accepted_at ? 'Cancelled' : 'Withdrawn', detail: null };
   if (state === 'declined') return { label: 'Declined', detail: role === 'business' ? quote.decline_reason || null : null };
-  if (state === 'done') return { label: row.balance?.paid_at || row.deposit?.paid_at ? 'Paid' : 'Done', detail: null };
+  // "Paid" while the business holds money for it: a payment given back in full leaves its invoice void.
+  if (state === 'done') return { label: row.balance?.status === 'paid' || row.deposit?.status === 'paid' ? 'Paid' : 'Done', detail: null };
   if (state !== 'accepted') return { label: 'Quote', detail: null };
   const deposit = depositStateOf(row, state);
   if (balanceStateOf(row, state) === 'billed') {

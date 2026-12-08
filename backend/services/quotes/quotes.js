@@ -38,6 +38,9 @@ const MIN_TOTAL_CENTS = 100;
 const MAX_TOTAL_CENTS = 2_500_000;
 const GOOD_FOR_DAYS = 14;
 const MAX_GOOD_FOR_DAYS = 90;
+const MAX_START_AHEAD_DAYS = 365;
+// A visit that couldn't be tried (a read or a write failed) is tried again after these waits, then the team is told.
+const VISIT_RETRY_MS = [2000, 8000];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
 // A deposit whose payment began while the quote was good may finish a little after.
@@ -242,6 +245,10 @@ async function checkedQuote(businessId, body) {
   if (wrongDeposit) throw fail(422, 'VALIDATION', wrongDeposit, { field: 'deposit_cents' });
   if (body.duration_min && !body.start_at) throw fail(422, 'VALIDATION', 'Choose when it starts.', { field: 'start_at' });
   if (body.start_at && new Date(body.start_at) <= new Date()) throw fail(422, 'VALIDATION', 'Choose a time that hasn\'t passed.', { field: 'start_at' });
+  // A deposit is paid out after the job's time, and an accepted quote's time can't be changed: a wrong year would hold it.
+  if (body.start_at && new Date(body.start_at).getTime() > Date.now() + MAX_START_AHEAD_DAYS * 24 * 60 * 60 * 1000) {
+    throw fail(422, 'VALIDATION', 'Choose a time within the next year.', { field: 'start_at' });
+  }
   const zone = await businessZone(businessId);
   const startAt = body.start_at ? new Date(body.start_at).toISOString() : null;
   const until = goodUntil(body.expires_at, zone);
@@ -539,13 +546,26 @@ const bookings = () => require('../scheduling/bookingService');
 
 /**
  * The time an accepted quote names, on the business's calendar; nothing while online booking is off. Whether it fits
- * changes nothing about the quote: the team is told to pick another time. Never throws.
+ * changes nothing about the quote: the team is told to pick another time. One that couldn't be put there for another
+ * reason (it couldn't be tried, even again; or the time had passed) is told to the team too. Never throws.
  */
 async function bookVisit(quote) {
   try {
     if (!quote.start_at || quote.booking_id || quote.status !== 'accepted') return;
-    const { booking_id: bookingId } = await require('../scheduling/quoteVisits').bookQuoteVisit(quote);
-    if (!bookingId) return;
+    const { bookQuoteVisit } = require('../scheduling/quoteVisits');
+    let visit = await bookQuoteVisit(quote);
+    for (const wait of VISIT_RETRY_MS) {
+      if (visit.reason !== 'unavailable') break;
+      await new Promise((resolve) => { setTimeout(resolve, wait); });
+      // Called off meanwhile: nothing to book.
+      if ((await readQuote(quote.id))?.status !== 'accepted') return;
+      visit = await bookQuoteVisit(quote);
+    }
+    const bookingId = visit.booking_id;
+    if (!bookingId) {
+      if (['unavailable', 'past'].includes(visit.reason)) await quoteNotices.visitNotBooked(quote, visit.reason);
+      return;
+    }
     const { data, error } = await supabaseAdmin.from('BusinessQuote').update({ booking_id: bookingId, updated_at: new Date().toISOString() })
       .eq('id', quote.id).in('status', ['accepted', 'done']).select('id');
     if (error) throw error;
@@ -753,7 +773,7 @@ async function bill({ businessId, quoteId, actorId, body }) {
   if (!['accepted', 'done'].includes(quote.status)) throw closedError(quote.status, quoteId, 'business');
   if (row.balance) {
     // The same request again (its answer was lost, or the server died sending it) is the same bill, paid since or not.
-    if (same(String(row.balance.id).replaceAll('-', ''), invoiceSending.requestInvoiceId(businessId, actorId, body.client_request_id))) {
+    if (invoiceSending.isRequestInvoice(row.balance.id, businessId, actorId, body.client_request_id)) {
       const sent = UNPAID.includes(row.balance.status) ? await invoicePayments.readInvoice(row.balance.id) : null;
       if (sent) invoiceSending.deliverAgain(sent);
       return { invoiceId: row.balance.id, made: false };

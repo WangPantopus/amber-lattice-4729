@@ -214,6 +214,20 @@ function requestInvoiceId(businessId, userId, clientRequestId) {
 }
 
 /**
+ * Whether this request made `invoiceId`: under its first id, or (a quote's bill, sendInvoice) under the id that follows
+ * one whose invoice was voided.
+ */
+function isRequestInvoice(invoiceId, businessId, userId, clientRequestId) {
+  const wanted = String(invoiceId || '').replaceAll('-', '').toLowerCase();
+  let id = requestInvoiceId(businessId, userId, clientRequestId);
+  for (let step = 0; step < 16; step += 1) {
+    if (id === wanted) return true;
+    id = requestInvoiceId(businessId, userId, id);
+  }
+  return false;
+}
+
+/**
  * Sends a named invoice. The caller has checked that the actor may (finance.manage). Answers { invoice, made }: made is
  * false when a retry with the same clientRequestId found the first one. Throws a refusal (statusCode, code, message).
  *
@@ -346,5 +360,5 @@ async function sendInvoice({
 
 module.exports = {
   MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT, knownInvoiceRecipients, subtotalOf, checkedTipsAndTax,
-  feeEstimate, mayBeSentTo, readRecipient, requestInvoiceId, deliverAgain, sendInvoice,
+  feeEstimate, mayBeSentTo, readRecipient, requestInvoiceId, isRequestInvoice, deliverAgain, sendInvoice,
 };
