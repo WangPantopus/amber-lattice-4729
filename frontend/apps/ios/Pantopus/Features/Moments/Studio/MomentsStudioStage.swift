@@ -22,6 +22,8 @@ struct MomentsStudioStage: View {
     let model: MomentsComposerModel
     let onPosted: () -> Void
     @State private var showsDrawer = false
+    /// The business picked in the drawer, until the drawer has closed.
+    @State private var pickedBusiness: String?
     @FocusState private var writing: Bool
     /// This account was told once why a Moment at home shows only its area (`MomentsStudioBar`).
     @AppStorage private var homeAreaExplained: Bool
@@ -154,8 +156,8 @@ struct MomentsStudioStage: View {
             .ignoresSafeArea()
         }
         .studioItemsOnTop(model: model, stamps: stamps, picture: stampPicture, room: room)
-        .sheet(isPresented: $showsDrawer) {
-            MomentsStudioDrawer(model: model) { showsDrawer = false }
+        .sheet(isPresented: $showsDrawer, onDismiss: handToBusiness) {
+            MomentsStudioDrawer(model: model, onBusiness: pickBusiness) { showsDrawer = false }
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
@@ -245,6 +247,18 @@ struct MomentsStudioStage: View {
 
     private var stampPicture: CGSize? {
         model.studioStampPicture
+    }
+
+    private func pickBusiness(_ id: String) {
+        pickedBusiness = id
+        showsDrawer = false
+    }
+
+    /// "As Wave B Cafe": the same draft goes to today's Post sheet, which makes a business's Moment (`MomentsComposerChoice`).
+    private func handToBusiness() {
+        guard let business = pickedBusiness else { return }
+        pickedBusiness = nil
+        Task { await model.selectBusiness(business) }
     }
 
     private func openDrawer() {

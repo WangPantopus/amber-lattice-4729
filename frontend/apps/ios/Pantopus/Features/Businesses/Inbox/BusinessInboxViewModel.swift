@@ -22,6 +22,11 @@ public final class BusinessInboxViewModel {
     public private(set) var isLoadingMore = false
     public private(set) var isRefreshingRooms = false
     public private(set) var refreshFailure: String?
+    /// Wave B: business reply metadata for the Mentions section.
+    public private(set) var weeklyReplies: BusinessReplyWeeklyQuotaDTO?
+    public private(set) var canReplyAsBusiness = false
+    public private(set) var verificationRequired = false
+    public private(set) var attachmentChoices: BusinessReplyAttachmentChoicesDTO?
     public var canLoadMore: Bool {
         roomsResponse?.hasMore == true && roomsResponse?.nextCursor != nil
     }
@@ -41,6 +46,8 @@ public final class BusinessInboxViewModel {
     private var socketTasks: [Task<Void, Never>] = []
     private var refreshTask: Task<Void, Never>?
     private var needsRefresh = false
+    /// The business reply being sent, kept for a second try with the same id.
+    private var pendingReply: (postId: String, body: PostCommentRequest)?
 
     public convenience init(businessId: String) {
         self.init(businessId: businessId, client: .shared)
@@ -245,6 +252,10 @@ public final class BusinessInboxViewModel {
             )
             guard generation == mentionsGeneration, session == AuthManager.shared.requestSessionGeneration,
                   !Task.isCancelled else { return }
+            weeklyReplies = response.weeklyReplies
+            canReplyAsBusiness = response.canReplyAsBusiness
+            verificationRequired = response.verificationRequired
+            attachmentChoices = response.attachmentChoices
             let mentions = response.posts.map(Self.project(post:))
             let next: BusinessInboxSectionState = mentions.isEmpty ? .empty : .loadedMentions(mentions)
             apply(next, for: .mentions)
@@ -316,9 +327,13 @@ public final class BusinessInboxViewModel {
                 ?? MadeUpUsername.chosen(post.creator?.username)
                 ?? "Someone",
             avatarURL: post.creator?.profilePictureUrl.flatMap(URL.init(string:)),
-            body: nonEmpty(post.title) ?? post.content ?? "",
+            // The title and the question under it: what a reply answers.
+            body: [post.title, post.content].compactMap(nonEmpty).joined(separator: "\n"),
             timeAgo: relativeTime(post.createdAt),
-            engagement: parts.joined(separator: " · ")
+            engagement: parts.joined(separator: " · "),
+            replyBasis: post.replyBasis,
+            alreadyReplied: post.alreadyReplied,
+            canReply: post.canReply
         )
     }
 
@@ -371,5 +386,43 @@ extension BusinessInboxViewModel {
     private var savedScope: String? {
         guard client === APIClient.shared, case let .signedIn(user) = AuthManager.shared.state else { return nil }
         return ChatLocalStore.scope(server: client.apiBaseURL.absoluteString, account: user.id)
+    }
+
+    /// Wave B: sends a verified business reply to a matched Pulse post directly from Business Inbox Mentions.
+    public func submitBusinessReply(
+        postId: String,
+        text: String,
+        attachment: BusinessReplyAttachmentRequest?
+    ) async -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Write a reply first." }
+        if trimmed.count > 600 { return "Replies can be up to 600 characters." }
+        if PulsePostDetailViewModel.containsExternalURL(trimmed) {
+            return PulsePostDetailViewModel.noLinksMessage
+        }
+        // One id for this reply: sent again after a lost answer, it isn't posted twice.
+        if pendingReply?.postId != postId || pendingReply?.body.comment != trimmed || pendingReply?.body.attachment != attachment {
+            pendingReply = (postId, PostCommentRequest(
+                comment: trimmed,
+                clientRequestId: UUID().uuidString,
+                postAs: "business",
+                businessId: businessId,
+                attachment: attachment
+            ))
+        }
+        guard let pendingReply else { return nil }
+        do {
+            _ = try await client.request(
+                PostsEndpoints.createComment(id: postId, body: pendingReply.body),
+                as: PostCommentCreateResponse.self
+            )
+            self.pendingReply = nil
+            // The post's page kept from before doesn't have this reply.
+            ScreenStore.store(for: client).markStale(topics: [ScreenTopic.post(postId)])
+            await fetchMentions()
+            return nil
+        } catch {
+            return PulsePostDetailViewModel.refusal(in: error) ?? "Couldn't send reply. Try again."
+        }
     }
 }

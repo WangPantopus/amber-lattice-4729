@@ -82,7 +82,7 @@ struct ReinventedPostWindowColumn: View {
                 MomentAvatar(author: author, size: 28)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(model.isMine ? "Your Moment" : model.ring?.author.name ?? "")
+                Text(model.isMine && model.ring?.author.kind != .business ? "Your Moment" : model.ring?.author.name ?? "")
                     .pulseFont(sized: 15, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
                     .lineLimit(1)

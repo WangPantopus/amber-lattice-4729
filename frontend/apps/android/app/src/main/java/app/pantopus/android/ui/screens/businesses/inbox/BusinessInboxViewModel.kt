@@ -9,10 +9,14 @@ import app.pantopus.android.core.identity.MadeUpUsername
 import app.pantopus.android.data.api.models.businessinbox.BusinessInboxRoomDto
 import app.pantopus.android.data.api.models.businessinbox.BusinessInboxRoomsResponse
 import app.pantopus.android.data.api.models.businessinbox.BusinessMatchedPostDto
+import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentRequest
+import app.pantopus.android.data.api.models.posts.PostCommentRequest
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.refusesStoredCopy
 import app.pantopus.android.data.businessinbox.BusinessInboxRepository
+import app.pantopus.android.data.posts.BusinessReplyRules
+import app.pantopus.android.data.posts.PostsRepository
 import app.pantopus.android.data.realtime.SocketManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -41,6 +45,7 @@ class BusinessInboxViewModel
     @Inject
     constructor(
         private val repository: BusinessInboxRepository,
+        private val postsRepository: PostsRepository,
         private val socket: SocketManager,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
@@ -58,6 +63,64 @@ class BusinessInboxViewModel
         /** `totalUnread` from the chat route — renders in the header title. */
         private val _totalUnread = MutableStateFlow(0)
         val totalUnread: StateFlow<Int> = _totalUnread.asStateFlow()
+
+        /** Wave B: inline reply submission state from Business Inbox -> Mentions. */
+        private val _replySending = MutableStateFlow(false)
+        val replySending: StateFlow<Boolean> = _replySending.asStateFlow()
+
+        private val _replyNotice = MutableStateFlow<String?>(null)
+        val replyNotice: StateFlow<String?> = _replyNotice.asStateFlow()
+
+        /** Why the reply in the open sheet couldn't be posted; what was written stays in the sheet. */
+        private val _replyProblem = MutableStateFlow<String?>(null)
+        val replyProblem: StateFlow<String?> = _replyProblem.asStateFlow()
+
+        /** The reply being posted and its post: the same words sent again are the same reply, never a second one. */
+        private var pendingReply: Pair<String, PostCommentRequest>? = null
+
+        fun consumeReplyNotice() {
+            _replyNotice.value = null
+        }
+
+        fun clearReplyProblem() {
+            _replyProblem.value = null
+        }
+
+        fun submitBusinessReply(
+            postId: String,
+            text: String,
+            attachment: BusinessReplyAttachmentRequest?,
+            onSuccess: () -> Unit,
+        ) {
+            val words = text.trim()
+            if (words.isEmpty() || _replySending.value) return
+            _replyProblem.value = BusinessReplyRules.problem(words)
+            if (_replyProblem.value != null) return
+            val request =
+                pendingReply?.takeIf { it.first == postId && it.second.comment == words && it.second.attachment == attachment }?.second
+                    ?: PostCommentRequest(
+                        comment = words,
+                        clientRequestId = java.util.UUID.randomUUID().toString(),
+                        postAs = "business",
+                        businessId = businessId,
+                        attachment = attachment,
+                    )
+            pendingReply = postId to request
+            _replySending.value = true
+            viewModelScope.launch {
+                when (val result = postsRepository.createComment(postId, request)) {
+                    is NetworkResult.Success -> {
+                        pendingReply = null
+                        _replyNotice.value = "Reply posted."
+                        onSuccess()
+                    }
+                    is NetworkResult.Failure -> _replyProblem.value = message(result.error, "Couldn't post your reply. Try again.")
+                }
+                _replySending.value = false
+                // The row's state and the week's count, also when a teammate's reply or the cap refused this one.
+                refresh()
+            }
+        }
 
         /** Per-section cache so flipping back doesn't re-blank the list. */
         private var messagesState: BusinessInboxUiState? = null
@@ -266,10 +329,17 @@ class BusinessInboxViewModel
                 is NetworkResult.Success -> {
                     val mentions = result.data.posts.map { projectMention(it) }
                     apply(
-                        if (mentions.isEmpty()) {
+                        // With no posts, the prompt to verify still shows.
+                        if (mentions.isEmpty() && !result.data.verificationRequired) {
                             BusinessInboxUiState.Empty
                         } else {
-                            BusinessInboxUiState.LoadedMentions(mentions)
+                            BusinessInboxUiState.LoadedMentions(
+                                mentions = mentions,
+                                weeklyReplies = result.data.weeklyReplies,
+                                canReplyAsBusiness = result.data.canReplyAsBusiness,
+                                verificationRequired = result.data.verificationRequired,
+                                attachmentChoices = result.data.attachmentChoices,
+                            )
                         },
                         BusinessInboxSection.Mentions,
                     )
@@ -348,9 +418,13 @@ class BusinessInboxViewModel
                             ?: MadeUpUsername.chosen(dto.creator?.username)
                             ?: "Someone",
                     avatarUrl = dto.creator?.profilePictureUrl,
-                    body = dto.title?.takeIf { it.isNotEmpty() } ?: dto.content.orEmpty(),
+                    title = dto.title?.trim().orEmpty(),
+                    body = dto.content?.trim().orEmpty(),
                     timeAgo = relativeTime(dto.createdAt),
                     engagement = parts.joinToString(" · "),
+                    replyBasis = dto.replyBasis,
+                    alreadyReplied = dto.alreadyReplied,
+                    canReply = dto.canReply,
                 )
             }
 

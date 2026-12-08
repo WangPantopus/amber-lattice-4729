@@ -21,15 +21,21 @@ const validate = require('../middleware/validate');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
 const availabilityService = require('../services/scheduling/availabilityService');
+const { customerAddress, describeBookings, forTeam, withoutAddress } = require('../services/scheduling/bookingPlace');
+const { moneyFor, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
+const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
 const { hostBookingLink } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
+const invoicePayments = require('../services/businessMoney/invoicePayments');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
-const { resolveOwner, assertCanManageOwner, ownerColumns, normalizeEmail, generateToken, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
+const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
+const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
+const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
 
 router.use(verifyToken);
@@ -62,67 +68,6 @@ async function ensureDefaultSchedule(userId) {
     .from('AvailabilityRule')
     .insert([1, 2, 3, 4, 5].map((wd) => ({ schedule_id: sched.id, weekday: wd, start_time: '09:00:00', end_time: '17:00:00' })));
   return sched.id;
-}
-
-// Find an owner's booking page. (owner_type, owner_id) is indexed but NOT
-// unique (see migration 159 — only lower(slug) is unique), so an owner can
-// accidentally accumulate duplicate rows; order + limit(1) keeps a plain
-// maybeSingle() from erroring on "multiple rows returned" and deterministically
-// returns the oldest page.
-async function findPage(ownerType, ownerId) {
-  const { data, error } = await supabaseAdmin
-    .from('BookingPage')
-    .select('*')
-    .eq('owner_type', ownerType)
-    .eq('owner_id', ownerId)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw error;
-  return data;
-}
-
-// Get-or-create the booking page for an owner. Guarantees a non-null page or
-// throws — every caller dereferences page.id, so a silent null here surfaces
-// as an opaque "Cannot read properties of null" 500 (the original bug). The
-// auto-create races with itself (the iOS client GETs then immediately PUTs the
-// page): if the insert loses a slug-unique race we re-read the now-existing row
-// instead of returning null, and any non-collision insert error is surfaced
-// loudly rather than swallowed.
-async function ensurePage({ ownerType, ownerId, oc }, userId) {
-  const existing = await findPage(ownerType, ownerId);
-  if (existing) return existing;
-
-  const baseSlug = `${ownerType}-${String(ownerId).slice(0, 8)}`;
-  const insertPage = (slug) => supabaseAdmin
-    .from('BookingPage')
-    .insert({ ...oc, slug, is_live: false, created_by: userId })
-    .select('*')
-    .single();
-
-  const first = await insertPage(baseSlug);
-  if (!first.error) return first.data;
-  if (!uniqueViolation(first.error)) throw first.error; // transient/structural — don't mask it
-
-  // Unique violation: either this owner's page was created concurrently
-  // (re-read it) or the auto base slug collides with another owner's page
-  // (retry once with a unique suffix).
-  const raced = await findPage(ownerType, ownerId);
-  if (raced) return raced;
-
-  // Random (not time-based) suffix so two requests retrying in the same
-  // millisecond don't regenerate the same slug — matches the slug-reset idiom.
-  const retry = await insertPage(`${baseSlug}-${Math.random().toString(36).slice(2, 10)}`);
-  if (!retry.error) return retry.data;
-  if (!uniqueViolation(retry.error)) throw retry.error;
-
-  const racedAgain = await findPage(ownerType, ownerId);
-  if (racedAgain) return racedAgain;
-  throw retry.error; // give up loudly rather than returning null
-}
-
-function uniqueViolation(error) {
-  return error && (error.code === '23505' || /duplicate key|unique/i.test(error.message || ''));
 }
 
 // ============================================================
@@ -256,7 +201,8 @@ router.get('/event-types', withOwner('view'), asyncHandler(async (req, res) => {
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true });
   if (error) throw error;
-  const eventTypes = data || [];
+  // Not the business's own kind for a quote's visits: nobody books or edits it.
+  const eventTypes = (data || []).filter((et) => ownerType !== 'business' || !isVisitType(et));
   // Hosts pill on list rows ("N hosts", design event-types-frames.jsx EventRow):
   // one aggregate fetch across the whole page so clients never need an N+1.
   if (eventTypes.length) {
@@ -308,11 +254,13 @@ const eventTypeSchema = Joi.object({
   allow_invitee_cancel: Joi.boolean().default(true),
   allow_invitee_reschedule: Joi.boolean().default(true),
   schedule_id: Joi.string().uuid().allow(null),
+  // A business's: where its open times come from (no default here: the database's, hybrid).
+  availability_source: Joi.string().valid('hybrid', 'business_hours', 'staff_schedules'),
   is_active: Joi.boolean().default(true),
   sort_order: Joi.number().integer().default(0),
 });
 
-router.post('/event-types', withOwner('edit'), validate(eventTypeSchema), asyncHandler(async (req, res) => {
+router.post('/event-types', withOwner('catalog'), validate(eventTypeSchema), asyncHandler(async (req, res) => {
   const { ownerType, oc } = req.scheduling;
   const page = await ensurePage(req.scheduling, req.user.id);
   const body = { ...req.body };
@@ -337,14 +285,15 @@ router.post('/event-types', withOwner('edit'), validate(eventTypeSchema), asyncH
   res.status(201).json({ eventType: data });
 }));
 
-async function loadOwnedEventType(req) {
+// One access check per request: a route that changes the event type asks for that level here.
+async function loadOwnedEventType(req, level = 'view') {
   const { data } = await supabaseAdmin.from('EventType').select('*').eq('id', req.params.id).maybeSingle();
   if (!data) {
     const err = new Error('Event type not found.');
     err.statusCode = 404;
     throw err;
   }
-  await assertCanManageOwner(data.owner_type, data.owner_id, req.user.id, 'view');
+  await assertCanManageOwner(data.owner_type, data.owner_id, req.user.id, level);
   return data;
 }
 
@@ -393,16 +342,18 @@ const eventTypePatchSchema = Joi.object({
   allow_invitee_cancel: Joi.boolean(),
   allow_invitee_reschedule: Joi.boolean(),
   schedule_id: Joi.string().uuid().allow(null),
+  availability_source: Joi.string().valid('hybrid', 'business_hours', 'staff_schedules'),
   is_active: Joi.boolean(),
   sort_order: Joi.number().integer(),
 }).min(1);
 
 router.put('/event-types/:id', validate(eventTypePatchSchema), asyncHandler(async (req, res) => {
-  const et = await loadOwnedEventType(req);
-  await assertCanManageOwner(et.owner_type, et.owner_id, req.user.id, 'edit');
+  const et = await loadOwnedEventType(req, 'catalog');
   const body = { ...req.body };
   delete body.owner_type;
   delete body.owner_id;
+  // What books a service takes its name, words and price from the service, edited in the catalog (serviceBooking.js).
+  if (et.catalog_item_id) for (const field of ['name', 'description', 'price_cents', 'currency']) delete body[field];
   if (body.durations && body.default_duration && !body.durations.includes(body.default_duration)) {
     body.durations.unshift(body.default_duration);
   }
@@ -418,8 +369,7 @@ router.put('/event-types/:id', validate(eventTypePatchSchema), asyncHandler(asyn
 }));
 
 router.delete('/event-types/:id', asyncHandler(async (req, res) => {
-  const et = await loadOwnedEventType(req);
-  await assertCanManageOwner(et.owner_type, et.owner_id, req.user.id, 'edit');
+  const et = await loadOwnedEventType(req, 'catalog');
   // Refuse to hard-delete if ANY booking references this event type: Booking_event_type_id_fkey
   // is ON DELETE CASCADE, so deleting would silently destroy past/paid booking history. Deactivate
   // (is_active=false) instead to retire it while preserving the record.
@@ -470,8 +420,7 @@ async function invalidAssignees(et, subjectIds) {
 }
 
 router.put('/event-types/:id/assignees', validate(assigneesSchema), asyncHandler(async (req, res) => {
-  const et = await loadOwnedEventType(req);
-  await assertCanManageOwner(et.owner_type, et.owner_id, req.user.id, 'edit');
+  const et = await loadOwnedEventType(req, 'catalog');
   // Every assignee must be a member of this owner (active home occupant / business team member / the owner).
   const invalid = await invalidAssignees(et, req.body.assignees.map((a) => a.subject_id));
   if (invalid.length) {
@@ -498,8 +447,7 @@ const questionsSchema = Joi.object({
 });
 
 router.put('/event-types/:id/questions', validate(questionsSchema), asyncHandler(async (req, res) => {
-  const et = await loadOwnedEventType(req);
-  await assertCanManageOwner(et.owner_type, et.owner_id, req.user.id, 'edit');
+  const et = await loadOwnedEventType(req, 'catalog');
   await supabaseAdmin.from('EventTypeQuestion').delete().eq('event_type_id', et.id);
   const rows = req.body.questions.map((q, i) => ({ ...q, options: q.options || [], event_type_id: et.id, sort_order: q.sort_order || i }));
   const { data, error } = await supabaseAdmin.from('EventTypeQuestion').insert(rows).select('*');
@@ -696,9 +644,15 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
     q = q.lte('start_at', req.query.to);
   }
   if (req.query.q) q = q.ilike('invitee_name', `%${String(req.query.q).slice(0, 200).replace(/[%_]/g, '')}%`);
-  const { data, error } = await q.limit(200);
+  const [{ data, error }, runsBookings] = await Promise.all([
+    q.limit(200),
+    ownerType === 'business' ? canManageOwner('business', ownerId, req.user.id, 'edit') : false,
+  ]);
   if (error) throw error;
-  res.json({ bookings: data || [] });
+  const bookings = await forTeam(data || [], req.user.id, runsBookings);
+  if (ownerType !== 'business' || !schedulingOn()) return res.json({ bookings });
+  const [money, described] = await Promise.all([moneyFor(bookings, 'business'), describeBookings(bookings, { viewer: 'business' })]);
+  res.json({ bookings: bookings.map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id) })) });
 }));
 
 // Stats card for the Scheduling Hub / Summary Card. Registered BEFORE /bookings/:id so 'summary'
@@ -708,14 +662,15 @@ router.get('/bookings/summary', withOwner('view'), asyncHandler(async (req, res)
   res.json(summary);
 }));
 
-async function loadOwnedBooking(req) {
+// One access check per request: a route that changes the booking asks for 'edit' here.
+async function loadOwnedBooking(req, level = 'view') {
   const { data } = await supabaseAdmin.from('Booking').select('*').eq('id', req.params.id).maybeSingle();
   if (!data) {
     const err = new Error('Booking not found.');
     err.statusCode = 404;
     throw err;
   }
-  await assertCanManageOwner(data.owner_type, data.owner_id, req.user.id, 'view');
+  await assertCanManageOwner(data.owner_type, data.owner_id, req.user.id, level);
   return data;
 }
 
@@ -762,12 +717,47 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
       },
     });
   }
-  const [{ data: attendees }, { data: et }] = await Promise.all([
+  const business = booking.owner_type === 'business' && schedulingOn();
+  const changing = booking.owner_type === 'business' ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : Promise.resolve(false);
+  const seen = changing.then((canChange) => forTeam([booking], req.user.id, canChange));
+  const [{ data: attendees }, { data: et }, money, canChange, cancelling, canBill, [shown], described] = await Promise.all([
     supabaseAdmin.from('BookingAttendee').select('*').eq('booking_id', booking.id),
     supabaseAdmin.from('EventType').select('id, name, location_mode').eq('id', booking.event_type_id).maybeSingle(),
+    business ? moneyFor([booking], 'business') : null,
+    changing,
+    business ? cancelText(booking) : null,
+    business ? canManageOwner('business', booking.owner_id, req.user.id, 'finance.manage') : false,
+    seen,
+    business ? seen.then((rows) => describeBookings(rows, { viewer: 'business' })) : null,
   ]);
-  res.json({ booking, attendees: attendees || [], eventType: et || null });
+  const owed = money?.get(booking.id) || null;
+  const payLink = canBill ? await payLinkFor(booking, owed, et?.name) : null;
+  res.json({
+    booking: shown, attendees: attendees || [], eventType: et || null,
+    ...(business ? {
+      money: owed,
+      ...described.get(booking.id),
+      actions: { ...bookingActions(booking, canChange), collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
+      pay_link: payLink,
+      cancel_text: canChange ? cancelling : null,
+    } : {}),
+  });
 }));
+
+/** What this person can do with a business's booking now: a button each, or none. */
+function bookingActions(booking, canChange) {
+  const started = Date.parse(booking.start_at) <= Date.now();
+  const is = (...statuses) => canChange && statuses.includes(booking.status);
+  return {
+    approve: is('pending'),
+    decline: is('pending'),
+    cancel: is('confirmed') && !started,
+    reschedule: is('pending', 'confirmed') && !started,
+    reassign: is('pending', 'confirmed') && !started,
+    complete: is('confirmed') && started,
+    no_show: is('confirmed', 'completed') && started,
+  };
+}
 
 // Slot grid for the host Reschedule/Reassign sheet — composed availability excluding this booking.
 router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
@@ -779,11 +769,12 @@ router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
   const slots = await availabilityService.computeSlots({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    eventType: et,
+    eventType: bookingService.eventTypeFor(booking, et),
     from: req.query.from,
     to: req.query.to,
     viewerTimezone: req.query.tz || booking.invitee_timezone,
     excludeBookingId: booking.id,
+    hostUserId: booking.host_user_id,
   });
   res.json({ slots: slots.map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })) });
 }));
@@ -799,7 +790,14 @@ const manualBookingSchema = Joi.object({
   invitee_phone: Joi.string().max(40).allow('', null),
   invitee_timezone: Joi.string().max(64).allow('', null),
   intake_answers: Joi.object().unknown(true).default({}),
+  address: Joi.string().allow('', null), // the customer's, for a business's service done there
 });
+
+// A business's service as its own team books it for someone: confirmed at once, since nobody approves their own booking,
+// with nothing charged: its price is collected after the visit, as for one that is always paid then. A person's or a
+// Home's is booked as it always was.
+const bookedByHand = (eventType) => (eventType.owner_type === 'business' && schedulingOn()
+  ? { ...eventType, pay_when: 'visit', deposit_cents: 0, requires_approval: false } : eventType);
 
 router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
@@ -809,7 +807,7 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
   }
   try {
     const result = await bookingService.createBooking({
-      eventType: et,
+      eventType: bookedByHand(et),
       startIso: req.body.start_at,
       durationMin: req.body.duration_min,
       invitee: {
@@ -821,6 +819,7 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
       intakeAnswers: req.body.intake_answers,
       createdVia: 'manual',
       actorUserId: req.user.id,
+      address: customerAddress(et, req.body.address, { required: false }),
     });
     res.status(201).json(result);
   } catch (err) {
@@ -836,8 +835,7 @@ const actionSchema = Joi.object({
 }).unknown(true);
 
 async function lifecycleHandler(req, res, fn) {
-  const booking = await loadOwnedBooking(req);
-  await assertCanManageOwner(booking.owner_type, booking.owner_id, req.user.id, 'edit');
+  const booking = await loadOwnedBooking(req, 'edit');
   try {
     const updated = await fn(booking);
     res.json({ booking: updated });
@@ -851,6 +849,29 @@ router.post('/bookings/:id/approve', asyncHandler((req, res) => lifecycleHandler
 router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason))));
 router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host'))));
 router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id))));
+// What is left to pay for a business's booking, as an invoice to its guest (bookingMoney.collectBalance).
+const collectSchema = Joi.object({
+  extra_lines: Joi.array().max(20).items(Joi.object({
+    description: Joi.string().trim().max(255).required(), amount_cents: Joi.number().integer().positive().required(), quantity: Joi.number().integer().min(1).max(10000).default(1),
+  })),
+  tax_cents: Joi.number().integer().min(0),
+  tips_on: Joi.boolean(),
+  due_date: Joi.date().iso().allow(null),
+  client_request_id: Joi.string().uuid(), // accepted and not needed: a booking has one standing bill
+});
+router.post('/bookings/:id/collect-balance', requireSchedulingOn, validate(collectSchema), asyncHandler(async (req, res) => {
+  const booking = await loadOwnedBooking(req, 'finance.manage');
+  if (booking.owner_type !== 'business') return res.status(409).json({ error: 'NOTHING_TO_COLLECT', message: 'There is nothing left to collect for this booking.' });
+  try {
+    const { invoiceId, made } = await collectBalance({ booking, actorId: req.user.id, body: req.body });
+    const money = await moneyFor([{ ...booking, balance_invoice_id: invoiceId }], 'business');
+    res.status(made ? 201 : 200).json({ invoice_id: invoiceId, money: money.get(booking.id) || null });
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    throw err;
+  }
+}));
+router.post('/bookings/:id/complete', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.completeBooking(b.id))));
 router.post('/bookings/:id/no-show', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.markNoShow(b.id, req.user.id))));
 router.post('/bookings/:id/reassign', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.reassignBooking(b.id, req.user.id, req.body.host_user_id))));
 
@@ -1198,16 +1219,26 @@ router.get('/workflows', withOwner('view'), asyncHandler(async (req, res) => {
     .eq('owner_type', req.scheduling.ownerType).eq('owner_id', req.scheduling.ownerId).order('created_at', { ascending: false });
   res.json({ workflows: data || [] });
 }));
+// A workflow or package names only an event type of its own owner (none, or null to clear, is fine).
+async function ownEventType(eventTypeId, ownerType, ownerId) {
+  if (!eventTypeId) return true;
+  const { data, error } = await supabaseAdmin.from('EventType').select('owner_type, owner_id').eq('id', eventTypeId).maybeSingle();
+  if (error) throw error;
+  return !!data && data.owner_type === ownerType && String(data.owner_id).toLowerCase() === String(ownerId).toLowerCase();
+}
 router.post('/workflows', withOwner('edit'), validate(workflowSchema), asyncHandler(async (req, res) => {
   const body = { ...req.body }; delete body.owner_type; delete body.owner_id;
+  if (!(await ownEventType(body.event_type_id, req.scheduling.ownerType, req.scheduling.ownerId))) {
+    return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
+  }
   const { data, error } = await supabaseAdmin.from('SchedulingWorkflow').insert({ ...req.scheduling.oc, ...body }).select('*').single();
   if (error) throw error;
   res.status(201).json({ workflow: data });
 }));
-async function loadOwnedRow(req, table) {
+async function loadOwnedRow(req, table, level = 'edit') {
   const { data } = await supabaseAdmin.from(table).select('*').eq('id', req.params.id).maybeSingle();
   if (!data) { const e = new Error('Not found.'); e.statusCode = 404; throw e; }
-  await assertCanManageOwner(data.owner_type, data.owner_id, req.user.id, 'edit');
+  await assertCanManageOwner(data.owner_type, data.owner_id, req.user.id, level);
   return data;
 }
 // Partial-update schema. Deliberately NOT `workflowSchema.fork(...)`: fork only lifts
@@ -1227,6 +1258,9 @@ const workflowPatchSchema = Joi.object({
 router.put('/workflows/:id', validate(workflowPatchSchema), asyncHandler(async (req, res) => {
   const row = await loadOwnedRow(req, 'SchedulingWorkflow');
   const body = { ...req.body }; delete body.owner_type; delete body.owner_id;
+  if (!(await ownEventType(body.event_type_id, row.owner_type, row.owner_id))) {
+    return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
+  }
   const { data, error } = await supabaseAdmin.from('SchedulingWorkflow').update({ ...body, updated_at: new Date().toISOString() }).eq('id', row.id).select('*').single();
   if (error) throw error;
   res.json({ workflow: data });
@@ -1301,28 +1335,46 @@ router.get('/insights/team', withOwner('view'), asyncHandler(async (req, res) =>
 }));
 
 // ============================================================
-// INVOICES (reuse BusinessInvoice — business owner only)
+// INVOICES (reuse BusinessInvoice — business owner only). A business's team reads them with finance.view and sends
+// them with finance.manage, as on its Money screens.
 // ============================================================
-router.get('/invoices', withOwner('view'), asyncHandler(async (req, res) => {
+// What nobody reads from these routes: the pay-link's secret (the Money screens hand out its URL instead) and who is at
+// its checkout.
+function invoiceRow({ pay_link_token: _token, checkout_payer_id: _payer, checkout_hold_until: _hold, ...invoice }) {
+  return invoice;
+}
+// A quote's deposit (Wave C) is a step of accepting the quote: until it is paid it is no invoice, here as on the Money
+// screens. Announced like one, it would reach the customer as a bill beside the quote they are deciding on.
+const unpaidDeposit = (invoice) => invoice.quote_part === 'deposit' && !invoice.paid_at;
+router.get('/invoices', withOwner('finance.view'), asyncHandler(async (req, res) => {
   if (req.scheduling.ownerType !== 'business') return res.json({ invoices: [] });
   const { data } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('business_user_id', req.scheduling.ownerId).order('created_at', { ascending: false }).limit(200);
   // A check at a plan (Plans for the holidays B5) is on the plan's guest list, never an invoice here.
-  res.json({ invoices: (data || []).filter((invoice) => !invoice.plan_post_id) });
+  res.json({ invoices: (data || []).filter((invoice) => !invoice.plan_post_id && !unpaidDeposit(invoice)).map(invoiceRow) });
 }));
-router.get('/invoices/:id', withOwner('view'), asyncHandler(async (req, res) => {
+router.get('/invoices/:id', withOwner('finance.view'), asyncHandler(async (req, res) => {
   const { data } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
-  if (!data || data.business_user_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'NOT_FOUND' });
-  res.json({ invoice: data });
+  if (!data || data.business_user_id !== req.scheduling.ownerId || unpaidDeposit(data)) return res.status(404).json({ error: 'NOT_FOUND' });
+  res.json({ invoice: invoiceRow(data) });
 }));
 const invoiceSendSchema = Joi.object({
   owner_type: Joi.string().valid('user', 'home', 'business'),
   owner_id: Joi.string(),
   client_request_id: Joi.string().uuid(),
 });
-router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('edit'), asyncHandler(async (req, res) => {
+/** Why an invoice can't be announced to its customer again, or null: only one sent to them by name that they still owe. */
+function whyNotSendable(invoice) {
+  if (invoice.status === 'paid') return 'This invoice is already paid.';
+  if (invoice.status === 'void') return invoice.paid_at ? 'This invoice was refunded.' : 'This invoice was cancelled.';
+  if (invoicePayments.wayOf(invoice) !== 'invoice') return 'This one is paid from its link. Copy the link and share that instead.';
+  return ['sent', 'viewed', 'overdue'].includes(invoice.status) ? null : "This invoice can't be sent.";
+}
+router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('finance.manage'), asyncHandler(async (req, res) => {
   const { data: inv } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
   // A check at a plan (B5) is never sent as an invoice (it would deliver a bill to Mail).
-  if (!inv || inv.business_user_id !== req.scheduling.ownerId || inv.plan_post_id) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (!inv || inv.business_user_id !== req.scheduling.ownerId || inv.plan_post_id || unpaidDeposit(inv)) return res.status(404).json({ error: 'NOT_FOUND' });
+  const why = whyNotSendable(inv);
+  if (why) return res.status(409).json({ error: 'INVOICE_NOT_SENDABLE', message: why });
   // Same rule as creating the invoice: someone who has blocked the business
   // (or whom it has blocked) can't be sent it, and a failed check refuses.
   if (inv.recipient_user_id) {
@@ -1388,8 +1440,11 @@ router.get('/packages', withOwner('view'), asyncHandler(async (req, res) => {
   const rows = (data || []).map((pkg) => ({ ...pkg, sold_count: sold.get(pkg.id) || 0 }));
   res.json({ packages: rows });
 }));
-router.post('/packages', withOwner('edit'), validate(packageSchema), asyncHandler(async (req, res) => {
+router.post('/packages', withOwner('catalog'), validate(packageSchema), asyncHandler(async (req, res) => {
   const body = { ...req.body }; delete body.owner_type; delete body.owner_id; delete body.client_request_id;
+  if (!(await ownEventType(body.event_type_id, req.scheduling.ownerType, req.scheduling.ownerId))) {
+    return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
+  }
   // The same client_request_id maps to one package id (scoped to the owner and the sender), so a retry or a silent
   // re-send answers with the package the first attempt made; the primary key settles a race.
   const { ownerType, ownerId } = req.scheduling; const key = req.body.client_request_id;
@@ -1424,14 +1479,17 @@ const packagePatchSchema = Joi.object({
 }).min(1);
 
 router.put('/packages/:id', validate(packagePatchSchema), asyncHandler(async (req, res) => {
-  const row = await loadOwnedRow(req, 'BookingPackage');
+  const row = await loadOwnedRow(req, 'BookingPackage', 'catalog');
   const body = { ...req.body }; delete body.owner_type; delete body.owner_id;
+  if (!(await ownEventType(body.event_type_id, row.owner_type, row.owner_id))) {
+    return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
+  }
   const { data, error } = await supabaseAdmin.from('BookingPackage').update({ ...body, updated_at: new Date().toISOString() }).eq('id', row.id).select('*').single();
   if (error) throw error;
   res.json({ package: data });
 }));
 router.delete('/packages/:id', asyncHandler(async (req, res) => {
-  const row = await loadOwnedRow(req, 'BookingPackage');
+  const row = await loadOwnedRow(req, 'BookingPackage', 'catalog');
   await supabaseAdmin.from('BookingPackage').update({ is_active: false }).eq('id', row.id);
   res.json({ ok: true });
 }));
@@ -1444,7 +1502,10 @@ const buyPackageSchema = Joi.object({
 });
 router.post('/packages/:id/buy', validate(buyPackageSchema), asyncHandler(async (req, res) => {
   const { data: pkg } = await supabaseAdmin.from('BookingPackage').select('*').eq('id', req.params.id).eq('is_active', true).maybeSingle();
-  if (!pkg) return res.status(404).json({ error: 'PACKAGE_NOT_FOUND' });
+  // A draft or closed business sells nothing (as its booking page takes no bookings).
+  if (!pkg || (pkg.owner_type === 'business' && await isUnpublishedBusiness(pkg.owner_id))) {
+    return res.status(404).json({ error: 'PACKAGE_NOT_FOUND' });
+  }
   const result = await packages.purchasePackage({ pkg, buyerUserId: req.user.id, clientRequestId: req.body?.client_request_id,
     wayIn: req.body?.way_in || null });
   if (!result.success) {
@@ -1510,7 +1571,7 @@ function customerBookingView(booking, viewerId) {
   if (!booking || booking.owner_type !== 'business') return booking;
   const asBusiness = (id) => (id == null ? null : String(id) === String(viewerId) ? id : booking.owner_id);
   return {
-    ...booking,
+    ...withoutAddress(booking, viewerId),
     host_user_id: asBusiness(booking.host_user_id),
     created_by: asBusiness(booking.created_by),
     cancelled_by: asBusiness(booking.cancelled_by),
@@ -1542,7 +1603,20 @@ router.get('/my-bookings', asyncHandler(async (req, res) => {
     const { data: pages } = await supabaseAdmin.from('BookingPage').select('id, slug, is_live').in('id', pageIds);
     for (const p of pages || []) if (p.is_live) liveSlugs.set(p.id, p.slug);
   }
-  res.json({ bookings: merged.map((b) => ({ ...customerBookingView(b, req.user.id), page_slug: liveSlugs.get(b.page_id) || null })) });
+  const [money, described] = schedulingOn()
+    ? await Promise.all([moneyFor(merged, 'customer'), describeBookings(merged, { viewer: 'customer', viewerId: req.user.id })]) : [];
+  res.json({ bookings: merged.map((b) => ({
+    ...customerBookingView(b, req.user.id),
+    page_slug: liveSlugs.get(b.page_id) || null,
+    ...(money && b.owner_type === 'business' ? { money: money.get(b.id) || null, ...described.get(b.id) } : {}),
+  })) });
+}));
+
+// Opens one of them on this device: its manage link. Someone else's booking and none at all are answered the same.
+router.post('/my-bookings/:id/manage', requireSchedulingOn, asyncHandler(async (req, res) => {
+  const manageToken = await bookingService.manageTokenFor(req.params.id, req.user);
+  if (!manageToken) return res.status(404).json({ error: 'NOT_FOUND', message: "We couldn't find that booking." });
+  res.json({ manageToken });
 }));
 
 // ============================================================
@@ -1550,9 +1624,13 @@ router.get('/my-bookings', asyncHandler(async (req, res) => {
 // ============================================================
 // A note about a booking. The host's own words reach only an invitee who is a member, in the app; an invitee known only
 // by an email address gets fixed wording. At most three notes a day for one booking (bookingNudgeLimiter).
-router.post('/bookings/:id/nudge', requireSchedulingOn, bookingNudgeLimiter, validate(Joi.object({ message: Joi.string().max(1000).allow('', null) })), asyncHandler(async (req, res) => {
-  const booking = await loadOwnedBooking(req);
-  await assertCanManageOwner(booking.owner_type, booking.owner_id, req.user.id, 'edit');
+const loadBookingToEdit = asyncHandler(async (req, _res, next) => {
+  req.booking = await loadOwnedBooking(req, 'edit');
+  next();
+});
+// Who may send one is checked before it is counted: a refused try never uses up the booking's notes.
+router.post('/bookings/:id/nudge', requireSchedulingOn, validate(Joi.object({ message: Joi.string().max(1000).allow('', null) })), loadBookingToEdit, bookingNudgeLimiter, asyncHandler(async (req, res) => {
+  const { booking } = req;
   const fixed = 'A reminder about your upcoming booking.';
   if (booking.invitee_user_id) {
     // The host detail is owner-only; the invitee's destination is My bookings.
@@ -1604,15 +1682,16 @@ const recurringSchema = Joi.object({
   invitee_name: Joi.string().max(200).allow('', null),
   invitee_email: Joi.string().email().max(320).allow('', null),
   invitee_timezone: Joi.string().max(64).allow('', null),
+  address: Joi.string().allow('', null), // as for one booking
 });
 router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et || et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
   try {
     const result = await bookingService.createRecurringBookings({
-      eventType: et, sessions: req.body.sessions,
+      eventType: bookedByHand(et), sessions: req.body.sessions,
       invitee: { name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null, timezone: req.body.invitee_timezone },
-      createdVia: 'manual', actorUserId: req.user.id,
+      createdVia: 'manual', actorUserId: req.user.id, address: customerAddress(et, req.body.address, { required: false }),
     });
     res.status(201).json(result);
   } catch (err) {
@@ -1624,6 +1703,8 @@ router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema),
 // ============================================================
 // PAYMENTS STATUS + CONNECTED CALENDARS (read; OAuth sync deferred)
 // ============================================================
+// Only whether payouts are set up, open to every member: the event type price fields and the package list's payouts
+// notice depend on it, and a business's editors set prices without finance access.
 router.get('/payments/status', withOwner('view'), asyncHandler(async (req, res) => {
   const userId = req.scheduling.oc.owner_user_id; // null for home
   if (!userId) return res.json({ connected: false, applicable: false });

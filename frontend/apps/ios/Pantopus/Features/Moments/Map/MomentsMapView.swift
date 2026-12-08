@@ -447,7 +447,7 @@ enum MomentsSpeech {
         let face = person.face
         var parts = [face.mine ? "Your Moments" : face.author.name, "\(face.moments.count) Moments", face.isNew ? "new" : "watched"]
         parts.append("at \(person.rings.count) places")
-        if face.author.verified { parts.append("verified resident") }
+        if face.author.verified { parts.append(face.author.verifiedWords) }
         return parts.joined(separator: ", ")
     }
 
@@ -457,7 +457,7 @@ enum MomentsSpeech {
         if ring.isLive(at: Date()) { parts.append("live") }
         if !ring.placeLabel.isEmpty { parts.append("at \(ring.placeLabel)") }
         if let height { parts.append(height.spoken) }
-        if ring.author.verified { parts.append("verified resident") }
+        if ring.author.verified { parts.append(ring.author.verifiedWords) }
         return parts.joined(separator: ", ")
     }
 

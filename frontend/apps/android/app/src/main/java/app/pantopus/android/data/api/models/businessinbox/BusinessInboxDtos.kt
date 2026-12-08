@@ -2,6 +2,8 @@
 
 package app.pantopus.android.data.api.models.businessinbox
 
+import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentChoicesDto
+import app.pantopus.android.data.api.models.posts.BusinessReplyWeeklyQuotaDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -52,6 +54,10 @@ data class BusinessInboxIdentityDto(
 data class BusinessMatchedPostsResponse(
     val posts: List<BusinessMatchedPostDto> = emptyList(),
     val pagination: BusinessMatchedPostsPageDto? = null,
+    @Json(name = "weekly_replies") val weeklyReplies: BusinessReplyWeeklyQuotaDto? = null,
+    @Json(name = "can_reply_as_business") val canReplyAsBusiness: Boolean = false,
+    @Json(name = "verification_required") val verificationRequired: Boolean = false,
+    @Json(name = "attachment_choices") val attachmentChoices: BusinessReplyAttachmentChoicesDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -73,6 +79,9 @@ data class BusinessMatchedPostDto(
     @Json(name = "comment_count") val commentCount: Int? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     val creator: BusinessMatchedPostCreatorDto? = null,
+    @Json(name = "reply_basis") val replyBasis: String? = null,
+    @Json(name = "already_replied") val alreadyReplied: Boolean = false,
+    @Json(name = "can_reply") val canReply: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)

@@ -148,8 +148,10 @@ struct MomentsSpotCard: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(fresh ? Theme.Color.appText : Theme.Color.appTextSecondary)
                             .lineLimit(1)
-                        if face.author.verified, !face.mine {
+                        if face.author.verified, !face.mine || face.author.kind == .business {
                             MomentVerifiedCheck(size: 14, border: 0)
+                                .accessibilityLabel(face.author.kind == .business ? "Verified business" : "Verified resident")
+                                .accessibilityHidden(false)
                         }
                     }
                     Text(Self.when(face))
