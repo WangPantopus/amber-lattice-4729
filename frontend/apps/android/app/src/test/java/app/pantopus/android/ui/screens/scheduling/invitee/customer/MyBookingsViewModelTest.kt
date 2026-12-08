@@ -99,7 +99,7 @@ class MyBookingsViewModelTest {
             val vm = vm()
             vm.start()
             advanceUntilIdle()
-            // upcoming is empty → Empty; switch to Past shows the past booking
+            // Nothing upcoming; switch to Past shows the past booking
             vm.selectTab(MyBookingsTab.Past)
             advanceUntilIdle()
             val loaded = vm.state.value as MyBookingsUiState.Loaded

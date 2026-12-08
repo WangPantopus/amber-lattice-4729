@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.invitee.customer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.BookingDto
+import app.pantopus.android.data.api.models.scheduling.BookingMoneyDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -28,7 +29,8 @@ import javax.inject.Inject
 
 /**
  * D11 — My bookings (booker-side). Lists every booking the signed-in user made
- * across all hosts via `GET /my-bookings` (authed, not owner-gated). Splits into
+ * across all hosts via `GET /my-bookings` (authed, not owner-gated). A bill to
+ * pay is above both lists, wherever its visit is. Splits the rest into
  * Upcoming / Past, surfaces pending approvals under a "Needs attention" group,
  * and tints each row by the host's pillar. Tapping a row opens the manage
  * surface, with the `manageToken` persisted at booking time ([ManageTokenStore])
@@ -54,7 +56,8 @@ class MyBookingsViewModel
         private val _toast = MutableStateFlow<String?>(null)
         val toast: StateFlow<String?> = _toast.asStateFlow()
 
-        private var all: List<BookingDto> = emptyList()
+        /** Null until they were read, which isn't having none. */
+        private var all: List<BookingDto>? = null
         private var started = false
         private var openJob: Job? = null
 
@@ -84,7 +87,8 @@ class MyBookingsViewModel
                     all = r.data.bookings
                     rebuild()
                 }
-                is NetworkResult.Failure -> _state.value = MyBookingsUiState.Error("Couldn't load your bookings.")
+                // What is on screen stays there when it can't be read again.
+                is NetworkResult.Failure -> if (all == null) _state.value = MyBookingsUiState.Error("Couldn't load your bookings.")
             }
         }
 
@@ -121,20 +125,21 @@ class MyBookingsViewModel
         }
 
         private fun rebuild() {
-            if (all.isEmpty()) {
+            val bookings = all ?: return
+            if (bookings.isEmpty()) {
                 _state.value = MyBookingsUiState.Empty
                 return
             }
             val now = Instant.now()
             val zone = ZoneId.systemDefault()
-            val (upcoming, past) = all.partition { it.isUpcoming(now) }
+            val (toPay, rest) = bookings.partition { it.money?.payableBill != null }
+            val (upcoming, past) = rest.partition { it.isUpcoming(now) }
             val groups =
                 when (_tab.value) {
                     MyBookingsTab.Upcoming -> upcomingGroups(upcoming, now, zone)
                     MyBookingsTab.Past -> pastGroups(past, now, zone)
                 }
-            _state.value =
-                if (groups.isEmpty()) MyBookingsUiState.Empty else MyBookingsUiState.Loaded(_tab.value, groups)
+            _state.value = MyBookingsUiState.Loaded(_tab.value, groups, toPay.map { it.toRow(zone) })
         }
 
         private fun upcomingGroups(
@@ -230,10 +235,19 @@ class MyBookingsViewModel
                 // Design FramePast: past rows carry a "Book again" link to the booking
                 // page, which /my-bookings names only while the page is live.
                 footer =
-                    money?.payableBill?.let { BookingRowFooter.Pay(money.balanceText.orEmpty(), it) }
+                    money?.payFooter()
                         ?: pageSlug?.takeIf { dimmed && it.isNotBlank() }?.let { BookingRowFooter.BookAgain(it) },
             )
         }
+
+        private fun BookingMoneyDto.payFooter(): BookingRowFooter.Pay? =
+            payableBill?.let { bill ->
+                BookingRowFooter.Pay(
+                    text = text?.takeIf { it.isNotBlank() } ?: "To pay",
+                    label = listOfNotNull("Pay", balanceText).joinToString(" "),
+                    bill = bill,
+                )
+            }
 
         private fun pillarFor(ownerType: String?): SchedulingPillar =
             when (ownerType?.lowercase()) {

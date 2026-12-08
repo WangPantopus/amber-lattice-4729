@@ -3,21 +3,25 @@
 package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -36,6 +40,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -157,19 +162,13 @@ fun MyBookingsContent(
 ) {
     Column(modifier = modifier.fillMaxSize().testTag(MyBookingsTags.SCREEN)) {
         TopBar(onBack = onBack)
-        SegmentedTabs(tab = tab, onTab = onTab)
+        if (state !is MyBookingsUiState.Loaded) SegmentedTabs(tab = tab, onTab = onTab)
         when (state) {
             is MyBookingsUiState.Loading -> LoadingSkeleton()
             is MyBookingsUiState.Empty -> EmptyBody()
             is MyBookingsUiState.Error -> ErrorState(message = state.message, modifier = Modifier.fillMaxSize(), onRetry = onRetry)
             is MyBookingsUiState.Loaded ->
-                Groups(
-                    groups = state.groups,
-                    showTagline = tab == MyBookingsTab.Upcoming,
-                    onRow = onRow,
-                    onBookAgain = onBookAgain,
-                    onPay = onPay,
-                )
+                Groups(state = state, onTab = onTab, onRow = onRow, onBookAgain = onBookAgain, onPay = onPay)
         }
     }
 }
@@ -210,6 +209,8 @@ private fun SegmentedTabs(
         modifier =
             Modifier
                 .fillMaxWidth()
+                // The list goes by underneath.
+                .background(PantopusColors.appBg)
                 .padding(horizontal = Spacing.s3, vertical = Spacing.s3)
                 // Spec: container radius 10, 3px inner padding, 3px gap between segments.
                 .clip(RoundedCornerShape(SEGMENT_CONTAINER_RADIUS))
@@ -241,41 +242,70 @@ private fun SegmentedTabs(
     }
 }
 
+/** What's to pay, then the tabs, which stay at the top as the list goes by, then the tab's bookings. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Groups(
-    groups: List<MyBookingGroup>,
+    state: MyBookingsUiState.Loaded,
+    onTab: (MyBookingsTab) -> Unit,
     onRow: (String) -> Unit,
-    showTagline: Boolean = true,
-    onBookAgain: (String) -> Unit = {},
-    onPay: (bill: String) -> Unit = {},
+    onBookAgain: (String) -> Unit,
+    onPay: (bill: String) -> Unit,
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.s4),
-        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        if (showTagline) {
-            Text(
-                text = "Everything you've booked, in one place.",
-                style = PantopusTextStyle.caption,
-                color = PantopusColors.appTextSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s2),
-            )
+    val inList = Modifier.padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s2)
+
+    fun LazyListScope.group(group: MyBookingGroup) {
+        item { GroupOverline(group, modifier = inList) }
+        items(group.rows) { row ->
+            BookingRow(row = row, onClick = { onRow(row.id) }, modifier = inList, onBookAgain = onBookAgain, onPay = onPay)
         }
-        groups.forEach { group ->
-            GroupOverline(group)
-            group.rows.forEach { row ->
-                BookingRow(row = row, onClick = { onRow(row.id) }, onBookAgain = onBookAgain, onPay = onPay)
+    }
+
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.s8)) {
+        if (state.toPay.isNotEmpty()) group(MyBookingGroup("To pay", state.toPay, attention = true))
+        stickyHeader { SegmentedTabs(tab = state.tab, onTab = onTab) }
+        if (state.groups.isEmpty()) {
+            item { NothingInTab(state.tab) }
+        } else if (state.tab == MyBookingsTab.Upcoming) {
+            item {
+                Text(
+                    text = "Everything you've booked, in one place.",
+                    style = PantopusTextStyle.caption,
+                    color = PantopusColors.appTextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = inList.fillMaxWidth().padding(vertical = Spacing.s2),
+                )
             }
         }
-        Box(modifier = Modifier.size(Spacing.s8))
+        state.groups.forEach { group(it) }
+    }
+}
+
+/** They have bookings, only none on this tab. */
+@Composable
+private fun NothingInTab(tab: MyBookingsTab) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s10),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        PantopusIconImage(icon = PantopusIcon.Calendar, contentDescription = null, size = 26.dp, tint = PantopusColors.appTextMuted)
+        Text(
+            text = if (tab == MyBookingsTab.Upcoming) "No upcoming bookings" else "No past bookings",
+            style = PantopusTextStyle.small,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appTextSecondary,
+        )
     }
 }
 
 @Composable
-private fun GroupOverline(group: MyBookingGroup) {
+private fun GroupOverline(
+    group: MyBookingGroup,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier.padding(top = Spacing.s3, bottom = Spacing.s1),
+        modifier = modifier.padding(top = Spacing.s3, bottom = Spacing.s1),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
@@ -297,13 +327,14 @@ private fun GroupOverline(group: MyBookingGroup) {
 private fun BookingRow(
     row: MyBookingRow,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     onBookAgain: (String) -> Unit = {},
     onPay: (bill: String) -> Unit = {},
 ) {
     val hasFooter = row.footer != null
     Column(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Radii.xl))
                 .background(PantopusColors.appSurface)
@@ -355,7 +386,7 @@ private fun BookingRow(
         }
         when (val footer = row.footer) {
             is BookingRowFooter.BookAgain -> BookAgainFooter(onClick = { onBookAgain(footer.slug) })
-            is BookingRowFooter.Pay -> PayFooter(balance = footer.balance, onPay = { onPay(footer.bill) })
+            is BookingRowFooter.Pay -> PayFooter(footer = footer, onPay = { onPay(footer.bill) })
             null -> Unit
         }
     }
@@ -402,35 +433,37 @@ private fun BookAgainFooter(onClick: () -> Unit) {
     }
 }
 
-/** "Pay {balance}" beside what's left to pay. */
+/** "Pay {balance}" beside what it is. */
 @Composable
 private fun PayFooter(
-    balance: String,
+    footer: BookingRowFooter.Pay,
     onPay: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().footerDivider(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "$balance to pay",
-            fontSize = 11.sp,
+            text = footer.text,
+            style = PantopusTextStyle.caption,
             fontWeight = FontWeight.SemiBold,
             color = PantopusColors.warning,
+            modifier = Modifier.weight(1f),
         )
-        Row(
+        Box(
             modifier =
                 Modifier
                     .clip(RoundedCornerShape(Radii.pill))
                     .background(PantopusColors.primary600)
-                    .clickable(onClick = onPay)
-                    .padding(horizontal = Spacing.s4, vertical = Spacing.s1),
-            verticalAlignment = Alignment.CenterVertically,
+                    .clickable(role = Role.Button, onClick = onPay)
+                    .heightIn(min = 40.dp)
+                    .padding(horizontal = Spacing.s4),
+            contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Pay $balance",
-                fontSize = 11.5.sp,
+                text = footer.label,
+                style = PantopusTextStyle.small,
                 fontWeight = FontWeight.Bold,
                 color = PantopusColors.appTextInverse,
             )
