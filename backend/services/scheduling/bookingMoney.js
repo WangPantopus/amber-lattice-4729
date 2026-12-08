@@ -116,15 +116,14 @@ function canCollect(booking, described) {
   return described?.balance_state === 'not_billed' && ['confirmed', 'completed'].includes(booking.status) && Boolean(booking.invitee_user_id);
 }
 
-/** Puts the bill on its booking, unless another is already there. Answers the id of the bill it has. */
+/** Puts the bill on its booking, in place of none or a cancelled one, while it stands. Answers the id of the bill it has. */
 async function linkBill(booking, invoiceId) {
-  let link = supabaseAdmin.from('Booking').update({ balance_invoice_id: invoiceId }).eq('id', booking.id).in('status', ['confirmed', 'completed']);
-  link = booking.balance_invoice_id ? link.in('balance_invoice_id', [booking.balance_invoice_id, invoiceId]) : link.or(`balance_invoice_id.is.null,balance_invoice_id.eq.${invoiceId}`);
-  const { data, error } = await link.select('id');
+  const before = booking.balance_invoice_id ? `,balance_invoice_id.eq.${booking.balance_invoice_id}` : '';
+  const { data, error } = await supabaseAdmin.from('Booking').update({ balance_invoice_id: invoiceId })
+    .eq('id', booking.id).in('status', ['confirmed', 'completed'])
+    .or(`balance_invoice_id.is.null,balance_invoice_id.eq.${invoiceId}${before}`).select('id');
   if (error) throw error;
-  if (data.length) return invoiceId;
-  const { data: now } = await supabaseAdmin.from('Booking').select('balance_invoice_id').eq('id', booking.id).maybeSingle();
-  return now?.balance_invoice_id || null;
+  return data.length ? invoiceId : null;
 }
 
 /** A tip is offered where the business takes them: what the sender chose, or as at its counter. */
@@ -137,7 +136,7 @@ async function tipsFor(businessId, asked) {
 
 /**
  * "Collect the balance": an invoice to the guest for what their booking still costs. One bill stands for a booking at a
- * time: a second tap, or a second person's, answers the first one. Throws { statusCode, code, message }.
+ * time: a second tap, or a second person's, answers the first one, as it was sent. Throws { statusCode, code, message }.
  * @returns {Promise<{ invoiceId: string, made: boolean }>}
  */
 async function collectBalance({ booking, actorId, body = {} }) {
@@ -156,10 +155,10 @@ async function collectBalance({ booking, actorId, body = {} }) {
   ]);
   if (paymentError) throw paymentError;
   const service = eventType?.name || 'your visit';
-  const taken = new Error('Another bill is already there');
-  let billId;
+  const { id, standing } = await billIdFor(booking);
+  if (standing) return resumeBill(booking, standing);
   try {
-    const { invoice, made } = await require('../businessMoney/invoices').sendInvoice({
+    const { invoice } = await require('../businessMoney/invoices').sendInvoice({
       businessId: booking.owner_id,
       actorId,
       recipientId: booking.invitee_user_id,
@@ -169,26 +168,47 @@ async function collectBalance({ booking, actorId, body = {} }) {
       ],
       dueDate: body.due_date || null,
       memo: null,
-      // One invoice for this booking and this try: a retry finds it. A bill that was voided leaves room for another.
-      clientRequestId: invoicePayments().uuidFrom(`booking-balance:${booking.id}:${booking.balance_invoice_id || 'first'}`),
       tipsOn,
       taxCents: body.tax_cents || 0,
       basis: payment?.fee_basis || null,
-      // Before anyone hears of it: two people tapping at once make one bill.
+      // The bill's id is the booking's, whoever taps: of two taps at once, one saves it and the other finds it.
+      columns: { id },
+      // Before anyone hears of it. A booking cancelled meanwhile isn't billed.
       onMade: async (saved) => {
-        billId = await linkBill(booking, saved.id);
-        if (billId !== saved.id) throw taken;
+        if ((await linkBill(booking, saved.id)) !== saved.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
       },
     });
-    if (made) return { invoiceId: invoice.id, made: true };
-    // A try that was cut short after its invoice was saved.
-    return { invoiceId: (await linkBill(booking, invoice.id)) || invoice.id, made: false };
+    return { invoiceId: invoice.id, made: true };
   } catch (err) {
-    // The other tap's bill is the bill. The same person's retry with other lines is the first try's.
-    if (err === taken && billId) return { invoiceId: billId, made: false };
-    if (err === taken) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
-    throw err;
+    if (err.code !== 'INSERT_FAILED') throw err;
+    const { data: other, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).neq('status', 'void').maybeSingle();
+    if (error || !other) throw err;
+    return resumeBill(booking, other);
   }
+}
+
+// How many times one booking can be billed again after its bill was cancelled.
+const MAX_BILLS = 20;
+
+/** The id of this booking's next bill, or the bill already `standing`. A cancelled bill is never used again. */
+async function billIdFor(booking) {
+  const ids = Array.from({ length: MAX_BILLS }, (_, n) => invoicePayments().uuidFrom(`booking-balance:${booking.id}:${n}`));
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('*').in('id', ids);
+  if (error) throw error;
+  const standing = data.find((invoice) => invoice.status !== 'void');
+  if (standing) return { standing };
+  const used = new Set(data.map((invoice) => invoice.id));
+  const id = ids.find((next) => !used.has(next));
+  if (!id) throw fail(409, 'NOTHING_TO_COLLECT', 'This booking was billed too many times. Send an invoice instead.');
+  return { id };
+}
+
+/** A bill another tap made, or a try that was cut short: on its booking, in the chat and in Mail, each once. */
+async function resumeBill(booking, invoice) {
+  if ((await linkBill(booking, invoice.id)) !== invoice.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
+  void require('../invoiceBills').deliverBillSafe(invoice);
+  void require('../moneyCards').writeCard(invoice);
+  return { invoiceId: invoice.id, made: false };
 }
 
 /**
@@ -254,13 +274,14 @@ async function tellMoneyPeople(booking, { key, title, body, link, amountCents = 
 }
 
 /**
- * How a booking's bill is priced when it is paid: as the booking was, for who brought the guest then. Otherwise a small
- * deposit would buy the rest an invoice's lower rate. Null for an invoice that isn't a booking's bill.
+ * How the rest of a deposit's price is priced when it is paid: as the booking was, for who brought the guest then.
+ * Otherwise a small deposit would buy the rest an invoice's lower rate. Null for any other invoice, a booking's with
+ * nothing paid online included: that one costs what the same invoice sent by hand would.
  */
 async function saleOfBill(invoiceId) {
   const { data, error } = await supabaseAdmin.from('Booking').select('id, payment:payment_id(fee_basis)').eq('balance_invoice_id', invoiceId).maybeSingle();
   if (error) throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
-  return data && { soldType: 'booking', basis: data.payment?.fee_basis || null };
+  return data?.payment ? { soldType: 'booking', basis: data.payment.fee_basis || null } : null;
 }
 
 /** A visit is over with something left to pay: whoever handles the business's money hears once. Never fails the visit. */
