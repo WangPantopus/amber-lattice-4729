@@ -40,6 +40,8 @@ final class MyBookingsViewModel {
     private(set) var pastGroups: [BookingGroup] = []
     var segment: Segment = .upcoming
     var toastMessage: String?
+    /// The row being opened.
+    private(set) var openingId: String?
     private var didLoad = false
     private var isFetching = false
 
@@ -68,10 +70,20 @@ final class MyBookingsViewModel {
         push(.inviteeLanding(slug: slug))
     }
 
-    /// The list has no manage token (only the confirmation email carries
-    /// it), so a row says where to manage the booking, as Android does.
-    func rowTapped() {
-        toastMessage = "Manage this booking from your confirmation email link."
+    /// Opens the booking in the manage screen. The list has no manage token,
+    /// so it is asked for when a row is tapped, one row at a time.
+    func rowTapped(_ booking: BookingDTO) async {
+        guard openingId == nil else { return }
+        openingId = booking.id
+        defer { openingId = nil }
+        do {
+            let answer: MyBookingManageResponse = try await client.request(ServiceBookingEndpoints.manageMine(bookingId: booking.id))
+            push(.inviteeManageBooking(token: answer.manageToken))
+        } catch let error as SchedulingError {
+            toastMessage = error.userMessage ?? "Couldn't open this booking. Try again."
+        } catch {
+            toastMessage = "Couldn't open this booking. Try again."
+        }
     }
 
     /// Whether the currently-selected segment has any rows.

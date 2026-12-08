@@ -215,6 +215,11 @@ public struct CollectBalanceResponse: Decodable, Sendable, Hashable {
     }
 }
 
+/// `POST /api/scheduling/my-bookings/:bookingId/manage` → `{ manageToken }`.
+public struct MyBookingManageResponse: Decodable, Sendable, Hashable {
+    public let manageToken: String
+}
+
 /// `POST /api/public/booking/:manageToken/confirm-payment` → `{ booking, paid }`.
 public struct BookingPaymentConfirmResponse: Decodable, Sendable, Hashable {
     public let paid: Bool?

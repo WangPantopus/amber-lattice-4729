@@ -171,7 +171,9 @@ struct MyBookingsView: View {
             .padding(.horizontal, 13)
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
-            .onTapGesture { viewModel.rowTapped() }
+            .onTapGesture { Task { await viewModel.rowTapped(booking) } }
+            .opacity(viewModel.openingId == booking.id ? 0.5 : 1)
+            .accessibilityAddTraits(.isButton)
 
             // Past rows: Book again footer (design: my-bookings-frames.jsx:184-189)
             if showBookAgain {

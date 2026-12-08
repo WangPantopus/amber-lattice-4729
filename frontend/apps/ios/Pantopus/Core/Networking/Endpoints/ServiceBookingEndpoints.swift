@@ -25,6 +25,12 @@ public enum ServiceBookingEndpoints {
         Endpoint(method: .post, path: "/api/public/booking/\(Endpoint.pathSegment(manageToken))/confirm-payment")
     }
 
+    /// `POST /api/scheduling/my-bookings/:bookingId/manage` → `{ manageToken }` — route `backend/routes/scheduling.js`: the
+    /// signed-in customer's own booking, on any device. Asked when a row is tapped; asking again answers the same token.
+    public static func manageMine(bookingId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/scheduling/my-bookings/\(bookingId)/manage")
+    }
+
     /// `POST /api/scheduling/bookings/:bookingId/complete` — route `backend/routes/scheduling.js`: the visit is done.
     public static func complete(bookingId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/scheduling/bookings/\(bookingId)/complete")
