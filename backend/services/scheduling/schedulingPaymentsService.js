@@ -139,12 +139,15 @@ async function createPaymentForBooking({ booking, eventType }) {
 }
 
 /**
- * A business's booking moved: its payout waits for the new time. Only a payment that already waits for its visit (a
- * person's doesn't) and hasn't been paid out. Never fails the move.
+ * A business's booking moved: its payout waits for the new time (for a quote's visit, the deposit's payout). Only a
+ * payment that already waits for its visit (a person's doesn't) and hasn't been paid out. Never fails the move.
  */
 async function movePayout(booking) {
+  const quoteId = booking.policy_snapshot?.quote_id;
+  const paymentId = booking.payment_id || (quoteId ? await require('../quotes/quotes').depositPaymentOf(quoteId) : null);
+  if (!paymentId) return;
   const { error } = await supabaseAdmin.from('Payment').update({ payout_after: payoutAfter(booking) })
-    .eq('id', booking.payment_id).not('payout_after', 'is', null).is('transfer_completed_at', null);
+    .eq('id', paymentId).not('payout_after', 'is', null).is('transfer_completed_at', null);
   if (error) logger.error('[schedulingPaymentsService] payout not moved with its booking', { bookingId: booking.id, error: error.message });
 }
 

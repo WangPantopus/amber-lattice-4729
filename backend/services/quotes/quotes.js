@@ -41,6 +41,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
 // A deposit whose payment began while the quote was good may finish a little after.
 const LATE_DEPOSIT_MS = 60 * 60 * 1000;
+const PAYOUT_AFTER_MS = 48 * 60 * 60 * 1000;
 const STATES = ['sent', 'accepted', 'declined', 'expired', 'withdrawn', 'replaced', 'done'];
 const UNPAID = ['sent', 'viewed', 'overdue'];
 
@@ -241,6 +242,8 @@ async function checkedQuote(businessId, body) {
   if (body.duration_min && !body.start_at) throw fail(422, 'VALIDATION', 'Choose when it starts.', { field: 'start_at' });
   if (body.start_at && new Date(body.start_at) <= new Date()) throw fail(422, 'VALIDATION', 'Choose a time that hasn\'t passed.', { field: 'start_at' });
   const zone = await businessZone(businessId);
+  const startAt = body.start_at ? new Date(body.start_at).toISOString() : null;
+  const until = goodUntil(body.expires_at, zone);
   if (body.catalog_item_id) {
     const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id').eq('id', body.catalog_item_id).eq('business_user_id', businessId).maybeSingle();
     if (error) throw unavailable();
@@ -254,9 +257,10 @@ async function checkedQuote(businessId, body) {
     tax_cents: tax,
     total_cents: total,
     deposit_cents: deposit,
-    start_at: body.start_at ? new Date(body.start_at).toISOString() : null,
-    duration_min: body.start_at ? body.duration_min || null : null,
-    expires_at: goodUntil(body.expires_at, zone),
+    start_at: startAt,
+    duration_min: startAt ? body.duration_min || null : null,
+    // Nobody accepts a job whose time has come.
+    expires_at: startAt && Date.parse(startAt) < Date.parse(until) ? startAt : until,
     catalog_item_id: body.catalog_item_id || null,
   };
 }
@@ -557,13 +561,31 @@ async function cancelVisit(quote, actorId) {
 
 // ── What the invoice rail asks ───────────────────────────────
 
-/** A deposit may be paid: its quote is open and good, and nobody blocked anybody. Throws the refusal. */
+/** The quote of a deposit that may be paid: it is open and good, and nobody blocked anybody. Throws the refusal. */
 async function checkDepositPayable(invoice) {
   const quote = await readQuote(invoice.quote_id);
   if (!quote) throw fail(409, 'QUOTE_CLOSED', 'This quote was withdrawn.');
   if (quote.status !== 'sent') throw closedError(quote.status, quote.id, 'customer');
   if (Date.parse(quote.expires_at) <= Date.now()) throw closedError('expired', quote.id, 'customer');
   await checkCustomer(quote);
+  return quote;
+}
+
+/**
+ * When a deposit can first be paid out: 48 hours after the time of the job, as a booking's is, so until then it can be
+ * refunded and the job called off. Null for a job with no time: 48 hours after it is paid, as any invoice.
+ */
+function depositPayoutAfter(quote) {
+  if (!quote.start_at) return null;
+  return new Date(Date.parse(quote.start_at) + (quote.duration_min || 0) * 60 * 1000 + PAYOUT_AFTER_MS).toISOString();
+}
+
+/** The payment of a quote's paid deposit, whose payout moves when its visit does; null without one. Never throws. */
+async function depositPaymentOf(quoteId) {
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('payment_id').eq('quote_id', quoteId).eq('quote_part', 'deposit')
+    .eq('status', 'paid').maybeSingle();
+  if (error) logger.error('quotes.deposit_unread', { quoteId, error: error.message });
+  return data?.payment_id || null;
 }
 
 /**
@@ -715,8 +737,12 @@ async function bill({ businessId, quoteId, actorId, body }) {
   const row = await acceptedRow(businessId, quoteId, actorId);
   const { quote } = row;
   if (row.balance) {
-    // The same request again (its answer was lost) is the same bill, paid since or not.
-    if (same(String(row.balance.id).replaceAll('-', ''), invoiceSending.requestInvoiceId(businessId, actorId, body.client_request_id))) return { invoiceId: row.balance.id, made: false };
+    // The same request again (its answer was lost, or the server died sending it) is the same bill, paid since or not.
+    if (same(String(row.balance.id).replaceAll('-', ''), invoiceSending.requestInvoiceId(businessId, actorId, body.client_request_id))) {
+      const sent = UNPAID.includes(row.balance.status) ? await invoicePayments.readInvoice(row.balance.id) : null;
+      if (sent) invoiceSending.deliver(sent);
+      return { invoiceId: row.balance.id, made: false };
+    }
     throw fail(409, 'QUOTE_ALREADY_BILLED', 'The final bill was already sent.', { quoteId });
   }
   if (quote.status !== 'accepted') throw closedError(quote.status, quoteId, 'business');
@@ -726,7 +752,7 @@ async function bill({ businessId, quoteId, actorId, body }) {
   try {
     const { invoice, made } = await invoiceSending.sendInvoice({
       businessId, actorId, recipientId: quote.customer_user_id, lineItems: due.lines, dueDate: body.due_date || null, memo: body.memo || null,
-      clientRequestId: body.client_request_id, tipsOn: tips.on, taxCents: due.tax, basis: quote.fee_basis,
+      clientRequestId: body.client_request_id, tipsOn: tips.on, taxCents: due.tax, basis: quote.fee_basis, agreed: true,
       columns: { quote_id: quote.id, quote_part: 'balance' },
       onMade: async (saved) => {
         const { data, error } = await supabaseAdmin.from('BusinessQuote').update({ balance_invoice_id: saved.id, updated_at: new Date().toISOString() })
@@ -756,5 +782,5 @@ async function markDone({ businessId, quoteId, actorId }) {
 
 module.exports = {
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
-  checkDepositPayable, checkDepositCapture, depositCalledOff, feeBasisOf, onInvoicePaid,
+  checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, feeBasisOf, onInvoicePaid,
 };

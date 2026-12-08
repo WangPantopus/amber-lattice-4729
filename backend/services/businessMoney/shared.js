@@ -48,6 +48,14 @@ async function businessTimeZone(businessUserId) {
 }
 
 /**
+ * Stripe's own errors carry a statusCode as ours do, but their words are for us (and a 401 would sign the person out).
+ * Only a card's refusal is written for the person paying.
+ */
+function isStripeFault(err) {
+  return /^Stripe/.test(err?.type || '') && err.type !== 'StripeCardError';
+}
+
+/**
  * True when the person is the business, or on its active team or seats. Throws (503) when it can't be checked, so a
  * caller never lets a payment through on a guess.
  */
@@ -180,5 +188,5 @@ async function readByIds(ids, read, size = 100) {
 
 module.exports = {
   money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, readAllRows, readByIds,
+  personNames, readAllRows, readByIds, isStripeFault,
 };
