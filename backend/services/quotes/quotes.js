@@ -399,7 +399,10 @@ async function settlePayments(quote, side = 'business') {
     .in('status', UNPAID).not('payment_id', 'is', null);
   if (error) throw unavailable();
   for (const invoice of data || []) {
-    const check = await invoicePayments.finalize(invoice.id, { source: 'quote_close_check' });
+    const check = await invoicePayments.finalize(invoice.id, { source: 'quote_close_check' }).catch((err) => {
+      logger.warn('quotes.payment_unchecked', { quoteId, invoiceId: invoice.id, error: err.message });
+      throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check a payment for this quote. Please try again in a moment.");
+    });
     if (check.outcome === 'paid') throw invoice.quote_part === 'deposit' ? closedError('accepted', quoteId, side) : fail(409, 'QUOTE_CLOSED', 'The customer just paid the final bill.', { quoteId });
     if (check.outcome === 'not_paid' && ['authorized', 'capture_pending'].includes(check.paymentStatus)) {
       throw fail(409, 'PAYMENT_IN_PROGRESS', 'A payment for this is going through right now. Try again in a moment.', { quoteId });
@@ -746,11 +749,12 @@ async function billPreview({ businessId, quoteId, actorId, body }) {
 async function bill({ businessId, quoteId, actorId, body }) {
   const row = await acceptedRow(businessId, quoteId, actorId);
   const { quote } = row;
+  if (!['accepted', 'done'].includes(quote.status)) throw closedError(quote.status, quoteId, 'business');
   if (row.balance) {
     // The same request again (its answer was lost, or the server died sending it) is the same bill, paid since or not.
     if (same(String(row.balance.id).replaceAll('-', ''), invoiceSending.requestInvoiceId(businessId, actorId, body.client_request_id))) {
       const sent = UNPAID.includes(row.balance.status) ? await invoicePayments.readInvoice(row.balance.id) : null;
-      if (sent) invoiceSending.deliver(sent);
+      if (sent) invoiceSending.deliverAgain(sent);
       return { invoiceId: row.balance.id, made: false };
     }
     throw fail(409, 'QUOTE_ALREADY_BILLED', 'The final bill was already sent.', { quoteId });
