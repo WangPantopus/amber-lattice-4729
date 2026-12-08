@@ -767,6 +767,8 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
         await require('../services/businessMoney/invoicePayments').finalize(recorded.metadata.invoice_id, { paymentId: recorded.id, source: 'webhook' });
       } else if (recorded?.metadata?.kind === 'package') {
         await require('../services/scheduling/packageService').onCaptured(recorded);
+      } else if (isBusinessBooking(recorded)) {
+        await settleBusinessBooking(recorded);
       } else if (recorded?.payment_type === 'plan_payment') {
         await require('../services/plans/planPaid').onPaymentAuthorized(recorded);
       }
@@ -1006,6 +1008,20 @@ async function handlePaymentIntentRequiresAction(paymentIntent, req) {
   }
 }
 
+/** A payment for a business's booking (services/scheduling/schedulingPaymentsService.js). */
+function isBusinessBooking(payment) {
+  return payment?.payment_type === 'booking_payment' && Boolean(payment.metadata?.business_user_id);
+}
+
+/** Charges and confirms the booking a payment is for. While someone else is mid-capture it throws, and the event comes back. */
+async function settleBusinessBooking(payment) {
+  const bookingId = payment.booking_id || payment.metadata?.booking_id;
+  const settled = await require('../services/scheduling/bookingService').settlePaidBooking(bookingId);
+  if (settled && !settled.paid && settled.booking.status === 'pending') {
+    throw Object.assign(new Error('Booking payment capture still in progress'), { statusCode: 503 });
+  }
+}
+
 /**
  * payment_intent.amount_capturable_updated (Phase 6c)
  *
@@ -1043,6 +1059,12 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
     return;
   }
 
+  // A business's booking (Wave C): the guest approved their card, so it is charged and confirmed at once, or, when the
+  // business approves each one, held and the business told. A person's or a home's booking waits for its host, below.
+  if (isBusinessBooking(payment)) {
+    await settleBusinessBooking(payment);
+    return;
+  }
 
   // A gift to a Support Train's gift fund is taken as soon as its hold is placed: nothing else captures it, and the
   // gift is recorded only when the payment company says the money moved (handlePaymentIntentSucceeded), so a hold left
