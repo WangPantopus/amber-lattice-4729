@@ -134,7 +134,13 @@ final class QuoteSendViewModel: Identifiable {
     private func loadQuote(_ id: String) async {
         do {
             let sent: BusinessQuoteDetailResponse = try await api.request(BusinessQuotesEndpoints.quote(id: id))
-            fill(from: sent)
+            guard let change = sent.change, !change.lineItems.isEmpty else {
+                // Accepted, replaced or closed since the card was drawn.
+                phase = .failed(message: "This quote can't be changed any more.")
+                return
+            }
+            fill(from: change)
+            if let zone = sent.card.timeZone.flatMap(TimeZone.init(identifier:)) { timeZone = zone }
             phase = .ready
         } catch {
             hasLoaded = false
@@ -143,31 +149,34 @@ final class QuoteSendViewModel: Identifiable {
         }
     }
 
-    private func fill(from sent: BusinessQuoteDetailResponse) {
-        lines = sent.lines.map {
+    private func fill(from change: BusinessQuoteChangeDTO) {
+        lines = change.lineItems.map {
             QuoteDraftLine(what: $0.description, price: QuoteDraft.typed($0.amountCents), quantity: $0.quantity)
         }
-        if lines.isEmpty { lines = [QuoteDraftLine()] }
         // A title of its own stays; one that is only the first line's words follows that line.
-        title = sent.card.title == lines[0].what ? nil : sent.card.title
-        if sent.card.depositCents > 0 {
-            depositText = QuoteDraft.typed(sent.card.depositCents)
+        title = change.title == lines[0].what ? nil : change.title
+        serviceId = change.catalogItemId
+        if let cents = change.depositCents, cents > 0 {
+            depositText = QuoteDraft.typed(cents)
             extras.insert(.deposit)
         }
-        if let start = QuoteTime.date(sent.card.startAt) {
+        if let cents = change.taxCents, cents > 0 {
+            taxText = QuoteDraft.typed(cents)
+            extras.insert(.tax)
+        }
+        if let start = QuoteTime.date(change.startAt) {
             startAt = start
-            duration = sent.card.durationMin
+            duration = change.durationMin
             extras.insert(.when)
         }
-        if let words = sent.note {
+        if let words = change.note, !words.isEmpty {
             note = words
             extras.insert(.note)
         }
-        if sent.taxCents > 0 {
-            taxText = QuoteDraft.typed(sent.taxCents)
-            extras.insert(.tax)
+        if let last = QuoteTime.date(change.expiresAt) {
+            goodUntil = last
+            extras.insert(.goodUntil)
         }
-        if let zone = sent.card.timeZone.flatMap(TimeZone.init(identifier:)) { timeZone = zone }
     }
 
     /// Best effort: without them the line is typed.

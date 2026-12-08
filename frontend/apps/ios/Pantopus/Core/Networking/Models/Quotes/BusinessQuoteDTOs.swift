@@ -250,20 +250,44 @@ public struct BusinessQuoteLineDTO: Decodable, Sendable, Hashable {
     }
 }
 
+/// `change` on a quote: what "Change quote" opens with. A time or a last day that has passed comes back nil.
+public struct BusinessQuoteChangeDTO: Decodable, Sendable, Hashable {
+    public let title: String?
+    public let lineItems: [BusinessQuoteLineDTO]
+    public let taxCents: Int?
+    public let depositCents: Int?
+    public let startAt: String?
+    public let durationMin: Int?
+    public let note: String?
+    public let expiresAt: String?
+    public let catalogItemId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case title, note
+        case lineItems = "line_items"
+        case taxCents = "tax_cents"
+        case depositCents = "deposit_cents"
+        case startAt = "start_at"
+        case durationMin = "duration_min"
+        case expiresAt = "expires_at"
+        case catalogItemId = "catalog_item_id"
+    }
+}
+
 /// `GET /api/quotes/:quoteId`: the card, every line, the note, and what "Change quote" starts from.
 public struct BusinessQuoteDetailResponse: Decodable, Sendable, Hashable {
     public let card: BusinessQuoteCardDTO
     public let lines: [BusinessQuoteLineDTO]
     /// What comes under the lines, in order and in the server's words: sales tax, total, deposit, balance.
     public let rows: [MoneyLineDTO]
-    public let taxCents: Int
     public let note: String?
+    /// The quote as it was sent, for someone who may change it.
+    public let change: BusinessQuoteChangeDTO?
     /// Only ever filled for the business.
     public let declineReason: String?
 
     private enum CodingKeys: String, CodingKey {
-        case card, lines, rows, note
-        case taxCents = "tax_cents"
+        case card, lines, rows, note, change
         case declineReason = "decline_reason"
     }
 
@@ -276,8 +300,8 @@ public struct BusinessQuoteDetailResponse: Decodable, Sendable, Hashable {
         card = try c.decode(BusinessQuoteCardDTO.self, forKey: .card)
         lines = (try? c.decodeIfPresent([BusinessQuoteLineDTO].self, forKey: .lines)) ?? []
         rows = (try? c.decodeIfPresent([MoneyLineDTO].self, forKey: .rows)) ?? []
-        taxCents = (try? c.decodeIfPresent(Int.self, forKey: .taxCents)) ?? 0
         note = text(.note)
+        change = try? c.decodeIfPresent(BusinessQuoteChangeDTO.self, forKey: .change)
         declineReason = text(.declineReason)
     }
 }
