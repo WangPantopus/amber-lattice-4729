@@ -134,6 +134,13 @@ async function createPaymentForBooking({ booking, eventType }) {
       paymentErr: pErr && pErr.message,
       bookingErr: bErr && bErr.message,
     });
+    // A business's booking that doesn't know its payment would never be confirmed by it: nobody is asked to pay it.
+    if (businessId) {
+      await stripeService.cancelAuthorization(res.paymentId).catch((err) => {
+        logger.error('[schedulingPaymentsService] unlinked payment not let go', { paymentId: res.paymentId, error: err.message });
+      });
+      return { success: false, error: 'PAYMENT_FAILED', message: 'Payment could not be started. Please try again.' };
+    }
   }
 
   return { success: true, clientSecret: res.clientSecret, paymentId: res.paymentId };
@@ -161,9 +168,25 @@ async function wayToPay(paymentId) {
   const { data: payment, error } = await supabaseAdmin.from('Payment').select('payment_status, stripe_payment_intent_id').eq('id', paymentId).maybeSingle();
   if (error) throw error;
   if (['authorize_pending', 'authorization_failed'].includes(payment?.payment_status)) {
-    return { clientSecret: await stripeService.getPaymentIntentClientSecret(payment.stripe_payment_intent_id) };
+    const intent = await stripeService.retrievePaymentIntent(payment.stripe_payment_intent_id);
+    if (intent.status === 'canceled') return { closed: true };
+    return ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(intent.status) ? { clientSecret: intent.client_secret } : {};
   }
   return { closed: payment?.payment_status === 'canceled' };
+}
+
+// Nothing was taken by these: the card was declined, or its hold is gone.
+const NOTHING_TAKEN = new Set(['authorization_failed', 'canceled']);
+
+/**
+ * A business's booking that nothing was taken for is closing: Stripe lets its payment go, so that no other card works on
+ * it. Throws when Stripe can't say it has.
+ * @returns {Promise<boolean>} false: there may be something to give back
+ */
+async function letGoUntaken(booking, payment) {
+  if (booking.owner_type !== 'business' || !NOTHING_TAKEN.has(payment.payment_status)) return false;
+  await stripeService.cancelAuthorization(payment.id, { askStripe: true });
+  return true;
 }
 
 /** Capture the authorized hold when a booking is confirmed. Best-effort; logs on failure. */
@@ -250,6 +273,12 @@ async function refundForBooking({ booking, initiatedBy, reason = 'booking_cancel
     .eq('id', booking.payment_id)
     .maybeSingle();
   if (!payment) return { refunded: false };
+  try {
+    if (await letGoUntaken(booking, payment)) return { refunded: false, amount: 0 };
+  } catch (err) {
+    logger.error('[schedulingPaymentsService] unpaid payment not let go', { paymentId: payment.id, error: err.message });
+    return { refunded: false, error: err.message };
+  }
 
   const policy = booking.policy_snapshot || {};
   const owed = inFull ? payment.amount_total : noShow ? missedRefundCents(booking, payment.amount_total) : computeRefundCents({
@@ -324,11 +353,23 @@ function refundText(eventType) {
 
 /** Cancel and reserve the existing refund together, before any provider effect. */
 async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false }) {
-  const { data: payment, error } = await supabaseAdmin.from('Payment').select('*')
-    .eq('id', booking.payment_id).maybeSingle();
-  if (error || !payment) throw Object.assign(new Error("We couldn't check the payment, so this booking isn't cancelled yet. Please try again."), { statusCode: 503, code: 'CANCEL_PAYMENT_UNAVAILABLE' });
+  const unchecked = () => Object.assign(new Error("We couldn't check the payment, so this booking isn't cancelled yet. Please try again."),
+    { statusCode: 503, code: 'CANCEL_PAYMENT_UNAVAILABLE' });
+  const read = async () => {
+    const { data, error } = await supabaseAdmin.from('Payment').select('*').eq('id', booking.payment_id).maybeSingle();
+    if (error || !data) throw unchecked();
+    return data;
+  };
+  let payment = await read();
+  try {
+    if (await letGoUntaken(booking, payment)) payment = await read();
+  } catch (err) {
+    logger.warn('[schedulingPaymentsService] unpaid payment not let go', { bookingId: booking.id, error: err.message });
+    throw unchecked();
+  }
   const decidedAt = new Date();
-  const policyAmount = cancelRefundCents(booking, payment.amount_total, decidedAt.getTime(), { byOwner });
+  const taken = booking.owner_type !== 'business' || payment.payment_status !== 'canceled';
+  const policyAmount = taken ? cancelRefundCents(booking, payment.amount_total, decidedAt.getTime(), { byOwner }) : 0;
   const amount = Math.max(0, policyAmount - (payment.refunded_amount || 0));
   const { data, error: saveError } = await supabaseAdmin.rpc('cancel_booking_with_refund', {
     p_booking_id: booking.id, p_actor_id: initiatedBy || null, p_reason: reason || null,

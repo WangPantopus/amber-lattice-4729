@@ -33,8 +33,20 @@ const priceOf = (booking) => booking.policy_snapshot?.total_cents ?? booking.pol
 /** True when a paid bill was paid by the booking's own customer. A pay-link is paid by whoever opens it. */
 const isTheirs = (booking, invoice) => Boolean(booking.invitee_user_id) && invoice?.recipient_user_id === booking.invitee_user_id;
 
+// A booking that waits to be paid for holds its time this long.
+const CHECKOUT_HOLD_MS = 30 * 60 * 1000;
+
+/** Until when a business's customer can pay for the booking they made: half an hour, or the visit if that is sooner. */
+const payUntilMs = (booking) => Math.min(Date.parse(booking.created_at) + CHECKOUT_HOLD_MS, Date.parse(booking.start_at));
+
+/** True while this signed-in person can pay for a booking they made and haven't paid for. */
+function canPayNow(booking, payment, viewerId) {
+  return Boolean(viewerId) && booking.invitee_user_id === viewerId && booking.status === 'pending'
+    && ['authorize_pending', 'authorization_failed'].includes(payment?.payment_status) && Date.now() < payUntilMs(booking);
+}
+
 /** One booking's money, for its customer or its business (pure). Null when there is none to speak of. */
-function describe(booking, payment, invoice, viewer) {
+function describe(booking, payment, invoice, viewer, viewerId = null) {
   const price = priceOf(booking);
   // A visit made from a quote: the quote has its money. A session from a package is already paid for.
   if (booking.owner_type !== 'business' || booking.policy_snapshot?.quote_id || booking.package_credit_id) return null;
@@ -84,6 +96,8 @@ function describe(booking, payment, invoice, viewer) {
     // A pay-link is paid at its own page, by whoever opens it: its guest has no invoice to open.
     balance_invoice_id: bill && (mine || !bill.pay_link_token) ? bill.id : null,
     pay_url: !mine && balanceState === 'billed' && bill.pay_link_token ? payLinks().payLinkUrl(bill.pay_link_token) : null,
+    // "Pay $60.00": there only while the one reading it can.
+    pay_now_text: !mine && canPayNow(booking, payment, viewerId) ? money(charged) : null,
     text: parts.join(' · '),
   };
 }
@@ -93,8 +107,9 @@ function describe(booking, payment, invoice, viewer) {
  * however many bookings; none when none of them has a payment or a bill.
  * @param {Object[]} bookings  whole Booking rows
  * @param {'customer'|'business'} viewer
+ * @param {string|null} [viewerId]  the customer, signed in
  */
-async function moneyFor(bookings, viewer) {
+async function moneyFor(bookings, viewer, viewerId = null) {
   const rows = (bookings || []).filter((b) => b.owner_type === 'business' && !b.cohost_of_booking_id);
   const [payments, invoices] = await Promise.all([
     readByIds(rows.map((b) => b.payment_id), (ids) => supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, payment_status').in('id', ids)),
@@ -105,16 +120,16 @@ async function moneyFor(bookings, viewer) {
   const invoiceOf = new Map(invoices.map((i) => [i.id, i]));
   const out = new Map();
   for (const b of rows) {
-    const found = describe(b, paymentOf.get(b.payment_id) || null, invoiceOf.get(b.balance_invoice_id) || null, viewer);
+    const found = describe(b, paymentOf.get(b.payment_id) || null, invoiceOf.get(b.balance_invoice_id) || null, viewer, viewerId);
     if (found) out.set(b.id, found);
   }
   return out;
 }
 
 /** moneyFor, to show beside the bookings: when it can't be read they are shown without it. */
-async function moneyShown(bookings, viewer) {
+async function moneyShown(bookings, viewer, viewerId = null) {
   try {
-    return await moneyFor(bookings, viewer);
+    return await moneyFor(bookings, viewer, viewerId);
   } catch (err) {
     logger.warn('[bookingMoney] bookings shown without their money', { error: err.message });
     return new Map();
@@ -234,6 +249,8 @@ async function collectBalance({ booking, actorId, body = {} }) {
       tipsOn,
       taxCents: body.tax_cents || 0,
       basis: payment?.fee_basis || null,
+      // Someone who hides from the business still gets the bill for what they booked themself.
+      agreed: booking.created_by === booking.invitee_user_id,
       // The bill's id is the booking's, whoever taps: of two taps at once, one saves it and the other finds it.
       columns: { id },
       // Before anyone hears of it. A booking cancelled meanwhile isn't billed.
@@ -561,5 +578,5 @@ async function remindToCollect(booking) {
   }
 }
 
-module.exports = { moneyFor, moneyShown, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance,
+module.exports = { CHECKOUT_HOLD_MS, payUntilMs, moneyFor, moneyShown, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance,
   ifCancelled, cancelOutcome, settleBillOnCancel, sweepCancelledBills, saleOfBill, remindToCollect };
