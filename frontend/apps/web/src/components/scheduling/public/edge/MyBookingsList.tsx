@@ -27,7 +27,6 @@ import {
   pillarForOwner,
   useSchedulingOwner,
 } from "@/components/scheduling";
-import FinishPaying from "@/components/scheduling/public/confirm/FinishPaying";
 import { confirmedPath } from "@/components/scheduling/public/confirm/bookingPayment";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import EmptyState from "@/components/ui/EmptyState";
@@ -150,7 +149,7 @@ const payNowOf = (booking: Booking) => (webFeatureFlags.schedulingPaid && bookin
 
 // ─── Row ─────────────────────────────────────────────────────────────────────
 
-function Row({ booking, tz, onChanged = () => {} }: { booking: Booking; tz: string; onChanged?: () => void }) {
+function Row({ booking, tz }: { booking: Booking; tz: string }) {
   const pillar = pillarForOwner(booking.owner_type);
   const past = isPastBooking(booking);
   const initials = getInitials(
@@ -166,12 +165,12 @@ function Row({ booking, tz, onChanged = () => {} }: { booking: Booking; tz: stri
   // The list carries no link to a booking's page: the server gives it to the person who booked when they open one.
   const router = useRouter();
   const [opening, setOpening] = useState(false);
-  const open = async () => {
+  const open = async (path = buildBookingManagePath) => {
     if (opening) return;
     setOpening(true);
     try {
       const { manageToken } = await scheduling.openMyBooking(booking.id);
-      router.push(buildBookingManagePath(manageToken));
+      router.push(path(manageToken));
     } catch (err) {
       toast.error(decodeError(err).message);
       setOpening(false);
@@ -239,9 +238,10 @@ function Row({ booking, tz, onChanged = () => {} }: { booking: Booking; tz: stri
       )}
       {payNow && (
         <div className="flex items-center justify-end border-t border-app-border pt-2.5">
-          <FinishPaying token={async () => (await scheduling.openMyBooking(booking.id)).manageToken} amount={payNow}
-            onReady={(token) => router.push(confirmedPath(token))} onChanged={onChanged}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60" />
+          <button type="button" onClick={() => void open(confirmedPath)} disabled={opening} data-testid="finish-paying"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60">
+            Pay {payNow}
+          </button>
         </div>
       )}
 
@@ -332,7 +332,6 @@ export default function MyBookingsList() {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const reload = () => setReloadKey((k) => k + 1);
 
   useEffect(() => {
     let cancelled = false;
@@ -377,7 +376,7 @@ export default function MyBookingsList() {
           <AttentionOverline>To pay</AttentionOverline>
           <div className="space-y-2.5">
             {bills.map((b) => (
-              <Row key={b.id} booking={b} tz={tz} onChanged={reload} />
+              <Row key={b.id} booking={b} tz={tz} />
             ))}
           </div>
         </div>
