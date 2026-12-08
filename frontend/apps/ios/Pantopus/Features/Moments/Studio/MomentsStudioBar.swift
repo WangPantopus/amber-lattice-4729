@@ -346,18 +346,50 @@ struct MomentsStudioBar: View {
 /// name where it may be offered. Chips 28 pt high, 44 pt to the finger (PHASE-6 C).
 struct MomentsStudioAudienceRow: View {
     let model: MomentsComposerModel
+    /// "As Wave B Cafe": the Moment becomes that business's.
+    let onBusiness: (String) -> Void
     /// "Made-up name" picked before the person has one: the name screen opens.
     let needsMadeUpName: () -> Void
 
     var body: some View {
-        HStack(spacing: Spacing.s2) {
-            audienceChip(.nearby, "Nearby", id: "moments.studio.audience.nearby")
-            audienceChip(.friends, "Friends", id: "moments.studio.audience.friends")
-            if model.offersMadeUpName || model.postsUnderMadeUpName {
-                audienceChip(.madeUp, "Made-up name", id: "moments.studio.audience.madeUp")
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Spacing.s2) {
+                audienceChip(.nearby, "Nearby", id: "moments.studio.audience.nearby")
+                audienceChip(.friends, "Friends", id: "moments.studio.audience.friends")
+                if model.offersMadeUpName || model.postsUnderMadeUpName {
+                    audienceChip(.madeUp, "Made-up name", id: "moments.studio.audience.madeUp")
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            // Under them, for a person who may post Moments for a business (Wave B).
+            if !model.studioBusinesses.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.s2) {
+                        ForEach(model.studioBusinesses) { business in
+                            Button { onBusiness(business.id) } label: { chipLabel("As \(business.name)") }
+                                .buttonStyle(.plain)
+                                .environment(\.colorScheme, .dark)
+                                .disabled(model.isPosting)
+                                .accessibilityHint("Makes this the business's Moment")
+                                .accessibilityIdentifier("moments.studio.audience.business.\(business.id)")
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private func chipLabel(_ title: String, selected: Bool = false, usable: Bool = true) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(selected ? Theme.Color.appText : Color.white.opacity(usable ? 1 : 0.4))
+            .lineLimit(1)
+            .padding(.horizontal, Spacing.s3)
+            .frame(height: 28)
+            .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.08)))
+            .overlay(Capsule().stroke(Color.white.opacity(selected ? 0 : 0.22), lineWidth: 1))
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 
     private func audienceChip(_ value: MomentsStudioAudience, _ title: String, id: String) -> some View {
@@ -371,15 +403,7 @@ struct MomentsStudioAudienceRow: View {
                 model.pickStudioAudience(value)
             }
         } label: {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(selected ? Theme.Color.appText : Color.white.opacity(usable ? 1 : 0.4))
-                .padding(.horizontal, Spacing.s3)
-                .frame(height: 28)
-                .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.08)))
-                .overlay(Capsule().stroke(Color.white.opacity(selected ? 0 : 0.22), lineWidth: 1))
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
+            chipLabel(title, selected: selected, usable: usable)
         }
         .buttonStyle(.plain)
         // The selected chip is white: its word is the light scheme's ink.

@@ -36,7 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -50,9 +52,11 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.shareText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -82,6 +86,8 @@ fun NewMessageScreen(
     withGroups: Boolean = false,
     // A Support Train invitation lists only connections (the server takes no one else).
     connectionsOnly: Boolean = false,
+    // Messages' own picker: a search that finds nobody offers to invite a business.
+    invitesBusinesses: Boolean = false,
     viewModel: NewMessageViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -135,6 +141,7 @@ fun NewMessageScreen(
                         onTap = viewModel::tapRow,
                         isSearching = isSearching,
                         queryLength = searchText.trim().trimStart('@').length,
+                        inviteName = searchText.takeIf { invitesBusinesses },
                     )
                 NewMessageUiState.SearchFailed ->
                     ErrorFrame(
@@ -501,10 +508,11 @@ private fun LoadedFrame(
     sections: List<NewMessageSection>,
     isSearching: Boolean,
     queryLength: Int,
+    inviteName: String?,
     onTap: (NewMessageContactRow) -> Unit,
 ) {
     if (sections.isEmpty()) {
-        SearchEmptyState(isSearching, queryLength)
+        SearchEmptyState(isSearching, queryLength, inviteName)
         return
     }
     LazyColumn(
@@ -525,6 +533,7 @@ private fun LoadedFrame(
 private fun SearchEmptyState(
     isSearching: Boolean,
     queryLength: Int,
+    inviteName: String?,
 ) {
     Column(
         modifier =
@@ -573,7 +582,26 @@ private fun SearchEmptyState(
             fontSize = 12.5.sp,
             color = PantopusColors.appTextSecondary,
         )
+        if (inviteName != null && !isSearching && queryLength >= 2) InviteBusinessLink(name = inviteName)
     }
+}
+
+/** "Invite them": the share sheet with the link to "List your business", sent from the customer's own phone. */
+@Composable
+private fun InviteBusinessLink(name: String) {
+    val context = LocalContext.current
+    Text(
+        text = "Is it a business? Invite them",
+        fontSize = 13.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = PantopusColors.business,
+        modifier =
+            Modifier
+                .clickable(role = Role.Button) {
+                    context.shareText("${InviteLinks.BUSINESS_INVITE_MESSAGE} ${InviteLinks.businessInviteUrl(name)}", "Invite to Pantopus")
+                }.padding(Spacing.s3)
+                .testTag("newMessageInviteBusiness"),
+    )
 }
 
 @Composable

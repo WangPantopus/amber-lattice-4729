@@ -137,8 +137,10 @@ struct MomentsPostSelfPin: View {
                 .inset(by: 2.5)
                 .stroke(MomentsPalette.ringGradient, lineWidth: 3)
                 .frame(width: 48, height: 48)
-            MomentSelfFace(author: me, size: 36)
-                .offset(y: 6)
+            Group {
+                if let me, me.kind == .business { MomentAvatar(author: me, size: 36) } else { MomentSelfFace(author: me, size: 36) }
+            }
+            .offset(y: 6)
         }
         .frame(width: 48, height: 56, alignment: .top)
         .overlay(alignment: .bottom) {

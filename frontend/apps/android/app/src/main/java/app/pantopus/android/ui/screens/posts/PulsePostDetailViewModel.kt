@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.core.identity.ProfileChanges
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentRequest
+import app.pantopus.android.data.api.models.posts.BusinessReplyOptionDto
 import app.pantopus.android.data.api.models.posts.PostCommentDto
 import app.pantopus.android.data.api.models.posts.PostCommentRequest
 import app.pantopus.android.data.api.models.posts.PostDetailDto
@@ -18,7 +20,9 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.api.net.refusesStoredCopy
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.pennames.PenNameRefusal
+import app.pantopus.android.data.posts.BusinessReplyRules
 import app.pantopus.android.data.posts.MatchedBusinessesRepository
 import app.pantopus.android.data.posts.PostsRepository
 import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
@@ -124,6 +128,7 @@ sealed interface PulsePostDetailUiState {
 
 /** `postAs` for a reply under the person's made-up name. */
 private const val PEN_NAME_POST_AS = "pen_name"
+private const val BUSINESS_POST_AS = "business"
 
 internal const val POST_REPORT_SUBMITTED_TOAST = "Report submitted"
 internal const val ASK_KEPT_OPEN_TOAST = "Kept open for 7 more days."
@@ -156,6 +161,8 @@ class PulsePostDetailViewModel
         savedStateHandle: SavedStateHandle,
         /** Pulse's own routes: the asker's keep-open and close (S7). */
         private val pulseRepo: PulseRepository,
+        /** Whether the reader is on a business's team at all, before asking which may reply (Wave B). */
+        private val businessesRepo: BusinessesRepository,
     ) : ViewModel() {
         private val postId: String =
             requireNotNull(savedStateHandle[PULSE_POST_DETAIL_ID_KEY]) {
@@ -173,6 +180,16 @@ class PulsePostDetailViewModel
          */
         private val _nearbyProviders = MutableStateFlow<List<NearbyProviderRow>>(emptyList())
         val nearbyProviders: StateFlow<List<NearbyProviderRow>> = _nearbyProviders.asStateFlow()
+
+        /** Wave B: verified businesses eligible to reply publicly on this Pulse post. */
+        private val _businessReplyOptions = MutableStateFlow<List<BusinessReplyOptionDto>>(emptyList())
+        val businessReplyOptions: StateFlow<List<BusinessReplyOptionDto>> = _businessReplyOptions.asStateFlow()
+
+        private val _selectedReplyBusinessId = MutableStateFlow<String?>(null)
+        val selectedReplyBusinessId: StateFlow<String?> = _selectedReplyBusinessId.asStateFlow()
+
+        private val _selectedReplyAttachment = MutableStateFlow<BusinessReplyAttachmentRequest?>(null)
+        val selectedReplyAttachment: StateFlow<BusinessReplyAttachmentRequest?> = _selectedReplyAttachment.asStateFlow()
 
         private val _likePending = MutableStateFlow(false)
         val likePending: StateFlow<Boolean> = _likePending.asStateFlow()
@@ -433,6 +450,11 @@ class PulsePostDetailViewModel
             _toastAction.value = null
         }
 
+        /** Something a tap here asked for couldn't be done (a business's "Message" chip). */
+        fun showProblem(message: String) {
+            _toastMessage.value = message
+        }
+
         /**
          * The quoted post's page opens from its card: its copy goes in the store first (Instant Screens), as a feed card
          * tapped does.
@@ -599,7 +621,11 @@ class PulsePostDetailViewModel
         fun deleteComment(commentId: String) {
             viewModelScope.launch {
                 when (repo.deleteComment(postId, commentId)) {
-                    is NetworkResult.Success -> fetch(force = true)
+                    is NetworkResult.Success -> {
+                        fetch(force = true)
+                        // A business's reply taken away may be written again.
+                        if (_businessReplyOptions.value.isNotEmpty()) loadBusinessReplyOptions()
+                    }
                     is NetworkResult.Failure -> _toastMessage.value = "Couldn't delete the comment"
                 }
             }
@@ -760,15 +786,42 @@ class PulsePostDetailViewModel
             _penNameNeeded.value = false
         }
 
+        /** Wave B: load verified business reply options for this post. */
+        fun loadBusinessReplyOptions() {
+            viewModelScope.launch {
+                // Most people are on no business's team: only someone who is asks which of their businesses may reply
+                // here. Their teams come through the screens' store (fresh 10 minutes), not a request with every post.
+                if (businessesRepo.myBusinessesStored().data?.businesses?.isEmpty() == true) return@launch
+                when (val result = repo.businessReplyOptions(postId)) {
+                    is NetworkResult.Success -> _businessReplyOptions.value = result.data.options
+                    is NetworkResult.Failure -> Unit
+                }
+            }
+        }
+
+        /** Wave B: switch reply identity between personal (`null`) and a verified business. */
+        fun selectReplyBusiness(businessId: String?) {
+            if (_selectedReplyBusinessId.value != businessId) {
+                composerRevision += 1
+                pendingComment = null
+                _selectedReplyBusinessId.value = businessId
+                _selectedReplyAttachment.value = null
+            }
+        }
+
+        /** Wave B: attach or clear the single verified Pantopus action on a business reply. */
+        fun selectReplyAttachment(attachment: BusinessReplyAttachmentRequest?) {
+            composerRevision += 1
+            pendingComment = null
+            _selectedReplyAttachment.value = attachment
+        }
+
         /** Submit the composer's current text — threaded under the reply target when set. */
         fun sendComment() {
             val body = _composerText.value.trim()
             if (body.isEmpty() || _isSendingComment.value) return
-            val parentId = _replyTarget.value?.commentId
-            val postAs = PEN_NAME_POST_AS.takeIf { replyUnderPenName }
-            val req =
-                pendingComment?.takeIf { it.comment == body && it.parentCommentId == parentId && it.postAs == postAs }
-                    ?: PostCommentRequest(body, parentId, java.util.UUID.randomUUID().toString(), postAs = postAs)
+            val selectedBizId = _selectedReplyBusinessId.value
+            val req = buildCommentRequest(body, selectedBizId) ?: return
             pendingComment = req
             val submittedRevision = composerRevision
             _isSendingComment.value = true
@@ -779,8 +832,10 @@ class PulsePostDetailViewModel
                         if (submittedRevision == composerRevision) {
                             _composerText.value = ""
                             _replyTarget.value = null
+                            _selectedReplyAttachment.value = null
                         }
                         fetch(force = true)
+                        if (selectedBizId != null) loadBusinessReplyOptions()
                     }
                     is NetworkResult.Failure -> {
                         // A made-up-name refusal's sentence shows as it is; PEN_NAME_NEEDED opens the name screen.
@@ -791,6 +846,42 @@ class PulsePostDetailViewModel
                 }
                 _isSendingComment.value = false
             }
+        }
+
+        private fun buildCommentRequest(
+            body: String,
+            selectedBizId: String?,
+        ): PostCommentRequest? {
+            if (selectedBizId != null) {
+                val invalid = BusinessReplyRules.problem(body)
+                if (invalid != null) {
+                    _toastMessage.value = invalid
+                    return null
+                }
+            }
+            val parentId = _replyTarget.value?.commentId
+            val postAs =
+                when {
+                    selectedBizId != null -> BUSINESS_POST_AS
+                    replyUnderPenName -> PEN_NAME_POST_AS
+                    else -> null
+                }
+            val attachment = if (selectedBizId != null) _selectedReplyAttachment.value else null
+            return pendingComment?.takeIf {
+                it.comment == body &&
+                    it.parentCommentId == parentId &&
+                    it.postAs == postAs &&
+                    it.businessId == selectedBizId &&
+                    it.attachment == attachment
+            }
+                ?: PostCommentRequest(
+                    comment = body,
+                    parentCommentId = parentId,
+                    clientRequestId = java.util.UUID.randomUUID().toString(),
+                    postAs = postAs,
+                    businessId = selectedBizId,
+                    attachment = attachment,
+                )
         }
 
         // MARK: - Internal helpers
@@ -982,22 +1073,30 @@ class PulsePostDetailViewModel
         private fun rowFrom(
             comment: PostCommentDto,
             indent: Int,
-        ): PostCommentRow =
-            PostCommentRow(
+        ): PostCommentRow {
+            val isBusinessComment =
+                comment.identityContextType == "business" ||
+                    comment.author?.kind == "business" ||
+                    comment.author?.accountType == "business"
+            return PostCommentRow(
                 id = comment.id,
                 authorName = comment.author?.displayName ?: "Pantopus user",
                 authorAvatarUrl = comment.author?.avatarUrl ?: comment.author?.profilePictureUrl,
-                authorIdentity = mapAccountType(comment.author?.accountType),
+                authorIdentity = if (isBusinessComment) IdentityPillar.Business else mapAccountType(comment.author?.accountType),
                 body = comment.comment,
                 timestamp = relativeTimestamp(comment.createdAt),
                 reactionCount = comment.likeCount ?: 0,
                 userReacted = comment.userHasLiked ?: false,
                 indentLevel = indent,
                 authorUserId = comment.author?.id?.takeIf { it.isNotBlank() },
-                isOwn = comment.userId != null && comment.userId == signedInUserId,
+                isOwn = comment.canDelete || (comment.userId != null && comment.userId == signedInUserId),
                 isMadeUp = comment.isMadeUp,
                 isMadeUpByYou = comment.isMadeUp && (comment.viewerIsAuthor == true || comment.author?.isYou == true),
+                isVerifiedBusiness = isBusinessComment && comment.author?.verified == true,
+                businessPageId = comment.author?.id?.takeIf { isBusinessComment && it.isNotBlank() },
+                businessAttachment = comment.attachment,
             )
+        }
 
         private fun formatTimeAndLocality(
             createdAt: String,

@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.inbox.conversation
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,12 +15,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +65,8 @@ data class ChatMoneyCardActions(
     val onDecline: (String) -> Unit = {},
     val onCancel: (String) -> Unit = {},
     val onRefund: (String) -> Unit = {},
+    /** "List your business": the create-business screen. */
+    val onListBusiness: () -> Unit = {},
 )
 
 /**
@@ -218,6 +227,65 @@ internal fun ChatMoneyCardRow(
                 }
             }
             footer?.invoke()
+            ListBusinessOffer(card = card, onListBusiness = actions.onListBusiness)
+        }
+    }
+}
+
+private const val OFFER_PREFS = "list_business_offer"
+
+/**
+ * "List your business" (founder, December 8): the server offers it to a person paid by people twice who owns no
+ * business, on their newest payment. Closing it once ends it on this phone for that person (whoever was paid: the one
+ * who asked, or whom a Pay went to).
+ */
+@Composable
+private fun ListBusinessOffer(
+    card: MoneyCardDto,
+    onListBusiness: () -> Unit,
+) {
+    if (!card.offerBusiness) return
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences(OFFER_PREFS, Context.MODE_PRIVATE) }
+    val key = "closed.${(if (card.kind == "payment") card.to else card.from)?.id.orEmpty()}"
+    var closed by remember(key) { mutableStateOf(prefs.getBoolean(key, false)) }
+    if (closed) return
+    HorizontalDivider(color = PantopusColors.appBorder)
+    Row(modifier = Modifier.fillMaxWidth().padding(start = Spacing.s4, top = Spacing.s2, bottom = Spacing.s2)) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Do you do this for a living?",
+                fontSize = 13.sp,
+                color = PantopusColors.appTextSecondary,
+            )
+            Text(
+                text = "List your business",
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.business,
+                modifier =
+                    Modifier
+                        .clickable(role = Role.Button, onClick = onListBusiness)
+                        .padding(vertical = Spacing.s2)
+                        .testTag("chatMoneyCard.listBusiness"),
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(40.dp)
+                    .clickable(role = Role.Button) {
+                        prefs.edit().putBoolean(key, true).apply()
+                        closed = true
+                    }.testTag("chatMoneyCard.listBusinessClose"),
+        ) {
+            PantopusIconImage(
+                icon = PantopusIcon.X,
+                contentDescription = "Not now",
+                size = 15.dp,
+                tint = PantopusColors.appTextMuted,
+            )
         }
     }
 }
