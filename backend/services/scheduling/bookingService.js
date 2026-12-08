@@ -240,21 +240,12 @@ async function assertNoBlock(owned, personId, words, actorId = null) {
 /** The customer, signed in, may book this. */
 const assertMayBook = (eventType, user) => assertNoBlock(eventType, user?.id, "You can't book with this business.");
 
-/**
- * Whose account a booking the business makes by hand is for: that of an earlier booking of its own which it is booking
- * again, and only while the email is the one that had. An email by itself never finds an account, which would tell a
- * business who is on Pantopus.
- * @returns {Promise<string|null>} null for someone with no account, or not known to have one
- */
-async function accountToRebook(eventType, { fromBookingId, email, actorId }) {
-  if (!fromBookingId || eventType.owner_type !== 'business' || !schedulingOn()) return null;
-  const { data: earlier, error } = await supabaseAdmin.from('Booking').select('invitee_user_id, invitee_email')
-    .eq('id', fromBookingId).eq('owner_type', 'business').eq('owner_id', eventType.owner_id).maybeSingle();
+/** The business's team may book this person in: known by the email they typed, when it is an account's. */
+async function assertMayBookFor(eventType, email, actorId) {
+  if (eventType.owner_type !== 'business' || !email || !schedulingOn()) return;
+  const { data, error } = await supabaseAdmin.from('User').select('id').eq('email', normalizeEmail(email)).limit(1).maybeSingle();
   if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
-  if (!earlier) throw new BookingError("The booking you're booking again isn't this business's.", 404, 'BOOKING_NOT_FOUND');
-  if (normalizeEmail(earlier.invitee_email) !== normalizeEmail(email)) return null;
-  await assertNoBlock(eventType, earlier.invitee_user_id, "You can't book this person.", actorId);
-  return earlier.invitee_user_id;
+  await assertNoBlock(eventType, data?.id, "You can't book this person.", actorId);
 }
 
 /** A manage link's row. It expires a generous window after the booking, so a leaked one can't manage it indefinitely (covers reasonable reschedules). */
@@ -1182,7 +1173,7 @@ module.exports = {
   alreadyBooked,
   assertNoBlock,
   assertMayBook,
-  accountToRebook,
+  assertMayBookFor,
   otherTimes,
   getBookingContext,
   getEventTypeById,
