@@ -318,7 +318,15 @@ final class ReinventedMapModel {
             made = items.map { ReinventedPinGroup(lead: $0, members: [$0]) }
         }
         // Published only when they change: the same groups set again drew every pin again at each rest.
-        let ordered = made.filter { !Self.isHeadsUp($0.lead) } + made.filter { Self.isHeadsUp($0.lead) }
+        let ordered: [ReinventedPinGroup]
+        if let spotlightId {
+            let base = made.filter { !Self.isHeadsUp($0.lead) && !$0.lead.matches(spotlight: spotlightId) }
+            let alerts = made.filter { Self.isHeadsUp($0.lead) && !$0.lead.matches(spotlight: spotlightId) }
+            let lit = made.filter { $0.lead.matches(spotlight: spotlightId) }
+            ordered = base + alerts + lit
+        } else {
+            ordered = made.filter { !Self.isHeadsUp($0.lead) } + made.filter { Self.isHeadsUp($0.lead) }
+        }
         if ordered != groups { groups = ordered }
         let pictured: Set<String>
         if let center = region?.center {

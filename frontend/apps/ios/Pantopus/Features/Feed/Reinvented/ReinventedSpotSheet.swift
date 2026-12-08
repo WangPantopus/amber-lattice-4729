@@ -54,6 +54,22 @@ struct ReinventedSpotSheetModifier: ViewModifier {
         }
     }
 
+    /// True when a co-located stack contains any non-live-Moment item (a Post, Plan, or ended/special kept Moment).
+    @MainActor static func needsSpotSheet(_ pins: [ReinventedMapModel.Item]) -> Bool {
+        guard pins.count > 1 else { return false }
+        let now = Date()
+        return pins.contains { pin in
+            switch pin {
+            case let .ring(ring): return ring.moments.isEmpty
+            case let .kept(kept):
+                let m = kept.moment, t = m.together
+                if let end = m.expiresAtDate, end <= now { return true }
+                return t.retake != nil || t.convergence != nil || t.pinboard != nil
+            case .mark, .ticket: return true
+            }
+        }
+    }
+
     @MainActor private static func playableMoments(
         in pins: [ReinventedMapModel.Item],
         isMine: (MomentDTO) -> Bool

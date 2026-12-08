@@ -272,6 +272,7 @@ export default function ReinventedPulse() {
   // says where it went. Kept in a ref so the listener below reads this render's reach.
   const postedTo = useRef<(detail: FeedPostCreatedDetail | null) => void>(() => {});
   const boxNow = useRef<{ box: Box | null; openBox: Box | null }>({ box: null, openBox: null });
+  const flySerial = useRef(0);
   const spotlightAndFrame = useRef<(id: string | null | undefined, lat: number | null | undefined, lng: number | null | undefined) => void>(() => {});
   useEffect(() => {
     boxNow.current = { box, openBox };
@@ -283,6 +284,7 @@ export default function ReinventedPulse() {
       if (view === 'atlas') setView('pulse');
       if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
       if (reach === 'explore') changeReach('around');
+      setRest((r) => (r === 'full' ? 'half' : r));
       const { box: curBox, openBox: curOpen } = boxNow.current;
       const inside =
         !!curOpen &&
@@ -293,8 +295,8 @@ export default function ReinventedPulse() {
       const tooWide = !!curBox && (curBox.north - curBox.south > 0.35 || curBox.east - curBox.west > 0.35);
       if (!inside || tooWide) {
         moved.current += 1;
-        setFly({ latitude, longitude, serial: Date.now() });
-        setRest((r) => (r === 'full' ? 'half' : r));
+        flySerial.current += 1;
+        setFly({ latitude, longitude, serial: flySerial.current, keepZoom: !tooWide });
       }
     };
   });

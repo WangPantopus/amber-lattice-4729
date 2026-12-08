@@ -275,9 +275,10 @@ export default function MomentComposer({
       setBusy('');
       setError(msg + ' Review the next item.');
     } else {
+      const reversed = [...result].reverse();
       const picked =
-        result.find((m) => m.state === 'checking' && !m.no_location) ??
-        result.find((m) => m.state === 'live' && !m.no_location) ??
+        reversed.find((m) => m.state === 'checking' && !m.no_location) ??
+        reversed.find((m) => m.state === 'live' && !m.no_location) ??
         result[result.length - 1] ??
         null;
       onDone(msg, picked);

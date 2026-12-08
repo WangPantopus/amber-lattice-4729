@@ -14,7 +14,8 @@ import SwiftUI
 extension ReinventedMapModel.Item {
     /// The viewer's own Moment or Post published in the last 15 minutes: leads its cluster so it never hides.
     func isFreshOwn(at now: Date) -> Bool {
-        guard now.timeIntervalSince(newest) <= 15 * 60 else { return false }
+        let age = now.timeIntervalSince(newest)
+        guard age >= -60, age <= 15 * 60 else { return false }
         switch self {
         case let .ring(ring): return ring.mine
         case let .mark(mark): return mark.post.viewerIsAuthor
@@ -101,6 +102,10 @@ struct ReinventedMomentPostingHost: ViewModifier {
             .onChange(of: uploads.finished) { _, _ in
                 handleFinished()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { change in
+                guard let created = change.userInfo?[PulsePostsRefresh.createdKey] as? PulsePostCreated else { return }
+                handlePostCreated(created)
+            }
             .overlay(alignment: .top) {
                 if let note = uploads.liveNote ?? uploads.plainNote ?? uploads.notice {
                     ReinventedMomentLivePill(text: note, confirms: uploads.liveNote != nil)
@@ -118,7 +123,7 @@ struct ReinventedMomentPostingHost: ViewModifier {
             .animation(.easeOut(duration: 0.25), value: uploads.liveNote ?? uploads.plainNote ?? uploads.notice)
     }
 
-    private func prepareForSpot(rereadIfTimeChanged: Bool) {
+    private func prepareForSpot(rereadIfTimeChanged: Bool, stepDownSheet: Bool = true) {
         firstLook.moved()
         if rereadIfTimeChanged {
             if map.time == "tonight" || map.time == "weekend" {
@@ -131,7 +136,19 @@ struct ReinventedMomentPostingHost: ViewModifier {
             inAtlas = false
             map.show(atlas: false)
         }
-        if height == .full { height = .half }
+        if stepDownSheet, height == .full { height = .half }
+    }
+
+    private func handlePostCreated(_ created: PulsePostCreated) {
+        let placed = created.latitude != nil && created.longitude != nil
+        prepareForSpot(rereadIfTimeChanged: false, stepDownSheet: placed)
+        map.spotlight(created.postId)
+        let destination: MKCoordinateRegion? = if let lat = created.latitude, let lng = created.longitude {
+            map.bringIntoView(CLLocationCoordinate2D(latitude: lat, longitude: lng))
+        } else {
+            nil
+        }
+        map.reread(in: destination)
     }
 
     private func handleFinished() {
@@ -144,17 +161,18 @@ struct ReinventedMomentPostingHost: ViewModifier {
             prepareForSpot(rereadIfTimeChanged: false)
             destination = map.bringIntoView(spot)
         } else {
-            map.ensureShowingNow()
+            prepareForSpot(rereadIfTimeChanged: false, stepDownSheet: false)
         }
         if let momentId {
             map.spotlight(momentId)
         }
+        let leaveExplore = model.reach == "explore"
+        let miles = model.miles
         Task {
-            if model.reach == "explore" {
-                await model.pick(reach: "around", miles: model.miles)
-            }
             async let mapDone: Void = map.rereadAndAwait(in: destination)
-            async let listDone: Void = model.refresh(forgettingKept: true)
+            async let listDone: Void = leaveExplore
+                ? model.pick(reach: "around", miles: miles)
+                : model.refresh(forgettingKept: true)
             async let stripDone: Void = strip.read()
             _ = await (mapDone, listDone, stripDone)
             uploads.clearLive()

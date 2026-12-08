@@ -934,6 +934,7 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
       const { el, size } = shown ? { el: shown.el, size: [44, 44] as [number, number] } : pinElement(pin, now, sky, pictured.has(pin.key));
       const litPost = isSpotlightPin(pin, spotlight);
       el.dataset.pin = pin.key;
+      if (litPost) el.dataset.spotlight = '1';
       if (unit.some((u) => u.key === latest.current.selected) || litPost) el.classList.add('rp-pin-selected');
       const words = unit.map((u) => lit?.pins.get(u.key)).find(Boolean);
       if (lighting) el.classList.add(words ? 'rp-pin-lit' : 'rp-pin-dim');
@@ -1112,10 +1113,10 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
   }, [map, beams, sun]);
 
   useEffect(() => {
-    // A group holds several pins: it is chosen when any of them is.
+    // A group holds several pins: it is chosen when any of them is. Keep spotlight highlight active until it expires.
     const on = new Set<HTMLElement>();
     elements.current.forEach((el, key) => key === selected && on.add(el));
-    elements.current.forEach((el) => el.classList.toggle('rp-pin-selected', on.has(el)));
+    elements.current.forEach((el) => el.classList.toggle('rp-pin-selected', on.has(el) || el.dataset.spotlight === '1'));
   }, [selected]);
 
   // The list moved to another height (or the window to another layout): what was in the middle of the open part of the

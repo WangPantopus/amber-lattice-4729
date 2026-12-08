@@ -485,9 +485,9 @@ class MomentsPosting
                         momentId in shown || rings.any { ring -> ring.mine && ring.moments.any { it.id == momentId } }
                     }.first { it }
                 }
-                shownOnMap.update { it - momentId }
             }
             _posts.update { list -> list.filterNot { it.momentId == momentId } }
+            shownOnMap.update { it - momentId }
         }
 
         private fun fail(

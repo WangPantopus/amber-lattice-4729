@@ -12,8 +12,6 @@
 //  the composer opened from anywhere else are as they were. Nothing here is read while `pulse_reinvented` is off.
 //
 
-import CoreLocation
-import MapKit
 import Observation
 import Photos
 import SwiftUI
@@ -471,14 +469,6 @@ struct ReinventedPostedNote: ViewModifier {
                     }
                     return
                 }
-                map.ensureShowingNow()
-                map.spotlight(created.postId)
-                let destination: MKCoordinateRegion? = if let lat = created.latitude, let lng = created.longitude {
-                    map.bringIntoView(CLLocationCoordinate2D(latitude: lat, longitude: lng))
-                } else {
-                    nil
-                }
-                map.reread(in: destination)
                 Task { note = await pulse.showPosted(created) }
             }
             .overlay(alignment: .bottom) {

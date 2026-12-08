@@ -167,7 +167,7 @@ class ReinventedMapViewModel
         /** Newly published Moment or Post id kept standalone and emphasized briefly so it never hides in a cluster. */
         val spotlightId: StateFlow<String?> = _spotlightId.asStateFlow()
         private var spotlightClear: Job? = null
-        private var lastPostedPinId: String? = null
+        private val framedPostingIds = HashSet<String>()
 
         private val _publishFocus = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
 
@@ -271,10 +271,12 @@ class ReinventedMapViewModel
             }
             viewModelScope.launch {
                 posting.posts.collect { list ->
-                    val newest = list.lastOrNull { it.latitude != null && it.longitude != null } ?: return@collect
-                    if (newest.momentId != lastPostedPinId) {
-                        lastPostedPinId = newest.momentId
-                        frame(newest.latitude, newest.longitude)
+                    val activeIds = list.mapTo(HashSet(list.size)) { it.momentId }
+                    framedPostingIds.retainAll(activeIds)
+                    val fresh = list.lastOrNull { it.latitude != null && it.longitude != null && it.momentId !in framedPostingIds }
+                    if (fresh != null) {
+                        framedPostingIds.addAll(activeIds)
+                        frame(fresh.latitude, fresh.longitude)
                     }
                 }
             }

@@ -276,19 +276,17 @@ struct ReinventedPulseView: View {
     /// lights the pin and scrolls the list to its row (raising the sheet from its peek); a tap on the lit pin opens it.
     private func open(_ item: ReinventedMapModel.Item, group: [ReinventedMapModel.Item], half: ReinventedMapBox?) {
         postWindow.noteTap() // the same tap reaches the map: it never closes the post's window (PHASE-6 §8 O)
+        if !inAtlas, ReinventedSpotSheetModifier.needsSpotSheet(group) {
+            spotGroup = ReinventedSpotGroup(items: group)
+            return
+        }
         if model.box != nil, map.focused != item.id, let row = rowId(of: item) {
             map.focused = item.id
             model.scrollTarget = row
             if height == .peek { raise(for: item, row: row, into: half) }
             return
         }
-        if !inAtlas, group.count > 1 {
-            if let run = ReinventedPinGroup.run(of: group, isMine: { model.isMine($0) }), run.count == group.count {
-                return playRun(run)
-            }
-            spotGroup = ReinventedSpotGroup(items: group)
-            return
-        }
+        if !inAtlas, let run = ReinventedPinGroup.run(of: group, isMine: { model.isMine($0) }) { return playRun(run) }
         openSingle(item)
     }
 }

@@ -284,24 +284,28 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
     if (!filtersOf.postInTime(post, rule)) continue;
     rawEntries.push({ mark: markOf(post), ms: Date.parse(post.created_at || '') || 0 });
   }
-  rawEntries.sort((a, b) => Number(b.mark.heads_up) - Number(a.mark.heads_up) || b.ms - a.ms);
-  const balanced = balanceMarks(rawEntries.map((e) => e.mark), box, MAX_MARKS, userId);
-  const tsById = new Map(rawEntries.map((e) => [e.mark.id, e.ms]));
   // Heads-ups first (drawn on top), then newest first, as the map reads them.
-  const marks = balanced.length < rawEntries.length
-    ? balanced.sort((a, b) => Number(b.heads_up) - Number(a.heads_up) || (tsById.get(b.id) || 0) - (tsById.get(a.id) || 0))
-    : balanced;
+  rawEntries.sort((a, b) => Number(b.mark.heads_up) - Number(a.mark.heads_up) || b.ms - a.ms);
+  const tsById = rawEntries.length > MAX_MARKS ? new Map(rawEntries.map((e) => [e.mark.id, e.ms])) : null;
+  const trimMarks = (list) => {
+    const balanced = balanceMarks(list, box, MAX_MARKS, userId);
+    return balanced.length < list.length
+      ? balanced.sort((a, b) => Number(b.heads_up) - Number(a.heads_up) || (tsById?.get(b.id) || 0) - (tsById?.get(a.id) || 0))
+      : balanced;
+  };
   const answer = {
     time,
     rings,
-    marks,
+    marks: filters ? rawEntries.map((e) => e.mark) : trimMarks(rawEntries.map((e) => e.mark)),
     tickets,
     kept,
     guess_spots: spots,
     heights_on: heights,
     float_on: float,
   };
-  return filters ? filtered(answer, userId, filters) : answer;
+  if (!filters) return answer;
+  const narrowed = await filtered(answer, userId, filters);
+  return { ...narrowed, marks: trimMarks(narrowed.marks) };
 }
 
 /**
