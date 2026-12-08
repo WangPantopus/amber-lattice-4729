@@ -125,6 +125,9 @@ jobs:
       AWS_SECRET_ACCESS_KEY: ${{ secrets.BUSINESS_CATALOG_AWS_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: us-west-2
       FSQ_PORTAL_TOKEN: ${{ secrets.FSQ_PORTAL_TOKEN }}
+      # Florida's public SFTP login (dos.fl.gov publishes it); read only once the source's terms are cleared.
+      FL_SUNBIZ_SFTP_USER: ${{ secrets.FL_SUNBIZ_SFTP_USER }}
+      FL_SUNBIZ_SFTP_PASSWORD: ${{ secrets.FL_SUNBIZ_SFTP_PASSWORD }}
       # The runner has 16 GB of memory and 4 cores; DuckDB spills past this to the disk.
       BUSINESS_CATALOG_DUCK_MEMORY: 10GB
     steps:
