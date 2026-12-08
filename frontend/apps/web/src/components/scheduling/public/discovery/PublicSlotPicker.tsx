@@ -13,6 +13,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
+import { MapPin } from "lucide-react";
 import type { BookingSlot, PublicEventType } from "@pantopus/types";
 import { hasActiveSession, publicBooking } from "@pantopus/api";
 import { buildBookingEventPath } from "@pantopus/utils";
@@ -49,7 +50,7 @@ export default function PublicSlotPicker({
   const [viewer, setViewer] = useState<{ email?: string; name?: string } | null>(
     null,
   );
-  const LocationIcon = locationIcon(eventType.location_mode);
+  const LocationIcon = eventType.where_text ? MapPin : locationIcon(eventType.location_mode);
   const dur = durationLabel(eventType.default_duration);
 
   // A signed-in visitor gets their email filled in. The join links the entry
@@ -126,6 +127,9 @@ export default function PublicSlotPicker({
           <p className="mt-0.5 text-xs text-app-text-secondary">
             {[dur, `with ${hostName}`].filter(Boolean).join(" · ")}
           </p>
+          {eventType.where_text && (
+            <p className="mt-0.5 break-words text-xs text-app-text-secondary">{eventType.where_text}</p>
+          )}
           {eventType.pay_text && (
             <p className="mt-0.5 text-xs font-medium text-app-text">{eventType.pay_text}</p>
           )}

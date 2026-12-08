@@ -398,6 +398,10 @@ export interface Booking extends Invitee {
   page_slug?: string | null;
   /** What was paid and what is left, in words for this viewer (Wave C); null when no money is involved. */
   money?: BookingMoney | null;
+  /** A business's booking: where it is, for this viewer; the next two in GET /my-bookings only. */
+  where_text?: string | null;
+  service_name?: string | null;
+  with_name?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -451,6 +455,7 @@ export interface OwnerBookingDetail {
   actions?: BookingActions;
   /** For the cancel confirmation: "Priya gets $60.00 back." */
   cancel_text?: string | null;
+  where_text?: string | null;
   participant?: never;
 }
 
@@ -498,6 +503,8 @@ export interface BookingCreateInput {
   invitee_phone?: string;
   invitee_timezone?: string;
   intake_answers?: Record<string, unknown>;
+  /** The customer's, kept when a business's service is done there. */
+  address?: string;
 }
 
 // ─── Slots & conflicts ──────────────────────────────────────
@@ -563,6 +570,9 @@ export interface PublicEventType {
   balance_cents?: number | null;
   balance_text?: string | null;
   pay_text?: string | null;
+  /** A business's: where it is done ("They come to you"), and whether booking it needs the customer's address. */
+  where_text?: string | null;
+  address_needed?: boolean;
 }
 
 /** publicPageView returned by GET /public/book/:slug. */
@@ -615,6 +625,8 @@ export interface PublicBookingInput {
   phone?: string | null;
   timezone?: string | null;
   answers?: Record<string, unknown>;
+  /** Where a business should come to, when its event type says `address_needed`. */
+  address?: string;
 }
 
 /**
@@ -679,6 +691,8 @@ export interface BookingManageView {
   actions: BookingManageActions;
   payment: BookingPayment | null;
   money?: BookingMoney | null;
+  /** A business's booking: where it is; the customer's own address only for them, signed in. */
+  where_text?: string | null;
   cancellation_payment?: {
     status:
       | "pending"

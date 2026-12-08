@@ -107,9 +107,13 @@ export default function BookingDetailView({
   const tk = pillarTokens(pillar);
   const past = isPast(booking);
   const title = eventType?.name || "Booking";
-  const loc = eventType?.location_mode
-    ? LOCATION[eventType.location_mode]
-    : null;
+  const mode = eventType?.location_mode;
+  // A business's place is the server's words, or nothing.
+  const loc = detail.where_text
+    ? { icon: MapPin, label: detail.where_text }
+    : mode && !(booking.owner_type === "business" && (mode === "in_person" || mode === "ask"))
+      ? LOCATION[mode]
+      : null;
   const intakeEntries = booking.intake_answers
     ? Object.entries(booking.intake_answers)
     : [];

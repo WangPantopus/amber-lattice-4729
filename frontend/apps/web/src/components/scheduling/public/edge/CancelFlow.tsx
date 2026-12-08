@@ -138,7 +138,7 @@ export default function CancelFlow({ token }: { token: string }) {
         result.booking.status !== "cancelled"
       ) {
         throw new Error(
-          "Cancellation could not be confirmed. Check your booking and retry.",
+          "We couldn't confirm the cancellation. Check the booking and try again.",
         );
       }
       setView({
@@ -201,7 +201,7 @@ export default function CancelFlow({ token }: { token: string }) {
               {submitting
                 ? "Checking payment…"
                 : outcome.can_retry
-                  ? "Retry payment recovery"
+                  ? "Try again"
                   : "Check payment status"}
             </button>
           </div>

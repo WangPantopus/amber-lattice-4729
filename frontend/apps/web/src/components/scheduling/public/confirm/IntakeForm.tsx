@@ -22,6 +22,7 @@ import {
   type AnswerValue,
   type IntakeValues,
   isValidEmail,
+  MAX_ADDRESS,
   type PublicIntakeQuestion,
   questionKey,
 } from "./confirmUtils";
@@ -95,6 +96,7 @@ function TextField({
   helper,
   valid,
   disabled,
+  autoComplete,
 }: {
   id: string;
   label?: string;
@@ -108,6 +110,7 @@ function TextField({
   helper?: string;
   valid?: boolean;
   disabled?: boolean;
+  autoComplete?: string;
 }) {
   const state = error ? "error" : valid ? "valid" : "default";
   return (
@@ -130,6 +133,7 @@ function TextField({
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          autoComplete={autoComplete}
           aria-invalid={Boolean(error)}
           className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-app-text-muted"
         />
@@ -303,6 +307,8 @@ interface IntakeFormProps {
   onPatch: (patch: Partial<IntakeValues>) => void;
   onAnswer: (key: string, value: AnswerValue) => void;
   disabled?: boolean;
+  /** The business comes to the customer: ask where. */
+  addressNeeded?: boolean;
   /** When true, replace editable name/email fields with a "Booking as" read-only chip. */
   isPrefilled?: boolean;
   /** Prefilled invitee name (shown in BookingAsChip). */
@@ -323,6 +329,7 @@ export default function IntakeForm({
   onPatch,
   onAnswer,
   disabled,
+  addressNeeded = false,
   isPrefilled = false,
   prefilledName,
   prefilledEmail,
@@ -487,6 +494,20 @@ export default function IntakeForm({
               valid={!errors.phone && values.phone.trim().length > 0}
               disabled={disabled}
             />
+            {addressNeeded && (
+              <TextField
+                id="intake-address"
+                label="Address"
+                required
+                value={values.address}
+                onChange={(v) => onPatch({ address: v.slice(0, MAX_ADDRESS) })}
+                placeholder="12 Main St, Camas"
+                error={errors.address}
+                helper="Where they should come. Only the business sees it."
+                autoComplete="street-address"
+                disabled={disabled}
+              />
+            )}
             {questions.map((q, i) => {
               const key = questionKey(q, i);
               return (

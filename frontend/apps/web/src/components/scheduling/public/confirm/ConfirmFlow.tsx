@@ -47,6 +47,7 @@ import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
 import CheckoutPanel from "./CheckoutPanel";
 import { bankReturnUrl, checkPayment, confirmedPath, keepPayment } from "./bookingPayment";
 import IntakeForm from "./IntakeForm";
+import { useHomeAddress } from "./useHomeAddress";
 import ReviewSummary from "./ReviewSummary";
 import {
   type AnswerValue,
@@ -111,6 +112,9 @@ export default function ConfirmFlow({
   const paidEnabled =
     webFeatureFlags.schedulingPaid && priceMode(eventType) !== "free";
 
+  // The business comes to the customer: it needs to know where.
+  const addressNeeded = Boolean(eventType.address_needed);
+
   const [step, setStep] = useState<Step>("details");
   const [values, setValues] = useState<IntakeValues>(emptyIntake);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -165,8 +169,8 @@ export default function ConfirmFlow({
   }, [step]);
 
   const liveErrors = useMemo(
-    () => validateIntake(values, questions),
-    [values, questions],
+    () => validateIntake(values, questions, addressNeeded),
+    [values, questions, addressNeeded],
   );
   const isValid = Object.keys(liveErrors).length === 0;
 
@@ -189,6 +193,11 @@ export default function ConfirmFlow({
       phone: v.phone || me.phoneNumber || "",
     }));
   }, [me, someoneElse]);
+  // Their own home's address, to change or keep; once, so clearing the field leaves it clear.
+  const homeAddress = useHomeAddress(addressNeeded && signedIn === true && !someoneElse);
+  useEffect(() => {
+    if (homeAddress) setValues((v) => (v.address ? v : { ...v, address: homeAddress }));
+  }, [homeAddress]);
   const bookingAs = Boolean(me?.email && me.firstName && me.lastName && !someoneElse && values.email === me.email);
   // Paying to book needs an account: the money, and any refund, belong to someone.
   const mustSignIn = paidEnabled && signedIn === false;
@@ -242,6 +251,7 @@ export default function ConfirmFlow({
           durationMin: durationMin ?? undefined,
           timezone: tz,
           questions,
+          addressNeeded,
         });
         const res = await publicBooking.createPublicBooking(
           slug,
@@ -280,6 +290,10 @@ export default function ConfirmFlow({
           setShowErrors(true);
           setStep("details");
           setErrorMsg(decoded.message);
+        } else if (decoded.kind === "error" && (decoded.code === "ADDRESS_REQUIRED" || decoded.code === "ADDRESS_TOO_LONG")) {
+          setErrors({ address: decoded.message });
+          setShowErrors(true);
+          setStep("details");
         } else {
           setErrorMsg(decoded.message);
         }
@@ -292,6 +306,7 @@ export default function ConfirmFlow({
       durationMin,
       tz,
       questions,
+      addressNeeded,
       slug,
       eventTypeSlug,
       paidEnabled,
@@ -448,6 +463,8 @@ export default function ConfirmFlow({
           tz={tz}
           locationMode={eventType.location_mode}
           locationDetail={eventType.location_detail}
+          whereText={eventType.where_text}
+          whereDetail={addressNeeded && step !== "details" ? values.address.trim() : null}
           inviteeName={
             step !== "details" && (values.firstName || values.lastName)
               ? `${values.firstName} ${values.lastName}`.trim()
@@ -477,12 +494,13 @@ export default function ConfirmFlow({
               onPatch={onPatch}
               onAnswer={onAnswer}
               disabled={holdExpired || submitting}
+              addressNeeded={addressNeeded}
               isPrefilled={bookingAs}
               prefilledName={accountName}
               prefilledEmail={me?.email}
               accentText={tk.text}
               // Paid bookings stay the account's own.
-              onSwitchAccount={paidEnabled ? undefined : () => { setSomeoneElse(true); setValues((v) => ({ ...v, firstName: "", lastName: "", email: "" })); }}
+              onSwitchAccount={paidEnabled ? undefined : () => { setSomeoneElse(true); setValues((v) => ({ ...v, firstName: "", lastName: "", email: "", address: "" })); }}
             />
           </div>
         )}

@@ -125,6 +125,7 @@ export default function ManualBooking({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [note, setNote] = useState("");
+  const [address, setAddress] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
@@ -137,6 +138,9 @@ export default function ManualBooking({
     () => eventTypes.find((e) => e.id === eventTypeId) ?? null,
     [eventTypes, eventTypeId],
   );
+
+  // A business's service done at the customer's: where to go, if they know it.
+  const atCustomers = owner.ownerType === "business" && selectedEventType?.location_mode === "ask";
 
   const canNext =
     (step === 1 && !!selectedEventType) ||
@@ -158,6 +162,7 @@ export default function ManualBooking({
           invitee_phone: phone.trim() || undefined,
           invitee_timezone: tz,
           intake_answers: note.trim() ? { note: note.trim() } : undefined,
+          ...(atCustomers && address.trim() ? { address: address.trim() } : {}),
         },
         owner,
       );
@@ -359,6 +364,16 @@ export default function ManualBooking({
                 autoComplete="off"
               />
             </Field>
+            {atCustomers && (
+              <Field label="Address (optional)" hint="Where you'll go">
+                <TextInput
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  maxLength={300}
+                  autoComplete="off"
+                />
+              </Field>
+            )}
             <Field label="Note for the invitee (optional)">
               <TextInput
                 value={note}

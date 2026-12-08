@@ -5,7 +5,7 @@
 // Segmented Upcoming/Past, grouped under relative overlines, each row tinted by
 // the host's pillar. Design spec:
 //   - Row avatar: 42px gradient-disc with white initials + 13px pillar dot (right:-1,bottom:-1).
-//   - Primary line: event-type name (DEFERRED — backend /my-bookings payload omits it; falls back to date).
+//   - Primary line: a business's service name; the date for anyone else's (their rows carry no name).
 //   - Past rows: Book again footer (rotate-ccw + 'Book again', info blue), linking the
 //     booking page while it is live (`page_slug`).
 //   - Needs-attention group: balance-due PayFooter + Approve-pending pill.
@@ -152,10 +152,8 @@ function PayFooter({ bill, money }: { bill: string; money: BookingMoney }) {
 function Row({ booking, tz }: { booking: Booking; tz: string }) {
   const pillar = pillarForOwner(booking.owner_type);
   const past = isPastBooking(booking);
-  // NOTE: event-type name & host name are not in the lean /my-bookings payload
-  // (deferredBackend — missing join). We fall back to date as primary line.
   const initials = getInitials(
-    (booking as { invitee_name?: string }).invitee_name ?? null,
+    booking.with_name ?? (booking as { invitee_name?: string }).invitee_name ?? null,
   );
   const bill = billOf(booking);
   const hasBalance = Boolean(bill);
@@ -185,15 +183,22 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
       >
         <HostAvatar pillar={pillar} initials={initials} dim={past && !hasBalance} />
         <div className="min-w-0 flex-1">
-          {/* Primary line: date (fallback — event-type name not in payload) */}
+          {/* A business's says what and with whom; the others' rows don't carry that, so they start with the day. */}
           <p className="truncate text-[13.5px] font-bold text-app-text">
-            {formatDay(booking.start_at, tz)}
+            {booking.service_name || formatDay(booking.start_at, tz)}
           </p>
-          <p className="mt-0.5 truncate text-[11px] text-app-text-muted tabular-nums">
+          {booking.with_name && (
+            <p className="mt-0.5 truncate text-xs text-app-text-secondary">with {booking.with_name}</p>
+          )}
+          <p className="mt-0.5 text-[11px] text-app-text-muted tabular-nums">
+            {booking.service_name ? `${formatDay(booking.start_at, tz)} · ` : ""}
             {formatTime(booking.start_at, tz)}
             {booking.end_at ? ` – ${formatTime(booking.end_at, tz)}` : ""} ·{" "}
             {tzAbbrev(tz)}
           </p>
+          {booking.where_text && (
+            <p className="mt-0.5 break-words text-xs text-app-text-secondary">{booking.where_text}</p>
+          )}
           {booking.money && (
             <p className="mt-0.5 text-xs text-app-text-secondary">{booking.money.text}</p>
           )}

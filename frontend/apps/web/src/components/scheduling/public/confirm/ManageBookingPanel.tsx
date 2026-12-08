@@ -391,6 +391,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
           tz={tz}
           locationMode={eventType?.location_mode}
           locationDetail={eventType?.location_detail}
+          whereText={view.where_text}
           inviteeName={booking.invitee_name}
           dimmed={isPast || isCancelled}
           struck={isCancelled}
@@ -420,7 +421,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
                     href={`${managePath}/cancel`}
                     className="mt-2 inline-flex text-[12px] font-bold underline"
                   >
-                    Check payment recovery
+                    Check again
                   </Link>
                 )}
               {page?.slug && (

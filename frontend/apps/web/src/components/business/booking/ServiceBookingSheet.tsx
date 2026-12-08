@@ -41,16 +41,43 @@ interface Draft {
   minutes: number;
   approve: boolean;
   staff: string[];
+  where: string | null;
 }
 
 const dollars = (cents: number | null | undefined) => (cents ? (cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100)) : '');
 
 function draftOf(booking: serviceBooking.ServiceBooking): Draft {
-  return { on: booking.on, pay: booking.pay, deposit: dollars(booking.deposit_cents), minutes: booking.duration_min, approve: booking.requires_approval, staff: booking.staff_user_ids };
+  return { on: booking.on, pay: booking.pay, deposit: dollars(booking.deposit_cents), minutes: booking.duration_min, approve: booking.requires_approval, staff: booking.staff_user_ids, where: booking.where ?? null };
+}
+
+/** A few ways to do it, as the server sends them: one that isn't possible says why. */
+function Choices({ name, label, choices, value, onPick }: {
+  name: string;
+  label: string;
+  choices: serviceBooking.ServiceChoice[];
+  value: string | null;
+  onPick: (key: string) => void;
+}) {
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-xs text-app-text-secondary">{label}</legend>
+      <div className="space-y-2">
+        {choices.map((c) => (
+          <label key={c.key} className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 ${value === c.key ? 'border-violet-500 bg-violet-50' : 'border-app-border'} ${c.available ? 'cursor-pointer' : 'opacity-70'}`}>
+            <input type="radio" name={name} value={c.key} checked={value === c.key} disabled={!c.available} onChange={() => onPick(c.key)} className="mt-0.5 h-4 w-4 accent-violet-600" data-testid={`${name}-${c.key}`} />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-app-text">{c.label}</span>
+              <span className="block text-xs text-app-text-secondary">{c.available ? c.detail : c.why_not || c.detail}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
 }
 
 /**
- * "Allow online booking" for one service: a switch, what customers pay to book, and how long it takes. The rest (who
+ * "Allow online booking" for one service: a switch, what customers pay to book, where it is and how long it takes. The rest (who
  * does it, approving each one) is under More. Everything offered, and why something isn't, is the server's answer.
  */
 export default function ServiceBookingSheet({ businessId, item, onClose, onChanged }: {
@@ -111,6 +138,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
       const result = await api.serviceBooking.setServiceBooking(businessId, item.id, draft.on ? {
         on: true, pay: draft.pay, ...(draft.pay === 'deposit' ? { deposit_cents: deposit } : {}),
         duration_min: draft.minutes, requires_approval: draft.approve, staff_user_ids: draft.staff,
+        ...(draft.where ? { where: draft.where } : {}),
       } : { on: false });
       queryClient.setQueryData(serviceBookingKey(businessId, item.id), result.booking);
       setDraft(draftOf(result.booking));
@@ -197,26 +225,16 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
 
           {draft.on && (
             <>
-              <fieldset>
-                <legend className="mb-1.5 text-xs text-app-text-secondary">They pay</legend>
-                <div className="space-y-2">
-                  {choices.map((c) => (
-                    <label key={c.key} className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 ${draft.pay === c.key ? 'border-violet-500 bg-violet-50' : 'border-app-border'} ${c.available ? 'cursor-pointer' : 'opacity-70'}`}>
-                      <input type="radio" name="service-pay" value={c.key} checked={draft.pay === c.key} disabled={!c.available} onChange={() => patch({ pay: c.key })} className="mt-0.5 h-4 w-4 accent-violet-600" data-testid={`service-pay-${c.key}`} />
-                      <span className="min-w-0">
-                        <span className="block text-sm font-medium text-app-text">{c.label}</span>
-                        <span className="block text-xs text-app-text-secondary">{c.available ? c.detail : c.why_not || c.detail}</span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              <Choices name="service-pay" label="They pay" choices={choices} value={draft.pay} onPick={(pay) => patch({ pay })} />
               {draft.pay === 'deposit' && (
                 <div>
                   <label htmlFor="service-deposit" className="mb-1 block text-xs text-app-text-secondary">Deposit</label>
                   <input id="service-deposit" type="text" inputMode="decimal" autoComplete="off" value={draft.deposit} onChange={(e) => patch({ deposit: e.target.value })} placeholder="$0.00"
                     className="w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text placeholder:text-app-text-muted focus:outline-none focus:ring-1 focus:ring-violet-500 sm:max-w-40 sm:text-sm" />
                 </div>
+              )}
+              {booking.where_choices && booking.where_choices.length > 0 && (
+                <Choices name="service-where" label="Where" choices={booking.where_choices} value={draft.where} onPick={(where) => patch({ where })} />
               )}
               <div>
                 <label htmlFor="service-length" className="mb-1 block text-xs text-app-text-secondary">How long it takes</label>

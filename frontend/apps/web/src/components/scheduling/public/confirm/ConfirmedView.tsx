@@ -395,6 +395,7 @@ export default function ConfirmedView({ token }: { token: string }) {
           tz={tz}
           locationMode={eventType?.location_mode}
           locationDetail={eventType?.location_detail}
+          whereText={view.where_text}
           inviteeName={booking.invitee_name}
         />
 

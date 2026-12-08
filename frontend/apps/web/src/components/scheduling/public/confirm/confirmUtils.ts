@@ -58,6 +58,8 @@ export interface IntakeValues {
   lastName: string;
   email: string;
   phone: string;
+  /** Where the business should come to; only asked for when it says so. */
+  address: string;
   /** Keyed by questionKey(q, i). */
   answers: Record<string, AnswerValue>;
   /** Optional guest emails (sent inside answers — see buildBookingInput). */
@@ -70,10 +72,15 @@ export function emptyIntake(): IntakeValues {
     lastName: "",
     email: "",
     phone: "",
+    address: "",
     answers: {},
     guests: [],
   };
 }
+
+// The server's own limits for the address.
+const MIN_ADDRESS = 5;
+export const MAX_ADDRESS = 300;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -90,13 +97,17 @@ function answerIsEmpty(v: AnswerValue | undefined): boolean {
 
 /**
  * Validate the intake form. Returns a `{ field: message }` map; empty = valid.
- * Field keys: firstName · lastName · email · `${questionKey}` · `guest${i}`.
+ * Field keys: firstName · lastName · email · address · `${questionKey}` · `guest${i}`.
  */
 export function validateIntake(
   values: IntakeValues,
   questions: PublicIntakeQuestion[] = [],
+  addressNeeded = false,
 ): Record<string, string> {
   const errors: Record<string, string> = {};
+
+  if (addressNeeded && values.address.trim().length < MIN_ADDRESS)
+    errors.address = "Add the address they should come to";
 
   if (!values.firstName.trim()) errors.firstName = "Enter your first name";
   if (!values.lastName.trim()) errors.lastName = "Enter your last name";
@@ -148,6 +159,7 @@ export function buildBookingInput(
     durationMin?: number | null;
     timezone?: string | null;
     questions?: PublicIntakeQuestion[];
+    addressNeeded?: boolean;
   },
 ): PublicBookingInput {
   const name = `${values.firstName.trim()} ${values.lastName.trim()}`.trim();
@@ -171,6 +183,7 @@ export function buildBookingInput(
     phone: phone || null,
     timezone: opts.timezone || null,
     answers,
+    ...(opts.addressNeeded ? { address: values.address.trim() } : {}),
   };
 }
 
@@ -322,6 +335,21 @@ export function tzChipLabel(tz: string, atISO?: string): string {
 // ─── Misc ───────────────────────────────────────────────────────────────────
 
 /** Plain-language location summary for the booking ("Video call", "In person", …). */
+/**
+ * Where a booking is. A business's is the server's words or nothing: no place is made up from the kind of visit. Anyone
+ * else's is worked out from how they meet, as before.
+ */
+export function placeLabel({ business, mode, detail, whereText }: {
+  business: boolean;
+  mode?: EventTypeLocationMode | null;
+  detail?: string | null;
+  whereText?: string | null;
+}): { label: string; sub: string | null } | null {
+  if (whereText) return { label: whereText, sub: null };
+  if (!mode || (business && (mode === "in_person" || mode === "ask"))) return null;
+  return locationLabel(mode, detail);
+}
+
 export function locationLabel(
   mode: EventTypeLocationMode | null | undefined,
   detail?: string | null,

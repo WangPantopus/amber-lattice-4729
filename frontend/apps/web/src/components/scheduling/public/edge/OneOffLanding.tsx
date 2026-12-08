@@ -68,7 +68,8 @@ export default function OneOffLanding({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  const [address, setAddress] = useState("");
+  const [errors, setErrors] = useState<{ name?: string; email?: string; address?: string }>({});
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
   const [created, setCreated] = useState<CreatedState | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -97,6 +98,7 @@ export default function OneOffLanding({
         email: email.trim(),
         phone: phone.trim() || null,
         timezone: tz,
+        ...(eventType.address_needed ? { address: address.trim() } : {}),
       });
       const next: CreatedState = {
         manageToken: res.manageToken,
@@ -123,6 +125,10 @@ export default function OneOffLanding({
         setStep("used");
         return;
       }
+      if (d.kind === "error" && (d.code === "ADDRESS_REQUIRED" || d.code === "ADDRESS_TOO_LONG")) {
+        setErrors({ address: d.message });
+        return;
+      }
       setSubmitError(d.message);
     } finally {
       setSubmitting(false);
@@ -130,9 +136,10 @@ export default function OneOffLanding({
   };
 
   const submitIntake = () => {
-    const next: { name?: string; email?: string } = {};
+    const next: { name?: string; email?: string; address?: string } = {};
     if (!name.trim()) next.name = "Enter your name.";
     if (!validEmail(email)) next.email = "Enter a valid email.";
+    if (eventType.address_needed && address.trim().length < 5) next.address = "Add the address they should come to.";
     setErrors(next);
     if (Object.keys(next).length || !picked) return;
     create(picked);
@@ -362,6 +369,35 @@ export default function OneOffLanding({
                 className="w-full rounded-xl border border-app-border bg-app-surface px-3 py-2.5 text-sm text-app-text focus:border-app-personal focus:outline-none"
               />
             </div>
+
+            {eventType.address_needed && (
+              <div>
+                <label
+                  htmlFor="oneoff-address"
+                  className="mb-1 block text-xs font-semibold text-app-text-secondary"
+                >
+                  Address
+                </label>
+                <input
+                  id="oneoff-address"
+                  value={address}
+                  maxLength={300}
+                  autoComplete="street-address"
+                  onChange={(e) => setAddress(e.target.value)}
+                  className={clsx(
+                    "w-full rounded-xl border bg-app-surface px-3 py-2.5 text-sm text-app-text focus:outline-none",
+                    errors.address
+                      ? "border-app-error"
+                      : "border-app-border focus:border-app-personal",
+                  )}
+                />
+                {errors.address ? (
+                  <p className="mt-1 text-xs text-app-error">{errors.address}</p>
+                ) : (
+                  <p className="mt-1 text-xs text-app-text-secondary">Where they should come. Only the business sees it.</p>
+                )}
+              </div>
+            )}
 
             {submitError && (
               <div className="rounded-xl border border-app-error-light bg-app-error-bg p-3 text-xs font-semibold text-app-error">

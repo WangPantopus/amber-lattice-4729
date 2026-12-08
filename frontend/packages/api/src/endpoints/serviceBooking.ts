@@ -9,13 +9,17 @@ import { get, post } from '../client';
 const path = (businessId: string, itemId: string) =>
   `/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/booking`;
 
-export interface ServicePayChoice {
-  /** "full" | "deposit" | "visit"; drawn as they come. */
+/** One of a few ways to do it, drawn as it comes; an unavailable one says why. */
+export interface ServiceChoice {
   key: string;
   label: string;
   detail: string;
   available: boolean;
   why_not: string | null;
+}
+
+/** "full" | "deposit" | "visit". */
+export interface ServicePayChoice extends ServiceChoice {
   min_cents?: number;
   max_cents?: number;
 }
@@ -38,6 +42,9 @@ export interface ServiceBooking {
   /** Empty: whoever runs it. */
   staff_user_ids: string[];
   hours_text: string | null;
+  /** At the business or at the customer's; null: by phone or video. Absent from older servers. */
+  where?: string | null;
+  where_choices?: ServiceChoice[];
   location_id: string | null;
   book_url: string | null;
   /** A sentence to show once, after a change. */
@@ -55,4 +62,5 @@ export const setServiceBooking = (businessId: string, itemId: string, data: {
   duration_min?: number;
   requires_approval?: boolean;
   staff_user_ids?: string[];
+  where?: string;
 }) => post<{ booking: ServiceBooking; note?: string | null }>(path(businessId, itemId), data);
