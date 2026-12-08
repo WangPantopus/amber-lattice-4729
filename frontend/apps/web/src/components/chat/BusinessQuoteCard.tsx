@@ -7,6 +7,9 @@ import QuotePill from '@/components/quotes/QuotePill';
 import { useQuoteDialogs } from '@/components/quotes/QuoteContext';
 import { useBusinessQuoteCard } from '@/components/quotes/useBusinessQuote';
 
+// Over, and nothing to do about it: drawn quietly, so the live quote is the one that's seen.
+const CLOSED = new Set(['replaced', 'declined', 'expired', 'withdrawn']);
+
 /**
  * A business's quote in its conversation with a customer (Wave C). Like the money card, the server writes the message
  * with the quote's id only and everything drawn here is the server's, for this viewer. Without a card (an older server,
@@ -30,6 +33,31 @@ export default function BusinessQuoteCard({ quoteId, embedded, version, fallback
   }
 
   const who = card.viewer_role === 'customer' ? `Quote from ${card.business.name}` : `Quote for ${card.customer.name}`;
+  const seeNew = card.replaced_by_message_id && dialogs.showMessage && (
+    <div className="border-t border-app-border px-3 py-1.5">
+      <button type="button" onClick={() => dialogs.showMessage?.(card.replaced_by_message_id!)} data-testid="quote-see-new"
+        className="h-8 w-full rounded-lg text-sm font-semibold text-violet-700 hover:bg-app-hover">See the new quote</button>
+    </div>
+  );
+
+  if (CLOSED.has(card.state)) {
+    return (
+      <div data-testid={`quote-card-${quoteId}`} data-state={card.state}
+        className={`w-72 max-w-full overflow-hidden rounded-2xl border border-app-border bg-app-surface text-left ${isMine ? 'rounded-br-md' : 'rounded-bl-md'}`}>
+        <button type="button" onClick={() => dialogs.open({ kind: 'detail', quoteId })} aria-haspopup="dialog" data-testid="quote-open"
+          className="flex w-full items-center gap-3 rounded-t-2xl px-4 py-2.5 text-left text-sm text-app-text-secondary hover:bg-app-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500">
+          <span className="min-w-0 flex-1">
+            <span className="sr-only">{who}: </span>
+            <span className="block truncate">{card.title}</span>
+            <span className="block tabular-nums">{card.total_text}</span>
+          </span>
+          <QuotePill card={card} />
+        </button>
+        {seeNew}
+      </div>
+    );
+  }
+
   return (
     <div data-testid={`quote-card-${quoteId}`} data-state={card.state}
       className={`w-72 max-w-full overflow-hidden rounded-2xl border border-app-border bg-app-surface text-left shadow-sm ${isMine ? 'rounded-br-md' : 'rounded-bl-md'}`}>
@@ -57,12 +85,7 @@ export default function BusinessQuoteCard({ quoteId, embedded, version, fallback
         )}
         {card.detail_text && <span className="mt-1.5 line-clamp-3 text-xs text-app-text-secondary">{card.detail_text}</span>}
       </button>
-      {card.replaced_by_message_id && dialogs.showMessage && (
-        <div className="border-t border-app-border px-3 py-1.5">
-          <button type="button" onClick={() => dialogs.showMessage?.(card.replaced_by_message_id!)} data-testid="quote-see-new"
-            className="h-8 w-full rounded-lg text-sm font-semibold text-violet-700 hover:bg-app-hover">See the new quote</button>
-        </div>
-      )}
+      {seeNew}
       {hasQuoteActions(card) && <div className="border-t border-app-border px-3 py-2.5"><QuoteActions card={card} /></div>}
     </div>
   );
