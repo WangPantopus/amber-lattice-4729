@@ -11,11 +11,13 @@
 --
 -- The same for a booking's bill ("Booking".balance_invoice_id, 20261209120000), an invoice or a payment link: the visit
 -- is reviewed, once it is over, never the bill. A link's guest has no account, so whoever paid it reviews the visit.
+-- And a quote's own visit (a booking whose policy_snapshot has the quote_id) isn't reviewed by itself: the quote is.
 --
 --   "Review".source         also 'quote'; "Review".quote_id is the quote (null once the quote is gone)
 --   reviewable_jobs         a quote's invoices are left out; a quote is a job. Its payments are its invoices':
 --                           "Paid customer" while the business holds any of them, refunded when all were given back,
---                           disputed when one is. A booking's bill is left out too, and counts as its booking's payment
+--                           disputed when one is. A booking's bill and a quote's visit are left out too; the bill
+--                           counts as its booking's payment
 --   can_review_job          whether a person can review this job right now, for a button on it
 --   create_business_review, review_eligibility   the same, for quotes too
 --   claim_review_nudges     the same, for done quotes too; about the visit after its bill is paid; and never about a job
@@ -46,8 +48,8 @@ COMMENT ON COLUMN public."Review".quote_id IS 'Wave C: the finished quote review
 -- Every invoice, booking and quote of this person's with a business (one business's, or one job, when asked), and why
 -- it can't be reviewed; `refusal` null means it can. An invoice counts when it is a business's own (sent, paid by link
 -- or at the counter), never money between people, a check at a plan, a part of a quote or a booking's bill; a booking when
--- the business holds it and this is the guest's own row, or this person paid its bill; a quote once it is done or, its
--- deposit still held, long overdue (see the top).
+-- the business holds it and this is the guest's own row, or this person paid its bill, never a quote's visit; a quote once
+-- it is done or, its deposit still held, long overdue (see the top).
 -- A team member, a block and an earlier review are the caller's to check.
 CREATE OR REPLACE FUNCTION public.reviewable_jobs(
   p_user_id uuid, p_business_user_id uuid DEFAULT NULL, p_source text DEFAULT NULL, p_source_id uuid DEFAULT NULL)
@@ -75,7 +77,7 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
       JOIN "Booking" k ON k.id = mine.id
       LEFT JOIN "BusinessInvoice" i ON i.id = k.balance_invoice_id
       LEFT JOIN "PackageCredit" c ON c.id = k.package_credit_id AND c.buyer_user_id = p_user_id
-     WHERE k.owner_type = 'business' AND k.cohost_of_booking_id IS NULL
+     WHERE k.owner_type = 'business' AND k.cohost_of_booking_id IS NULL AND k.policy_snapshot->>'quote_id' IS NULL
        AND (p_source IS NULL OR p_source = 'booking')
        AND (p_source_id IS NULL OR k.id = p_source_id)
        AND (p_business_user_id IS NULL OR k.owner_user_id = p_business_user_id)
