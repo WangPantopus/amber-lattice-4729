@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.invitee.discovery
 
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,9 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,10 +33,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.ErrorState
-import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.screens.scheduling._shared.PausedExpiredUnavailableState
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.TerminalAction
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.InviteeConfirmArgs
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.InviteeConfirmFlow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -46,13 +46,11 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
 const val BOOKER_LANDING_TAG = "bookerLandingScreen"
-const val BOOKING_HANDOFF_TAG = "bookingHandoffSheet"
 
 /**
  * C5 Booking landing — the routed `book/:slug` (and one-off `book/o/:token`)
- * destination. Coordinates the public discovery flow locally: landing → slot
- * picker (no extra global route). This stream **stops at slot selection**; the
- * chosen slot is handed to A6 (invitee confirm/checkout) via the recap sheet.
+ * destination. Coordinates the public flow locally: landing → slot picker → A6's
+ * confirm/checkout (no extra global route).
  *
  * The composable signature (`slug`/`oneOffToken`/`onBack`/`onNavigate`) is the
  * frozen A0 contract; the args are read from `SavedStateHandle` by the VM.
@@ -71,14 +69,26 @@ fun BookerLandingScreen(
 
     // Local step state: when set, the slot picker takes over the route.
     var pickerArgs by remember { mutableStateOf<SlotPickerArgs?>(null) }
-    var handoff by remember { mutableStateOf<SlotSelection?>(null) }
+    var confirming by remember { mutableStateOf<InviteeConfirmArgs?>(null) }
+    // A page opened for one service goes straight to its times, and Back from them leaves the page.
+    val straightToTimes = viewModel.isOneOff || viewModel.service != null
 
     val activeArgs = pickerArgs
-    if (activeArgs != null) {
+    val confirmArgs = confirming
+    if (confirmArgs != null) {
+        InviteeConfirmFlow(
+            args = confirmArgs,
+            onClose = { confirming = null },
+            onDone = onBack,
+            onManage = { token -> onNavigate(SchedulingRoutes.manageBooking(token)) },
+        )
+    } else if (activeArgs != null) {
+        val leavePicker: () -> Unit = { if (straightToTimes) onBack() else pickerArgs = null }
+        BackHandler(onBack = leavePicker)
         SlotPickerScreen(
             args = activeArgs,
-            onBack = { if (viewModel.isOneOff) onBack() else pickerArgs = null },
-            onContinue = { handoff = it },
+            onBack = leavePicker,
+            onContinue = { confirming = viewModel.confirmArgsFor(it) },
         )
     } else {
         BookerLandingBody(
@@ -96,18 +106,11 @@ fun BookerLandingScreen(
         LaunchedEffect(direct) {
             if (direct != null) pickerArgs = viewModel.oneOffPickerArgs(direct.eventType)
         }
-    }
-
-    handoff?.let { selection ->
-        BookingHandoffSheet(
-            selection = selection,
-            // A5 → A6 seam: A6 (invitee confirm/checkout) owns the booking POST +
-            // manageToken handoff. It reads slug/eventTypeSlug/start/tz from this
-            // selection. Until A6's confirm step is wired, "Change time" returns
-            // to the picker.
-            onConfirm = { handoff = null },
-            onChangeTime = { handoff = null },
-        )
+        LaunchedEffect(state) {
+            val landing = (state as? BookerLandingUiState.Landing)?.takeUnless { it.isPaused }
+            val row = landing?.eventTypes?.firstOrNull { it.slug == viewModel.service }
+            if (landing != null && row != null) pickerArgs = viewModel.pickerArgsFor(row, landing)
+        }
     }
 }
 
@@ -229,62 +232,6 @@ private fun SingleTypeNote() {
             fontWeight = FontWeight.SemiBold,
             color = PantopusColors.primary700,
         )
-    }
-}
-
-/**
- * The A5 terminal recap — a local bottom sheet confirming the chosen slot
- * before handing off to A6 (confirm/checkout). Renders the day, time, duration,
- * and timezone the invitee picked.
- */
-@Composable
-private fun BookingHandoffSheet(
-    selection: SlotSelection,
-    onConfirm: () -> Unit,
-    onChangeTime: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onChangeTime,
-        sheetState = sheetState,
-        containerColor = PantopusColors.appSurface,
-        modifier = Modifier.testTag(BOOKING_HANDOFF_TAG),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s2).padding(bottom = Spacing.s6),
-            verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-        ) {
-            Text(text = "Ready to confirm", style = PantopusTextStyle.h3, color = PantopusColors.appText)
-            Text(
-                text = selection.eventTypeName,
-                style = PantopusTextStyle.small,
-                fontWeight = FontWeight.SemiBold,
-                color = PantopusColors.appText,
-                modifier = Modifier.padding(top = Spacing.s2),
-            )
-            Text(
-                text = listOf(selection.dayLabel, selection.startLocalLabel).filter { it.isNotBlank() }.joinToString(" · "),
-                style = PantopusTextStyle.small,
-                color = PantopusColors.appTextStrong,
-            )
-            Text(
-                text = "Times shown in ${selection.timezone}. Add your details next to lock in this time.",
-                style = PantopusTextStyle.caption,
-                color = PantopusColors.appTextSecondary,
-            )
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(top = Spacing.s3),
-                verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-            ) {
-                AccentFilledButton(
-                    label = "Confirm your details",
-                    accent = PantopusColors.primary600,
-                    icon = PantopusIcon.ArrowRight,
-                    onClick = onConfirm,
-                )
-                GhostButton(title = "Change time", onClick = onChangeTime)
-            }
-        }
     }
 }
 

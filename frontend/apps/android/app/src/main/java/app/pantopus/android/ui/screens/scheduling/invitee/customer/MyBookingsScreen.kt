@@ -133,6 +133,7 @@ fun MyBookingsScreen(
             onRow = viewModel::onRowTap,
             onRetry = viewModel::load,
             onBookAgain = { slug -> onNavigate(SchedulingRoutes.publicBooking(slug)) },
+            onPay = { invoiceId -> onNavigate(SchedulingRoutes.bookingBill(invoiceId)) },
         )
         toastText?.let { ToastBar(it, modifier = Modifier.align(Alignment.BottomCenter)) }
     }
@@ -148,6 +149,7 @@ fun MyBookingsContent(
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
     onBookAgain: (String) -> Unit = {},
+    onPay: (invoiceId: String) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize().testTag(MyBookingsTags.SCREEN)) {
         TopBar(onBack = onBack)
@@ -157,7 +159,13 @@ fun MyBookingsContent(
             is MyBookingsUiState.Empty -> EmptyBody()
             is MyBookingsUiState.Error -> ErrorState(message = state.message, modifier = Modifier.fillMaxSize(), onRetry = onRetry)
             is MyBookingsUiState.Loaded ->
-                Groups(state.groups, showTagline = tab == MyBookingsTab.Upcoming, onRow = onRow, onBookAgain = onBookAgain)
+                Groups(
+                    groups = state.groups,
+                    showTagline = tab == MyBookingsTab.Upcoming,
+                    onRow = onRow,
+                    onBookAgain = onBookAgain,
+                    onPay = onPay,
+                )
         }
     }
 }
@@ -235,6 +243,7 @@ private fun Groups(
     onRow: (String) -> Unit,
     showTagline: Boolean = true,
     onBookAgain: (String) -> Unit = {},
+    onPay: (invoiceId: String) -> Unit = {},
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.s4),
@@ -251,7 +260,9 @@ private fun Groups(
         }
         groups.forEach { group ->
             GroupOverline(group)
-            group.rows.forEach { row -> BookingRow(row = row, onClick = { onRow(row.id) }, onBookAgain = onBookAgain) }
+            group.rows.forEach { row ->
+                BookingRow(row = row, onClick = { onRow(row.id) }, onBookAgain = onBookAgain, onPay = onPay)
+            }
         }
         Box(modifier = Modifier.size(Spacing.s8))
     }
@@ -283,6 +294,7 @@ private fun BookingRow(
     row: MyBookingRow,
     onClick: () -> Unit,
     onBookAgain: (String) -> Unit = {},
+    onPay: (invoiceId: String) -> Unit = {},
 ) {
     val hasFooter = row.footer != null
     Column(
@@ -338,7 +350,7 @@ private fun BookingRow(
         }
         when (val footer = row.footer) {
             is BookingRowFooter.BookAgain -> BookAgainFooter(onClick = { onBookAgain(footer.slug) })
-            is BookingRowFooter.Pay -> PayFooter(balance = footer.balance, onPay = onClick)
+            is BookingRowFooter.Pay -> PayFooter(balance = footer.balance, onPay = { onPay(footer.invoiceId) })
             null -> Unit
         }
     }
@@ -385,7 +397,7 @@ private fun BookAgainFooter(onClick: () -> Unit) {
     }
 }
 
-/** Action-needed "Pay {balance}" affordance + "{balance} due at confirm" caption (spec FrameActionNeeded). */
+/** "Pay {balance}" beside what's left to pay. */
 @Composable
 private fun PayFooter(
     balance: String,
@@ -397,7 +409,7 @@ private fun PayFooter(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "$balance due at confirm",
+            text = "$balance to pay",
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = PantopusColors.warning,

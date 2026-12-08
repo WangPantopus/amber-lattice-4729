@@ -210,7 +210,9 @@ class MyBookingsViewModel
                 manageable = status?.lowercase() !in TERMINAL_STATUSES,
                 // Design FramePast: past rows carry a "Book again" link to the booking
                 // page, which /my-bookings names only while the page is live.
-                footer = pageSlug?.takeIf { dimmed && it.isNotBlank() }?.let { BookingRowFooter.BookAgain(it) },
+                footer =
+                    money?.payableInvoiceId?.let { BookingRowFooter.Pay(money.balanceText.orEmpty(), it) }
+                        ?: pageSlug?.takeIf { dimmed && it.isNotBlank() }?.let { BookingRowFooter.BookAgain(it) },
             )
         }
 

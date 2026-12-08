@@ -4967,7 +4967,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = SchedulingRoutes.PUBLIC_BOOKING,
-                    arguments = listOf(navArgument(SchedulingRoutes.ARG_SLUG) { type = NavType.StringType }),
+                    arguments =
+                        listOf(
+                            navArgument(SchedulingRoutes.ARG_SLUG) { type = NavType.StringType },
+                            navArgument(SchedulingRoutes.ARG_SERVICE) {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
+                        ),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)

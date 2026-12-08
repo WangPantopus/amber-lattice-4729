@@ -55,6 +55,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSheet
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
@@ -183,7 +184,10 @@ fun BookingDetailScreen(
                             tint = PantopusColors.errorBg,
                             accent = PantopusColors.error,
                         )
-                    is BookingDetailUiState.Loaded -> DetailContent(s.data, rsvp, viewModel::respond)
+                    is BookingDetailUiState.Loaded -> {
+                        val collecting by viewModel.collecting.collectAsStateWithLifecycle()
+                        DetailContent(s.data, rsvp, viewModel::respond) { BookingMoneyCard(s.data, collecting, viewModel::collectBalance) }
+                    }
                 }
             }
             if (data != null && data.participant == null) {
@@ -414,6 +418,7 @@ private fun DetailContent(
     data: BookingDetailData,
     rsvp: BookingRsvpUiState,
     onRespond: (String) -> Unit,
+    moneyCard: @Composable () -> Unit = {},
 ) {
     Column(
         modifier =
@@ -427,6 +432,7 @@ private fun DetailContent(
         } else {
             StatusBanner(data)
             RequesterCard(data)
+            moneyCard()
             data.location?.let { LocationCard(it, data.pillar.accent) }
             if (data.assignedHostInitials != null) {
                 AssignedMemberCard(data)
@@ -662,6 +668,24 @@ private fun DetailCard(content: @Composable () -> Unit) {
                 .padding(Spacing.s3),
     ) {
         content()
+    }
+}
+
+/** What was paid and what's left, and the one button that sends the bill for it. */
+@Composable
+private fun BookingMoneyCard(
+    data: BookingDetailData,
+    collecting: Boolean,
+    onCollect: () -> Unit,
+) {
+    if (data.moneyText == null && data.collectText == null) return
+    DetailCard {
+        CardOverline(icon = PantopusIcon.ReceiptText, text = "Payment", accent = data.pillar.accent)
+        data.moneyText?.let { Text(text = it, fontSize = 14.sp, color = PantopusColors.appText) }
+        data.collectText?.let {
+            Spacer(Modifier.height(Spacing.s3))
+            PrimaryButton(title = it, onClick = onCollect, isLoading = collecting, modifier = Modifier.testTag("bookingDetail.collect"))
+        }
     }
 }
 

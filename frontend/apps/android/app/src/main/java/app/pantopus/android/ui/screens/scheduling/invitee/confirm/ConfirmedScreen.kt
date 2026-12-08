@@ -156,7 +156,7 @@ private fun ConfirmedSummary(
 
 @Composable
 private fun ReceiptCapsule(paid: PaidConfirmInfo) {
-    val deposit = paid.mode == PriceMode.Deposit
+    val deposit = paid.balanceText != null
     Column(
         modifier =
             Modifier
@@ -183,15 +183,15 @@ private fun ReceiptCapsule(paid: PaidConfirmInfo) {
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = ConfirmUtils.formatCents(paid.amountPaidCents, paid.currency),
+                text = paid.paidText,
                 style = PantopusTextStyle.small,
                 fontWeight = FontWeight.ExtraBold,
                 color = PantopusColors.success,
             )
         }
-        if (deposit && paid.balanceCents > 0) {
+        paid.balanceText?.let { balance ->
             Text(
-                text = "${ConfirmUtils.formatCents(paid.balanceCents, paid.currency)} due at your visit",
+                text = "$balance to pay after the visit",
                 style = PantopusTextStyle.caption,
                 color = PantopusColors.success,
             )

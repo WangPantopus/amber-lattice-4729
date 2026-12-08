@@ -162,10 +162,18 @@ object SchedulingRoutes {
     ) = "scheduling/booking-page/preview" + ownerQuery(ownerKind, ownerId)
 
     // ── A5 Invitee discovery (public) ─────────────────────────────────────────
-    const val PUBLIC_BOOKING = "book/{$ARG_SLUG}"
+    const val ARG_SERVICE = "service"
+    const val PUBLIC_BOOKING = "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}"
     const val PUBLIC_BOOKING_ONEOFF = "book/o/{$ARG_ONEOFF_TOKEN}"
 
-    fun publicBooking(slug: String) = "book/$slug"
+    /** A booking page; with [service] (its slug) it opens straight on picking a time for that one (Wave C). */
+    fun publicBooking(
+        slug: String,
+        service: String? = null,
+    ) = if (service == null) "book/$slug" else "book/$slug?$ARG_SERVICE=$service"
+
+    /** A booking's final bill: the invoice screen every bill is paid in. */
+    fun bookingBill(invoiceId: String) = "invoices/$invoiceId"
 
     fun publicBookingOneOff(token: String) = "book/o/$token"
 

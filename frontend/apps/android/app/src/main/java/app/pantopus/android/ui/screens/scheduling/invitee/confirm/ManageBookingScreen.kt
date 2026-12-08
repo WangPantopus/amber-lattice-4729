@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.ErrorState
+import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSheet
@@ -102,6 +103,7 @@ fun ManageBookingScreen(
                         onCancel = viewModel::openCancel,
                         onAddToCalendar = { addToCalendarManage(context, s.data) },
                         onBookAgain = { s.data.pageSlug?.let { onNavigate(SchedulingRoutes.publicBooking(it)) } },
+                        onPay = { invoiceId -> onNavigate(SchedulingRoutes.bookingBill(invoiceId)) },
                     )
             }
         }
@@ -161,6 +163,7 @@ fun ManageBookingContent(
     onCancel: () -> Unit,
     onAddToCalendar: () -> Unit,
     onBookAgain: () -> Unit,
+    onPay: (invoiceId: String) -> Unit = {},
 ) {
     val pillar = pillarForOwner(data.ownerType)
     val dimmed = data.status == ManageStatus.Past || data.status == ManageStatus.Cancelled
@@ -170,6 +173,15 @@ fun ManageBookingContent(
     ) {
         SchedulingStatusPill(status = data.status.toPillStatus())
         ManageSummaryCard(data = data, pillar = pillar, dimmed = dimmed, struck = data.status == ManageStatus.Cancelled)
+
+        data.moneyText?.let { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.appText) }
+        data.billInvoiceId?.let { invoiceId ->
+            PrimaryButton(
+                title = data.billText?.takeIf { it.isNotBlank() }?.let { "Pay $it" } ?: "Pay",
+                onClick = { onPay(invoiceId) },
+                modifier = Modifier.testTag("manageBooking.pay"),
+            )
+        }
 
         when (data.status) {
             ManageStatus.Cancelled ->

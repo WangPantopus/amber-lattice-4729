@@ -41,6 +41,8 @@ class ConfirmSnapshotTest {
         currency = "USD",
         depositCents = depositCents,
         requiresApproval = requiresApproval,
+        payNowCents = priceCents,
+        payNowText = "$48.00".takeIf { priceCents > 0 },
     )
 
     private fun args(
@@ -157,7 +159,7 @@ class ConfirmSnapshotTest {
                             sentToEmail = "maya.chen@example.com",
                             requiresApproval = false,
                             confirmationMessage = null,
-                            paid = PaidConfirmInfo(mode = PriceMode.Full, amountPaidCents = 4800, balanceCents = 0, currency = "USD"),
+                            paid = PaidConfirmInfo(paidText = "$48.00"),
                         ),
                     args = args(priceCents = 4800),
                     pillar = pillar,

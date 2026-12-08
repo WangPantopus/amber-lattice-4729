@@ -48,6 +48,8 @@ data class BookingDto(
     @Json(name = "updated_at") val updatedAt: String? = null,
     /** `GET /my-bookings` only: the booking page's slug while it is live, for "Book again". */
     @Json(name = "page_slug") val pageSlug: String? = null,
+    /** The booking's money for this viewer; null when none is involved (Wave C). */
+    val money: BookingMoneyDto? = null,
 )
 
 /** One attendee on a booking (seats / RSVP). */
@@ -82,6 +84,8 @@ data class BookingDetailResponse(
     val attendees: List<AttendeeDto> = emptyList(),
     val eventType: BookingEventTypeRef? = null,
     val participant: BookingParticipantDto? = null,
+    val money: BookingMoneyDto? = null,
+    val actions: BookingActionsDto? = null,
 )
 
 /** Minimal signed-in participant capability; no owner or invitee details. */

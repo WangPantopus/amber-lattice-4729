@@ -22,15 +22,14 @@ enum class BookingPillKind {
 
 /**
  * Optional footer affordance on a row (design frames: Past = "Book again",
- * Action-needed = "Pay {balance}"). The lean /my-bookings payload doesn't carry
- * a balance, so the VM never builds [Pay] today.
+ * Action-needed = "Pay {balance}" once the business has billed what's left).
  */
 sealed interface BookingRowFooter {
     /** Past-row "Book again" link to the booking page [slug] (rotate-ccw + accent label). */
     data class BookAgain(val slug: String) : BookingRowFooter
 
-    /** Action-needed "Pay {balance}" affordance with a "{balance} due at confirm" caption. */
-    data class Pay(val balance: String) : BookingRowFooter
+    /** "Pay {balance}" for the bill of what's left (Wave C). */
+    data class Pay(val balance: String, val invoiceId: String) : BookingRowFooter
 }
 
 /** One booking the signed-in user made, projected for the list row. */

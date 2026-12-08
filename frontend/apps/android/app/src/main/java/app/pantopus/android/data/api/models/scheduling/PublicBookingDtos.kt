@@ -48,6 +48,11 @@ data class PublicEventTypeView(
     @Json(name = "cancellation_window_min") val cancellationWindowMin: Int? = null,
     @Json(name = "reschedule_cutoff_min") val rescheduleCutoffMin: Int? = null,
     @Json(name = "requires_approval") val requiresApproval: Boolean? = null,
+    /** What is paid when booking; null or 0: nothing (Wave C). */
+    @Json(name = "pay_now_cents") val payNowCents: Int? = null,
+    @Json(name = "pay_now_text") val payNowText: String? = null,
+    /** What is left to pay after; null: nothing. */
+    @Json(name = "balance_text") val balanceText: String? = null,
 )
 
 /** `GET /api/public/book/:slug` — page + status + bookable event types. */
@@ -152,6 +157,7 @@ data class ManageBookingResponse(
     val payment: ManagePayment? = null,
     val eventType: PublicEventTypeView? = null,
     val page: PublicPageView? = null,
+    val money: BookingMoneyDto? = null,
 )
 
 /** `POST /api/public/booking/:token/{reschedule,cancel,accept,decline}` — `{ booking: … }`. */

@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.scheduling.PublicBookingPageResponse
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -16,12 +17,15 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingTerminalState
 import app.pantopus.android.ui.screens.scheduling._shared.toTerminalState
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.InviteeConfirmArgs
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.InviteePrefill
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -31,8 +35,8 @@ import javax.inject.Inject
  * to the picker). Loads `GET /api/public/book/:slug` (or the one-off view) with
  * **no auth header**, surfaces `status:'active'|'paused'` and the bookable
  * event types, and routes 404 (`unavailable`/`expired`) + 403 (`secret`) to the
- * shared terminal state. This stream **stops at slot selection** — A6 owns
- * confirm/checkout.
+ * shared terminal state. [confirmArgsFor] hands a picked time to A6's
+ * confirm/checkout flow. Opened for one service, it goes straight to its times.
  */
 @HiltViewModel
 class BookerLandingViewModel
@@ -41,10 +45,17 @@ class BookerLandingViewModel
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
         savedStateHandle: SavedStateHandle,
+        private val auth: AuthRepository? = null,
     ) : ViewModel() {
         private val slug: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SLUG)?.takeIf { it.isNotBlank() }
         private val oneOffToken: String? =
             savedStateHandle.get<String>(SchedulingRoutes.ARG_ONEOFF_TOKEN)?.takeIf { it.isNotBlank() }
+
+        /** The service the page was opened for, by its slug: its times come up at once (Wave C). */
+        val service: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SERVICE)?.takeIf { it.isNotBlank() }
+
+        private var publicPage: PublicBookingPageResponse? = null
+        private var oneOffEventType: PublicEventTypeView? = null
 
         /** The invitee's own device zone — the default the picker renders times in. */
         val detectedTimezone: String = runCatching { ZoneId.systemDefault().id }.getOrDefault("UTC")
@@ -81,7 +92,10 @@ class BookerLandingViewModel
                 return
             }
             when (val result = repo.publicGetPage(s)) {
-                is NetworkResult.Success -> _state.value = result.data.toLanding(s)
+                is NetworkResult.Success -> {
+                    publicPage = result.data
+                    _state.value = result.data.toLanding(s)
+                }
                 is NetworkResult.Failure -> _state.value = result.error.toLandingError()
             }
         }
@@ -94,6 +108,7 @@ class BookerLandingViewModel
                     if (eventType == null) {
                         _state.value = BookerLandingUiState.Terminal(SchedulingTerminalState.Expired)
                     } else {
+                        oneOffEventType = eventType
                         _state.value = BookerLandingUiState.DirectPicker(eventType)
                     }
                 }
@@ -159,7 +174,30 @@ class BookerLandingViewModel
                 pillar = SchedulingPillar.Personal,
             )
 
+        /** A picked time, ready to confirm as the signed-in person; null when its service is no longer on the page. */
+        fun confirmArgsFor(selection: SlotSelection): InviteeConfirmArgs? {
+            val page = publicPage?.page
+            val eventType =
+                publicPage?.eventTypes?.firstOrNull { it.slug == selection.eventTypeSlug } ?: oneOffEventType ?: return null
+            val start = runCatching { Instant.parse(selection.startAtUtc) }.getOrNull()
+            val user = (auth?.state?.value as? AuthRepository.State.SignedIn)?.user
+            return InviteeConfirmArgs(
+                slug = selection.slug,
+                eventTypeSlug = selection.eventTypeSlug,
+                oneOffToken = selection.oneOffToken,
+                eventType = eventType,
+                page = page,
+                hostName = page?.title.orEmpty(),
+                ownerType = page?.ownerType,
+                startAtUtc = selection.startAtUtc,
+                endAtUtc = selection.durationMin?.let { minutes -> start?.plusSeconds(minutes * SECONDS_PER_MINUTE)?.toString() },
+                tz = selection.timezone,
+                prefill = user?.displayName?.takeIf { it.isNotBlank() }?.let { InviteePrefill(name = it, email = user.email) },
+            )
+        }
+
         private companion object {
+            const val SECONDS_PER_MINUTE = 60L
             const val STATUS_PAUSED = "paused"
         }
     }

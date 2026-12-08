@@ -97,12 +97,12 @@ data class ConfirmedData(
     val paid: PaidConfirmInfo? = null,
 )
 
-/** Receipt summary for the confirmed-paid / deposit-paid variants. */
+/** Receipt summary once the payment is in; both amounts are the server's own text (Wave C). */
 data class PaidConfirmInfo(
-    val mode: PriceMode,
-    val amountPaidCents: Int,
-    val balanceCents: Int,
-    val currency: String?,
+    /** What was paid when booking. */
+    val paidText: String,
+    /** What is left to pay after; null: nothing, it was paid in full. */
+    val balanceText: String? = null,
     /** The monospace transaction/timestamp line shown above the divider. */
     val txnLine: String? = null,
     /** True while the receipt email is still in flight (FrameEmailSending). */
@@ -127,6 +127,8 @@ data class ConfirmFlowState(
     val errorMessage: String? = null,
     val holdSecondsLeft: Int = HOLD_SECONDS,
     val clientSecret: String? = null,
+    /** The card sheet took the payment; only the server's word is missing. */
+    val paymentTaken: Boolean = false,
     val manageToken: String? = null,
     /**
      * The id of the booking `submit()` created — stashed even when the flow
@@ -188,4 +190,9 @@ data class ManageBookingData(
     val windowClosed: Boolean,
     val refundEstimateCents: Int?,
     val currency: String?,
+    /** "$60.00 deposit paid · $160.00 to pay after", from the server (Wave C). */
+    val moneyText: String? = null,
+    /** The bill to pay now, and its Pay button's words. */
+    val billInvoiceId: String? = null,
+    val billText: String? = null,
 )

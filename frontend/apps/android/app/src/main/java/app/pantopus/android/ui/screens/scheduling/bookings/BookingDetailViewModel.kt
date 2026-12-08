@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 import javax.inject.Inject
 
 /**
@@ -244,6 +245,31 @@ class BookingDetailViewModel
                             )
                         }
                 }
+            }
+        }
+
+        private val _collecting = MutableStateFlow(false)
+        val collecting: StateFlow<Boolean> = _collecting.asStateFlow()
+
+        /** One per booking, so a lost reply and a second tap never send two bills. */
+        private val collectRequestId = UUID.randomUUID().toString()
+
+        /** "Collect $160.00": the bill for what's left goes to the customer (Wave C). */
+        fun collectBalance() {
+            if (_collecting.value || loaded()?.collectText == null) return
+            _collecting.value = true
+            viewModelScope.launch {
+                when (val result = repo.collectBalance(owner, bookingId, collectRequestId)) {
+                    is NetworkResult.Success -> {
+                        _toast.value = "Bill sent."
+                        refresh()
+                    }
+                    is NetworkResult.Failure -> {
+                        val said = (errors.decode(result.error) as? SchedulingError.Generic)?.message
+                        _toast.value = said ?: "Couldn't send the bill. Try again."
+                    }
+                }
+                _collecting.value = false
             }
         }
 

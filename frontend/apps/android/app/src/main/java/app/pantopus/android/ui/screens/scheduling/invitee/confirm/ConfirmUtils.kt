@@ -132,43 +132,11 @@ object ConfirmUtils {
 
     // ─── Money / pricing (D2) ───────────────────────────────────────────────
 
-    fun priceMode(
-        priceCents: Int?,
-        depositCents: Int?,
-    ): PriceMode {
-        val price = priceCents ?: 0
-        if (price <= 0) return PriceMode.Free
-        val deposit = depositCents ?: 0
-        return if (deposit in 1 until price) PriceMode.Deposit else PriceMode.Full
-    }
-
-    /** What the invitee pays now — full price, or the deposit when deposit < price. */
-    fun dueNowCents(
-        priceCents: Int?,
-        depositCents: Int?,
-    ): Int = if (priceMode(priceCents, depositCents) == PriceMode.Deposit) depositCents ?: 0 else priceCents ?: 0
-
-    fun balanceCents(
-        priceCents: Int?,
-        depositCents: Int?,
-    ): Int =
-        if (priceMode(priceCents, depositCents) == PriceMode.Deposit) {
-            (priceCents ?: 0) - (depositCents ?: 0)
-        } else {
-            0
-        }
-
-    /** Primary CTA label for the review step. */
+    /** Primary CTA label for the review step: what the server says is paid when booking, or nothing (Wave C). */
     fun reviewCtaLabel(
-        priceCents: Int?,
-        depositCents: Int?,
-        currency: String?,
+        payNowText: String?,
         paidEnabled: Boolean,
-    ): String {
-        if (!paidEnabled || priceMode(priceCents, depositCents) == PriceMode.Free) return "Confirm booking"
-        val due = formatCents(dueNowCents(priceCents, depositCents), currency)
-        return "Pay $due & book"
-    }
+    ): String = if (paidEnabled && !payNowText.isNullOrBlank()) "Pay $payNowText & book" else "Confirm booking"
 
     /**
      * Exact currency string for a line item / total ("$40.00", "$0.00").
@@ -319,7 +287,6 @@ object ConfirmUtils {
     private val TXN_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 }
 
-enum class PriceMode { Free, Full, Deposit }
 
 /** Plain-language location summary for the booking. */
 data class LocationLabel(

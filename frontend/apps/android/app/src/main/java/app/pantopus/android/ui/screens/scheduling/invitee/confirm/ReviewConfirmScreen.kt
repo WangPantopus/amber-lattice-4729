@@ -211,8 +211,8 @@ private fun PriceBreakdown(
     et: PublicEventTypeView,
     accent: androidx.compose.ui.graphics.Color,
 ) {
-    val mode = ConfirmUtils.priceMode(et.priceCents, et.depositCents)
-    val currency = et.currency
+    val payNow = et.payNowText.orEmpty()
+    val balance = et.balanceText?.takeIf { it.isNotBlank() }
     Column(
         modifier =
             Modifier
@@ -223,27 +223,22 @@ private fun PriceBreakdown(
                 .padding(Spacing.s3),
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
-        val lineLabel = listOfNotNull(et.name, ConfirmUtils.durationLabel(et.defaultDuration).ifEmpty { null }).joinToString(" · ")
-        LineRow(label = lineLabel.ifEmpty { "Booking" }, value = ConfirmUtils.formatCents(et.priceCents ?: 0, currency), strong = true)
-        HorizontalDivider(color = PantopusColors.appBorder, modifier = Modifier.padding(vertical = Spacing.s1))
-        when (mode) {
-            PriceMode.Deposit -> {
-                TotalRow(
-                    label = "Due now",
-                    value = ConfirmUtils.formatCents(ConfirmUtils.dueNowCents(et.priceCents, et.depositCents), currency),
-                    accent = accent,
+        if (balance == null) {
+            val lineLabel = listOfNotNull(et.name, ConfirmUtils.durationLabel(et.defaultDuration).ifEmpty { null }).joinToString(" · ")
+            LineRow(label = lineLabel.ifEmpty { "Booking" }, value = payNow, strong = true)
+            HorizontalDivider(color = PantopusColors.appBorder, modifier = Modifier.padding(vertical = Spacing.s1))
+            TotalRow(label = "Total", value = payNow, accent = accent)
+        } else {
+            TotalRow(label = "Deposit now", value = payNow, accent = accent)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(text = "Balance after the visit", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+                Text(
+                    text = balance,
+                    style = PantopusTextStyle.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appTextStrong,
                 )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(text = "Balance at your visit", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
-                    Text(
-                        text = ConfirmUtils.formatCents(ConfirmUtils.balanceCents(et.priceCents, et.depositCents), currency),
-                        style = PantopusTextStyle.caption,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PantopusColors.appTextStrong,
-                    )
-                }
             }
-            else -> TotalRow(label = "Total", value = ConfirmUtils.formatCents(et.priceCents ?: 0, currency), accent = accent)
         }
     }
 }

@@ -11,12 +11,15 @@ import app.pantopus.android.data.api.models.scheduling.BookResourceRequest
 import app.pantopus.android.data.api.models.scheduling.BookResourceResponse
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
 import app.pantopus.android.data.api.models.scheduling.BookingPageResponse
+import app.pantopus.android.data.api.models.scheduling.BookingPaymentConfirmedDto
 import app.pantopus.android.data.api.models.scheduling.BookingReasonRequest
 import app.pantopus.android.data.api.models.scheduling.BookingResponse
 import app.pantopus.android.data.api.models.scheduling.BookingSummaryResponse
 import app.pantopus.android.data.api.models.scheduling.BuyPackageRequest
 import app.pantopus.android.data.api.models.scheduling.BuyPackageResponse
 import app.pantopus.android.data.api.models.scheduling.CheckSlugResponse
+import app.pantopus.android.data.api.models.scheduling.CollectBalanceDto
+import app.pantopus.android.data.api.models.scheduling.CollectBalanceRequest
 import app.pantopus.android.data.api.models.scheduling.CreateBlockRequest
 import app.pantopus.android.data.api.models.scheduling.CreateBookingRequest
 import app.pantopus.android.data.api.models.scheduling.CreateBookingResponse
@@ -346,6 +349,15 @@ open class SchedulingRepository
         ): NetworkResult<CreateBookingResponse> =
             safeApiCall { api.createBooking(owner.basePath, body.copy(ownerType = owner.ownerType, ownerId = owner.ownerId)) }
 
+        open suspend fun collectBalance(
+            owner: SchedulingOwner,
+            bookingId: String,
+            clientRequestId: String,
+        ): NetworkResult<CollectBalanceDto> =
+            safeApiCall {
+                api.collectBalance(owner.basePath, bookingId, CollectBalanceRequest(clientRequestId), owner.ownerType, owner.ownerId)
+            }
+
         open suspend fun approveBooking(
             owner: SchedulingOwner,
             bookingId: String,
@@ -597,6 +609,17 @@ open class SchedulingRepository
             eventTypeSlug: String,
             body: PublicCreateBookingRequest,
         ): NetworkResult<PublicBookingCreatedResponse> = safeApiCall { publicApi.createBooking(slug, eventTypeSlug, body) }
+
+        /** The same, as the signed-in customer (Wave C): the booking is then theirs, and can be paid for. */
+        open suspend fun createBookingSignedIn(
+            slug: String,
+            eventTypeSlug: String,
+            body: PublicCreateBookingRequest,
+        ): NetworkResult<PublicBookingCreatedResponse> = safeApiCall { api.createPublicBooking(slug, eventTypeSlug, body) }
+
+        /** After the card sheet: the booking once its payment is in. */
+        open suspend fun confirmBookingPayment(manageToken: String): NetworkResult<BookingPaymentConfirmedDto> =
+            safeApiCall { publicApi.confirmPayment(manageToken) }
 
         open suspend fun publicJoinWaitlist(
             slug: String,

@@ -16,6 +16,8 @@ import app.pantopus.android.data.api.models.scheduling.BookingResponse
 import app.pantopus.android.data.api.models.scheduling.BookingSummaryResponse
 import app.pantopus.android.data.api.models.scheduling.BuyPackageRequest
 import app.pantopus.android.data.api.models.scheduling.CheckSlugResponse
+import app.pantopus.android.data.api.models.scheduling.CollectBalanceDto
+import app.pantopus.android.data.api.models.scheduling.CollectBalanceRequest
 import app.pantopus.android.data.api.models.scheduling.CreateBlockRequest
 import app.pantopus.android.data.api.models.scheduling.CreateBookingRequest
 import app.pantopus.android.data.api.models.scheduling.CreateBookingResponse
@@ -64,6 +66,8 @@ import app.pantopus.android.data.api.models.scheduling.PollDetailResponse
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateRequest
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateResponse
 import app.pantopus.android.data.api.models.scheduling.ProposeRescheduleRequest
+import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
+import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingRequest
 import app.pantopus.android.data.api.models.scheduling.QuestionsRequest
 import app.pantopus.android.data.api.models.scheduling.QuestionsResponse
 import app.pantopus.android.data.api.models.scheduling.ReassignRequest
@@ -432,6 +436,27 @@ interface SchedulingApi {
         @Path(value = "base", encoded = true) base: String,
         @Body body: CreateBookingRequest,
     ): CreateBookingResponse
+
+    /** `POST /api/scheduling/bookings/:id/collect-balance` — the bill for what's left (Wave C). */
+    @POST("api/{base}/bookings/{id}/collect-balance")
+    suspend fun collectBalance(
+        @Path(value = "base", encoded = true) base: String,
+        @Path("id") bookingId: String,
+        @Body body: CollectBalanceRequest,
+        @Query("owner_type") ownerType: String? = null,
+        @Query("owner_id") ownerId: String? = null,
+    ): CollectBalanceDto
+
+    /**
+     * `POST /api/public/book/:slug/:eventTypeSlug` with the sign-in token: a signed-in customer's booking is theirs
+     * (in My bookings, and able to pay) only when it comes with it.
+     */
+    @POST("api/public/book/{slug}/{eventTypeSlug}")
+    suspend fun createPublicBooking(
+        @Path("slug") slug: String,
+        @Path("eventTypeSlug") eventTypeSlug: String,
+        @Body body: PublicCreateBookingRequest,
+    ): PublicBookingCreatedResponse
 
     /** `POST /api/scheduling/bookings/:id/approve`. */
     @POST("api/{base}/bookings/{id}/approve")

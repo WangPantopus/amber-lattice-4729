@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 
+import app.pantopus.android.data.api.models.scheduling.BookingPaymentConfirmedDto
 import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PublicBookingRef
 import app.pantopus.android.data.api.models.scheduling.PublicConfirmPage
@@ -15,6 +16,7 @@ import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.ManageTokenStore
+import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -29,7 +31,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -66,6 +67,8 @@ class InviteeConfirmViewModelTest {
                 depositCents = depositCents,
                 requiresApproval = requiresApproval,
                 locationMode = "video",
+                payNowCents = priceCents,
+                payNowText = "$48.00".takeIf { priceCents > 0 },
             ),
         page = PublicPageView(slug = "maria", title = "Maria Kessler", ownerType = "user"),
         hostName = "Maria Kessler",
@@ -157,7 +160,7 @@ class InviteeConfirmViewModelTest {
         }
 
     @Test
-    fun `priced booking routes through the payment step then confirms paid`() =
+    fun `priced booking is confirmed only once the server has the payment`() =
         runTest(dispatcher) {
             flags.environment = "local" // paid scheduling enabled outside production
             coEvery { repo.publicCreateBooking(any(), any(), any()) } returns
@@ -170,14 +173,17 @@ class InviteeConfirmViewModelTest {
             advanceUntilIdle()
             assertEquals(ConfirmStep.Payment, vm.state.value.step)
 
-            vm.onPrimary() // confirm represented payment
+            coEvery { repo.confirmBookingPayment("mt3") } returns
+                NetworkResult.Success(BookingPaymentConfirmedDto(PublicBookingRef(id = "b3", status = "confirmed"), paid = true))
+            vm.onCheckoutOutcome(CheckoutOutcome.Canceled)
+            assertEquals(ConfirmStep.Payment, vm.state.value.step)
+            vm.onCheckoutOutcome(CheckoutOutcome.Paid)
+            advanceUntilIdle()
             val s = vm.state.value
             assertEquals(ConfirmStep.Confirmed, s.step)
             // The created booking id survives the payment detour (post-payment
             // nav + receipt line depend on it).
             assertEquals("b3", s.confirmed?.bookingId)
-            assertNotNull(s.confirmed?.paid)
-            assertEquals(PriceMode.Full, s.confirmed?.paid?.mode)
-            assertEquals(4800, s.confirmed?.paid?.amountPaidCents)
+            assertEquals("$48.00", s.confirmed?.paid?.paidText)
         }
 }

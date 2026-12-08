@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 
 import android.content.Intent
 import android.provider.CalendarContract
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,12 +47,14 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.TimezoneOption
 import app.pantopus.android.ui.screens.scheduling._shared.TimezonePickerSheet
 import app.pantopus.android.ui.screens.scheduling._shared.defaultTimezoneOptions
+import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import com.stripe.android.paymentsheet.rememberPaymentSheet
 import java.time.Instant
 import java.time.OffsetDateTime
 
@@ -70,12 +73,23 @@ fun InviteeConfirmFlow(
     onClose: () -> Unit,
     onManage: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Leaving once it's booked; before that [onClose] goes back to the times. */
+    onDone: () -> Unit = onClose,
     viewModel: InviteeConfirmViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { viewModel.start(args) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pillar = pillarForOwner(args.ownerType)
     val context = LocalContext.current
+    val paymentSheet = rememberPaymentSheet { result -> viewModel.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
+    LaunchedEffect(viewModel) {
+        viewModel.checkout.collect { clientSecret ->
+            paymentSheet.presentWithPaymentIntent(
+                paymentIntentClientSecret = clientSecret,
+                configuration = StripePaymentSheets.paymentConfiguration(context = context, customerId = null, ephemeralKey = null),
+            )
+        }
+    }
 
     var tzOpen by remember { mutableStateOf(false) }
     var tzQuery by remember { mutableStateOf("") }
@@ -86,16 +100,17 @@ fun InviteeConfirmFlow(
     val isValid = ConfirmUtils.isIntakeValid(state.values, args.questions)
     val paidEnabled = viewModel.paidEnabled
 
+    val goBack: () -> Unit = {
+        when (state.step) {
+            ConfirmStep.Review -> viewModel.back()
+            ConfirmStep.Confirmed -> onDone()
+            else -> onClose()
+        }
+    }
+    BackHandler(onBack = goBack)
+
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg).testTag(INVITEE_CONFIRM_FLOW_TAG)) {
-        ConfirmTopBar(
-            step = state.step,
-            onBack = {
-                when (state.step) {
-                    ConfirmStep.Review -> viewModel.back()
-                    else -> onClose()
-                }
-            },
-        )
+        ConfirmTopBar(step = state.step, onBack = goBack)
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             Column(
@@ -159,16 +174,12 @@ fun InviteeConfirmFlow(
                     state.holdExpired -> "Pick another time"
                     state.step == ConfirmStep.Details -> "Review booking"
                     else ->
-                        ConfirmUtils.reviewCtaLabel(
-                            args.eventType.priceCents,
-                            args.eventType.depositCents,
-                            args.eventType.currency,
-                            paidEnabled,
-                        )
+                        // The card sheet took it: only the server's word is missing.
+                        if (state.paymentTaken) "Check again" else ConfirmUtils.reviewCtaLabel(args.eventType.payNowText, paidEnabled)
                 },
             onPrimary = { if (state.holdExpired) onClose() else viewModel.onPrimary() },
             onAddToCalendar = { addToCalendar(context, args, state) },
-            onDone = onClose,
+            onDone = onDone,
         )
     }
 

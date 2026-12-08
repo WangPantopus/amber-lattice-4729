@@ -55,6 +55,10 @@ data class BookingDetailData(
     val canReassign: Boolean,
     val canCancel: Boolean,
     val participant: BookingParticipantDto? = null,
+    /** "$60.00 deposit paid · $160.00 to collect", from the server (Wave C). */
+    val moneyText: String? = null,
+    /** Set while this person may send the bill for what's left. */
+    val collectText: String? = null,
 ) {
     val isActive: Boolean get() = status == BookingStatus.Pending || status == BookingStatus.Confirmed
 }
@@ -172,7 +176,16 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         canReassign = participant == null && isActive && pillar != SchedulingPillar.Personal,
         canCancel = participant == null && status == BookingStatus.Confirmed,
         participant = participant,
+        moneyText = moneyText(),
+        collectText = collectText(),
     )
+}
+
+private fun BookingDetailResponse.moneyText(): String? = (money ?: booking.money)?.text?.takeIf { it.isNotBlank() }
+
+private fun BookingDetailResponse.collectText(): String? {
+    if (actions?.collectBalance != true) return null
+    return (money ?: booking.money)?.balanceText?.takeIf { it.isNotBlank() }?.let { "Collect $it" } ?: "Collect the balance"
 }
 
 /**

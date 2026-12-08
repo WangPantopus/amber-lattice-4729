@@ -220,6 +220,9 @@ class ManageBookingViewModel
                 windowClosed = isActive && !canReschedule && !canCancel,
                 refundEstimateCents = actions.refundEstimateCents,
                 currency = response.payment?.currency,
+                moneyText = response.money?.text?.takeIf { it.isNotBlank() },
+                billInvoiceId = response.money?.payableInvoiceId,
+                billText = response.money?.balanceText,
             )
         }
 
