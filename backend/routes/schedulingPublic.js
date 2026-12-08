@@ -130,7 +130,7 @@ function bookingActionState(booking, eventType, paymentAmountTotal) {
     invitee_cancel_allowed: inviteeCancelAllowed,
     invitee_reschedule_allowed: inviteeReschedAllowed,
     reschedule_deadline: Number.isFinite(reschedDeadlineMs) ? new Date(reschedDeadlineMs).toISOString() : null,
-    free_cancel_until: new Date(startMs - (policy.cancellation_window_min || 0) * 60000).toISOString(),
+    free_cancel_until: new Date(payments.freeCancelUntilMs(policy, startMs)).toISOString(),
   };
   if (paymentAmountTotal != null) {
     state.refund_estimate_cents = payments.computeRefundCents({ policy, amountTotal: paymentAmountTotal, startAtMs: startMs, nowMs: now });
@@ -250,7 +250,8 @@ async function loadByOneOffToken(rawToken) {
   if (tok.expires_at && new Date(tok.expires_at) < new Date()) return null;
   if (tok.single_use && tok.consumed_at) return null;
   const { data: et } = await supabaseAdmin.from('EventType').select('*').eq('id', tok.event_type_id).eq('is_active', true).maybeSingle();
-  if (!et) return null;
+  // A draft or closed business takes no bookings through a one-off link either (as on its booking page).
+  if (!et || (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id))) return null;
   return { tok, eventType: et };
 }
 
@@ -446,6 +447,7 @@ router.get('/booking/:token/available-slots', previewLimiter, asyncHandler(async
     to: req.query.to,
     viewerTimezone: req.query.tz || booking.invitee_timezone,
     excludeBookingId: booking.id,
+    hostUserId: booking.host_user_id,
   });
   res.json({ slots: slots.map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal })) });
 }));

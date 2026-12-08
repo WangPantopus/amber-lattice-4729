@@ -7,7 +7,7 @@
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { hasPermission } = require('../../utils/homePermissions');
-const { getUserAccess } = require('../../utils/businessPermissions');
+const { ALL_PERMS, authorizationUnavailable, getActiveMembership, getUserAccess } = require('../../utils/businessPermissions');
 const logger = require('../../utils/logger');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 
@@ -58,38 +58,53 @@ function resolveOwner(req) {
   return { ownerType: 'business', ownerId: src.owner_id };
 }
 
-// The levels that are business permissions themselves: a business's invoices are its money.
-const FINANCE_LEVELS = new Set(['finance.view', 'finance.manage']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Can `userId` manage scheduling for this owner? `level` is 'view' or 'edit', or for a business's invoices
- * 'finance.view' or 'finance.manage' (a failed permission read there throws a 503 error instead of answering).
+ * The business permission each scheduling access level needs from a business's team member. Reading is open to every
+ * active member (a viewer seat is for reading). A change needs the permission that fits it, and invoices need the
+ * finance permissions. Owners hold every permission.
+ */
+const BUSINESS_PERMISSION_FOR_LEVEL = {
+  view: null,
+  // The booking page and what runs from it: bookings, links, workflows, templates, polls. Until a database has Wave C's
+  // bookings.manage (wc-quotes adds it), the permission to edit the business's pages, held by the same roles.
+  edit: ALL_PERMS.includes('bookings.manage') ? 'bookings.manage' : 'pages.edit',
+  catalog: 'catalog.edit', // event types and packages: the services and prices on offer
+  'finance.view': 'finance.view', // invoices
+  'finance.manage': 'finance.manage', // sending an invoice
+};
+// A home has one read and one change permission (calendar.view / calendar.edit).
+const READ_LEVELS = new Set(['view', 'finance.view']);
+
+/**
+ * Can `userId` manage scheduling for this owner? `level` is 'view', 'edit', 'catalog', 'finance.view' or
+ * 'finance.manage'. For a business, a failed permission read throws a 503 error instead of answering.
  * @returns {Promise<boolean>}
  */
 async function canManageOwner(ownerType, ownerId, userId, level = 'edit') {
+  const permission = BUSINESS_PERMISSION_FOR_LEVEL[level];
+  if (permission === undefined) throw new Error(`Unknown scheduling access level: ${level}`);
   if (!userId) return false;
   if (ownerType === 'user') return ownerId === userId;
   if (ownerType === 'home') {
-    return hasPermission(ownerId, userId, level === 'edit' ? 'calendar.edit' : 'calendar.view');
+    return hasPermission(ownerId, userId, READ_LEVELS.has(level) ? 'calendar.view' : 'calendar.edit');
   }
   if (ownerType === 'business') {
-    if (ownerId === userId) return true; // the business owner
-    if (FINANCE_LEVELS.has(level)) {
-      if (!UUID.test(String(ownerId))) return false;
-      const access = await getUserAccess(ownerId, userId);
-      return access.hasAccess && access.permissions.includes(level);
-    }
-    const { data } = await supabaseAdmin
-      .from('BusinessTeam')
-      .select('id, role_base')
-      .eq('business_user_id', ownerId)
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .maybeSingle();
-    return !!data;
+    if (!UUID.test(String(ownerId))) return false;
+    // A business account that signs in itself. A person's own account is never a business.
+    if (ownerId === userId) return isBusinessAccount(ownerId);
+    if (!permission) return !!(await getActiveMembership(ownerId, userId, { throwOnError: true }));
+    const access = await getUserAccess(ownerId, userId);
+    return access.hasAccess && (access.isOwner || access.permissions.includes(permission));
   }
   return false;
+}
+
+async function isBusinessAccount(userId) {
+  const { data, error } = await supabaseAdmin.from('User').select('account_type').eq('id', userId).maybeSingle();
+  if (error) throw authorizationUnavailable();
+  return data?.account_type === 'business';
 }
 
 /** Throws a 403 if the user cannot manage the owner. */
