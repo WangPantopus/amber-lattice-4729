@@ -101,6 +101,8 @@ data class ConfirmedData(
     val whereText: String? = null,
     /** Booked by someone signed in: it's in My bookings, and they get a notice. Only a guest is emailed. */
     val signedIn: Boolean = false,
+    /** Whoever is looking has an account, even when they booked with another email. */
+    val hasAccount: Boolean = false,
 )
 
 /** Receipt summary once the payment is in; both amounts are the server's own text (Wave C). */

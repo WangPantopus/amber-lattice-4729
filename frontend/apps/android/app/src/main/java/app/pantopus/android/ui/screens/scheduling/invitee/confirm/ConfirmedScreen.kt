@@ -110,7 +110,7 @@ fun ConfirmedBody(
 
             // Spec: NudgeCard only on the free confirmed frame (FrameConfirmedFree) —
             // paid / deposit / pending frames have no nudge, nor does someone who has an account.
-            if (!pending && confirmed.paid == null && !confirmed.signedIn) AccountNudge()
+            if (!pending && confirmed.paid == null && !confirmed.hasAccount) AccountNudge()
         }
         // ConfettiSpray fires on the confirmed (non-pending) frames only; suppressed
         // when the system reduce-motion ("Remove animations") setting is on.
