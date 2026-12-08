@@ -21,9 +21,12 @@ public struct BusinessServiceBooking: Sendable, Hashable, Identifiable {
         "\(pageSlug)/\(eventTypeSlug)"
     }
 
-    /// Nil unless the server says where to pick a time, and online booking is in this build.
+    /// Nil unless the server says where to pick a time, and online booking is in this build. While the app takes no
+    /// money for bookings (`paidEnabled`), a service that asks for some isn't booked here: nobody holds a time they
+    /// can't pay for.
     init?(_ item: BusinessCatalogItemDTO) {
         guard LaunchFeatures.publicScheduling, item.bookUrl != nil,
+              SchedulingFeatureFlags.paidEnabled || item.booking?.takesMoney != true,
               let page = item.booking?.pageSlug, !page.isEmpty,
               let event = item.booking?.eventTypeSlug, !event.isEmpty else { return nil }
         pageSlug = page

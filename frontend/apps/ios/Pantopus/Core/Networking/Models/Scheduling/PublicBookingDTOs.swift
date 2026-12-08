@@ -59,6 +59,7 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
     public let questions: [EventTypeQuestionDTO]?
     /// What is paid when booking, in the server's words (business Wave C); nil when nothing is.
     public var payNowText: String?
+    public var payNowCents: Int?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -80,6 +81,7 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
         case requiresApproval = "requires_approval"
         case questions
         case payNowText = "pay_now_text"
+        case payNowCents = "pay_now_cents"
     }
 }
 

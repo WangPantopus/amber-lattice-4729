@@ -25,6 +25,27 @@ extension InviteeReviewConfirmViewModel {
         case unknown
     }
 
+    /// A booking is tied to the account only when its token goes with it.
+    var isSignedIn: Bool {
+        if case .signedIn = AuthManager.shared.state { return true }
+        return false
+    }
+
+    /// Money is asked for and this app takes none for bookings: it isn't booked here, so nobody holds a time they
+    /// can't pay for.
+    var cannotBePaidHere: Bool {
+        !SchedulingFeatureFlags.paidEnabled && (eventType?.payNowText != nil || (eventType?.payNowCents ?? 0) > 0)
+    }
+
+    func sayItCannotBePaidHere() {
+        inlineBanner = InlineBanner(
+            tone: .warning,
+            icon: .info,
+            title: "This can't be booked in the app yet",
+            message: "Message the business to set a time."
+        )
+    }
+
     func pay(_ booking: UnpaidBooking) async {
         state = .confirming
         let outcome = await CheckoutCoordinator().present(

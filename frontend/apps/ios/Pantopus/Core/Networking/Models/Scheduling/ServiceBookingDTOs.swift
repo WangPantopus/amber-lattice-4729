@@ -17,11 +17,18 @@ public struct CatalogItemBookingDTO: Decodable, Sendable, Hashable {
     public let eventTypeSlug: String?
     /// "$60.00 deposit now, $160.00 after"; nil when nothing is paid online.
     public let payText: String?
+    public let payNowCents: Int?
 
     private enum CodingKeys: String, CodingKey {
         case pageSlug = "page_slug"
         case eventTypeSlug = "event_type_slug"
         case payText = "pay_text"
+        case payNowCents = "pay_now_cents"
+    }
+
+    /// Something is paid when booking.
+    public var takesMoney: Bool {
+        payText != nil || (payNowCents ?? 0) > 0
     }
 
     public init(from decoder: any Decoder) throws {
@@ -30,6 +37,7 @@ public struct CatalogItemBookingDTO: Decodable, Sendable, Hashable {
         pageSlug = c?.lenient(String.self, forKey: .pageSlug)
         eventTypeSlug = c?.lenient(String.self, forKey: .eventTypeSlug)
         payText = c?.lenient(String.self, forKey: .payText)
+        payNowCents = c?.lenient(Int.self, forKey: .payNowCents)
     }
 }
 
