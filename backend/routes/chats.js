@@ -43,7 +43,7 @@ const {
   isRoomClosedForWrites,
 } = require('../services/chatGigRoomAccess');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
-const { cardsForMessages } = require('../services/moneyCards');
+const { cardsForChat } = require('../services/chatCards');
 // A reply to a Moment carries the Moment's quote (services/moments/momentChat.js).
 const { momentQuotes, momentField, lastMessageMoments } = require('../services/moments/momentChat');
 const { markChatRead, applyDirectReadReceipts, timestampMicros } = require('../services/chatReadState');
@@ -915,8 +915,9 @@ function serializeChatMessageForViewer(message, options = {}) {
   const bodyType = safe.message_type ?? safe.type ?? 'text';
   const senderId = sender?.id || safe.user_id;
   const moment = momentField(safe.metadata, options.moments);
-  // A money card (services/moneyCards.js) read live for this viewer; only the two parties ever get one.
-  const moneyCard = safe.id ? options.moneyCards?.get(safe.id) : null;
+  // A money or quote card (services/chatCards.js) read live for this viewer; only the two parties ever get one.
+  const moneyCard = safe.id ? options.cards?.money.get(safe.id) : null;
+  const quoteCard = safe.id ? options.cards?.quotes.get(safe.id) : null;
   return {
     ...safe,
     // Emit both canonical DB columns and legacy aliases so all clients decode reliably.
@@ -927,6 +928,7 @@ function serializeChatMessageForViewer(message, options = {}) {
     sender: (senderId && options.people?.get(String(senderId))) || serializeUserIdentityForViewer(sender),
     ...(moment ? { moment } : {}),
     ...(moneyCard ? { money_request: moneyCard } : {}),
+    ...(quoteCard ? { quote: quoteCard } : {}),
   };
 }
 
@@ -995,13 +997,13 @@ async function respondWithChatChanges(req, res, roomIds, identityUserId, snapsho
   const visible = changes.messages.filter((message) => !message.deleted);
   // Read boundaries come with the rooms that changed since the cursor. A read alone moves no room revision:
   // the apps recover reads of their own unconfirmed messages through readMessageIds (messageReadReceipts).
-  const [reactions, people, readReceipts, , moments, moneyCards] = await Promise.all([
+  const [reactions, people, readReceipts, , moments, cards] = await Promise.all([
     buildReactionSummary(visible.map((message) => message.id), req.user.id),
     loadMessageSenders(visible),
     chatReadReceipts(changedRoomIds),
     applyDirectReadReceipts(visible, req.user.id, { identityUserId }),
     momentQuotes(visible, req.user.id),
-    cardsForMessages(visible, identityUserId),
+    cardsForChat(visible, identityUserId, req.user.id),
   ]);
   const messageReadReceipts = [];
   const authorizedRooms = new Set(roomIds.map(String));
@@ -1019,7 +1021,7 @@ async function respondWithChatChanges(req, res, roomIds, identityUserId, snapsho
   res.set('Cache-Control', 'private, no-store');
   return res.json({ ...changes, readReceipts, ...(receiptIds ? { messageReadReceipts } : {}), messages: changes.messages.map((message) => message.deleted
     ? { id: message.id, room_id: message.room_id, deleted: true, sync_version: message.sync_version }
-    : { ...serializeChatMessageForViewer(message, { people, viewerId: req.user.id, moments, moneyCards }),
+    : { ...serializeChatMessageForViewer(message, { people, viewerId: req.user.id, moments, cards }),
       reactions: reactions.get(message.id) || [] }) });
 }
 
@@ -1092,12 +1094,12 @@ async function chatSearchRoomContexts(messages, identityUserId) {
 }
 
 async function serializeChatHistory(messages, viewerId, identityUserId = viewerId) {
-  const [reactions, people, , moments, moneyCards] = await Promise.all([
+  const [reactions, people, , moments, cards] = await Promise.all([
     buildReactionSummary(messages.map((message) => message.id), viewerId),
     loadMessageSenders(messages), applyDirectReadReceipts(messages, viewerId, { identityUserId }),
-    momentQuotes(messages, viewerId), cardsForMessages(messages, identityUserId),
+    momentQuotes(messages, viewerId), cardsForChat(messages, identityUserId, viewerId),
   ]);
-  return messages.map((message) => ({ ...serializeChatMessageForViewer(message, { people, viewerId, moments, moneyCards }),
+  return messages.map((message) => ({ ...serializeChatMessageForViewer(message, { people, viewerId, moments, cards }),
     reactions: reactions.get(message.id) || [] }));
 }
 
@@ -2112,7 +2114,7 @@ router.get('/conversations/:otherUserId/messages', verifyToken, async (req, res)
     // Batch-fetch reactions and senders for all visible messages to avoid N+1 queries
     const visibleMessages = (messages || []).slice(0, lim).reverse();
     const messageIds = visibleMessages.map((m) => m.id).filter(Boolean);
-    const [reactionMap, people, sendRefusal, , moments, moneyCards] = await Promise.all([
+    const [reactionMap, people, sendRefusal, , moments, cards] = await Promise.all([
       buildReactionSummary(messageIds, userId),
       loadMessageSenders(visibleMessages),
       // The thread sends into the pair's direct room, which takes nothing to or from a draft or closed business:
@@ -2123,10 +2125,10 @@ router.get('/conversations/:otherUserId/messages', verifyToken, async (req, res)
       }),
       applyDirectReadReceipts(visibleMessages, userId, { identityUserId: asBusinessUserId || userId }),
       momentQuotes(visibleMessages, userId),
-      cardsForMessages(visibleMessages, asBusinessUserId || userId),
+      cardsForChat(visibleMessages, asBusinessUserId || userId, userId),
     ]);
     const messagesWithReactions = visibleMessages.map((m) => ({
-      ...serializeChatMessageForViewer(m, { people, viewerId: userId, moments, moneyCards }),
+      ...serializeChatMessageForViewer(m, { people, viewerId: userId, moments, cards }),
       reactions: reactionMap.get(m.id) || [],
     }));
 
@@ -2283,16 +2285,16 @@ router.get('/rooms/:roomId/messages', verifyToken, async (req, res) => {
     // Batch-fetch reactions and senders for all visible messages to avoid N+1 queries
     const visibleMessages = (messages || []).slice(0, lim).reverse();
     const messageIds = visibleMessages.map((m) => m.id).filter(Boolean);
-    const [reactionMap, people, sendRefusal, , moments, moneyCards] = await Promise.all([
+    const [reactionMap, people, sendRefusal, , moments, cards] = await Promise.all([
       buildReactionSummary(messageIds, userId),
       loadMessageSenders(visibleMessages),
       sendRefusalRead,
       applyDirectReadReceipts(visibleMessages, userId, { identityUserId: participant.user_id }),
       momentQuotes(visibleMessages, userId),
-      cardsForMessages(visibleMessages, participant.user_id),
+      cardsForChat(visibleMessages, participant.user_id, userId),
     ]);
     const messagesWithReactions = visibleMessages.map((m) => ({
-      ...serializeChatMessageForViewer(m, { people, viewerId: userId, moments, moneyCards }),
+      ...serializeChatMessageForViewer(m, { people, viewerId: userId, moments, cards }),
       reactions: reactionMap.get(m.id) || [],
     }));
 
@@ -2622,10 +2624,11 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
       // Only a reply sent through POST /api/moments/:id/reply names a Moment; a client can't attach a Moment's quote
       // (and with it a link to its picture) to a message of its own.
       const { moment: _quotedMoment, ...clientMetadata } = metadata;
-      // Nor a money card's marks (services/moneyCards.js): only the server writes a card.
-      if (clientMetadata.kind === 'money_request') {
+      // Nor a money or quote card's marks (services/chatCards.js): only the server writes a card.
+      if (['money_request', 'quote'].includes(clientMetadata.kind)) {
         delete clientMetadata.kind;
         delete clientMetadata.invoice_id;
+        delete clientMetadata.quote_id;
       }
       messageData.metadata = clientMetadata;
     }

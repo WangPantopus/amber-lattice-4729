@@ -51,9 +51,10 @@ const payLinks = require('../services/businessMoney/payLinks');
 const customers = require('../services/businessMoney/customers');
 const moneyCards = require('../services/moneyCards');
 const senderQuote = require('../services/businessMoney/senderQuote');
+const quoteCards = require('../services/quotes/quoteCards');
 const { financialWriteLimiter } = require('../middleware/rateLimiter');
 
-const { knownInvoiceRecipients, subtotalOf, MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW } = invoiceSending;
+const { knownInvoiceRecipients, subtotalOf, MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT } = invoiceSending;
 
 const router = express.Router();
 
@@ -138,6 +139,7 @@ router.get('/invoices/received', verifyToken, async (req, res) => {
       // A check at a plan (Plans for the holidays B5) is paid on the plan, never listed as an invoice.
       .is('plan_post_id', null)
       .or(NOT_AN_UNPAID_COUNTER_ROW)
+      .or(NOT_AN_UNPAID_DEPOSIT)
       // A person's Pay (money loop) is never owed and never listed here: its card in the chat is its record.
       .or('way_in.is.null,way_in.neq.person_pay');
     if (state === 'paid') query = query.not('paid_at', 'is', null);
@@ -476,6 +478,7 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
       // Checks at a plan (B5) are on the plan's guest list, not here.
       .is('plan_post_id', null)
       .or(NOT_AN_UNPAID_COUNTER_ROW)
+      .or(NOT_AN_UNPAID_DEPOSIT)
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
     if (req.query.status) query = query.eq('status', String(req.query.status));
@@ -543,6 +546,8 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) =
     void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.invoice_void', targetType: 'BusinessInvoice', targetId: invoiceId });
     // Its bill in the payer's Mail shows Void, leaves the Counter and stays readable (Mail tab, SRV-7).
     void invoiceBills.onInvoiceVoid(invoiceId);
+    // A quote's final bill taken back (Wave C): its card offers to send it again.
+    quoteCards.wakeCard(updated.quote_id);
     // A payment the payer started is let go, so their card isn't held for something that can't be paid. A capture
     // already in flight is refunded in full when it lands (invoicePayments.finalize). Never holds up the void.
     if (invoice.payment_id) {
@@ -589,6 +594,8 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
       can_view: can('finance.view'),
       can_manage: can('finance.manage'),
       can_see_customers: can('insights.view'),
+      // Wave C: show "Quote" in a customer's chat.
+      can_quote: can('quotes.manage'),
       switches: { pay_links: payLinksOn, invoice_tips: tipsOn, invoice_refunds: refundsOn, statement: statementOn },
       payouts_ready: ready,
       verified_published: Boolean(business?.verified && business?.published),

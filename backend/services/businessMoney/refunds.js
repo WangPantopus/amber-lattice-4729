@@ -367,8 +367,10 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
 async function afterRefund(payment, { businessId, actorId, amount, requestId }) {
   const invoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
   if (invoiceId) {
-    await supabaseAdmin.from('BusinessInvoice').update({ refunded_cents: payment.refunded_amount || 0 })
-      .eq('id', invoiceId).eq('payment_id', payment.id);
+    const { data: refunded } = await supabaseAdmin.from('BusinessInvoice').update({ refunded_cents: payment.refunded_amount || 0 })
+      .eq('id', invoiceId).eq('payment_id', payment.id).select('quote_id');
+    // A quote's deposit or final bill (Wave C): its card says so.
+    require('../quotes/quoteCards').wakeCard(refunded?.[0]?.quote_id);
     // The payer's filed bill (their receipt) says what came back.
     await require('../invoiceBills').onInvoiceRefunded(invoiceId);
   }

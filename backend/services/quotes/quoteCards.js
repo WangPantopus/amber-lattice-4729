@@ -1,0 +1,228 @@
+'use strict';
+
+/**
+ * The quote card in a conversation (Wave C), on a message as `quote` beside moneyCards' `money_request`.
+ *
+ *  - Only the server writes one: a ChatMessage of type 'system' whose id is the quote's own, with metadata
+ *    { kind: 'quote', quote_id, v: 1 } and a readable sentence for apps that don't know the card. It is written with
+ *    the quote in one transaction (send_business_quote), so neither exists without the other.
+ *  - What it shows is read live, for the viewer: the words (`label`, `detail_text`), the amounts and which buttons they
+ *    get. Only the two sides ever get a card; anyone else sees the sentence.
+ *  - A page of messages costs one database call for all its quotes together (business_quote_cards), none without any.
+ */
+
+const { DateTime } = require('luxon');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const { chatPeopleFrom } = require('../chatPeople');
+const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
+const moneyCards = require('../moneyCards');
+const { money, dayText } = require('../businessMoney/shared');
+
+const CARD_KIND = 'quote';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const OPEN_INVOICE = new Set(['sent', 'viewed', 'overdue']);
+
+const same = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
+
+/** Everything these quotes' cards show: Map quote id → row (business_quote_cards). Throws on a read error. */
+async function readRows(quoteIds, actorUserId) {
+  const ids = [...new Set((quoteIds || []).filter((id) => UUID.test(String(id || ''))).map((id) => String(id).toLowerCase()))];
+  const out = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabaseAdmin.rpc('business_quote_cards', { p_quote_ids: ids.slice(i, i + 100), p_actor_id: actorUserId });
+    if (error) throw error;
+    for (const row of data || []) out.set(String(row.quote.id).toLowerCase(), row);
+  }
+  return out;
+}
+
+/** The business's own time zone for its quotes. */
+function zoneOf(row) {
+  return row.time_zone && DateTime.local({ zone: row.time_zone }).isValid ? row.time_zone : FALLBACK_TIME_ZONE;
+}
+
+/**
+ * sent | accepted | declined | expired | withdrawn | replaced | done. A deposit that is paid means accepted, whether or
+ * not the payment's follow-up has marked the quote yet.
+ */
+function stateOf(row, now = Date.now()) {
+  if (row.quote.status !== 'sent') return row.quote.status;
+  if (row.deposit?.status === 'paid') return 'accepted';
+  return Date.parse(row.quote.expires_at) <= now ? 'expired' : 'sent';
+}
+
+/** none | to_pay | paid | refunded (all of it given back, which leaves its invoice void) */
+function depositStateOf(row, state) {
+  if (row.deposit?.paid_at) return row.deposit.status === 'void' ? 'refunded' : 'paid';
+  return state === 'sent' && row.quote.deposit_cents > 0 ? 'to_pay' : 'none';
+}
+
+/**
+ * What is left to pay: the final bill's total once it is out; before, the total less the deposit (one given back in
+ * full was never paid; a part given back is the business's kindness, not billed again).
+ */
+function leftOf(row, state) {
+  if (row.balance) return row.balance.total_cents;
+  const taken = ['accepted', 'done'].includes(row.quote.status);
+  const counts = taken ? depositStateOf(row, state) === 'paid' : true;
+  return row.quote.total_cents - (counts ? row.quote.deposit_cents : 0);
+}
+
+/** none | not_billed | billed | paid */
+function balanceStateOf(row, state) {
+  if (row.balance) return OPEN_INVOICE.has(row.balance.status) ? 'billed' : 'paid';
+  return ['sent', 'accepted'].includes(state) && leftOf(row, state) > 0 ? 'not_billed' : 'none';
+}
+
+const plainSpaces = (text) => text.replace(/[  ]/g, ' ');
+
+/** "Thu, Dec 10, 9:00 AM to 1:00 PM" where the business is; null without a time. */
+function whenText(quote, zone, now = Date.now()) {
+  if (!quote.start_at) return null;
+  const start = DateTime.fromISO(quote.start_at, { zone }).setLocale('en-US');
+  const day = (at) => at.toFormat(at.year === DateTime.fromMillis(now, { zone }).year ? 'ccc, LLL d' : 'ccc, LLL d, yyyy');
+  const time = (at) => plainSpaces(at.toFormat('h:mm a'));
+  const from = `${day(start)}, ${time(start)}`;
+  if (!quote.duration_min) return from;
+  const end = start.plus({ minutes: quote.duration_min });
+  return `${from} to ${end.hasSame(start, 'day') ? '' : `${day(end)}, `}${time(end)}`;
+}
+
+/** The pill and the line under it, for this viewer. */
+function wordsFor(row, role, state, zone) {
+  const { quote } = row;
+  const until = dayText(quote.expires_at, zone);
+  const left = leftOf(row, state);
+  if (state === 'sent') return { label: role === 'customer' ? 'New quote' : 'Sent', detail: `Good until ${until}` };
+  if (state === 'expired') return { label: 'Expired', detail: `Was good until ${until}` };
+  if (state === 'replaced') return { label: 'Replaced', detail: "There's a newer quote" };
+  // Taken back before it was accepted, or the job called off after.
+  if (state === 'withdrawn') return { label: quote.accepted_at ? 'Cancelled' : 'Withdrawn', detail: null };
+  if (state === 'declined') return { label: 'Declined', detail: role === 'business' ? quote.decline_reason || null : null };
+  if (state === 'done') return { label: row.balance?.paid_at || row.deposit?.paid_at ? 'Paid' : 'Done', detail: null };
+  if (state !== 'accepted') return { label: 'Quote', detail: null };
+  const deposit = depositStateOf(row, state);
+  if (balanceStateOf(row, state) === 'billed') {
+    return { label: 'Accepted', detail: role === 'customer' ? `Final bill: ${money(left)} to pay` : `Final bill sent: ${money(left)}, not paid yet` };
+  }
+  if (deposit === 'refunded') return { label: 'Accepted', detail: 'Deposit refunded' };
+  if (deposit === 'paid') {
+    return { label: 'Accepted', detail: left > 0 ? `${money(quote.deposit_cents)} deposit paid, ${money(left)} left to pay` : `${money(quote.deposit_cents)} paid` };
+  }
+  return { label: 'Accepted', detail: `${money(left)} left to pay` };
+}
+
+/** The card for the `customer` or the `business` side. */
+function cardFromRow(row, role, now = Date.now()) {
+  const { quote } = row;
+  const zone = zoneOf(row);
+  const state = stateOf(row, now);
+  const deposit = quote.deposit_cents || 0;
+  const left = leftOf(row, state);
+  const balanceState = balanceStateOf(row, state);
+  const words = wordsFor(row, role, state, zone);
+  const people = chatPeopleFrom(row.users || [], row.profiles || []);
+  const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
+  const business = moneyCards.partyOf(quote.business_user_id, people, accounts);
+  const customer = moneyCards.partyOf(quote.customer_user_id, people, accounts);
+  const lines = moneyCards.whatFor(quote);
+  const open = !row.blocked;
+  const accept = open && role === 'customer' && state === 'sent';
+  const staff = open && role === 'business';
+  // An accepted quote can be cancelled while no payment on it stands; with a bill out, by someone who may take that back.
+  const cancel = state === 'accepted' && row.deposit?.status !== 'paid' && (!row.balance || (balanceState === 'billed' && row.can_bill));
+  const withdraw = staff && row.can_quote && (state === 'sent' || cancel);
+  return {
+    id: quote.id,
+    viewer_role: role,
+    business: { id: business.id, name: business.name, username: business.username, avatar_url: business.profile_picture_url },
+    customer: { id: customer.id, name: customer.name, avatar_url: customer.profile_picture_url },
+    title: quote.title,
+    lines_text: lines && lines !== quote.title ? lines : null,
+    line_count: quote.line_items.length,
+    total_cents: quote.total_cents,
+    total_text: money(quote.total_cents),
+    deposit_cents: deposit,
+    deposit_text: deposit > 0 ? money(deposit) : null,
+    balance_cents: left,
+    balance_text: money(left),
+    start_at: quote.start_at ? new Date(quote.start_at).toISOString() : null,
+    duration_min: quote.duration_min || null,
+    when_text: whenText(quote, zone, now),
+    time_zone: zone,
+    expires_at: new Date(quote.expires_at).toISOString(),
+    state,
+    label: words.label,
+    detail_text: words.detail,
+    accept_text: !accept ? null : deposit === 0 ? 'Accept' : deposit === quote.total_cents
+      ? `Accept and pay ${money(deposit)}` : `Accept and pay ${money(deposit)} deposit`,
+    withdraw_text: !withdraw ? null : state === 'sent' ? 'Withdraw' : 'Cancel the job',
+    previous_total_text: row.previous_total_cents && row.previous_total_cents !== quote.total_cents ? money(row.previous_total_cents) : null,
+    deposit_state: depositStateOf(row, state),
+    balance_state: balanceState,
+    balance_invoice_id: row.balance?.id || null,
+    replaced_by_message_id: quote.replaced_by_quote_id || null,
+    actions: {
+      accept,
+      decline: accept,
+      pay_deposit: accept && deposit > 0,
+      revise: staff && row.can_quote && (state === 'sent' || state === 'expired'),
+      withdraw,
+      bill: staff && row.can_bill && state === 'accepted' && balanceState === 'not_billed',
+      done: staff && row.can_quote && state === 'accepted' && balanceState === 'none',
+      add_to_calendar: state === 'accepted' && Date.parse(quote.start_at) > now,
+      review: open && role === 'customer' && state === 'done',
+    },
+  };
+}
+
+/** True for a message the server wrote as a quote's card. */
+function isCardMessage(message) {
+  const type = message?.type ?? message?.message_type;
+  return type === 'system' && message?.metadata?.kind === CARD_KIND && same(message.id, message.metadata.quote_id);
+}
+
+/**
+ * The live card of each quote among `messages`, for `actorUserId` reading as `identityUserId` (themselves, or the
+ * business in a business chat): Map message id → card. Never throws (a card that can't be read now is shown as its
+ * sentence).
+ */
+async function cardsForMessages(messages, identityUserId, actorUserId = identityUserId) {
+  const out = new Map();
+  try {
+    const cards = (messages || []).filter(isCardMessage);
+    if (cards.length === 0 || !identityUserId) return out;
+    const rows = await readRows(cards.map((message) => message.id), actorUserId);
+    for (const message of cards) {
+      const row = rows.get(String(message.id).toLowerCase());
+      // The card belongs to the conversation it was sent in, from the business.
+      if (!row || !same(message.room_id, row.quote.room_id) || !same(message.user_id, row.quote.business_user_id)) continue;
+      const role = same(identityUserId, row.quote.customer_user_id) ? 'customer' : same(identityUserId, row.quote.business_user_id) ? 'business' : null;
+      if (role) out.set(message.id, cardFromRow(row, role));
+    }
+  } catch (err) {
+    logger.warn('quoteCards.read_failed', { error: err.message });
+  }
+  return out;
+}
+
+/**
+ * One of the quote's invoices changed (refunded, voided): open conversations read its card again. The message's revision
+ * is the database's own to set. Never throws, never waited for.
+ */
+function wakeCard(quoteId) {
+  if (!quoteId) return;
+  supabaseAdmin.from('ChatMessage').update({ sync_version: 0 }).eq('id', quoteId)
+    .then(({ error }) => error && logger.warn('quoteCards.not_woken', { quoteId, error: error.message }), () => null);
+}
+
+/** The sentence apps without the card show, the same for both people. */
+function readableLine({ businessName, totalCents, title, replaces }) {
+  const name = String(businessName || 'A business').slice(0, 80);
+  return replaces ? `${name} changed the quote to ${money(totalCents)}: ${title}` : `${name} sent a quote for ${money(totalCents)}: ${title}`;
+}
+
+module.exports = {
+  CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, cardFromRow, isCardMessage, cardsForMessages, wakeCard, readableLine,
+};

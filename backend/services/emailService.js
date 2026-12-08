@@ -1902,11 +1902,17 @@ Don’t send me payment requests: ${stopLink}
  * every later invoice or request email from this sender to this address.
  * @param {Object} opts - { toEmail, fromName, isPerson, whatFor, amountText, link, stopLink, oneClickStopLink }
  */
-async function sendMoneyRequestEmail({ toEmail, fromName, isPerson, whatFor, amountText, link, stopLink, oneClickStopLink }) {
+async function sendMoneyRequestEmail({ toEmail, fromName, isPerson, isQuote = false, whatFor, amountText, link, stopLink, oneClickStopLink }) {
   const name = String(fromName || (isPerson ? 'Someone' : 'A business')).slice(0, 120);
   const what = String(whatFor || '').slice(0, 300);
-  const subject = isPerson ? `${name} asked you for ${amountText}` : `${name} sent you an invoice for ${amountText}`;
-  const lead = isPerson ? `${name} asked you for money on Pantopus:` : `${name} sent you an invoice on Pantopus:`;
+  const subject = isQuote ? `${name} sent you a quote for ${amountText}`
+    : isPerson ? `${name} asked you for ${amountText}` : `${name} sent you an invoice for ${amountText}`;
+  const lead = isQuote ? `${name} sent you a quote on Pantopus:`
+    : isPerson ? `${name} asked you for money on Pantopus:` : `${name} sent you an invoice on Pantopus:`;
+  const where = isQuote ? `It is in your messages with ${name}. Accept it, or ask about it, there.`
+    : `It is also under To pay in Pantopus. No fee is added: you pay ${amountText}.`;
+  const nothingYet = isQuote ? 'Not expecting this? Ignore it; nothing is charged unless you accept it.'
+    : 'Not expecting this? Ignore it; nothing is charged unless you pay.';
   const facts = [amountText, ...(what ? [what] : [])];
   const html = `
 <!DOCTYPE html>
@@ -1928,10 +1934,10 @@ async function sendMoneyRequestEmail({ toEmail, fromName, isPerson, whatFor, amo
       <div style="text-align:center; margin:28px 0;">
         <a href="${escapeHtml(link)}" style="display:inline-block; background:#111827; color:#ffffff; font-size:15px; font-weight:600; padding:14px 32px; border-radius:10px; text-decoration:none;">Open in Pantopus</a>
       </div>
-      <p style="color:#9ca3af; font-size:12px; text-align:center; margin:20px 0 0;">It is also under To pay in Pantopus. No fee is added: you pay ${escapeHtml(amountText)}.</p>
+      <p style="color:#9ca3af; font-size:12px; text-align:center; margin:20px 0 0;">${escapeHtml(where)}</p>
     </div>
     <div style="background:#f9fafb; border-top:1px solid #e5e7eb; padding:16px 32px; text-align:center;">
-      <p style="color:#9ca3af; font-size:11px; margin:0;">Not expecting this? Ignore it; nothing is charged unless you pay.</p>
+      <p style="color:#9ca3af; font-size:11px; margin:0;">${escapeHtml(nothingYet)}</p>
       <p style="color:#d1d5db; font-size:10px; margin:8px 0 0;">
         <a href="${escapeHtml(stopLink)}" style="color:#9ca3af; text-decoration:underline;">Don’t email me requests from ${escapeHtml(name)}</a>
       </p>
@@ -1946,8 +1952,8 @@ ${facts.join('\n')}
 
 Open in Pantopus: ${link}
 
-It is also under To pay in Pantopus. No fee is added: you pay ${amountText}.
-Not expecting this? Ignore it; nothing is charged unless you pay.
+${where}
+${nothingYet}
 Don’t email me requests from ${name}: ${stopLink}
 `;
   return sendEmail({
