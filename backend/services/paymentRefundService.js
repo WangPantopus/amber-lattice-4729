@@ -170,7 +170,7 @@ async function settleInvoiceAfterRefund(payment) {
   if (payment?.payment_status !== 'refunded_full' || payment.metadata?.type !== 'invoice_payment' || !invoiceId) return;
   const { data: voided, error } = await db.from('BusinessInvoice').update({ status: 'void' })
     .eq('id', invoiceId).eq('payment_id', payment.id).eq('status', 'paid')
-    .select('id, business_user_id, recipient_user_id, total_cents, way_in, pay_link_token');
+    .select('id, business_user_id, recipient_user_id, total_cents, way_in, pay_link_token, quote_id');
   if (error) logger.warn('Refunded invoice could not be voided', { paymentId: payment.id, invoiceId, error: error.message });
   // Only the call that voided it says so; a notice that fails never fails the refund.
   if (voided?.[0]) {
@@ -183,6 +183,9 @@ async function settleInvoiceAfterRefund(payment) {
     // Its bill in the payer's Mail shows Void (Mail tab, SRV-7).
     // eslint-disable-next-line global-require
     void require('./invoiceBills').onInvoiceVoid(invoiceId);
+    // A quote's deposit or final bill (Wave C): its card says so.
+    // eslint-disable-next-line global-require
+    require('./quotes/quoteCards').wakeCard(voided[0].quote_id);
   }
 }
 // The crew learns of a refund (the payer's own, or one Pantopus made) from its owner's notices, as it learned of the

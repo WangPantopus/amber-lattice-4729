@@ -288,12 +288,14 @@ async function writeCard(invoice) {
 
 /**
  * How many requests the person owes now: invoices and people's requests sent to them, unpaid, not cancelled or
- * declined. A plan's check, a counter payment and a person's Pay are never owed here. Throws on a read error.
+ * declined. A plan's check, a counter payment, a person's Pay and a quote's deposit are never owed here. Throws on a
+ * read error.
  */
 async function toPayCount(userId) {
   const { count, error } = await supabaseAdmin.from('BusinessInvoice').select('id', { count: 'exact', head: true })
     .eq('recipient_user_id', userId).in('status', [...UNPAID]).is('plan_post_id', null)
-    .or('way_in.is.null,way_in.in.(invoice,pay_link,person_request)');
+    .or('way_in.is.null,way_in.in.(invoice,pay_link,person_request)')
+    .or('quote_part.is.null,quote_part.neq.deposit');
   if (error) throw error;
   return count || 0;
 }

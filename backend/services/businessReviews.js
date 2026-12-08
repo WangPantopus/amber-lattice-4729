@@ -1,0 +1,238 @@
+'use strict';
+
+/**
+ * Reviews of a business by the people it served (Wave C): after a paid invoice, pay-link or counter payment, a completed
+ * booking, or a quote (whose deposit and final bill are reviewed only as the quote): once it's done, or when the business
+ * kept the deposit and the job is long overdue. A task's review is routes/reviews.js's own and unchanged.
+ *
+ *  - The database decides who may review what (reviewable_jobs) and is the one writer (create_business_review): one
+ *    review a job, one a person and business in 30 days, within 60 days; never the business's own team, someone who
+ *    blocked it or whose review of it a moderator removed, or after a full refund or a dispute. "Paid customer" comes
+ *    from the captured payment there; nothing a client sends reaches it.
+ *  - No reader ever gets the invoice, booking or quote behind a review (utils/reviewColumns.js), so nobody can tie one to
+ *    a bill.
+ *  - A business's rating is its account's average_rating and review_count, kept by the database as reviews come and
+ *    go (update_user_rating): every page that shows a rating shows that one.
+ */
+
+const crypto = require('crypto');
+const supabaseAdmin = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
+const { money } = require('./businessMoney/shared');
+
+// The sources a review can be posted for besides a task: the body's field → the source's name.
+const SOURCES = { invoice_id: 'invoice', booking_id: 'booking', quote_id: 'quote' };
+const FIELD_OF = Object.fromEntries(Object.entries(SOURCES).map(([field, source]) => [source, field]));
+
+const REFUSALS = {
+  REVIEW_NOT_FOUND: [404, "We couldn't find that visit or payment."],
+  OWN_BUSINESS: [403, "You can't review your own business."],
+  REVIEW_NOT_ALLOWED: [403, "You can't review this business."],
+  ALREADY_REVIEWED: [409, "You've already reviewed this."],
+  REVIEWED_RECENTLY: [409, "You've reviewed this business in the last 30 days."],
+  NOT_PAID: [409, "You can review this once it's paid."],
+  NOT_COMPLETED: [409, "You can review this once it's done."],
+  REFUNDED: [409, "This was refunded, so it can't be reviewed."],
+  DISPUTED: [409, "This payment is disputed, so it can't be reviewed."],
+  REVIEW_CLOSED: [409, 'Reviews close 60 days after a visit or payment.'],
+};
+const UNAVAILABLE = { status: 503, body: { error: "We couldn't do that right now. Please try again.", code: 'REVIEWS_UNAVAILABLE' } };
+
+const rating = (row) => (row?.average_rating === null || row?.average_rating === undefined ? null : Number(row.average_rating));
+
+/**
+ * Saves a review for an invoice, a booking or a quote. Answers { status, body, review, businessUserId }: `review` is set
+ * only when this call saved it (a retry of the same review answers 200 with the saved one).
+ */
+async function create({ userId, field, sourceId, stars, comment }) {
+  const { data, error } = await supabaseAdmin.rpc('create_business_review', {
+    p_user_id: userId, p_source: SOURCES[field], p_source_id: sourceId, p_rating: stars, p_comment: comment,
+  });
+  if (error || !data) {
+    logger.error('businessReviews.create_failed', { userId, field, error: error?.message });
+    return UNAVAILABLE;
+  }
+  if (data.error) {
+    const [status, message] = REFUSALS[data.error] || [];
+    if (!status) return UNAVAILABLE;
+    return { status, body: { error: message, code: data.error, ...(data.review ? { review: data.review } : {}) } };
+  }
+  const business = { id: data.business?.id, average_rating: rating(data.business), review_count: data.business?.review_count || 0 };
+  if (!data.created) return { status: 200, body: { review: data.review, business, already_saved: true } };
+  // The quote's card stops asking, in every chat that has it open.
+  if (field === 'quote_id') require('./quotes/quoteCards').wakeCard(sourceId);
+  return { status: 201, body: { review: data.review, business }, review: data.review, businessUserId: data.review.reviewee_id };
+}
+
+/** "Dec 3", in the person's own time zone when we know it. */
+function day(at, timeZone) {
+  try {
+    return new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: timeZone || 'America/Los_Angeles' });
+  } catch (_) {
+    return new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' });
+  }
+}
+
+async function timeZoneOf(userId) {
+  const { data } = await supabaseAdmin.from('UserNotificationPreferences').select('daily_briefing_timezone').eq('user_id', userId).maybeSingle();
+  return data?.daily_briefing_timezone || null;
+}
+
+/**
+ * What they're reviewing: "You paid $320.00 on Dec 3" (an overdue quote: its deposit), "Your visit on Dec 3"; a quote
+ * that's done, "Finished Dec 3, you paid $320.00".
+ */
+function detailText(job, timeZone) {
+  const on = day(job.happened_at, timeZone);
+  const paid = job.amount_cents > 0 ? money(job.amount_cents) : null;
+  if (job.quote_done) return paid ? `Finished ${on}, you paid ${paid}` : `Finished ${on}`;
+  return paid ? `You paid ${paid} on ${on}` : `Your visit on ${on}`;
+}
+
+/** What this person can review at this business now (api/reviews.md). Answers { status, body }. */
+async function eligible({ userId, businessUserId }) {
+  const [{ data, error }, timeZone] = await Promise.all([
+    supabaseAdmin.rpc('review_eligibility', { p_user_id: userId, p_business_user_id: businessUserId }),
+    timeZoneOf(userId).catch(() => null),
+  ]);
+  if (error || !data) {
+    logger.error('businessReviews.eligible_failed', { userId, businessUserId, error: error?.message });
+    return UNAVAILABLE;
+  }
+  if (!data.business) return { status: 200, body: { business_id: businessUserId, eligible: [], my_review: null } };
+  const name = data.business.name || 'this business';
+  return {
+    status: 200,
+    body: {
+      business_id: businessUserId,
+      eligible: data.eligible.filter((job) => FIELD_OF[job.source]).map((job) => ({
+        source: job.source,
+        post: { [FIELD_OF[job.source]]: job.source_id },
+        prompt: `How was ${name}?`,
+        detail_text: detailText(job, timeZone),
+        happened_at: job.happened_at,
+        closes_at: job.closes_at,
+        paid_customer: job.paid_customer === true,
+      })),
+      my_review: data.my_review || null,
+    },
+  };
+}
+
+/**
+ * A new review told to whoever it is about: a business's team (its members who may answer reviews), never the
+ * business's account, which nobody signs in to; a person themselves, as before. Never throws.
+ */
+async function notifyReceived({ review, gigId = null, reviewerId }) {
+  try {
+    const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
+    const { isBusinessAccount } = require('./businessMoney/shared');
+    const reviewerName = await loadTaskPersonName(reviewerId, 'Someone');
+    // An invoice, a booking or a quote is always a business's; only a task's review needs asking.
+    if (!gigId || await isBusinessAccount(review.reviewee_id)) {
+      await require('./businessNotifications').notifyBusinessTeam(review.reviewee_id, {
+        permissions: ['reviews.respond'],
+        type: 'review_received',
+        title: (name) => `New review of ${name}`,
+        body: `${reviewerName} left ${review.rating} star${review.rating === 1 ? '' : 's'}`,
+        icon: '⭐',
+        link: `/app/businesses/${review.reviewee_id}/dashboard?tab=reviews`,
+        metadata: { review_id: review.id },
+        idempotencyKeyPrefix: `review-received:${review.id}`,
+      });
+      return;
+    }
+    await require('./notificationService').createNotification({
+      userId: review.reviewee_id,
+      type: 'review_received',
+      title: 'New Review',
+      body: `${reviewerName} left you a ${review.rating}-star review`,
+      link: `/gigs/${gigId}`,
+      metadata: { gig_id: gigId, review_id: review.id },
+    });
+  } catch (e) {
+    logger.warn('Review notification failed', { error: e.message, reviewId: review.id, revieweeId: review.reviewee_id });
+  }
+}
+
+/**
+ * "How was your visit?" a day after someone paid or came, or their quote was done: one notice in the app, no push, once
+ * a business in 30 days (claim_review_nudges claims each customer before anything is sent). Run hourly. Never throws.
+ */
+async function sendNudges({ limit = 100 } = {}) {
+  let sent = 0;
+  try {
+    const { data, error } = await supabaseAdmin.rpc('claim_review_nudges', { p_limit: limit });
+    if (error) throw new Error(error.message);
+    const { createNotification } = require('./notificationService');
+    for (const ask of data || []) {
+      const made = await createNotification({
+        userId: ask.user_id,
+        type: 'review_nudge',
+        title: `How was your visit with ${ask.business_name}?`,
+        body: 'Leave a quick review.',
+        icon: '⭐',
+        link: `/b/${ask.business_username}?review=1`,
+        metadata: { business_user_id: ask.business_user_id, review: { [FIELD_OF[ask.source]]: ask.source_id } },
+        idempotencyKey: `review-nudge:${ask.source}:${ask.source_id}:${ask.user_id}`,
+        sendPush: false,
+      });
+      if (made) sent += 1;
+    }
+    if (data?.length) logger.info('businessReviews.nudges', { claimed: data.length, sent });
+  } catch (err) {
+    logger.warn('businessReviews.nudges_failed', { error: err.message });
+  }
+  return sent;
+}
+
+/**
+ * The numbers over an account's reviews, over all of them: { average_rating (0 for none), review_count,
+ * paid_customer_count, distribution }. The same average and count its account carries. Throws when unread.
+ */
+async function summary(userId) {
+  const { data, error } = await supabaseAdmin.rpc('review_summary', { p_user_id: userId });
+  if (error || !data) throw new Error(error?.message || 'Review summary unavailable');
+  return { ...data, average_rating: rating(data) ?? 0 };
+}
+
+/** One report a review and reporter: the same report again finds the same row. */
+function reportId(reviewId, reporterId) {
+  const hex = crypto.createHash('sha256').update(`pantopus:user-report:review:v1:${reviewId}:${reporterId}`.toLowerCase()).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * Reports a review: a report of its writer in the Reports queue, pointing at the review (UserReport.review_id) with
+ * its words as they were. Answers { status, body }.
+ */
+async function report({ reviewId, reporterId, reason, details }) {
+  const { data: review, error } = await supabaseAdmin.from('Review').select('id, reviewer_id, rating, comment').eq('id', reviewId).maybeSingle();
+  if (error) return UNAVAILABLE;
+  if (!review) return { status: 404, body: { error: "This review isn't here any more.", code: 'REVIEW_NOT_FOUND' } };
+  if (String(review.reviewer_id) === String(reporterId)) {
+    return { status: 400, body: { error: "You can't report your own review.", code: 'OWN_REVIEW' } };
+  }
+  const words = `Review, ${review.rating} of 5${review.comment ? `: “${review.comment}”` : ' (no words)'}`;
+  const { data: rows, error: saveError } = await supabaseAdmin.from('UserReport').upsert({
+    id: reportId(review.id, reporterId), reported_user_id: review.reviewer_id, reported_by: reporterId, reason,
+    details: details ? `${details}\n\n${words}` : words, review_id: review.id,
+  }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
+  if (saveError) {
+    logger.error('businessReviews.report_failed', { reviewId, reporterId, error: saveError.message });
+    return UNAVAILABLE;
+  }
+  const created = Boolean(rows?.length);
+  if (created) {
+    require('./adminAlerts').notifyReportToReview({ kind: 'user', reason, reportId: rows[0].id }).catch(() => {});
+  }
+  return {
+    status: 200,
+    body: {
+      message: created ? 'Review reported. We will review it shortly.' : 'Review already reported. We will review it shortly.',
+      already_reported: !created,
+    },
+  };
+}
+
+module.exports = { SOURCES, create, eligible, notifyReceived, sendNudges, summary, report };

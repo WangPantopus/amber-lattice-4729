@@ -542,6 +542,8 @@ app.use('/api/businesses', businessSeatRoutes); // Business Seats — MUST be be
 app.use('/api/businesses', businessVerificationRoutes); // Business verification (param: /:businessId/verify/*)
 app.use('/api/businesses', require('./routes/businessClaim')); // Find your business, proofs, business file (switches business_claim, business_file)
 app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)
+app.use('/api/businesses', require('./routes/quotes').businessRouter); // Quotes in chat, the business's side (Wave C)
+app.use('/api/quotes', require('./routes/quotes').router); // Quotes in chat: read, accept, decline (Wave C)
 app.use('/api/pay-links', require('./routes/payLinks')); // Public pay-link and counter QR pages (Wave A; noindex)
 app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:businessId catch-all)
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)

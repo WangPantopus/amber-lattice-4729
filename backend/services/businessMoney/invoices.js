@@ -30,6 +30,9 @@ const fail = (status, code, error, extra = {}) => Object.assign(new Error(error)
 // A person's "Pay" (money loop) is the same: the payer started it and pays at once; unpaid, it is nobody's to list.
 const NOT_AN_UNPAID_COUNTER_ROW = 'way_in.is.null,way_in.not.in.(counter_qr,person_pay),paid_at.not.is.null';
 
+// A quote's deposit (Wave C) is the same: a step of accepting the quote, nothing anyone owes until it is paid.
+const NOT_AN_UNPAID_DEPOSIT = 'quote_part.is.null,quote_part.neq.deposit,paid_at.not.is.null';
+
 /**
  * The people a crew already knows, the only ones it can invoice: those it invoiced before, who booked with it, whose
  * task it accepted, who wrote to it in a direct chat, the people on its customer record, and the sender's own
@@ -191,6 +194,7 @@ async function sendInvoice({
     const sameInvoice = sameId(existing.business_user_id, businessId)
       && sameId(existing.recipient_user_id, recipient_user_id)
       && sameId(existing.gig_id, gig_id)
+      && sameId(existing.quote_id, columns.quote_id)
       && itemsKey(existing.line_items) === itemsKey(line_items)
       && (existing.due_date ? Date.parse(existing.due_date) : null) === (due_date ? new Date(due_date).getTime() : null)
       && (existing.memo || null) === (memo || null)
@@ -244,6 +248,8 @@ async function sendInvoice({
     .select()
     .maybeSingle();
   if (insertErr) {
+    // The quote already has its bill (one standing invoice of each part).
+    if (insertErr.code === '23505' && columns.quote_id) throw fail(409, 'QUOTE_ALREADY_BILLED', 'The final bill was already sent.');
     logger.error('Invoice creation failed', { error: insertErr.message });
     throw fail(500, 'INSERT_FAILED', 'Failed to create invoice');
   }
@@ -294,6 +300,6 @@ async function sendInvoice({
 }
 
 module.exports = {
-  MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, knownInvoiceRecipients, subtotalOf, checkedTipsAndTax,
+  MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT, knownInvoiceRecipients, subtotalOf, checkedTipsAndTax,
   feeEstimate, mayBeSentTo, readRecipient, requestInvoiceId, sendInvoice,
 };
