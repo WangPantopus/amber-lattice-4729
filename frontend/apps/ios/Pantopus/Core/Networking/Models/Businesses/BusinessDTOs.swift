@@ -435,6 +435,11 @@ public struct BusinessAccessDTO: Decodable, Sendable, Hashable {
         case roleBase = "role_base"
         case permissions
     }
+
+    /// The viewer works for this business.
+    public var isOnTeam: Bool {
+        isOwner || hasAccess
+    }
 }
 
 /// `GET /api/businesses/:businessId` response envelope — route
@@ -495,8 +500,11 @@ public struct BusinessCatalogItemDTO: Decodable, Sendable, Hashable, Identifiabl
     public let currency: String?
     public let imageURL: String?
     public let isFeatured: Bool?
+    /// "Ask for a quote" shows on this item (business Wave C); absent means it doesn't.
+    public let canAskQuote: Bool?
 
     private enum CodingKeys: String, CodingKey {
+        case canAskQuote = "can_ask_quote"
         case id, name, description, kind
         case priceCents = "price_cents"
         case priceMaxCents = "price_max_cents"
@@ -535,9 +543,12 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
     public let trustLines: [BusinessTrustLine]
     public let trustSource: String?
     public let trustCheckedOn: String?
+    /// "Ask for a quote" is the page's main button (business Wave C); absent means it isn't there.
+    public let canAskQuote: Bool
 
     private enum CodingKeys: String, CodingKey {
         case business, hours, catalog
+        case canAskQuote = "can_ask_quote"
         case trustLines = "trust_lines"
         case trustSource = "trust_source"
         case trustCheckedOn = "trust_checked_on"
@@ -545,6 +556,7 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
 
     private enum BusinessKeys: String, CodingKey {
         case id
+        case canAskQuote = "can_ask_quote"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -556,6 +568,7 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         trustLines = c.lossyList(BusinessTrustLine.self, forKey: .trustLines)
         trustSource = c.lenient(String.self, forKey: .trustSource)
         trustCheckedOn = c.lenient(String.self, forKey: .trustCheckedOn)
+        canAskQuote = c.lenient(Bool.self, forKey: .canAskQuote) ?? business?.lenient(Bool.self, forKey: .canAskQuote) ?? false
     }
 }
 
@@ -694,17 +707,32 @@ public struct BusinessFollowResponse: Decodable, Sendable, Hashable {
 /// Route `backend/routes/businesses.js:3939`.
 public struct StartBusinessInquiryBody: Encodable, Sendable {
     public let subject: String?
+    /// The service a quote is asked for (business Wave C).
+    public let catalogItemId: String?
 
-    public init(subject: String? = nil) {
+    private enum CodingKeys: String, CodingKey {
+        case subject
+        case catalogItemId = "catalog_item_id"
+    }
+
+    public init(subject: String? = nil, catalogItemId: String? = nil) {
         self.subject = subject
+        self.catalogItemId = catalogItemId
     }
 }
 
 /// Response from `POST /api/businesses/:businessId/inbox/start`.
-/// Backend returns camelCase (`roomId`, `existing`).
+/// Backend returns camelCase (`roomId`, `existing`); `draft_text` is the
+/// message to start with when a quote is asked for, unsent.
 public struct StartBusinessInquiryResponse: Decodable, Sendable, Hashable {
     public let roomId: String
     public let existing: Bool?
+    public let draftText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case roomId, existing
+        case draftText = "draft_text"
+    }
 }
 
 /// `GET /api/businesses/:businessId/locations` response.

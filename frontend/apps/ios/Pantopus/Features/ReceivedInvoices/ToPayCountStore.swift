@@ -35,10 +35,10 @@ final class ToPayCountStore {
         self.api = api
     }
 
-    /// Invoice and request notices and pushes (`invoice_received`, `money_request_received` …).
+    /// Invoice, request and quote notices and pushes (`invoice_received`, `money_request_received`, `quote_accepted` …).
     nonisolated static func isMoneyNotice(_ type: String?) -> Bool {
         guard let type = type?.lowercased() else { return false }
-        return type.hasPrefix("invoice_") || type.hasPrefix("money_request")
+        return type.hasPrefix("invoice_") || type.hasPrefix("money_request") || type.hasPrefix("quote_")
     }
 
     /// Reads the count again; a newer read replaces one still in flight.

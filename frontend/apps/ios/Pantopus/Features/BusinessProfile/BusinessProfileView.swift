@@ -221,6 +221,7 @@ public struct BusinessProfileView: View {
                 onBook: onBook,
                 onCall: callBusiness,
                 onReport: openReport,
+                onAskQuote: { service in Task { await askQuote(service) } },
                 onRetryReviews: retryReviews
             )
         case .notFound:
@@ -245,6 +246,12 @@ public struct BusinessProfileView: View {
     /// Contact dock → `POST …/inbox/start` → host chat push.
     private func openContact() async {
         guard let destination = await viewModel.resolveChatDestination() else { return }
+        onOpenMessages(destination)
+    }
+
+    /// "Ask for a quote" → the same chat, the service already in the message box.
+    private func askQuote(_ service: BusinessServiceRow?) async {
+        guard let destination = await viewModel.resolveQuoteDestination(service: service) else { return }
         onOpenMessages(destination)
     }
 
@@ -279,6 +286,8 @@ struct BusinessProfileLoadedView: View {
     let onCall: @MainActor () -> Void
     /// Opens the report sheet from the footer. The owner preview leaves it inert.
     var onReport: @MainActor () -> Void = {}
+    /// "Ask for a quote", for one service or (nil) for the business. The owner preview leaves it inert.
+    var onAskQuote: @MainActor (BusinessServiceRow?) -> Void = { _ in }
     /// Reads the reviews again. The owner preview has none, so its Reviews section offers no retry.
     var onRetryReviews: (@MainActor () -> Void)?
     /// The status bar's height. The banner runs under it, so the floating Back, Share and More buttons sit on the
@@ -311,7 +320,8 @@ struct BusinessProfileLoadedView: View {
                         onContact: onContact,
                         onShare: onShare,
                         onReport: onReport,
-                        onRetryReviews: onRetryReviews
+                        onRetryReviews: onRetryReviews,
+                        onAskQuote: onAskQuote
                     )
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, 14)
@@ -338,6 +348,7 @@ struct BusinessProfileLoadedView: View {
                 dock: content.dock,
                 onContact: onContact,
                 onBook: onBook,
+                onAskQuote: { onAskQuote(nil) },
                 onCall: onCall
             )
         }
@@ -360,6 +371,7 @@ private struct BusinessProfileSections: View {
     let onShare: @MainActor () -> Void
     let onReport: @MainActor () -> Void
     let onRetryReviews: (@MainActor () -> Void)?
+    let onAskQuote: @MainActor (BusinessServiceRow?) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
@@ -483,7 +495,7 @@ private struct BusinessProfileSections: View {
                 message: "Services and prices show up here once they're listed."
             )
         } else {
-            ServicesList(services: content.services)
+            ServicesList(services: content.services) { onAskQuote($0) }
         }
     }
 

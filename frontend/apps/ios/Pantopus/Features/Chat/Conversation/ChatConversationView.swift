@@ -601,6 +601,8 @@ public struct ChatConversationView: View {
     @State private var canSendCard = false
     /// Invoices and requests: the send sheet, the toast, the cards' Pay.
     @State private var money = ChatMoneyPresenter()
+    /// Quotes: the quote sheet, the whole quote, the final bill.
+    @State private var quoting = ChatQuotePresenter()
     @Environment(\.openMoneyInvoice) private var openMoneyInvoice
     /// Presentation mode — drives the AI chrome (avatar, welcome card,
     /// reply bubbles). Default `.dm`.
@@ -980,6 +982,7 @@ public struct ChatConversationView: View {
         }
         .refreshFailureToast($viewModel.actionFailure)
         .modifier(ChatMoneySheets(presenter: money, chat: viewModel, onLeave: leaveWithoutKeyboard))
+        .modifier(ChatQuoteSheets(presenter: quoting, chat: viewModel, openInvoice: openMoneyCard, onLeave: leaveWithoutKeyboard))
         .accessibilityIdentifier("chatConversation")
     }
 
@@ -2165,6 +2168,7 @@ extension ChatConversationView {
         case let .broadcastReference(reference): reference.id
         case let .systemLine(line): line.id
         case let .moneyCard(card): card.id
+        case let .quoteCard(card): card.id
         case .dayDivider, .topicDivider: nil
         }
         if let messageId, acceptedIds.contains(messageId) {
@@ -2302,6 +2306,12 @@ extension ChatConversationView {
                 onAction: { action, invoiceId in
                     Task { await viewModel.moneyCardAction(action, invoiceId: invoiceId) }
                 }
+            )
+        case let .quoteCard(quote):
+            ChatQuoteCardView(
+                row: quote,
+                onOpen: { quoting.open(quote.card) },
+                onAction: { quoting.act($0, on: quote.card, chat: viewModel, openInvoice: openMoneyCard) }
             )
         }
     }
@@ -2442,6 +2452,10 @@ extension ChatConversationView {
         if let businessId = viewModel.actingBusinessId, let customer = viewModel.businessCustomer {
             Button("Send invoice") { money.startInvoice(businessId: businessId, customer: customer) }
                 .accessibilityIdentifier("chatAttach.sendInvoice")
+            if quoting.offersQuote {
+                Button("Send quote") { quoting.startQuote(businessId: businessId, customer: customer) }
+                    .accessibilityIdentifier("chatAttach.sendQuote")
+            }
         }
         // A one-to-one chat between two people: ask for money, or pay, for a named thing.
         if mode == .dm, planContext == nil, let people = viewModel.moneyPeople {

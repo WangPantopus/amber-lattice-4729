@@ -1,0 +1,95 @@
+//
+//  QuoteDraft.swift
+//  Pantopus
+//
+//  What the quote sheet and the final bill share (business Wave C): a line as
+//  it is typed (what, price), and the typed words turned into cents at the API
+//  boundary. Nothing is added up here; every total is the server's.
+//
+
+import Foundation
+
+/// One line as typed.
+struct QuoteDraftLine: Identifiable, Hashable {
+    var id = UUID()
+    var what = ""
+    /// Dollars as typed, like "125.50": the price of one.
+    var price = ""
+    /// Kept from a quote that had one; the sheet itself starts every line at one.
+    var quantity = 1
+
+    var isBlank: Bool {
+        what.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && price.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+enum QuoteDraft {
+    /// The typed lines for the server, or the sentence that says what is missing.
+    static func items(_ lines: [QuoteDraftLine]) -> Result<[CreateBusinessInvoiceLineItem], DraftError> {
+        var items: [CreateBusinessInvoiceLineItem] = []
+        for (index, line) in lines.enumerated() {
+            let what = line.what.trimmingCharacters(in: .whitespacesAndNewlines)
+            let which = lines.count > 1 ? " for line \(index + 1)" : ""
+            guard !what.isEmpty else { return .failure(DraftError("Say what it's for\(which).")) }
+            guard let cents = BusinessMoneyFormat.cents(fromDollars: line.price) else {
+                return .failure(DraftError("Enter a price\(which), like 125 or 125.50."))
+            }
+            items.append(CreateBusinessInvoiceLineItem(
+                description: String(what.prefix(255)),
+                amountCents: cents,
+                quantity: line.quantity
+            ))
+        }
+        return .success(items)
+    }
+
+    /// The lines priced so far, for a preview: a line without a price waits, one without words still counts.
+    static func pricedItems(_ lines: [QuoteDraftLine]) -> [CreateBusinessInvoiceLineItem] {
+        lines.compactMap { line in
+            guard let cents = BusinessMoneyFormat.cents(fromDollars: line.price) else { return nil }
+            let what = line.what.trimmingCharacters(in: .whitespacesAndNewlines)
+            return CreateBusinessInvoiceLineItem(
+                description: what.isEmpty ? "Item" : String(what.prefix(255)),
+                amountCents: cents,
+                quantity: line.quantity
+            )
+        }
+    }
+
+    /// An optional amount: nil when blank or zero.
+    static func amount(_ text: String, named name: String) -> Result<Int?, DraftError> {
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typed.isEmpty || typed.range(of: #"^\$?0+([.,]0{0,2})?$"#, options: .regularExpression) != nil { return .success(nil) }
+        guard let cents = BusinessMoneyFormat.cents(fromDollars: typed) else {
+            return .failure(DraftError("Enter the \(name) as an amount, like 50 or 50.25."))
+        }
+        return .success(cents)
+    }
+
+    /// Cents as someone would type them: 27000 → "270", 27050 → "270.50".
+    static func typed(_ cents: Int) -> String {
+        let rest = cents % 100
+        return rest == 0 ? "\(cents / 100)" : "\(cents / 100)." + (rest < 10 ? "0\(rest)" : "\(rest)")
+    }
+}
+
+/// Times as the quote routes read and send them.
+enum QuoteTime {
+    static func date(_ text: String?) -> Date? {
+        guard let text else { return nil }
+        let fraction = ISO8601DateFormatter()
+        fraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fraction.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
+
+    static func text(_ date: Date) -> String {
+        ISO8601DateFormatter().string(from: date)
+    }
+
+    /// "45 min", "1 hr", "2.5 hr".
+    static func length(_ minutes: Int) -> String {
+        if minutes < 60 { return "\(minutes) min" }
+        if minutes % 60 == 0 { return "\(minutes / 60) hr" }
+        return minutes % 30 == 0 ? "\(minutes / 60).5 hr" : "\(minutes / 60) hr \(minutes % 60) min"
+    }
+}

@@ -219,6 +219,8 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
     /// Price sub-line ("per visit", "flat").
     public let unit: String?
     public let icon: PantopusIcon
+    /// "Ask for a quote" shows on it (business Wave C).
+    public let asksQuote: Bool
 
     public init(
         id: String,
@@ -226,7 +228,8 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
         detail: String?,
         priceLabel: String,
         unit: String? = nil,
-        icon: PantopusIcon = .tag
+        icon: PantopusIcon = .tag,
+        asksQuote: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -234,6 +237,7 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
         self.priceLabel = priceLabel
         self.unit = unit
         self.icon = icon
+        self.asksQuote = asksQuote
     }
 }
 
@@ -337,9 +341,10 @@ public enum BusinessReviewsRead: Sendable, Hashable {
 
 // MARK: - Action dock
 
-/// The sticky bottom dock. Primary is always "Contact" (message); the
-/// secondary swaps between "Book" (open, established) and "Call"
-/// (newly-claimed / closed), with an optional closed note.
+/// The sticky bottom dock. Primary is "Ask for a quote" (business Wave C),
+/// with "Contact" (message) beside it, or "Contact" alone where no quote can
+/// be asked for; the secondary swaps between "Book" (open, established) and
+/// "Call" (newly-claimed / closed), with an optional closed note.
 public struct BusinessActionDock: Sendable, Hashable {
     public enum Secondary: Sendable, Hashable {
         case book
@@ -350,10 +355,12 @@ public struct BusinessActionDock: Sendable, Hashable {
     public let secondary: Secondary?
     /// Closed note ("Closed now — messages answered at 8 AM"); `nil` when open.
     public let note: String?
+    public let asksQuote: Bool
 
-    public init(secondary: Secondary?, note: String?) {
+    public init(secondary: Secondary?, note: String?, asksQuote: Bool = false) {
         self.secondary = secondary
         self.note = note
+        self.asksQuote = asksQuote
     }
 }
 

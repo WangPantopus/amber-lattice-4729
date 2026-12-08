@@ -132,6 +132,16 @@ public final class BusinessProfileViewModel {
     /// destination for the host to push. Mirrors RN/web
     /// `startBusinessInquiry`.
     public func resolveChatDestination() async -> InboxConversationDestination? {
+        await openChat(quoteFor: nil, asksQuote: false)
+    }
+
+    /// "Ask for a quote", for one service or for the business: the same chat, with the server's words waiting unsent
+    /// in the message box (a message already being written there stays as it was).
+    public func resolveQuoteDestination(service: BusinessServiceRow?) async -> InboxConversationDestination? {
+        await openChat(quoteFor: service, asksQuote: true)
+    }
+
+    private func openChat(quoteFor service: BusinessServiceRow?, asksQuote: Bool) async -> InboxConversationDestination? {
         guard case let .loaded(content) = state else { return nil }
         guard !isStartingInquiry else { return nil }
         isStartingInquiry = true
@@ -146,8 +156,12 @@ public final class BusinessProfileViewModel {
         }()
         do {
             let response: StartBusinessInquiryResponse = try await client.request(
-                BusinessesEndpoints.startInquiry(businessId: businessId, subject: subject)
+                BusinessesEndpoints.startInquiry(businessId: businessId, subject: subject, catalogItemId: service?.id)
             )
+            if asksQuote {
+                let words = service.map { "Hi! I\u{2019}d like a quote for \($0.name)." } ?? "Hi! I\u{2019}d like a quote."
+                ChatComposerStart.request(response.draftText ?? words, for: response.roomId)
+            }
             return InboxConversationDestination(
                 mode: .room(id: response.roomId),
                 displayName: name,
@@ -449,6 +463,9 @@ extension BusinessProfileViewModel {
             return nil
         }()
         let serviceArea = buildServiceArea(location: primaryLocation, profile: profile)
+        let phoneNumber = profile?.publicPhone ?? primaryLocation?.phone
+        // The server says which businesses and services a quote can be asked of; a business's own team asks none.
+        let mayAsk = detail.access?.isOnTeam != true
         let pendingSavePlace = savedPlace(
             business: business,
             label: resolvedDisplayName,
@@ -467,15 +484,15 @@ extension BusinessProfileViewModel {
             status: status,
             hours: hours,
             serviceArea: serviceArea,
-            services: (publicResponse?.catalog ?? []).map(buildService),
+            services: (publicResponse?.catalog ?? []).map { buildService($0, mayAsk: mayAsk) },
             gallery: [],
             reviewSummary: buildReviewSummary(business: business, reviewsResponse: reviewsResponse),
             reviews: (reviewsResponse?.reviews ?? []).map(buildReview),
             reviewsRead: reviewsRead,
-            dock: buildDock(status: status, phoneNumber: profile?.publicPhone ?? primaryLocation?.phone),
+            dock: buildDock(status: status, phoneNumber: phoneNumber, asksQuote: mayAsk && publicResponse?.canAskQuote == true),
             savedPlace: pendingSavePlace,
             isNewlyClaimed: isNewlyClaimed,
-            phoneNumber: profile?.publicPhone ?? primaryLocation?.phone,
+            phoneNumber: phoneNumber,
             websiteURL: normalizedWebsite(profile?.website),
             viewerIsOwner: detail.access?.isOwner ?? false,
             hasPublicPage: publicResponse != nil,
@@ -803,14 +820,15 @@ extension BusinessProfileViewModel {
 
     // MARK: Services
 
-    private func buildService(_ item: BusinessCatalogItemDTO) -> BusinessServiceRow {
+    private func buildService(_ item: BusinessCatalogItemDTO, mayAsk: Bool) -> BusinessServiceRow {
         BusinessServiceRow(
             id: item.id,
             name: item.name,
             detail: item.description,
             priceLabel: priceLabel(for: item),
             unit: nil,
-            icon: .tag
+            icon: .tag,
+            asksQuote: mayAsk && item.canAskQuote == true
         )
     }
 
@@ -881,13 +899,13 @@ extension BusinessProfileViewModel {
 
     // MARK: Dock
 
-    private func buildDock(status: BusinessOpenState?, phoneNumber: String?) -> BusinessActionDock {
+    private func buildDock(status: BusinessOpenState?, phoneNumber: String?, asksQuote: Bool) -> BusinessActionDock {
         let isClosed = status?.isOpen == false
         // "Book" needs the business's booking page, which the payload doesn't
         // carry yet, so it isn't offered. "Call" only when there is a number.
         let secondary: BusinessActionDock.Secondary? = (phoneNumber?.isEmpty ?? true) ? nil : .call
         let note = isClosed ? "Closed now — messages answered when they reopen" : nil
-        return BusinessActionDock(secondary: secondary, note: note)
+        return BusinessActionDock(secondary: secondary, note: note, asksQuote: asksQuote)
     }
 
     // MARK: Misc

@@ -766,6 +766,13 @@ public final class ChatConversationViewModel {
     @ObservationIgnored private var moneyCardReads: Set<String> = []
     @ObservationIgnored private var moneyCardMisses: Set<String> = []
 
+    /// The quotes in this thread: their newest cards and what their buttons do (business Wave C).
+    @ObservationIgnored private(set) lazy var quotes: ChatQuoteBook = {
+        let book = ChatQuoteBook(api: api)
+        book.onChange = { [weak self] in self?.rebuild() }
+        return book
+    }()
+
     /// Topic the thread opened on. Used once, like Android, so "All" stays selected after a refresh.
     private var initialTopic: ChatInitialTopic?
     /// Gig backing a `.room` thread (from the unified-conversations
@@ -2859,7 +2866,9 @@ public final class ChatConversationViewModel {
     /// A profile's door opened this person's thread with its sentence (`ChatComposerStart`): it goes in an empty
     /// composer, unsent.
     private func takeComposerStart() {
-        guard let other = profileUserId, let words = ChatComposerStart.take(for: other) else { return }
+        // A business's thread ("Ask for a quote") is known by its room.
+        let thread: String? = if case let .room(roomId) = mode { roomId } else { profileUserId }
+        guard let thread, let words = ChatComposerStart.take(for: thread) else { return }
         guard composerText.isEmpty, editingMessageId == nil else { return }
         setComposerTextSilently(words)
     }
@@ -3829,6 +3838,15 @@ public final class ChatConversationViewModel {
 
     /// A server-written line, or an invoice's or a person's request's live card (money loop contract 1a).
     private func systemRow(for message: ChatMessageDTO) -> ChatTimelineRow {
+        if let card = quotes.card(for: message) {
+            return .quoteCard(ChatQuoteCardRow(
+                id: message.id,
+                side: message.userId == sendingIdentityId ? .outgoing : .incoming,
+                card: card,
+                stamp: Self.stampLabel(for: message, currentUserId: sendingIdentityId),
+                isBusy: quotes.busyQuoteId == card.id
+            ))
+        }
         guard let invoiceId = Self.moneyInvoiceId(of: message), let card = moneyCard(for: message, invoiceId: invoiceId) else {
             return .systemLine(ChatDayDivider(id: message.id, label: message.messageText ?? ""))
         }
@@ -3886,6 +3904,7 @@ public final class ChatConversationViewModel {
         var seen = Set<String>()
         let recent = ids.filter { seen.insert($0).inserted }.prefix(20)
         readMoneyCards(Array(recent))
+        quotes.refresh(in: messages)
     }
 
     /// A card's Decline (payer), Cancel (asker) or Refund (the person paid).
@@ -4620,7 +4639,9 @@ public final class ChatConversationViewModel {
 
     private func handleUpdate(_ event: ChatRealtimeMessageUpdate) {
         if let roomId = event.roomId, !activeRoomIds.contains(roomId) { return }
-        guard messages.contains(where: { $0.id == event.id }) else { return }
+        guard let held = messages.first(where: { $0.id == event.id }) else { return }
+        // A quote changed (accepted, replaced, billed…): its card is read again, not the thread.
+        if quotes.reread(held) { return }
         guard let updated = event.updatedMessage else {
             scheduleFallbackRefresh()
             return

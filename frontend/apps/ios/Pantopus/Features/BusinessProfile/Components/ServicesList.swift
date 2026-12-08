@@ -13,11 +13,18 @@ import SwiftUI
 @MainActor
 struct ServicesList: View {
     let services: [BusinessServiceRow]
+    /// "Ask for a quote" on a service; nil where nothing can be asked (the owner's preview).
+    var onAskQuote: (@MainActor (BusinessServiceRow) -> Void)?
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ForEach(Array(services.enumerated()), id: \.element.id) { index, service in
-                row(service)
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    row(service)
+                    if service.asksQuote, let onAskQuote {
+                        askQuote(service, onAskQuote)
+                    }
+                }
                 if index != services.count - 1 {
                     Rectangle()
                         .fill(Theme.Color.appBorderSubtle)
@@ -33,6 +40,24 @@ struct ServicesList: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .accessibilityIdentifier("businessProfile.services")
+    }
+
+    /// Under the service's words, in line with them.
+    private func askQuote(_ service: BusinessServiceRow, _ ask: @escaping @MainActor (BusinessServiceRow) -> Void) -> some View {
+        Button { ask(service) } label: {
+            Text("Ask for a quote")
+                .scaledFont(12.5, weight: .semibold)
+                .foregroundStyle(Theme.Color.business)
+                .padding(.horizontal, Spacing.s3)
+                .frame(minHeight: 32)
+                .background(Theme.Color.businessBg, in: Capsule())
+                .hitArea(vertical: 6)
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 14 + 34 + Spacing.s3)
+        .padding(.bottom, Spacing.s3)
+        .accessibilityLabel("Ask for a quote for \(service.name)")
+        .accessibilityIdentifier("businessProfile.service.askQuote")
     }
 
     private func row(_ service: BusinessServiceRow) -> some View {

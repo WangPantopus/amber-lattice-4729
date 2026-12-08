@@ -20,6 +20,8 @@ public struct BusinessMoneyAccessDTO: Decodable, Sendable, Hashable {
     public let canView: Bool
     public let canManage: Bool
     public let canSeeCustomers: Bool
+    /// May send quotes in a customer's chat (`quotes.manage`, business Wave C).
+    public let canQuote: Bool
     public let switches: BusinessMoneySwitchesDTO
     public let payoutsReady: Bool
     public let verifiedPublished: Bool
@@ -33,6 +35,7 @@ public struct BusinessMoneyAccessDTO: Decodable, Sendable, Hashable {
         case canView = "can_view"
         case canManage = "can_manage"
         case canSeeCustomers = "can_see_customers"
+        case canQuote = "can_quote"
         case switches
         case payoutsReady = "payouts_ready"
         case verifiedPublished = "verified_published"
@@ -44,6 +47,7 @@ public struct BusinessMoneyAccessDTO: Decodable, Sendable, Hashable {
         canView = (try? container.decodeIfPresent(Bool.self, forKey: .canView)) ?? false
         canManage = (try? container.decodeIfPresent(Bool.self, forKey: .canManage)) ?? false
         canSeeCustomers = (try? container.decodeIfPresent(Bool.self, forKey: .canSeeCustomers)) ?? false
+        canQuote = (try? container.decodeIfPresent(Bool.self, forKey: .canQuote)) ?? false
         switches = (try? container.decodeIfPresent(BusinessMoneySwitchesDTO.self, forKey: .switches))
             ?? BusinessMoneySwitchesDTO()
         payoutsReady = (try? container.decodeIfPresent(Bool.self, forKey: .payoutsReady)) ?? false
@@ -64,6 +68,7 @@ public struct BusinessMoneyAccessDTO: Decodable, Sendable, Hashable {
         self.canView = canView
         self.canManage = canManage
         self.canSeeCustomers = canSeeCustomers
+        canQuote = false
         self.switches = switches
         self.payoutsReady = payoutsReady
         self.verifiedPublished = verifiedPublished
