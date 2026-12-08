@@ -35,6 +35,8 @@ export interface MoneyCard {
   paid_at: string | null;
   refunded_cents: number;
   actions: { pay: boolean; decline: boolean; cancel: boolean; refund: boolean };
+  /** The person paid, on their newest payment, once people have paid them twice and they own no business. */
+  offer_business?: boolean;
 }
 
 export const getCard = (invoiceId: string) =>
