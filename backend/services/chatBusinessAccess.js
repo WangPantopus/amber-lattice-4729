@@ -72,6 +72,17 @@ async function canActAsBusiness(businessUserId, actorUserId) {
   return hasPermission(businessUserId, actorUserId, 'gigs.post', { throwOnError: true });
 }
 
+// Who is on the business's own side of its tasks, and so may not bid on them or be given them: whoever acts for it on
+// its tasks, and whoever answers its conversations (they read what every asker and bidder writes in a task's chat).
+async function onBusinessSide(businessUserId, actorUserId) {
+  if (!businessUserId || !actorUserId) return false;
+  if (String(businessUserId) === String(actorUserId)) return true;
+  if (!(await isBusinessAccount(businessUserId))) return false;
+  if (await hasPermission(businessUserId, actorUserId, 'gigs.manage', { throwOnError: true })) return true;
+  if (await hasPermission(businessUserId, actorUserId, 'gigs.post', { throwOnError: true })) return true;
+  return canReplyInInbox(businessUserId, actorUserId);
+}
+
 // The owner and staff who may answer for each of these businesses (active team members passing canReplyAsBusiness), as
 // [{ businessUserId, userId }]. `include` skips team members before their permission check. Throws when the team
 // can't be read.
@@ -213,6 +224,7 @@ module.exports = {
   isBusinessAccount,
   canReplyAsBusiness,
   canActAsBusiness,
+  onBusinessSide,
   businessStaff,
   businessMembership,
   actingBusinessInRoom,

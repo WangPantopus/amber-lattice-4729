@@ -189,6 +189,13 @@ async function getUserAccess(businessUserId, userId) {
     }
   }
 
+  // inbox.reply is listed exactly when the chat routes let this person answer (canReplyInInbox): set for them it
+  // decides, either way; otherwise whoever may run or post the business's tasks. The apps show the Inbox from this
+  // list, so it never offers a conversation the server refuses or hides one it would open.
+  const inbox = (overrides || []).find((ov) => ov.permission === 'inbox.reply' && typeof ov.allowed === 'boolean');
+  if (inbox ? inbox.allowed : (basePerms.has('gigs.manage') || basePerms.has('gigs.post'))) basePerms.add('inbox.reply');
+  else basePerms.delete('inbox.reply');
+
   return {
     permissions: Array.from(basePerms),
     role_base: roleBase,
