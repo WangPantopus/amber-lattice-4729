@@ -8,6 +8,7 @@
 // fetchable surface ships loading / empty / loaded / error+Retry.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueries } from "@tanstack/react-query";
 import {
   CalendarClock,
   History,
@@ -23,6 +24,7 @@ import type { Booking, SchedulingOwnerRef } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
 import { decodeError } from "@/components/scheduling/decodeError";
 import {
   pillarForOwner,
@@ -103,6 +105,15 @@ export default function BookingsInboxPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+
+  // Saying yes or no to a business's request is for whoever runs its bookings; the others only read them.
+  const businessIds = ownersForScope("business", owners).flatMap((t) => t.owner.ownerId ?? []);
+  const access = useQueries({ queries: businessIds.map((id) => ({ ...businessAccessQuery(id), enabled: tab === "pending" })) });
+  const runs = new Set(businessIds.filter((_, i) => {
+    const a = access[i].data;
+    return a?.hasAccess && (a.isOwner || a.permissions?.includes("bookings.manage"));
+  }));
+  const maySayYes = (row: Row) => row.ownerRef.ownerType !== "business" || runs.has(row.ownerRef.ownerId ?? "");
 
   const pillars = availablePillars(owners);
   const multiOwner = pillars.length > 1;
@@ -241,7 +252,7 @@ export default function BookingsInboxPage() {
   const groups =
     tab === "pending"
       ? displayRows.length
-        ? [{ key: "pending", label: "Needs your approval", items: displayRows }]
+        ? [{ key: "pending", label: displayRows.some(maySayYes) ? "Needs your approval" : "Waiting for approval", items: displayRows }]
         : []
       : groupBookings(displayRows, (r) => r.booking.start_at, tz, past);
 
@@ -364,7 +375,7 @@ export default function BookingsInboxPage() {
                     tz={tz}
                     href={`/app/scheduling/bookings/${row.booking.id}${ownerQueryString(row.ownerRef)}`}
                     unread={tab === "pending"}
-                    quickActions={tab === "pending"}
+                    quickActions={tab === "pending" && maySayYes(row)}
                     busy={busyId === row.booking.id}
                     onApprove={() => quickAction(row, "approve")}
                     onDecline={() => quickAction(row, "decline")}
@@ -381,7 +392,7 @@ export default function BookingsInboxPage() {
         type="button"
         onClick={() => setShareOpen(true)}
         className={clsx(
-          "fixed bottom-6 right-6 z-30 inline-flex h-12 items-center gap-2 rounded-full px-5 text-sm font-bold shadow-lg transition",
+          "fixed bottom-[calc(1.5rem+var(--fab-lift,0px))] right-6 z-30 inline-flex h-12 items-center gap-2 rounded-full px-5 text-sm font-bold shadow-lg transition",
           PRIMARY_BLUE_CLS.bg,
           PRIMARY_BLUE_CLS.textOn,
         )}

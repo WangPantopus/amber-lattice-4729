@@ -7,11 +7,10 @@
 // cancellation/refund policy editor (G14) is one tap away.
 
 import { Suspense, useState } from "react";
-import Link from "next/link";
-import { CreditCard, ScrollText, WalletCards } from "lucide-react";
+import { WalletCards } from "lucide-react";
 import clsx from "clsx";
 import BusinessOwnerBoundary from "@/components/scheduling/business/BusinessOwnerBoundary";
-import { launchFeatures, webFeatureFlags } from "@/lib/featureFlags";
+import { webFeatureFlags } from "@/lib/featureFlags";
 import {
   PayoutsEarnings,
   SchedulingConnectPanel,
@@ -91,25 +90,6 @@ function PaymentsContent() {
         }
       </BusinessOwnerBoundary>
 
-      {/* Policy editor handoff (G14). */}
-      {/* Launch cut #5 (Public scheduling): the booking cancellation policy editor is hidden. */}
-      {launchFeatures.publicScheduling && <Link
-        href="/app/scheduling/payments/policy"
-        className="mt-5 flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3 shadow-sm transition hover:bg-app-hover"
-      >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-app-business-bg text-app-business">
-          <ScrollText className="h-4.5 w-4.5" aria-hidden />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold text-app-text">
-            Cancellation &amp; refund policy
-          </div>
-          <div className="text-xs text-app-text-secondary">
-            Choose how refunds work when someone cancels.
-          </div>
-        </div>
-        <CreditCard className="h-4 w-4 text-app-text-muted" aria-hidden />
-      </Link>}
     </div>
   );
 }

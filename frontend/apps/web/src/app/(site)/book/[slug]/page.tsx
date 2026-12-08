@@ -6,7 +6,6 @@
 // stays visible with an inline state card; 5xx → retryable error.
 
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { Moon, CalendarOff } from "lucide-react";
 import type { PublicBookingPage } from "@pantopus/types";
 import {
@@ -18,10 +17,11 @@ import {
   absoluteMediaUrl,
   buildShareMetadata,
   fetchPublicBooking,
-  getStoreDownloadCta,
   summarizeText,
 } from "@/lib/publicShare";
 import { UnavailableView, pillarForOwner } from "@/components/scheduling";
+import { priceMode } from "@/components/scheduling/public/confirm/confirmUtils";
+import { webFeatureFlags } from "@/lib/featureFlags";
 import {
   BookerProfileHeader,
   EventTypeMenu,
@@ -70,8 +70,6 @@ export default async function PublicBookingLandingPage({
   const { slug } = await params;
   const result = await fetchPublicBooking(slug);
   const data = result.data as PublicBookingPage | null;
-  const userAgent = (await headers()).get("user-agent") || "";
-  const fallbackUrl = getStoreDownloadCta(userAgent)?.href ?? null;
 
   // Hard failures: 5xx is retryable; anything else (404 etc.) = link gone.
   if (!data) {
@@ -99,6 +97,8 @@ export default async function PublicBookingLandingPage({
   }
 
   const eventTypes = Array.isArray(data.eventTypes) ? data.eventTypes : [];
+  // Paying to book has its own switch: until it is on, what is paid to book isn't offered here.
+  const bookable = eventTypes.filter((et) => priceMode(et) === "free" || webFeatureFlags.schedulingPaid);
   const isPaused = data.status === "paused";
   const isEmpty = !isPaused && eventTypes.length === 0;
 
@@ -109,9 +109,6 @@ export default async function PublicBookingLandingPage({
         pillar={pillar}
         avatarUrl={absoluteMediaUrl(page.avatar_url)}
         pageUrl={buildBookingPageUrl(slug)}
-        appUrl={buildBookingPageAppUrl(slug)}
-        fallbackUrl={fallbackUrl}
-        showAppBanner={!isPaused && eventTypes.length > 1}
       />
 
       {isPaused ? (
@@ -127,11 +124,13 @@ export default async function PublicBookingLandingPage({
           body={`${name} hasn't added any availability. Check back soon.`}
           dashed
         />
+      ) : bookable.length === 0 ? (
+        <ProfileStateCard icon={CalendarOff} title="Nothing can be booked here yet" body={`Ask ${name} for a time instead.`} dashed />
       ) : (
-        <EventTypeMenu slug={slug} eventTypes={eventTypes} pillar={pillar} />
+        <EventTypeMenu slug={slug} eventTypes={bookable} pillar={pillar} />
       )}
 
-      <PublicBookingFooter name={name} />
+      <PublicBookingFooter />
     </div>
   );
 }

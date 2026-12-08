@@ -28,6 +28,15 @@ export function keptPayment(manageToken: string): string | null {
   }
 }
 
+/**
+ * Whether sending the same booking again is the thing to do: the answer was lost on the way, or the server is still making
+ * it. Sent again, it answers the booking that was made, never a second one.
+ */
+export function sendsAgain(err: unknown): boolean {
+  const e = err as { statusCode?: number; data?: { error?: string } } | null;
+  return typeof e?.statusCode !== "number" || e.data?.error === "BOOKING_IN_PROGRESS";
+}
+
 /** "closed": cancelled, or let go while they paid. "unknown": the check itself didn't work. */
 export type PaymentCheck = { state: "paid" | "unpaid" | "closed" | "unknown"; message: string };
 

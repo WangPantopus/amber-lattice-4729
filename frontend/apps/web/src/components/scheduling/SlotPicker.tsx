@@ -215,7 +215,7 @@ function SlotRow({
       aria-pressed={isSel}
       aria-label={
         isTaken
-          ? `${label}, just taken`
+          ? `${label}, not free any more`
           : isSel
             ? `${label}, selected`
             : `${label}, available`
@@ -866,7 +866,7 @@ export default function SlotPicker({
               className="text-[12.5px] font-bold"
               style={{ color: "#B45309" }}
             >
-              That time was just taken
+              That time isn&rsquo;t free any more
             </span>
           </div>
         </div>

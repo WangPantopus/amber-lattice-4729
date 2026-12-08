@@ -22,6 +22,8 @@ export interface ServiceChoice {
 export interface ServicePayChoice extends ServiceChoice {
   min_cents?: number;
   max_cents?: number;
+  /** Something is paid to book, so "If they cancel" is asked too. */
+  asks_cancel?: boolean;
 }
 
 export interface ServiceBooking {
@@ -37,6 +39,9 @@ export interface ServiceBooking {
   deposit_cents?: number | null;
   deposit_text?: string | null;
   pay_text: string | null;
+  /** What a customer who cancels gets back. Absent from older servers. */
+  cancel?: string | null;
+  cancel_choices?: ServiceChoice[];
   duration_min: number;
   requires_approval: boolean;
   /** Empty: whoever runs it. */
@@ -59,6 +64,7 @@ export const setServiceBooking = (businessId: string, itemId: string, data: {
   on: boolean;
   pay?: string;
   deposit_cents?: number | null;
+  cancel?: string;
   duration_min?: number;
   requires_approval?: boolean;
   staff_user_ids?: string[];

@@ -17,8 +17,6 @@ import {
   CalendarSearch,
   Check,
   ChevronLeft,
-  ClockAlert,
-  Clock,
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
@@ -45,8 +43,10 @@ import { authPageHref } from "@/lib/auth-utils";
 import { useMe } from "@/lib/me";
 import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
 import CheckoutPanel from "./CheckoutPanel";
-import { bankReturnUrl, checkPayment, confirmedPath, keepPayment } from "./bookingPayment";
+import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "./bookingPayment";
 import IntakeForm from "./IntakeForm";
+import RefundText from "./RefundText";
+import { renewSignIn } from "./renewSignIn";
 import { useHomeAddress } from "./useHomeAddress";
 import ReviewSummary from "./ReviewSummary";
 import {
@@ -62,8 +62,6 @@ import {
   validateIntake,
 } from "./confirmUtils";
 
-const HOLD_SECONDS = 5 * 60;
-
 type Step = "details" | "review" | "payment";
 
 interface ConfirmFlowProps {
@@ -76,22 +74,6 @@ interface ConfirmFlowProps {
   endAt: string | null;
   initialTz: string;
   durationMin: number | null;
-}
-
-function HoldRow({ secondsLeft }: { secondsLeft: number }) {
-  const m = Math.floor(secondsLeft / 60);
-  const s = String(secondsLeft % 60).padStart(2, "0");
-  return (
-    <div className="-mt-1 flex items-center justify-center gap-1.5">
-      <Clock className="h-3.5 w-3.5 text-app-text-secondary" aria-hidden />
-      <span className="text-[11px] text-app-text-secondary">
-        We&rsquo;re holding this time for{" "}
-        <b className="font-bold tabular-nums text-app-text-strong">
-          {m}:{s}
-        </b>
-      </span>
-    </div>
-  );
 }
 
 export default function ConfirmFlow({
@@ -130,6 +112,8 @@ export default function ConfirmFlow({
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [manageToken, setManageToken] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // Its answer was lost, or it is still being made: the button sends the same booking again.
+  const [tryAgain, setTryAgain] = useState(false);
   // They took too long to pay and the time was let go: the server's sentence about it (and about the card).
   const [letGo, setLetGo] = useState<string | null>(null);
   // Known after mount (the server renders this page signed out).
@@ -137,9 +121,7 @@ export default function ConfirmFlow({
   useEffect(() => { setSignedIn(getAuthToken() !== null); }, []);
   const me = useMe({ enabled: signedIn === true }).data;
   const [someoneElse, setSomeoneElse] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(HOLD_SECONDS);
 
-  const holdExpired = secondsLeft <= 0;
   const eventName = eventType.name;
   const durLabel = durationLabelFromMinutes(
     durationMin ?? eventType.default_duration,
@@ -157,16 +139,6 @@ export default function ConfirmFlow({
       }
     }
   }, [initialTz]);
-
-  // Soft slot-hold countdown (client-only — there is no server hold token; the
-  // real guard is the 409 on create).
-  useEffect(() => {
-    if (step === "payment") return; // stop counting once payment is in flight
-    const id = window.setInterval(() => {
-      setSecondsLeft((v) => (v > 0 ? v - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [step]);
 
   const liveErrors = useMemo(
     () => validateIntake(values, questions, addressNeeded),
@@ -244,6 +216,7 @@ export default function ConfirmFlow({
       const useSlot = overrideSlot ?? slot;
       setSubmitting(true);
       setErrorMsg(null);
+      setTryAgain(false);
       setConflict(null);
       try {
         const body = buildBookingInput(values, {
@@ -253,6 +226,7 @@ export default function ConfirmFlow({
           questions,
           addressNeeded,
         });
+        await renewSignIn();
         const res = await publicBooking.createPublicBooking(
           slug,
           eventTypeSlug,
@@ -299,6 +273,7 @@ export default function ConfirmFlow({
           setSignedIn(false);
         } else {
           setErrorMsg(decoded.message);
+          setTryAgain(sendsAgain(err));
         }
         setSubmitting(false);
       }
@@ -318,10 +293,6 @@ export default function ConfirmFlow({
   );
 
   const handlePrimary = () => {
-    if (holdExpired) {
-      goBackToPicker();
-      return;
-    }
     if (step === "details") {
       setShowErrors(true);
       setErrors(liveErrors);
@@ -378,11 +349,9 @@ export default function ConfirmFlow({
       : step === "payment"
         ? "Payment"
         : "Review & confirm";
-  const ctaLabel = holdExpired
-    ? "Pick another time"
-    : step === "details"
-      ? "Review booking"
-      : reviewCtaLabel(eventType, paidEnabled);
+  const ctaLabel = step === "details"
+    ? "Review booking"
+    : tryAgain ? "Try again" : reviewCtaLabel(eventType, paidEnabled);
 
   return (
     <div className="mx-auto w-full max-w-md">
@@ -418,23 +387,6 @@ export default function ConfirmFlow({
             <p className="text-sm font-semibold text-app-text">Sign in to book</p>
             <p className="mt-1 text-xs text-app-text-secondary">This one is paid by card, so it needs your account.</p>
             <button type="button" onClick={signIn} className={clsx("mt-3 h-10 w-full rounded-lg text-sm font-semibold", tk.bg, tk.textOn)}>Sign in</button>
-          </div>
-        )}
-
-        {holdExpired && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-app-warning-light bg-app-warning-bg px-3 py-3">
-            <ClockAlert
-              className="mt-0.5 h-4 w-4 shrink-0 text-app-warning"
-              aria-hidden
-            />
-            <div className="min-w-0">
-              <p className="text-[12px] font-bold text-app-warning">
-                This held time just expired
-              </p>
-              <p className="mt-0.5 text-[11px] leading-4 text-app-warning">
-                Someone else can book it now. Pick another time to keep going.
-              </p>
-            </div>
           </div>
         )}
 
@@ -478,44 +430,37 @@ export default function ConfirmFlow({
           onEdit={
             step !== "details" ? () => setStep("details") : goBackToPicker
           }
-          onChangeTz={!holdExpired ? () => setTzOpen(true) : undefined}
-          dimmed={holdExpired}
+          onChangeTz={() => setTzOpen(true)}
         />
 
-        {step === "details" && !holdExpired && !mustSignIn && (
-          <HoldRow secondsLeft={secondsLeft} />
-        )}
-
         {step === "details" && !mustSignIn && (
-          <div
-            className={clsx(holdExpired && "pointer-events-none opacity-50")}
-          >
-            <IntakeForm
-              values={values}
-              errors={shownErrors}
-              questions={questions}
-              onPatch={onPatch}
-              onAnswer={onAnswer}
-              disabled={holdExpired || submitting}
-              addressNeeded={addressNeeded}
-              isPrefilled={bookingAs}
-              prefilledName={accountName}
-              prefilledEmail={me?.email}
-              accentText={tk.text}
-              // Paid bookings stay the account's own.
-              onSwitchAccount={paidEnabled ? undefined : () => { setSomeoneElse(true); setValues((v) => ({ ...v, firstName: "", lastName: "", email: "", address: "" })); }}
-            />
-          </div>
+          <IntakeForm
+            values={values}
+            errors={shownErrors}
+            questions={questions}
+            onPatch={onPatch}
+            onAnswer={onAnswer}
+            disabled={submitting}
+            addressNeeded={addressNeeded}
+            isPrefilled={bookingAs}
+            prefilledName={accountName}
+            prefilledEmail={me?.email}
+            accentText={tk.text}
+            // Paid bookings stay the account's own.
+            onSwitchAccount={paidEnabled ? undefined : () => { setSomeoneElse(true); setValues((v) => ({ ...v, firstName: "", lastName: "", email: "", address: "" })); }}
+          />
         )}
 
-        {step === "review" && !holdExpired && (
+        {step === "review" && (
           <>
             <ReviewSummary
               eventType={eventType}
               lineLabel={lineLabel}
               pillar={pillar}
             />
-            {page.cancellation_policy ? (
+            {paidEnabled && eventType.refund_text ? (
+              <RefundText eventType={eventType} />
+            ) : paidEnabled && eventType.refund_text === undefined && page.cancellation_policy ? (
               <CancellationPolicy policy={page.cancellation_policy} />
             ) : (
               <div className="flex items-center gap-1.5">
@@ -525,8 +470,8 @@ export default function ConfirmFlow({
                 />
                 <span className="text-[11px] text-app-text-secondary">
                   {bookingAs
-                    ? "You can change or cancel it anytime in My bookings."
-                    : "You can manage or cancel this booking anytime from your email."}
+                    ? "You can change or cancel it in My bookings."
+                    : "You can change or cancel it from your email."}
                 </span>
               </div>
             )}
@@ -542,13 +487,16 @@ export default function ConfirmFlow({
         )}
 
         {step === "payment" && clientSecret && !letGo && (
-          <CheckoutPanel
-            clientSecret={clientSecret}
-            payLabel={reviewCtaLabel(eventType, true)}
-            pillar={pillar}
-            onPaid={confirmPaid}
-            returnUrl={bankReturnUrl(manageToken ?? "")}
-          />
+          <>
+            <RefundText eventType={eventType} />
+            <CheckoutPanel
+              clientSecret={clientSecret}
+              payLabel={reviewCtaLabel(eventType, true)}
+              pillar={pillar}
+              onPaid={confirmPaid}
+              returnUrl={bankReturnUrl(manageToken ?? "")}
+            />
+          </>
         )}
       </div>
 
@@ -563,19 +511,15 @@ export default function ConfirmFlow({
             <button
               type="button"
               onClick={handlePrimary}
-              disabled={step === "details" && !holdExpired && !isValid}
+              disabled={step === "details" && !isValid}
               className={clsx(
                 "flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[14px] font-bold transition",
-                step === "details" && !holdExpired && !isValid
+                step === "details" && !isValid
                   ? "cursor-not-allowed bg-app-surface-sunken text-app-text-muted"
                   : clsx(tk.bg, tk.textOn, "shadow-sm hover:opacity-95"),
               )}
             >
-              {holdExpired && (
-                <CalendarSearch className="h-4 w-4" aria-hidden />
-              )}
               {step === "review" &&
-                !holdExpired &&
                 priceMode(eventType) === "free" && (
                   <Check className="h-4 w-4" aria-hidden />
                 )}

@@ -13,7 +13,6 @@ import {
   ChevronLeft,
   CalendarClock,
   CalendarCheck,
-  MessageCircle,
   CheckCircle2,
   Lock,
 } from "lucide-react";
@@ -25,8 +24,8 @@ import type {
 } from "@pantopus/types";
 import { publicBooking } from "@pantopus/api";
 import {
-  buildBookingManageAppUrl,
   buildBookingManagePath,
+  buildBookingPagePath,
 } from "@pantopus/utils";
 import {
   SlotPicker,
@@ -36,7 +35,7 @@ import {
   pillarTokens,
   type Pillar,
 } from "@/components/scheduling";
-import OpenInAppButton from "@/components/public-share/OpenInAppButton";
+import MessageBusiness from "@/components/scheduling/public/confirm/MessageBusiness";
 import ErrorState from "@/components/ui/ErrorState";
 import BookingSummaryCard from "./BookingSummaryCard";
 import ConflictView from "./ConflictView";
@@ -137,6 +136,8 @@ export default function RescheduleFlow({ token }: { token: string }) {
 
   const { booking, actions, eventType, page } = view;
   const host = hostName(page?.title);
+  // A request the business hasn't said yes to: moving it asks for another time.
+  const waiting = booking.status === "pending" && Boolean(booking.policy_snapshot?.requires_approval ?? eventType?.requires_approval);
 
   // Terminal booking statuses → no reschedule.
   if (
@@ -148,7 +149,7 @@ export default function RescheduleFlow({ token }: { token: string }) {
       <StateRouter
         state="cancelled"
         pillar={pillar}
-        bookAgainHref={buildBookingManagePath(token)}
+        bookAgainHref={page ? buildBookingPagePath(page.slug) : buildBookingManagePath(token)}
       />
     );
   }
@@ -165,19 +166,22 @@ export default function RescheduleFlow({ token }: { token: string }) {
             Your time was changed
           </h2>
           <p className="mx-auto mt-2 max-w-xs text-sm text-app-text-muted">
-            You’re now booked for {formatRange(done.start, done.end, tz)}. We’ve
-            let {host} know.
+            {waiting
+              ? `You asked for ${formatRange(done.start, done.end, tz)}. ${host} still has to say yes.`
+              : `You’re now booked for ${formatRange(done.start, done.end, tz)}. We’ve let ${host} know.`}
           </p>
         </div>
-        <AddToCalendarPanel
-          event={{
-            title: eventType?.name || "Booking",
-            start: done.start,
-            end: done.end,
-          }}
-          tz={tz}
-          icsUrl={publicBooking.getIcsUrl(token)}
-        />
+        {!waiting && (
+          <AddToCalendarPanel
+            event={{
+              title: eventType?.name || "Booking",
+              start: done.start,
+              end: done.end,
+            }}
+            tz={tz}
+            icsUrl={publicBooking.getIcsUrl(token)}
+          />
+        )}
         <Link
           href={buildBookingManagePath(token)}
           className="block w-full rounded-xl border border-app-border bg-app-surface px-4 py-3 text-center text-sm font-bold text-app-text hover:bg-app-hover"
@@ -191,7 +195,6 @@ export default function RescheduleFlow({ token }: { token: string }) {
   const policy = deriveReschedulePolicy(actions);
 
   const currentBookedFor = formatRange(booking.start_at, booking.end_at, tz);
-  const hostLabel = host ?? "the host";
 
   const submit = async () => {
     if (!picked) return;
@@ -215,10 +218,7 @@ export default function RescheduleFlow({ token }: { token: string }) {
     }
   };
 
-  // Policy-blocked (Frame 8): WARN banner + disabled-picker overlay + sticky
-  // "Message host" footer. The picker IS rendered (disabled/muted) per design —
-  // it is NOT replaced by a PolicyCard alone; that's the reschedule-cutoff
-  // visual spec from slot-picker-frames.jsx FrameCutoff.
+  // It can't be moved here any more: say so, with Message for whoever can use it, and no times to pick.
   const isCutoff = policy.kind !== "open";
 
   return (
@@ -245,8 +245,7 @@ export default function RescheduleFlow({ token }: { token: string }) {
               className="mt-0.5 text-[11px] leading-[15px]"
               style={{ color: "#B45309" }}
             >
-              It's past the reschedule cutoff. Message{" "}
-              {host ? host : "the host"} if you need to change it.
+              {policy.kind === "closed" && "It's past the reschedule cutoff. "}Ask {host} if you need to change it.
             </p>
           </div>
         </div>
@@ -268,14 +267,15 @@ export default function RescheduleFlow({ token }: { token: string }) {
               className="text-[12px] font-bold leading-[16px]"
               style={{ color: "#0C4A6E" }}
             >
-              Currently booked for {currentBookedFor}
+              {waiting ? "You asked for" : "Currently booked for"} {currentBookedFor}
             </p>
             <p
               className="mt-0.5 text-[11px] leading-[15px]"
               style={{ color: "#0369A1" }}
             >
-              Pick a new time below — your old slot is released once you
-              confirm.
+              {waiting
+                ? `Pick a new time below. ${host} still has to say yes.`
+                : "Pick a new time below — your old slot is released once you confirm."}
             </p>
           </div>
         </div>
@@ -308,25 +308,19 @@ export default function RescheduleFlow({ token }: { token: string }) {
         </div>
       )}
 
-      {/* Frame 8: disabled / muted picker overlay (pointer-events:none, opacity 55) */}
-      {/* Frame 7 / open: normal interactive picker */}
-      <div
-        className={clsx(isCutoff && "pointer-events-none opacity-55")}
-        aria-hidden={isCutoff}
-      >
+      {!isCutoff && (
         <SlotPicker
           manageToken={token}
           pillar={pillar}
           tz={tz}
-          onTzChange={isCutoff ? undefined : setTz}
+          onTzChange={setTz}
           onPick={(slot) => {
             setConflict(null);
             setPicked(slot);
           }}
           selected={picked?.start ?? null}
-          disabled={isCutoff}
         />
-      </div>
+      )}
 
       {/* Frame 7: confirm CTA (shown only when policy is open) */}
       {!isCutoff && (
@@ -345,20 +339,7 @@ export default function RescheduleFlow({ token }: { token: string }) {
         </button>
       )}
 
-      {/* Frame 8: sticky "Message host" footer when cutoff */}
-      {isCutoff && (
-        <div className="fixed inset-x-0 bottom-[var(--fab-lift,0px)] z-10 border-t border-app-border bg-app-surface/97 px-4 py-3 pb-5 backdrop-blur">
-          <div className="mx-auto max-w-md">
-            <OpenInAppButton
-              appUrl={buildBookingManageAppUrl(token)}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-app-border bg-app-surface px-4 py-3 text-[13.5px] font-bold text-app-text hover:bg-app-hover"
-            >
-              <MessageCircle className="h-[15px] w-[15px]" aria-hidden />
-              Message {hostLabel}
-            </OpenInAppButton>
-          </div>
-        </div>
-      )}
+      {isCutoff && view.business && <MessageBusiness business={view.business} pillar={pillar} />}
     </FlowShell>
   );
 }

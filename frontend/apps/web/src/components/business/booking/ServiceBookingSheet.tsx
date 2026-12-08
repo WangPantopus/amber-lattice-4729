@@ -38,6 +38,7 @@ interface Draft {
   on: boolean;
   pay: string;
   deposit: string;
+  cancel: string | null;
   minutes: number;
   approve: boolean;
   staff: string[];
@@ -47,7 +48,7 @@ interface Draft {
 const dollars = (cents: number | null | undefined) => (cents ? (cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100)) : '');
 
 function draftOf(booking: serviceBooking.ServiceBooking): Draft {
-  return { on: booking.on, pay: booking.pay, deposit: dollars(booking.deposit_cents), minutes: booking.duration_min, approve: booking.requires_approval, staff: booking.staff_user_ids, where: booking.where ?? null };
+  return { on: booking.on, pay: booking.pay, deposit: dollars(booking.deposit_cents), cancel: booking.cancel ?? null, minutes: booking.duration_min, approve: booking.requires_approval, staff: booking.staff_user_ids, where: booking.where ?? null };
 }
 
 /** A few ways to do it, as the server sends them: one that isn't possible says why. */
@@ -77,7 +78,7 @@ function Choices({ name, label, choices, value, onPick }: {
 }
 
 /**
- * "Allow online booking" for one service: a switch, what customers pay to book, where it is and how long it takes. The rest (who
+ * "Allow online booking" for one service: a switch, what customers pay to book and get back, where it is and how long it takes. The rest (who
  * does it, approving each one) is under More. Everything offered, and why something isn't, is the server's answer.
  */
 export default function ServiceBookingSheet({ businessId, item, onClose, onChanged }: {
@@ -113,6 +114,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   const choices = (booking?.pay_choices || []).map((choice) => (paidHere || choice.key === FREE_TO_BOOK || !choice.available ? choice
     : { ...choice, available: false, why_not: "Customers can't pay to book on the web yet." }));
   const choice = choices.find((c) => c.key === draft?.pay);
+  const cancelChoices = (choice?.asks_cancel && booking?.cancel_choices) || [];
   const cantSwitchOn = Boolean(booking && !booking.on && booking.blocked && !STILL_ON.has(booking.blocked.code));
   const readOnly = booking ? !booking.can_change : true;
   // With the page off, saving it "on" again is itself the change: that opens the page.
@@ -137,6 +139,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
     try {
       const result = await api.serviceBooking.setServiceBooking(businessId, item.id, draft.on ? {
         on: true, pay: draft.pay, ...(draft.pay === 'deposit' ? { deposit_cents: deposit } : {}),
+        ...(cancelChoices.length && draft.cancel ? { cancel: draft.cancel } : {}),
         duration_min: draft.minutes, requires_approval: draft.approve, staff_user_ids: draft.staff,
         ...(draft.where ? { where: draft.where } : {}),
       } : { on: false });
@@ -232,6 +235,9 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
                   <input id="service-deposit" type="text" inputMode="decimal" autoComplete="off" value={draft.deposit} onChange={(e) => patch({ deposit: e.target.value })} placeholder="$0.00"
                     className="w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text placeholder:text-app-text-muted focus:outline-none focus:ring-1 focus:ring-violet-500 sm:max-w-40 sm:text-sm" />
                 </div>
+              )}
+              {cancelChoices.length > 0 && (
+                <Choices name="service-cancel" label="If they cancel" choices={cancelChoices} value={draft.cancel} onPick={(cancel) => patch({ cancel })} />
               )}
               {booking.where_choices && booking.where_choices.length > 0 && (
                 <Choices name="service-where" label="Where" choices={booking.where_choices} value={draft.where} onPick={(where) => patch({ where })} />

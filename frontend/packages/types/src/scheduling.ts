@@ -514,6 +514,8 @@ export interface BookingCreateInput {
   intake_answers?: Record<string, unknown>;
   /** The customer's, kept when a business's service is done there. */
   address?: string;
+  /** Booking the same person in again: the earlier booking. While the email is unchanged, their account comes along. */
+  from_booking_id?: string;
 }
 
 // ─── Slots & conflicts ──────────────────────────────────────
@@ -579,6 +581,8 @@ export interface PublicEventType {
   balance_cents?: number | null;
   balance_text?: string | null;
   pay_text?: string | null;
+  /** What cancelling gives back, in the server's words, for someone about to pay; null when nothing is paid now. */
+  refund_text?: string | null;
   /** A business's: where it is done ("They come to you"), and whether booking it needs the customer's address. */
   where_text?: string | null;
   address_needed?: boolean;
@@ -702,6 +706,8 @@ export interface BookingManageView {
   money?: BookingMoney | null;
   /** A business's booking: where it is; the customer's own address only for them, signed in. */
   where_text?: string | null;
+  /** The business, for the customer who booked it, signed in, to write to. */
+  business?: { id: string; name: string } | null;
   cancellation_payment?: {
     status:
       | "pending"
