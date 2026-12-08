@@ -56,6 +56,7 @@ import { isPast } from "@/components/scheduling/bookings/bookingActions";
 import { viewerTz } from "@/components/scheduling/bookings/format";
 import { fetchMe } from "@/lib/me";
 import { requestId } from "@/components/money/money";
+import { payLinkForBookingHref } from "@/components/business/money/payLinkForBooking";
 
 type Sheet = null | "approve" | "reschedule" | "cancel" | "followUp";
 
@@ -261,7 +262,12 @@ export default function BookingDetailPage() {
   const may = (action: keyof BookingActions, otherwise: boolean) =>
     serverActions ? Boolean(serverActions[action]) : otherwise;
   const balance = detail && !detail.participant ? detail.money : null;
-  const canCollect = may("collect_balance", false) && Boolean(balance);
+  // What is left to pay: billed to the customer's account, or asked for with a payment link when they have none.
+  const askForMoney = may("collect_balance", false) && balance
+    ? { label: `Collect ${balance.balance_text}`, icon: Receipt, onClick: () => void collect() }
+    : booking && detail && !detail.participant && detail.pay_link && may("pay_link", false)
+      ? { label: "Send a payment link", icon: Link2, onClick: () => router.push(payLinkForBookingHref(booking.owner_id, id)) }
+      : null;
   const canComplete = may("complete", false);
 
   const menuItems: Array<{
@@ -272,9 +278,7 @@ export default function BookingDetailPage() {
   }> = [];
   if (booking) {
     const s = booking.status;
-    if (canCollect && balance) {
-      menuItems.push({ label: `Collect ${balance.balance_text}`, icon: Receipt, onClick: () => void collect() });
-    }
+    if (askForMoney) menuItems.push(askForMoney);
     if (canComplete) {
       menuItems.push({ label: "Mark as done", icon: Check, onClick: () => void complete() });
     }
@@ -484,10 +488,10 @@ export default function BookingDetailPage() {
                       Message
                     </DockLink>
                   )}
-                  {canCollect && balance ? (
-                    <DockButton tone="primary" pillar={pillar} onClick={() => void collect()}>
-                      <Receipt className="h-4 w-4" aria-hidden />
-                      Collect {balance.balance_text}
+                  {askForMoney ? (
+                    <DockButton tone="primary" pillar={pillar} wide onClick={askForMoney.onClick}>
+                      <askForMoney.icon className="h-4 w-4 shrink-0" aria-hidden />
+                      {askForMoney.label}
                     </DockButton>
                   ) : canComplete ? (
                     <DockButton tone="primary" pillar={pillar} onClick={() => void complete()}>
@@ -512,10 +516,10 @@ export default function BookingDetailPage() {
                   <RotateCcw className="h-4 w-4" aria-hidden />
                   Rebook
                 </DockButton>
-                {canCollect && balance ? (
-                  <DockButton tone="primary" pillar={pillar} onClick={() => void collect()}>
-                    <Receipt className="h-4 w-4" aria-hidden />
-                    Collect {balance.balance_text}
+                {askForMoney ? (
+                  <DockButton tone="primary" pillar={pillar} wide onClick={askForMoney.onClick}>
+                    <askForMoney.icon className="h-4 w-4 shrink-0" aria-hidden />
+                    {askForMoney.label}
                   </DockButton>
                 ) : (
                   <DockButton tone="primary" pillar={pillar} onClick={() => setSheet("followUp")}>
@@ -635,11 +639,14 @@ function DockButton({
   tone,
   pillar,
   onClick,
+  wide,
   children,
 }: {
   tone: DockTone;
   pillar?: "personal" | "home" | "business";
   onClick: () => void;
+  /** Longer words: more of the row. */
+  wide?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -647,7 +654,8 @@ function DockButton({
       type="button"
       onClick={onClick}
       className={clsx(
-        "inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-bold transition",
+        wide ? "flex-[1.6]" : "flex-1",
+        "inline-flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-bold transition",
         dockClass(tone, pillar),
       )}
     >

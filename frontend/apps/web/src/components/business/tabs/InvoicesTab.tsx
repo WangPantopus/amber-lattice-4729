@@ -13,6 +13,7 @@ import { chosenUsername, usernameHandle } from '@pantopus/utils';
 import QRCode from '@/components/ui/QRCode';
 import { apiError, parseDollars } from '@/components/money/money';
 import { takeChatInvoicePerson } from '@/components/business/money/invoiceFromChat';
+import { bookingHref, LINK_FOR_BOOKING } from '@/components/business/money/payLinkForBooking';
 
 const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   draft: { bg: 'bg-gray-100', text: 'text-gray-600' },
@@ -71,11 +72,13 @@ interface Props {
   onPresetUsed?: () => void;
   /** "Send invoice" from a conversation: the form opens with this person, and closing it goes back there. */
   chatInvoice?: { personId: string; back: string | null } | null;
+  /** "Send a payment link" from a booking (its id): the form opens as a link for what is left, and closing it goes back there. */
+  linkForBooking?: string | null;
   /** Opens the business's payouts (the owner's Set up payouts), when the form finds them not set up. */
   onSetUpPayouts?: () => void;
 }
 
-export default function InvoicesTab({ businessId, canManage, hub = null, onOpenPayment, presetRecipient = null, onPresetUsed, chatInvoice = null, onSetUpPayouts }: Props) {
+export default function InvoicesTab({ businessId, canManage, hub = null, onOpenPayment, presetRecipient = null, onPresetUsed, chatInvoice = null, linkForBooking = null, onSetUpPayouts }: Props) {
   const router = useRouter();
   const [invoices, setInvoices] = useState<BusinessInvoice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -177,6 +180,32 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
     }
     return () => { live = false; };
   }, [businessId, canManage, chatPersonId, chatBack, router]);
+  // From a booking: what is left to pay, and who for, as the booking says now; it is filled in to be read and sent.
+  const bookingApplied = useRef<string | null>(null);
+  useEffect(() => {
+    if (!linkForBooking || !canManage || !linksAvailable || bookingApplied.current === linkForBooking) return;
+    let live = true;
+    api.scheduling.getBooking(linkForBooking, { ownerType: 'business', ownerId: businessId })
+      .then((detail) => {
+        if (!live) return;
+        const ask = detail.participant ? null : detail.pay_link;
+        if (detail.participant || !ask) { toast.info("There's nothing to ask for on this booking now."); return; }
+        chatReturn.current = bookingHref(businessId, linkForBooking);
+        setMode('link'); setLabel(detail.booking.invitee_name || ''); setEmail(detail.booking.invitee_email || '');
+        setLineItems([{ description: ask.label, amount: (ask.amount_cents / 100).toFixed(2), quantity: '1' }]);
+        setShowCreate(true);
+      })
+      .catch((err: unknown) => { if (live) toast.error(apiError(err).message); })
+      .finally(() => {
+        if (!live) return;
+        bookingApplied.current = linkForBooking;
+        // As from a conversation: Back from the booking later shows the list, not this form again.
+        const here = new URL(window.location.href);
+        here.searchParams.delete(LINK_FOR_BOOKING);
+        router.replace(`${here.pathname}${here.search}`);
+      });
+    return () => { live = false; };
+  }, [businessId, canManage, linksAvailable, linkForBooking, router]);
   // A retry of the same draft (a lost reply, a second tap) keeps its request id, so
   // the server answers with the invoice it already sent instead of sending another.
   const pendingCreate = useRef<{ draft: string; id: string } | null>(null);

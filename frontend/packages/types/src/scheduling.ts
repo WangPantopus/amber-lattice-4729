@@ -433,6 +433,8 @@ export interface BookingActions {
   no_show?: boolean;
   complete?: boolean;
   collect_balance?: boolean;
+  /** Instead of collect_balance, when the customer has no account to bill. */
+  pay_link?: boolean;
 }
 
 export interface BookingAttendee {
@@ -456,6 +458,8 @@ export interface OwnerBookingDetail {
   /** For the cancel confirmation: "Priya gets $60.00 back." */
   cancel_text?: string | null;
   where_text?: string | null;
+  /** What a payment link would ask for; null when `actions.pay_link` is false. */
+  pay_link?: { amount_cents: number; label: string } | null;
   participant?: never;
 }
 
