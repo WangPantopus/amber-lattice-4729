@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.reviews.ReviewEligibilityDto
 import app.pantopus.android.data.api.models.reviews.ReviewableDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.moments.serverCode
@@ -165,7 +166,8 @@ class BusinessReviewViewModel
             when (val result = reviewPhotos.add(reviewId, draft.photos)) {
                 is NetworkResult.Success -> finish(draft.businessId, POSTED)
                 is NetworkResult.Failure -> {
-                    val said = result.error.moneyMessage("Try again.")
+                    // Only a refusal has words for a person ("A review can have up to 5 photos").
+                    val said = (result.error as? NetworkError.ClientError)?.moneyMessage(TRY_AGAIN) ?: TRY_AGAIN
                     _draft.update { it?.copy(posting = false, error = "Your review is posted, but its photos weren't added. $said") }
                 }
             }
@@ -186,6 +188,7 @@ class BusinessReviewViewModel
         private companion object {
             const val MAX_STARS = 5
             const val MAX_COMMENT = 2000
+            const val TRY_AGAIN = "Try again, or leave them out."
             const val POSTED = "Thanks! Your review is posted."
             const val UNREADABLE = "This picture couldn't be read. Try another."
             val CLOSED_CODES =

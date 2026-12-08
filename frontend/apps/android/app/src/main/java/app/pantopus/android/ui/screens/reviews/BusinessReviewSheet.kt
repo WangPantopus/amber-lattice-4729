@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.reviews.ReviewPhoto
 import app.pantopus.android.data.reviews.ReviewPhotos
+import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.StatusChip
@@ -115,6 +116,9 @@ internal fun BusinessReviewSheetHost(viewModel: BusinessReviewViewModel) {
                 isEnabled = draft.rating > 0 && draft.preparing == 0,
                 modifier = Modifier.fillMaxWidth().testTag("businessReview.post"),
             )
+            if (draft.savedId != null && !draft.posting) {
+                GhostButton(title = "Leave them out", onClick = viewModel::close, modifier = Modifier.fillMaxWidth())
+            }
         }
     }
 }
