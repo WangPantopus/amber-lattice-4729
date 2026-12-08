@@ -110,7 +110,7 @@ class RescheduleCancelPolicyViewModel
             val view = data.toManageView(zone)
             // A cancelled one that says more than that (what was given back) shows it.
             terminalForStatus(status)?.takeIf { view.facts.isEmpty() }?.let { return ManageUiState.Terminal(it) }
-            return ManageUiState.Loaded(view, computeMode(data.actions, status, view))
+            return ManageUiState.Loaded(view, computeMode(data.actions, status))
         }
 
         // ─── Reschedule ─────────────────────────────────────────────────────────
@@ -231,7 +231,6 @@ class RescheduleCancelPolicyViewModel
         private fun computeMode(
             actions: ManageActions?,
             status: String?,
-            view: ManageView,
         ): ManagePolicyMode {
             if (status in OVER_STATUSES) return ManagePolicyMode.Over
             if (status in PROPOSED_STATUSES) return ManagePolicyMode.ProposedReschedule
@@ -244,9 +243,7 @@ class RescheduleCancelPolicyViewModel
                 canReschedule -> ManagePolicyMode.FreeToChange
                 // Cancelling stays open until it starts.
                 !canCancel -> ManagePolicyMode.TooLate
-                view.refund == null || view.refund.isNone -> ManagePolicyMode.RescheduleClosed
-                view.refund.isAll -> ManagePolicyMode.FreeCancel
-                else -> ManagePolicyMode.PartialRefund
+                else -> ManagePolicyMode.RescheduleClosed
             }
         }
 
@@ -282,7 +279,8 @@ class RescheduleCancelPolicyViewModel
                 startUtc = booking.startAt,
                 endUtc = booking.endAt,
                 location = whereText?.takeIf { it.isNotBlank() } ?: booking.locationDetail,
-                facts = listOfNotNull(whereText, money?.text, cancelReason()).filter { it.isNotBlank() },
+                facts =
+                    listOfNotNull(whereText, money?.text, cancellationPayment?.message, cancelReason()).filter { it.isNotBlank() },
                 timezone = booking.inviteeTimezone,
                 proposedWhenLabel = booking.previousStartAt?.let { formatWhenRange(booking.startAt, booking.endAt, zone) },
                 business = business?.toBookedBusiness(),
@@ -324,12 +322,10 @@ enum class ManagePolicyMode {
 
     /** It can be moved, so what can be done is listed on the page. */
     FreeToChange,
-    FreeCancel,
     RescheduleClosed,
 
     /** It can be neither moved nor cancelled any more. */
     TooLate,
-    PartialRefund,
     NotOnline,
     ProposedReschedule,
 }

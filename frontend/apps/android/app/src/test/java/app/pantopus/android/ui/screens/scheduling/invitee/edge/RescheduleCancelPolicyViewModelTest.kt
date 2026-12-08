@@ -97,7 +97,7 @@ class RescheduleCancelPolicyViewModelTest {
         }
 
     @Test
-    fun partial_refund_mode_when_refund_is_partial() =
+    fun a_partial_refund_is_said() =
         runTest(dispatcher) {
             coEvery { repo.publicGetManageBooking("t") } returns
                 NetworkResult.Success(
@@ -111,7 +111,9 @@ class RescheduleCancelPolicyViewModelTest {
             val vm = vm()
             vm.start("t")
             advanceUntilIdle()
-            assertEquals(ManagePolicyMode.PartialRefund, (vm.state.value as ManageUiState.Loaded).mode)
+            val loaded = vm.state.value as ManageUiState.Loaded
+            assertEquals(ManagePolicyMode.RescheduleClosed, loaded.mode)
+            assertEquals("You get $24.00 of your $48.00 back.", loaded.view.refund?.text)
         }
 
     @Test

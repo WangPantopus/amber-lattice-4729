@@ -206,6 +206,7 @@ fun ManageBookingContent(
             ManageStatus.Cancelled -> {
                 CancelledBanner(
                     title = "This booking was cancelled",
+                    body = data.cancelledMoneyText ?: "The slot was released.",
                     accent = pillar.accent,
                     showBookAgain = data.pageSlug != null,
                     onBookAgain = onBookAgain,
@@ -300,6 +301,7 @@ fun ManageBookingContent(
 @Composable
 private fun CancelledBanner(
     title: String,
+    body: String,
     accent: Color,
     showBookAgain: Boolean,
     onBookAgain: () -> Unit,
@@ -324,7 +326,7 @@ private fun CancelledBanner(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
             Text(text = title, style = PantopusTextStyle.caption, fontWeight = FontWeight.Bold, color = PantopusColors.error)
             Text(
-                text = "The slot was released.",
+                text = body,
                 style = PantopusTextStyle.caption,
                 color = PantopusColors.error,
             )

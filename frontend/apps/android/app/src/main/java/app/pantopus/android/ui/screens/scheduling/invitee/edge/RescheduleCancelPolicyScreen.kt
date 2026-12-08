@@ -296,13 +296,6 @@ private fun ManageDock(
                 PrimaryButton(title = "Accept new time", onClick = onAccept)
                 GhostButton(title = "Keep my current time", onClick = onDecline)
             }
-            ManagePolicyMode.PartialRefund -> {
-                DestructiveButton(
-                    title = view.refund?.let { "Cancel and refund ${it.backText}" } ?: "Cancel booking",
-                    onClick = onCancel,
-                )
-                GhostButton(title = "Keep my booking", onClick = onKeep)
-            }
             ManagePolicyMode.Over, ManagePolicyMode.TooLate -> view.business?.let { MessageButton(it, view.pillar, onMessage) }
             ManagePolicyMode.NotOnline -> {
                 view.business?.let { PrimaryButton(title = "Message ${it.name}", onClick = { onMessage(it) }) }
@@ -434,12 +427,12 @@ private fun policyNote(
     view: ManageView,
 ): PolicyNote? {
     val freeUntil = view.freeCancelUntilLabel?.let { " until $it" } ?: ""
-    val notAllBack = view.refund?.takeIf { !it.isAll }
+    val costs = view.refund?.takeIf { !it.isFree }
     val rescheduleBy = view.rescheduleDeadlineLabel?.let { " ended $it" } ?: " has ended"
     return when (mode) {
         ManagePolicyMode.Over -> null
         ManagePolicyMode.FreeToChange ->
-            if (notAllBack == null) {
+            if (costs == null) {
                 PolicyNote(
                     EdgeTone.Success,
                     PantopusIcon.ShieldCheck,
@@ -448,25 +441,16 @@ private fun policyNote(
                     null,
                 )
             } else {
-                refundNote(notAllBack, still = "You can still move it to another time.")
+                refundNote(costs)
             }
-        ManagePolicyMode.FreeCancel ->
-            PolicyNote(
-                EdgeTone.Warn,
-                PantopusIcon.Clock,
-                "Reschedule window has closed",
-                "Free reschedules$rescheduleBy.",
-                "Cancel$freeUntil for a full refund.",
-            )
         ManagePolicyMode.RescheduleClosed ->
             PolicyNote(
                 EdgeTone.Warn,
                 PantopusIcon.Clock,
                 "Reschedule window has closed",
                 "Free reschedules$rescheduleBy.",
-                notAllBack?.let { "You can still cancel. ${it.text}" } ?: "Cancelling is still open.",
+                listOfNotNull("You can still cancel.", view.refund?.text).joinToString(" "),
             )
-        ManagePolicyMode.PartialRefund -> view.refund?.let { refundNote(it, still = null) }
         ManagePolicyMode.TooLate ->
             PolicyNote(
                 EdgeTone.Warn,
@@ -494,17 +478,17 @@ private fun policyNote(
     }
 }
 
-private fun refundNote(
-    refund: CancelRefund,
-    still: String?,
-): PolicyNote =
-    PolicyNote(
-        EdgeTone.Warn,
-        PantopusIcon.FileWarning,
-        "If you cancel now",
-        refund.text,
-        still,
-    )
+/** Nothing at all while it isn't known what cancelling costs. */
+private fun refundNote(refund: CancelRefund): PolicyNote? =
+    refund.text?.let {
+        PolicyNote(
+            if (refund.isNone) EdgeTone.Warn else EdgeTone.Info,
+            PantopusIcon.FileWarning,
+            "If you cancel now",
+            it,
+            "You can still move it to another time.",
+        )
+    }
 
 private fun hasStarted(view: ManageView): Boolean = parseInstant(view.startUtc)?.isAfter(Instant.now()) == false
 

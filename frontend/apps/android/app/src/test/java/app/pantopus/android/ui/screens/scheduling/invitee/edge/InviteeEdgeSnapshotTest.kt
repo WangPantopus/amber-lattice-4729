@@ -162,8 +162,12 @@ class InviteeEdgeSnapshotTest {
         paparazzi.snapshot {
             Frame {
                 ManageContent(
-                    view = manageView(canReschedule = false, refund = CancelRefund(backCents = 2400, paidCents = 4800)),
-                    mode = ManagePolicyMode.PartialRefund,
+                    view =
+                        manageView(
+                            canReschedule = false,
+                            refund = CancelRefund(text = "You get $24.00 of your $48.00 back.", isFree = false, isNone = false),
+                        ),
+                    mode = ManagePolicyMode.RescheduleClosed,
                     onReschedule = {},
                     onCancel = {},
                     onAddToCalendar = {},

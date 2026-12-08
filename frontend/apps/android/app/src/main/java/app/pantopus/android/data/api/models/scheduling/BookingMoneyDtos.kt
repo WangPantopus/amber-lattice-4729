@@ -14,10 +14,6 @@ data class BookingMoneyDto(
     @Json(name = "balance_text") val balanceText: String? = null,
     /** On the customer's own booking while it waits to be paid for: what they pay now. */
     @Json(name = "pay_now_text") val payNowText: String? = null,
-    /** What was taken and what went back, to tell how much of it cancelling gives; shown only as text. */
-    @Json(name = "paid_cents") val paidCents: Int? = null,
-    @Json(name = "refunded_cents") val refundedCents: Int? = null,
-    @Json(name = "balance_cents") val balanceCents: Int? = null,
     /** `none` · `not_billed` · `billed` · `paid`. */
     @Json(name = "balance_state") val balanceState: String? = null,
     /** The balance's bill once it was sent: the customer pays it in the invoice screen. */
