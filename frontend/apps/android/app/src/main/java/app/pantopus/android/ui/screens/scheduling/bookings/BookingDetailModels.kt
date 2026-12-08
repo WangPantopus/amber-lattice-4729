@@ -252,7 +252,6 @@ private fun timelineFor(
                     shortStamp(startAt),
                     done = ended,
                 )
-            if (ended) steps += TimelineStep("Follow-up", "Pending", done = false)
         }
         BookingStatus.NoShow -> {
             steps += TimelineStep("Confirmed", null, done = true)

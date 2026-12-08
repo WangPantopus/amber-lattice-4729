@@ -530,8 +530,8 @@ private fun ParticipantCard(
 /**
  * The status-contextual banner above the cards (design frames 3/4/5).
  * Cancelled/declined → neutral circle-slash + optional refund line; no-show →
- * error user-x with the requester's first name; completed/past → blue sparkles
- * follow-up promo. Mirrors iOS `statusBanner`.
+ * error user-x with the requester's first name; completed → nothing to say.
+ * Mirrors iOS `statusBanner`.
  */
 @Composable
 private fun StatusBanner(data: BookingDetailData) {
@@ -558,8 +558,7 @@ private fun StatusBanner(data: BookingDetailData) {
                 bg = PantopusColors.errorBg,
                 text = "Marked no-show · ${data.requesterFirstName} didn't attend",
             )
-        data.status == BookingStatus.Completed ->
-            FollowUpPromo(data.requesterFirstName)
+        data.status == BookingStatus.Completed -> Unit
         data.rescheduled ->
             Banner(
                 icon = PantopusIcon.CalendarClock,
@@ -567,44 +566,6 @@ private fun StatusBanner(data: BookingDetailData) {
                 bg = PantopusColors.primary50,
                 text = "This booking was rescheduled",
             )
-    }
-}
-
-/** Design frame 3 · blue sparkles "Send a follow-up" promo (completed/past). */
-@Composable
-private fun FollowUpPromo(firstName: String) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.s4)
-                .padding(bottom = Spacing.s3)
-                .clip(RoundedCornerShape(Radii.lg))
-                .background(PantopusColors.primary50)
-                .border(1.dp, PantopusColors.primary200, RoundedCornerShape(Radii.lg))
-                .padding(Spacing.s3),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        PantopusIconImage(
-            icon = PantopusIcon.Sparkles,
-            contentDescription = null,
-            size = 16.dp,
-            tint = PantopusColors.primary600,
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Send a follow-up",
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.appText,
-            )
-            Text(
-                text = "Thank $firstName and offer a time to book again.",
-                fontSize = 11.sp,
-                color = PantopusColors.appTextSecondary,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
     }
 }
 
