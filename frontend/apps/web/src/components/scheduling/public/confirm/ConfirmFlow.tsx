@@ -45,6 +45,7 @@ import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
 import CheckoutPanel from "./CheckoutPanel";
 import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "./bookingPayment";
 import IntakeForm from "./IntakeForm";
+import RefundText from "./RefundText";
 import { renewSignIn } from "./renewSignIn";
 import { useHomeAddress } from "./useHomeAddress";
 import ReviewSummary from "./ReviewSummary";
@@ -457,7 +458,9 @@ export default function ConfirmFlow({
               lineLabel={lineLabel}
               pillar={pillar}
             />
-            {paidEnabled && page.cancellation_policy ? (
+            {paidEnabled && eventType.refund_text ? (
+              <RefundText eventType={eventType} />
+            ) : paidEnabled && eventType.refund_text === undefined && page.cancellation_policy ? (
               <CancellationPolicy policy={page.cancellation_policy} />
             ) : (
               <div className="flex items-center gap-1.5">
@@ -484,13 +487,16 @@ export default function ConfirmFlow({
         )}
 
         {step === "payment" && clientSecret && !letGo && (
-          <CheckoutPanel
-            clientSecret={clientSecret}
-            payLabel={reviewCtaLabel(eventType, true)}
-            pillar={pillar}
-            onPaid={confirmPaid}
-            returnUrl={bankReturnUrl(manageToken ?? "")}
-          />
+          <>
+            <RefundText eventType={eventType} />
+            <CheckoutPanel
+              clientSecret={clientSecret}
+              payLabel={reviewCtaLabel(eventType, true)}
+              pillar={pillar}
+              onPaid={confirmPaid}
+              returnUrl={bankReturnUrl(manageToken ?? "")}
+            />
+          </>
         )}
       </div>
 

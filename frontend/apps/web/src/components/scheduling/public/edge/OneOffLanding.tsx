@@ -29,6 +29,7 @@ import { webFeatureFlags } from "@/lib/featureFlags";
 import ConflictView from "./ConflictView";
 import { bankReturnUrl, checkPayment, confirmedPath, keepPayment, sendsAgain } from "../confirm/bookingPayment";
 import { payNowText, priceMode } from "../confirm/confirmUtils";
+import RefundText from "../confirm/RefundText";
 import { renewSignIn } from "../confirm/renewSignIn";
 import StateRouter from "./StateRouter";
 import AddToCalendarPanel from "./AddToCalendarPanel";
@@ -214,7 +215,8 @@ export default function OneOffLanding({
         <p className="mt-1 text-sm text-app-text-muted">
           {eventType.name} · {payNowText(eventType)}
         </p>
-        <div className="mt-4">
+        <div className="mt-4 space-y-3">
+          <RefundText eventType={eventType} />
           <CheckoutPanel
             clientSecret={created.clientSecret}
             payLabel={`Pay ${payNowText(eventType)}`}
