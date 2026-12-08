@@ -30,6 +30,8 @@ const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { buildIcs } = require('../services/scheduling/icsService');
 const { moneyShown } = require('../services/scheduling/bookingMoney');
+const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
+const { isBlocked } = require('../services/blockService');
 const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
 const { money: moneyText } = require('../services/businessMoney/shared');
 const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
@@ -501,6 +503,21 @@ async function loadByManageToken(rawToken) {
   return ctx ? { token: tok, ...ctx } : null;
 }
 
+/**
+ * The business a booking is with, for the customer who booked it, signed in, to message. Nobody else with the link gets
+ * it, nor a customer whose message would be refused: across a block, or to a business that has closed.
+ */
+async function businessToMessage(booking, viewerId) {
+  if (!viewerId || booking.invitee_user_id !== viewerId) return null;
+  try {
+    const [name, blocked, closed] = await Promise.all([businessNameOf(booking), isBlocked(viewerId, booking.owner_id), isUnpublishedBusiness(booking.owner_id)]);
+    return name && !blocked && !closed ? { id: booking.owner_id, name } : null;
+  } catch (err) {
+    logger.warn('[schedulingPublic] business of a booking unread', { bookingId: booking.id, error: err.message });
+    return null;
+  }
+}
+
 // Anyone with the link opens this; the customer's own address is only for them, signed in.
 router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
@@ -539,6 +556,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
     ...(booking.owner_type === 'business' && schedulingOn() ? {
       money: (await moneyShown([booking], 'customer')).get(booking.id) || null,
       where_text: await whereTextFor(booking, eventType, req.user?.id),
+      business: await businessToMessage(booking, req.user?.id),
     } : {}),
     eventType: eventType ? await publicEventType(eventType) : null,
     page: page ? { ...publicPageView(page), cancellation_policy: page.cancellation_policy || null } : null,
