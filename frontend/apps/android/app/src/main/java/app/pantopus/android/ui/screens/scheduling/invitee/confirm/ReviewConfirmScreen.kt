@@ -39,7 +39,7 @@ import app.pantopus.android.ui.theme.Spacing
  * card with a collapsible "Your answers" disclosure, an optional price
  * breakdown (full vs deposit) behind the paid flag, and a represented payment
  * region (the real Stripe PaymentSheet lives behind A14). What cancelling gives
- * back isn't said here: only the server knows it.
+ * back is said only in the server's words, to someone about to pay.
  */
 @Composable
 fun ReviewConfirmBody(
@@ -78,6 +78,14 @@ fun ReviewConfirmBody(
             Column {
                 ConfirmOverline("Price")
                 PriceBreakdown(et = et, accent = pillar.accent)
+                et.refundText?.takeIf { it.isNotBlank() }?.let { refund ->
+                    Text(
+                        text = refund,
+                        style = PantopusTextStyle.caption,
+                        color = PantopusColors.appTextSecondary,
+                        modifier = Modifier.padding(top = Spacing.s2),
+                    )
+                }
             }
         }
 

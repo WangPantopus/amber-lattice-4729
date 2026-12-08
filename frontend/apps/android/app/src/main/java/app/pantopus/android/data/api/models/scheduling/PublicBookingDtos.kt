@@ -52,6 +52,8 @@ data class PublicEventTypeView(
     /** What is paid when booking; null or 0: nothing (Wave C). */
     @Json(name = "pay_now_cents") val payNowCents: Int? = null,
     @Json(name = "pay_now_text") val payNowText: String? = null,
+    /** What cancelling gives back of it, in the server's words; null when nothing is paid now. */
+    @Json(name = "refund_text") val refundText: String? = null,
     /** What is left to pay after; null: nothing. */
     @Json(name = "balance_text") val balanceText: String? = null,
     /** "$60.00 deposit now, $160.00 after". */
