@@ -7,7 +7,7 @@
 -- invoices are never reviewed, or asked about, by themselves: the customer reviews the quote, once it is done. Or, so
 -- that a business can't keep a deposit, never turn up and never be reviewed: an accepted quote whose deposit it still
 -- holds, three days after the time it names, or two weeks after the deposit when it names none. Then only from the
--- business's page: nobody is reminded, and the quote's card doesn't ask.
+-- business's page: nobody is reminded, and the quote's card doesn't ask. Its visit's time counts, when that was moved.
 --
 -- The same for a booking's bill ("Booking".balance_invoice_id, 20261209120000), an invoice or a payment link: the visit
 -- is reviewed, once it is over, never the bill. A link's guest has no account, so whoever paid it reviews the visit.
@@ -87,9 +87,11 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
            CASE WHEN o.opens_at IS NULL OR o.opens_at > now() THEN 'NOT_COMPLETED' END
       FROM "BusinessQuote" w
       LEFT JOIN "BusinessInvoice" d ON d.quote_id = w.id AND d.quote_part = 'deposit' AND d.status = 'paid' AND w.status = 'accepted'
+      LEFT JOIN "Booking" v ON v.id = w.booking_id AND v.status NOT IN ('cancelled', 'declined')
       -- A time that had passed before the deposit was paid says nothing about when the job is.
       CROSS JOIN LATERAL (SELECT CASE WHEN w.status = 'done' THEN w.closed_at
-        WHEN w.start_at > d.paid_at THEN w.start_at + interval '3 days' ELSE d.paid_at + interval '14 days' END AS opens_at) o
+        WHEN coalesce(v.start_at, w.start_at) > d.paid_at THEN coalesce(v.start_at, w.start_at) + interval '3 days'
+        ELSE d.paid_at + interval '14 days' END AS opens_at) o
      WHERE w.customer_user_id = p_user_id
        AND (p_source IS NULL OR p_source = 'quote')
        AND (p_source_id IS NULL OR w.id = p_source_id)
