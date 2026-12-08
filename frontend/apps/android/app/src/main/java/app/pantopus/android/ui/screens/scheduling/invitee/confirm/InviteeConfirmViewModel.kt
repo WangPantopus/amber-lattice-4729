@@ -78,7 +78,7 @@ class InviteeConfirmViewModel
                 return own.equals(_state.value.values.email.trim(), ignoreCase = true)
             }
 
-        private val paysNow: Boolean get() = (args?.eventType?.payNowCents ?: 0) > 0
+        private val paysNow: Boolean get() = (args?.eventType?.chargedNowCents ?: 0) > 0
 
         /** A time was picked. Another one (or this one again, once it was let go) keeps what the person already typed. */
         fun start(newArgs: InviteeConfirmArgs) {
@@ -438,7 +438,7 @@ class InviteeConfirmViewModel
                             hasAccount = signedIn,
                             // Until the business says yes the card is only held: nothing was paid yet.
                             paid =
-                                eventType.payNowText?.takeIf { _ -> !pending }?.let { paidText ->
+                                eventType.chargedNowText?.takeIf { _ -> !pending }?.let { paidText ->
                                     PaidConfirmInfo(
                                         paidText = paidText,
                                         balanceText = eventType.balanceText,

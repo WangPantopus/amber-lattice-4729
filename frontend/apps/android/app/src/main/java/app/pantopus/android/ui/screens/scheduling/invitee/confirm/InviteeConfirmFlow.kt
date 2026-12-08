@@ -193,7 +193,7 @@ fun InviteeConfirmFlow(
                     state.step == ConfirmStep.Details -> "Review booking"
                     else ->
                         // The card sheet took it: only the server's word is missing.
-                        if (state.paymentTaken) "Check again" else ConfirmUtils.reviewCtaLabel(args.eventType.payNowText, paidEnabled)
+                        if (state.paymentTaken) "Check again" else ConfirmUtils.reviewCtaLabel(args.eventType.chargedNowText, paidEnabled)
                 },
             onPrimary = { if (state.timeLetGo) onClose() else viewModel.onPrimary() },
             onAddToCalendar = { addToCalendar(context, args, state) },

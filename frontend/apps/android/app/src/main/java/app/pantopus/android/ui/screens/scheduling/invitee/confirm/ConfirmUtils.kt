@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 
 import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingRequest
+import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -312,6 +313,24 @@ object ConfirmUtils {
     private val TXN_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
     private val TXN_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 }
+
+/**
+ * What booking it takes, in cents; 0 for nothing. A business's is the server's `pay_now_cents`. A person's or a home's
+ * priced event type has no such field and is charged its whole price when it is booked.
+ */
+val PublicEventTypeView.chargedNowCents: Int get() = payNowCents ?: priceCents ?: 0
+
+/** That amount in words: the server's own for a business, and a person's price written out; null when nothing is taken. */
+val PublicEventTypeView.chargedNowText: String?
+    get() =
+        payNowText?.takeIf { it.isNotBlank() }
+            ?: priceCents?.takeIf { payNowCents == null && it > 0 }?.let { ConfirmUtils.formatCents(it, currency) }
+
+/**
+ * Whose it is, where no page says (a one-off link): the server says where only a business's service is done, so one that
+ * says so, either way, is a business's.
+ */
+val PublicEventTypeView.ownerTypeShown: String? get() = ConfirmUtils.OWNER_BUSINESS.takeIf { addressNeeded != null }
 
 /** Plain-language location summary for the booking. */
 data class LocationLabel(
