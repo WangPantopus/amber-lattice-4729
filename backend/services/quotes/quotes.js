@@ -28,7 +28,8 @@ const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 const shared = require('../businessMoney/shared');
 const invoicePayments = require('../businessMoney/invoicePayments');
 const invoiceSending = require('../businessMoney/invoices');
-const { senderQuote } = require('../businessMoney/senderQuote');
+const { refundableOf } = require('../businessMoney/refunds');
+const { senderQuote, PAYOUT_TEXT } = require('../businessMoney/senderQuote');
 const quoteCards = require('./quoteCards');
 const quoteNotices = require('./quoteNotices');
 
@@ -288,6 +289,7 @@ async function preview(businessId, body) {
   return {
     quote: {
       ...(await priced(businessId, { subtotal, tax, deposit, basis })),
+      ...(deposit > 0 ? { payout_text: `${PAYOUT_TEXT} If you set a time, the deposit is paid out 48 hours after the job.` } : {}),
       deposit_cents: deposit,
       deposit_text: deposit > 0 ? money(deposit) : null,
       balance_cents: total - deposit,
@@ -345,7 +347,7 @@ async function send({ businessId, businessName, actorId, body }) {
   if (await isUnpublishedBusiness(businessId)) throw fail(403, UNPUBLISHED_BUSINESS_REFUSAL.code, UNPUBLISHED_BUSINESS_REFUSAL.error);
   const customer = await invoiceSending.readRecipient(customerId);
   // Never says why: someone the business doesn't know, a block either way, or one of its own team.
-  if (!customer || !(await invoiceSending.mayBeSentTo(businessId, actorId, customer))) throw fail(422, 'UNABLE_TO_QUOTE', "You can't send this person a quote.");
+  if (!customer || !(await invoiceSending.mayBeSentTo(businessId, actorId, customer, { asking: true }))) throw fail(422, 'UNABLE_TO_QUOTE', "You can't send this person a quote.");
   const columns = await checkedQuote(businessId, body);
   if (columns.deposit_cents > 0 && !(await shared.payoutAccountReady(businessId))) {
     throw fail(409, 'PAYOUTS_NOT_READY', 'Set up payouts for this business before asking for a deposit.');
@@ -382,7 +384,6 @@ async function send({ businessId, businessName, actorId, body }) {
 /** The refusal for a quote that is no longer open, for the side that asked. */
 function closedError(status, quoteId, side) {
   if (status === 'accepted') return fail(409, 'QUOTE_ALREADY_ACCEPTED', side === 'customer' ? 'You already accepted this quote.' : 'The customer already accepted this quote.', { quoteId });
-  if (status === 'paid') return fail(409, 'QUOTE_ALREADY_ACCEPTED', 'Refund the deposit first.', { quoteId });
   if (status === 'replaced') return fail(409, 'QUOTE_CHANGED', 'This quote was replaced by a newer one.', { quoteId });
   if (status === 'expired') return fail(409, 'QUOTE_EXPIRED', side === 'customer' ? 'This quote has expired. Ask for a new one.' : 'This quote has expired.', { quoteId });
   return fail(409, 'QUOTE_CLOSED', status === 'declined' ? 'This quote was declined.' : status === 'withdrawn' ? 'This quote was withdrawn.' : 'This quote is finished.', { quoteId });
@@ -398,7 +399,10 @@ async function settlePayments(quote, side = 'business') {
     .in('status', UNPAID).not('payment_id', 'is', null);
   if (error) throw unavailable();
   for (const invoice of data || []) {
-    const check = await invoicePayments.finalize(invoice.id, { source: 'quote_close_check' });
+    const check = await invoicePayments.finalize(invoice.id, { source: 'quote_close_check' }).catch((err) => {
+      logger.warn('quotes.payment_unchecked', { quoteId, invoiceId: invoice.id, error: err.message });
+      throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check a payment for this quote. Please try again in a moment.");
+    });
     if (check.outcome === 'paid') throw invoice.quote_part === 'deposit' ? closedError('accepted', quoteId, side) : fail(409, 'QUOTE_CLOSED', 'The customer just paid the final bill.', { quoteId });
     if (check.outcome === 'not_paid' && ['authorized', 'capture_pending'].includes(check.paymentStatus)) {
       throw fail(409, 'PAYMENT_IN_PROGRESS', 'A payment for this is going through right now. Try again in a moment.', { quoteId });
@@ -429,9 +433,18 @@ async function close(quote, status, { side, from = 'sent', reason = null }) {
     logger.error('quotes.close_failed', { quoteId: quote.id, status, error: error.message });
     throw fail(503, 'UNAVAILABLE', "We couldn't change this quote. Please try again.");
   }
-  if (!data.ok) throw data.code === 'not_found' ? notFound() : closedError(data.code, quote.id, side);
+  if (!data.ok) throw data.code === 'not_found' ? notFound() : data.code === 'paid' ? await paidError(quote.id) : closedError(data.code, quote.id, side);
   letGo(data.voided);
   return data;
+}
+
+/** Why a job with a paid deposit can't be called off: it is refunded first, or it can't be refunded here any more. */
+async function paidError(quoteId) {
+  const paymentId = await depositPaymentOf(quoteId);
+  const payment = paymentId ? await invoicePayments.readPayment(paymentId) : null;
+  const refund = payment ? refundableOf(payment) : null;
+  const text = refund?.can_refund === false ? refund.closed_text.replace(/^This payment/, 'The deposit') : 'Refund the deposit first.';
+  return fail(409, 'QUOTE_ALREADY_ACCEPTED', text, { quoteId });
 }
 
 /**
@@ -736,11 +749,12 @@ async function billPreview({ businessId, quoteId, actorId, body }) {
 async function bill({ businessId, quoteId, actorId, body }) {
   const row = await acceptedRow(businessId, quoteId, actorId);
   const { quote } = row;
+  if (!['accepted', 'done'].includes(quote.status)) throw closedError(quote.status, quoteId, 'business');
   if (row.balance) {
     // The same request again (its answer was lost, or the server died sending it) is the same bill, paid since or not.
     if (same(String(row.balance.id).replaceAll('-', ''), invoiceSending.requestInvoiceId(businessId, actorId, body.client_request_id))) {
       const sent = UNPAID.includes(row.balance.status) ? await invoicePayments.readInvoice(row.balance.id) : null;
-      if (sent) invoiceSending.deliver(sent);
+      if (sent) invoiceSending.deliverAgain(sent);
       return { invoiceId: row.balance.id, made: false };
     }
     throw fail(409, 'QUOTE_ALREADY_BILLED', 'The final bill was already sent.', { quoteId });
