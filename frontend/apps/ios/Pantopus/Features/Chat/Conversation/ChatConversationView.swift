@@ -2317,7 +2317,8 @@ extension ChatConversationView {
                 onOpen: { quoting.open(quote.card) },
                 onAction: { quoting.act($0, on: quote.card, chat: viewModel, openInvoice: openMoneyCard) }
             )
-            reviewStars(about: quote.card.id)
+            // A quote can be reviewable on the business's page without its card asking.
+            if quote.card.actions.review { reviewStars(about: quote.card.id) }
         }
     }
 
