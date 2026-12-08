@@ -148,6 +148,20 @@ async function movePayout(booking) {
   if (error) logger.error('[schedulingPaymentsService] payout not moved with its booking', { bookingId: booking.id, error: error.message });
 }
 
+/**
+ * How to pay for a booking nobody has paid for yet: the secret that opens its payment. `closed` when that was let go and
+ * can't be paid any more; neither, when it is being paid this moment.
+ * @returns {Promise<{ clientSecret?: string, closed?: boolean }>}
+ */
+async function wayToPay(paymentId) {
+  const { data: payment, error } = await supabaseAdmin.from('Payment').select('payment_status, stripe_payment_intent_id').eq('id', paymentId).maybeSingle();
+  if (error) throw error;
+  if (['authorize_pending', 'authorization_failed'].includes(payment?.payment_status)) {
+    return { clientSecret: await stripeService.getPaymentIntentClientSecret(payment.stripe_payment_intent_id) };
+  }
+  return { closed: payment?.payment_status === 'canceled' };
+}
+
 /** Capture the authorized hold when a booking is confirmed. Best-effort; logs on failure. */
 async function captureForBooking(paymentId) {
   if (!paymentId) return { success: true };
@@ -286,6 +300,19 @@ async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false
 const CARD_NOT_CHARGED = "Your booking is cancelled. Your card wasn't charged.";
 const REFUND_SENT = 'Your booking is cancelled. We sent your refund. Your bank can take a few days to show it.';
 
+/**
+ * What a cancelled or declined booking gives back, as its customer reads it: "$60.00 comes back to your card." Null when
+ * nothing does, or it isn't known.
+ * @param {{ status: string, operation?: string, amount_cents?: number }|null} refund  cancellationPayment's answer, or a refund request
+ * @param {number} [alsoCents]  given back beside it (a paid bill)
+ */
+function backText(refund, alsoCents = 0) {
+  const known = refund && ['succeeded', 'pending', 'requires_action'].includes(refund.status);
+  const cents = alsoCents + (known && refund.operation === 'refund' ? refund.amount_cents || 0 : 0);
+  if (cents > 0) return `${require('../businessMoney/shared').money(cents)} comes back to your card.`;
+  return known && refund.operation === 'release' ? "Your card wasn't charged." : null;
+}
+
 /** Read-only public projection; a manage-page GET must never contact Stripe. */
 async function cancellationPayment(booking, retry = false) {
   if (!booking.payment_id || !['cancelled', 'declined'].includes(booking.status)) return null;
@@ -355,4 +382,6 @@ module.exports = {
   freeCancelUntilMs,
   cancelPaidBooking,
   cancellationPayment,
+  backText,
+  wayToPay,
 };

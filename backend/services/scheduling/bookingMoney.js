@@ -269,12 +269,13 @@ async function payLinkBill({ businessId, bookingId }) {
  * A booking was cancelled: nobody owes for it. Its unpaid bill is cancelled. A paid one is given back when the business
  * cancelled (`byOwner`); a customer who paid for the visit and then cancels is the business's to settle. Never fails the
  * cancel: a refund that can't be made (already paid out, Stripe down) is put to whoever handles the business's money.
+ * @returns {Promise<number>} the cents this gives back to the booking's customer; 0 when none, or someone else had paid
  */
 async function settleBillOnCancel(booking, { byOwner = false, actorId = null } = {}) {
-  if (!booking?.balance_invoice_id) return;
+  if (!booking?.balance_invoice_id) return 0;
   const id = booking.balance_invoice_id;
   try {
-    let { data: bill, error } = await supabaseAdmin.from('BusinessInvoice').select('status, payment_id, total_cents, refunded_cents').eq('id', id).maybeSingle();
+    let { data: bill, error } = await supabaseAdmin.from('BusinessInvoice').select('status, payment_id, total_cents, refunded_cents, recipient_user_id').eq('id', id).maybeSingle();
     if (error || !bill) throw error || new Error('bill not found');
     // Stripe says first whether it was just paid.
     if (UNPAID.includes(bill.status) && bill.payment_id && (await invoicePayments().finalize(id, { source: 'void_check' })).outcome === 'paid') {
@@ -283,20 +284,21 @@ async function settleBillOnCancel(booking, { byOwner = false, actorId = null } =
     if (UNPAID.includes(bill.status)) {
       const { data: voided, error: voidError } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void', checkout_hold_until: null }).eq('id', id).in('status', UNPAID).select('payment_id');
       if (voidError) throw voidError;
-      if (!voided.length) return;
+      if (!voided.length) return 0;
       await require('../invoiceBills').onInvoiceVoid(id);
       // A payment under way is let go; one that lands anyway is given back in full.
       if (voided[0].payment_id) await invoicePayments().finalize(id, { paymentId: voided[0].payment_id, source: 'void' });
-      return;
+      return 0;
     }
-    if (bill.status !== 'paid' || !byOwner || !bill.payment_id) return;
+    if (bill.status !== 'paid' || !byOwner || !bill.payment_id) return 0;
     try {
       await require('../businessMoney/refunds').refundBusinessPayment({
         businessId: booking.owner_id, paymentId: bill.payment_id, reason: 'other', note: 'The booking was cancelled',
         clientRequestId: invoicePayments().uuidFrom(`booking-cancel:${booking.id}`), actorId,
       });
+      return booking.invitee_user_id && bill.recipient_user_id === booking.invitee_user_id ? bill.total_cents - (bill.refunded_cents || 0) : 0;
     } catch (err) {
-      if (err.code === 'refunded') return;
+      if (err.code === 'refunded') return 0;
       logger.warn('[bookingMoney] paid bill not refunded with its cancel', { bookingId: booking.id, invoiceId: id, code: err.code });
       await tellMoneyPeople(booking, {
         key: 'booking-refund',
@@ -308,6 +310,7 @@ async function settleBillOnCancel(booking, { byOwner = false, actorId = null } =
   } catch (err) {
     logger.error('[bookingMoney] bill not settled with its cancel', { bookingId: booking.id, invoiceId: id, error: err.message });
   }
+  return 0;
 }
 
 /** A notice to whoever handles the business's money (finance.manage), once for each booking and kind. */

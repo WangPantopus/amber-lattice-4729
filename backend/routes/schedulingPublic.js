@@ -269,6 +269,28 @@ function addressOr422(eventType, req, res) {
   }
 }
 
+/**
+ * Why a time can't be booked, as whoever asked reads it. Someone who isn't signed in may have booked it themself a moment
+ * ago and lost the answer. They are never told whether: an email and a time are anyone's to type.
+ */
+function takenWords(err, eventType, inviteeUserId) {
+  const taken = ['SLOT_TAKEN', 'SLOT_UNAVAILABLE', 'SLOT_FULL'].includes(err.code);
+  if (inviteeUserId || eventType.owner_type !== 'business' || !schedulingOn()) return err.message;
+  if (taken) return "That time isn't free any more. If you've just booked it, it's in your email.";
+  return ['LINK_USED', 'NOT_FOUND'].includes(err.code) ? "This link has been used. If you've just booked with it, it's in your email." : err.message;
+}
+
+/** The booking a used-up one-off link made, when it is this signed-in person's; `wait`: it may still be being made. */
+async function usedByThem(eventType, req, inviteeUserId, { wait = false } = {}) {
+  const startMs = Date.parse(req.body.start_at);
+  if (!inviteeUserId || eventType.owner_type !== 'business' || !Number.isFinite(startMs)) return null;
+  for (let tries = wait ? 6 : 1; ; tries -= 1) {
+    const made = await bookingService.alreadyBooked(eventType, startMs, req.user);
+    if (made || tries <= 1) return made;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 /** The answer to a booking just made: a business's, with where it is. Its own customer is asking. */
 async function bookedWhere(booking, eventType) {
   if (booking.owner_type !== 'business') return {};
@@ -289,7 +311,7 @@ async function nearestAlternatives(eventType, aroundIso, tz) {
 // ---------- one-off / single-use links (/book/o/:token) ----------
 // Registered BEFORE the generic /book/:slug/:eventTypeSlug routes so the 3-segment paths
 // (/book/o/<token> vs /book/<slug>/<eventType>) don't collide.
-async function loadByOneOffToken(rawToken) {
+async function loadByOneOffToken(rawToken, { used = false } = {}) {
   const tokenHash = hashToken(rawToken);
   const { data: tok } = await supabaseAdmin
     .from('BookingToken')
@@ -299,7 +321,7 @@ async function loadByOneOffToken(rawToken) {
     .maybeSingle();
   if (!tok || !tok.event_type_id) return null;
   if (tok.expires_at && new Date(tok.expires_at) < new Date()) return null;
-  if (tok.single_use && tok.consumed_at) return null;
+  if (tok.single_use && tok.consumed_at && !used) return null;
   const { data: et } = await supabaseAdmin.from('EventType').select('*').eq('id', tok.event_type_id).eq('is_active', true).maybeSingle();
   // A draft or closed business takes no bookings through a one-off link either (as on its booking page).
   if (!et || (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id))) return null;
@@ -331,9 +353,31 @@ router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(a
 // one NAT'd office shared a single 20-writes/10-min bucket and one abuser could exhaust it
 // for every neighbor. (Token-manage routes have no auth and stay IP-keyed by design.)
 router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, validate(createSchema), asyncHandler(async (req, res) => {
-  const ctx = await loadByOneOffToken(req.params.token);
+  const ctx = await loadByOneOffToken(req.params.token, { used: true });
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' });
   const { tok, eventType } = ctx;
+  const inviteeEmail = normalizeEmail(req.body.email);
+  const inviteeUserId = req.user && req.user.id && normalizeEmail(req.user.email) === inviteeEmail ? req.user.id : null;
+  const answer = async (result) => res.status(result.again ? 200 : 201).json({
+    booking: { id: result.booking.id, status: result.booking.status, start_at: result.booking.start_at, end_at: result.booking.end_at },
+    ...await bookedWhere(result.booking, eventType),
+    eventType: await publicEventType(eventType),
+    manageToken: result.manageToken,
+    clientSecret: result.clientSecret || null,
+  });
+  const refuse = (err) => res.status(err.statusCode).json({ error: err.code || 'ERROR', message: takenWords(err, eventType, inviteeUserId) });
+  try {
+    await bookingService.assertMayBook(eventType, req.user);
+    // A link that is used up may have been used by this very person, whose answer was lost.
+    if (tok.single_use && tok.consumed_at) {
+      const made = await usedByThem(eventType, req, inviteeUserId);
+      if (made) return await answer(made);
+      return res.status(404).json({ error: 'NOT_FOUND', message: takenWords({ code: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' }, eventType, inviteeUserId) });
+    }
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    return refuse(err);
+  }
   if (tok.offered_slots && tok.offered_slots.length) {
     const requested = Date.parse(req.body.start_at);
     if (!tok.offered_slots.some((s) => Date.parse(s.start) === requested)) {
@@ -350,12 +394,19 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       .eq('id', tok.id)
       .is('consumed_at', null)
       .select('id');
-    if (!claimed || !claimed.length) return res.status(409).json({ error: 'LINK_USED', message: 'This single-use link has already been used.' });
+    if (!claimed || !claimed.length) {
+      try {
+        const made = await usedByThem(eventType, req, inviteeUserId, { wait: true });
+        if (made) return await answer(made);
+      } catch (err) {
+        if (!err.statusCode) throw err;
+        return refuse(err);
+      }
+      return refuse({ statusCode: 409, code: 'LINK_USED', message: 'This single-use link has already been used.' });
+    }
   }
-  const inviteeEmail = normalizeEmail(req.body.email);
-  const inviteeUserId = req.user && req.user.id && normalizeEmail(req.user.email) === inviteeEmail ? req.user.id : null;
   try {
-    const result = await bookingService.createBooking({
+    const result = await bookingService.bookOnce({
       eventType,
       page: null,
       startIso: req.body.start_at,
@@ -365,17 +416,13 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       createdVia: 'one_off',
       actorUserId: inviteeUserId,
       address,
-    });
-    res.status(201).json({
-      booking: { id: result.booking.id, status: result.booking.status, start_at: result.booking.start_at, end_at: result.booking.end_at },
-      ...await bookedWhere(result.booking, eventType),
-      eventType: await publicEventType(eventType),
-      manageToken: result.manageToken,
-      clientSecret: result.clientSecret || null,
-    });
+    }, req.user);
+    // They had this booking before they opened the link: it is still good for another.
+    if (result.again && tok.single_use) await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id);
+    await answer(result);
   } catch (err) {
     if (tok.single_use) await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id); // release on failure
-    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    if (err.statusCode) return refuse(err);
     logger.error('[schedulingPublic] one-off booking failed', { error: err.message });
     return res.status(500).json({ error: 'INTERNAL', message: 'Could not create the booking.' });
   }
@@ -387,14 +434,14 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
   if (page.is_paused) return res.status(409).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting bookings right now.' });
   const address = addressOr422(eventType, req, res);
   if (address === undefined) return undefined;
-
   const inviteeEmail = normalizeEmail(req.body.email);
   // Identity binding: only attribute to a user if the signed-in user's email matches (anti-spoof).
   const inviteeUserId =
     req.user && req.user.id && normalizeEmail(req.user.email) === inviteeEmail ? req.user.id : null;
 
   try {
-    const result = await bookingService.createBooking({
+    await bookingService.assertMayBook(eventType, req.user);
+    const result = await bookingService.bookOnce({
       eventType,
       page,
       startIso: req.body.start_at,
@@ -410,8 +457,8 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       createdVia: 'public_link',
       actorUserId: inviteeUserId,
       address,
-    });
-    res.status(201).json({
+    }, req.user);
+    res.status(result.again ? 200 : 201).json({
       booking: {
         id: result.booking.id,
         status: result.booking.status,
@@ -430,7 +477,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
     // On a slot conflict, hand back a few nearest open times for the "Slot Taken" screen.
     if (err.statusCode === 409 && ['SLOT_TAKEN', 'SLOT_UNAVAILABLE', 'SLOT_FULL'].includes(err.code)) {
       const alternatives = await nearestAlternatives(eventType, req.body.start_at, req.body.timezone || page.timezone);
-      return res.status(409).json({ error: err.code, message: err.message, alternatives });
+      return res.status(409).json({ error: err.code, message: takenWords(err, eventType, inviteeUserId), alternatives });
     }
     if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
     logger.error('[schedulingPublic] create booking failed', { error: err.message });
@@ -514,7 +561,7 @@ router.get('/booking/:token/available-slots', previewLimiter, asyncHandler(async
     excludeBookingId: booking.id,
     hostUserId: booking.host_user_id,
   });
-  res.json({ slots: slots.map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal })) });
+  res.json({ slots: bookingService.otherTimes(booking, slots).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal })) });
 }));
 
 router.get('/booking/:token/ics', previewLimiter, asyncHandler(async (req, res) => {
@@ -620,6 +667,12 @@ const waitlistSchema = Joi.object({
 router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optionalAuth, bookingWriteLimiter, validate(waitlistSchema), asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
+  try {
+    await bookingService.assertMayBook(eventType, req.user);
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    return res.status(err.statusCode).json({ error: err.code, message: err.message });
+  }
   const email = normalizeEmail(req.body.email);
   const inviteeUserId = req.user && req.user.id && normalizeEmail(req.user.email) === email ? req.user.id : null;
   const { data, error } = await supabaseAdmin

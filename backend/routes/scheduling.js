@@ -25,7 +25,7 @@ const { customerAddress, describeBookings, forTeam, withoutAddress } = require('
 const { moneyFor, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
-const { hostBookingLink } = require('../services/scheduling/bookingNotifyService');
+const { businessNameOf, hostBookingLink } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
@@ -776,7 +776,7 @@ router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
     excludeBookingId: booking.id,
     hostUserId: booking.host_user_id,
   });
-  res.json({ slots: slots.map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })) });
+  res.json({ slots: bookingService.otherTimes(booking, slots).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })) });
 }));
 
 const manualBookingSchema = Joi.object({
@@ -791,6 +791,7 @@ const manualBookingSchema = Joi.object({
   invitee_timezone: Joi.string().max(64).allow('', null),
   intake_answers: Joi.object().unknown(true).default({}),
   address: Joi.string().allow('', null), // the customer's, for a business's service done there
+  from_booking_id: Joi.string().uuid().allow(null), // the business's earlier booking this books again: its customer's account comes with it
 });
 
 // A business's service as its own team books it for someone: confirmed at once, since nobody approves their own booking,
@@ -806,11 +807,13 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
     return res.status(403).json({ error: 'OWNER_MISMATCH' });
   }
   try {
+    const account = await bookingService.accountToRebook(et, { fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, actorId: req.user.id });
     const result = await bookingService.createBooking({
       eventType: bookedByHand(et),
       startIso: req.body.start_at,
       durationMin: req.body.duration_min,
       invitee: {
+        user_id: account,
         name: req.body.invitee_name,
         email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null,
         phone: req.body.invitee_phone,
@@ -1603,14 +1606,21 @@ router.get('/my-bookings', asyncHandler(async (req, res) => {
     const { data: pages } = await supabaseAdmin.from('BookingPage').select('id, slug, is_live').in('id', pageIds);
     for (const p of pages || []) if (p.is_live) liveSlugs.set(p.id, p.slug);
   }
-  const [money, described] = schedulingOn()
-    ? await Promise.all([moneyFor(merged, 'customer'), describeBookings(merged, { viewer: 'customer', viewerId: req.user.id })]) : [];
+  const [money, described, blocked] = schedulingOn()
+    ? await Promise.all([moneyFor(merged, 'customer'), describeBookings(merged, { viewer: 'customer', viewerId: req.user.id }), blocksOf(req.user.id, merged)]) : [];
   res.json({ bookings: merged.map((b) => ({
     ...customerBookingView(b, req.user.id),
-    page_slug: liveSlugs.get(b.page_id) || null,
+    page_slug: blocked?.(b) ? null : liveSlugs.get(b.page_id) || null,
     ...(money && b.owner_type === 'business' ? { money: money.get(b.id) || null, ...described.get(b.id) } : {}),
   })) });
 }));
+
+/** Whether each of someone's bookings is with a business across a block, which can't be booked again. Unread, none can. */
+async function blocksOf(userId, bookings) {
+  if (!bookings.some((b) => b.owner_type === 'business')) return () => false;
+  const ids = await require('../services/blockService').blockedUserIds(userId).catch(() => null);
+  return (b) => b.owner_type === 'business' && (!ids || ids.has(b.owner_id));
+}
 
 // Opens one of them on this device: its manage link. Someone else's booking and none at all are answered the same.
 router.post('/my-bookings/:id/manage', requireSchedulingOn, asyncHandler(async (req, res) => {
@@ -1632,11 +1642,18 @@ const loadBookingToEdit = asyncHandler(async (req, _res, next) => {
 router.post('/bookings/:id/nudge', requireSchedulingOn, validate(Joi.object({ message: Joi.string().max(1000).allow('', null) })), loadBookingToEdit, bookingNudgeLimiter, asyncHandler(async (req, res) => {
   const { booking } = req;
   const fixed = 'A reminder about your upcoming booking.';
+  try {
+    await bookingService.assertNoBlock(booking, booking.invitee_user_id, "You can't message this person.", req.user.id);
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    return res.status(err.statusCode).json({ error: err.code, message: err.message });
+  }
   if (booking.invitee_user_id) {
     // The host detail is owner-only; the invitee's destination is My bookings.
     const link = booking.invitee_user_id === booking.host_user_id
       ? hostBookingLink(booking) : '/app/scheduling/my-bookings';
-    await notificationService.createNotification({ userId: booking.invitee_user_id, type: 'booking_nudge', title: 'A note about your booking', body: req.body.message || fixed, icon: '📅', link, metadata: { booking_id: booking.id }, context: 'personal' });
+    const from = await businessNameOf(booking);
+    await notificationService.createNotification({ userId: booking.invitee_user_id, type: 'booking_nudge', title: from ? `A note from ${from} about your booking` : 'A note about your booking', body: req.body.message || fixed, icon: '📅', link, metadata: { booking_id: booking.id }, context: 'personal' });
   } else if (booking.invitee_email) {
     await emailService.sendEmail({ to: booking.invitee_email, subject: 'A note about your booking', html: `<p>${fixed}</p>` });
   }
@@ -1683,14 +1700,16 @@ const recurringSchema = Joi.object({
   invitee_email: Joi.string().email().max(320).allow('', null),
   invitee_timezone: Joi.string().max(64).allow('', null),
   address: Joi.string().allow('', null), // as for one booking
+  from_booking_id: Joi.string().uuid().allow(null),
 });
 router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et || et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
   try {
+    const account = await bookingService.accountToRebook(et, { fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, actorId: req.user.id });
     const result = await bookingService.createRecurringBookings({
       eventType: bookedByHand(et), sessions: req.body.sessions,
-      invitee: { name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null, timezone: req.body.invitee_timezone },
+      invitee: { user_id: account, name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null, timezone: req.body.invitee_timezone },
       createdVia: 'manual', actorUserId: req.user.id, address: customerAddress(et, req.body.address, { required: false }),
     });
     res.status(201).json(result);

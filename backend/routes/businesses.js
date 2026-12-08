@@ -3966,7 +3966,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     const asking = askForQuote.canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: featuredItems || [], viewerId: req.user?.id });
 
     // Which of them can be booked online (never throws); read while the rest of the page is.
-    const catalog = serviceBooking.attachBooking(featuredItems || []);
+    const catalog = serviceBooking.attachBooking(featuredItems || [], { businessId: bizUser.id, viewerId: req.user?.id });
 
     // Get founding slot number if this is a founding business
     let foundingSlot = null;

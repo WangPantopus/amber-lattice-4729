@@ -189,7 +189,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
     // "Ask for a quote" (never throws); checked while the rest of the page is read.
     const asking = canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: featuredItems || [], viewerId: req.user?.id });
     // Which of them can be booked online (never throws); read while the rest of the page is.
-    const catalog = attachBooking(featuredItems || []);
+    const catalog = attachBooking(featuredItems || [], { businessId: bizUser.id, viewerId: req.user?.id });
 
     let reviewSummary = {
       average_rating: parseFloat(bizUser.average_rating) || null,
@@ -388,7 +388,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
     // "Ask for a quote" (never throws); checked while the rest of the page is read.
     const asking = canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: featuredItems || [], viewerId: req.user?.id });
     // Which of them can be booked online (never throws); read while the rest of the page is.
-    const catalog = attachBooking(featuredItems || []);
+    const catalog = attachBooking(featuredItems || [], { businessId: bizUser.id, viewerId: req.user?.id });
 
     // 6. Review summary: distribution by star + totals
     let reviewSummary = {
