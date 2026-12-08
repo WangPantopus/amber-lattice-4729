@@ -204,9 +204,12 @@ final class InviteeIntakeFormViewModel {
         case .active, .secret, .unknown:
             break
         }
-        guard let event = view.eventTypes.first(where: { $0.slug == eventTypeSlug }) else {
+        guard var event = view.eventTypes.first(where: { $0.slug == eventTypeSlug }) else {
             state = .error(message: "This booking type isn't available")
             return
+        }
+        if event.questions == nil {
+            event.questions = InviteeBookingDraftStore.shared.questions(slug: slug, eventTypeSlug: eventTypeSlug)
         }
         eventType = event
         applyPrefill()
@@ -215,6 +218,11 @@ final class InviteeIntakeFormViewModel {
 
     private func applyPrefill() {
         guard let prefill, !isPrefilled else { return }
+        // An account with no name yet: they type one.
+        guard !prefill.name.trimmingCharacters(in: .whitespaces).isEmpty else {
+            if email.isEmpty { email = prefill.email }
+            return
+        }
         isPrefilled = true
         email = prefill.email
         let parts = prefill.name.split(separator: " ", maxSplits: 1).map(String.init)
@@ -230,6 +238,11 @@ final class InviteeIntakeFormViewModel {
     }
 
     // MARK: - Prefill chip
+
+    /// A business's booking is the account's own: it's in their My bookings, and only its account can pay for it.
+    var canBookAsSomeoneElse: Bool {
+        page?.ownerType?.lowercased() != "business"
+    }
 
     func clearPrefill() {
         isPrefilled = false
@@ -318,11 +331,6 @@ final class InviteeIntakeFormViewModel {
         return firstName.trimmingCharacters(in: .whitespaces).isEmpty ? "Enter your first name" : nil
     }
 
-    var lastNameError: String? {
-        guard !isPrefilled, touched.contains("lastName") else { return nil }
-        return lastName.trimmingCharacters(in: .whitespaces).isEmpty ? "Enter your last name" : nil
-    }
-
     var emailError: String? {
         guard !isPrefilled, touched.contains("email") else { return nil }
         let trimmed = email.trimmingCharacters(in: .whitespaces)
@@ -357,7 +365,6 @@ final class InviteeIntakeFormViewModel {
         if !isPrefilled {
             let trimmedEmail = email.trimmingCharacters(in: .whitespaces)
             guard !firstName.trimmingCharacters(in: .whitespaces).isEmpty,
-                  !lastName.trimmingCharacters(in: .whitespaces).isEmpty,
                   Self.isValidEmail(trimmedEmail) else { return false }
         }
         for question in questions where question.required ?? false {

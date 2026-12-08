@@ -49,7 +49,6 @@ struct InviteeRescheduleView: View {
                 }
                 .sheet(isPresented: $viewModel.showSlotTakenSheet) {
                     SlotTakenSheet(
-                        mode: viewModel.slotTakenAlternatives.isEmpty ? .fullyBooked : .alternatives,
                         alternatives: viewModel.slotTakenAlternatives,
                         takenTimeLabel: viewModel.slotTakenLabel,
                         timeZoneIdentifier: viewModel.timezoneId,

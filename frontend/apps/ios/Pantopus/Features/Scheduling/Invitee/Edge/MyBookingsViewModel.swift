@@ -36,7 +36,7 @@ final class MyBookingsViewModel {
     private let client: SchedulingClient
 
     private(set) var state: State = .loading
-    /// A bill waits to be paid: above both lists, wherever the visit is.
+    /// It or its bill waits to be paid: above both lists, wherever the visit is.
     private(set) var toPay: [BookingDTO] = []
     private(set) var upcomingGroups: [BookingGroup] = []
     private(set) var pastGroups: [BookingGroup] = []
@@ -98,6 +98,27 @@ final class MyBookingsViewModel {
         }
     }
 
+    /// Pays for a booking that was left unpaid, and keeps its time. One at a time.
+    func payNow(_ booking: BookingDTO) async {
+        guard openingId == nil else { return }
+        openingId = booking.id
+        defer { openingId = nil }
+        do {
+            let mine: MyBookingManageResponse = try await client.request(ServiceBookingEndpoints.manageMine(bookingId: booking.id))
+            switch await BookingPayment(manageToken: mine.manageToken, client: client).finish() {
+            case .paid:
+                push(.inviteeConfirmed(manageToken: mine.manageToken))
+            case .left:
+                toastMessage = "Nothing was charged."
+            case let .declined(message), let .closed(message), let .refused(message), let .tryAgain(message):
+                toastMessage = message
+            }
+            await reread()
+        } catch {
+            toastMessage = (error as? SchedulingError)?.userMessage ?? "Couldn't start your payment. Try again."
+        }
+    }
+
     /// Whether the currently-selected segment has any rows.
     var hasContentForSegment: Bool {
         switch segment {
@@ -134,8 +155,8 @@ final class MyBookingsViewModel {
         var seen = Set<String>()
         let unique = bookings.filter { seen.insert($0.id).inserted }
 
-        toPay = unique.filter { $0.money?.payPlace != nil }
-        let rest = unique.filter { $0.money?.payPlace == nil }
+        toPay = unique.filter { $0.money?.waitsToBePaid == true }
+        let rest = unique.filter { $0.money?.waitsToBePaid != true }
         let now = Date()
         let upcoming = rest
             .filter { startDate($0).map { $0 >= now } ?? true }

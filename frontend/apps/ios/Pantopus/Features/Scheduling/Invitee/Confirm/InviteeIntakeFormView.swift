@@ -177,11 +177,9 @@ struct InviteeIntakeFormView: View {
                 )
                 IntakeField(
                     label: "Last name",
-                    required: true,
                     value: bind(\.lastName, touch: "lastName"),
                     placeholder: "Chen",
-                    showValid: showValid(for: "lastName", value: viewModel.lastName, error: viewModel.lastNameError),
-                    error: viewModel.lastNameError,
+                    showValid: showValid(for: "lastName", value: viewModel.lastName, error: nil),
                     textContentType: .familyName
                 )
             }
@@ -255,12 +253,14 @@ struct InviteeIntakeFormView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: Spacing.s0)
-                Button { viewModel.clearPrefill() } label: {
-                    Text("Not you?")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(viewModel.accent)
+                if viewModel.canBookAsSomeoneElse {
+                    Button { viewModel.clearPrefill() } label: {
+                        Text("Not you?")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(viewModel.accent)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
             .padding(Spacing.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -336,7 +336,6 @@ struct InviteeIntakeFormView: View {
                 value: answerBinding(key),
                 placeholder: "(555) 000-0000",
                 leading: "+1",
-                helper: error == nil ? "For a text reminder before the call." : nil,
                 showValid: showValid(for: key, value: viewModel.textAnswer(key), error: error),
                 error: error,
                 keyboard: .phonePad,

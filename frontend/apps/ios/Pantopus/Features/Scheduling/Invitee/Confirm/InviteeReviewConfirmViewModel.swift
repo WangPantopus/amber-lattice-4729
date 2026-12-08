@@ -38,7 +38,7 @@ final class InviteeReviewConfirmViewModel {
 
     var state: State = .loading
     /// Made and waiting to be paid for (`InviteeReviewConfirmViewModel+Pay.swift`).
-    var unpaid: UnpaidBooking?
+    var unpaidToken: String?
     private(set) var eventType: PublicEventTypeView?
     private(set) var page: PublicPageView?
     private(set) var draft = InviteeBookingDraft()
@@ -122,29 +122,13 @@ final class InviteeReviewConfirmViewModel {
             ?? ConfirmFormat.money(cents: (event.priceCents ?? 0) - (event.depositCents ?? 0), currency: event.currency)
     }
 
-    /// A single itemized row in the totals box (mirrors the JSX `TotalsBox` rows).
-    struct PriceRow: Hashable {
-        let label: String
-        let amount: String
-        var strong: Bool = false
-        var credit: Bool = false
-    }
-
-    /// The itemized fee rows shown above the Total. Only the priced event line is
-    /// drivable from the model — a discrete service-fee/tax/credit breakdown isn't
-    /// exposed by `PublicEventTypeView`, so those JSX rows are intentionally
-    /// deferred (see `deferredBackend`).
-    var priceRows: [PriceRow] {
-        guard let event = eventType else { return [] }
-        let label = "\(event.name) · \(event.bookingDuration) min"
-        return [PriceRow(label: label, amount: ConfirmFormat.money(cents: event.priceCents ?? 0, currency: event.currency), strong: true)]
-    }
-
-    /// Whether any credit row is present in `priceRows` — gates the `CreditChip`
-    /// (Frame 4) and the "Credit applied · use a different one" label on
-    /// `ApplyCreditRow`. Always `false` until the backend exposes credit data.
-    var hasCreditApplied: Bool {
-        priceRows.contains { $0.credit }
+    /// The row above the total (the JSX `TotalsBox` rows): the service, and what it costs.
+    var priceRow: (label: String, amount: String)? {
+        guard let event = eventType else { return nil }
+        return (
+            "\(event.name) · \(EdgeFormat.duration(event.bookingDuration))",
+            ConfirmFormat.money(cents: event.priceCents ?? 0, currency: event.currency)
+        )
     }
 
     var summary: BookingSummary {
@@ -186,7 +170,7 @@ final class InviteeReviewConfirmViewModel {
     var ctaLabel: String {
         if asksAgain { return "Try again" }
         guard showsPaidSurfaces else { return asksApproval ? "Send request" : "Confirm booking" }
-        return unpaid == nil ? "Pay \(dueNowLabel) & book" : "Pay \(dueNowLabel)"
+        return unpaidToken == nil ? "Pay \(dueNowLabel) & book" : "Pay \(dueNowLabel)"
     }
 
     var ctaIcon: PantopusIcon {
@@ -266,7 +250,7 @@ final class InviteeReviewConfirmViewModel {
         slotTakenActive = false
         guard !cannotBePaidHere else { return sayItCannotBePaidHere() }
         // Already made, and only waiting to be paid for.
-        if let unpaid { return await pay(unpaid) }
+        if let unpaidToken { return await pay(manageToken: unpaidToken) }
         state = .confirming
         let request = PublicBookingCreateRequest(
             startAt: bookingStart,
@@ -275,7 +259,7 @@ final class InviteeReviewConfirmViewModel {
             durationMin: event.bookingDuration,
             phone: draft.phone(forPhoneQuestionId: phoneQuestionKey()),
             timezone: tz,
-            answers: draft.answersJSON(),
+            answers: draft.answersJSON(event.questions ?? []),
             address: event.addressNeeded == true ? draft.address : nil
         )
         do {
@@ -288,9 +272,8 @@ final class InviteeReviewConfirmViewModel {
                 )
             )
             if SchedulingFeatureFlags.paidEnabled, let secret = response.clientSecret, !secret.isEmpty {
-                let booking = UnpaidBooking(manageToken: response.manageToken, clientSecret: secret)
-                unpaid = booking
-                await pay(booking)
+                unpaidToken = response.manageToken
+                await pay(manageToken: response.manageToken, clientSecret: secret)
             } else {
                 finish(manageToken: response.manageToken)
             }
@@ -381,7 +364,7 @@ extension InviteeReviewConfirmViewModel {
 
     func selectAlternative(_ alternative: SchedulingSlotAlternative) async {
         bookingStart = alternative.start
-        unpaid = nil
+        unpaidToken = nil
         showSlotTakenSheet = false
         slotTakenActive = false
         await confirm()

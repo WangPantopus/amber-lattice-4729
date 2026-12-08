@@ -56,7 +56,8 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
     public let cancellationWindowMin: Int?
     public let rescheduleCutoffMin: Int?
     public let requiresApproval: Bool?
-    public let questions: [EventTypeQuestionDTO]?
+    /// Sent with the service's times, not with its page.
+    public var questions: [EventTypeQuestionDTO]?
     /// What a business's service costs, in the server's words; nil where it doesn't say.
     public var priceText: String?
     /// What is paid when booking, in the server's words (business Wave C); nil when nothing is.
@@ -242,6 +243,8 @@ public struct ManageActions: Decodable, Sendable, Hashable {
     public let rescheduleDeadline: String?
     public let freeCancelUntil: String?
     public let refundEstimateCents: Int?
+    /// What cancelling now gives back, in the server's words (business Wave C).
+    public let cancelText: String?
 
     enum CodingKeys: String, CodingKey {
         case canCancel = "can_cancel"
@@ -251,6 +254,7 @@ public struct ManageActions: Decodable, Sendable, Hashable {
         case rescheduleDeadline = "reschedule_deadline"
         case freeCancelUntil = "free_cancel_until"
         case refundEstimateCents = "refund_estimate_cents"
+        case cancelText = "cancel_text"
     }
 }
 
@@ -283,10 +287,13 @@ public struct ManageBookingResponse: Decodable, Sendable, Hashable {
     public var whereText: String?
     /// The business it is with, for the account that booked to write to.
     public var business: BookingBusinessDTO?
+    /// Once it's cancelled: what comes back.
+    public var cancellation: BookingCancellationDTO?
 
     private enum CodingKeys: String, CodingKey {
         case booking, actions, payment, eventType, page, money, business
         case whereText = "where_text"
+        case cancellation = "cancellation_payment"
     }
 
     /// The host says yes to each of these, as it stood when it was booked.

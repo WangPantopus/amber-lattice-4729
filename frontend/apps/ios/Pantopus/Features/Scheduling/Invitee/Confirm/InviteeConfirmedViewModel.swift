@@ -25,7 +25,12 @@ final class InviteeConfirmedViewModel {
     private let client: SchedulingClient
 
     private(set) var state: State = .loading
-    private(set) var response: ManageBookingResponse?
+    private(set) var response: ManageBookingResponse? {
+        didSet { if celebrates { wasBooked = true } }
+    }
+
+    /// It was booked, or asked for, while this screen showed it.
+    private var wasBooked = false
 
     private var didLoad = false
     @ObservationIgnored private var isReading = false
@@ -94,7 +99,7 @@ final class InviteeConfirmedViewModel {
         case .booked: "You're booked"
         case .requested: "Request sent"
         case .paying: "Almost there"
-        case .off: "This isn't booked"
+        case .off: wasBooked ? "Booking cancelled" : "This isn't booked"
         }
     }
 
@@ -133,7 +138,10 @@ final class InviteeConfirmedViewModel {
     var heroBody: String {
         switch stage {
         case .off:
-            return "The time was let go. Pick a time again if you still want one."
+            if let message = response?.cancellation?.message { return message }
+            return wasBooked
+                ? "Pick a time again if you still want one."
+                : "The time was let go. Pick a time again if you still want one."
         case .paying:
             return "We're waiting to hear that your payment went through. This can take a moment."
         case .requested:
