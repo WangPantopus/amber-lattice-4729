@@ -127,22 +127,18 @@ const staffOf = (businessId, link) => onTeam(businessId, pickedFor(link));
 const anyoneScheduled = async (userIds) => (await schedulesSetBy(userIds)).size > 0;
 
 /**
- * The hours a service is booked by: its own location's. One never booked online starts at the first place the catalog
- * says offers it, or, when that place keeps no hours, where the business's hours are, so the sheet and the switch agree.
- */
-async function hoursFor(businessId, link, item) {
-  if (link) return loadBusinessHours(businessId, link.location_id);
-  const place = catalogPlace(item);
-  return (place && await loadBusinessHours(businessId, place)) || loadBusinessHours(businessId, null);
-}
-
-/**
  * True when nobody is picked and the owner who then does the service keeps a schedule of their own: customers see the
  * opening hours only where that schedule is free too (availabilityService.resolveBusinessMembers).
  */
 async function ownerNarrows(businessId, link, hours, staff) {
   if (!hours?.timezone || staff.length || link?.availability_source === 'business_hours') return false;
-  return anyoneScheduled(await businessHosts(businessId, link || { id: null }));
+  try {
+    return await anyoneScheduled(await businessHosts(businessId, link || { id: null }));
+  } catch (err) {
+    // Only a sentence depends on it: the sheet is still shown when the team can't be read.
+    logger.warn('serviceBooking.owner_schedule_unread', { businessId, error: err.message });
+    return false;
+  }
 }
 
 /** Why the service can't be booked online as things stand, or null. */
@@ -188,8 +184,11 @@ function hoursText(hours, staff, ownerToo = false) {
 async function readServiceBooking({ businessId, itemId, canChange }) {
   const [item, link, payouts] = await Promise.all([readItem(businessId, itemId), readLink(itemId), payoutAccountReady(businessId)]);
   const staff = await staffOf(businessId, link);
+  // One never booked online is read at the place switching it on would use (setServiceBooking): the catalog's. So the
+  // sheet says up front what the switch would refuse, and the address it shows is the one customers would read.
+  const place = link ? link.location_id : catalogPlace(item);
   const [hours, scheduled, where] = await Promise.all([
-    hoursFor(businessId, link, item), anyoneScheduled(staff), whereChoices(businessId, link ? link.location_id : catalogPlace(item)),
+    loadBusinessHours(businessId, place), anyoneScheduled(staff), whereChoices(businessId, place),
   ]);
   const ownerToo = await ownerNarrows(businessId, link, hours, staff);
   const blocked = blockedBecause(item, hours, scheduled) || pageBlocked(link);
@@ -341,11 +340,8 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
   if (body.location_id) await checkLocation(businessId, body.location_id);
   // Which of its locations: what was asked for, or kept; a new link, the catalog's.
   const place = body.location_id !== undefined ? body.location_id : link ? link.location_id : catalogPlace(item);
-  const asked = body.location_id !== undefined || link;
-  const [hours, scheduled, payouts] = await Promise.all([
-    asked ? loadBusinessHours(businessId, place) : hoursFor(businessId, null, item), anyoneScheduled(staff), payoutAccountReady(businessId),
-  ]);
-  const locationId = asked || hours?.location_id === place ? place : null;
+  const [hours, scheduled, payouts] = await Promise.all([loadBusinessHours(businessId, place), anyoneScheduled(staff), payoutAccountReady(businessId)]);
+  const locationId = body.location_id !== undefined || link ? place : hours?.location_id === place ? place : null;
   const blocked = blockedBecause(item, hours, scheduled);
   if (blocked) throw fail(blocked.status, blocked.code, blocked.text, { fix: blocked.fix });
 
