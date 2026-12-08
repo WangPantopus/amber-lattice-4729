@@ -10,6 +10,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { money, payoutAccountReady } = require('../businessMoney/shared');
 const { audit } = require('../businessActing');
+const { schedulesSetBy } = require('./availabilityService');
 const { loadBusinessHours } = require('./businessHours');
 const { MODE_OF_WHERE, whereChoices, whereOf } = require('./bookingPlace');
 const { ensurePage, uniqueViolation } = require('./bookingPages');
@@ -108,15 +109,22 @@ async function readLink(itemId) {
 /** The first place the catalog says offers the service. */
 const catalogPlace = (item) => (item.available_at_location_ids || [])[0] || null;
 
-const staffOf = (link) => (link?.assignees || []).filter((a) => a.is_active).sort((a, b) => a.priority - b.priority).map((a) => a.subject_id);
+const pickedFor = (link) => (link?.assignees || []).filter((a) => a.is_active).sort((a, b) => a.priority - b.priority).map((a) => a.subject_id);
 
-/** Of these people, those who set up a schedule of their own. */
-async function anyoneScheduled(userIds) {
-  if (!userIds.length) return false;
-  const { data, error } = await supabaseAdmin.from('AvailabilitySchedule').select('id').in('user_id', userIds).eq('is_default', true).limit(1);
+/** Of these people, those on the business's team today. */
+async function onTeam(businessId, userIds) {
+  if (!userIds.length) return [];
+  const { data, error } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', businessId).eq('is_active', true).in('user_id', userIds);
   if (error) throw error;
-  return data.length > 0;
+  const there = new Set(data.map((m) => m.user_id));
+  return userIds.filter((id) => there.has(id));
 }
+
+/** Who does the service: the people picked for it, without anyone who has left the team. Nobody: anyone. */
+const staffOf = (businessId, link) => onTeam(businessId, pickedFor(link));
+
+/** True when one of these people set up a schedule of their own. */
+const anyoneScheduled = async (userIds) => (await schedulesSetBy(userIds)).size > 0;
 
 /** Why the service can't be booked online as things stand, or null. */
 function blockedBecause(item, hours, staffScheduled) {
@@ -159,7 +167,7 @@ function hoursText(hours, staff) {
 /** Everything the business's "Book online" sheet shows for one service, whether or not it was ever switched on. */
 async function readServiceBooking({ businessId, itemId, canChange }) {
   const [item, link, payouts] = await Promise.all([readItem(businessId, itemId), readLink(itemId), payoutAccountReady(businessId)]);
-  const staff = staffOf(link);
+  const staff = await staffOf(businessId, link);
   const [hours, scheduled, where] = await Promise.all([
     loadBusinessHours(businessId, link?.location_id), anyoneScheduled(staff), whereChoices(businessId, link ? link.location_id : catalogPlace(item)),
   ]);
@@ -248,13 +256,16 @@ async function setStaff(eventTypeId, userIds) {
   if (error) throw error;
 }
 
-async function checkStaff(businessId, userIds) {
-  if (!userIds.length) return;
-  const { data, error } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', businessId).eq('is_active', true).in('user_id', userIds);
-  if (error) throw error;
-  if (new Set(data.map((m) => m.user_id)).size !== new Set(userIds).size) {
-    throw fail(422, 'STAFF_INVALID', "Choose people who are on this business's team.");
-  }
+/**
+ * The people asked for, who must be on the team. One who was picked before and has left since is dropped: they left
+ * while the sheet was open.
+ */
+async function staffAsked(businessId, link, userIds) {
+  const asked = [...new Set(userIds.map((id) => id.toLowerCase()))];
+  const there = await onTeam(businessId, asked);
+  const picked = pickedFor(link);
+  if (asked.some((id) => !there.includes(id) && !picked.includes(id))) throw fail(422, 'STAFF_INVALID', "Choose people who are on this business's team.");
+  return there;
 }
 
 async function checkLocation(businessId, locationId) {
@@ -303,8 +314,7 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
     return { note: null };
   }
 
-  const staff = body.staff_user_ids ? [...new Set(body.staff_user_ids.map((id) => id.toLowerCase()))] : staffOf(link);
-  if (body.staff_user_ids) await checkStaff(businessId, staff);
+  const staff = await (body.staff_user_ids ? staffAsked(businessId, link, body.staff_user_ids) : staffOf(businessId, link));
   if (body.location_id) await checkLocation(businessId, body.location_id);
   // Which of its locations: what was asked for, or kept; a new link, the catalog's.
   const place = body.location_id !== undefined ? body.location_id : link ? link.location_id : catalogPlace(item);

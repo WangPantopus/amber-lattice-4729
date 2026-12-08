@@ -234,6 +234,8 @@ async function collectBalance({ booking, actorId, body = {} }) {
       tipsOn,
       taxCents: body.tax_cents || 0,
       basis: payment?.fee_basis || null,
+      // Someone who hides from the business still gets the bill for what they booked themself.
+      agreed: booking.created_by === booking.invitee_user_id,
       // The bill's id is the booking's, whoever taps: of two taps at once, one saves it and the other finds it.
       columns: { id },
       // Before anyone hears of it. A booking cancelled meanwhile isn't billed.

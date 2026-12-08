@@ -635,13 +635,16 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
     if (!UUID_RE.test(String(req.query.event_type_id))) return res.status(400).json({ error: 'BAD_FILTER', message: 'event_type_id must be a UUID.' });
     q = q.eq('event_type_id', req.query.event_type_id);
   }
+  // A date with no time is that whole day; an instant goes on as it was sent.
+  const dayEdge = (value, edge) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(availabilityService.rangeEdgeMs(value, req.query.tz, edge)).toISOString() : null);
   if (req.query.from) {
     if (!Number.isFinite(Date.parse(req.query.from))) return res.status(400).json({ error: 'BAD_FILTER', message: 'from must be an ISO datetime.' });
-    q = q.gte('start_at', req.query.from);
+    q = q.gte('start_at', dayEdge(req.query.from) || req.query.from);
   }
   if (req.query.to) {
     if (!Number.isFinite(Date.parse(req.query.to))) return res.status(400).json({ error: 'BAD_FILTER', message: 'to must be an ISO datetime.' });
-    q = q.lte('start_at', req.query.to);
+    const dayEnd = dayEdge(req.query.to, { end: true });
+    q = dayEnd ? q.lt('start_at', dayEnd) : q.lte('start_at', req.query.to);
   }
   if (req.query.q) q = q.ilike('invitee_name', `%${String(req.query.q).slice(0, 200).replace(/[%_]/g, '')}%`);
   const [{ data, error }, runsBookings] = await Promise.all([

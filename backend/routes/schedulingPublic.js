@@ -148,6 +148,7 @@ function payTerms(et) {
     balance_cents: later || null,
     balance_text: later ? moneyText(later) : null,
     pay_text: payments.payText(et),
+    price_text: et.price_cents > 0 && String(et.currency || 'USD').toUpperCase() === 'USD' ? moneyText(et.price_cents) : null,
     refund_text: payments.refundText(et),
   };
 }
@@ -159,7 +160,7 @@ async function bookingActionState(booking, eventType, payment) {
   const now = Date.now();
   const isActive = ['pending', 'confirmed'].includes(booking.status);
   const ofBusiness = booking.owner_type === 'business' && schedulingOn();
-  const inviteeCancelAllowed = eventType ? eventType.allow_invitee_cancel !== false : true;
+  const inviteeCancelAllowed = bookingService.guestMayCancel(booking, eventType);
   // A home's room or car has no times to pick from: it is cancelled and booked again.
   const inviteeReschedAllowed = eventType ? eventType.allow_invitee_reschedule !== false : false;
   const reschedDeadlineMs = startMs - (policy.reschedule_cutoff_min || 0) * 60000;
@@ -290,12 +291,22 @@ function takenWords(err, eventType, inviteeUserId) {
   return ['LINK_USED', 'NOT_FOUND'].includes(err.code) ? "This link has been used. If you've just booked with it, it's in your email." : err.message;
 }
 
+/** What a customer sent to book with. Throws { statusCode, code, message } when its address won't do. */
+function bookingDetails(eventType, req, inviteeUserId) {
+  return {
+    durationMin: req.body.duration_min,
+    invitee: { user_id: inviteeUserId, name: req.body.name, email: normalizeEmail(req.body.email), phone: req.body.phone, timezone: req.body.timezone },
+    intakeAnswers: req.body.answers,
+    address: customerAddress(eventType, req.body.address),
+  };
+}
+
 /** The booking a used-up one-off link made, when it is this signed-in person's; `wait`: it may still be being made. */
 async function usedByThem(eventType, req, inviteeUserId, { wait = false } = {}) {
   const startMs = Date.parse(req.body.start_at);
   if (!inviteeUserId || eventType.owner_type !== 'business' || !Number.isFinite(startMs)) return null;
   for (let tries = wait ? 6 : 1; ; tries -= 1) {
-    const made = await bookingService.alreadyBooked(eventType, startMs, req.user);
+    const made = await bookingService.alreadyBooked(eventType, startMs, req.user, () => bookingDetails(eventType, req, inviteeUserId));
     if (made || tries <= 1) return made;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
@@ -568,8 +579,8 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       where_text: await whereTextFor(booking, eventType, req.user?.id),
       business: await businessToMessage(booking, req.user?.id),
     } : {}),
-    // What this booking gives back is in its actions: its terms are from when it was booked, and the service's may have changed.
-    eventType: eventType ? { ...await publicEventType(eventType), refund_text: undefined } : null,
+    // What this booking costs and gives back is its own, from when it was booked: the service's may have changed.
+    eventType: eventType ? { ...await publicEventType(eventType), price_text: undefined, refund_text: undefined } : null,
     page: page ? { ...publicPageView(page), cancellation_policy: pagePolicy(page) } : null,
   });
 }));
