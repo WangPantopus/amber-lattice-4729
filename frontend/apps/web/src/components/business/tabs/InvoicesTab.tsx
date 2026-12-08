@@ -182,6 +182,8 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
   }, [businessId, canManage, chatPersonId, chatBack, router]);
   // From a booking: what is left to pay, and who for, as the booking says now; it is filled in to be read and sent.
   const bookingApplied = useRef<string | null>(null);
+  // The booking this form's link is the bill of.
+  const billedBooking = useRef<string | null>(null);
   useEffect(() => {
     if (!linkForBooking || !canManage || !linksAvailable || bookingApplied.current === linkForBooking) return;
     let live = true;
@@ -191,6 +193,7 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
         const ask = detail.participant ? null : detail.pay_link;
         if (detail.participant || !ask) { toast.info("There's nothing to ask for on this booking now."); return; }
         chatReturn.current = bookingHref(businessId, linkForBooking);
+        billedBooking.current = ask.booking_id || null;
         setMode('link'); setLabel(detail.booking.invitee_name || ''); setEmail(detail.booking.invitee_email || '');
         setLineItems([{ description: ask.label, amount: (ask.amount_cents / 100).toFixed(2), quantity: '1' }]);
         setShowCreate(true);
@@ -322,12 +325,16 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
       const extras = tipsAvailable ? { tips_on: tipsOn, tax_cents: taxCents } : {};
       if (mode === 'link') {
         const payload = { line_items: parsedItems, due_date: dueDate.trim() || null, memo: memo.trim() || null,
-          customer_label: label.trim() || null, recipient_email: email.trim() || null, ...extras };
+          customer_label: label.trim() || null, recipient_email: email.trim() || null, ...extras,
+          ...(billedBooking.current ? { booking_id: billedBooking.current } : {}) };
         const draft = JSON.stringify(payload);
         if (pendingCreate.current?.draft !== draft) pendingCreate.current = { draft, id: crypto.randomUUID() };
         const made = await api.businessMoney.createPayLink(businessId, { ...payload, client_request_id: pendingCreate.current.id });
         pendingCreate.current = null;
-        setMadeLink({ url: made.invoice.pay_link_url || '', emailText: made.email.sent ? `Emailed to ${email.trim()}.` : made.email.text || null });
+        setMadeLink({ url: made.invoice.pay_link_url || '',
+          // Someone else's, or an earlier tap's: what was typed here went nowhere.
+          emailText: billedBooking.current && made.email.repeated ? 'This booking already has a payment link. This is it.'
+            : made.email.sent ? `Emailed to ${email.trim()}.` : made.email.text || null });
         loadInvoices();
         return;
       }
@@ -359,6 +366,7 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
     setLineItems([{ description: '', amount: '', quantity: '1' }]);
     const back = chatReturn.current;
     chatReturn.current = null;
+    billedBooking.current = null;
     if (back) router.push(back);
   };
 

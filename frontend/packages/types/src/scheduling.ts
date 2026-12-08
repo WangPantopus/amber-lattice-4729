@@ -419,6 +419,8 @@ export interface BookingMoney {
   balance_state: "none" | "not_billed" | "billed" | "paid";
   /** The bill for what is left, once sent: opens the invoice screen. */
   balance_invoice_id: string | null;
+  /** Where a customer with no account pays the payment link they were sent, instead of that. */
+  pay_url?: string | null;
   /** One line for this viewer: "$60.00 deposit paid · $160.00 to pay after". */
   text: string;
 }
@@ -459,7 +461,7 @@ export interface OwnerBookingDetail {
   cancel_text?: string | null;
   where_text?: string | null;
   /** What a payment link would ask for; null when `actions.pay_link` is false. */
-  pay_link?: { amount_cents: number; label: string } | null;
+  pay_link?: { booking_id?: string; amount_cents: number; label: string } | null;
   participant?: never;
 }
 
