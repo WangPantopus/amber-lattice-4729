@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -113,12 +114,14 @@ fun MyBookingsScreen(
 
     val activeToken = manageToken
     if (activeToken != null) {
+        val backToList = {
+            manageToken = null
+            viewModel.refresh()
+        }
+        BackHandler(onBack = backToList)
         RescheduleCancelPolicyScreen(
             manageToken = activeToken,
-            onBack = {
-                manageToken = null
-                viewModel.refresh()
-            },
+            onBack = backToList,
             onNavigate = onNavigate,
         )
         return

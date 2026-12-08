@@ -91,8 +91,9 @@ class RescheduleCancelPolicyViewModel
         private fun mapLoaded(data: ManageBookingResponse): ManageUiState {
             zone = data.booking.inviteeTimezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
             val status = data.booking.status?.lowercase()
-            terminalForStatus(status)?.let { return ManageUiState.Terminal(it) }
             val view = data.toManageView(zone)
+            // A cancelled one that says more than that (what was given back) shows it.
+            terminalForStatus(status)?.takeIf { view.facts.isEmpty() }?.let { return ManageUiState.Terminal(it) }
             return ManageUiState.Loaded(view, computeMode(data.actions, status, view))
         }
 
@@ -197,6 +198,7 @@ class RescheduleCancelPolicyViewModel
             status: String?,
             view: ManageView,
         ): ManagePolicyMode {
+            if (status in OVER_STATUSES) return ManagePolicyMode.Over
             if (status in PROPOSED_STATUSES) return ManagePolicyMode.ProposedReschedule
             val rescheduleAllowed = actions?.inviteeRescheduleAllowed != false
             val cancelAllowed = actions?.inviteeCancelAllowed != false
@@ -269,12 +271,15 @@ class RescheduleCancelPolicyViewModel
 
         private companion object {
             const val RESCHEDULE_WINDOW_DAYS = 30L
+            val OVER_STATUSES = setOf("completed", "no_show", "cancelled", "canceled", "declined")
             val PROPOSED_STATUSES = setOf("reschedule_proposed", "proposed", "reschedule_pending")
         }
     }
 
 /** The dominant policy state D10 renders one note-card + action set for. */
 enum class ManagePolicyMode {
+    /** It happened, or won't: there's nothing left to change. */
+    Over,
     FreeToChange,
     FreeCancel,
     RescheduleClosed,

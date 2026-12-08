@@ -175,8 +175,9 @@ fun ManageContent(
                 tzLabel = view.tzLabel,
             )
             view.facts.forEach { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.appText) }
-            val note = policyNote(mode, view)
-            PolicyNoteCard(tone = note.tone, icon = note.icon, title = note.title, body = note.body, still = note.still)
+            policyNote(mode, view)?.let { note ->
+                PolicyNoteCard(tone = note.tone, icon = note.icon, title = note.title, body = note.body, still = note.still)
+            }
 
             // Spec FrameRescheduleClosed adds an inline "Cancel instead" link below the note.
             if (mode == ManagePolicyMode.RescheduleClosed && view.canCancel) {
@@ -263,6 +264,7 @@ private fun ManageDock(
                 DestructiveButton(title = label, onClick = onCancel)
                 GhostButton(title = "Keep my booking", onClick = onKeep)
             }
+            ManagePolicyMode.Over -> HostGhostButton(title = "Message host", pillar = view.pillar, onClick = onMessageHost)
             ManagePolicyMode.NotOnline -> {
                 PrimaryButton(title = "Message host", onClick = onMessageHost)
                 GhostButton(title = "Keep my booking", onClick = onKeep)
@@ -384,10 +386,11 @@ private data class PolicyNote(
 private fun policyNote(
     mode: ManagePolicyMode,
     view: ManageView,
-): PolicyNote {
+): PolicyNote? {
     val freeUntil = view.freeCancelUntilLabel?.let { " until $it" } ?: ""
     val rescheduleBy = view.rescheduleDeadlineLabel?.let { " ended $it" } ?: " has ended"
     return when (mode) {
+        ManagePolicyMode.Over -> null
         ManagePolicyMode.FreeToChange ->
             PolicyNote(
                 EdgeTone.Success,
