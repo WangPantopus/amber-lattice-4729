@@ -442,7 +442,9 @@ async function withdraw({ businessId, businessName, quoteId, actorId, expectedSt
   const done = await close(row.quote, 'withdrawn', { side: 'business', from: expectedState === 'accepted' ? 'accepted' : 'sent' });
   if (!done.closed) return;
   void audit({ businessUserId: businessId, actorUserId: actorId, action: 'quotes.withdraw', targetType: 'BusinessQuote', targetId: quoteId, metadata: { was: done.closed } });
-  if (done.closed === 'accepted') void quoteNotices.jobCancelled(done.quote, businessName);
+  if (done.closed !== 'accepted') return;
+  void quoteNotices.jobCancelled(done.quote, businessName);
+  void cancelVisit(done.quote, actorId);
 }
 
 /** POST /quotes/:quoteId/decline */
@@ -508,9 +510,49 @@ async function accept({ quoteId, customerId, expectedTotalCents }) {
   return data.invoice_id ? { invoice_id: data.invoice_id, amount_cents: quote.deposit_cents, amount_text: money(quote.deposit_cents) } : null;
 }
 
-/** A quote was just accepted (once): the team hears of it. Never throws. */
+/** A quote was just accepted: the team hears of it, and its visit is booked (nobody waits for it). Never throws. */
 async function afterAccepted(quote, { depositCents = 0 } = {}) {
+  void bookVisit(quote);
   await quoteNotices.quoteAccepted(quote, { depositCents }).catch((err) => logger.warn('quotes.accepted_notice_skipped', { quoteId: quote.id, error: err.message }));
+}
+
+// ── The visit ────────────────────────────────────────────────
+
+const bookings = () => require('../scheduling/bookingService');
+
+/**
+ * The time an accepted quote names, on the business's calendar; nothing while online booking is off. Whether it fits
+ * changes nothing about the quote: the team is told to pick another time. Never throws.
+ */
+async function bookVisit(quote) {
+  try {
+    if (!quote.start_at || quote.booking_id || quote.status !== 'accepted') return;
+    const { booking_id: bookingId } = await require('../scheduling/quoteVisits').bookQuoteVisit(quote);
+    if (!bookingId) return;
+    const { data, error } = await supabaseAdmin.from('BusinessQuote').update({ booking_id: bookingId, updated_at: new Date().toISOString() })
+      .eq('id', quote.id).in('status', ['accepted', 'done']).select('id');
+    if (error) throw error;
+    // The job was called off while its visit was being booked: the customer was just told of the visit, so they hear.
+    if (data.length === 0) await bookings().cancelBooking(bookingId, null, null, 'host');
+  } catch (err) {
+    logger.warn('quotes.visit_not_saved', { quoteId: quote.id, error: err.message });
+  }
+}
+
+/** A job called off takes its visit with it. The customer hears of the job; whoever was going, of the visit. Never throws. */
+async function cancelVisit(quote, actorId) {
+  try {
+    if (!quote.booking_id) return;
+    const { data: visit, error } = await supabaseAdmin.from('Booking').select('status').eq('id', quote.booking_id).maybeSingle();
+    if (error) throw error;
+    if (!['pending', 'confirmed'].includes(visit?.status)) return;
+    const booking = await bookings().cancelBooking(quote.booking_id, actorId, null, 'host', { quiet: true });
+    await require('../scheduling/bookingNotifyService').notifyBookingEvent({
+      booking: { ...booking, invitee_user_id: null, invitee_email: null }, eventType: { name: quote.title }, kind: 'cancelled',
+    });
+  } catch (err) {
+    logger.warn('quotes.visit_not_cancelled', { quoteId: quote.id, error: err.message });
+  }
 }
 
 // ── What the invoice rail asks ───────────────────────────────

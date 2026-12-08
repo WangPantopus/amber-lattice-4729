@@ -8,7 +8,8 @@
  *    the quote in one transaction (send_business_quote), so neither exists without the other.
  *  - What it shows is read live, for the viewer: the words (`label`, `detail_text`), the amounts and which buttons they
  *    get. Only the two sides ever get a card; anyone else sees the sentence.
- *  - A page of messages costs one database call for all its quotes together (business_quote_cards), none without any.
+ *  - A page of messages costs one database call for all its quotes together (business_quote_cards), none without any;
+ *    one more when some of their visits are booked.
  */
 
 const { DateTime } = require('luxon');
@@ -34,7 +35,26 @@ async function readRows(quoteIds, actorUserId) {
     if (error) throw error;
     for (const row of data || []) out.set(String(row.quote.id).toLowerCase(), row);
   }
+  await followVisits([...out.values()]);
   return out;
+}
+
+/** A quote whose visit is booked shows the visit's time, which may have been moved since; none once that is cancelled. */
+async function followVisits(rows) {
+  const booked = rows.filter((row) => row.quote.booking_id);
+  if (booked.length === 0) return;
+  const { data, error } = await supabaseAdmin.from('Booking').select('id, start_at, status').in('id', booked.map((row) => row.quote.booking_id));
+  if (error) {
+    logger.warn('quoteCards.visits_unread', { error: error.message });
+    return;
+  }
+  const visits = new Map(data.map((visit) => [visit.id, visit]));
+  for (const { quote } of booked) {
+    const visit = visits.get(quote.booking_id);
+    if (!visit) continue;
+    if (['cancelled', 'declined'].includes(visit.status)) Object.assign(quote, { start_at: null, duration_min: null });
+    else quote.start_at = visit.start_at;
+  }
 }
 
 /** The business's own time zone for its quotes. */
