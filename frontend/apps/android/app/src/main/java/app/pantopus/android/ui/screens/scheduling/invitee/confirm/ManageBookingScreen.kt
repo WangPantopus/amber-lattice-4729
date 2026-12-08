@@ -82,6 +82,7 @@ fun ManageBookingScreen(
     manageToken: String,
     onBack: () -> Unit = {},
     onNavigate: (String) -> Unit = {},
+    onBookAgain: (slug: String) -> Unit = { onNavigate(SchedulingRoutes.publicBooking(it)) },
     viewModel: ManageBookingViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -104,7 +105,7 @@ fun ManageBookingScreen(
                         onReschedule = viewModel::openReschedule,
                         onCancel = viewModel::openCancel,
                         onAddToCalendar = { addToCalendarManage(context, s.data) },
-                        onBookAgain = { s.data.pageSlug?.let { onNavigate(SchedulingRoutes.publicBooking(it)) } },
+                        onBookAgain = { s.data.pageSlug?.let(onBookAgain) },
                         onPay = rememberOpenBill(onNavigate),
                     )
             }

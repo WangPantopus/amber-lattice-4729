@@ -63,6 +63,8 @@ fun BookerLandingScreen(
     onBack: () -> Unit = {},
     onNavigate: (String) -> Unit = {},
     onMessage: (BookedBusiness) -> Unit = {},
+    /** Opens a booking just made, on its own page. */
+    onManage: (String) -> Unit = { token -> onNavigate(SchedulingRoutes.manageBooking(token)) },
     viewModel: BookerLandingViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { viewModel.start() }
@@ -82,7 +84,7 @@ fun BookerLandingScreen(
             args = confirmArgs,
             onClose = { confirming = null },
             onDone = onBack,
-            onManage = { token -> onNavigate(SchedulingRoutes.manageBooking(token)) },
+            onManage = onManage,
             onMessage = onMessage,
         )
     } else if (activeArgs != null) {

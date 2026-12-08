@@ -2459,6 +2459,12 @@ private fun EmailFallbackDialog(
     )
 }
 
+/** Opens [route] in place of the page it was opened from, which is done with: Done after booking again isn't the cancelled one. */
+private fun NavHostController.leaveFor(
+    route: String,
+    leaving: Int,
+) = navigate(route) { popUpTo(leaving) { inclusive = true } }
+
 /** Opens the customer's chat with the business they booked; [leaving] is the booking page it was booked on, which is done with. */
 private fun NavHostController.openBookedBusinessChat(
     business: BookedBusiness,
@@ -4992,6 +4998,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
                         onMessage = { navController.openBookedBusinessChat(it, leaving = entry.destination.id) },
+                        onManage = { navController.leaveFor(SchedulingRoutes.manageBooking(it), leaving = entry.destination.id) },
                     )
                 }
                 composable(
@@ -5005,6 +5012,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
                         onMessage = { navController.openBookedBusinessChat(it, leaving = entry.destination.id) },
+                        onManage = { navController.leaveFor(SchedulingRoutes.manageBooking(it), leaving = entry.destination.id) },
                     )
                 }
                 composable(
@@ -5017,6 +5025,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         manageToken = entry.arguments?.getString(SchedulingRoutes.ARG_MANAGE_TOKEN).orEmpty(),
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
+                        onBookAgain = { navController.leaveFor(SchedulingRoutes.publicBooking(it), leaving = entry.destination.id) },
                     )
                 }
                 composable(SchedulingRoutes.MY_BOOKINGS) {
