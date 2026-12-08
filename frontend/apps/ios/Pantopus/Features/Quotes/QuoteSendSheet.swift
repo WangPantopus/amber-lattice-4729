@@ -32,7 +32,7 @@ struct QuoteSendSheet: View {
                     }
                 }
         }
-        .interactiveDismissDisabled(viewModel.isSending)
+        .interactiveDismissDisabled(viewModel.isSending || viewModel.isWritten)
         .presentationDragIndicator(.visible)
         .accessibilityIdentifier("quoteSheet")
         .task { await viewModel.load() }

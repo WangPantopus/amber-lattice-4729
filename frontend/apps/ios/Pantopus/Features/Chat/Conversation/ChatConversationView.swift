@@ -2260,8 +2260,12 @@ extension ChatConversationView {
         guard let newLast, !viewModel.isViewingEarlierHistory else { return }
         let isNewRow = oldLast?.id != newLast.id
         let isOwnSend: Bool = {
-            guard isNewRow, case let .bubble(bubble) = newLast else { return false }
-            return bubble.side == .outgoing
+            guard isNewRow else { return false }
+            switch newLast {
+            case let .bubble(bubble): return bubble.side == .outgoing
+            case let .quoteCard(quote): return quote.side == .outgoing
+            default: return false
+            }
         }()
         guard isAtBottom || isOwnSend else { return }
         viewModel.isReadingLatest = true

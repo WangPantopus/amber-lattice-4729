@@ -84,7 +84,7 @@ struct BusinessReviewSheet: View {
                 }
             }
         }
-        .interactiveDismissDisabled(model.isPosting)
+        .interactiveDismissDisabled(model.isPosting || !model.comment.isEmpty)
         .presentationDragIndicator(.visible)
         .accessibilityIdentifier("reviewSheet")
     }

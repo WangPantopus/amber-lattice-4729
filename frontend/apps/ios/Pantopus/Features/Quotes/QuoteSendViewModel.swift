@@ -124,6 +124,11 @@ final class QuoteSendViewModel: Identifiable {
         replacing != nil
     }
 
+    /// Something is written: a stray swipe doesn't lose it, only Cancel does.
+    var isWritten: Bool {
+        phase == .ready && (!extras.isEmpty || lines.contains { !$0.isBlank })
+    }
+
     // MARK: - Opening
 
     func load() async {
