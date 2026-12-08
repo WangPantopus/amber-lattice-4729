@@ -6,13 +6,14 @@
 
 import type { Metadata } from "next";
 import type { PublicBookingPage } from "@pantopus/types";
-import { fetchPublicBooking, fetchPublicEventType } from "@/lib/publicShare";
+import { fetchPublicBooking, fetchPublicEventType, readFailed } from "@/lib/publicShare";
 import {
   PausedView,
   UnavailableView,
   pillarForOwner,
 } from "@/components/scheduling";
 import { ConfirmFlow } from "@/components/scheduling/public/confirm";
+import PublicErrorState from "@/components/scheduling/public/discovery/PublicErrorState";
 import { priceMode } from "@/components/scheduling/public/confirm/confirmUtils";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import type { PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm";
@@ -60,14 +61,7 @@ export default async function ConfirmPage({
   const data = result.data as PublicBookingPage | null;
 
   if (!data) {
-    if (result.status >= 500) {
-      return (
-        <UnavailableView
-          title="Something went wrong"
-          message="We couldn't load this booking page. Please try again."
-        />
-      );
-    }
+    if (readFailed(result.status)) return <PublicErrorState />;
     return (
       <UnavailableView
         title="This link isn't available"

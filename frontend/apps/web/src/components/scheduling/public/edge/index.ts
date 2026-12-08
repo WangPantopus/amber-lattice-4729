@@ -1,13 +1,12 @@
 // W7 — Invitee edge & customer. Component barrel. Owned by W7; consumes the
 // frozen W0 shared kit (SlotPicker, SlotConflictAlternatives, state views,
 // AddToCalendar, CancellationPolicy, BookingStatusPill, decodeError, pillars)
-// + public-share/OpenInAppButton. Not part of the W0 shared kit.
+// Not part of the W0 shared kit.
 
 export { default as ConflictView } from "./ConflictView"; // D5
 export { default as StateRouter } from "./StateRouter"; // D7
 export type { ManageState } from "./StateRouter";
 export { default as AddToCalendarPanel } from "./AddToCalendarPanel"; // D8
-export { default as OpenInAppHandoff } from "./OpenInAppHandoff"; // D9
 export {
   default as CutoffPolicyBlocked,
   PolicyCard,
