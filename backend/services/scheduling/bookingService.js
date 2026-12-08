@@ -68,9 +68,13 @@ function eventTypeFor(booking, eventType) {
   return { ...eventType, default_duration: minutes, durations: [minutes] };
 }
 
-/** Load a booking plus its event type + page (for notifications / policy). */
-async function getBookingContext(bookingId) {
-  const { data: booking } = await supabaseAdmin.from('Booking').select('*').eq('id', bookingId).maybeSingle();
+/**
+ * Load a booking plus its event type + page (for notifications / policy).
+ * @param {{ strict?: boolean }} [options]  strict: throws when it can't be read, where null would say there is none
+ */
+async function getBookingContext(bookingId, { strict = false } = {}) {
+  const { data: booking, error } = await supabaseAdmin.from('Booking').select('*').eq('id', bookingId).maybeSingle();
+  if (error && strict) throw error;
   if (!booking) return null;
   const [eventType, page] = await Promise.all([getEventTypeById(booking.event_type_id), getPageById(booking.page_id)]);
   return { booking, eventType, page };
@@ -785,10 +789,10 @@ async function chargeAndConfirm(ctx, actorUserId = null) {
  * The guest's payment sheet closed, or Stripe says their card was approved: a business's booking is charged and
  * confirmed at once. One the business approves itself keeps the card held, and the business hears of it now. A
  * person's and a home's booking wait for their host as before; this only says whether they are paid.
- * @returns {Promise<{ paid: boolean, booking: Object }|null>} null when the booking has no payment
+ * @returns {Promise<{ paid: boolean, booking: Object }|null>} null when the booking has no payment, or is gone: not paid
  */
 async function settlePaidBooking(bookingId) {
-  const ctx = await getBookingContext(bookingId);
+  const ctx = await getBookingContext(bookingId, { strict: true });
   if (!ctx || !ctx.booking.payment_id) return null;
   const { booking } = ctx;
   // Already confirmed, or closed: nothing is taken or given back by asking.
@@ -808,17 +812,25 @@ async function claimNotice(bookingId, kind) {
   return !error;
 }
 
+/** True when the business was told of the request: the card was held then, and has lapsed since. */
+async function wasRequested(bookingId) {
+  const { data, error } = await supabaseAdmin.from('BookingReminderLog').select('id').eq('booking_id', bookingId).eq('kind', 'request_notice').maybeSingle();
+  if (error) throw error;
+  return Boolean(data);
+}
+
 // A checkout left open holds its time this long.
 const CHECKOUT_HOLD_MS = 30 * 60 * 1000;
 
 /**
  * A business's bookings whose checkout nobody finished, run every few minutes: Stripe is asked first (an app that
  * closed, a webhook that never came), and one still unpaid after half an hour gives its time back, quietly: the
- * business never heard of it. Answers how many were let go.
+ * business never heard of it. One whose time has come (booked minutes before) is let go too, unless a card is held for
+ * it. Answers how many were let go.
  */
 async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100 } = {}) {
-  const { data, error } = await supabaseAdmin.from('Booking').select('id, created_at').eq('owner_type', 'business').eq('status', 'pending')
-    .not('payment_id', 'is', null).gte('start_at', new Date().toISOString())
+  const { data, error } = await supabaseAdmin.from('Booking').select('id, created_at, start_at, payment_id').eq('owner_type', 'business').eq('status', 'pending')
+    .not('payment_id', 'is', null).gte('start_at', new Date(Date.now() - DAY_MS).toISOString())
     .lte('created_at', new Date(Date.now() - olderThanMs).toISOString()).order('start_at').limit(limit);
   if (error) {
     logger.warn('[bookingService] unpaid sweep unread', { error: error.message });
@@ -827,10 +839,14 @@ async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100 } 
   let released = 0;
   for (const row of data || []) {
     try {
-      const settled = await settlePaidBooking(row.id);
-      if (!settled || settled.paid || settled.booking.status !== 'pending') continue;
+      if (Date.parse(row.start_at) <= Date.now()) {
+        if (await payments.isHeldOrPaid(row.payment_id, { ask: true })) continue;
+      } else {
+        const settled = await settlePaidBooking(row.id);
+        if (!settled || settled.paid || settled.booking.status !== 'pending') continue;
+      }
       if (Date.now() - Date.parse(row.created_at) < CHECKOUT_HOLD_MS) continue;
-      await cancelBooking(row.id, null, 'Payment was not completed in time.', 'system', { quiet: true });
+      await cancelBooking(row.id, null, 'Payment was not completed in time.', 'system', { quiet: !(await wasRequested(row.id)) });
       released += 1;
     } catch (err) {
       if (err.code !== 'BAD_STATE') logger.warn('[bookingService] unpaid sweep item failed', { bookingId: row.id, error: err.message });

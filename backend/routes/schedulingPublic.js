@@ -628,7 +628,7 @@ router.post('/booking/:token/confirm-payment', previewLimiter, asyncHandler(asyn
     return res.status(503).json({ error: 'PAYMENT_CHECK_FAILED', message: "We couldn't confirm this payment yet. Please try again in a moment." });
   }
   const booking = { id: ctx.booking.id, status: (settled ? settled.booking : ctx.booking).status };
-  if (settled && !settled.paid) {
+  if (settled ? !settled.paid : ctx.booking.owner_type === 'business') {
     const open = ['pending', 'confirmed'].includes(booking.status);
     return res.status(409).json({ error: open ? 'PAYMENT_NOT_COMPLETE' : 'BOOKING_CLOSED', booking,
       message: open ? "This payment hasn't gone through yet." : 'This booking was cancelled.' });
