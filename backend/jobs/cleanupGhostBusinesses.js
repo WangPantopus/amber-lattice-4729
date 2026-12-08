@@ -9,7 +9,7 @@
  * Ghost criteria (all must be true):
  *   1. Created more than 48 hours ago
  *   2. Never published (is_published = false)
- *   3. No locations attached
+ *   3. No locations attached, and no area served (a business that goes to its customers has no address)
  *   4. No catalog items
  *   5. Profile completeness <= 10
  *
@@ -35,6 +35,7 @@ async function cleanupGhostBusinesses() {
     .select('business_user_id, profile_completeness, created_at')
     .eq('is_published', false)
     .lte('profile_completeness', MAX_COMPLETENESS)
+    .or('service_area.is.null,service_area.eq."{}"')
     .lte('created_at', cutoff)
     .limit(BATCH_SIZE);
 

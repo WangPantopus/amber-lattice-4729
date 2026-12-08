@@ -100,12 +100,12 @@ struct MomentsViewerHeader: View {
             VStack(alignment: .leading, spacing: 1) {
                 opensAuthor(id: "moments.viewer.name") {
                     HStack(spacing: 5) {
-                        Text(isMine ? "Your Moment" : author?.name ?? "")
+                        Text(author?.kind == .business ? author?.name ?? "" : (isMine ? "Your Moment" : author?.name ?? ""))
                             .font(.system(size: 15, weight: .semibold))
                             .lineLimit(1)
-                        if author?.verified == true, !isMine {
+                        if author?.verified == true, !isMine || author?.kind == .business {
                             MomentVerifiedCheck(size: 14, border: 0)
-                                .accessibilityLabel("Verified resident")
+                                .accessibilityLabel(author?.kind == .business ? "Verified business" : "Verified resident")
                                 .accessibilityHidden(false)
                         }
                     }

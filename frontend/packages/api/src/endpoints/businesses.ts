@@ -1230,8 +1230,26 @@ export const createBusinessPost = (businessId: string, data: {
 export const getBusinessPosts = (businessId: string, params?: { page?: number; page_size?: number }) =>
   get<{ posts: any[]; pagination: any }>(`/api/businesses/${businessId}/posts`, params);
 
+export interface MatchedPostsResponse {
+  weekly_replies?: {
+    used: number;
+    limit: number;
+    remaining: number;
+    resets_at: string | null;
+  };
+  can_reply_as_business?: boolean;
+  verification_required?: boolean;
+  attachment_choices?: {
+    catalog_items: { id: string; name: string; kind: string; price_cents: number | null; label: string }[];
+    plans: { plan_id: string; title: string; event_date: string | null }[];
+    booking_links: { event_type_id: string; name: string; default_duration: number; price_cents: number }[];
+  } | null;
+  posts: any[];
+  pagination: any;
+}
+
 export const getMatchedPosts = (businessId: string, params?: { page?: number; page_size?: number }) =>
-  get<{ posts: any[]; pagination: any }>(`/api/businesses/${businessId}/matched-posts`, params);
+  get<MatchedPostsResponse>(`/api/businesses/${businessId}/matched-posts`, params);
 
 // ---- Business Stripe Connect ----
 

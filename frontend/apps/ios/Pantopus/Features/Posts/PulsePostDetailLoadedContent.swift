@@ -51,6 +51,8 @@ public struct PulsePostDetailLoadedContent: View {
     private let aboveComposer: AnyView?
     /// A made-up name tapped: its id, and whether it was the post's (true) or a reply's.
     private let onOpenPenName: @MainActor (String, Bool) -> Void
+    /// The action chip on a business's reply.
+    private let onBusinessAction: (@MainActor (PostCommentRow, PostCommentBusinessAttachmentDTO) -> Void)?
 
     public init(
         detail: PulsePostDetailContent,
@@ -81,9 +83,11 @@ public struct PulsePostDetailLoadedContent: View {
         onAsk: (@MainActor () -> Void)? = nil,
         onOpenQuotedPost: (@MainActor (String) -> Void)? = nil,
         onOpenPenName: @escaping @MainActor (String, Bool) -> Void = { _, _ in },
+        onBusinessAction: (@MainActor (PostCommentRow, PostCommentBusinessAttachmentDTO) -> Void)? = nil,
         aboveComposer: AnyView? = nil
     ) {
         self.aboveComposer = aboveComposer
+        self.onBusinessAction = onBusinessAction
         self.onOpenPenName = onOpenPenName
         self.detail = detail
         self.commentsState = commentsState
@@ -272,7 +276,9 @@ public struct PulsePostDetailLoadedContent: View {
                     repliesClosedNote: detail.post.isRemovedByModerator ? "Replies are off for this post." : nil,
                     composerPrompt: story == nil ? nil : "What do you think? People around here can read your reply…",
                     aboveComposer: aboveComposer,
-                    onCommentPenNameTap: replyPenNameTap
+                    onCommentPenNameTap: replyPenNameTap,
+                    onCommentBusinessTap: onOpenBusiness,
+                    onCommentActionTap: onBusinessAction
                 ) { userId in
                     onOpenProfile(userId)
                 }

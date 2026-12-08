@@ -16,6 +16,7 @@ import SwiftUI
 @MainActor
 public struct BusinessInboxView: View {
     @State private var viewModel: BusinessInboxViewModel
+    @State private var replyTarget: BusinessInboxMention?
 
     private let onBack: @MainActor () -> Void
     /// Opens a chat room (`roomId`, counterpart display name, handle).
@@ -68,6 +69,11 @@ public struct BusinessInboxView: View {
         .refreshesOnStoreChange(affects: { $0.names(topic: ScreenTopic.chats, kind: .messagesList) }, perform: {
             viewModel.invalidateMessages()
         })
+        .sheet(item: $replyTarget) { mention in
+            BusinessInboxReplySheet(viewModel: viewModel, mention: mention)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
     }
 
     private var headerTitle: String {
@@ -152,10 +158,9 @@ public struct BusinessInboxView: View {
         case let .loadedMentions(mentions):
             ScrollView {
                 LazyVStack(spacing: Spacing.s2) {
+                    mentionsHeaderBanner
                     ForEach(mentions) { mention in
-                        BusinessInboxMentionCard(mention: mention) {
-                            onOpenPost(mention.id)
-                        }
+                        mentionRow(mention)
                     }
                 }
                 .padding(Spacing.s4)
@@ -163,6 +168,9 @@ public struct BusinessInboxView: View {
             .refreshable { await viewModel.refresh() }
             .accessibilityIdentifier("businessInbox.mentionsList")
         case .empty:
+            if viewModel.section == .mentions, viewModel.verificationRequired {
+                mentionsHeaderBanner.padding([.horizontal, .top], Spacing.s4)
+            }
             emptyLayout
         case let .error(message):
             EmptyState(
@@ -214,6 +222,45 @@ public struct BusinessInboxView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityIdentifier("businessInbox.empty")
+        }
+    }
+
+    @ViewBuilder
+    private func mentionRow(_ mention: BusinessInboxMention) -> some View {
+        if mention.canReply {
+            BusinessInboxMentionCard(mention: mention, onOpen: { onOpenPost(mention.id) }, onReply: { replyTarget = mention })
+        } else {
+            BusinessInboxMentionCard(mention: mention) { onOpenPost(mention.id) }
+        }
+    }
+
+    @ViewBuilder private var mentionsHeaderBanner: some View {
+        if viewModel.verificationRequired {
+            HStack(spacing: Spacing.s2) {
+                Icon(.shieldAlert, size: 15, color: Theme.Color.warning)
+                Text("Verify your business to reply in Pulse. Start in Legal & verification.")
+                    .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.Color.warning)
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.warningBg))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("businessInbox.verifyPrompt")
+        } else if let quota = viewModel.weeklyReplies {
+            HStack(spacing: Spacing.s2) {
+                Icon(.checkCircle, size: 14, color: Theme.Color.business)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(quota.remaining) of \(quota.limit) replies to matched posts left this week")
+                        .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.Color.business)
+                    Text("Posts that mention or tag your business don't count.")
+                        .font(.system(size: 11.5)).foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.businessBg))
+            .accessibilityIdentifier("businessInbox.weeklyQuota")
         }
     }
 }
@@ -298,47 +345,79 @@ struct BusinessInboxRoomCard: View {
 struct BusinessInboxMentionCard: View {
     let mention: BusinessInboxMention
     let onOpen: @MainActor () -> Void
+    var onReply: (@MainActor () -> Void)?
 
     var body: some View {
-        Button { onOpen() } label: {
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                ZStack {
-                    Circle().fill(Theme.Color.businessBg).frame(width: 44, height: 44)
-                    Icon(.fileText, size: 18, color: Theme.Color.business)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: Spacing.s2) {
-                        Text(mention.authorName)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
-                        Spacer(minLength: Spacing.s1)
-                        if !mention.timeAgo.isEmpty {
-                            Text(mention.timeAgo)
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Button { onOpen() } label: {
+                HStack(alignment: .top, spacing: Spacing.s3) {
+                    ZStack {
+                        Circle().fill(Theme.Color.businessBg).frame(width: 44, height: 44)
+                        Icon(.fileText, size: 18, color: Theme.Color.business)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: Spacing.s2) {
+                            Text(mention.authorName)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.Color.appText)
+                                .lineLimit(1)
+                            if let basis = mention.basisLabel {
+                                Text(basis)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(Theme.Color.business)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Theme.Color.businessBg))
+                            }
+                            Spacer(minLength: Spacing.s1)
+                            if !mention.timeAgo.isEmpty {
+                                Text(mention.timeAgo)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.Color.appTextMuted)
+                            }
+                        }
+                        if !mention.body.isEmpty {
+                            Text(mention.body)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .lineLimit(3)
+                        }
+                        if !mention.engagement.isEmpty {
+                            Text(mention.engagement)
                                 .font(.system(size: 11))
                                 .foregroundStyle(Theme.Color.appTextMuted)
+                                .padding(.top, Spacing.s1)
                         }
                     }
-                    if !mention.body.isEmpty {
-                        Text(mention.body)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(2)
-                    }
-                    if !mention.engagement.isEmpty {
-                        Text(mention.engagement)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.Color.appTextMuted)
-                            .padding(.top, Spacing.s1)
-                    }
+                    Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
+                        .padding(.top, Spacing.s1)
                 }
-                Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
-                    .padding(.top, Spacing.s1)
+                .contentShape(Rectangle())
             }
-            .padding(14)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            if mention.alreadyReplied {
+                Text("Replied as business")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.business)
+                    .padding(.leading, 56)
+            } else if let onReply {
+                Button(action: onReply) {
+                    HStack(spacing: 5) {
+                        Icon(.messageSquare, size: 12, color: .white)
+                        Text("Reply as business")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(Capsule().fill(Theme.Color.businessSolid))
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 56)
+                .accessibilityIdentifier("businessInbox.mention.reply.\(mention.id)")
+            }
         }
-        .buttonStyle(.plain)
+        .padding(14)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(
