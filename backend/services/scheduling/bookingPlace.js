@@ -166,11 +166,15 @@ async function whereTextFor(booking, eventType, viewerId) {
   return bookingWhere(booking, eventType, await placesFor([booking]), isCustomer(booking, viewerId) ? 'customer' : 'anyone');
 }
 
+/** What a booking is called: a visit booked from a quote by that quote's title, kept on it; any other by its service. */
+const serviceNameOf = (booking, eventType) => booking.policy_snapshot?.title || eventType?.name || null;
+
 /**
- * A list of bookings, each of a business's with `where_text`; for customers also what it is and who with. One round of
- * reads, however many. Never throws: what couldn't be read is null. For the team, pass the bookings forTeam answered.
+ * A list of bookings, each of a business's with what it is and where (`service_name`, `where_text`); for customers also
+ * who with. One round of reads, however many. Never throws: what couldn't be read is null. For the team, pass the bookings
+ * forTeam answered.
  * @param {{ viewer: 'business'|'customer', viewerId?: string }} who
- * @returns {Promise<Map<string, { where_text: string|null, service_name?: string|null, with_name?: string|null }>>}
+ * @returns {Promise<Map<string, { service_name: string|null, where_text: string|null, with_name?: string|null }>>}
  */
 async function describeBookings(bookings, { viewer, viewerId }) {
   const rows = (bookings || []).filter((b) => b.owner_type === 'business');
@@ -186,8 +190,9 @@ async function describeBookings(bookings, { viewer, viewerId }) {
     const type = typeOf.get(b.event_type_id);
     const who = !asCustomer ? 'business' : isCustomer(b, viewerId) ? 'customer' : 'anyone';
     return [b.id, {
+      service_name: serviceNameOf(b, type),
       where_text: bookingWhere(b, type, places, who),
-      ...(asCustomer ? { service_name: type?.name || null, with_name: nameOf.get(b.owner_id) || null } : {}),
+      ...(asCustomer ? { with_name: nameOf.get(b.owner_id) || null } : {}),
     }];
   }));
 }
@@ -236,5 +241,5 @@ async function whereChoices(businessId, locationId) {
 
 module.exports = {
   MODE_OF_WHERE, whereOf, customerAddress, withoutAddress, forTeam, forgetAddresses, placesFor, eventTypeWhere, bookingWhere, whereTextFor,
-  describeBookings, placeForGuest, placeForHost, whereChoices,
+  serviceNameOf, describeBookings, placeForGuest, placeForHost, whereChoices,
 };

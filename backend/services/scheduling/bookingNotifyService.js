@@ -13,7 +13,7 @@ const emailService = require('../emailService');
 const { buildIcs } = require('./icsService');
 const { isEmailSuppressed, schedulingOn } = require('./schedulingShared');
 const notifyPrefs = require('./schedulingNotifyPrefs');
-const { placeForGuest, placeForHost } = require('./bookingPlace');
+const { placeForGuest, placeForHost, serviceNameOf } = require('./bookingPlace');
 const { getBusinessMemberIdsByRole } = require('../../utils/businessPermissions');
 const { loadChatPeople } = require('../chatPeople');
 const { isInternalBusinessEmail } = require('../businessClaim/internalEmail');
@@ -137,7 +137,7 @@ async function buildBookingIcs({ booking, eventType, method, organizer, location
     uid: booking.id,
     start: booking.start_at,
     end: booking.end_at,
-    summary: eventType ? eventType.name : 'Appointment',
+    summary: serviceNameOf(booking, eventType) || 'Appointment',
     description: eventType ? eventType.description || '' : '',
     location: location || '',
     organizerEmail: organizer ? organizer.email : undefined,
@@ -214,7 +214,7 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken,
   try {
     const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
     const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
-    const eventName = (eventType && eventType.name) || 'Appointment';
+    const eventName = serviceNameOf(booking, eventType) || 'Appointment';
     const manageUrl = manageToken ? `${APP_URL}/booking/${manageToken}` : null;
 
     // Copy keyed by transition.
@@ -402,7 +402,7 @@ async function notifyReminderUser(userId, booking, kind, notice) {
 }
 
 async function sendBookingReminder({ booking, eventType, page, kind, offsetMinutes }) {
-  const eventName = (eventType && eventType.name) || 'Appointment';
+  const eventName = serviceNameOf(booking, eventType) || 'Appointment';
   const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
   const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
   const label = Number.isFinite(offsetMinutes) ? formatLead(offsetMinutes) : (kind === 'reminder_1h' ? 'in about an hour' : 'tomorrow');

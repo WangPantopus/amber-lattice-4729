@@ -8,7 +8,8 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { businessTimeZone, payerShortName, personNames } = require('../businessMoney/shared');
+const { businessTimeZone, payerShortName } = require('../businessMoney/shared');
+const { loadChatPeople } = require('../chatPeople');
 const { uuidFrom } = require('../businessMoney/invoicePayments');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const availability = require('./availabilityService');
@@ -107,7 +108,9 @@ async function bookQuoteVisit(quote) {
     if (before) return before;
     if (startMs <= Date.now()) return { booked: false, reason: 'past' };
 
-    const [types, names, zone] = await Promise.all([visitTypes(quote), personNames([quote.customer_user_id]), businessTimeZone(quote.business_user_id)]);
+    // The customer goes by the name the business knows from the chat the quote is in.
+    const [types, people, zone] = await Promise.all([visitTypes(quote), loadChatPeople([quote.customer_user_id]), businessTimeZone(quote.business_user_id)]);
+    const title = String(quote.title || '').trim().slice(0, 200);
     const end = new Date(startMs + (quote.duration_min || types[0].default_duration || DEFAULT_MINUTES) * 60 * 1000).toISOString();
     // Whoever does the service and is free then; the business picked the time, so its hours don't come into it.
     const [hosts, place] = await Promise.all([availability.businessHosts(quote.business_user_id, types[0]), visitPlace(quote, types)]);
@@ -120,18 +123,18 @@ async function bookQuoteVisit(quote) {
           page_id: eventType.page_id,
           host_user_id: hostId,
           invitee_user_id: quote.customer_user_id,
-          invitee_name: names.get(String(quote.customer_user_id))?.first || null,
+          invitee_name: people.get(String(quote.customer_user_id))?.displayName || null,
           invitee_timezone: zone,
           start_at: new Date(startMs).toISOString(),
           end_at: end,
           status: 'confirmed',
           ...place,
-          policy_snapshot: { quote_id: quote.id }, // its money is the quote's
+          policy_snapshot: { quote_id: quote.id, ...(title ? { title } : {}) }, // its money is the quote's, and so is what it's called
           created_via: 'manual',
           created_by: quote.created_by_user_id || null,
         }).select('*').single();
         if (!error) {
-          await notify.notifyBookingEvent({ booking, eventType: { ...eventType, name: quote.title || eventType.name }, kind: 'confirmed' });
+          await notify.notifyBookingEvent({ booking, eventType, kind: 'confirmed' });
           return { booked: true, booking_id: id };
         }
         if (error.code === '23505') return (await already()) || { booked: false, reason: 'unavailable' };
