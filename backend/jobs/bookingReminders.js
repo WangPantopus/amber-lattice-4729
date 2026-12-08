@@ -8,6 +8,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const notify = require('../services/scheduling/bookingNotifyService');
+const bookingService = require('../services/scheduling/bookingService');
 const notifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const { skipForLaunchCut } = require('../utils/featureFlags');
 
@@ -60,6 +61,8 @@ async function completePastBookings(nowMs) {
 async function runBookingReminders() {
   const now = Date.now();
   await completePastBookings(now);
+  const released = await bookingService.sweepUnpaidBookings();
+  if (released) logger.info('[bookingReminders] unpaid business checkouts let go', { count: released });
   // Launch cut #5 (Public scheduling): booking reminders are off for the first
   // launch; the engine's completion sweep above keeps running.
   if (skipForLaunchCut('public_scheduling', 'bookingReminders')) return;

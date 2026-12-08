@@ -29,6 +29,8 @@ const availabilityService = require('../services/scheduling/availabilityService'
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { buildIcs } = require('../services/scheduling/icsService');
+const { moneyFor } = require('../services/scheduling/bookingMoney');
+const { money: moneyText } = require('../services/businessMoney/shared');
 const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 
@@ -114,7 +116,20 @@ function publicEventTypeView(et) {
     cancellation_window_min: et.cancellation_window_min,
     reschedule_cutoff_min: et.reschedule_cutoff_min,
     requires_approval: et.requires_approval,
-    ...(et.owner_type === 'business' && schedulingOn() ? { pay_text: payments.payText(et) } : {}),
+    ...(et.owner_type === 'business' && schedulingOn() ? payTerms(et) : {}),
+  };
+}
+
+/** What a business's customer pays when they book and after, worked out here and drawn as it is. */
+function payTerms(et) {
+  const now = payments.chargeNowCents(et);
+  const later = now ? et.price_cents - now : 0;
+  return {
+    pay_now_cents: now || null,
+    pay_now_text: now ? moneyText(now) : null,
+    balance_cents: later || null,
+    balance_text: later ? moneyText(later) : null,
+    pay_text: payments.payText(et),
   };
 }
 
@@ -136,7 +151,7 @@ function bookingActionState(booking, eventType, paymentAmountTotal) {
     free_cancel_until: new Date(payments.freeCancelUntilMs(policy, startMs)).toISOString(),
   };
   if (paymentAmountTotal != null) {
-    state.refund_estimate_cents = payments.computeRefundCents({ policy, amountTotal: paymentAmountTotal, startAtMs: startMs, nowMs: now });
+    state.refund_estimate_cents = payments.cancelRefundCents(booking, paymentAmountTotal, now);
   }
   return state;
 }
@@ -431,6 +446,7 @@ router.get('/booking/:token', previewLimiter, asyncHandler(async (req, res) => {
     actions: bookingActionState(booking, eventType, payment ? payment.amount_total : null),
     cancellation_payment: await payments.cancellationPayment(booking),
     payment,
+    ...(booking.owner_type === 'business' && schedulingOn() ? { money: (await moneyFor([booking], 'customer')).get(booking.id) || null } : {}),
     eventType: eventType ? publicEventTypeView(eventType) : null,
     page: page ? { ...publicPageView(page), cancellation_policy: page.cancellation_policy || null } : null,
   });
@@ -445,7 +461,7 @@ router.get('/booking/:token/available-slots', previewLimiter, asyncHandler(async
   const slots = await availabilityService.computeSlots({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    eventType,
+    eventType: bookingService.eventTypeFor(booking, eventType),
     from: req.query.from,
     to: req.query.to,
     viewerTimezone: req.query.tz || booking.invitee_timezone,
@@ -474,6 +490,27 @@ router.get('/booking/:token/ics', previewLimiter, asyncHandler(async (req, res) 
   res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="invite.ics"');
   res.send(ics);
+}));
+
+// The guest's payment sheet closed: only Stripe says whether it was paid. A business's booking is charged and confirmed
+// here (or by the webhook, or the sweep, whichever is first); asking again is harmless.
+router.post('/booking/:token/confirm-payment', previewLimiter, asyncHandler(async (req, res) => {
+  const ctx = await loadByManageToken(req.params.token);
+  if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
+  let settled;
+  try {
+    settled = await bookingService.settlePaidBooking(ctx.booking.id);
+  } catch (err) {
+    logger.warn('[schedulingPublic] payment check failed', { bookingId: ctx.booking.id, error: err.message });
+    return res.status(503).json({ error: 'PAYMENT_CHECK_FAILED', message: "We couldn't confirm this payment yet. Please try again in a moment." });
+  }
+  const booking = { id: ctx.booking.id, status: (settled ? settled.booking : ctx.booking).status };
+  if (settled && !settled.paid) {
+    const open = ['pending', 'confirmed'].includes(booking.status);
+    return res.status(409).json({ error: open ? 'PAYMENT_NOT_COMPLETE' : 'BOOKING_CLOSED', booking,
+      message: open ? "This payment hasn't gone through yet." : 'This booking was cancelled.' });
+  }
+  res.json({ booking, paid: true });
 }));
 
 const tokenRescheduleSchema = Joi.object({ start_at: Joi.string().isoDate().required() });

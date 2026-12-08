@@ -19,10 +19,30 @@ function isPriced(eventType) {
   return !!(eventType && eventType.price_cents && eventType.price_cents > 0 && eventType.pay_when !== 'visit');
 }
 
-/** What the customer reads about paying for it; null when there is nothing to pay. */
-function payText(eventType) {
-  if (isPriced(eventType)) return `${require('../businessMoney/shared').money(eventType.price_cents)} when you book`;
-  return eventType.pay_when === 'visit' ? 'Pay after the visit' : null;
+// The least a card can be charged (invoicePayments.MIN_CARD_CENTS): a deposit, and what it leaves, are each at least this.
+const MIN_CARD_CENTS = 50;
+
+/**
+ * What is charged when it is booked: a business's deposit when it takes one, otherwise the whole price. The rest of a
+ * deposit's price is billed after the visit (bookingMoney.js). A person's event type always charges its price.
+ */
+function chargeNowCents(eventType) {
+  if (!isPriced(eventType)) return 0;
+  const deposit = eventType.owner_type === 'business' ? eventType.deposit_cents || 0 : 0;
+  return deposit >= MIN_CARD_CENTS && eventType.price_cents - deposit >= MIN_CARD_CENTS ? deposit : eventType.price_cents;
+}
+
+/** What is said about paying for it, to the customer or (`forBusiness`) the business; null when nothing is to pay. */
+function payText(eventType, { forBusiness = false } = {}) {
+  const { money } = require('../businessMoney/shared');
+  const now = chargeNowCents(eventType);
+  if (!now) {
+    if (eventType.pay_when !== 'visit') return null;
+    return forBusiness ? 'They pay you after the visit' : 'Pay after the visit';
+  }
+  const later = eventType.price_cents - now;
+  if (later > 0) return forBusiness ? `${money(now)} when they book, ${money(later)} after` : `${money(now)} deposit now, ${money(later)} after`;
+  return `${money(now)} when ${forBusiness ? 'they' : 'you'} book`;
 }
 
 /** The user who gets paid for a booking (business/owner; falls back to the assigned host). */
@@ -84,13 +104,13 @@ async function createPaymentForBooking({ booking, eventType }) {
     payerId,
     payeeId,
     gigId: null,
-    amount: eventType.price_cents,
+    amount: chargeNowCents(eventType),
     currency: eventType.currency || 'USD',
     homeId: null,
     feeRateSubjectId: businessId || payeeId,
     metadata: { kind: 'booking', booking_id: booking.id, event_type_id: booking.event_type_id,
       ...(businessId ? { business_user_id: businessId, way_in: bookingWayIn(booking) } : {}) },
-    description: `Pantopus booking — ${eventType.name || 'Appointment'}`,
+    description: `Pantopus booking${chargeNowCents(eventType) < eventType.price_cents ? ' deposit' : ''} — ${eventType.name || 'Appointment'}`,
     sale,
     paymentType: 'booking_payment',
   });
@@ -152,6 +172,31 @@ function freeCancelUntilMs(policy, startAtMs) {
   return Number.isFinite(kept) ? Math.min(startAtMs - freeWindowMs, kept) : startAtMs - freeWindowMs;
 }
 
+/** Where the business pays the card fee, its share is fixed once the charge reports it. Never fails the booking. */
+async function settleCardFee(paymentId) {
+  await stripeService.settleCardFeeShare(paymentId).catch((err) => logger.warn('[schedulingPaymentsService] card fee later', { paymentId, error: err.message }));
+}
+
+/**
+ * True once the guest's card is held for the booking, or charged. `ask`: Stripe is asked when the row doesn't know yet.
+ * Of several asking at once only one saves the answer; the others read it.
+ */
+async function isHeldOrPaid(paymentId, { ask = false } = {}) {
+  const { PAID_STATES } = require('../businessMoney/invoicePayments');
+  const known = async () => {
+    const { data, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
+    if (error) throw error;
+    return ['authorized', 'capture_pending'].includes(data?.payment_status) || PAID_STATES.has(data?.payment_status);
+  };
+  if (!ask) return known();
+  try {
+    await stripeService.syncPaymentAuthorizationStatus(paymentId);
+  } catch (err) {
+    if (!(await known())) throw err;
+  }
+  return known();
+}
+
 /** Refund amount (cents) for a cancellation/no-show, per the booking's frozen policy. */
 function computeRefundCents({ policy, amountTotal, startAtMs, nowMs, noShow }) {
   if (noShow) {
@@ -177,23 +222,25 @@ function computeRefundCents({ policy, amountTotal, startAtMs, nowMs, noShow }) {
  * Refund (or release) a booking's payment per policy. Safe to call for free bookings (no-op).
  * @returns {Promise<{ refunded: boolean, amount?: number }>}
  */
-async function refundForBooking({ booking, initiatedBy, reason = 'booking_cancelled', noShow = false }) {
+async function refundForBooking({ booking, initiatedBy, reason = 'booking_cancelled', noShow = false, inFull = false }) {
   if (!booking.payment_id) return { refunded: false };
   const { data: payment } = await supabaseAdmin
     .from('Payment')
-    .select('id, amount_total, payment_status')
+    .select('id, amount_total, refunded_amount, payment_status')
     .eq('id', booking.payment_id)
     .maybeSingle();
   if (!payment) return { refunded: false };
 
   const policy = booking.policy_snapshot || {};
-  const amount = computeRefundCents({
+  const owed = inFull ? payment.amount_total : computeRefundCents({
     policy,
     amountTotal: payment.amount_total,
     startAtMs: Date.parse(booking.start_at),
     nowMs: Date.now(),
     noShow,
   });
+  // Never more than was taken, and what was already given back counts.
+  const amount = Math.min(owed, payment.amount_total) - (payment.refunded_amount || 0);
   if (amount <= 0) {
     logger.info('[schedulingPaymentsService] policy yields no refund', { bookingId: booking.id });
     return { refunded: false, amount: 0 };
@@ -208,14 +255,22 @@ async function refundForBooking({ booking, initiatedBy, reason = 'booking_cancel
   }
 }
 
+/**
+ * The refund a cancel now gives: the policy's, except that a business's booking it hasn't accepted yet took nothing it
+ * can keep, so all of it goes back.
+ */
+function cancelRefundCents(booking, amountTotal, nowMs = Date.now()) {
+  if (booking.owner_type === 'business' && booking.status === 'pending') return amountTotal;
+  return computeRefundCents({ policy: booking.policy_snapshot || {}, amountTotal, startAtMs: Date.parse(booking.start_at), nowMs });
+}
+
 /** Cancel and reserve the existing refund together, before any provider effect. */
 async function cancelPaidBooking({ booking, initiatedBy, reason }) {
   const { data: payment, error } = await supabaseAdmin.from('Payment').select('*')
     .eq('id', booking.payment_id).maybeSingle();
   if (error || !payment) throw Object.assign(new Error('Payment details are unavailable. Your booking has not been cancelled. Please retry.'), { statusCode: 503, code: 'CANCEL_PAYMENT_UNAVAILABLE' });
   const decidedAt = new Date();
-  const policyAmount = computeRefundCents({ policy: booking.policy_snapshot || {}, amountTotal: payment.amount_total,
-    startAtMs: Date.parse(booking.start_at), nowMs: decidedAt.getTime() });
+  const policyAmount = cancelRefundCents(booking, payment.amount_total, decidedAt.getTime());
   const amount = Math.max(0, policyAmount - (payment.refunded_amount || 0));
   const { data, error: saveError } = await supabaseAdmin.rpc('cancel_booking_with_refund', {
     p_booking_id: booking.id, p_actor_id: initiatedBy || null, p_reason: reason || null,
@@ -280,14 +335,19 @@ async function cancellationPayment(booking, retry = false) {
 }
 
 module.exports = {
+  MIN_CARD_CENTS,
   isPriced,
+  chargeNowCents,
   payText,
   bookingWayIn,
   createPaymentForBooking,
   captureForBooking,
+  settleCardFee,
+  isHeldOrPaid,
   movePayout,
   refundForBooking,
   computeRefundCents,
+  cancelRefundCents,
   freeCancelUntilMs,
   cancelPaidBooking,
   cancellationPayment,
