@@ -124,7 +124,7 @@ private fun ServiceBookingForm(
     onFix: (String) -> Unit,
 ) {
     val editable = saved.canChange && !ui.saving
-    val cantSwitchOn = saved.blocked != null && !saved.on && saved.blocked.code !in ServiceBookingViewModel.PAGE_CODES
+    val cantSwitchOn = ui.cantSwitchOn
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
         MoneySwitchRow(
             title = "Allow online booking",

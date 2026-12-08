@@ -56,6 +56,17 @@ data class ServiceBookingUi(
 ) {
     /** The way to pay that is picked, saved or not, takes money that can go back. */
     val asksCancel: Boolean get() = payChoices.any { it.key == pay && it.asksCancel }
+
+    /**
+     * It is off and something this sheet can't mend stands in the way of switching it on. Missing opening hours aren't
+     * that while there is a team to pick from: someone with a schedule of their own mends them, and is picked once it's on.
+     */
+    val cantSwitchOn: Boolean
+        get() {
+            val block = saved?.takeUnless { it.on }?.blocked ?: return false
+            val staffMayMend = block.code == ServiceBookingViewModel.HOURS_NEEDED && team.size > 1
+            return block.code !in ServiceBookingViewModel.PAGE_CODES && !staffMayMend
+        }
 }
 
 /**
@@ -79,10 +90,14 @@ class ServiceBookingViewModel
 
         private var loadJob: Job? = null
 
+        /** A save or a reopening on its way: its answer is for the service it was sent for, and no other. */
+        private var changeJob: Job? = null
+
         fun open(
             itemId: String,
             serviceName: String,
         ) {
+            changeJob?.cancel()
             _ui.value = ServiceBookingUi(itemId = itemId, serviceName = serviceName, team = _ui.value.team)
             load()
         }
@@ -140,11 +155,15 @@ class ServiceBookingViewModel
                 choice.copy(available = false, whyNot = "Customers can't pay to book in the app yet.")
             }
 
-        /** Switched on for the first time, it starts as something customers can do. */
+        /**
+         * Switched on for the first time, it starts as something customers can do. One that is already on keeps the way
+         * to pay it was saved with, whatever this app can offer.
+         */
         fun setOn(on: Boolean) =
             _ui.update { ui ->
                 val choices = ui.payChoices.filter { it.available }
-                val usable = !on || choices.isEmpty() || choices.any { it.key == ui.pay }
+                val kept = ui.saved?.on == true && ui.pay == ui.saved.pay
+                val usable = !on || kept || choices.isEmpty() || choices.any { it.key == ui.pay }
                 ui.copy(on = on, pay = if (usable) ui.pay else choices.first().key, error = null)
             }
 
@@ -171,22 +190,23 @@ class ServiceBookingViewModel
             val code = ui.saved?.blocked?.code
             if (ui.saving || code == null) return
             _ui.update { it.copy(saving = true, error = null) }
-            viewModelScope.launch {
-                val opened =
-                    if (code == PAGE_PAUSED) {
-                        scheduling.updateBookingPage(SchedulingOwner.Business(businessId), UpdateBookingPageRequest(isPaused = false))
-                    } else {
-                        bookings.change(businessId, ui.itemId, ServiceBookingRequest(on = true))
+            changeJob =
+                viewModelScope.launch {
+                    val opened =
+                        if (code == PAGE_PAUSED) {
+                            scheduling.updateBookingPage(SchedulingOwner.Business(businessId), UpdateBookingPageRequest(isPaused = false))
+                        } else {
+                            bookings.change(businessId, ui.itemId, ServiceBookingRequest(on = true))
+                        }
+                    when (val now = (opened as? NetworkResult.Failure) ?: bookings.booking(businessId, ui.itemId)) {
+                        is NetworkResult.Success -> {
+                            _ui.update { it.copy(saving = false, saved = now.data) }
+                            onOpened()
+                        }
+                        is NetworkResult.Failure ->
+                            _ui.update { it.copy(saving = false, error = now.error.moneyMessage("Couldn't open bookings. Try again.")) }
                     }
-                when (val now = (opened as? NetworkResult.Failure) ?: bookings.booking(businessId, ui.itemId)) {
-                    is NetworkResult.Success -> {
-                        _ui.update { it.copy(saving = false, saved = now.data) }
-                        onOpened()
-                    }
-                    is NetworkResult.Failure ->
-                        _ui.update { it.copy(saving = false, error = now.error.moneyMessage("Couldn't open bookings. Try again.")) }
                 }
-            }
         }
 
         fun save(onSaved: (ServiceBookingDto) -> Unit) {
@@ -213,21 +233,25 @@ class ServiceBookingViewModel
                     ServiceBookingRequest(on = false)
                 }
             _ui.update { it.copy(saving = true, error = null) }
-            viewModelScope.launch {
-                when (val result = bookings.change(businessId, ui.itemId, request)) {
-                    is NetworkResult.Success -> {
-                        show(result.data)
-                        onSaved(result.data)
+            changeJob =
+                viewModelScope.launch {
+                    when (val result = bookings.change(businessId, ui.itemId, request)) {
+                        is NetworkResult.Success -> {
+                            show(result.data)
+                            onSaved(result.data)
+                        }
+                        is NetworkResult.Failure ->
+                            _ui.update { it.copy(saving = false, error = result.error.moneyMessage("Couldn't save. Try again.")) }
                     }
-                    is NetworkResult.Failure ->
-                        _ui.update { it.copy(saving = false, error = result.error.moneyMessage("Couldn't save. Try again.")) }
                 }
-            }
         }
 
         companion object {
             const val PAY_DEPOSIT = "deposit"
             const val PAGE_PAUSED = "PAGE_PAUSED"
+
+            /** No opening hours, and nobody picked for it has a schedule of their own. */
+            const val HOURS_NEEDED = "HOURS_NEEDED"
 
             /** The service is on, and only the page customers book on isn't: the switch still works. */
             val PAGE_CODES = setOf(PAGE_PAUSED, "PAGE_OFF")
