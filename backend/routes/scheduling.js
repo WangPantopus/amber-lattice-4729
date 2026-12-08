@@ -791,9 +791,11 @@ const manualBookingSchema = Joi.object({
   address: Joi.string().allow('', null), // the customer's, for a business's service done there
 });
 
-// A business's service as its own team books it for someone: nothing is charged, and its price is collected after the
-// visit, as for one that is always paid then. A person's or a Home's is booked as it always was.
-const bookedByHand = (eventType) => (eventType.owner_type === 'business' && schedulingOn() ? { ...eventType, pay_when: 'visit', deposit_cents: 0 } : eventType);
+// A business's service as its own team books it for someone: confirmed at once, since nobody approves their own booking,
+// with nothing charged: its price is collected after the visit, as for one that is always paid then. A person's or a
+// Home's is booked as it always was.
+const bookedByHand = (eventType) => (eventType.owner_type === 'business' && schedulingOn()
+  ? { ...eventType, pay_when: 'visit', deposit_cents: 0, requires_approval: false } : eventType);
 
 router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
