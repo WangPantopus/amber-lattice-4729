@@ -6,6 +6,9 @@ import type { businessMoney } from '@pantopus/api';
 import StripeProvider from '@/components/payments/StripeProvider';
 import { apiError } from './money';
 
+// The server's last word on a payment: what it was for is gone, and nothing was taken. There is nothing to check again.
+const OVER = new Set(['INVOICE_VOID', 'PAYMENT_REFUSED']);
+
 interface FormProps<T> {
   sheet: businessMoney.PaymentSheet;
   /** Where the bank's 3-D Secure page returns to (it finishes with the same confirm step). */
@@ -16,15 +19,29 @@ interface FormProps<T> {
   onCancel?: () => void;
   /** True from the tap on Pay until Stripe and the server have answered: whatever holds the form stays open. */
   onBusy?: (busy: boolean) => void;
+  /** The payment can't happen any more; the form says so in the server's words. */
+  onOver?: () => void;
 }
 
-function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel, onBusy }: FormProps<T>) {
+function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel, onBusy, onOver }: FormProps<T>) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   // Set once Stripe accepted the card: a retry repeats only the confirm, never a second payment.
   const [accepted, setAccepted] = useState(false);
+  const [over, setOver] = useState('');
+  if (over) {
+    return (
+      <div className="space-y-3" data-testid="payment-over">
+        <p role="alert" className="text-sm text-app-text">{over}</p>
+        {onCancel && (
+          <button type="button" onClick={onCancel}
+            className="w-full rounded-xl border border-app-border py-3 font-semibold text-app-text hover:bg-app-hover">Close</button>
+        )}
+      </div>
+    );
+  }
   return (
     <form className="space-y-3" onSubmit={async (event) => {
       event.preventDefault();
@@ -43,7 +60,9 @@ function Form<T>({ sheet, returnUrl, confirm, onPaid, onCancel, onBusy }: FormPr
         }
         onPaid(await confirm());
       } catch (error) {
-        setMessage(apiError(error).message);
+        const problem = apiError(error);
+        if (problem.code && OVER.has(problem.code)) { setOver(problem.message); onOver?.(); }
+        else setMessage(problem.message);
       } finally {
         setBusy(false);
         onBusy?.(false);

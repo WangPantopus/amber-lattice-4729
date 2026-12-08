@@ -163,6 +163,8 @@ function PayDeposit({ dialog, onClose }: { dialog: Extract<QuoteDialog, { kind: 
   const [problem, setProblem] = useState('');
   // While the card is being charged the dialog stays: closed, it would show Accept again as if nothing had happened.
   const [charging, setCharging] = useState(false);
+  // Withdrawn or expired meanwhile: the form says so, and there is nothing left to pay.
+  const [over, setOver] = useState(false);
   const started = useRef(false);
 
   const readCard = useCallback(async () => {
@@ -197,13 +199,15 @@ function PayDeposit({ dialog, onClose }: { dialog: Extract<QuoteDialog, { kind: 
 
   const back = typeof window === 'undefined' ? '' : `${window.location.pathname}${window.location.search}`;
   return (
-    <BottomSheet open onClose={() => { if (!charging) onClose(); }} title={`Pay the ${amountText} deposit`} subhead={`${card.title}, from ${card.business.name}`}>
+    <BottomSheet open onClose={() => { if (!charging) onClose(); }} title={over ? 'Nothing to pay' : `Pay the ${amountText} deposit`} subhead={`${card.title}, from ${card.business.name}`}>
       <div className="space-y-4" data-testid="quote-pay">
-        <p className="text-sm text-app-text">
-          {card.balance_cents > 0
-            ? <>You pay <strong>{amountText}</strong> now and <strong>{card.balance_text}</strong> later. No fee is added.</>
-            : <>You pay <strong>{amountText}</strong> now. No fee is added.</>}
-        </p>
+        {!over && (
+          <p className="text-sm text-app-text">
+            {card.balance_cents > 0
+              ? <>You pay <strong>{amountText}</strong> now and <strong>{card.balance_text}</strong> later. No fee is added.</>
+              : <>You pay <strong>{amountText}</strong> now. No fee is added.</>}
+          </p>
+        )}
         {problem && (
           <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
             <p>{problem}</p>
@@ -223,6 +227,7 @@ function PayDeposit({ dialog, onClose }: { dialog: Extract<QuoteDialog, { kind: 
             }}
             onCancel={onClose}
             onBusy={setCharging}
+            onOver={() => { setOver(true); void readCard().catch(() => {}); }}
           />
         ) : !problem && <div className="h-40 animate-pulse rounded-xl bg-app-surface-sunken" role="status" aria-label="Loading the payment form" />}
       </div>

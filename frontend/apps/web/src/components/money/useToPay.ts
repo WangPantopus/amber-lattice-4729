@@ -40,4 +40,6 @@ export function useToPayCount(enabled = true): number {
 export function refreshMoney(queryClient: ReturnType<typeof useQueryClient>, invoiceId?: string) {
   void queryClient.invalidateQueries({ queryKey: TO_PAY_KEY });
   if (invoiceId) void queryClient.invalidateQueries({ queryKey: ['money', 'card', invoiceId] });
+  // Paying a business may have made something to review (components/reviews/useReviewOpening).
+  void queryClient.invalidateQueries({ queryKey: ['business-reviews'] });
 }
