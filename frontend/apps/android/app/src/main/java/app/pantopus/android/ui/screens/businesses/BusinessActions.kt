@@ -1,0 +1,107 @@
+package app.pantopus.android.ui.screens.businesses
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.api.net.displayMessage
+import app.pantopus.android.data.businesses.BusinessesRepository
+import app.pantopus.android.ui.components.InviteLinks
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** A business's action chip, on its Pulse reply or its Moment (Wave B). */
+data class BusinessActionLink(
+    /** The server's type: `message_quote`, `message`, `business_page`, `catalog_item`, `plan`, `pay_link`, … */
+    val type: String,
+    /** What it points at: the plan or the item. */
+    val id: String?,
+    val businessId: String,
+    val businessName: String,
+    /** The server's web path for it; only a pay link, which has no screen in the app, opens by it. */
+    val href: String? = null,
+)
+
+/** Where a business's action chips lead, given by the host's navigation: each opens over the post or the Moment. */
+data class BusinessActionRoutes(
+    val openBusiness: (businessId: String) -> Unit = {},
+    val openPlan: (planId: String) -> Unit = {},
+    val openChat: (BusinessChat) -> Unit = {},
+)
+
+/** The chat with a business that its "Message" chip opened. */
+data class BusinessChat(
+    val roomId: String,
+    val name: String,
+) {
+    val initials: String
+        get() = name.split(" ").mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString("").uppercase().ifEmpty { "?" }
+}
+
+/** Starts the chat a "Message" chip asks for, as the business page's Contact does. */
+@HiltViewModel
+class BusinessActionViewModel
+    @Inject
+    constructor(
+        private val businesses: BusinessesRepository,
+    ) : ViewModel() {
+        private val _chats = MutableSharedFlow<BusinessChat>(extraBufferCapacity = 1)
+        val chats: SharedFlow<BusinessChat> = _chats.asSharedFlow()
+
+        private val _problems = MutableSharedFlow<String>(extraBufferCapacity = 1)
+        val problems: SharedFlow<String> = _problems.asSharedFlow()
+
+        private var starting = false
+
+        fun message(link: BusinessActionLink) {
+            if (starting) return
+            starting = true
+            viewModelScope.launch {
+                when (val result = businesses.startInquiry(link.businessId, "Inquiry for ${link.businessName}")) {
+                    is NetworkResult.Success -> _chats.emit(BusinessChat(result.data.roomId, link.businessName))
+                    is NetworkResult.Failure -> _problems.emit(result.error.displayMessage("Couldn't open the chat. Try again."))
+                }
+                starting = false
+            }
+        }
+    }
+
+/**
+ * Opens a business's action chip: the chat with it, its plan, its pay link's page, or (for the rest, an item and a
+ * booking among them) its page. [onProblem] says why a chat couldn't start.
+ */
+@Composable
+fun rememberBusinessActionOpener(
+    routes: BusinessActionRoutes,
+    onProblem: (String) -> Unit,
+    viewModel: BusinessActionViewModel = hiltViewModel(),
+): (BusinessActionLink) -> Unit {
+    val to by rememberUpdatedState(routes)
+    val problem by rememberUpdatedState(onProblem)
+    val web = LocalUriHandler.current
+    LaunchedEffect(viewModel) { viewModel.chats.collect { to.openChat(it) } }
+    LaunchedEffect(viewModel) { viewModel.problems.collect { problem(it) } }
+    return remember(viewModel, web) {
+        { link ->
+            val planId = link.id?.takeIf { link.type == "plan" && it.isNotBlank() && DeepLinkRouter.plansEnabled() }
+            val payPath = link.href?.takeIf { link.type == "pay_link" && it.startsWith("/") }
+            when {
+                link.type == "message" || link.type == "message_quote" -> viewModel.message(link)
+                planId != null -> to.openPlan(planId)
+                payPath != null -> runCatching { web.openUri(InviteLinks.publicPageUrl(payPath)) }
+                else -> to.openBusiness(link.businessId)
+            }
+        }
+    }
+}
