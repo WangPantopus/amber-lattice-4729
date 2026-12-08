@@ -656,7 +656,7 @@ async function hydrateBusinessMoments(rows) {
       ? supabaseAdmin.from('BusinessCatalogItem').select('id, business_user_id, name, price_cents, status').in('id', [...new Set(catalogIds)])
       : Promise.resolve({ data: [] }),
     bookingIds.length
-      ? supabaseAdmin.from('EventType').select('id, owner_id, name, slug, default_duration, is_active, visibility').in('id', [...new Set(bookingIds)])
+      ? supabaseAdmin.from('EventType').select('id, owner_id, name, slug, default_duration, is_active, visibility, page:page_id (slug, is_live)').in('id', [...new Set(bookingIds)])
       : Promise.resolve({ data: [] }),
   ]);
 
@@ -737,7 +737,9 @@ async function hydrateBusinessMoments(rows) {
           label: et ? `${et.name} · ${et.default_duration} min` : 'Book appointment',
           cta: active ? 'Book now' : 'Ended',
           status: active ? 'active' : 'ended',
-          href: active && bizHref ? `${bizHref}?book=${encodeURIComponent(et.slug || et.id)}` : null,
+          // Its own booking page (/book/:page/:type) while that page is live; the business's page otherwise.
+          href: !active ? null : et.page?.is_live && et.page.slug && et.slug
+            ? `/book/${encodeURIComponent(et.page.slug)}/${encodeURIComponent(et.slug)}` : bizHref,
         };
       } else if (rawAct.type === 'coupon') {
         hydratedAction = {
