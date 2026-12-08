@@ -24,6 +24,7 @@ const feedService = require('../feedService');
 const logger = require('../../utils/logger');
 const store = require('../moments/momentStore');
 const momentPlace = require('../moments/momentPlace');
+const businessMoments = require('../moments/businessMoments');
 const { resolveLocation } = require('../context/locationResolver');
 const { postScopeAccess } = require('./readAccess');
 const postStudio = require('./postStudio');
@@ -239,7 +240,7 @@ async function partPage({ readPosts, moments, posts: postCursor, mark, room, pin
       }
     }
     const momentItems = moments.filter((item) => below(item.key, momentMark) && (!floor || !below(item.key, floor)));
-    const merged = [...postItems, ...momentItems].sort(newerFirst).slice(0, room - taken.length);
+    const merged = businessMoments.enforceListDensity([...postItems, ...momentItems].sort(newerFirst)).slice(0, room - taken.length);
     taken.push(...merged);
 
     // A global pin is never where the posts go on: the read after it starts from the top again (without the pins).

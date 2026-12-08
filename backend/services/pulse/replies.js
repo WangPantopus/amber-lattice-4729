@@ -126,7 +126,7 @@ async function list(id, viewerId, cursor) {
   const hidden = await play().hiddenPeople(viewerId);
   const UUID_ONLY = /^[0-9a-f-]{36}$/i;
   const hiddenIds = [...hidden].map(String).filter((id) => UUID_ONLY.test(id) && id !== String(viewerId));
-  let query = supabaseAdmin.from('PostComment').select('id, user_id, comment, created_at, moderation_state')
+  let query = supabaseAdmin.from('PostComment').select('id, user_id, comment, created_at, moderation_state, identity_context_type')
     .eq('post_id', row.id).eq('is_deleted', false).or(`moderation_state.eq.live,user_id.eq.${viewerId}`);
   if (hiddenIds.length) query = query.not('user_id', 'in', `(${hiddenIds.join(',')})`);
   const { data, error } = await query.order('created_at', { ascending: true }).order('id', { ascending: true }).range(offset, offset + PAGE);
@@ -137,7 +137,8 @@ async function list(id, viewerId, cursor) {
   const authors = await store.loadAuthors(page.map((reply) => reply.user_id));
   return {
     replies: page.map((reply) => {
-      const mine = String(reply.user_id) === String(viewerId);
+      const mine = String(reply.user_id) === String(viewerId)
+        || (own && reply.identity_context_type === 'business' && String(reply.user_id) === String(row.business_author_id || row.user_id));
       return { id: reply.id, text: reply.comment, at: reply.created_at, author: authors.get(String(reply.user_id)) || null, mine, can_remove: mine || own };
     }),
     next_cursor: (data || []).length > PAGE ? String(offset + PAGE) : null,
@@ -157,18 +158,57 @@ function replyIdOf(momentId, userId, requestId, code = 'REPLY_INVALID') {
     .digest('hex').slice(0, 32);
 }
 
-/** POST /moments/:id/replies — { text, client_request_id? }: a reply people can see, under the reader's own name. */
-async function create(id, user, text, requestId = null) {
+/** POST /moments/:id/replies — { text, client_request_id?, acting_as_business_id? }: a public reply on a Moment. */
+async function create(id, user, text, requestId = null, actingAsBusinessId = null) {
   const store = momentStore();
+  const businessMoments = require('../moments/businessMoments');
+  const { actingForBusiness } = require('../businessActing');
+  const { notifyBusinessTeam } = require('../businessNotifications');
+
   const words = typeof text === 'string' ? text.trim() : '';
   if (!words || words.length > MAX_TEXT) throw fail(400, 'REPLY_INVALID', `Write a reply of up to ${MAX_TEXT} characters.`);
   const row = await openFor(id, user.id);
   if (!(await shownNow(row))) throw fail(403, 'REPLIES_CLOSED', "Replies aren't shown on this Moment. Send a private reply instead.");
   if (store.momentState(row) !== 'live') throw fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
+
+  const isBusinessMoment = businessMoments.isBusinessMomentRow(row);
+  const momentBusinessId = businessMoments.businessAuthorIdOf(row);
+
+  let authorId = user.id;
+  let businessReplyFields = {};
+  if (actingAsBusinessId) {
+    if (!UUID.test(String(actingAsBusinessId))) throw fail(400, 'REPLY_INVALID', 'Invalid business id.');
+    if (!isBusinessMoment || String(momentBusinessId) !== String(actingAsBusinessId)) {
+      throw fail(403, 'NOT_BUSINESS_MOMENT', 'A business can only reply as itself on its own Business Moment.');
+    }
+    let access = await actingForBusiness({
+      businessUserId: actingAsBusinessId,
+      actorUserId: user.id,
+      permission: 'moments.post',
+      needsVerified: true,
+    });
+    if (!access.ok && access.code === 'not_allowed') {
+      access = await actingForBusiness({
+        businessUserId: actingAsBusinessId,
+        actorUserId: user.id,
+        permission: 'pulse.reply',
+        needsVerified: true,
+      });
+    }
+    if (!access.ok) throw fail(access.status, access.code, access.error);
+    authorId = String(actingAsBusinessId);
+    businessReplyFields = {
+      identity_context_type: 'business',
+      identity_context_id: authorId,
+      actor_user_id: user.id,
+      reply_basis: 'thread_followup',
+    };
+  }
+
   // A send whose answer was lost, sent again, was kept as a second reply. With the app's id for the tap the row's own
   // id comes from it: the second send keeps nothing, and is answered with the reply the first one kept.
-  const replyId = replyIdOf(row.id, user.id, requestId);
-  const reply = { post_id: row.id, user_id: user.id, comment: words };
+  const replyId = replyIdOf(row.id, authorId, requestId);
+  const reply = { post_id: row.id, user_id: authorId, comment: words, ...businessReplyFields };
   const { data: added, error } = await (replyId
     ? supabaseAdmin.from('PostComment').upsert({ ...reply, id: replyId }, { onConflict: 'id', ignoreDuplicates: true })
     : supabaseAdmin.from('PostComment').insert(reply)).select('id, user_id, comment, created_at').maybeSingle();
@@ -179,16 +219,34 @@ async function create(id, user, text, requestId = null) {
   let data = added;
   if (!data && replyId) {
     const { data: first, error: readError } = await supabaseAdmin.from('PostComment').select('id, user_id, comment, created_at')
-      .eq('id', replyId).eq('post_id', row.id).eq('user_id', user.id).eq('is_deleted', false).maybeSingle();
+      .eq('id', replyId).eq('post_id', row.id).eq('user_id', authorId).eq('is_deleted', false).maybeSingle();
     if (readError) throw new Error(`Failed to load the reply: ${readError.message}`);
     // The same id with other words, or for a reply since removed, is not that send again.
     if (!first || first.comment !== words) throw fail(409, 'REPLY_INVALID', 'This reply was already sent.');
     data = first;
   }
   if (!data) throw new Error('Failed to keep the reply: no row came back.');
-  const authors = await store.loadAuthors([user.id]);
-  if (added) logger.info('moments.reply_shown_added', { momentId: row.id });
-  return { reply: { id: data.id, text: data.comment, at: data.created_at, author: authors.get(String(user.id)) || null, mine: true, can_remove: true } };
+  const authors = await store.loadAuthors([authorId]);
+  const replyAuthor = authors.get(String(authorId)) || null;
+  if (added) {
+    logger.info('moments.reply_shown_added', { momentId: row.id, as_business: Boolean(actingAsBusinessId) });
+    if (isBusinessMoment && momentBusinessId && !actingAsBusinessId) {
+      const replierName = replyAuthor?.name || 'Someone nearby';
+      const preview = words.length > 100 ? `${words.substring(0, 100)}…` : words;
+      notifyBusinessTeam(momentBusinessId, {
+        permissions: ['moments.post', 'pulse.reply'],
+        excludeUserId: user.id,
+        type: 'comment_replied',
+        title: `${replierName} replied to your Moment`,
+        body: preview,
+        icon: '💬',
+        link: `/posts/${row.id}`,
+        metadata: { post_id: row.id, moment_id: row.id, comment_id: data.id },
+        idempotencyKeyPrefix: `biz-moment-reply:${data.id}`,
+      }).catch((notifyErr) => logger.warn('moments.business_reply_notify_failed', { momentId: row.id, error: notifyErr.message }));
+    }
+  }
+  return { reply: { id: data.id, text: data.comment, at: data.created_at, author: replyAuthor, mine: true, can_remove: true } };
 }
 
 async function replyOn(row, replyId) {
