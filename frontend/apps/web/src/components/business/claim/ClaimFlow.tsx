@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from '@pantopus/api';
 import { useMe } from '@/lib/me';
+import { createBusinessDraft } from '../createDraft';
 import { enrichPreview, refusalOf, type EnrichPreview, type FindResult } from './claimApi';
 import FindStep from './FindStep';
 import IsThisYouStep from './IsThisYouStep';
@@ -15,13 +16,6 @@ import ConfirmStep from './ConfirmStep';
 
 type Step = 'find' | 'match' | 'prove' | 'confirm';
 const STEP_NUMBER: Record<Step, number> = { find: 1, match: 1, prove: 2, confirm: 3 };
-
-/** A username from the business's name: lowercase letters and digits, 3–30 long. */
-function usernameFrom(name: string, attempt: number): string {
-  const base = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '').slice(0, 26) || 'business';
-  const padded = base.length < 3 ? `${base}biz` : base;
-  return attempt === 0 ? padded : `${padded.slice(0, 26)}${attempt + 1}`;
-}
 
 function entityTypeFor(candidate: FindResult): string {
   if (candidate.kind === 'nonprofit') return 'nonprofit_501c3';
@@ -105,35 +99,17 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
   };
 
   const createDraft = async (c: FindResult): Promise<string> => {
-    const email = (me as { email?: string } | undefined)?.email;
-    if (!email) throw new Error('Your account has no email to start a business with. Add one in Settings.');
-    const website = c.website_domain ? `https://${c.website_domain}` : undefined;
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      try {
-        const created = await api.businesses.createBusinessFull({
-          username: usernameFrom(c.name, attempt),
-          name: c.name.slice(0, 100),
-          // The person's own sign-in email: the server gives the business an internal account address for it.
-          email,
-          business_type: entityTypeFor(c),
-          categories: c.category ? [c.category.slice(0, 50)] : [],
-          ...(website ? { website } : {}),
-          ...(c.phone_display && !c.phone_masked ? { public_phone: c.phone_display } : {}),
-        });
-        const id = created.business?.id;
-        if (!id) throw new Error('The business was not created. Please try again.');
-        // A sign-in email is never put on the page unasked; the owner adds a public email on the next screens.
-        await api.businesses.updateBusiness(id, { public_email: '' }).catch(() => {});
-        draftName.current = c.name;
-        draftFor.current = c.candidate_id;
-        return id;
-      } catch (e) {
-        const r = refusalOf(e);
-        if (r.code === 'USERNAME_TAKEN' || r.code === 'USERNAME_RESERVED') continue;
-        throw e;
-      }
-    }
-    throw new Error('We couldn\'t find a free page name for this business. Enter it manually instead.');
+    const { id } = await createBusinessDraft({
+      name: c.name,
+      email: (me as { email?: string } | undefined)?.email,
+      businessType: entityTypeFor(c),
+      categories: c.category ? [c.category] : [],
+      website: c.website_domain ? `https://${c.website_domain}` : undefined,
+      publicPhone: c.phone_display && !c.phone_masked ? c.phone_display : undefined,
+    });
+    draftName.current = c.name;
+    draftFor.current = c.candidate_id;
+    return id;
   };
 
   const back = () => {
