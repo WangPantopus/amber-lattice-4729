@@ -99,6 +99,8 @@ data class ConfirmedData(
     val paid: PaidConfirmInfo? = null,
     /** Where it is, in the server's words (Wave C). */
     val whereText: String? = null,
+    /** Booked by someone signed in: it's in My bookings, and they get a notice. Only a guest is emailed. */
+    val signedIn: Boolean = false,
 )
 
 /** Receipt summary once the payment is in; both amounts are the server's own text (Wave C). */
@@ -107,10 +109,8 @@ data class PaidConfirmInfo(
     val paidText: String,
     /** What is left to pay after; null: nothing, it was paid in full. */
     val balanceText: String? = null,
-    /** The monospace transaction/timestamp line shown above the divider. */
+    /** The monospace transaction/timestamp line under the amounts. */
     val txnLine: String? = null,
-    /** True while the receipt email is still in flight (FrameEmailSending). */
-    val processing: Boolean = false,
 )
 
 /**
@@ -143,6 +143,8 @@ data class ConfirmFlowState(
     val confirmed: ConfirmedData? = null,
     /** Where the booking made is, in the server's words. */
     val whereText: String? = null,
+    /** What the host says to someone who has booked. */
+    val confirmationMessage: String? = null,
     /**
      * True when the entered email resolves to an existing account — surfaces the
      * D1 "You have an account" info banner. No public lookup endpoint exists yet,
