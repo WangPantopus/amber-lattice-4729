@@ -151,7 +151,8 @@ function bookingActionState(booking, eventType, paymentAmountTotal) {
   const now = Date.now();
   const isActive = ['pending', 'confirmed'].includes(booking.status);
   const inviteeCancelAllowed = eventType ? eventType.allow_invitee_cancel !== false : true;
-  const inviteeReschedAllowed = eventType ? eventType.allow_invitee_reschedule !== false : true;
+  // A home's room or car has no times to pick from: it is cancelled and booked again.
+  const inviteeReschedAllowed = eventType ? eventType.allow_invitee_reschedule !== false : false;
   const reschedDeadlineMs = startMs - (policy.reschedule_cutoff_min || 0) * 60000;
   const state = {
     can_cancel: isActive && inviteeCancelAllowed && now < startMs,

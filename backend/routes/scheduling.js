@@ -1607,6 +1607,13 @@ router.get('/my-bookings', asyncHandler(async (req, res) => {
   })) });
 }));
 
+// Opens one of them on this device: its manage link. Someone else's booking and none at all are answered the same.
+router.post('/my-bookings/:id/manage', requireSchedulingOn, asyncHandler(async (req, res) => {
+  const manageToken = await bookingService.manageTokenFor(req.params.id, req.user);
+  if (!manageToken) return res.status(404).json({ error: 'NOT_FOUND', message: "We couldn't find that booking." });
+  res.json({ manageToken });
+}));
+
 // ============================================================
 // BOOKING extras: nudge, propose-reschedule, apply-credit, recurring
 // ============================================================

@@ -14,7 +14,7 @@ const notify = require('./bookingNotifyService');
 const payments = require('./schedulingPaymentsService');
 const packages = require('./packageService');
 const bookingMoney = require('./bookingMoney');
-const { ownerColumns, generateToken, normalizeEmail, schedulingOn } = require('./schedulingShared');
+const { ownerColumns, generateToken, hashToken, normalizeEmail, schedulingOn } = require('./schedulingShared');
 
 const MIN_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MIN_MS;
@@ -215,6 +215,43 @@ async function assertBookingLimits(eventType, startMs, invitee = {}, recurrenceG
   }
 }
 
+/** A manage link's row. It expires a generous window after the booking, so a leaked one can't manage it indefinitely (covers reasonable reschedules). */
+const manageTokenRow = (bookingId, hash, startMs) => ({
+  booking_id: bookingId, token_hash: hash, kind: 'manage', single_use: false,
+  expires_at: new Date(Math.max(startMs, Date.now()) + 90 * DAY_MS).toISOString(),
+});
+
+/** Is this booking the signed-in person's own: booked by their account, or by nobody's with their confirmed email. */
+async function isTheirs(booking, user) {
+  if (booking.invitee_user_id) return booking.invitee_user_id === user.id;
+  if (!user.email || normalizeEmail(booking.invitee_email) !== normalizeEmail(user.email)) return false;
+  if (user.emailConfirmed != null) return user.emailConfirmed;
+  // This sign-in doesn't say whether the email is confirmed.
+  const { data, error } = await supabaseAdmin.auth.admin.getUserById(user.id);
+  if (error) throw error;
+  return Boolean(data?.user?.email_confirmed_at) && normalizeEmail(data.user.email) === normalizeEmail(user.email);
+}
+
+/**
+ * The manage link of someone's own booking, for opening it on any device they sign in on: a customer with an account is
+ * never emailed one. Worked out from the booking, the person and the server's own key (as holidayCards.cardLinkToken is),
+ * so asking again answers the same link and keeps one row; only its hash is stored.
+ * @param {{ id: string, email?: string, emailConfirmed?: boolean|null }} user  the signed-in person (req.user)
+ * @returns {Promise<string|null>} null when there is no such booking, or it isn't theirs
+ */
+async function manageTokenFor(bookingId, user) {
+  const { data: booking, error } = await supabaseAdmin.from('Booking').select('id, start_at, invitee_user_id, invitee_email').eq('id', bookingId).maybeSingle();
+  if (error && error.code !== '22P02') throw error;
+  if (!booking || !(await isTheirs(booking, user))) return null;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) throw new Error('No key to make a manage link with');
+  const token = crypto.createHmac('sha256', key).update(`pantopus:booking-manage:v1:${booking.id}:${user.id}`).digest('hex');
+  const { error: saveError } = await supabaseAdmin.from('BookingToken')
+    .upsert(manageTokenRow(booking.id, hashToken(token), Date.parse(booking.start_at)), { onConflict: 'token_hash' });
+  if (saveError) throw saveError;
+  return token;
+}
+
 async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
   const duration = durationMin || eventType.default_duration;
@@ -364,17 +401,9 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     if (attErr) logger.warn('[bookingService] attendee insert failed (booking still created)', { bookingId: booking.id, error: attErr.message });
   }
 
-  // Manage token for the invitee (raw token returned once). Expires a generous window after the
-  // booking so a leaked link can't manage the booking indefinitely (covers reasonable reschedules).
+  // Manage token for the invitee (raw token returned once).
   const { token, hash } = generateToken();
-  const tokenExpiresMs = Math.max(startMs, Date.now()) + 90 * 24 * 60 * 60 * 1000;
-  await supabaseAdmin.from('BookingToken').insert({
-    booking_id: booking.id,
-    token_hash: hash,
-    kind: 'manage',
-    single_use: false,
-    expires_at: new Date(tokenExpiresMs).toISOString(),
-  });
+  await supabaseAdmin.from('BookingToken').insert(manageTokenRow(booking.id, hash, startMs));
 
   // Payment (priced only). Roll back the booking on any failure so a doomed booking never leaves
   // a phantom hold on the slot.
@@ -723,6 +752,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'reschedule');
   const { booking, eventType, page } = ctx;
+  if (actorRole === 'invitee' && !eventType) throw new BookingError("This can't be moved. Cancel it and book another time.", 409, 'RESCHEDULE_UNAVAILABLE');
   const mode = (eventType && eventType.assignment_mode) || 'one_on_one';
   if (actorRole === 'invitee' && eventType && eventType.allow_invitee_reschedule === false) {
     throw new BookingError('This booking cannot be rescheduled by the guest.', 403, 'INVITEE_RESCHEDULE_DISABLED');
@@ -987,6 +1017,7 @@ module.exports = {
   completeBooking,
   onCompleted,
   reassignBooking,
+  manageTokenFor,
   getBookingContext,
   getEventTypeById,
   eventTypeFor,
