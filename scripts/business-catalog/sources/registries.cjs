@@ -297,7 +297,7 @@ function selectSources({ states, givenFiles = {}, allowUnverifiedTerms = false, 
       continue;
     }
     const localGiven = givenFiles[key] || null;
-    if (meta.fetch === 'manual' && !localGiven) {
+    if (meta.fetch === 'manual' && !localGiven && !(reader.canFetch && reader.canFetch())) {
       skipped.push({ key, reason: 'manual fetch (pass --registry-file to include)' });
       continue;
     }

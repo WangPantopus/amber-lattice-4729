@@ -1034,7 +1034,12 @@ function startJobs(options = {}) {
   // ─── Nearby nudges (AI assistant phase 2) ───
   // Hourly at :27: lost-and-found pairs judged by the model (a pair at most once in 7
   // days), and open questions that got answers. They go out through the nudge engine.
-  scheduleCron('27 * * * *', wrapJob('nearbyNudges', () => require('../services/ai/nudges/nearby').runNearbyNudges()), {
+  // First, "How was your visit?" to people who paid a business or came to a booking a day ago
+  // (services/businessReviews.js; never throws).
+  scheduleCron('27 * * * *', wrapJob('nearbyNudges', async () => {
+    await require('../services/businessReviews').sendNudges();
+    return require('../services/ai/nudges/nearby').runNearbyNudges();
+  }), {
     scheduled: true,
     timezone: 'UTC',
   });

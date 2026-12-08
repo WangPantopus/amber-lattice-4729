@@ -117,6 +117,7 @@ import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_BUSINES
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PAGE_SLUG_KEY
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileScreen
 import app.pantopus.android.ui.screens.businesses.BusinessAccessGate
+import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
 import app.pantopus.android.ui.screens.businesses.MyBusinessesScreen
 import app.pantopus.android.ui.screens.businesses.canOpenInvoices
 import app.pantopus.android.ui.screens.businesses.canOpenLegal
@@ -2707,6 +2708,17 @@ private val NOTICE_ROUTES = setOf(PantopusRoute.Place.path, PantopusRoute.Today.
 @Composable
 fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val navController = rememberNavController()
+    // Wave B: what a business's action chip opens, over the post or the Moment it is on (Back returns to it).
+    val businessActions =
+        remember(navController) {
+            BusinessActionRoutes(
+                openBusiness = { business -> navController.navigate(ChildRoutes.businessProfile(business)) },
+                openPlan = { planId -> navController.navigate(PlansRoutes.plan(planId)) },
+                openChat = { chat ->
+                    navController.navigate(ChildRoutes.chatConversationRoom(chat.roomId, chat.name, chat.initials, verified = true))
+                },
+            )
+        }
     ClosesKeyboardOnNavigation(navController)
     // P6.6 — system share / mail + contacts picker for the placeholder sweep.
     val appContext = androidx.compose.ui.platform.LocalContext.current
@@ -3926,6 +3938,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 val page = if (business) ChildRoutes.businessProfile(userId) else ChildRoutes.publicProfile(userId)
                                 navController.navigate(page)
                             },
+                            businessActions = businessActions,
                         ),
                 )
 
@@ -4000,6 +4013,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                                 val page = ChildRoutes.publicProfile(userId)
                                                 navController.navigate(if (business) ChildRoutes.businessProfile(userId) else page)
                                             },
+                                            businessActions = businessActions,
                                         ),
                                 ),
                             scrollToTop = nearbyReselects,
@@ -6431,6 +6445,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             // A "Nearby Providers" row (username) or a business author (id) → `/business/:key`.
                             navController.navigate(ChildRoutes.businessProfile(business))
                         },
+                        businessActions = businessActions,
                         onAsk = { context -> navController.navigate(ChildRoutes.askPantopus(context)) },
                         plansOn = plansFlags.plans,
                         onOpenPost = { quotedId -> navController.navigate(ChildRoutes.pulsePost(quotedId)) },
@@ -6708,6 +6723,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             )
                         },
                         onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
+                        invitesBusinesses = true,
                     )
                 }
                 composable(
@@ -8410,6 +8426,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             )
                         },
                         onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
+                        onShareMoment = { id -> navController.navigate(MomentsRoutes.composeAsBusiness(id)) },
                     )
                 }
                 composable(
@@ -8563,6 +8580,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             )
                         },
                         onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
+                        onVerify = { navController.navigate(ChildRoutes.businessLegal(businessId)) },
                     )
                 }
                 composable(ChildRoutes.VIEW_AS) {

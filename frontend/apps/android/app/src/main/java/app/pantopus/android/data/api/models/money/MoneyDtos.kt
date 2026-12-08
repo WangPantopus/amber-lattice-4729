@@ -53,6 +53,8 @@ data class MoneyCardDto(
     @Json(name = "paid_at") val paidAt: String? = null,
     @Json(name = "refunded_cents") val refundedCents: Int = 0,
     val actions: MoneyCardActionsDto = MoneyCardActionsDto(),
+    /** The person paid, on their newest payment, once people have paid them twice and they own no business. */
+    @Json(name = "offer_business") val offerBusiness: Boolean = false,
 )
 
 /** `GET /api/money/cards/{invoiceId}` and the decline, cancel and refund answers: `{ card }`. */

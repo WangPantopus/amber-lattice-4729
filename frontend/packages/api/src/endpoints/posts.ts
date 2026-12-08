@@ -461,12 +461,53 @@ export async function getComments(postId: string, params?: {
   }
 }
 
+export interface BusinessReplyAttachmentInput {
+  type: 'business_page' | 'catalog_item' | 'booking_link' | 'plan' | 'message_quote';
+  id?: string;
+  plan_id?: string;
+  event_type_id?: string;
+}
+
+export interface BusinessReplyAttachmentChoices {
+  catalog_items: { id: string; name: string; kind: string; price_cents: number | null; label: string }[];
+  plans: { plan_id: string; title: string; event_date: string | null }[];
+  booking_links: { event_type_id: string; name: string; default_duration: number; price_cents: number }[];
+}
+
+export interface BusinessReplyQuota {
+  used: number;
+  limit: number;
+  remaining: number;
+  resets_at: string | null;
+}
+
+export interface BusinessReplyOption {
+  business_id: string;
+  name: string;
+  username: string | null;
+  avatar_url: string | null;
+  verified: boolean;
+  reply_basis: 'mention' | 'place_tag' | 'organic_match' | 'thread_followup';
+  already_replied: boolean;
+  total_replies_on_post: number;
+  can_reply: boolean;
+  can_reply_followup: boolean;
+  weekly_replies: BusinessReplyQuota;
+  attachment_choices: BusinessReplyAttachmentChoices;
+}
+
+export async function getBusinessReplyOptions(postId: string): Promise<{ options: BusinessReplyOption[] }> {
+  return get(`/api/posts/${encodeURIComponent(postId)}/business-reply-options`);
+}
+
 export async function addComment(postId: string, data: {
   comment: string;
   parentCommentId?: string;
   clientRequestId?: string;
-  /** Under the person's made-up name (words only). In a conversation they are already in, the server keeps their voice. */
-  postAs?: 'pen_name';
+  /** Under the person's made-up name, or as a Pantopus-verified business on eligible Pulse posts. */
+  postAs?: 'pen_name' | 'business';
+  businessId?: string;
+  attachment?: BusinessReplyAttachmentInput | null;
 }): Promise<{ message: string; comment: PostComment }> {
   return post(`/api/posts/${postId}/comments`, data);
 }
