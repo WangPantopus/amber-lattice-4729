@@ -152,7 +152,24 @@ VALUES
   ('staff', 'plans.post',        false),
   ('staff', 'plans.manage',      false),
   ('viewer', 'plans.post',       false),
-  ('viewer', 'plans.manage',     false)
+  ('viewer', 'plans.manage',     false),
+
+  -- ============================================================
+  -- WAVE B (Pulse replies, Business Moments, Inbox replies)
+  -- (matches supabase/migrations/20261207100100_wave_b_pulse_replies_and_moments.sql)
+  -- ============================================================
+  ('admin',  'pulse.reply',      true),
+  ('admin',  'moments.post',     true),
+  ('admin',  'inbox.reply',      true),
+  ('editor', 'pulse.reply',      true),
+  ('editor', 'moments.post',     true),
+  ('editor', 'inbox.reply',      true),
+  ('staff',  'pulse.reply',      false),
+  ('staff',  'moments.post',     false),
+  ('staff',  'inbox.reply',      true),
+  ('viewer', 'pulse.reply',      false),
+  ('viewer', 'moments.post',     false),
+  ('viewer', 'inbox.reply',      false)
 
 ON CONFLICT ("role_base", "permission") DO UPDATE
   SET "allowed" = EXCLUDED."allowed";
