@@ -221,12 +221,14 @@ struct MyBookingsView: View {
         .accessibilityElement(children: .contain)
     }
 
+    @ViewBuilder
     private func payFooter(_ money: BookingMoneyDTO, of booking: BookingDTO) -> some View {
-        BookingPayFooter(
-            money: money,
-            identifier: "scheduling.myBookings.pay.\(booking.id)",
-            payNow: money.payNow == nil ? nil : { startPaying(booking) }
-        )
+        let identifier = "scheduling.myBookings.pay.\(booking.id)"
+        if money.payNow == nil {
+            BookingPayFooter(money: money, identifier: identifier)
+        } else {
+            BookingPayFooter(money: money, identifier: identifier) { startPaying(booking) }
+        }
     }
 
     private func startPaying(_ booking: BookingDTO) {
