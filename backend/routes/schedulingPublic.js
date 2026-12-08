@@ -29,7 +29,7 @@ const availabilityService = require('../services/scheduling/availabilityService'
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { buildIcs } = require('../services/scheduling/icsService');
-const { moneyShown } = require('../services/scheduling/bookingMoney');
+const { isHeldOrCharged, moneyShown } = require('../services/scheduling/bookingMoney');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
 const { isBlocked } = require('../services/blockService');
 const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
@@ -153,7 +153,7 @@ function payTerms(et) {
 }
 
 // Computed reschedule/cancel availability for the Manage / Policy-Blocked screens.
-function bookingActionState(booking, eventType, paymentAmountTotal) {
+function bookingActionState(booking, eventType, payment) {
   const policy = booking.policy_snapshot || {};
   const startMs = Date.parse(booking.start_at);
   const now = Date.now();
@@ -170,8 +170,11 @@ function bookingActionState(booking, eventType, paymentAmountTotal) {
     reschedule_deadline: Number.isFinite(reschedDeadlineMs) ? new Date(reschedDeadlineMs).toISOString() : null,
     free_cancel_until: new Date(payments.freeCancelUntilMs(policy, startMs)).toISOString(),
   };
-  if (paymentAmountTotal != null) {
-    state.refund_estimate_cents = payments.cancelRefundCents(booking, paymentAmountTotal, now);
+  // What cancelling now gives back. A business's, only of a card that was held or charged, less what already came back.
+  const ofBusiness = booking.owner_type === 'business' && schedulingOn();
+  if (payment && (!ofBusiness || (state.can_cancel && isHeldOrCharged(payment)))) {
+    const back = payments.cancelRefundCents(booking, payment.amount_total, now);
+    state.refund_estimate_cents = ofBusiness ? Math.max(0, back - (payment.refunded_amount || 0)) : back;
   }
   return state;
 }
@@ -533,12 +536,14 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
 
   // Payment summary (for the confirmed-paid receipt + refund estimate), if any.
   let payment = null;
+  let taken = null;
   if (booking.payment_id) {
     const { data: p } = await supabaseAdmin
       .from('Payment')
-      .select('id, amount_total, currency, payment_status, created_at')
+      .select('id, amount_total, refunded_amount, currency, payment_status, created_at')
       .eq('id', booking.payment_id)
       .maybeSingle();
+    taken = p;
     if (p) payment = { amount_total: p.amount_total, currency: p.currency, payment_status: p.payment_status, paid_at: p.created_at };
   }
 
@@ -556,7 +561,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       cancel_reason: booking.cancel_reason,
       policy_snapshot: booking.policy_snapshot || null,
     },
-    actions: bookingActionState(booking, eventType, payment ? payment.amount_total : null),
+    actions: bookingActionState(booking, eventType, taken),
     cancellation_payment: await payments.cancellationPayment(booking),
     payment,
     ...(booking.owner_type === 'business' && schedulingOn() ? {

@@ -22,7 +22,7 @@ const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
 const availabilityService = require('../services/scheduling/availabilityService');
 const { customerAddress, describeBookings, forTeam, withoutAddress } = require('../services/scheduling/bookingPlace');
-const { moneyFor, moneyShown, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
+const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
 const { businessNameOf, hostBookingLink } = require('../services/scheduling/bookingNotifyService');
@@ -651,8 +651,11 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
   if (error) throw error;
   const bookings = await forTeam(data || [], req.user.id, runsBookings);
   if (ownerType !== 'business' || !schedulingOn()) return res.json({ bookings });
-  const [money, described] = await Promise.all([moneyShown(bookings, 'business'), describeBookings(bookings, { viewer: 'business' })]);
-  res.json({ bookings: bookings.map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id) })) });
+  // The pending list is what needs the business's yes: not a booking still waiting to be paid for.
+  const [money, described, waiting] = await Promise.all([
+    moneyShown(bookings, 'business'), describeBookings(bookings, { viewer: 'business' }), status === 'pending' ? waitingToBePaid(bookings) : new Set(),
+  ]);
+  res.json({ bookings: bookings.filter((b) => !waiting.has(b.id)).map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id) })) });
 }));
 
 // Stats card for the Scheduling Hub / Summary Card. Registered BEFORE /bookings/:id so 'summary'
@@ -720,15 +723,20 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   const business = booking.owner_type === 'business' && schedulingOn();
   const changing = booking.owner_type === 'business' ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : Promise.resolve(false);
   const seen = changing.then((canChange) => forTeam([booking], req.user.id, canChange));
-  const [{ data: attendees }, { data: et }, money, canChange, cancelling, canBill, [shown], described] = await Promise.all([
+  const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode' : 'id, name, location_mode')
+    .eq('id', booking.event_type_id).maybeSingle()).data;
+  const type = readType();
+  const [{ data: attendees }, et, money, canChange, cancelling, canBill, [shown], described, waiting, others] = await Promise.all([
     supabaseAdmin.from('BookingAttendee').select('*').eq('booking_id', booking.id),
-    supabaseAdmin.from('EventType').select('id, name, location_mode').eq('id', booking.event_type_id).maybeSingle(),
+    type,
     business ? moneyShown([booking], 'business') : null,
     changing,
     business ? cancelText(booking) : null,
     business ? canManageOwner('business', booking.owner_id, req.user.id, 'finance.manage') : false,
     seen,
     business ? seen.then((rows) => describeBookings(rows, { viewer: 'business' })) : null,
+    business ? waitingToBePaid([booking]) : null,
+    business ? type.then((eventType) => bookingService.canReassign(booking, eventType)) : null,
   ]);
   const owed = money?.get(booking.id) || null;
   const payLink = canBill ? await payLinkFor(booking, owed, et?.name) : null;
@@ -737,23 +745,26 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     ...(business ? {
       money: owed,
       ...described.get(booking.id),
-      actions: { ...bookingActions(booking, canChange), collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
+      actions: { ...bookingActions(booking, { canChange, waiting: waiting.has(booking.id), others }), collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
       pay_link: payLink,
       cancel_text: canChange ? cancelling : null,
     } : {}),
   });
 }));
 
-/** What this person can do with a business's booking now: a button each, or none. */
-function bookingActions(booking, canChange) {
+/**
+ * What this person can do with a business's booking now: a button each, or none. One still `waiting` to be paid for needs
+ * nobody's yes; it can be cancelled. `others`: someone else could take it.
+ */
+function bookingActions(booking, { canChange, waiting, others }) {
   const started = Date.parse(booking.start_at) <= Date.now();
   const is = (...statuses) => canChange && statuses.includes(booking.status);
   return {
-    approve: is('pending'),
-    decline: is('pending'),
-    cancel: is('confirmed') && !started,
+    approve: is('pending') && !waiting,
+    decline: is('pending') && !waiting,
+    cancel: (is('confirmed') && !started) || (is('pending') && waiting),
     reschedule: is('pending', 'confirmed') && !started,
-    reassign: is('pending', 'confirmed') && !started,
+    reassign: is('pending', 'confirmed') && !started && others,
     complete: is('confirmed') && started,
     no_show: is('confirmed', 'completed') && started,
   };

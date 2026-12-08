@@ -106,6 +106,17 @@ async function eligibleHostIds(booking, eventType) {
   return ids;
 }
 
+/** True when a business's booking can be given to someone else: several people share the service, and another of them still does it. */
+async function canReassign(booking, eventType) {
+  if (eventType?.assignment_mode !== 'round_robin') return false;
+  try {
+    return (await availabilityService.businessHosts(booking.owner_id, eventType)).some((id) => id !== booking.host_user_id);
+  } catch (err) {
+    logger.warn('[bookingService] unread who else could take a booking', { bookingId: booking.id, error: err.message });
+    return false;
+  }
+}
+
 /** Fair round-robin pick among eligible hosts: lowest assigned_count, then highest priority, then oldest last_assigned_at. */
 async function pickRoundRobinHost(eventTypeId, eligibleHosts) {
   if (!eligibleHosts.length) return null;
@@ -700,6 +711,9 @@ async function approveBooking(bookingId, actorUserId) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending'], 'approve');
+  if (schedulingOn() && !ctx.booking.payment_id && (await bookingMoney.waitingToBePaid([ctx.booking])).size) {
+    throw new BookingError("The guest's payment hasn't gone through yet.", 402, 'CAPTURE_FAILED');
+  }
   // Capture the held payment FIRST; if capture fails, leave the booking pending rather than
   // confirming a booking we couldn't charge for.
   if (ctx.booking.payment_id) {
@@ -1204,6 +1218,7 @@ module.exports = {
   acceptProposedReschedule,
   declineProposedReschedule,
   markNoShow,
+  canReassign,
   completeBooking,
   onCompleted,
   reassignBooking,
