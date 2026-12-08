@@ -15,7 +15,7 @@ const availability = require('./availabilityService');
 const notify = require('./bookingNotifyService');
 const { ensurePage, uniqueViolation } = require('./bookingPages');
 const { MODE_OF_WHERE, whereChoices } = require('./bookingPlace');
-const { bookingsPermission, ownerColumns, schedulingOn } = require('./schedulingShared');
+const { BOOKINGS_PERMISSION, ownerColumns, schedulingOn } = require('./schedulingShared');
 
 const DEFAULT_MINUTES = 60;
 // Every booking books something: a visit whose quote named no bookable service books this, which nobody else can.
@@ -66,7 +66,7 @@ async function tellTeamItIsTaken(quote) {
   try {
     const [zone, who, people] = await Promise.all([
       businessTimeZone(quote.business_user_id), payerShortName(quote.customer_user_id),
-      getTeamMembersWithPermissions(quote.business_user_id, [bookingsPermission()]),
+      getTeamMembersWithPermissions(quote.business_user_id, [BOOKINGS_PERMISSION]),
     ]);
     const when = DateTime.fromISO(quote.start_at, { zone }).toFormat("ccc, LLL d 'at' h:mm a");
     const { createNotification } = require('../notificationService');

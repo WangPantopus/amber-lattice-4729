@@ -7,7 +7,7 @@
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { hasPermission } = require('../../utils/homePermissions');
-const { ALL_PERMS, authorizationUnavailable, getActiveMembership, getUserAccess } = require('../../utils/businessPermissions');
+const { authorizationUnavailable, getActiveMembership, getUserAccess } = require('../../utils/businessPermissions');
 const logger = require('../../utils/logger');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 
@@ -60,9 +60,8 @@ function resolveOwner(req) {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Who runs a business's bookings. Until bookings.manage is a permission here, the one to edit the business's pages, which
-// the same roles hold.
-const bookingsPermission = () => (ALL_PERMS.includes('bookings.manage') ? 'bookings.manage' : 'pages.edit');
+// Who runs a business's bookings.
+const BOOKINGS_PERMISSION = 'bookings.manage';
 
 /**
  * The business permission each scheduling access level needs from a business's team member. Reading is open to every
@@ -71,7 +70,7 @@ const bookingsPermission = () => (ALL_PERMS.includes('bookings.manage') ? 'booki
  */
 const businessPermissionFor = (level) => ({
   view: null,
-  edit: bookingsPermission(), // the booking page and what runs from it: bookings, links, workflows, templates, polls
+  edit: BOOKINGS_PERMISSION, // the booking page and what runs from it: bookings, links, workflows, templates, polls
   catalog: 'catalog.edit', // event types and packages: the services and prices on offer
   'finance.view': 'finance.view', // invoices
   'finance.manage': 'finance.manage', // sending an invoice
@@ -172,7 +171,7 @@ module.exports = {
   OWNER_TYPES,
   ownerColumns,
   resolveOwner,
-  bookingsPermission,
+  BOOKINGS_PERMISSION,
   canManageOwner,
   assertCanManageOwner,
   generateToken,
