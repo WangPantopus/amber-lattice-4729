@@ -91,6 +91,13 @@ fun InviteeConfirmFlow(
         }
     }
 
+    LaunchedEffect(state.openBooking) {
+        state.openBooking?.let {
+            viewModel.bookingOpened()
+            onManage(it)
+        }
+    }
+
     var tzOpen by remember { mutableStateOf(false) }
     var tzQuery by remember { mutableStateOf("") }
     var answersExpanded by remember { mutableStateOf(false) }

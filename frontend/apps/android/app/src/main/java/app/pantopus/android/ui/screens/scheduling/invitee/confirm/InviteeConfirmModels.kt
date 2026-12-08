@@ -143,6 +143,8 @@ data class ConfirmFlowState(
     val confirmed: ConfirmedData? = null,
     /** Where the booking made is, in the server's words. */
     val whereText: String? = null,
+    /** A booking to open on its own page: it was paid for and let go all the same, and the page says what became of the money. */
+    val openBooking: String? = null,
     /** What the host says to someone who has booked. */
     val confirmationMessage: String? = null,
     /**
