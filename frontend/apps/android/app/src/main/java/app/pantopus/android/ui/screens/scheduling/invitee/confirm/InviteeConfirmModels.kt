@@ -200,6 +200,6 @@ data class ManageBookingData(
     /** "$60.00 deposit paid · $160.00 to pay after", from the server (Wave C). */
     val moneyText: String? = null,
     /** The bill to pay now, and its Pay button's words. */
-    val billInvoiceId: String? = null,
+    val bill: String? = null,
     val billText: String? = null,
 )

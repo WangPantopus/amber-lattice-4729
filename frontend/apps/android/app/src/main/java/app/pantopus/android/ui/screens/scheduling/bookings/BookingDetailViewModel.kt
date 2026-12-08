@@ -66,6 +66,9 @@ class BookingDetailViewModel
                 resolved
             }
 
+        /** The business whose booking this is; empty for a personal or home one. */
+        val businessId: String get() = (owner as? SchedulingOwner.Business)?.businessUserId.orEmpty()
+
         private val _state = MutableStateFlow<BookingDetailUiState>(BookingDetailUiState.Loading)
         val state: StateFlow<BookingDetailUiState> = _state.asStateFlow()
 
@@ -156,7 +159,7 @@ class BookingDetailViewModel
         /** Puts a name to who goes to a business's booking; someone who can't read the team isn't shown one. */
         private suspend fun nameAssigned(data: BookingDetailData) {
             val userId = data.assignedUserId ?: return
-            val businessId = (owner as? SchedulingOwner.Business)?.businessUserId ?: return
+            if (businessId.isEmpty()) return
             val members = (team?.members(businessId) as? NetworkResult.Success)?.data?.members.orEmpty()
             val user = members.firstOrNull { it.user?.id == userId }?.user ?: return
             val name = user.name?.takeIf { it.isNotBlank() } ?: user.username ?: return
@@ -261,6 +264,10 @@ class BookingDetailViewModel
                         }
                 }
             }
+        }
+
+        fun showToast(message: String) {
+            _toast.value = message
         }
 
         private val _collecting = MutableStateFlow(false)

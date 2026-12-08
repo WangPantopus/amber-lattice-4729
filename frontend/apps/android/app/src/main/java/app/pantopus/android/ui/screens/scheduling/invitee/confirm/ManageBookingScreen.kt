@@ -56,6 +56,7 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
 import app.pantopus.android.ui.screens.scheduling._shared.SlotTimeList
+import app.pantopus.android.ui.screens.scheduling._shared.rememberOpenBill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -103,7 +104,7 @@ fun ManageBookingScreen(
                         onCancel = viewModel::openCancel,
                         onAddToCalendar = { addToCalendarManage(context, s.data) },
                         onBookAgain = { s.data.pageSlug?.let { onNavigate(SchedulingRoutes.publicBooking(it)) } },
-                        onPay = { invoiceId -> onNavigate(SchedulingRoutes.bookingBill(invoiceId)) },
+                        onPay = rememberOpenBill(onNavigate),
                     )
             }
         }
@@ -163,7 +164,7 @@ fun ManageBookingContent(
     onCancel: () -> Unit,
     onAddToCalendar: () -> Unit,
     onBookAgain: () -> Unit,
-    onPay: (invoiceId: String) -> Unit = {},
+    onPay: (bill: String) -> Unit = {},
 ) {
     val pillar = pillarForOwner(data.ownerType)
     val dimmed = data.status == ManageStatus.Past || data.status == ManageStatus.Cancelled
@@ -175,10 +176,10 @@ fun ManageBookingContent(
         ManageSummaryCard(data = data, pillar = pillar, dimmed = dimmed, struck = data.status == ManageStatus.Cancelled)
 
         data.moneyText?.let { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.appText) }
-        data.billInvoiceId?.let { invoiceId ->
+        data.bill?.let { bill ->
             PrimaryButton(
                 title = data.billText?.takeIf { it.isNotBlank() }?.let { "Pay $it" } ?: "Pay",
-                onClick = { onPay(invoiceId) },
+                onClick = { onPay(bill) },
                 modifier = Modifier.testTag("manageBooking.pay"),
             )
         }

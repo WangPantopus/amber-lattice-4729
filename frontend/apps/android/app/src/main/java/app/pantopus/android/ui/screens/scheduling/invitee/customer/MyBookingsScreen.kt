@@ -53,6 +53,7 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillStatus
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
+import app.pantopus.android.ui.screens.scheduling._shared.rememberOpenBill
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.RescheduleCancelPolicyScreen
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -136,7 +137,7 @@ fun MyBookingsScreen(
             onRow = viewModel::onRowTap,
             onRetry = viewModel::load,
             onBookAgain = { slug -> onNavigate(SchedulingRoutes.publicBooking(slug)) },
-            onPay = { invoiceId -> onNavigate(SchedulingRoutes.bookingBill(invoiceId)) },
+            onPay = rememberOpenBill(onNavigate),
         )
         toastText?.let { ToastBar(it, modifier = Modifier.align(Alignment.BottomCenter)) }
     }
@@ -152,7 +153,7 @@ fun MyBookingsContent(
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
     onBookAgain: (String) -> Unit = {},
-    onPay: (invoiceId: String) -> Unit = {},
+    onPay: (bill: String) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize().testTag(MyBookingsTags.SCREEN)) {
         TopBar(onBack = onBack)
@@ -246,7 +247,7 @@ private fun Groups(
     onRow: (String) -> Unit,
     showTagline: Boolean = true,
     onBookAgain: (String) -> Unit = {},
-    onPay: (invoiceId: String) -> Unit = {},
+    onPay: (bill: String) -> Unit = {},
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.s4),
@@ -297,7 +298,7 @@ private fun BookingRow(
     row: MyBookingRow,
     onClick: () -> Unit,
     onBookAgain: (String) -> Unit = {},
-    onPay: (invoiceId: String) -> Unit = {},
+    onPay: (bill: String) -> Unit = {},
 ) {
     val hasFooter = row.footer != null
     Column(
@@ -354,7 +355,7 @@ private fun BookingRow(
         }
         when (val footer = row.footer) {
             is BookingRowFooter.BookAgain -> BookAgainFooter(onClick = { onBookAgain(footer.slug) })
-            is BookingRowFooter.Pay -> PayFooter(balance = footer.balance, onPay = { onPay(footer.invoiceId) })
+            is BookingRowFooter.Pay -> PayFooter(balance = footer.balance, onPay = { onPay(footer.bill) })
             null -> Unit
         }
     }

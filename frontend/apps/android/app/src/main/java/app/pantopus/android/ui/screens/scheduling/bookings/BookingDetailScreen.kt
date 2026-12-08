@@ -30,7 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -57,7 +59,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.businesses.money.BookingPayLink
+import app.pantopus.android.ui.screens.businesses.money.SendMoneySheet
+import app.pantopus.android.ui.screens.businesses.money.SendMoneyViewModel
 import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSheet
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -117,6 +124,7 @@ fun BookingDetailScreen(
     }
 
     val data = (state as? BookingDetailUiState.Loaded)?.data
+    var payLink by remember { mutableStateOf<BookingPayLink?>(null) }
     LaunchedEffect(data == null, data?.participant != null) {
         if (data == null || data.participant != null) {
             rescheduleViewModel.dismiss()
@@ -187,7 +195,9 @@ fun BookingDetailScreen(
                         )
                     is BookingDetailUiState.Loaded -> {
                         val collecting by viewModel.collecting.collectAsStateWithLifecycle()
-                        DetailContent(s.data, rsvp, viewModel::respond) { BookingMoneyCard(s.data, collecting, viewModel::collectBalance) }
+                        DetailContent(s.data, rsvp, viewModel::respond) {
+                            BookingMoneyCard(s.data, collecting, viewModel::collectBalance, onPayLink = { payLink = it })
+                        }
                     }
                 }
             }
@@ -215,6 +225,19 @@ fun BookingDetailScreen(
     }
 
     // ─── Sheets ───────────────────────────────────────────────────────────────
+    payLink?.let { link ->
+        BookingPayLinkSheet(
+            businessId = viewModel.businessId,
+            prefill = link,
+            onDismiss = {
+                payLink = null
+                // The link is the booking's bill now, or someone else's was first.
+                viewModel.refresh()
+            },
+            onOpenPayouts = { onNavigate(SchedulingRoutes.businessPayments(viewModel.businessId)) },
+            onNotice = viewModel::showToast,
+        )
+    }
     approveDecline?.let { sheet ->
         ApproveDeclineSheet(
             state = sheet,
@@ -670,20 +693,61 @@ private fun DetailCard(content: @Composable () -> Unit) {
     }
 }
 
+/** The payment link form every business has, filled in for a guest's booking (Wave C). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BookingPayLinkSheet(
+    businessId: String,
+    prefill: BookingPayLink,
+    onDismiss: () -> Unit,
+    onOpenPayouts: () -> Unit,
+    onNotice: (String) -> Unit,
+    send: SendMoneyViewModel = hiltViewModel(key = "bookingPayLink"),
+) {
+    val canOpenPayouts by send.boundCanOpenPayouts.collectAsStateWithLifecycle()
+    LaunchedEffect(businessId, prefill) {
+        send.bind(businessId)
+        send.openForBooking(prefill)
+    }
+    ModalBottomSheet(
+        modifier = Modifier.sheetKeyboardRules(),
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PantopusColors.appBg,
+    ) {
+        SendMoneySheet(
+            viewModel = send,
+            canOpenPayouts = canOpenPayouts,
+            onOpenPayouts = onOpenPayouts,
+            onDismiss = onDismiss,
+            onCopied = { onNotice("Link copied.") },
+        )
+    }
+}
+
 /** What was paid and what's left, and the one button that sends the bill for it. */
 @Composable
 private fun BookingMoneyCard(
     data: BookingDetailData,
     collecting: Boolean,
     onCollect: () -> Unit,
+    onPayLink: (BookingPayLink) -> Unit,
 ) {
-    if (data.moneyText == null && data.collectText == null) return
+    if (data.moneyText == null && data.collectText == null && data.payLink == null) return
     DetailCard {
         CardOverline(icon = PantopusIcon.ReceiptText, text = "Payment", accent = data.pillar.accent)
         data.moneyText?.let { Text(text = it, fontSize = 14.sp, color = PantopusColors.appText) }
         data.collectText?.let {
             Spacer(Modifier.height(Spacing.s3))
             PrimaryButton(title = it, onClick = onCollect, isLoading = collecting, modifier = Modifier.testTag("bookingDetail.collect"))
+        }
+        data.payLink?.takeIf { data.collectText == null }?.let { link ->
+            Spacer(Modifier.height(Spacing.s3))
+            PrimaryButton(
+                title = "Send a payment link",
+                onClick = { onPayLink(link) },
+                modifier = Modifier.testTag("bookingDetail.payLink"),
+            )
         }
     }
 }

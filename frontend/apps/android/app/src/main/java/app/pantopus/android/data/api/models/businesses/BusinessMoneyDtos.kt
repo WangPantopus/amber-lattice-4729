@@ -82,6 +82,8 @@ data class CreatePayLinkRequest(
     /** The staff's own note of who it is for; never shown publicly. */
     @Json(name = "customer_label") val customerLabel: String? = null,
     @Json(name = "recipient_email") val recipientEmail: String? = null,
+    /** The booking this link is the bill of: one that already has a link answers with that one (Wave C). */
+    @Json(name = "booking_id") val bookingId: String? = null,
     /** Kept across retries of one draft: a retry answers with the link the first attempt made. */
     @Json(name = "client_request_id") val clientRequestId: String? = null,
 )

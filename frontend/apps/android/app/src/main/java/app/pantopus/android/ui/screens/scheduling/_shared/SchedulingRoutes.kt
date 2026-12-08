@@ -175,6 +175,9 @@ object SchedulingRoutes {
     /** A booking's final bill: the invoice screen every bill is paid in. */
     fun bookingBill(invoiceId: String) = "invoices/$invoiceId"
 
+    /** A business's payouts, which a payment link needs first. */
+    fun businessPayments(businessId: String) = "businesses/$businessId/payments"
+
     fun publicBookingOneOff(token: String) = "book/o/$token"
 
     // ── A6 Invitee confirm & manage (public) ──────────────────────────────────

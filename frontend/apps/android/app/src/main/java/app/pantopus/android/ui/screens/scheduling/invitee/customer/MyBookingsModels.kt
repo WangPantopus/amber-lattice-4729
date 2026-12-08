@@ -29,7 +29,7 @@ sealed interface BookingRowFooter {
     data class BookAgain(val slug: String) : BookingRowFooter
 
     /** "Pay {balance}" for the bill of what's left (Wave C). */
-    data class Pay(val balance: String, val invoiceId: String) : BookingRowFooter
+    data class Pay(val balance: String, val bill: String) : BookingRowFooter
 }
 
 /** One booking the signed-in user made, projected for the list row. */

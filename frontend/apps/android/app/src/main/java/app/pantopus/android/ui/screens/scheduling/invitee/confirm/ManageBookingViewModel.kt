@@ -233,7 +233,7 @@ class ManageBookingViewModel
                 refundEstimateCents = actions.refundEstimateCents,
                 currency = response.payment?.currency,
                 moneyText = response.money?.text?.takeIf { it.isNotBlank() },
-                billInvoiceId = response.money?.payableInvoiceId,
+                bill = response.money?.payableBill,
                 billText = response.money?.balanceText,
             )
         }

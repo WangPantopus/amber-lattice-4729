@@ -16,15 +16,29 @@ data class BookingMoneyDto(
     @Json(name = "balance_state") val balanceState: String? = null,
     /** The balance's bill once it was sent: the customer pays it in the invoice screen. */
     @Json(name = "balance_invoice_id") val balanceInvoiceId: String? = null,
+    /** Where a guest with no account pays a link. */
+    @Json(name = "pay_url") val payUrl: String? = null,
 ) {
-    /** The bill the customer can pay now, or null. */
-    val payableInvoiceId: String? get() = balanceInvoiceId?.takeIf { balanceState == "billed" && it.isNotBlank() }
+    /** The bill the customer can pay now (its invoice's id, or a guest's link), or null. */
+    val payableBill: String?
+        get() = balanceInvoiceId?.takeIf { balanceState == "billed" && it.isNotBlank() } ?: payUrl?.takeIf { it.isNotBlank() }
 }
 
 /** What this team member may do with a booking; the server decides each. */
 @JsonClass(generateAdapter = true)
 data class BookingActionsDto(
     @Json(name = "collect_balance") val collectBalance: Boolean? = null,
+    /** The guest has no account to bill: they're sent a payment link instead. Never true with the other. */
+    @Json(name = "pay_link") val payLink: Boolean? = null,
+)
+
+/** What the payment link for a guest's booking starts with. */
+@JsonClass(generateAdapter = true)
+data class BookingPayLinkDto(
+    @Json(name = "booking_id") val bookingId: String? = null,
+    @Json(name = "amount_cents") val amountCents: Int? = null,
+    /** "Deep clean, Dec 14": the line's words, which the payer reads. */
+    val label: String? = null,
 )
 
 /** `POST /api/public/booking/{manageToken}/confirm-payment`: the booking once its payment is in. */

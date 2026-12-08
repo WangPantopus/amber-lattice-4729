@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.bookings
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
 import app.pantopus.android.data.api.models.scheduling.BookingParticipantDto
 import app.pantopus.android.data.scheduling.SchedulingOwner
+import app.pantopus.android.ui.screens.businesses.money.BookingPayLink
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillStatus
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -64,6 +65,8 @@ data class BookingDetailData(
     val cancelText: String? = null,
     /** Set while this person may send the bill for what's left. */
     val collectText: String? = null,
+    /** Set instead while the guest, who has no account, can be sent a payment link. */
+    val payLink: BookingPayLink? = null,
 ) {
     val isActive: Boolean get() = status == BookingStatus.Pending || status == BookingStatus.Confirmed
 }
@@ -181,6 +184,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         moneyText = moneyText(),
         cancelText = cancelText?.takeIf { it.isNotBlank() },
         collectText = collectText(),
+        payLink = payLinkPrefill(),
     )
 }
 
@@ -196,6 +200,18 @@ private fun BookingDetailResponse.placeFor(pillar: SchedulingPillar): LocationIn
 }
 
 private fun BookingDetailResponse.moneyText(): String? = (money ?: booking.money)?.text?.takeIf { it.isNotBlank() }
+
+private fun BookingDetailResponse.payLinkPrefill(): BookingPayLink? {
+    val link = payLink?.takeIf { actions?.payLink == true } ?: return null
+    val amount = link.amountCents?.takeIf { it > 0 } ?: return null
+    return BookingPayLink(
+        bookingId = link.bookingId ?: booking.id,
+        label = link.label.orEmpty(),
+        amountCents = amount,
+        guestName = booking.inviteeName,
+        guestEmail = booking.inviteeEmail,
+    )
+}
 
 private fun BookingDetailResponse.collectText(): String? {
     if (actions?.collectBalance != true) return null

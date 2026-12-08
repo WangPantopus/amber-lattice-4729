@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.invitee.customer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.BookingDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.ManageTokenStore
@@ -105,7 +106,8 @@ class MyBookingsViewModel
                     }
                     when (val result = repo.openMyBooking(bookingId)) {
                         is NetworkResult.Success -> _openManage.value = result.data
-                        is NetworkResult.Failure -> _toast.value = result.error.message
+                        is NetworkResult.Failure ->
+                            _toast.value = if (result.error is NetworkError.NotFound) NOT_FOUND else result.error.message
                     }
                 }
         }
@@ -228,7 +230,7 @@ class MyBookingsViewModel
                 // Design FramePast: past rows carry a "Book again" link to the booking
                 // page, which /my-bookings names only while the page is live.
                 footer =
-                    money?.payableInvoiceId?.let { BookingRowFooter.Pay(money.balanceText.orEmpty(), it) }
+                    money?.payableBill?.let { BookingRowFooter.Pay(money.balanceText.orEmpty(), it) }
                         ?: pageSlug?.takeIf { dimmed && it.isNotBlank() }?.let { BookingRowFooter.BookAgain(it) },
             )
         }
@@ -250,6 +252,7 @@ class MyBookingsViewModel
 
         private companion object {
             const val STATUS_PENDING = "pending"
+            const val NOT_FOUND = "We couldn't find that booking."
             const val THIS_WEEK_DAYS = 7L
             const val NEXT_WEEK_DAYS = 14L
             const val THIS_MONTH_DAYS = 31L
