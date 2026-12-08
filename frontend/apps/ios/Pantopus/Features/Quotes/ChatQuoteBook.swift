@@ -64,6 +64,11 @@ final class ChatQuoteBook {
     /// Cards being read, and those the server would not show this viewer.
     @ObservationIgnored private var reads: Set<String> = []
     @ObservationIgnored private var misses: Set<String> = []
+    /// Changed again while being read: read once more after.
+    @ObservationIgnored private var readsAgain: Set<String> = []
+    /// Which answer each card is from, so an older one that arrives late never replaces a newer one.
+    @ObservationIgnored private var lastAsk = 0
+    @ObservationIgnored private var shownAsk: [String: Int] = [:]
     private(set) var busyQuoteId: String?
 
     init(api: APIClient) {
@@ -98,7 +103,16 @@ final class ChatQuoteBook {
         cards[id]
     }
 
+    /// The card an action just answered.
     func note(_ card: BusinessQuoteCardDTO) {
+        lastAsk += 1
+        show(card, ask: lastAsk)
+    }
+
+    /// Draws a card, unless a later answer is already drawn.
+    private func show(_ card: BusinessQuoteCardDTO, ask: Int) {
+        guard ask >= shownAsk[card.id] ?? 0 else { return }
+        shownAsk[card.id] = ask
         misses.remove(card.id)
         guard cards[card.id] != card else { return }
         cards[card.id] = card
@@ -121,21 +135,29 @@ final class ChatQuoteBook {
     }
 
     private func read(_ ids: [String]) {
+        readsAgain.formUnion(ids.filter { reads.contains($0) })
         let wanted = ids.filter { !reads.contains($0) }
         guard !wanted.isEmpty else { return }
         reads.formUnion(wanted)
         Task { [weak self] in
             for id in wanted {
                 await self?.readOne(id)
-                self?.reads.remove(id)
+                self?.readEnded(id)
             }
         }
     }
 
+    private func readEnded(_ id: String) {
+        reads.remove(id)
+        if readsAgain.remove(id) != nil { read([id]) }
+    }
+
     /// The whole quote: every line and the note. Its card replaces the known one.
     func detail(_ id: String) async throws -> BusinessQuoteDetailResponse {
+        lastAsk += 1
+        let ask = lastAsk
         let answer: BusinessQuoteDetailResponse = try await api.request(BusinessQuotesEndpoints.quote(id: id))
-        note(answer.card)
+        show(answer.card, ask: ask)
         return answer
     }
 
@@ -152,7 +174,7 @@ final class ChatQuoteBook {
 
     /// Accepts the quote at the total on the card. With a deposit, the payment sheet comes next.
     func accept(_ card: BusinessQuoteCardDTO) async -> BusinessQuoteOutcome {
-        await perform(card) {
+        await perform(card, wants: ["accepted", "done"], saying: "Quote accepted.") {
             let answer: BusinessQuoteAcceptResponse = try await self.api.request(
                 BusinessQuotesEndpoints.accept(id: card.id, expectedTotalCents: card.totalCents)
             )
@@ -164,7 +186,7 @@ final class ChatQuoteBook {
 
     func decline(_ card: BusinessQuoteCardDTO, reason: String?) async -> BusinessQuoteOutcome {
         let words = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return await perform(card) {
+        return await perform(card, wants: ["declined"], saying: "Quote declined.") {
             let answer: BusinessQuoteCardResponse = try await self.api.request(
                 BusinessQuotesEndpoints.decline(id: card.id, reason: words?.isEmpty == false ? words : nil)
             )
@@ -182,8 +204,10 @@ final class ChatQuoteBook {
         await payment.payNow()
         switch payment.paymentStatus {
         case .paid:
-            await waitUntilAccepted(quoteId)
-            return .done(message: "Deposit paid. Quote accepted.")
+            // Accepted only when the server has said so.
+            return await isAcceptedSoon(quoteId)
+                ? .done(message: "Deposit paid. Quote accepted.")
+                : .unchanged(message: "Payment sent. This quote will update in a moment.")
         case .canceled:
             return .unchanged(message: "Payment canceled. Nothing was charged.")
         case let .declined(message):
@@ -194,30 +218,32 @@ final class ChatQuoteBook {
         }
     }
 
-    /// Reads the card until it stops saying "sent", for a few seconds. The
-    /// card's buttons stay off meanwhile; a notice brings it later if it takes longer.
-    private func waitUntilAccepted(_ quoteId: String) async {
+    /// Reads the card until it says accepted, for a few seconds. The card's
+    /// buttons stay off meanwhile; if it takes longer, the change arrives by itself.
+    private func isAcceptedSoon(_ quoteId: String) async -> Bool {
         for seconds in [0.0, 1, 2, 3] {
             if seconds > 0 { try? await Task.sleep(for: .seconds(seconds)) }
             await readOne(quoteId)
-            if let card = cards[quoteId], card.state != "sent" { return }
+            if let state = cards[quoteId]?.state, ["accepted", "done"].contains(state) { return true }
         }
+        return false
     }
 
     // MARK: - The business
 
     func withdraw(_ card: BusinessQuoteCardDTO, businessId: String) async -> BusinessQuoteOutcome {
-        await perform(card) {
+        let message = card.state == "sent" ? "Quote withdrawn." : "Cancelled."
+        return await perform(card, wants: ["withdrawn"], saying: message) {
             let answer: BusinessQuoteCardResponse = try await self.api.request(
                 BusinessQuotesEndpoints.withdraw(businessId: businessId, id: card.id, expectedState: card.state)
             )
             self.note(answer.card)
-            return .done(message: card.state == "sent" ? "Quote withdrawn." : "Cancelled.")
+            return .done(message: message)
         }
     }
 
     func markDone(_ card: BusinessQuoteCardDTO, businessId: String) async -> BusinessQuoteOutcome {
-        await perform(card) {
+        await perform(card, wants: ["done"], saying: "Marked as done.") {
             let answer: BusinessQuoteCardResponse = try await self.api.request(
                 BusinessQuotesEndpoints.done(businessId: businessId, id: card.id)
             )
@@ -228,7 +254,14 @@ final class ChatQuoteBook {
 
     // MARK: - One at a time
 
-    private func perform(_ card: BusinessQuoteCardDTO, _ work: () async throws -> BusinessQuoteOutcome) async -> BusinessQuoteOutcome {
+    /// `wants` are the states it ends in and `saying` what is said then: when the answer is lost but it went through,
+    /// that is what is said.
+    private func perform(
+        _ card: BusinessQuoteCardDTO,
+        wants: Set<String>,
+        saying done: String,
+        _ work: () async throws -> BusinessQuoteOutcome
+    ) async -> BusinessQuoteOutcome {
         guard busyQuoteId == nil else { return .ignored }
         busyQuoteId = card.id
         onChange?()
@@ -246,6 +279,7 @@ final class ChatQuoteBook {
             } else {
                 await readOne(card.id)
             }
+            if let state = cards[card.id]?.state, state != card.state, wants.contains(state) { return .done(message: done) }
             return .failed(message: MoneyErrorBody.message(for: error, fallback: "Couldn't change this quote. Try again."))
         }
     }

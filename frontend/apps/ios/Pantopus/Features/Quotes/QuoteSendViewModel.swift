@@ -150,8 +150,9 @@ final class QuoteSendViewModel: Identifiable {
                 phase = .failed(message: "This quote can't be changed any more.")
                 return
             }
-            fill(from: change)
+            // Its days and times are the business's.
             if let zone = sent.card.timeZone.flatMap(TimeZone.init(identifier:)) { timeZone = zone }
+            fill(from: change)
             phase = .ready
         } catch {
             hasLoaded = false
@@ -184,7 +185,7 @@ final class QuoteSendViewModel: Identifiable {
             note = words
             extras.insert(.note)
         }
-        if let last = QuoteTime.date(change.expiresAt) {
+        if let last = QuoteTime.day(change.expiresAt, in: timeZone) {
             goodUntil = last
             extras.insert(.goodUntil)
         }
@@ -364,7 +365,7 @@ final class QuoteSendViewModel: Identifiable {
                 startAt: hasTime ? QuoteTime.text(startAt) : nil,
                 durationMin: hasTime ? duration : nil,
                 note: words.isEmpty ? nil : String(words.prefix(1000)),
-                expiresAt: extras.contains(.goodUntil) ? QuoteTime.text(noon(of: goodUntil)) : nil,
+                expiresAt: extras.contains(.goodUntil) ? QuoteTime.dayText(goodUntil, in: timeZone) : nil,
                 catalogItemId: serviceId,
                 replacesQuoteId: replacing?.id,
                 clientRequestId: ""
@@ -374,12 +375,5 @@ final class QuoteSendViewModel: Identifiable {
         } catch {
             return .failure(DraftError("Check this quote and try again."))
         }
-    }
-
-    /// The middle of the picked day where the business is; the server keeps the quote good to that day's end.
-    private func noon(of day: Date) -> Date {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        return calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day) ?? day
     }
 }

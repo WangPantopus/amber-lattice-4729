@@ -93,7 +93,10 @@ struct QuoteBillSheet: View {
                 }
                 if let total = preview.bill.totalText { QuoteAmountRow(label: "Total", text: total, isTotal: true) }
                 if let deposit = preview.bill.depositPaidText {
-                    QuoteAmountRow(label: "Deposit paid", text: deposit, isQuiet: true)
+                    Text("\(deposit) deposit paid, already taken off")
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .quotePanel()

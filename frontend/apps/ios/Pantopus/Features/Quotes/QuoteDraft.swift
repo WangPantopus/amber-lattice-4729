@@ -86,6 +86,27 @@ enum QuoteTime {
         ISO8601DateFormatter().string(from: date)
     }
 
+    /// A day ("2026-12-22") as its middle where the business is, so no time zone moves it to the day before.
+    static func day(_ text: String?, in zone: TimeZone) -> Date? {
+        guard let text else { return nil }
+        guard let day = dayFormatter(zone).date(from: text) else { return date(text) }
+        return day.addingTimeInterval(12 * 3600)
+    }
+
+    static func dayText(_ date: Date, in zone: TimeZone) -> String {
+        dayFormatter(zone).string(from: date)
+    }
+
+    private static func dayFormatter(_ zone: TimeZone) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.isLenient = false
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }
+
     /// "45 min", "1 hr", "2.5 hr".
     static func length(_ minutes: Int) -> String {
         if minutes < 60 { return "\(minutes) min" }
