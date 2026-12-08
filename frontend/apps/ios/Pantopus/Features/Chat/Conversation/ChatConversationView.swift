@@ -603,6 +603,8 @@ public struct ChatConversationView: View {
     @State private var money = ChatMoneyPresenter()
     /// Quotes: the quote sheet, the whole quote, the final bill.
     @State private var quoting = ChatQuotePresenter()
+    /// "How was it?" under a paid bill.
+    @State private var reviewing = ChatReviewPresenter()
     @Environment(\.openMoneyInvoice) private var openMoneyInvoice
     /// Presentation mode — drives the AI chrome (avatar, welcome card,
     /// reply bubbles). Default `.dm`.
@@ -982,6 +984,7 @@ public struct ChatConversationView: View {
         }
         .refreshFailureToast($viewModel.actionFailure)
         .modifier(ChatMoneySheets(presenter: money, chat: viewModel, onLeave: leaveWithoutKeyboard))
+        .modifier(ChatReviewSheets(presenter: reviewing, target: viewModel.reviewTarget))
         .modifier(ChatQuoteSheets(presenter: quoting, chat: viewModel, openInvoice: openMoneyCard, onLeave: leaveWithoutKeyboard))
         .accessibilityIdentifier("chatConversation")
     }
@@ -2307,12 +2310,21 @@ extension ChatConversationView {
                     Task { await viewModel.moneyCardAction(action, invoiceId: invoiceId) }
                 }
             )
+            reviewStars(about: card.card.invoiceId)
         case let .quoteCard(quote):
             ChatQuoteCardView(
                 row: quote,
                 onOpen: { quoting.open(quote.card) },
                 onAction: { quoting.act($0, on: quote.card, chat: viewModel, openInvoice: openMoneyCard) }
             )
+            reviewStars(about: quote.card.id)
+        }
+    }
+
+    @ViewBuilder
+    private func reviewStars(about id: String) -> some View {
+        if let ask = reviewing.ask(about: id) {
+            ChatReviewStars(ask: ask) { reviewing.write(ask, stars: $0) }
         }
     }
 

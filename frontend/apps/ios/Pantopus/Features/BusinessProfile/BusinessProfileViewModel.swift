@@ -54,6 +54,9 @@ public final class BusinessProfileViewModel {
     /// Transient toast surface.
     public var toastMessage: String?
 
+    /// What the viewer can review here now (business Wave C); nil hides "Write a review".
+    public private(set) var reviewAsk: EligibleReviewDTO?
+
     /// C4 — the named custom page, when the entry point carried a slug.
     public private(set) var namedPage: BusinessProfileNamedPageState = .none
 
@@ -183,8 +186,21 @@ public final class BusinessProfileViewModel {
     private func fetch() async {
         guard await readPage(), !Task.isCancelled else { return }
         async let reviewsSettled: Void = readReviews()
+        async let askSettled: Void = readReviewAsk()
         await loadNamedPage(username: page?.detail.business.username)
         await reviewsSettled
+        await askSettled
+    }
+
+    /// A business's own team reviews nothing there, so it isn't asked.
+    private func readReviewAsk() async {
+        guard let detail = page?.detail, detail.access?.isOnTeam != true else {
+            reviewAsk = nil
+            return
+        }
+        let eligible = await BusinessReviewAsk.eligible(businessId: detail.business.id, api: client)
+        guard !Task.isCancelled else { return }
+        reviewAsk = eligible.first
     }
 
     /// The page's own reads: the detail, the public page and the hours. The first answer shows the page and a later
@@ -873,13 +889,15 @@ extension BusinessProfileViewModel {
             reviewerAvatarURL: raw.reviewerAvatar.flatMap(URL.init(string:)),
             rating: raw.rating,
             body: raw.comment ?? raw.content ?? "",
-            timestamp: relativeTimestamp(raw.createdAt),
+            timestamp: Self.reviewTime(raw.createdAt),
             verified: false,
-            ownerReply: raw.ownerResponse.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            ownerReply: raw.ownerResponse.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
+            paidCustomer: raw.paidCustomer ?? false,
+            reviewerId: raw.reviewerId
         )
     }
 
-    private func relativeTimestamp(_ iso: String?) -> String {
+    static func reviewTime(_ iso: String?) -> String {
         guard let iso else { return "" }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

@@ -766,6 +766,9 @@ public final class ChatConversationViewModel {
     @ObservationIgnored private var moneyCardReads: Set<String> = []
     @ObservationIgnored private var moneyCardMisses: Set<String> = []
 
+    /// The paid bill this thread may ask "How was it?" about (business Wave C).
+    private(set) var reviewTarget: ChatReviewTarget?
+
     /// The quotes in this thread: their newest cards and what their buttons do (business Wave C).
     @ObservationIgnored private(set) lazy var quotes: ChatQuoteBook = {
         let book = ChatQuoteBook(api: api)
@@ -4803,10 +4806,16 @@ public final class ChatConversationViewModel {
         }
         let interval = ChatPerformance.signposter.beginInterval("Rebuild")
         rebuildTimeline()
+        noteReviewTarget()
         manageableMessageIds = Set(messages.lazy.filter { self.wroteMessage($0) }.map(\.id))
         latestAcceptedMessageIds = acceptedReadBoundaries()
         ChatPerformance.end("Rebuild", interval, rows: messages.count)
         scheduleHistorySave()
+    }
+
+    private func noteReviewTarget() {
+        let target: ChatReviewTarget? = if case let .loaded(rows) = state { ChatReviewTarget.find(in: rows) } else { nil }
+        if target != reviewTarget { reviewTarget = target }
     }
 
     private func rebuildTimeline() {

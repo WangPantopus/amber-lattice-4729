@@ -1,0 +1,144 @@
+//
+//  BusinessReviewSheet.swift
+//  Pantopus
+//
+//  "How was it?" (business Wave C): five stars, a few words if they like, and
+//  Post. Opened from a star under a paid card in the chat, from the business's
+//  page, or from the notice a day after paying.
+//
+
+import SwiftUI
+
+struct BusinessReviewSheet: View {
+    @Bindable var model: BusinessReviewModel
+    let onPosted: @MainActor (BusinessReviewPostedResponse) -> Void
+    /// Closed without posting; a sentence when it can't be posted.
+    let onClose: @MainActor (String?) -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    VStack(alignment: .leading, spacing: Spacing.s1) {
+                        Text(model.title)
+                            .scaledFont(22, weight: .bold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        if let detail = model.ask.detailText {
+                            Text(detail)
+                                .scaledFont(14)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                    }
+                    ReviewStarPicker(rating: $model.rating, size: 36)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Spacing.s2)
+                    PantopusTextField(
+                        "Anything to add? (optional)",
+                        text: $model.comment,
+                        placeholder: "What went well, what to know…",
+                        identifier: "reviewSheet.comment",
+                        axis: .vertical
+                    )
+                    if model.ask.paidCustomer {
+                        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                            PaidCustomerPill()
+                            Text("shows on your review.")
+                                .scaledFont(13)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Paid customer shows on your review.")
+                    }
+                }
+                .padding(Spacing.s4)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Theme.Color.appBg)
+            .navigationTitle("Your review")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { onClose(nil) }
+                        .disabled(model.isPosting)
+                        .accessibilityIdentifier("reviewSheet.cancel")
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                QuoteSendBar(
+                    title: "Post review",
+                    error: model.error,
+                    isSending: model.isPosting,
+                    isEnabled: model.rating > 0,
+                    identifier: "reviewSheet"
+                ) {
+                    Keyboard.close()
+                    switch await model.post() {
+                    case let .posted(answer): onPosted(answer)
+                    case let .closed(message): onClose(message)
+                    case .stay: break
+                    }
+                }
+            }
+        }
+        .interactiveDismissDisabled(model.isPosting)
+        .presentationDragIndicator(.visible)
+        .accessibilityIdentifier("reviewSheet")
+    }
+}
+
+/// Five stars to tap; VoiceOver swipes up and down to change them.
+struct ReviewStarPicker: View {
+    @Binding var rating: Int
+    var size: CGFloat = 28
+
+    var body: some View {
+        HStack(spacing: Spacing.s1) {
+            ForEach(1...5, id: \.self) { value in
+                Button { rating = value } label: {
+                    Icon(
+                        value <= rating ? .starFill : .star,
+                        size: size,
+                        color: value <= rating ? Theme.Color.star : Theme.Color.appBorderStrong
+                    )
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("reviewSheet.star.\(value)")
+            }
+        }
+        .sensoryFeedback(.selection, trigger: rating)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Stars")
+        .accessibilityValue(rating == 0 ? "None yet" : "\(rating) of 5")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: rating = min(5, rating + 1)
+            case .decrement: rating = max(1, rating - 1)
+            @unknown default: break
+            }
+        }
+        .accessibilityIdentifier("reviewSheet.stars")
+    }
+}
+
+/// The green mark on a review from someone who paid the business through Pantopus.
+struct PaidCustomerPill: View {
+    var body: some View {
+        HStack(spacing: Spacing.s1) {
+            Icon(.check, size: 11, strokeWidth: 2.6, color: Theme.Color.success)
+                .accessibilityHidden(true)
+            Text("Paid customer")
+                .scaledFont(11.5, weight: .semibold)
+                .foregroundStyle(Theme.Color.success)
+        }
+        .padding(.horizontal, Spacing.s2)
+        .padding(.vertical, 3)
+        .background(Theme.Color.successBg, in: Capsule())
+        .fixedSize()
+    }
+}

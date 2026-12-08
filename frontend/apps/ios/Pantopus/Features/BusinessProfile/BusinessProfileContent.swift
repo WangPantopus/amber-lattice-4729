@@ -304,6 +304,10 @@ public struct BusinessReviewCard: Sendable, Hashable, Identifiable {
     public let verified: Bool
     /// The business's published reply; `nil` until it answers.
     public internal(set) var ownerReply: String?
+    /// From someone who paid the business through Pantopus: the "Paid customer" mark.
+    public let paidCustomer: Bool
+    /// Who wrote it, for a report.
+    public let reviewerId: String?
 
     public init(
         id: String,
@@ -313,7 +317,9 @@ public struct BusinessReviewCard: Sendable, Hashable, Identifiable {
         body: String,
         timestamp: String,
         verified: Bool = false,
-        ownerReply: String? = nil
+        ownerReply: String? = nil,
+        paidCustomer: Bool = false,
+        reviewerId: String? = nil
     ) {
         self.id = id
         self.reviewerName = reviewerName
@@ -323,6 +329,8 @@ public struct BusinessReviewCard: Sendable, Hashable, Identifiable {
         self.timestamp = timestamp
         self.verified = verified
         self.ownerReply = ownerReply
+        self.paidCustomer = paidCustomer
+        self.reviewerId = reviewerId
     }
 }
 

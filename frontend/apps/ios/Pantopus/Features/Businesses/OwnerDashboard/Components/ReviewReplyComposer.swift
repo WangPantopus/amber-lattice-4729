@@ -30,6 +30,7 @@ struct ReviewReplyComposer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             headerRow
+            if review.paidCustomer { PaidCustomerPill() }
             Text(review.body)
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.Color.appTextStrong)

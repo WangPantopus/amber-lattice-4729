@@ -1,0 +1,134 @@
+//
+//  ChatReviewAsk.swift
+//  Pantopus
+//
+//  "How was it?" in the conversation (business Wave C): once the newest bill
+//  from a business is paid, the server is asked once whether it can be
+//  reviewed, and if so five stars show under that card. A tap on a star opens
+//  the review with that many. Nothing is asked in any other conversation.
+//
+
+import SwiftUI
+
+/// The paid bill or finished quote a thread may ask about.
+struct ChatReviewTarget: Hashable {
+    let businessId: String
+    let businessName: String
+    /// The card, so a later one asks again.
+    let cardId: String
+
+    /// The newest bill decides: paid by the viewer, or nothing is asked. A quote that is done counts as one.
+    static func find(in rows: [ChatTimelineRow]) -> ChatReviewTarget? {
+        for row in rows.reversed() {
+            switch row {
+            case let .moneyCard(money) where money.card.kind == "invoice":
+                let card = money.card
+                guard card.isPayer, card.state == "paid", let from = card.from, from.isBusiness, let id = from.id else { return nil }
+                return ChatReviewTarget(businessId: id, businessName: from.displayName, cardId: card.invoiceId)
+            case let .quoteCard(quote) where quote.card.actions.review:
+                guard let business = quote.card.business, let id = business.id else { return nil }
+                return ChatReviewTarget(businessId: id, businessName: business.displayName ?? "it", cardId: quote.card.id)
+            default:
+                continue
+            }
+        }
+        return nil
+    }
+}
+
+@Observable
+@MainActor
+final class ChatReviewPresenter {
+    private(set) var asks: [EligibleReviewDTO] = []
+    private var target: ChatReviewTarget?
+    var writing: BusinessReviewModel?
+    var toast: ToastMessage?
+
+    func look(_ target: ChatReviewTarget?) async {
+        guard target != self.target else { return }
+        self.target = target
+        asks = []
+        guard let target else { return }
+        let eligible = await BusinessReviewAsk.eligible(businessId: target.businessId)
+        guard !Task.isCancelled, target == self.target else {
+            // Left the thread before the answer: ask again next time.
+            if target == self.target { self.target = nil }
+            return
+        }
+        asks = eligible
+    }
+
+    /// What can be reviewed under this card; nil draws no stars.
+    func ask(about id: String) -> EligibleReviewDTO? {
+        asks.first { $0.isAbout(id) }
+    }
+
+    func write(_ ask: EligibleReviewDTO, stars: Int) {
+        writing = BusinessReviewModel(ask: ask, businessName: target?.businessName ?? "it", rating: stars)
+    }
+
+    func closed(_ message: String?, posted: Bool) {
+        writing = nil
+        if posted || message != nil { asks = [] }
+        if let message { toast = ToastMessage(text: message, kind: posted ? .success : .neutral) }
+    }
+}
+
+/// "How was it?" and five stars, under the card it is about.
+struct ChatReviewStars: View {
+    let ask: EligibleReviewDTO
+    let onStar: @MainActor (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("How was it?")
+                .scaledFont(13.5, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 0) {
+                ForEach(1...5, id: \.self) { value in
+                    Button { onStar(value) } label: {
+                        Icon(.star, size: 24, color: Theme.Color.star)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(value == 1 ? "1 star" : "\(value) stars")
+                    .accessibilityHint("Opens your review")
+                    .accessibilityIdentifier("chatReview.star.\(value)")
+                }
+            }
+            .padding(.leading, -10)
+        }
+        .padding(.horizontal, Spacing.s2)
+        .padding(.bottom, Spacing.s1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("chatReview")
+    }
+}
+
+struct ChatReviewSheets: ViewModifier {
+    @Bindable var presenter: ChatReviewPresenter
+    let target: ChatReviewTarget?
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: target) { await presenter.look(target) }
+            .sheet(item: $presenter.writing) { model in
+                BusinessReviewSheet(
+                    model: model,
+                    onPosted: { _ in presenter.closed("Thanks! Your review is posted.", posted: true) },
+                    onClose: { presenter.closed($0, posted: false) }
+                )
+            }
+            .overlay(alignment: .bottom) {
+                if let toast = presenter.toast {
+                    ToastView(message: toast)
+                        .padding(.bottom, Spacing.s16)
+                        .transition(.opacity)
+                        .dismissToast(after: toast, minimum: 2) { presenter.toast = nil }
+                }
+            }
+    }
+}

@@ -679,9 +679,12 @@ public struct BusinessOwnerReviewDTO: Decodable, Sendable, Hashable, Identifiabl
     public let reviewerName: String?
     public let reviewerAvatar: String?
     public let gigTitle: String?
+    /// From someone who paid the business through Pantopus (business Wave C).
+    public let paidCustomer: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case id, rating, comment
+        case paidCustomer = "paid_customer"
         case createdAt = "created_at"
         case ownerResponse = "owner_response"
         case reviewerName = "reviewer_name"

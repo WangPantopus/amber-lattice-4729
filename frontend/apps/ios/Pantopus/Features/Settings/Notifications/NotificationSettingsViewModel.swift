@@ -184,6 +184,9 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
         guard preferencesScopeIsCurrent, preferences != nil else { return }
         if rowId == RowID.pushNotifications {
             await setAccountPush(isOn)
+        } else if rowId == RowID.reviewReminders {
+            preferences?.reviewRemindersEnabled = isOn
+            enqueue(["review_reminders_enabled": .bool(isOn)])
         } else {
             togglePreference(rowId, isOn: isOn)
         }
@@ -588,6 +591,13 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
                     control: .toggle(isOn: prefs.gigUpdatesEnabled)
                 ),
                 GroupedListRow(
+                    id: RowID.reviewReminders,
+                    label: "Review reminders",
+                    subtext: "A day after you pay or visit a business",
+                    control: .toggle(isOn: prefs.reviewRemindersEnabled ?? true),
+                    accessibilityIdentifier: "settings.notifications.reviewReminders"
+                ),
+                GroupedListRow(
                     id: RowID.moments,
                     label: "Moments from your connections",
                     subtext: "When a connection adds a Moment",
@@ -611,6 +621,7 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
                 // Moments: only while they're on for the account and the server keeps the switch.
             ].filter {
                 ($0.id != RowID.beaconPush || LaunchFeatures.beacon) && ($0.id != RowID.mailSummary || LaunchFeatures.mailbox)
+                    && ($0.id != RowID.reviewReminders || prefs.reviewRemindersEnabled != nil)
                     && ($0.id != RowID.moments || (MomentsFlags.shared.moments && prefs.momentsEnabled != nil))
             }
         )
@@ -696,6 +707,7 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
         public static let aqiAlerts = "alerts.aqi"
         public static let homeReminders = "alerts.homeReminders"
         public static let gigUpdates = "alerts.gigUpdates"
+        public static let reviewReminders = "alerts.reviewReminders"
         public static let moments = "alerts.moments"
         public static let beaconPush = "alerts.beaconPush"
         public static let mailSummary = "alerts.mailSummary"

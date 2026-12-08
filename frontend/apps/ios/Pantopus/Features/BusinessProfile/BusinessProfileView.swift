@@ -24,6 +24,8 @@ public struct BusinessProfileView: View {
     @State private var viewModel: BusinessProfileViewModel
     @State private var savedStore = SavedPlacesStore()
     @State private var showsReportSheet = false
+    /// Writing, seeing and reporting reviews (business Wave C).
+    @State private var reviewing = BusinessReviewPresenter()
     private let onBack: @MainActor () -> Void
     /// Host pushes the chat conversation after Contact resolves a room.
     private let onOpenMessages: @MainActor (InboxConversationDestination) -> Void
@@ -98,6 +100,7 @@ public struct BusinessProfileView: View {
         // Businesses are User rows, so the existing report sheet and
         // POST /api/users/:id/report cover them.
         .sheet(isPresented: $showsReportSheet) { reportSheet }
+        .modifier(BusinessReviewSheets(presenter: reviewing, viewModel: viewModel))
         .sheet(item: $savedBindable.pendingSave) { pending in
             SavePlaceSheet(
                 pending: pending,
@@ -222,6 +225,7 @@ public struct BusinessProfileView: View {
                 onCall: callBusiness,
                 onReport: openReport,
                 onAskQuote: { service in Task { await askQuote(service) } },
+                reviews: reviewing.actions(for: payload, viewModel: viewModel),
                 onRetryReviews: retryReviews
             )
         case .notFound:
@@ -288,6 +292,8 @@ struct BusinessProfileLoadedView: View {
     var onReport: @MainActor () -> Void = {}
     /// "Ask for a quote", for one service or (nil) for the business. The owner preview leaves it inert.
     var onAskQuote: @MainActor (BusinessServiceRow?) -> Void = { _ in }
+    /// Writing, seeing and reporting reviews (business Wave C). The owner preview offers none of it.
+    var reviews = BusinessReviewActions()
     /// Reads the reviews again. The owner preview has none, so its Reviews section offers no retry.
     var onRetryReviews: (@MainActor () -> Void)?
     /// The status bar's height. The banner runs under it, so the floating Back, Share and More buttons sit on the
@@ -321,7 +327,8 @@ struct BusinessProfileLoadedView: View {
                         onShare: onShare,
                         onReport: onReport,
                         onRetryReviews: onRetryReviews,
-                        onAskQuote: onAskQuote
+                        onAskQuote: onAskQuote,
+                        reviews: reviews
                     )
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, 14)
@@ -372,6 +379,7 @@ private struct BusinessProfileSections: View {
     let onReport: @MainActor () -> Void
     let onRetryReviews: (@MainActor () -> Void)?
     let onAskQuote: @MainActor (BusinessServiceRow?) -> Void
+    let reviews: BusinessReviewActions
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
@@ -523,7 +531,7 @@ private struct BusinessProfileSections: View {
         let summary = total > 0 ? content.reviewSummary : nil
         // Below a summary, a state starts where the first card would.
         let belowSummary = summary == nil ? Spacing.s0 : Spacing.s2
-        BizSectionHeader(title: "Reviews", seeAll: summary.map { "See all \($0.count)" })
+        BizSectionHeader(title: "Reviews", seeAll: summary.map { "See all \($0.count)" }, onSeeAll: reviews.onSeeAll)
         if let summary {
             RatingDistribution(
                 average: summary.average,
@@ -554,9 +562,26 @@ private struct BusinessProfileSections: View {
         case .loaded, .refreshFailed:
             if summary != nil {
                 ForEach(content.reviews) { review in
-                    BizReviewCard(card: review, businessName: content.header.displayName)
+                    BizReviewCard(card: review, businessName: content.header.displayName, onReport: reviews.onReport)
                         .padding(.top, Spacing.s2)
                 }
+                if let write = reviews.onWrite {
+                    GhostButton(title: "Write a review") { write() }
+                        .padding(.top, Spacing.s3)
+                        .accessibilityIdentifier("businessProfile.writeReview")
+                }
+            } else if let write = reviews.onWrite {
+                EmptyBlock(
+                    icon: .messageSquarePlus,
+                    title: "No reviews yet",
+                    message: "Yours would be the first. It helps the next person decide.",
+                    cta: EmptyBlock.CTA(
+                        label: "Write a review",
+                        icon: .pencil,
+                        identifier: "businessProfile.writeReview",
+                        action: write
+                    )
+                )
             } else {
                 EmptyBlock(
                     icon: .messageSquarePlus,
@@ -630,6 +655,7 @@ private struct BusinessProfileSections: View {
 private struct BizSectionHeader: View {
     let title: String
     var seeAll: String?
+    var onSeeAll: (@MainActor () -> Void)?
 
     var body: some View {
         HStack {
@@ -640,9 +666,16 @@ private struct BizSectionHeader: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             if let seeAll {
-                Text(seeAll)
+                let words = Text(seeAll)
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.business)
+                if let onSeeAll {
+                    Button { onSeeAll() } label: { words.hitArea(horizontal: 8, vertical: 14) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("businessProfile.seeAll.\(title.lowercased())")
+                } else {
+                    words
+                }
             }
         }
         .padding(.top, 18)
@@ -794,82 +827,6 @@ private struct ServiceAreaCard: View {
 }
 
 // MARK: - Review card
-
-@MainActor
-private struct BizReviewCard: View {
-    let card: BusinessReviewCard
-    let businessName: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: Spacing.s2) {
-                ZStack(alignment: .bottomTrailing) {
-                    AvatarWithIdentityRing(
-                        name: card.reviewerName,
-                        imageURL: card.reviewerAvatarURL,
-                        identity: .personal,
-                        ringProgress: 1,
-                        size: 32
-                    )
-                    if card.verified {
-                        VerifiedBadge(size: 13).offset(x: 2, y: 2)
-                    }
-                }
-                .frame(width: 36, height: 36)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(card.reviewerName)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .tracking(-0.1)
-                        .foregroundStyle(Theme.Color.appText)
-                    Text(card.timestamp)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                Spacer(minLength: Spacing.s2)
-                HStack(spacing: 1) {
-                    ForEach(0..<5) { index in
-                        StarShape()
-                            .fill(index < card.rating ? Theme.Color.star : Theme.Color.appBorder)
-                            .frame(width: 12, height: 12)
-                    }
-                }
-            }
-            if !card.body.isEmpty {
-                Text(card.body)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.Color.appTextStrong)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let reply = card.ownerReply {
-                ReviewReplyBox(title: "Response from \(businessName)", reply: reply)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityText)
-    }
-
-    /// The card reads as one element: who, the stars and when, then the text and the business's reply.
-    private var accessibilityText: String {
-        var text = "\(card.reviewerName), \(card.rating) star review, \(card.timestamp)"
-        let reply = card.ownerReply.map { "Response from \(businessName): \($0)" }
-        for part in [card.body, reply ?? ""] where !part.isEmpty {
-            // A pause between parts, without doubling a sentence's own full stop.
-            let ended = text.last.map { ".!?".contains($0) } ?? false
-            text += ended ? " \(part)" : ". \(part)"
-        }
-        return text
-    }
-}
 
 /// Stands in for the review cards while their read is out.
 @MainActor
