@@ -189,7 +189,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
               {booking.blocked.text} {fix && <Link href={fix.href} className="font-semibold underline">{fix.label}</Link>}
               {booking.on && !readOnly && STILL_ON.has(booking.blocked.code) && (
                 <button type="button" onClick={() => void reopen()} data-testid="service-booking-reopen" className="font-semibold underline disabled:opacity-50">
-                  {booking.blocked.code === 'PAGE_PAUSED' ? 'Unpause it' : 'Open it now'}
+                  {booking.blocked.code === 'PAGE_PAUSED' ? 'Take bookings again' : 'Open bookings'}
                 </button>
               )}
             </div>

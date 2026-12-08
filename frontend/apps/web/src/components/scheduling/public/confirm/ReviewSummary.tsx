@@ -1,6 +1,6 @@
 // W6 · D2 — the money block on the review/checkout step. Mirrors the A09.4
 // Invoice totals: a line-item row, a hero total in the host pillar accent, and
-// (for deposits) a "Due now / After the visit" split. The public payload
+// (for deposits) a "Due now / After your visit" split. The public payload
 // only exposes price_cents + deposit_cents, so we render those honestly — no
 // fabricated service-fee / tax rows. Free event types render no money block
 // (the parent shows the refund/policy line only).
@@ -10,7 +10,7 @@
 import clsx from "clsx";
 import type { PublicEventType } from "@pantopus/types";
 import { pillarTokens, type Pillar } from "@/components/scheduling";
-import { balanceText, payNowText, priceMode } from "./confirmUtils";
+import { balanceText, formatCents, payNowText, priceMode } from "./confirmUtils";
 
 function Overline({ children }: { children: React.ReactNode }) {
   return (
@@ -42,6 +42,7 @@ export default function ReviewSummary({
         <div className="bg-app-surface-muted px-3.5 py-2.5">
           <div className="flex justify-between py-1 text-[12.5px] font-semibold text-app-text">
             <span>{lineLabel}</span>
+            <span className="tabular-nums">{formatCents(eventType.price_cents, eventType.currency)}</span>
           </div>
 
           <div className="my-2 h-px bg-app-border" />
@@ -75,7 +76,7 @@ export default function ReviewSummary({
               </div>
               <div className="flex items-baseline justify-between">
                 <span className="text-[11.5px] font-medium text-app-text-secondary">
-                  After the visit
+                  After your visit
                 </span>
                 <span className="text-[13px] font-semibold tabular-nums text-app-text-strong">
                   {balanceText(eventType)}
@@ -93,7 +94,7 @@ export default function ReviewSummary({
           <b className="font-bold text-app-text-strong">
             {payNowText(eventType)} deposit
           </b>{" "}
-          now. The rest is after the visit.
+          now. The rest is after your visit.
         </p>
       )}
     </section>

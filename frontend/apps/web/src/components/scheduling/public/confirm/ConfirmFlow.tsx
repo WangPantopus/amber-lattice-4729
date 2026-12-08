@@ -29,7 +29,7 @@ import type {
   PublicPageView,
   SlotConflict,
 } from "@pantopus/types";
-import { buildBookingEventPath, buildBookingManagePath } from "@pantopus/utils";
+import { buildBookingEventPath } from "@pantopus/utils";
 import {
   asSlotConflict,
   CancellationPolicy,
@@ -45,6 +45,7 @@ import { authPageHref } from "@/lib/auth-utils";
 import { useMe } from "@/lib/me";
 import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
 import CheckoutPanel from "./CheckoutPanel";
+import { bankReturnUrl, checkPayment, confirmedPath, keepPayment } from "./bookingPayment";
 import IntakeForm from "./IntakeForm";
 import ReviewSummary from "./ReviewSummary";
 import {
@@ -197,17 +198,13 @@ export default function ConfirmFlow({
   // Stripe has the card; the server says whether the booking is paid.
   const confirmPaid = async () => {
     if (!manageToken) return;
-    try {
-      await publicBooking.confirmBookingPayment(manageToken);
-    } catch (err) {
-      const code = (err as { data?: { error?: string } } | null)?.data?.error;
-      if (code === "BOOKING_CLOSED") {
-        setLetGo(decodeError(err).message);
-        return;
-      }
-      throw new Error(decodeError(err).message);
+    const check = await checkPayment(manageToken);
+    if (check.state === "closed") {
+      setLetGo(check.message);
+      return;
     }
-    router.push(`${buildBookingManagePath(manageToken)}/confirmed`);
+    if (check.state !== "paid") throw new Error(check.message);
+    router.push(confirmedPath(manageToken));
   };
 
   const goBackToPicker = () =>
@@ -266,12 +263,13 @@ export default function ConfirmFlow({
         }
 
         if (paidEnabled && res.clientSecret) {
+          keepPayment(res.manageToken, res.clientSecret);
           setClientSecret(res.clientSecret);
           setStep("payment");
           setSubmitting(false);
           return;
         }
-        router.push(`${buildBookingManagePath(res.manageToken)}/confirmed`);
+        router.push(confirmedPath(res.manageToken));
       } catch (err) {
         const decoded = decodeError(err);
         const c = asSlotConflict(decoded);
@@ -526,7 +524,7 @@ export default function ConfirmFlow({
             payLabel={reviewCtaLabel(eventType, true)}
             pillar={pillar}
             onPaid={confirmPaid}
-            returnUrl={`${window.location.origin}${buildBookingManagePath(manageToken ?? "")}/confirmed?payment=complete`}
+            returnUrl={bankReturnUrl(manageToken ?? "")}
           />
         )}
       </div>

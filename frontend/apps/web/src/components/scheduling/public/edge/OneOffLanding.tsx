@@ -4,10 +4,11 @@
 // (slots fetched via getOneOff — offered slots or computed availability), then a
 // compact intake → create. Single-use/expired links and 409 conflicts surface
 // here (D5/D7). Paid one-offs (TEST, behind schedulingPaid) hand off to the
-// Stripe CheckoutPanel; a payment failure shows the D6 PaymentRetryPanel.
+// Stripe CheckoutPanel, and the confirmed page says how it went.
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChevronLeft, Ticket, CheckCircle2, ArrowLeft } from "lucide-react";
 import clsx from "clsx";
 import type {
@@ -26,16 +27,15 @@ import {
 } from "@/components/scheduling";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import ConflictView from "./ConflictView";
+import { bankReturnUrl, checkPayment, confirmedPath, keepPayment } from "../confirm/bookingPayment";
 import { payNowText, priceMode } from "../confirm/confirmUtils";
 import StateRouter from "./StateRouter";
 import AddToCalendarPanel from "./AddToCalendarPanel";
-import CheckoutPanel from "./CheckoutPanel";
-import PaymentRetryPanel from "./PaymentRetryPanel";
+import CheckoutPanel from "../confirm/CheckoutPanel";
 import {
   durationLabel,
   eventTypeSummary,
   formatRange,
-  formatTime,
   locationIcon,
   viewerTimezone,
 } from "./edgeUtils";
@@ -61,6 +61,7 @@ export default function OneOffLanding({
   eventType: PublicEventType;
   pillar?: Pillar;
 }) {
+  const router = useRouter();
   const [tz, setTz] = useState<string>(() => viewerTimezone());
   const [step, setStep] = useState<Step>("pick");
   const [picked, setPicked] = useState<BookingSlot | null>(null);
@@ -72,7 +73,6 @@ export default function OneOffLanding({
   const [created, setCreated] = useState<CreatedState | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [payError, setPayError] = useState<string | null>(null);
 
   const LocationIcon = locationIcon(eventType.location_mode);
   const priced = priceMode(eventType) !== "free";
@@ -104,8 +104,10 @@ export default function OneOffLanding({
         slot,
       };
       setCreated(next);
-      if (next.clientSecret && priced && paidEnabled) setStep("checkout");
-      else setStep("success");
+      if (next.clientSecret && priced && paidEnabled) {
+        keepPayment(next.manageToken, next.clientSecret);
+        setStep("checkout");
+      } else setStep("success");
     } catch (err) {
       const d = decodeError(err);
       const c = asSlotConflict(d);
@@ -200,40 +202,20 @@ export default function OneOffLanding({
         <p className="mt-1 text-sm text-app-text-muted">
           {eventType.name} · {payNowText(eventType)}
         </p>
-        {payError ? (
-          <div className="mt-4">
-            <PaymentRetryPanel
-              state="declined"
-              reason={payError}
-              amountCents={eventType.pay_now_cents ?? eventType.price_cents}
-              currency={eventType.currency}
-              timeLabel={formatTime(created.slot.start, tz)}
-              onRetry={() => setPayError(null)}
-              onPickAnotherTime={() => {
-                setPayError(null);
-                setCreated(null);
-                setStep("pick");
-              }}
-            />
-          </div>
-        ) : (
-          <div className="mt-4">
-            <CheckoutPanel
-              clientSecret={created.clientSecret}
-              payLabel={`Pay ${payNowText(eventType)}`}
-              // Stripe has the card; the server says whether it's paid.
-              onPaid={async () => {
-                try {
-                  await publicBooking.confirmBookingPayment(created.manageToken);
-                  setStep("success");
-                } catch (err) {
-                  setPayError(decodeError(err).message);
-                }
-              }}
-              onError={(m) => setPayError(m)}
-            />
-          </div>
-        )}
+        <div className="mt-4">
+          <CheckoutPanel
+            clientSecret={created.clientSecret}
+            payLabel={`Pay ${payNowText(eventType)}`}
+            pillar={pillar}
+            returnUrl={bankReturnUrl(created.manageToken)}
+            // Stripe has the card; the server says whether it's paid, and the next page says whether it's booked.
+            onPaid={async () => {
+              const check = await checkPayment(created.manageToken);
+              if (check.state === "unpaid" || check.state === "unknown") throw new Error(check.message);
+              router.push(confirmedPath(created.manageToken));
+            }}
+          />
+        </div>
       </div>
     );
   }

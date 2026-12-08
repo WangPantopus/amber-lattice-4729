@@ -64,13 +64,20 @@ export default function BookingDetailPage() {
   const params = useParams<{ id: string }>();
   const id = String(params?.id ?? "");
   const sp = useSearchParams();
-  const owner = useMemo(() => ownerFromQuery((k) => sp?.get(k) ?? null), [sp]);
-  const pillar = pillarOfOwner(owner);
+  const addressOwner = useMemo(() => ownerFromQuery((k) => sp?.get(k) ?? null), [sp]);
   const tz = useMemo(() => viewerTz(), []);
   const paid = webFeatureFlags.schedulingPaid;
 
   const [phase, setPhase] = useState<"loading" | "error" | "ready">("loading");
   const [detail, setDetail] = useState<BookingDetail | null>(null);
+  // Whose booking it is, as the server says: a link without its owner (a notification's) is still the business's.
+  const owner = useMemo(
+    () => detail && !detail.participant
+      ? ownerFromQuery((k) => (k === "ot" ? detail.booking.owner_type : detail.booking.owner_id))
+      : addressOwner,
+    [detail, addressOwner],
+  );
+  const pillar = pillarOfOwner(owner);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [approveMode, setApproveMode] = useState<"review" | "decline">(
     "review",
@@ -100,7 +107,7 @@ export default function BookingDetailPage() {
         const actor = await fetchMe();
         if (generation.current !== requestGeneration) return;
         actorId.current = actor.id;
-        const d = await api.scheduling.getBooking(id, owner);
+        const d = await api.scheduling.getBooking(id, addressOwner);
         if (generation.current !== requestGeneration || actorId.current !== actor.id) return;
         setDetail(d);
         setPhase("ready");
@@ -115,7 +122,7 @@ export default function BookingDetailPage() {
     return () => {
       if (generation.current === requestGeneration) ++generation.current;
     };
-  }, [id, owner]);
+  }, [id, addressOwner]);
 
   useEffect(() => {
     const stop = load();
