@@ -8552,8 +8552,20 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(
                     route = ChildRoutes.BUSINESS_CATALOG,
                     arguments = listOf(navArgument(BUSINESS_CATALOG_BUSINESS_ID_KEY) { type = NavType.StringType }),
-                ) {
-                    BusinessCatalogScreen(onBack = { navController.popBackStack() })
+                ) { backStackEntry ->
+                    val businessId = backStackEntry.arguments?.getString(BUSINESS_CATALOG_BUSINESS_ID_KEY).orEmpty()
+                    BusinessCatalogScreen(
+                        onBack = { navController.popBackStack() },
+                        onFixBooking = { fix ->
+                            navController.navigate(
+                                if (fix == "payouts") {
+                                    ChildRoutes.businessPaymentsOwner(businessId)
+                                } else {
+                                    ChildRoutes.businessLocations(businessId)
+                                },
+                            )
+                        },
+                    )
                 }
                 composable(
                     route = ChildRoutes.BUSINESS_INBOX,

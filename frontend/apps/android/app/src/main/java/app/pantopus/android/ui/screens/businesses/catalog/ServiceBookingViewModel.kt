@@ -7,10 +7,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.ServiceBookingDto
 import app.pantopus.android.data.api.models.scheduling.ServiceBookingRequest
+import app.pantopus.android.data.api.models.scheduling.ServiceChoiceDto
+import app.pantopus.android.data.api.models.scheduling.UpdateBookingPageRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.businesses.ServiceBookingRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
+import app.pantopus.android.data.scheduling.SchedulingOwner
+import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -36,6 +41,8 @@ data class ServiceBookingUi(
     val loadError: String? = null,
     val on: Boolean = false,
     val pay: String? = null,
+    val payChoices: List<ServiceChoiceDto> = emptyList(),
+    val where: String? = null,
     /** Dollars as typed. */
     val deposit: String = "",
     val durationMin: Int? = null,
@@ -56,6 +63,8 @@ class ServiceBookingViewModel
     constructor(
         private val bookings: ServiceBookingRepository,
         private val team: BusinessTeamRepository,
+        private val scheduling: SchedulingRepository,
+        private val flags: SchedulingFeatureFlags,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         private val businessId: String = savedStateHandle.get<String>(BUSINESS_CATALOG_BUSINESS_ID_KEY).orEmpty()
@@ -106,6 +115,8 @@ class ServiceBookingViewModel
                     saved = booking,
                     on = booking.on,
                     pay = booking.pay,
+                    payChoices = booking.payChoices.map(::asTaken),
+                    where = booking.where,
                     deposit = booking.depositCents?.takeIf { cents -> cents > 0 }?.let(MoneyText::dollarsField).orEmpty(),
                     durationMin = booking.durationMin,
                     requiresApproval = booking.requiresApproval,
@@ -115,9 +126,25 @@ class ServiceBookingViewModel
                 )
             }
 
-        fun setOn(on: Boolean) = _ui.update { it.copy(on = on, error = null) }
+        /** Until paying to book is on in the apps, customers can book only what costs nothing to book. */
+        private fun asTaken(choice: ServiceChoiceDto): ServiceChoiceDto =
+            if (flags.paidSchedulingEnabled || choice.key == PAY_AT_VISIT || !choice.available) {
+                choice
+            } else {
+                choice.copy(available = false, whyNot = "Customers can't pay to book in the app yet.")
+            }
+
+        /** Switched on for the first time, it starts as something customers can do. */
+        fun setOn(on: Boolean) =
+            _ui.update { ui ->
+                val choices = ui.payChoices.filter { it.available }
+                val usable = !on || choices.isEmpty() || choices.any { it.key == ui.pay }
+                ui.copy(on = on, pay = if (usable) ui.pay else choices.first().key, error = null)
+            }
 
         fun setPay(key: String) = _ui.update { it.copy(pay = key, error = null) }
+
+        fun setWhere(key: String) = _ui.update { it.copy(where = key, error = null) }
 
         fun setDeposit(value: String) = _ui.update { it.copy(deposit = value, error = null) }
 
@@ -127,7 +154,34 @@ class ServiceBookingViewModel
 
         fun toggleStaff(id: String) = _ui.update { it.copy(staff = if (id in it.staff) it.staff - id else it.staff + id, error = null) }
 
-        fun save(onSaved: (on: Boolean) -> Unit) {
+        /**
+         * The page customers book on is paused or off while this service is on: opens it again. What was changed here
+         * and not saved stays as it is.
+         */
+        fun reopen(onOpened: () -> Unit) {
+            val ui = _ui.value
+            val code = ui.saved?.blocked?.code
+            if (ui.saving || code == null) return
+            _ui.update { it.copy(saving = true, error = null) }
+            viewModelScope.launch {
+                val opened =
+                    if (code == PAGE_PAUSED) {
+                        scheduling.updateBookingPage(SchedulingOwner.Business(businessId), UpdateBookingPageRequest(isPaused = false))
+                    } else {
+                        bookings.change(businessId, ui.itemId, ServiceBookingRequest(on = true))
+                    }
+                when (val now = (opened as? NetworkResult.Failure) ?: bookings.booking(businessId, ui.itemId)) {
+                    is NetworkResult.Success -> {
+                        _ui.update { it.copy(saving = false, saved = now.data) }
+                        onOpened()
+                    }
+                    is NetworkResult.Failure ->
+                        _ui.update { it.copy(saving = false, error = now.error.moneyMessage("Couldn't open bookings. Try again.")) }
+                }
+            }
+        }
+
+        fun save(onSaved: (ServiceBookingDto) -> Unit) {
             val ui = _ui.value
             if (ui.saving || ui.saved?.canChange != true) return
             val deposit = MoneyText.centsFromDollars(ui.deposit.trim())?.takeIf { it > 0 }
@@ -144,6 +198,7 @@ class ServiceBookingViewModel
                         durationMin = ui.durationMin,
                         requiresApproval = ui.requiresApproval,
                         staffUserIds = ui.staff.toList(),
+                        where = ui.where,
                     )
                 } else {
                     ServiceBookingRequest(on = false)
@@ -153,7 +208,7 @@ class ServiceBookingViewModel
                 when (val result = bookings.change(businessId, ui.itemId, request)) {
                     is NetworkResult.Success -> {
                         show(result.data)
-                        onSaved(result.data.on)
+                        onSaved(result.data)
                     }
                     is NetworkResult.Failure ->
                         _ui.update { it.copy(saving = false, error = result.error.moneyMessage("Couldn't save. Try again.")) }
@@ -163,5 +218,10 @@ class ServiceBookingViewModel
 
         companion object {
             const val PAY_DEPOSIT = "deposit"
+            const val PAGE_PAUSED = "PAGE_PAUSED"
+
+            /** The service is on, and only the page customers book on isn't: the switch still works. */
+            val PAGE_CODES = setOf(PAGE_PAUSED, "PAGE_OFF")
+            private const val PAY_AT_VISIT = "visit"
         }
     }

@@ -90,6 +90,8 @@ private sealed interface CatalogEditorTarget {
 @Composable
 fun BusinessCatalogScreen(
     onBack: () -> Unit,
+    /** Opens the business's screen that mends why a service can't be booked online: `hours`, `location` or `payouts`. */
+    onFixBooking: (fix: String) -> Unit = {},
     viewModel: BusinessCatalogViewModel = hiltViewModel(),
     serviceBooking: ServiceBookingViewModel = hiltViewModel(),
 ) {
@@ -217,12 +219,20 @@ fun BusinessCatalogScreen(
         ServiceBookingSheet(
             viewModel = serviceBooking,
             onDismiss = { showsBooking = false },
-            onSaved = { on ->
+            onSaved = { booking ->
                 showsBooking = false
-                viewModel.showNotice(if (on) "Customers can book this online." else "Online booking is off.")
+                viewModel.showNotice(
+                    booking.note?.takeIf { it.isNotBlank() }
+                        ?: if (booking.on) "Customers can book this online." else "Online booking is off.",
+                )
                 viewModel.refresh()
             },
+            onOpened = viewModel::refresh,
             onCopied = { viewModel.showNotice("Link copied.") },
+            onFix = { fix ->
+                showsBooking = false
+                onFixBooking(fix)
+            },
         )
     }
 
