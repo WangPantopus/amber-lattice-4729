@@ -76,6 +76,8 @@ export default function OneOffLanding({
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
   const [created, setCreated] = useState<CreatedState | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // This email address has had its share of bookings as a guest: an account books on.
+  const [emailFull, setEmailFull] = useState(false);
   const [tryAgain, setTryAgain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -100,6 +102,7 @@ export default function OneOffLanding({
   }, [homeAddress]);
   const bookingAs = Boolean(me?.email && me.firstName && me.lastName && !someoneElse && values.email === me.email);
   const mustSignIn = priced && paidEnabled && signedIn === false;
+  const signIn = () => router.push(authPageHref("/login", window.location.pathname));
 
   const fetchSlots = useMemo(
     () => async (range: { from: string; to: string; tz: string }) => {
@@ -112,6 +115,7 @@ export default function OneOffLanding({
   const create = async (slot: BookingSlot) => {
     setSubmitting(true);
     setSubmitError(null);
+    setEmailFull(false);
     setTryAgain(false);
     setConflict(null);
     try {
@@ -147,6 +151,7 @@ export default function OneOffLanding({
         return;
       }
       setSubmitError(d.message);
+      setEmailFull(d.kind === "error" && d.code === "TOO_MANY_BOOKINGS_FOR_EMAIL");
       setTryAgain(sendsAgain(err));
     } finally {
       setSubmitting(false);
@@ -265,7 +270,7 @@ export default function OneOffLanding({
           <div className="rounded-xl border border-app-border bg-app-surface px-4 py-4 text-center" data-testid="booking-sign-in">
             <p className="text-sm font-semibold text-app-text">Sign in to book</p>
             <p className="mt-1 text-xs text-app-text-secondary">This one is paid by card, so it needs your account.</p>
-            <button type="button" onClick={() => router.push(authPageHref("/login", window.location.pathname))}
+            <button type="button" onClick={signIn}
               className="mt-3 h-10 w-full rounded-lg bg-app-personal-solid text-sm font-semibold text-white">Sign in</button>
           </div>
         ) : step === "conflict" && conflict ? (
@@ -316,6 +321,9 @@ export default function OneOffLanding({
             {submitError && (
               <div className="rounded-xl border border-app-error-light bg-app-error-bg p-3 text-xs font-semibold text-app-error">
                 {submitError}
+                {emailFull && signedIn === false && (
+                  <button type="button" onClick={signIn} className="mt-1.5 block text-[13px] font-bold underline">Sign in</button>
+                )}
               </div>
             )}
 

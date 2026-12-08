@@ -112,6 +112,8 @@ export default function ConfirmFlow({
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [manageToken, setManageToken] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // This email address has had its share of bookings as a guest: an account books on.
+  const [emailFull, setEmailFull] = useState(false);
   // Its answer was lost, or it is still being made: the button sends the same booking again.
   const [tryAgain, setTryAgain] = useState(false);
   // They took too long to pay and the time was let go: the server's sentence about it (and about the card).
@@ -216,6 +218,7 @@ export default function ConfirmFlow({
       const useSlot = overrideSlot ?? slot;
       setSubmitting(true);
       setErrorMsg(null);
+      setEmailFull(false);
       setTryAgain(false);
       setConflict(null);
       try {
@@ -274,6 +277,7 @@ export default function ConfirmFlow({
           setSignedIn(false);
         } else {
           setErrorMsg(decoded.message);
+          setEmailFull(decoded.kind === "error" && decoded.code === "TOO_MANY_BOOKINGS_FOR_EMAIL");
           setTryAgain(sendsAgain(err));
         }
         setSubmitting(false);
@@ -407,7 +411,12 @@ export default function ConfirmFlow({
               className="mt-0.5 h-4 w-4 shrink-0 text-app-error"
               aria-hidden
             />
-            <p className="text-[12px] leading-4 text-app-error">{errorMsg}</p>
+            <div>
+              <p className="text-[12px] leading-4 text-app-error">{errorMsg}</p>
+              {emailFull && signedIn === false && (
+                <button type="button" onClick={signIn} className="mt-1.5 text-[13px] font-bold text-app-error underline">Sign in</button>
+              )}
+            </div>
           </div>
         )}
 

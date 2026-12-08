@@ -17,6 +17,9 @@ export function normalizePublicProfileIdentifier(value: string): string {
   return String(value || '').trim().replace(/^@+/, '');
 }
 
+/** The read didn't go through (a fault, or too many at once): the link itself may be fine. */
+export const readFailed = (status: number): boolean => status >= 500 || status === 429;
+
 export async function fetchPublicJson<T>(
   path: string,
   options: { noStore?: boolean } = {},
@@ -235,7 +238,9 @@ export const fetchPublicOneOff = cache(
   async (token: string, tz?: string): Promise<PublicFetchResult<any>> => {
     const qs = tz ? `?tz=${encodeURIComponent(tz)}` : '';
     const result = await fetchPublicJson<any>(
-      `/api/public/book/o/${encodeURIComponent(token)}${qs}`
+      `/api/public/book/o/${encodeURIComponent(token)}${qs}`,
+      // It works once.
+      { noStore: true },
     );
     return { data: result.data ?? null, status: result.status };
   }

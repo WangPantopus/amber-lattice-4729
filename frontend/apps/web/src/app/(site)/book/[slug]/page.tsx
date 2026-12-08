@@ -9,7 +9,6 @@ import type { Metadata } from "next";
 import { Moon, CalendarOff } from "lucide-react";
 import type { PublicBookingPage } from "@pantopus/types";
 import {
-  buildBookingPageAppUrl,
   buildBookingPagePath,
   buildBookingPageUrl,
 } from "@pantopus/utils";
@@ -17,6 +16,7 @@ import {
   absoluteMediaUrl,
   buildShareMetadata,
   fetchPublicBooking,
+  readFailed,
   summarizeText,
 } from "@/lib/publicShare";
 import { UnavailableView, pillarForOwner } from "@/components/scheduling";
@@ -58,7 +58,8 @@ export async function generateMetadata({
     ),
     path: buildBookingPagePath(slug),
     image: absoluteMediaUrl(page.avatar_url),
-    appArgument: buildBookingPageAppUrl(slug),
+    // The phone apps don't open booking links.
+    smartBanner: false,
   });
 }
 
@@ -73,7 +74,7 @@ export default async function PublicBookingLandingPage({
 
   // Hard failures: 5xx is retryable; anything else (404 etc.) = link gone.
   if (!data) {
-    if (result.status >= 500) return <PublicErrorState />;
+    if (readFailed(result.status)) return <PublicErrorState />;
     return (
       <UnavailableView
         title="This link isn't available"

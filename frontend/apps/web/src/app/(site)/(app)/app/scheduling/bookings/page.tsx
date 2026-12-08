@@ -77,6 +77,7 @@ function toRow(
     pillar,
     ownerLabel: ownerName,
     eventName:
+      booking.service_name ||
       (booking.event_type_id && eventNames[booking.event_type_id]) ||
       (booking.event_type_id ? "Booking" : "Resource booking"),
     assignedLabel,
@@ -216,6 +217,7 @@ export default function BookingsInboxPage() {
       rows.map((r) => ({
         ...r,
         eventName:
+          r.booking.service_name ||
           (r.booking.event_type_id && eventNames[r.booking.event_type_id]) ||
           r.eventName,
       })),

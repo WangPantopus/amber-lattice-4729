@@ -154,10 +154,7 @@ export default function RosterPage() {
         {detail && (
           <p className="mt-0.5 text-sm text-app-text-secondary">
             {title} ·{" "}
-            {fmtDateTime(
-              detail.booking.start_at,
-              detail.booking.invitee_timezone,
-            )}
+            {fmtDateTime(detail.booking.start_at)}
           </p>
         )}
       </header>

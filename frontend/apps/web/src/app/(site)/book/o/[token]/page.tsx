@@ -2,17 +2,16 @@
 // Server component: the eventType + link state are fetched server-side
 // (fetchPublicOneOff). Expired / used links render the W0 expired state
 // (D7); a live link renders the client OneOffLanding (W0 SlotPicker → intake →
-// create; 409 + paid checkout handled there). A web smart-banner (D9) offers
-// the app hand-off.
+// create; 409 + paid checkout handled there). The phone apps don't open these
+// links, so nothing here sends people to them.
 
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import type { PublicOneOff } from "@pantopus/types";
-import { fetchPublicOneOff, getStoreDownloadCta } from "@/lib/publicShare";
+import { fetchPublicOneOff, readFailed } from "@/lib/publicShare";
+import PublicErrorState from "@/components/scheduling/public/discovery/PublicErrorState";
 import {
   OneOffLanding,
   StateRouter,
-  OpenInAppHandoff,
 } from "@/components/scheduling/public/edge";
 
 export const metadata: Metadata = {
@@ -29,8 +28,8 @@ export default async function OneOffBookingPage({
   const { token } = await params;
   const result = await fetchPublicOneOff(token);
   const data = result.data as PublicOneOff | null;
-  const userAgent = (await headers()).get("user-agent") || "";
-  const fallbackUrl = getStoreDownloadCta(userAgent)?.href ?? null;
+
+  if (!data && readFailed(result.status)) return <PublicErrorState />;
 
   // Invalid / expired / consumed single-use link → first-class expired state.
   if (!data || data.status === "expired" || data.error || !data.eventType) {
@@ -47,11 +46,6 @@ export default async function OneOffBookingPage({
 
   return (
     <div>
-      <OpenInAppHandoff
-        appUrl={`pantopus:///book/o/${encodeURIComponent(token)}`}
-        fallbackUrl={fallbackUrl}
-        subtitle="Faster, with your saved details"
-      />
       <OneOffLanding token={token} eventType={data.eventType} />
     </div>
   );
