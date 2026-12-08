@@ -15,8 +15,9 @@ import Foundation
 public struct CatalogItemBookingDTO: Decodable, Sendable, Hashable {
     public let pageSlug: String?
     public let eventTypeSlug: String?
-    /// "$60.00 deposit now, $160.00 after"; nil when nothing is paid online.
+    /// "$60.00 deposit now, $160.00 after", or "Pay after the visit".
     public let payText: String?
+    /// What booking charges now; nil for nothing.
     public let payNowCents: Int?
 
     private enum CodingKeys: String, CodingKey {
@@ -28,7 +29,7 @@ public struct CatalogItemBookingDTO: Decodable, Sendable, Hashable {
 
     /// Something is paid when booking.
     public var takesMoney: Bool {
-        payText != nil || (payNowCents ?? 0) > 0
+        payNowCents != nil
     }
 
     public init(from decoder: any Decoder) throws {
