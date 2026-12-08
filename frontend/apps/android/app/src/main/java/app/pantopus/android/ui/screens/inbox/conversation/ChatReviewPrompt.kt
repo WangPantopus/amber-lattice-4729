@@ -61,10 +61,11 @@ internal fun rememberChatReviewPrompt(
     }
 }
 
+/** The card's id, where it may ask: a quote only once its own card says the job can be reviewed. */
 private fun ChatTimelineRow.cardId(): String? =
     when (this) {
         is ChatTimelineRow.MoneyCard -> model.card.invoiceId
-        is ChatTimelineRow.QuoteCard -> card.id
+        is ChatTimelineRow.QuoteCard -> card.id.takeIf { card.actions?.review == true }
         else -> null
     }
 

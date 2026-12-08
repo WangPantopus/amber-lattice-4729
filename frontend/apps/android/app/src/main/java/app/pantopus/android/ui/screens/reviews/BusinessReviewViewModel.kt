@@ -45,6 +45,9 @@ class BusinessReviewViewModel
         private val _draft = MutableStateFlow<BusinessReviewDraft?>(null)
         val draft: StateFlow<BusinessReviewDraft?> = _draft.asStateFlow()
 
+        /** A review put away unposted, for the next time it's opened. */
+        private var putAway: BusinessReviewDraft? = null
+
         private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 2)
         val notices: SharedFlow<String> = _notices.asSharedFlow()
 
@@ -68,13 +71,16 @@ class BusinessReviewViewModel
             stars: Int = 0,
         ) {
             val businessId = _eligibility.value?.businessId ?: return
-            val kept = _draft.value?.takeIf { it.about == about }
+            val kept = (_draft.value ?: putAway)?.takeIf { it.about.post == about.post }
             val draft = kept ?: BusinessReviewDraft(businessId, about)
             _draft.value = if (stars > 0) draft.copy(rating = stars) else draft
         }
 
         fun close() {
-            if (_draft.value?.posting != true) _draft.value = null
+            val draft = _draft.value ?: return
+            if (draft.posting) return
+            putAway = draft.copy(error = null)
+            _draft.value = null
         }
 
         fun setRating(value: Int) = _draft.update { it?.copy(rating = value, error = null) }
@@ -107,6 +113,7 @@ class BusinessReviewViewModel
             notice: String,
         ) {
             _draft.value = null
+            putAway = null
             _eligibility.update { it?.copy(eligible = emptyList()) }
             _notices.emit(notice)
             _posted.emit(businessId)
