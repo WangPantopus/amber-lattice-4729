@@ -6672,6 +6672,17 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.warn('Account deletion could not read circles', { userId, error: err.message });
     }
 
+    // ── 3f. Bookings: the address a business was to come to ──────
+    // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so the address
+    // the person gave for one done at theirs is cleared while the booking still names them; nothing would find it after.
+    try {
+      const email = req.user.emailConfirmed === false ? null : req.user.email?.trim().toLowerCase();
+      const count = await require('../services/scheduling/bookingPlace').forgetAddresses(userId, email);
+      if (count) logger.info('Account deletion cleared the address on bookings', { userId, count });
+    } catch (err) {
+      return stopDeletion('booking_addresses', 'Booking', err);
+    }
+
     // ── 4. Delete User row ───────────────────────────────────────
     // This triggers ON DELETE CASCADE for ~70+ tables (Posts, Gigs,
     // Wallet, Listings, Notifications, Chat participants, etc.)

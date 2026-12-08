@@ -2,14 +2,15 @@
 
 // ============================================================
 // Where a business's booking happens (Wave C): at the business, whose public address is read each time it is shown, so
-// a move follows; or at the customer's, whose address is for that customer and the business alone. It is never in a
-// push, an email, a chat or an answer anyone else can open. Personal and Home bookings are none of this.
+// a move follows; or at the customer's, whose address is for that customer, whoever runs the business's bookings and
+// whoever goes to that one. It is never in a push, an email, a chat or an answer anyone else can open. Personal
+// and Home bookings are none of this.
 // ============================================================
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { toPublicBusinessLocation } = require('../businessAddressService');
-const { readByIds } = require('../businessMoney/shared');
+const { readAllRows, readByIds } = require('../businessMoney/shared');
 const { hasOpenTimes } = require('./businessHours');
 const { schedulingOn } = require('./schedulingShared');
 
@@ -51,6 +52,42 @@ const isCustomer = (booking, viewerId) => Boolean(viewerId) && String(booking.in
 /** The booking as anyone but its business may read it: the customer's address only for that customer, signed in. */
 function withoutAddress(booking, viewerId) {
   return whereOf(booking) === 'customer' && !isCustomer(booking, viewerId) ? { ...booking, location_detail: null } : booking;
+}
+
+/**
+ * A business's bookings as one of its team may read them: a customer's address only for those who run its bookings, and
+ * for whoever goes to that one: the person it is assigned to, and the co-hosts, whose time its copies hold. One read, and
+ * only for someone who may not see them all; when it fails, they don't.
+ * @param {boolean} runsBookings  has the 'edit' level (schedulingShared.canManageOwner)
+ */
+async function forTeam(bookings, viewerId, runsBookings) {
+  if (runsBookings) return bookings;
+  const kept = (b) => !b.location_detail || withoutAddress(b, viewerId) === b || String(b.host_user_id) === String(viewerId);
+  const others = bookings.filter((b) => !kept(b)).map((b) => b.id);
+  const copies = await readByIds(others, (ids) => supabaseAdmin.from('Booking').select('cohost_of_booking_id')
+    .eq('host_user_id', viewerId).in('cohost_of_booking_id', ids)).catch(unread);
+  const going = new Set(copies.map((c) => c.cohost_of_booking_id));
+  return bookings.map((b) => (kept(b) || going.has(b.id) ? b : withoutAddress(b, viewerId)));
+}
+
+/**
+ * Someone is deleting their account: their address goes from every booking done at theirs, past and coming (booked by
+ * the account, or by its own email with nobody signed in), and from the copies that hold a co-host's time. For before
+ * the account goes: the bookings stop naming it then. Throws when it can't; doing it again is harmless.
+ * @returns {Promise<number>} how many bookings were theirs
+ */
+async function forgetAddresses(userId, email) {
+  const theirs = (by) => readAllRows((from, to) => by(supabaseAdmin.from('Booking').select('id', { count: 'exact' })
+    .eq('owner_type', 'business').eq('location_mode', MODE_OF_WHERE.customer)).order('id').range(from, to));
+  const found = await Promise.all([
+    theirs((q) => q.eq('invitee_user_id', userId)),
+    email ? theirs((q) => q.is('invitee_user_id', null).eq('invitee_email', email)) : [],
+  ]);
+  const ids = found.flat().map((b) => b.id);
+  const clear = (column) => readByIds(ids, (some) => supabaseAdmin.from('Booking')
+    .update({ location_detail: null, updated_at: new Date().toISOString() }).in(column, some).not('location_detail', 'is', null));
+  await Promise.all([clear('id'), clear('cohost_of_booking_id')]);
+  return ids.length;
 }
 
 // ── The business's address ───────────────────────────────────
@@ -115,7 +152,8 @@ function eventTypeWhere(eventType, places) {
 
 /**
  * One line saying where a business's booking is; null when there's nothing to say.
- * @param {'business'|'customer'|'anyone'} viewer  'customer': the one who booked it, signed in
+ * @param {'business'|'customer'|'anyone'} viewer  'customer': the one who booked it, signed in. 'business': one of its
+ *   team, with the booking as forTeam answered it
  */
 function bookingWhere(booking, eventType, places, viewer) {
   if (whereOf(booking) !== 'customer') return places(booking, eventType?.location_id)?.text || null;
@@ -130,7 +168,7 @@ async function whereTextFor(booking, eventType, viewerId) {
 
 /**
  * A list of bookings, each of a business's with `where_text`; for customers also what it is and who with. One round of
- * reads, however many. Never throws: what couldn't be read is null.
+ * reads, however many. Never throws: what couldn't be read is null. For the team, pass the bookings forTeam answered.
  * @param {{ viewer: 'business'|'customer', viewerId?: string }} who
  * @returns {Promise<Map<string, { where_text: string|null, service_name?: string|null, with_name?: string|null }>>}
  */
@@ -197,6 +235,6 @@ async function whereChoices(businessId, locationId) {
 }
 
 module.exports = {
-  MODE_OF_WHERE, whereOf, customerAddress, withoutAddress, placesFor, eventTypeWhere, bookingWhere, whereTextFor,
+  MODE_OF_WHERE, whereOf, customerAddress, withoutAddress, forTeam, forgetAddresses, placesFor, eventTypeWhere, bookingWhere, whereTextFor,
   describeBookings, placeForGuest, placeForHost, whereChoices,
 };
