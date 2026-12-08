@@ -273,7 +273,7 @@ class RescheduleCancelPolicyViewModel
                 startUtc = booking.startAt,
                 endUtc = booking.endAt,
                 location = whereText?.takeIf { it.isNotBlank() } ?: booking.locationDetail,
-                facts = listOfNotNull(whereText, money?.text).filter { it.isNotBlank() },
+                facts = listOfNotNull(whereText, money?.text, cancelReason()).filter { it.isNotBlank() },
                 timezone = booking.inviteeTimezone,
                 proposedWhenLabel = booking.previousStartAt?.let { formatWhenRange(booking.startAt, booking.endAt, zone) },
                 business = business?.toBookedBusiness(),
@@ -281,6 +281,10 @@ class RescheduleCancelPolicyViewModel
                 billText = money?.balanceText?.takeIf { it.isNotBlank() },
             )
         }
+
+        /** What was said when it was cancelled or turned down. */
+        private fun ManageBookingResponse.cancelReason(): String? =
+            booking.cancelReason?.takeIf { it.isNotBlank() && terminalForStatus(booking.status?.lowercase()) != null }?.let { "Reason: $it" }
 
         private fun pillarFor(ownerType: String?): SchedulingPillar =
             when (ownerType?.lowercase()) {

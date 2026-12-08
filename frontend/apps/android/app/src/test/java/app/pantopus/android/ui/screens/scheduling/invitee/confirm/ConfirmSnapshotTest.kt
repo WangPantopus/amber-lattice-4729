@@ -215,7 +215,7 @@ class ConfirmSnapshotTest {
         paparazzi.snapshot {
             Frame {
                 ManageBookingContent(
-                    data = manageData(ManageStatus.Cancelled, canReschedule = false, canCancel = false, cancelledOn = "Jun 9"),
+                    data = manageData(ManageStatus.Cancelled, canReschedule = false, canCancel = false),
                     onReschedule = {},
                     onCancel = {},
                     onAddToCalendar = {},
@@ -228,7 +228,6 @@ class ConfirmSnapshotTest {
         status: ManageStatus,
         canReschedule: Boolean,
         canCancel: Boolean,
-        cancelledOn: String? = null,
     ) = ManageBookingData(
         token = "mt1",
         status = status,
@@ -242,7 +241,6 @@ class ConfirmSnapshotTest {
         locationLabel = "Pantopus video",
         locationSub = "Join link is in your email and calendar invite.",
         inviteeName = "Maya Chen",
-        cancelledOnLabel = cancelledOn,
         cancellationPolicy = "You can reschedule or cancel up to 24 hours before the start time.",
         pageSlug = "maria",
         canReschedule = canReschedule,

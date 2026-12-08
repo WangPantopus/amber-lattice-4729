@@ -181,13 +181,15 @@ fun ManageBookingContent(
         }
 
         when (data.status) {
-            ManageStatus.Cancelled ->
+            ManageStatus.Cancelled -> {
                 CancelledBanner(
-                    title = data.cancelledOnLabel?.let { "This booking was cancelled on $it" } ?: "This booking was cancelled",
+                    title = "This booking was cancelled",
                     accent = pillar.accent,
                     showBookAgain = data.pageSlug != null,
                     onBookAgain = onBookAgain,
                 )
+                data.cancelReason?.let { Text(text = "Reason: $it", style = PantopusTextStyle.small, color = PantopusColors.appText) }
+            }
             ManageStatus.Past ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                     PantopusIconImage(

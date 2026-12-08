@@ -189,7 +189,8 @@ data class ManageBookingData(
     val locationLabel: String?,
     val locationSub: String?,
     val inviteeName: String?,
-    val cancelledOnLabel: String?,
+    /** What was said when it was cancelled. */
+    val cancelReason: String? = null,
     val cancellationPolicy: String?,
     val pageSlug: String?,
     val canReschedule: Boolean,

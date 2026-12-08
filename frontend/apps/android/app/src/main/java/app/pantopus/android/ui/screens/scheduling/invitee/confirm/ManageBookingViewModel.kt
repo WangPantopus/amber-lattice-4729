@@ -22,11 +22,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -220,7 +215,7 @@ class ManageBookingViewModel
                 locationLabel = location?.label,
                 locationSub = location?.sub,
                 inviteeName = booking.inviteeName,
-                cancelledOnLabel = if (status == ManageStatus.Cancelled) cancelledOn(booking.startAt) else null,
+                cancelReason = booking.cancelReason?.takeIf { status == ManageStatus.Cancelled && it.isNotBlank() },
                 cancellationPolicy = CancellationRefundPolicyViewModel.policySentence(page?.cancellationPolicy),
                 pageSlug = page?.slug,
                 canReschedule = canReschedule,
@@ -245,16 +240,8 @@ class ManageBookingViewModel
                 else -> ManageStatus.Confirmed
             }
 
-        private fun cancelledOn(startUtc: String?): String? {
-            val instant =
-                runCatching { Instant.parse(startUtc) }.recoverCatching { OffsetDateTime.parse(startUtc).toInstant() }.getOrNull()
-                    ?: return null
-            return runCatching { ZonedDateTime.ofInstant(instant, ZoneId.systemDefault()).format(CANCELLED_FMT) }.getOrNull()
-        }
-
         private companion object {
             const val SLOT_WINDOW_SECONDS = 60L * 60 * 24 * 30
-            val CANCELLED_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
         }
     }
 
