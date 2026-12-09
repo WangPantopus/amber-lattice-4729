@@ -3,7 +3,7 @@
 import React from 'react';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
 import type { Notification } from '@pantopus/types';
-import NoticeCancelJob from '@/components/quotes/NoticeCancelJob';
+import NoticeActions from '@/components/quotes/NoticeActions';
 
 interface NotificationRowProps {
   notif: Notification;
@@ -51,8 +51,8 @@ function NotificationRow({ notif, isSelected, onClick, onDelete, deleting = fals
           <span className="block text-[10px] text-app-text-muted mt-1">{timeAgo(notif.created_at)}</span>
         </span>
       </button>
-      {/* A notice that offers it: Cancel job & get refund, under the words (beside the row's own button). */}
-      <NoticeCancelJob notif={notif} className="mt-2 pl-8" />
+      {/* What a notice offers besides opening it (Cancel job & get refund, Contact Pantopus support), under its words. */}
+      <NoticeActions notif={notif} className="mt-2 pl-8" />
       </div>
 
       {/* Delete on hover */}
