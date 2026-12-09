@@ -128,17 +128,20 @@ async function visitNotBooked(quote, reason) {
   });
 }
 
-/** A notice to the customer, once for its key; nothing across a block. Never throws. */
-async function tellCustomer(quote, { type, title, body, key, metadata = {} }) {
+/**
+ * A notice to the customer, once for its key; nothing across a block, but a job's cancellation and refund (`evenAcrossBlock`,
+ * the founder's decision 7), which then names no sender (`user_id`), as that would leave it out of their list. Never throws.
+ */
+async function tellCustomer(quote, { type, title, body, key, metadata = {}, evenAcrossBlock = false }) {
   try {
-    if (await acrossBlock(quote)) return;
+    if (!evenAcrossBlock && await acrossBlock(quote)) return;
     await require('../notificationService').createNotification({
       userId: quote.customer_user_id,
       type,
       title,
       body,
       link: customerLink(quote),
-      metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.business_user_id, ...metadata },
+      metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, ...(evenAcrossBlock ? {} : { user_id: quote.business_user_id }), ...metadata },
       context: 'personal',
       idempotencyKey: `${type.replaceAll('_', '-')}:${quote.id}:${key}`,
     });
@@ -201,6 +204,7 @@ async function refundedAutomatically(quote, { refundedCents, clock }) {
     body: `No new visit for ${quote.title} was booked within 14 days, so Pantopus cancelled the job and refunded your deposit in full.`,
     key: `${Date.parse(clock)}`,
     metadata: { day: 14, amount_cents: refundedCents },
+    evenAcrossBlock: true,
   });
   const name = await customerName(quote).catch(() => 'Your customer');
   await tellTeam(quote, {
