@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequ
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.businesses.refusedField
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.businesses.money.SendQuoteUi
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -138,7 +139,7 @@ class QuoteSheetViewModel
         private fun editLine(
             key: Long,
             change: (QuoteLineDraft) -> QuoteLineDraft,
-        ) = edit { draft -> draft.copy(lines = draft.lines.map { if (it.key == key) change(it) else it }) }
+        ) = edit { draft -> draft.copy(lines = draft.lines.map { if (it.key == key) change(it).withoutServiceWhenBlank() else it }) }
 
         fun show(extra: QuoteExtra) =
             edit { draft ->
@@ -244,8 +245,17 @@ class QuoteSheetViewModel
                         _ui.value = QuoteSheetUi()
                         onSent()
                     }
-                    is NetworkResult.Failure ->
-                        _ui.update { it.copy(sending = false, error = result.error.moneyMessage("Couldn't send the quote. Try again.")) }
+                    is NetworkResult.Failure -> {
+                        // A service since deleted has no field to take it out of: the next send goes without it.
+                        val serviceGone = result.error.refusedField() == "catalog_item_id"
+                        _ui.update {
+                            it.copy(
+                                sending = false,
+                                error = result.error.moneyMessage("Couldn't send the quote. Try again."),
+                                draft = if (serviceGone) it.draft.withoutService() else it.draft,
+                            )
+                        }
+                    }
                 }
             }
         }
