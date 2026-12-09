@@ -22,6 +22,7 @@ import * as api from "@pantopus/api";
 import type { Booking, BookingManageView, SchedulingOwnerRef } from "@pantopus/types";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { decodeError } from "@/components/scheduling/decodeError";
+import { formatCents } from "@/components/money/money";
 import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
 import type { Pillar } from "@/components/scheduling/pillarTokens";
 import { Banner, ReasonChips } from "./primitives";
@@ -38,6 +39,18 @@ type CancelOutcome = NonNullable<BookingManageView["cancellation_payment"]>;
 
 /** True while what the customer paid is still on its way back, or couldn't be checked. */
 export const isUnsettled = (outcome: CancelOutcome) => !["succeeded", "not_required"].includes(outcome.status);
+
+// A business's booking has the server's own sentence for whoever cancelled it (`business_message`). A person's or a home's
+// doesn't: the server's `message` is for the customer ("your refund"), so these are for whoever cancelled on them.
+function unsettledText(outcome: CancelOutcome): string {
+  if (outcome.status === "pending") {
+    if (outcome.operation === "release") return "The hold on their card hasn't come off yet. We'll keep trying, and you can try again here.";
+    const refund = outcome.amount_cents ? `${formatCents(outcome.amount_cents)} refund` : "refund";
+    return `Their ${refund} hasn't gone through yet. We'll keep trying, and you can try again here.`;
+  }
+  if (outcome.status === "unavailable") return "We couldn't check what they paid just now.";
+  return "There's a problem with what they paid. Contact Pantopus support.";
+}
 
 // Design-spec refund presets
 type RefundPreset = "Full" | "Partial" | "Per policy";
@@ -184,7 +197,7 @@ export default function CancelRefundSheet({
                 ? "This booking has already been cancelled."
                 : unsettled
                   // What the business reads of the payment is the server's sentence (`business_message`), as on the phones.
-                  ? <>The booking has been cancelled.{unsettled.business_message ? <>{" "}<SupportLinkedText text={unsettled.business_message} url={unsettled.support_url} /></> : null}</>
+                  ? <>The booking has been cancelled.{" "}<SupportLinkedText text={unsettled.business_message || unsettledText(unsettled)} url={unsettled.business_message ? unsettled.support_url : null} /></>
                   : refundIssued
                     ? "The booking has been cancelled and a refund has been issued to the card on file."
                     : "The booking has been cancelled."}
