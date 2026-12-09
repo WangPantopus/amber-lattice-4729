@@ -25,9 +25,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,12 +89,22 @@ fun RescheduleCancelPolicyScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val rescheduleState by viewModel.reschedule.collectAsStateWithLifecycle()
     val cancelState by viewModel.cancel.collectAsStateWithLifecycle()
-    var startPaying by remember(manageToken) { mutableStateOf(payAtOnce) }
+    // Kept while the phone turns: the tap on Pay still brings the card sheet up once the booking is read.
+    var startPaying by rememberSaveable(manageToken) { mutableStateOf(payAtOnce) }
 
-    // Each time it comes back into view: a bill may have been paid meanwhile.
+    // Read at once: a screen opened on its own isn't resumed until its opening animation ends.
+    LaunchedEffect(manageToken) { viewModel.start(manageToken) }
+    // And each time it comes back into view after that: a bill may have been paid meanwhile.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, manageToken) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) viewModel.start(manageToken) }
+        var opened = false
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    if (opened) viewModel.start(manageToken)
+                    opened = true
+                }
+            }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
