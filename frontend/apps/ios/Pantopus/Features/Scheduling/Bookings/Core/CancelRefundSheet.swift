@@ -686,10 +686,12 @@ enum RefundSupport {
         return mail.url
     }
 
-    /// The sentence as the server wrote it, with "Contact Pantopus support" made a link.
+    /// The sentence as the server wrote it, with "Contact Pantopus support" (any case; else "Pantopus support", as in
+    /// "…goes through Pantopus support.") made a link.
     static func linking(_ text: String, url: URL?) -> AttributedString {
         var words = AttributedString(text)
-        guard let range = words.range(of: "Contact Pantopus support"), let url else { return words }
+        guard let url, let range = words.range(of: "Contact Pantopus support", options: .caseInsensitive)
+            ?? words.range(of: "Pantopus support", options: .caseInsensitive) else { return words }
         words[range].link = url
         words[range].foregroundColor = Theme.Color.business
         words[range].font = .system(size: 12.5, weight: .semibold)
