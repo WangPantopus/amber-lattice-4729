@@ -215,13 +215,3 @@ data class ManageBookingData(
     /** Read only: its link's time is up, and it's only there to read (Wave C follow-up 6). */
     val closed: Boolean = false,
 )
-
-/** The job a quote's visit belongs to, on the customer's booking page (Wave C follow-up 1). */
-data class ManageQuoteJob(
-    val quoteId: String,
-    val visitText: String?,
-    /** "Cancel job & get refund"; null when there's no such button. */
-    val cancelWords: String?,
-    /** "You get $96.00 back.", for the button's question. */
-    val gives: String?,
-)

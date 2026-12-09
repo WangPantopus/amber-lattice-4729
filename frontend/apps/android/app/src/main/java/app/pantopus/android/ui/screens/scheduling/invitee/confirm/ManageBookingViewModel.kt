@@ -7,12 +7,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.ManageActions
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
-import app.pantopus.android.data.api.models.scheduling.QuoteJobDto
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
-import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -62,31 +60,8 @@ class ManageBookingViewModel
         private var started = false
         private var readJob: Job? = null
 
-        private val _jobCancel = MutableStateFlow(JobCancelUi())
-
         /** A quote's visit that was dropped: the customer's "Cancel job & get refund" (Wave C follow-up 1). */
-        val jobCancel: StateFlow<JobCancelUi> = _jobCancel.asStateFlow()
-
-        fun askCancelJob() {
-            _jobCancel.update { it.copy(asking = true, error = null) }
-        }
-
-        fun dismissCancelJob() {
-            _jobCancel.update { it.copy(asking = false) }
-        }
-
-        /** Calls the job off: the deposit comes back in full, then the page is read again. A refusal says why. */
-        fun cancelJob() {
-            val job = (_state.value as? ManageBookingUiState.Loaded)?.data?.quoteJob ?: return
-            val repository = quotes ?: return
-            if (_jobCancel.value.busy) return
-            _jobCancel.value = JobCancelUi(busy = true)
-            viewModelScope.launch {
-                val result = repository.cancelJob(job.quoteId)
-                _jobCancel.value = JobCancelUi(error = (result as? NetworkResult.Failure)?.error?.moneyMessage(JOB_NOT_CANCELLED))
-                refresh()
-            }
-        }
+        val jobCancel = QuoteJobCancel(quotes, viewModelScope, onDone = ::refresh)
 
         fun start() {
             if (started) {
@@ -275,18 +250,8 @@ class ManageBookingViewModel
                 bill = response.money?.payableBill,
                 billText = response.money?.balanceText,
                 payNowText = response.money?.payNowText?.takeIf { it.isNotBlank() },
-                quoteJob = response.quoteJob?.shown(),
+                quoteJob = response.quoteJob?.toManageQuoteJob(),
                 closed = response.readOnly == true,
-            )
-        }
-
-        private fun QuoteJobDto.shown(): ManageQuoteJob? {
-            val id = quoteId?.takeIf { it.isNotBlank() } ?: return null
-            return ManageQuoteJob(
-                quoteId = id,
-                visitText = visitText?.takeIf { it.isNotBlank() },
-                cancelWords = cancelJobText?.takeIf { cancelJob == true && it.isNotBlank() },
-                gives = cancelText?.takeIf { it.isNotBlank() },
             )
         }
 
@@ -308,7 +273,6 @@ class ManageBookingViewModel
 
         private companion object {
             const val SLOT_WINDOW_SECONDS = 60L * 60 * 24 * 30
-            const val JOB_NOT_CANCELLED = "That didn't go through. Try again."
         }
     }
 
@@ -320,13 +284,6 @@ data class RescheduleSheetState(
     val tz: String = "UTC",
     val conflict: SchedulingError.Conflict? = null,
     val errorMessage: String? = null,
-)
-
-/** The customer's Cancel job on a dropped quote visit: asking first, going through, or what the server said. */
-data class JobCancelUi(
-    val asking: Boolean = false,
-    val busy: Boolean = false,
-    val error: String? = null,
 )
 
 /** Local cancel-sheet state. */
