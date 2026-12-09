@@ -24,6 +24,7 @@ jest.mock('../../services/badgeService', () => ({
 
 jest.mock('../../utils/businessPermissions', () => ({
   hasPermission: jest.fn().mockResolvedValue(false),
+  canReplyInInbox: jest.fn().mockResolvedValue(false),
 }));
 
 const badgeService = require('../../services/badgeService');

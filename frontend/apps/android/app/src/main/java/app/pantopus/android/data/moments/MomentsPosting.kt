@@ -132,7 +132,8 @@ class MomentsPosting
         /**
          * Starts uploading [file] for the Moment [moment], made a moment ago with `POST /api/moments`; [ready] is the video
          * as posting already prepared it (sized, with its poster and frames). The parts of a longer video are started in
-         * order, and each goes up only once the parts before it are in (contract v3.11).
+         * order, and each goes up only once the parts before it are in (contract v3.11). [account] is the person posting:
+         * a Business Moment's author is the business, and its upload still belongs to the person.
          */
         fun start(
             moment: MomentDto,
@@ -140,11 +141,12 @@ class MomentsPosting
             latitude: Double?,
             longitude: Double?,
             ready: PreparedVideo? = null,
+            account: String? = null,
         ) {
             media[moment.id] = file
             ready?.let { prepared[moment.id] = Prepared(it.video, MP4, it.poster, it.frames) }
             moment.series?.let { seriesParts[moment.id] = Part(it.id, it.index) }
-            writeNote(Note.of(moment, file, latitude, longitude))
+            writeNote(Note.of(moment, file, latitude, longitude, account))
             _posts.update { list ->
                 list.filterNot { it.momentId == moment.id } +
                     MomentPosting(moment.id, moment.kind, latitude, longitude, author = moment.author)
@@ -232,8 +234,9 @@ class MomentsPosting
                             .filter { it.userId == userId && !media.containsKey(it.momentId) }
                             .sortedWith(compareBy({ it.seriesId ?: it.momentId }, { it.seriesIndex }))
                     if (pending.isEmpty()) return@launch
-                    val mine = (repository.mine() as? NetworkResult.Success)?.data
+                    val lists = pending.map { it.businessId }.distinct().associateWith { ownOrBusiness(it) }
                     pending.forEach { note ->
+                        val mine = lists[note.businessId]
                         val server = mine?.firstOrNull { it.id == note.momentId }
                         val file = File(note.path)
                         when {
@@ -255,6 +258,10 @@ class MomentsPosting
                 }
             }
         }
+
+        /** The person's own Moments, or the ones of the business a Moment was posted as; null when they couldn't be read. */
+        private suspend fun ownOrBusiness(businessId: String?): List<MomentDto>? =
+            (repository.mine(businessId) as? NetworkResult.Success)?.data
 
         /** Sign-out: stops every upload and removes the account's photos, videos and upload notes from the phone. */
         fun clearAccount() {
@@ -347,12 +354,9 @@ class MomentsPosting
             val note = readNotes().firstOrNull { it.momentId == momentId } ?: return BackgroundUpload.DONE
             if (note.userId != userId) return BackgroundUpload.GAVE_UP
             val file = File(note.path)
-            val server =
-                when (val mine = repository.mine()) {
-                    is NetworkResult.Success -> mine.data.firstOrNull { it.id == momentId }
-                    // No answer about it: try again once the job runs again.
-                    is NetworkResult.Failure -> return BackgroundUpload.TRY_LATER
-                }
+            // No answer about it: try again once the job runs again.
+            val mine = ownOrBusiness(note.businessId) ?: return BackgroundUpload.TRY_LATER
+            val server = mine.firstOrNull { it.id == momentId }
             return when {
                 !file.exists() -> {
                     dropNote(note, deleteFile = false)
@@ -572,6 +576,8 @@ class MomentsPosting
             /** A part of a longer video: its video and which part (0: not a part). */
             val seriesId: String? = null,
             val seriesIndex: Int = 0,
+            /** The business it was posted as (Wave B); null for the person's own. */
+            val businessId: String? = null,
         ) {
             val part: Part? get() = seriesId?.takeIf { seriesIndex > 0 }?.let { Part(it, seriesIndex) }
 
@@ -590,6 +596,7 @@ class MomentsPosting
                     .put("longitude", longitude)
                     .put("seriesId", seriesId)
                     .put("seriesIndex", seriesIndex)
+                    .put("businessId", businessId)
                     .toString()
 
             companion object {
@@ -598,11 +605,12 @@ class MomentsPosting
                     file: MomentMediaFile,
                     latitude: Double?,
                     longitude: Double?,
+                    account: String?,
                 ): Note {
                     val video = file as? MomentMediaFile.Video
                     return Note(
                         momentId = moment.id,
-                        userId = moment.author.id,
+                        userId = account ?: moment.author.id,
                         kind = if (video != null) "video" else "photo",
                         path = file.file.path,
                         durationMs = video?.durationMs ?: 0L,
@@ -611,6 +619,7 @@ class MomentsPosting
                         longitude = longitude,
                         seriesId = moment.series?.id,
                         seriesIndex = moment.series?.index ?: 0,
+                        businessId = moment.business?.id,
                     )
                 }
 
@@ -627,6 +636,7 @@ class MomentsPosting
                         longitude = if (json.has("longitude")) json.getDouble("longitude") else null,
                         seriesId = if (json.has("seriesId")) json.getString("seriesId") else null,
                         seriesIndex = json.optInt("seriesIndex"),
+                        businessId = if (json.has("businessId")) json.getString("businessId") else null,
                     )
                 }
             }

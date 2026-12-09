@@ -22,8 +22,7 @@
 
 const fs = require('node:fs');
 const config = require('../../../config/publicRecordSources');
-
-const CORP_WORDS = /\b(llc|l\.l\.c|inc|corp|corporation|co\.|company|ltd|limited|lp|llp|pllc|pc|p\.c|pa|p\.a|assoc|association|foundation|trust|partners|partnership|group|enterprises|services|service|solutions|consulting|studio|studios|shop|store|market|mart|cafe|coffee|bakery|grill|bar|pub|tavern|kitchen|pizza|sushi|taco|bbq|deli|bistro|restaurant|diner|catering|salon|spa|barber|beauty|nails|dental|clinic|medical|health|care|therapy|chiro|pharmacy|auto|motors|automotive|garage|repair|towing|construction|builders|contracting|roofing|plumbing|electric|electrical|hvac|heating|cooling|landscap|lawn|tree|cleaning|janitorial|painting|flooring|moving|storage|transport|trucking|logistics|realty|properties|property|insurance|accounting|tax|law|legal|design|media|tech|systems|labs|supply|supplies|wholesale|imports|exports|farms|ranch|nursery|hotel|motel|inn|lodge|apartments|church|school|academy|center|centre|club|gym|fitness|yoga|pet|vet|veterinary|printing|graphics|photo|photography|floral|flowers|jewelry|watches|optical|vision|hearing|travel|tours|events|music|records|books|games|toys|sports|golf|bikes|marine|boats|aviation|energy|solar|oil|gas|water|waste|security|pest|pool|glass|lock|key|signs|apparel|clothing|shoes|furniture|hardware|lumber|metal|steel|concrete|paving|drilling|welding|machine|tool|craft|art|gallery|vintage|thrift|antiques|liquor|wine|brewery|distillery|dispensary|smoke|vape|wireless|mobile|phone|computer|software|web|digital|marketing|agency|ventures|holdings|capital|financial|credit|bank|investments|management|productions|entertainment|studios|incorporated|brothers|sons|family|express|direct|plus|pro|pros|depot|house|world|zone|hub|lab|works|spot|corner|place|stop|way|line|point|view|park|plaza|square|village|heights|valley|creek|lake|river|bay|harbor|coast|pacific|northwest|cascade|puget|sound|emerald|rainier|olympic|metro|city|national|american|united|global|premier|elite|prime|quality|precision|custom|modern|classic|golden|silver|blue|green|red|star|sun|moon|eagle|lion|tiger|wolf|bear|oak|pine|cedar|maple)\b/i;
+const { looksLikePersonName } = require('../normalize');
 
 function looksLikeIndividualSoleProp(legalName, dbaName) {
   const legal = String(legalName || '').trim();
@@ -32,14 +31,6 @@ function looksLikeIndividualSoleProp(legalName, dbaName) {
   if (distinctDba && !looksLikePersonName(dba)) return false;
   const target = distinctDba ? dba : legal;
   return looksLikePersonName(target);
-}
-
-function looksLikePersonName(name) {
-  const s = String(name || '').trim();
-  if (!s || /\d/.test(s) || /[&/@#]/.test(s) || CORP_WORDS.test(s)) return false;
-  const tokens = s.replace(/,/g, ' ').split(/\s+/).filter(Boolean);
-  if (tokens.length < 2 || tokens.length > 3) return false;
-  return tokens.every((t) => /^[a-z][a-z'.-]{0,18}$/i.test(t));
 }
 
 const titleCase = (text) => {
@@ -291,13 +282,12 @@ const mocoFood = {
     role: 'inspections',
     name: 'moco-food.json',
     async fetch(dest) {
-      // Aggregate server-side to one row per registration_number (~13k rows vs 3.88M raw violation rows).
+      // Aggregate server-side to one row per place, inspection day and result (~20k rows vs 3.9M raw violation rows).
       const params = new URLSearchParams({
-        $select: 'registration_number,max(business_name) as business_name,max(address) as address,'
-          + 'max(city) as city,max(state) as state,max(zip) as zip,'
-          + 'max(inspection_start_date) as inspection_start_date,max(status) as status',
-        $group: 'registration_number',
-        $limit: '50000',
+        $select: 'registration_number,inspection_start_date,status,max(business_name) as business_name,'
+          + 'max(address) as address,max(city) as city,max(state) as state,max(zip) as zip',
+        $group: 'registration_number,inspection_start_date,status',
+        $limit: '500000',
       });
       const url = `https://data.montgomerycountymd.gov/resource/dkrp-gr48.json?${params.toString()}`;
       const res = await fetch(url, {
@@ -311,16 +301,35 @@ const mocoFood = {
   async stage(ctx) {
     const { normalize: n } = ctx;
     const rows = JSON.parse(fs.readFileSync(ctx.file('inspections'), 'utf8'));
-    let kept = 0;
+    // Each place's latest finished inspection. A day with two results counts as the worse one, so a failed inspection
+    // is never shown as passed.
+    const RANK = { pass: 1, fail: 2 };
+    const places = new Map();
     for (const row of Array.isArray(rows) ? rows : []) {
       const id = String(row.registration_number || '').replace(/\s/g, '');
+      if (!id) continue;
+      if (!places.has(id)) places.set(id, { row, last: null });
+      const place = places.get(id);
+      const result = n.clean(row.status) || '';
+      const closed = /out of business|closed/i.test(result);
+      const rank = closed ? 3 : RANK[result.toLowerCase()];
+      const date = n.isoDate(row.inspection_start_date);
+      // A cancelled or incomplete inspection has no result.
+      if (!rank || !date) continue;
+      const { last } = place;
+      if (!last || date > last.date || (date === last.date && rank > last.rank)) {
+        place.row = row;
+        place.last = { date, result, rank, closed };
+      }
+    }
+    let kept = 0;
+    for (const [id, { row, last }] of places) {
       const name = n.clean(row.business_name);
       const st = n.state(row.state) || 'MD';
-      if (!id || !name || st !== 'MD') continue;
-      const statusText = n.clean(row.status) || '';
-      const closed = /out of business|closed/i.test(statusText);
+      if (!name || st !== 'MD') continue;
+      const closed = Boolean(last && last.closed);
       if (ctx.scope.activeOnly && closed) continue;
-      const date = n.isoDate(row.inspection_start_date);
+      const date = last ? last.date : null;
       const more = await ctx.put({
         source_id: id,
         kind: 'registration',
@@ -336,7 +345,7 @@ const mocoFood = {
         identifiers: { licence: `MOCO${id}` },
         facts: {
           registration: { entity_type: 'Food establishment' },
-          ...(date ? { inspection: { last_date: date, result: statusText || undefined } } : {}),
+          ...(last ? { inspection: { last_date: last.date, result: last.result } } : {}),
         },
         private_people: [],
       });

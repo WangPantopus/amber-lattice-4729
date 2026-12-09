@@ -16,28 +16,17 @@
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { chatAccessUnavailable } = require('./chatBusinessAccess');
-const { hasPermission } = require('../utils/businessPermissions');
+const { canReplyAsBusiness } = require('./chatBusinessAccess');
 
+// Whether the actor is on the owner's side of a task's chat, and who they write as there. For a business's task that is
+// whoever answers its conversations (canReplyAsBusiness, as everywhere in chat), always as the business: one rule for
+// the whole room, so nobody let in by one and refused by the other ends up writing from their own account.
 async function getGigOwnerMessagingContext(gigOwnerUserId, actorUserId) {
   if (String(gigOwnerUserId) === String(actorUserId)) {
     return { isOwnerActor: true, messageSenderUserId: actorUserId };
   }
 
-  const { data: owner, error } = await supabaseAdmin
-    .from('User')
-    .select('id, account_type')
-    .eq('id', gigOwnerUserId)
-    .maybeSingle();
-
-  if (error) throw chatAccessUnavailable();
-  if (!owner || owner.account_type !== 'business') {
-    return { isOwnerActor: false, messageSenderUserId: actorUserId };
-  }
-
-  const canManage = await hasPermission(gigOwnerUserId, actorUserId, 'gigs.manage', { throwOnError: true });
-  const canPost = canManage ? true : await hasPermission(gigOwnerUserId, actorUserId, 'gigs.post', { throwOnError: true });
-  if (!canPost) {
+  if (!(await canReplyAsBusiness(gigOwnerUserId, actorUserId))) {
     return { isOwnerActor: false, messageSenderUserId: actorUserId };
   }
 

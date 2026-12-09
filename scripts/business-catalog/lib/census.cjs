@@ -165,6 +165,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
       SELECT state,
         count(*)::BIGINT AS total,
         count(*) FILTER (WHERE is_live_business)::BIGINT AS live,
+        count(*) FILTER (WHERE is_live_business AND has_place_listing)::BIGINT AS live_places,
         count(*) FILTER (WHERE is_live_business AND NOT is_extra_practitioner)::BIGINT AS live_ex_practitioners,
         count(*) FILTER (WHERE is_live_business AND NOT is_shared_ps_extra)::BIGINT AS distinct_locations,
         count(*) FILTER (WHERE is_closed)::BIGINT AS closed,
@@ -180,6 +181,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
       SELECT c.state,
         coalesce(k.total, 0) AS total,
         coalesce(k.live, 0) AS live,
+        coalesce(k.live_places, 0) AS live_places,
         coalesce(k.live_ex_practitioners, 0) AS live_ex_practitioners,
         coalesce(k.distinct_locations, 0) AS distinct_locations,
         coalesce(k.closed, 0) AS closed,
@@ -331,6 +333,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
   const totals = {
     total_listings: 0,
     live_businesses: 0,
+    live_with_place_listing: 0,
     live_excluding_practitioners: 0,
     distinct_commercial_locations: 0,
     closed: 0,
@@ -353,6 +356,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
     byState[r.state] = {
       total: r.total,
       live: r.live,
+      live_places: r.live_places || 0,
       live_ex_practitioners: r.live_ex_practitioners,
       distinct_locations: r.distinct_locations,
       closed: r.closed,
@@ -373,6 +377,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
     };
     totals.total_listings += r.total;
     totals.live_businesses += r.live;
+    totals.live_with_place_listing += r.live_places || 0;
     totals.live_excluding_practitioners += r.live_ex_practitioners;
     totals.distinct_commercial_locations += r.distinct_locations;
     totals.closed += r.closed;
@@ -417,6 +422,14 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
     }
   }
   countyRatios.sort((a, b) => a.per_all - b.per_all);
+  // A state or county with more listings than Census businesses (company registries list firms at their registered
+  // address, and dormant ones) counts as 100% here, so its extra rows do not fill another place's gap.
+  const capped = (rows) => ratio(
+    rows.reduce((n, r) => n + Math.min(r.live, r.census_total), 0),
+    rows.reduce((n, r) => n + r.census_total, 0),
+  );
+  totals.per_all_states_capped = capped(Object.values(byState));
+  totals.per_all_counties_capped = capped(countyRatios);
   const medianCounty = countyRatios.length ? countyRatios[Math.floor(countyRatios.length / 2)] : null;
   const countySummary = {
     counties_in_scope: countyRows.length,
@@ -432,6 +445,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
   log(`census coverage: live ${totals.live_businesses} (${(totals.per_all * 100).toFixed(1)}% of ${totals.census_total} Census businesses; `
     + `${(totals.per_customer_serving * 100).toFixed(1)}% of ${totals.census_customer_serving} customer-serving; `
     + `${totals.per_employer}x of ${totals.census_employer} employers), `
+    + `counting no state above 100%: ${((totals.per_all_states_capped || 0) * 100).toFixed(1)}%, no county: ${((totals.per_all_counties_capped || 0) * 100).toFixed(1)}%; `
     + `ex-practitioners ${totals.live_excluding_practitioners} (${(totals.ex_practitioners_per_all * 100).toFixed(1)}%), `
     + `${countySummary.counties_in_scope} counties (${countySummary.live_unassigned_county} live unassigned) in ${Math.round((Date.now() - started) / 1000)} s`);
 

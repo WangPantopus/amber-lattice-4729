@@ -40,12 +40,42 @@ extension MomentsComposerModel {
     /// The place chip: "Esther Short Park", "Your home" at home (as the Post sheet says; others read the
     /// town), or why there's no pin yet.
     var placeChip: String {
+        // A business's Moment pins at its storefront, wherever the person posting it is.
+        if isBusinessMode { return placeLine }
         switch locating {
-        case .locating: "Finding where you are…"
-        case .unavailable: choseNoLocation ? "No location" : "Location is off"
+        case .locating: return "Finding where you are…"
+        case .unavailable: return choseNoLocation ? "No location" : "Location is off"
         case .located:
-            if place?.atHome == true { "Your home" } else { place?.placeLabel.isEmpty == false ? place?.placeLabel ?? "" : "Near you" }
+            if place?.atHome == true { return "Your home" }
+            return place?.placeLabel.isEmpty == false ? place?.placeLabel ?? "" : "Near you"
         }
+    }
+
+    /// The one on the sheet has posted: the next of the ones picked together takes the sheet, with its own place and
+    /// words and the same "How long" and "Who sees it". False when none is left: the composer closes.
+    func moveOn() async -> Bool {
+        // The one that posted: the outbox has its files now, so its library copy or recording goes.
+        MomentsDraftFiles.drop(draft?.video)
+        guard !waiting.isEmpty else { return false }
+        // The storefront's count for today moved with the one that posted.
+        if isBusinessMode { await refreshBusinessPreview() }
+        isPosting = true
+        defer { isPosting = false }
+        let wasElsewhere = capture != nil
+        (caption, venue, placeKey) = ("", nil, nil)
+        while !waiting.isEmpty {
+            (capture, takenAt) = (nil, nil)
+            await use(asset: waiting.removeFirst())
+            // One that can't be opened is passed over; the next takes its turn.
+            guard error == nil else { continue }
+            // It never said where it was taken, and the one before it did: the sheet is back where you are.
+            if capture == nil, wasElsewhere, let here = fix?.coordinate {
+                await preview(latitude: here.latitude, longitude: here.longitude)
+            }
+            return true
+        }
+        pickedTogether = 0
+        return false
     }
 
     static var account: String? {
@@ -83,7 +113,8 @@ extension MomentsComposerModel {
     }
 
     func saveChoices() {
-        guard let account = Self.account else { return }
+        // A business's Moment has its own hours and goes to everyone: the person's own choices stay as they were.
+        guard !isBusinessMode, let account = Self.account else { return }
         defaults.set(hours, forKey: Self.hoursKey(account))
         defaults.set(audience.rawValue, forKey: Self.audienceKey(account))
         // Only a sheet that offered the switch says what the person wants: one that hid it keeps the last answer.

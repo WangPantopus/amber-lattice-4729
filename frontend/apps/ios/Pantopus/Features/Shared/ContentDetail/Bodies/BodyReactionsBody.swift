@@ -30,6 +30,12 @@ public struct PostCommentRow: Sendable, Identifiable, Hashable {
     /// The made-up name's id, on a reply written under one: the row shows the "Made-up name" mark and a tap on the
     /// name opens its small card, never a profile.
     public let penNameId: String?
+    /// Wave B: true when written by a verified business.
+    public let isVerifiedBusiness: Bool
+    /// Wave B: business id when authored as a business (opens the business page on tap).
+    public let businessAuthorId: String?
+    /// Wave B: single server-hydrated action chip on a verified business reply.
+    public let businessAttachment: PostCommentBusinessAttachmentDTO?
 
     public init(
         id: String,
@@ -44,7 +50,10 @@ public struct PostCommentRow: Sendable, Identifiable, Hashable {
         authorUserId: String?,
         attachmentURLs: [URL] = [],
         isOwn: Bool = false,
-        penNameId: String? = nil
+        penNameId: String? = nil,
+        isVerifiedBusiness: Bool = false,
+        businessAuthorId: String? = nil,
+        businessAttachment: PostCommentBusinessAttachmentDTO? = nil
     ) {
         self.id = id
         self.authorName = authorName
@@ -59,6 +68,9 @@ public struct PostCommentRow: Sendable, Identifiable, Hashable {
         self.attachmentURLs = attachmentURLs
         self.isOwn = isOwn
         self.penNameId = penNameId
+        self.isVerifiedBusiness = isVerifiedBusiness
+        self.businessAuthorId = businessAuthorId
+        self.businessAttachment = businessAttachment
     }
 
     /// Copy with updated heart state — used for optimistic toggles.
@@ -76,7 +88,10 @@ public struct PostCommentRow: Sendable, Identifiable, Hashable {
             authorUserId: authorUserId,
             attachmentURLs: attachmentURLs,
             isOwn: isOwn,
-            penNameId: penNameId
+            penNameId: penNameId,
+            isVerifiedBusiness: isVerifiedBusiness,
+            businessAuthorId: businessAuthorId,
+            businessAttachment: businessAttachment
         )
     }
 }
@@ -205,6 +220,10 @@ public struct BodyReactionsBody: View {
     private let aboveComposer: AnyView?
     /// A tap on a made-up name on a reply: its small card.
     private let onCommentPenNameTap: @MainActor (String) -> Void
+    /// Wave B: opens a business comment author's page.
+    private let onCommentBusinessTap: (@MainActor (String) -> Void)?
+    /// Wave B: handles tapping a hydrated action chip on a verified business comment.
+    private let onCommentActionTap: (@MainActor (PostCommentRow, PostCommentBusinessAttachmentDTO) -> Void)?
 
     public init(
         body: String,
@@ -240,11 +259,15 @@ public struct BodyReactionsBody: View {
         composerPrompt: String? = nil,
         aboveComposer: AnyView? = nil,
         onCommentPenNameTap: @escaping @MainActor (String) -> Void = { _ in },
+        onCommentBusinessTap: (@MainActor (String) -> Void)? = nil,
+        onCommentActionTap: (@MainActor (PostCommentRow, PostCommentBusinessAttachmentDTO) -> Void)? = nil,
         onCommentAvatarTap: @escaping @MainActor (String) -> Void = { _ in }
     ) {
         self.composerPrompt = composerPrompt
         self.aboveComposer = aboveComposer
         self.onCommentPenNameTap = onCommentPenNameTap
+        self.onCommentBusinessTap = onCommentBusinessTap
+        self.onCommentActionTap = onCommentActionTap
         self.aboveReactions = aboveReactions
         self.belowReactions = belowReactions
         self.repliesClosedNote = repliesClosedNote
@@ -517,9 +540,11 @@ private extension BodyReactionsBody {
         CommentRow(
             comment: comment,
             onAvatarTap: {
-                // A made-up name opens its small card, never a profile.
+                // A made-up name opens its small card; a business reply opens its business page.
                 if let penNameId = comment.penNameId {
                     onCommentPenNameTap(penNameId)
+                } else if let bizId = comment.businessAuthorId, let onCommentBusinessTap {
+                    onCommentBusinessTap(bizId)
                 } else if let uid = comment.authorUserId {
                     onCommentAvatarTap(uid)
                 }
@@ -527,7 +552,10 @@ private extension BodyReactionsBody {
             onReply: onCommentReply.map { handler in { handler(comment) } },
             onToggleLike: onCommentLike.map { handler in { handler(comment.id) } },
             onDelete: onCommentDelete.map { handler in { handler(comment.id) } },
-            onReport: onCommentReport.map { handler in { handler(comment.id) } }
+            onReport: onCommentReport.map { handler in { handler(comment.id) } },
+            onBusinessAction: onCommentActionTap.map { handler in
+                { attachment in handler(comment, attachment) }
+            }
         )
     }
 }
