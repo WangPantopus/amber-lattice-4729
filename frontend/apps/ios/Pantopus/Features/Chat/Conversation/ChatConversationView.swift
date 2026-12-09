@@ -2469,8 +2469,10 @@ extension ChatConversationView {
         Button("Location") { Task { await viewModel.sendCurrentLocation() } }
         // A business's chat with a customer: an invoice to them (money loop).
         if let businessId = viewModel.actingBusinessId, let customer = viewModel.businessCustomer {
-            Button("Send invoice") { money.startInvoice(businessId: businessId, customer: customer) }
-                .accessibilityIdentifier("chatAttach.sendInvoice")
+            if quoting.offersInvoice {
+                Button("Send invoice") { money.startInvoice(businessId: businessId, customer: customer) }
+                    .accessibilityIdentifier("chatAttach.sendInvoice")
+            }
             if quoting.offersQuote {
                 Button("Send quote") { quoting.startQuote(businessId: businessId, customer: customer) }
                     .accessibilityIdentifier("chatAttach.sendQuote")

@@ -31,6 +31,11 @@ final class ChatQuotePresenter {
         access?.canQuote == true
     }
 
+    /// "Send invoice" shows only for someone the server lets send one (`can_manage`, finance), as on the web and Android.
+    var offersInvoice: Bool {
+        access?.canManage == true
+    }
+
     func loadAccess(businessId: String, api: APIClient = .shared) async {
         guard access == nil else { return }
         access = try? await api.request(BusinessMoneyEndpoints.money(businessId: businessId))
