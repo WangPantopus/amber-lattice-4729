@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.CancelChoiceDto
 import app.pantopus.android.data.api.models.scheduling.CancellationPaymentDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
@@ -222,7 +223,8 @@ class CancelRefundViewModel
             if (current.submitting) return
             _state.update { it?.copy(submitting = true, errorMessage = null) }
             viewModelScope.launch {
-                when (val r = repo.cancelBooking(owner, bookingId, null)) {
+                // On a quote's visit, with the choice that was picked (contract section 6).
+                when (val r = repo.cancelBooking(owner, bookingId, null, current.selectedChoice)) {
                     is NetworkResult.Success ->
                         _state.update { it?.copy(submitting = false)?.withMoney(r.data.booking.cancellationPayment) }
                     is NetworkResult.Failure -> _state.update { it?.copy(submitting = false, errorMessage = RETRY_FAILED) }
@@ -268,7 +270,7 @@ class CancelRefundViewModel
             return parts.joinToString(" — ").ifBlank { null }
         }
 
-        private fun applyError(error: app.pantopus.android.data.api.net.NetworkError) {
+        private fun applyError(error: NetworkError) {
             when (val decoded = errors.decode(error)) {
                 is SchedulingError.Generic ->
                     when (decoded.code) {
@@ -285,6 +287,17 @@ class CancelRefundViewModel
                                     submitting = false,
                                     refundFailed = true,
                                     errorMessage = "Refund couldn't be processed — try again or contact support.",
+                                )
+                            }
+                        // A quote's visit cancelled without a choice (the booking was read without one): the server's
+                        // sentence, and its two choices to pick from.
+                        QUOTE_VISIT_CHOICE ->
+                            _state.update {
+                                it?.copy(
+                                    submitting = false,
+                                    choices = decoded.cancelChoices.filter { c -> c.key.isNotBlank() && !c.label.isNullOrBlank() },
+                                    selectedChoice = null,
+                                    errorMessage = decoded.message,
                                 )
                             }
                         "ALREADY_CANCELLED" ->
@@ -310,7 +323,9 @@ class CancelRefundViewModel
                     }
                 else ->
                     _state.update {
-                        it?.copy(submitting = false, errorMessage = "Couldn't cancel — try again.")
+                        // A quote's visit: a role that may not cancel the job is told so in the server's sentence.
+                        val said = (error as? NetworkError.Forbidden)?.reason?.takeIf { _ -> !it?.choices.isNullOrEmpty() }
+                        it?.copy(submitting = false, errorMessage = said ?: "Couldn't cancel — try again.")
                     }
             }
         }
@@ -324,5 +339,6 @@ class CancelRefundViewModel
             const val PAYMENT_PROBLEM = "There's a problem with this booking's payment. Contact Pantopus support."
             const val PAYMENT_UNREAD = "We couldn't check its payment just now. Open the booking again in a moment."
             const val RETRY_FAILED = "Couldn't try again. Check your connection and try again."
+            const val QUOTE_VISIT_CHOICE = "QUOTE_VISIT_CHOICE"
         }
     }
