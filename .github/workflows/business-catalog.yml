@@ -125,6 +125,9 @@ jobs:
       AWS_SECRET_ACCESS_KEY: ${{ secrets.BUSINESS_CATALOG_AWS_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: us-west-2
       FSQ_PORTAL_TOKEN: ${{ secrets.FSQ_PORTAL_TOKEN }}
+      # Florida's public SFTP login (dos.fl.gov publishes it); read only once the source's terms are cleared.
+      FL_SUNBIZ_SFTP_USER: ${{ secrets.FL_SUNBIZ_SFTP_USER }}
+      FL_SUNBIZ_SFTP_PASSWORD: ${{ secrets.FL_SUNBIZ_SFTP_PASSWORD }}
       # The runner has 16 GB of memory and 4 cores; DuckDB spills past this to the disk.
       BUSINESS_CATALOG_DUCK_MEMORY: 10GB
     steps:
@@ -177,11 +180,15 @@ jobs:
               `Honest counts: **${(c.live_businesses || 0).toLocaleString()} live businesses** (${(c.live_with_place_listing || 0).toLocaleString()} place + ${(c.live_registry_only || 0).toLocaleString()} registry-only; ${(c.tied_place_and_registry || 0).toLocaleString()} tied place+registry; ${(c.live_businesses_excluding_practitioners || 0).toLocaleString()} excluding ${(c.practitioner_listings || 0).toLocaleString()} practitioner listings sharing phone+street), ${(c.closed || 0).toLocaleString()} closed, ${(c.not_commercial || 0).toLocaleString()} not-commercial (${JSON.stringify(c.not_commercial_by_kind || {})}), ${(c.individual_credentials || 0).toLocaleString()} individual credentials.`,
               ...(cov ? [
                 `Census ${r.coverage.census.cbp_year} yardstick: live businesses = **${pct(cov.per_all)}** of ${cov.census_total.toLocaleString()} US businesses (${cov.per_customer_serving != null ? `**${pct(cov.per_customer_serving)}** of ${cov.census_customer_serving.toLocaleString()} customer-serving; ` : ""}${cov.per_employer}x of ${cov.census_employer.toLocaleString()} employer establishments; ${cov.census_nonemployer.toLocaleString()} nonemployers = ${cov.census_nonemployer_entities.toLocaleString()} entities + ${cov.census_nonemployer_sole_prop.toLocaleString()} sole proprietors). Excluding practitioners: **${pct(cov.ex_practitioners_per_all)}**.`,
+                `Counting no state above 100%: **${pct(cov.per_all_states_capped)}**; no county above 100%: **${pct(cov.per_all_counties_capped)}**. Place listings alone: ${pct(cov.live_with_place_listing / cov.census_total)}.`,
                 ...(cs ? [`Counties (${cs.counties_in_scope}, ${(cs.live_unassigned_county ?? cs.rows_unassigned_county).toLocaleString()} live unassigned): median ${pct(cs.median_per_all)}, min ${cs.min_per_all ? `${cs.min_per_all.name} (${cs.min_per_all.state}) ${pct(cs.min_per_all.per_all)}` : "n/a"}, max ${cs.max_per_all ? `${cs.max_per_all.name} (${cs.max_per_all.state}) ${pct(cs.max_per_all.per_all)}` : "n/a"}.`] : []),
               ] : []),
               `Sources: Overture ${r.sources.overture.release}, AllThePlaces ${r.sources.alltheplaces ? r.sources.alltheplaces.run : "none"}, Foursquare ${r.sources.foursquare ? r.sources.foursquare.date : "none"}, Registries ${Object.keys(r.sources.registries || {}).join(", ") || "none"}.`,
               `Ids: ${r.ids.new_ids} new, ${r.ids.vanished} of ${r.ids.previous_live} gone, ${r.ids.folded_ids} folded.`,
               `Search files: catalog ${(r.search_file.bytes / 1e9).toFixed(2)} GB (${(r.search_file.gz_bytes / 1e9).toFixed(2)} GB gz)${r.search_file.registries ? `, registries ${(r.search_file.registries.bytes / 1e9).toFixed(2)} GB (${(r.search_file.registries.gz_bytes / 1e9).toFixed(2)} GB gz)` : ""}; built in ${r.seconds} s.`,
+              ...(r.coverage && r.coverage.by_state ? ["", "| State | Live | Place listings | Census | Live / Census | Places / Census | Live / customer-serving |", "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+                ...Object.entries(r.coverage.by_state).sort((a, b) => a[1].per_all - b[1].per_all).map(([st, s]) =>
+                  `| ${st} | ${s.live.toLocaleString()} | ${s.live_places.toLocaleString()} | ${s.census_total.toLocaleString()} | ${pct(s.per_all)} | ${pct(s.census_total ? s.live_places / s.census_total : null)} | ${pct(s.per_customer_serving)} |`)] : []),
               "", r.checks.passed ? "Checks passed." : `**Refused:** ${r.checks.refused.join(" ")}${r.checks.accepted ? " Published anyway (accept_changes)." : ""}`];
             console.log(lines.join("\n"));
           ' "$report" | tee -a "$GITHUB_STEP_SUMMARY"

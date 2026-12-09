@@ -44,6 +44,7 @@ data class MomentReplyEnvelope(
 @JsonClass(generateAdapter = true)
 data class MomentReplyBody(
     val text: String,
+    @Json(name = "acting_as_business_id") val actingAsBusinessId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

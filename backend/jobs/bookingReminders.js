@@ -8,6 +8,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const notify = require('../services/scheduling/bookingNotifyService');
+const bookingService = require('../services/scheduling/bookingService');
 const notifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const { skipForLaunchCut } = require('../utils/featureFlags');
 
@@ -49,17 +50,21 @@ async function completePastBookings(nowMs) {
     .update({ status: 'completed', updated_at: new Date(nowMs).toISOString() })
     .eq('status', 'confirmed')
     .lt('end_at', new Date(nowMs).toISOString())
-    .select('id');
+    .select('*');
   if (error) {
     logger.error('[bookingReminders] complete sweep failed', { error: error.message });
     return;
   }
   if (data && data.length) logger.info('[bookingReminders] bookings completed', { count: data.length });
+  // The update answers each booking it closed to this run alone, so what follows happens once.
+  for (const booking of data || []) await bookingService.onCompleted(booking);
 }
 
 async function runBookingReminders() {
   const now = Date.now();
   await completePastBookings(now);
+  const released = await bookingService.sweepUnpaidBookings();
+  if (released) logger.info('[bookingReminders] unpaid business checkouts let go', { count: released });
   // Launch cut #5 (Public scheduling): booking reminders are off for the first
   // launch; the engine's completion sweep above keeps running.
   if (skipForLaunchCut('public_scheduling', 'bookingReminders')) return;

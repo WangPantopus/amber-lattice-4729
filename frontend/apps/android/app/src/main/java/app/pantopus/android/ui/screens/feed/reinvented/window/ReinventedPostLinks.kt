@@ -48,6 +48,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.moments.MomentRingDto
+import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseActions
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseViewModel
 import app.pantopus.android.ui.screens.posts.PULSE_POST_DETAIL_ID_KEY
@@ -80,6 +81,8 @@ data class ReinventedPostLinks(
     val onOpenSavedPosts: (() -> Unit)? = null,
     /** A Moment's author in the Moment's window: a person's profile, or a business's page. */
     val onOpenMomentAuthor: (userId: String, business: Boolean) -> Unit = { _, _ -> },
+    /** A business's action chip, on its reply or its Moment (Wave B). */
+    val businessActions: BusinessActionRoutes = BusinessActionRoutes(),
 )
 
 /**
@@ -214,6 +217,7 @@ private fun PostPage(
                     onOpenProfile = links.onOpenProfile,
                     onEdit = links.onEdit,
                     onOpenBusiness = links.onOpenBusiness,
+                    businessActions = links.businessActions,
                     onAsk = links.onAsk,
                     plansOn = links.plansOn,
                     // The post it quotes opens in this window.

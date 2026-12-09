@@ -15,15 +15,16 @@ import CoreLocation
 import Foundation
 
 extension MomentsComposerModel {
-    /// The preview's Sky fields; nil while the server doesn't answer `sky: true` (the sheet is the one from before).
+    /// The preview's Sky fields; nil while the server doesn't answer `sky: true` (the sheet is the one from before), and
+    /// for a business's Moment, pinned at its storefront.
     var sky: MomentSkyPreviewDTO? {
-        place?.sky
+        isBusinessMode ? nil : place?.sky
     }
 
     /// The Moment shows only its area: under the Sky at home, where it never shows the spot; before it, "Show the
     /// area instead".
     var floats: Bool {
-        sky == nil ? showArea : skyAtHome
+        sky == nil ? showArea && !isBusinessMode : skyAtHome
     }
 
     /// The Sky: it pins at a public place. "Pin it at a place" is on, the spot isn't home, and there's a place: the

@@ -24,7 +24,7 @@ const {
   UNPUBLISHED_BUSINESS_REFUSAL,
   unpublishedDirectRoomRefusal,
   isBusinessAccount,
-  canActAsBusiness,
+  canReplyAsBusiness,
   businessStaff,
   businessMembership,
   actingBusinessInRoom,
@@ -276,7 +276,7 @@ const reactToMessageSchema = Joi.object({
 // The business identity an actor may act as here, or none (their own id always counts).
 async function verifiedBusinessIdentity(asBusinessUserId, actorUserId) {
   if (!asBusinessUserId) return [];
-  return (await canActAsBusiness(asBusinessUserId, actorUserId)) ? [String(asBusinessUserId)] : [];
+  return (await canReplyAsBusiness(asBusinessUserId, actorUserId)) ? [String(asBusinessUserId)] : [];
 }
 
 // Whether an assigned task's gig room is closed to this actor (services/chatGigRoomAccess).
@@ -340,7 +340,7 @@ async function getBusinessMessagingMemberIds(businessUserId) {
 
   for (const uid of memberUserIds) {
     const memberId = String(uid);
-    const allowed = await canActAsBusiness(businessUserId, memberId);
+    const allowed = await canReplyAsBusiness(businessUserId, memberId);
     if (allowed) ids.add(memberId);
   }
 
@@ -588,7 +588,7 @@ async function emitNewMessage(io, { room, message, actorUserId, identityUserId }
   const actorMember = members.some((row) => String(row.user_id) === actor);
   const actorCanHear = actorMember
     ? eligible.has(actor)
-    : eligible.has(identity) && await canActAsBusiness(identity, actor);
+    : eligible.has(identity) && await canReplyAsBusiness(identity, actor);
   if (actorCanHear) emitTo(actor, own);
   // Staff hear what their business hears, and what a colleague sent as it. Members already heard it above.
   const businessIds = members
@@ -937,7 +937,7 @@ function loadMessageSenders(messages) {
 
 // The shared direct and task rooms, each with its sync revisions (chatSyncSnapshot).
 async function personChatRooms(userId, otherUserId, asBusinessUserId) {
-  if (asBusinessUserId && !await canActAsBusiness(asBusinessUserId, userId)) {
+  if (asBusinessUserId && !await canReplyAsBusiness(asBusinessUserId, userId)) {
     const error = new Error('Access denied');
     error.status = 403;
     throw error;
@@ -1036,7 +1036,7 @@ async function chatSearchScope(req) {
   const roomId = req.params.roomId || req.query.roomId;
   const otherUserId = req.params.otherUserId || req.query.otherUserId;
   if (roomId && otherUserId) throw Object.assign(new Error('Choose a room or a person'), { status: 400 });
-  if (asBusinessUserId && !await canActAsBusiness(asBusinessUserId, userId)) {
+  if (asBusinessUserId && !await canReplyAsBusiness(asBusinessUserId, userId)) {
     throw Object.assign(new Error('Access denied'), { status: 403 });
   }
   if (otherUserId) return { identityUserId, roomIds: await personChatRoomIds(userId, otherUserId, asBusinessUserId) };
@@ -1367,7 +1367,7 @@ router.get('/business/:businessUserId/rooms', verifyToken, async (req, res) => {
     const actorUserId = req.user.id;
     const { businessUserId } = req.params;
 
-    const allowed = await canActAsBusiness(businessUserId, actorUserId);
+    const allowed = await canReplyAsBusiness(businessUserId, actorUserId);
     if (!allowed) {
       return res.status(403).json({ error: 'Not authorized to access this business inbox' });
     }
@@ -1576,7 +1576,7 @@ router.post('/direct', verifyToken, directChatLimiter, validate(createDirectChat
     }
 
     if (asBusinessUserId) {
-      const allowed = await canActAsBusiness(asBusinessUserId, userId);
+      const allowed = await canReplyAsBusiness(asBusinessUserId, userId);
       if (!allowed) {
         return res.status(403).json({ error: 'You do not have permission to chat as this business' });
       }
@@ -2014,7 +2014,7 @@ async function roomChatChanges(req, res) {
     const { roomId } = req.params;
     const params = req.method === 'POST' ? (req.body || {}) : req.query;
     const asBusinessUserId = params.asBusinessUserId ? String(params.asBusinessUserId) : null;
-    if (asBusinessUserId && !await canActAsBusiness(asBusinessUserId, req.user.id)) {
+    if (asBusinessUserId && !await canReplyAsBusiness(asBusinessUserId, req.user.id)) {
       return res.status(403).json({ error: 'Access denied' });
     }
     const participant = await roomMembership(roomId, req.user.id, asBusinessUserId);
@@ -2391,7 +2391,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     // Every supported room can contain a business membership. Never silently
     // replace an explicitly chosen business sender with its staff member.
     if (asBusinessUserId) {
-      const canAct = await canActAsBusiness(asBusinessUserId, userId);
+      const canAct = await canReplyAsBusiness(asBusinessUserId, userId);
       if (!canAct) {
         return res.status(403).json({ error: 'You do not have permission to message as this business' });
       }
@@ -3013,7 +3013,7 @@ router.get('/rooms/:roomId/preferences', verifyToken, async (req, res) => {
     if (Joi.string().uuid().validate(roomId).error || (asBusinessUserId && Joi.string().uuid().validate(asBusinessUserId).error)) {
       return res.status(400).json({ error: 'Invalid room' });
     }
-    if (asBusinessUserId && !await canActAsBusiness(asBusinessUserId, req.user.id)) return res.status(403).json({ error: 'Access denied' });
+    if (asBusinessUserId && !await canReplyAsBusiness(asBusinessUserId, req.user.id)) return res.status(403).json({ error: 'Access denied' });
     const participant = await roomMembership(roomId, req.user.id, asBusinessUserId, { activeOnly: true });
     if (!participant || (asBusinessUserId && participant.user_id !== asBusinessUserId)
       || await gigRoomClosed(roomId, req.user.id, asBusinessUserId)) return res.status(403).json({ error: 'Access denied' });
@@ -3031,7 +3031,7 @@ router.patch('/conversations/:otherUserId/preferences', verifyToken, validate(ch
     if (Joi.string().uuid().validate(otherUserId).error) return res.status(400).json({ error: 'Invalid person' });
     const { notificationsEnabled, asBusinessUserId } = req.body;
     const targetUserId = asBusinessUserId || req.user.id;
-    if (asBusinessUserId && !await canActAsBusiness(asBusinessUserId, req.user.id)) return res.status(403).json({ error: 'Access denied' });
+    if (asBusinessUserId && !await canReplyAsBusiness(asBusinessUserId, req.user.id)) return res.status(403).json({ error: 'Access denied' });
     if (targetUserId === otherUserId) return res.status(400).json({ error: 'Invalid person' });
     const roomIds = await personChatRoomIds(req.user.id, otherUserId, asBusinessUserId);
     if (!roomIds.length) return res.status(404).json({ error: 'Conversation not found' });
@@ -3052,7 +3052,7 @@ router.patch('/rooms/:roomId/preferences', verifyToken, validate(chatPreferences
     if (Joi.string().uuid().validate(roomId).error) return res.status(400).json({ error: 'Invalid room' });
     const { notificationsEnabled, asBusinessUserId } = req.body;
     // Explicit business authority is checked even if the caller has an old personal membership.
-    if (asBusinessUserId && !await canActAsBusiness(asBusinessUserId, req.user.id)) return res.status(403).json({ error: 'Access denied' });
+    if (asBusinessUserId && !await canReplyAsBusiness(asBusinessUserId, req.user.id)) return res.status(403).json({ error: 'Access denied' });
     const participant = await roomMembership(roomId, req.user.id, asBusinessUserId, { activeOnly: true });
     if (asBusinessUserId && participant?.user_id !== asBusinessUserId) return res.status(403).json({ error: 'Access denied' });
     if (!participant || await gigRoomClosed(roomId, req.user.id, asBusinessUserId)) return res.status(403).json({ error: 'Access denied' });

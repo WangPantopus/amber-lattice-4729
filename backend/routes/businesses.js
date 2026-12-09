@@ -99,8 +99,14 @@ const {
   internalBusinessEmail, isInternalBusinessEmail, businessContactEmail,
 } = require('../services/businessClaim/internalEmail');
 const { trustFor } = require('../services/businessClaim/trust');
+const askForQuote = require('../services/quotes/askForQuote');
 const { withoutServerKeys, keepServerKeys } = require('../services/businessClaim/attributes');
+const businessReviews = require('../services/businessReviews');
+const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
+const businessActing = require('../services/businessActing');
+const serviceBooking = require('../services/scheduling/serviceBooking');
+const { schedulingOn } = require('../services/scheduling/schedulingShared');
 
 
 // ============ CONSTANTS ============
@@ -1358,6 +1364,8 @@ router.get('/:businessId', verifyToken, async (req, res) => {
         profile: publicProfile,
         locations: publicLocations,
         access: { hasAccess: false, isOwner: false, role_base: null },
+        // "Ask for a quote", for this signed-in person (the apps read the page's services signed out).
+        can_ask_quote: await askForQuote.canAskQuote({ businessId, businessType: profile.business_type, viewerId: userId }),
       });
     }
 
@@ -2809,7 +2817,7 @@ router.get('/:businessId/catalog/items', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch items' });
     }
 
-    res.json({ items: items || [] });
+    res.json({ items: await serviceBooking.attachOwnerBooking(items || []) });
   } catch (err) {
     logger.error('Get catalog items error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch items' });
@@ -2862,6 +2870,8 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       logger.error('Error updating catalog item', { error: error.message });
       return res.status(500).json({ error: 'Failed to update item' });
     }
+    // What customers book follows the service. A failure is an edit that didn't finish: saving again finishes it.
+    await serviceBooking.syncServiceBooking(item);
 
     // Recalculate profile completeness after catalog mutation
     calculateAndStoreCompleteness(businessId).catch((err) => {
@@ -2887,16 +2897,19 @@ router.delete('/:businessId/catalog/items/:itemId', verifyToken, async (req, res
     }
 
     // Soft-delete (archive)
-    const { error } = await supabaseAdmin
+    const { data: archived, error } = await supabaseAdmin
       .from('BusinessCatalogItem')
       .update({ status: 'archived', updated_at: new Date().toISOString() })
       .eq('id', itemId)
-      .eq('business_user_id', businessId);
+      .eq('business_user_id', businessId)
+      .select()
+      .maybeSingle();
 
     if (error) {
       logger.error('Error deleting catalog item', { error: error.message });
       return res.status(500).json({ error: 'Failed to delete item' });
     }
+    if (archived) await serviceBooking.syncServiceBooking(archived); // no longer bookable online
 
     await writeAuditLog(businessId, userId, 'delete_catalog_item', 'BusinessCatalogItem', itemId, {});
     res.json({ message: 'Item archived' });
@@ -2905,6 +2918,50 @@ router.delete('/:businessId/catalog/items/:itemId', verifyToken, async (req, res
     res.status(500).json({ error: 'Failed to delete item' });
   }
 });
+
+
+// --- A service booked online (Wave C): services/scheduling/serviceBooking.js ---
+
+const serviceBookingSchema = Joi.object({
+  on: Joi.boolean().required(),
+  pay: Joi.string().valid('full', 'deposit', 'visit'),
+  deposit_cents: Joi.number().integer().min(0),
+  duration_min: Joi.number().integer().min(5).max(1440),
+  requires_approval: Joi.boolean(),
+  staff_user_ids: Joi.array().items(Joi.string().uuid()).max(50),
+  location_id: Joi.string().uuid().allow(null),
+  where: Joi.string().valid('business', 'customer'),
+});
+
+/** Runs one of the two routes below for someone on the team with `permission`; sends every refusal they can make. */
+async function withServiceBooking(req, res, permission, run) {
+  try {
+    if (!schedulingOn()) return res.status(403).json({ error: "Online booking isn't available yet.", code: 'SCHEDULING_UNAVAILABLE' });
+    const { businessId, itemId } = req.params;
+    if (Joi.string().uuid().validate(itemId).error) return res.status(404).json({ error: "That service isn't in this business's catalog.", code: 'ITEM_NOT_FOUND' });
+    const acting = await businessActing.actingForBusiness({ businessUserId: businessId, actorUserId: req.user.id, permission });
+    if (!acting.ok) return res.status(acting.status).json({ error: acting.error, code: acting.code });
+    return res.json({ booking: await run({ businessId, itemId, actorUserId: req.user.id }) });
+  } catch (err) {
+    if (err.safe) return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.fix ? { fix: err.fix } : {}) });
+    logger.error('Service booking error', { businessId: req.params.businessId, itemId: req.params.itemId, error: err.message });
+    return res.status(503).json({ error: "That didn't go through. Please try again.", code: 'UNAVAILABLE' });
+  }
+}
+
+/** GET /:businessId/catalog/items/:itemId/booking — how the service is booked online, or could be */
+router.get('/:businessId/catalog/items/:itemId/booking', verifyToken, (req, res) => withServiceBooking(req, res, 'catalog.view',
+  async ({ businessId, itemId, actorUserId }) => {
+    const { hasAccess } = await checkBusinessPermission(businessId, actorUserId, 'catalog.edit', { throwOnError: true });
+    return serviceBooking.readServiceBooking({ businessId, itemId, canChange: hasAccess });
+  }));
+
+/** POST /:businessId/catalog/items/:itemId/booking — switch it on or off, or change how it is booked */
+router.post('/:businessId/catalog/items/:itemId/booking', verifyToken, validate(serviceBookingSchema), (req, res) => withServiceBooking(req, res, 'catalog.edit',
+  async ({ businessId, itemId, actorUserId }) => {
+    const { note } = await serviceBooking.setServiceBooking({ businessId, itemId, actorUserId, body: req.body });
+    return { ...await serviceBooking.readServiceBooking({ businessId, itemId, canChange: true }), note };
+  }));
 
 
 /**
@@ -3102,7 +3159,7 @@ router.post('/:businessId/catalog/:itemId/purchase', verifyToken, validate(purch
 
 
 /**
- * POST /:businessId/catalog/:itemId/request — Create a booking request (gig) from a catalog item
+ * POST /:businessId/catalog/:itemId/request — Ask the business for a catalog item: the customer's message in their chat
  */
 router.post('/:businessId/catalog/:itemId/request', verifyToken, async (req, res) => {
   try {
@@ -3126,6 +3183,13 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, async (req, res
       return res.status(400).json({ error: 'Only service and class items support booking requests' });
     }
 
+    // The same gates as POST /:businessId/inbox/start: this writes in that conversation.
+    if (req.user.accountType === 'curator') return res.status(403).json({ error: 'This account cannot send messages' });
+    if (await isUnpublishedBusiness(businessId)) return res.status(404).json({ error: 'Catalog item not found' });
+    if (await require('../services/blockService').isBlocked(actorUserId, businessId)) {
+      return res.status(403).json({ error: 'Unable to message this user' });
+    }
+
     // Get business name
     const { data: bizUser } = await supabaseAdmin
       .from('User')
@@ -3140,41 +3204,27 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, async (req, res
       .eq('business_user_id', businessId)
       .single();
 
-    // Persist the booking request. item_name / price_cents are frozen on the
-    // row so the booking stays self-describing if the catalog item changes.
-    const bookingData = {
-      business_user_id: businessId,
-      requester_id: actorUserId,
-      catalog_item_id: itemId,
-      item_name: item.name,
-      price_cents: item.price_cents ?? null,
-      note: typeof req.body?.note === 'string' ? req.body.note.slice(0, 1000) : null,
-      status: 'pending',
-    };
+    // The request is a message in the two's conversation (Wave C): the business answers there, with a quote.
+    const { roomId, messageId } = await askForQuote.sayRequest({
+      businessId, customerId: actorUserId, item, note: typeof req.body?.note === 'string' ? req.body.note : null,
+      io: req.app.get('io'), requestId: req.requestId,
+    });
 
-    const { data: booking, error: bookingErr } = await supabaseAdmin
-      .from('BusinessBooking')
-      .insert(bookingData)
-      .select('id')
-      .single();
-
-    if (bookingErr) {
-      logger.error('Failed to create booking', { error: bookingErr.message, businessId, itemId });
-      return res.status(500).json({ error: 'Failed to create booking request' });
-    }
-
-    await writeAuditLog(businessId, actorUserId, 'catalog_booking_request', 'BusinessBooking', booking.id, {
+    await writeAuditLog(businessId, actorUserId, 'catalog_booking_request', 'BusinessCatalogItem', itemId, {
       item_id: itemId,
       item_name: item.name,
     });
 
     res.status(201).json({
-      booking_id: booking.id,
+      booking_id: messageId,
+      room_id: roomId,
       item_name: item.name,
       business_name: bizUser?.name || 'Business',
       avg_response_minutes: profile?.avg_response_minutes || null,
     });
   } catch (err) {
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
+    if (err.blocked) return res.status(403).json({ error: 'Unable to message this user' });
     logger.error('Catalog booking request error', { error: err.message });
     res.status(500).json({ error: 'Failed to create booking request' });
   }
@@ -3912,6 +3962,11 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       .eq('status', 'active')
       .order('sort_order')
       .limit(20);
+    // "Ask for a quote" (never throws); checked while the rest of the page is read.
+    const asking = askForQuote.canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: featuredItems || [], viewerId: req.user?.id });
+
+    // Which of them can be booked online (never throws); read while the rest of the page is.
+    const catalog = serviceBooking.attachBooking(featuredItems || []);
 
     // Get founding slot number if this is a founding business
     let foundingSlot = null;
@@ -3929,7 +3984,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     // one is built, should be a server-computed boolean only (Stream 1, 2026-09-30).
 
     // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer).
-    const trust = await trustFor(bizUser.id, req.user || null);
+    const [trust, canAsk] = await Promise.all([trustFor(bizUser.id, req.user || null), asking]);
 
     res.json({
       business: bizUser,
@@ -3941,7 +3996,8 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
         ...defaultPage,
         blocks: defaultBlocks,
       } : null,
-      catalog: featuredItems || [],
+      catalog: askForQuote.withAskQuote(await catalog, canAsk),
+      can_ask_quote: canAsk,
       founding_slot: foundingSlot,
       ...(trust || {}),
     });
@@ -3969,37 +4025,29 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'You do not have permission to view reviews' });
     }
 
-    const page = parseInt(req.query.page) || 1;
-    const limit = Math.min(parseInt(req.query.limit) || 20, 50);
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const offset = (page - 1) * limit;
-    const ratingFilter = req.query.rating ? parseInt(req.query.rating) : null;
+    const ratingFilter = req.query.rating ? parseInt(req.query.rating, 10) : null;
 
-    // For sole_proprietor: include reviews from personal gigs (reviewee_id = personal_user_id)
-    const { data: bizProfile } = await supabaseAdmin
-      .from('BusinessProfile')
-      .select('personal_user_id')
-      .eq('business_user_id', businessId)
-      .single();
-
-    const revieweeIds = [businessId];
-    if (bizProfile?.personal_user_id) {
-      revieweeIds.push(bizProfile.personal_user_id);
-    }
-
+    // The business's own reviews, as its customers see them: the list, the average and the stars agree. (An owner's
+    // personal task reviews are on their own profile, never here: they are not the business's to show or answer.)
     let query = supabaseAdmin
       .from('Review')
-      .select('*', { count: 'exact' })
-      .in('reviewee_id', revieweeIds)
+      .select(REVIEW_COLUMNS, { count: 'exact' })
+      .eq('reviewee_id', businessId)
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .range(offset, offset + limit - 1);
 
     if (ratingFilter && ratingFilter >= 1 && ratingFilter <= 5) {
       query = query.eq('rating', ratingFilter);
     }
 
-    const { data: reviews, error, count } = await query;
+    const [{ data: reviews, error, count }, numbers] = await Promise.all([query, businessReviews.summary(businessId)]);
 
-    if (error) {
+    // PGRST103: a page past the last one, which is an empty page.
+    if (error && error.code !== 'PGRST103') {
       logger.error('Business reviews fetch error', { error: error.message, businessId });
       return res.status(500).json({ error: 'Failed to fetch reviews' });
     }
@@ -4040,25 +4088,12 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
       gig_title: gigMap[r.gig_id]?.title || null,
     }));
 
-    // Compute average
-    const { data: allRatings } = await supabaseAdmin
-      .from('Review')
-      .select('rating')
-      .eq('reviewee_id', businessId);
-
-    const totalRating = (allRatings || []).reduce((sum, r) => sum + r.rating, 0);
-    const avgRating = allRatings && allRatings.length > 0
-      ? Math.round((totalRating / allRatings.length) * 100) / 100
-      : 0;
-
-    const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-    (allRatings || []).forEach(r => { distribution[r.rating] = (distribution[r.rating] || 0) + 1; });
-
     res.json({
       reviews: enriched,
-      total: count || 0,
-      average_rating: avgRating,
-      distribution,
+      total: count ?? (ratingFilter ? numbers.distribution[ratingFilter] : numbers.review_count) ?? 0,
+      average_rating: numbers.average_rating,
+      paid_customer_count: numbers.paid_customer_count,
+      distribution: numbers.distribution,
       page,
       limit,
     });
@@ -4363,26 +4398,35 @@ router.post('/:businessId/views', optionalAuth, async (req, res) => {
 // ============ BUSINESS INBOX ============
 
 /**
- * POST /:businessId/inbox/start — Start an inquiry chat with a business
+ * POST /:businessId/inbox/start — Open (or start) the signed-in person's conversation with a business.
+ * Body: { subject?, catalog_item_id? }. Answers { roomId, existing, draft_text }: draft_text is what "Ask for a quote"
+ * puts in the message box, unsent, naming the service when there is one.
  */
 router.post('/:businessId/inbox/start', verifyToken, async (req, res) => {
   try {
     const { businessId } = req.params;
     const userId = req.user.id;
-    const { subject } = req.body;
+    const { subject, catalog_item_id: itemId } = req.body || {};
 
     // Same gates as POST /api/chat/direct, which this route parallels.
     if (req.user.accountType === 'curator') {
       return res.status(403).json({ error: 'This account cannot send messages' });
     }
 
+    const readItem = itemId && !Joi.string().uuid().validate(itemId).error
+      ? supabaseAdmin.from('BusinessCatalogItem').select('name').eq('id', itemId).eq('business_user_id', businessId)
+        .eq('status', 'active').maybeSingle()
+      : { data: null };
     // Verify business exists. A draft isn't public (its profile answers 404), so it takes no inquiries.
-    const { data: biz } = await supabaseAdmin
-      .from('User')
-      .select('id, name')
-      .eq('id', businessId)
-      .eq('account_type', 'business')
-      .single();
+    const [{ data: biz }, { data: item }] = await Promise.all([
+      supabaseAdmin
+        .from('User')
+        .select('id, name')
+        .eq('id', businessId)
+        .eq('account_type', 'business')
+        .maybeSingle(),
+      readItem,
+    ]);
     if (!biz || await isUnpublishedBusiness(businessId)) return res.status(404).json({ error: 'Business not found' });
 
     const { isBlocked } = require('../services/blockService');
@@ -4390,51 +4434,25 @@ router.post('/:businessId/inbox/start', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'Unable to message this user' });
     }
 
-    // Check if there's already a direct chat between this user and business
-    const { data: existingRooms } = await supabaseAdmin
-      .from('ChatParticipant')
-      .select('room_id')
-      .eq('user_id', userId);
-
-    if (existingRooms && existingRooms.length > 0) {
-      const roomIds = existingRooms.map(r => r.room_id);
-      const { data: bizRooms } = await supabaseAdmin
-        .from('ChatParticipant')
-        .select('room_id')
-        .eq('user_id', businessId)
-        .in('room_id', roomIds);
-
-      if (bizRooms && bizRooms.length > 0) {
-        // Check if any is a direct chat
-        const { data: directRoom } = await supabaseAdmin
-          .from('ChatRoom')
-          .select('id')
-          .in('id', bizRooms.map(r => r.room_id))
-          .eq('type', 'direct')
-          .limit(1)
-          .maybeSingle();
-
-        if (directRoom) {
-          return res.json({ roomId: directRoom.id, existing: true });
-        }
-      }
-    }
-
-    // Create it under the pair lock (get_or_create_direct_chat): inquiries sent at once (a double
-    // tap, a silent re-send) find one room instead of each making their own. A new room takes the
-    // inquiry's name.
+    // The conversation of exactly these two, found or made under the pair lock (get_or_create_direct_chat): inquiries
+    // sent at once (a double tap, a silent re-send) find one room, and it is the one the business's quotes and invoices
+    // come to. A new room takes the inquiry's name.
     const { data: roomId, error: roomErr } = await supabaseAdmin.rpc('get_or_create_direct_chat', {
       p_user_id_1: userId,
       p_user_id_2: businessId,
     });
     if (roomErr || !roomId) throw roomErr || new Error('No inquiry room returned');
-    await supabaseAdmin
-      .from('ChatRoom')
-      .update({ name: subject || `Inquiry to ${biz.name}` })
-      .eq('id', roomId)
-      .is('name', null);
+    const { data: room } = await supabaseAdmin.from('ChatRoom').select('name, message_count').eq('id', roomId).maybeSingle();
+    const existing = Boolean(room?.name) || Number(room?.message_count || 0) > 0;
+    if (!existing) {
+      await supabaseAdmin
+        .from('ChatRoom')
+        .update({ name: (typeof subject === 'string' && subject.trim().slice(0, 255)) || `Inquiry to ${biz.name}` })
+        .eq('id', roomId)
+        .is('name', null);
+    }
 
-    res.json({ roomId, existing: false });
+    res.json({ roomId, existing, draft_text: askForQuote.draftText(item?.name) });
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Business inbox start error', { error: err.message });
@@ -4726,30 +4744,41 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(Math.max(parseInt(req.query.page_size, 10) || 20, 1), 50);
 
-    const [replyAccess, repliesEnabled, weeklyReplies, attachmentChoices, locationsRes, commentMentionRes, teamRes] = await Promise.all([
-      actingForBusiness({ businessUserId: businessId, actorUserId: userId, permission: 'pulse.reply', needsVerified: true }),
-      isFeatureEnabled('business_pulse_replies', userId),
-      businessPulseReplies.getWeeklyReplyQuota(businessId),
-      businessPulseReplies.getReplyAttachmentChoices(businessId),
-      supabaseAdmin
-        .from('BusinessLocation')
-        .select('place_ref')
-        .eq('business_user_id', businessId)
-        .eq('is_active', true)
-        .not('place_ref', 'is', null),
-      supabaseAdmin
-        .from('PostComment')
-        .select('post_id, user_id')
-        .eq('is_deleted', false)
-        .contains('mentioned_business_ids', [businessId])
-        .order('created_at', { ascending: false })
-        .limit(50),
-      supabaseAdmin
-        .from('BusinessTeam')
-        .select('user_id')
-        .eq('business_user_id', businessId)
-        .eq('is_active', true),
-    ]);
+    // With business replies off, the list is the one from before them: none of their reads are made. On, a quota or
+    // attachment read that fails leaves that part unknown (null), and the list still answers.
+    const repliesEnabled = await isFeatureEnabled('business_pulse_replies', userId);
+    const unknown = (what) => (err) => {
+      logger.warn(`Business reply ${what} not read`, { businessId, error: err.message });
+      return null;
+    };
+    const [replyAccess, weeklyReplies, attachmentChoices, locationsRes, commentMentionRes, teamRes] = !repliesEnabled
+      ? [{ hasAccess: false }, null, null, { data: [] }, { data: [] }, { data: [] }]
+      : await Promise.all([
+        // The team seat and the verified page were checked above: only the permission is left to ask.
+        acting.business.verified
+          ? checkBusinessPermission(businessId, userId, 'pulse.reply').catch(() => ({ hasAccess: false }))
+          : { hasAccess: false },
+        businessPulseReplies.getWeeklyReplyQuota(businessId).catch(unknown('quota')),
+        businessPulseReplies.getReplyAttachmentChoices(businessId).catch(unknown('attachments')),
+        supabaseAdmin
+          .from('BusinessLocation')
+          .select('place_ref')
+          .eq('business_user_id', businessId)
+          .eq('is_active', true)
+          .not('place_ref', 'is', null),
+        supabaseAdmin
+          .from('PostComment')
+          .select('post_id, user_id')
+          .eq('is_deleted', false)
+          .contains('mentioned_business_ids', [businessId])
+          .order('created_at', { ascending: false })
+          .limit(50),
+        supabaseAdmin
+          .from('BusinessTeam')
+          .select('user_id')
+          .eq('business_user_id', businessId)
+          .eq('is_active', true),
+      ]);
 
     const placeRefList = [...new Set((locationsRes.data || []).map((l) => l.place_ref).filter(Boolean))];
     // A team member's own mention of the business isn't one (businessPulseReplies.evaluateReplyEligibility).
@@ -4822,7 +4851,7 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
     );
     const mentionIdSet = new Set(commentMentionPostIds.map(String));
     const placeRefSet = new Set(placeRefList);
-    const canReplyAsBusiness = Boolean(repliesEnabled && replyAccess.ok);
+    const canReplyAsBusiness = Boolean(repliesEnabled && replyAccess.hasAccess);
     const verificationRequired = !acting.business.verified;
 
     res.json({
@@ -4840,7 +4869,7 @@ router.get('/:businessId/matched-posts', verifyToken, async (req, res) => {
         const isPlaceTag = Boolean(post.place_ref && placeRefSet.has(post.place_ref));
         const replyBasis = isMention ? 'mention' : isPlaceTag ? 'place_tag' : 'organic_match';
         const alreadyReplied = repliedPostIds.has(String(id));
-        const capped = replyBasis === 'organic_match' && weeklyReplies.remaining <= 0;
+        const capped = replyBasis === 'organic_match' && weeklyReplies != null && weeklyReplies.remaining <= 0;
         const canReply = canReplyAsBusiness && !alreadyReplied && !capped && businessPulseReplies.isPostPubliclyEligible(post);
 
         return {

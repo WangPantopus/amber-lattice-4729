@@ -4,6 +4,7 @@ package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.feed.FeedResponse
 import app.pantopus.android.data.api.models.feed.ProfilePinResponse
+import app.pantopus.android.data.api.models.posts.BusinessReplyOptionsResponse
 import app.pantopus.android.data.api.models.posts.CommentLikeResponse
 import app.pantopus.android.data.api.models.posts.MyPostsResponse
 import app.pantopus.android.data.api.models.posts.PlaceEligibilityResponse
@@ -151,6 +152,12 @@ interface PostsApi {
         @Path("id") id: String,
         @Body body: PostCommentRequest,
     ): PostCommentCreateResponse
+
+    /** Wave B: verified businesses eligible to reply on this post with weekly quota & attachment choices. */
+    @GET("api/posts/{id}/business-reply-options")
+    suspend fun businessReplyOptions(
+        @Path("id") id: String,
+    ): BusinessReplyOptionsResponse
 
     /**
      * `GET /api/posts/user/:userId` — paged list of posts authored by a

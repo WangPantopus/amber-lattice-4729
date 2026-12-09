@@ -2,6 +2,9 @@
 
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.moments.BusinessMomentPlacePreviewBody
+import app.pantopus.android.data.api.models.moments.BusinessMomentPlacePreviewDto
+import app.pantopus.android.data.api.models.moments.BusinessMomentsOptionsResponse
 import app.pantopus.android.data.api.models.moments.CreateMomentBody
 import app.pantopus.android.data.api.models.moments.MomentAdultConfirmResponse
 import app.pantopus.android.data.api.models.moments.MomentEnvelope
@@ -68,9 +71,27 @@ interface MomentsApi {
         @Query("include_unplaced") includeUnplaced: Boolean = true,
     ): MomentsUnseenResponse
 
-    /** `GET /api/moments/mine`: the caller's own unexpired Moments, any state but ended. */
+    /** `GET /api/moments/mine`: the caller's own unexpired Moments, or an authorized business's when [businessUserId] is set. */
     @GET("api/moments/mine")
-    suspend fun mine(): MomentsMineResponse
+    suspend fun mine(
+        @Query("business_user_id") businessUserId: String? = null,
+    ): MomentsMineResponse
+
+    /** `GET /api/moments/business-options`: verified businesses & public storefronts eligible for Business Moments (Wave B). */
+    @GET("api/moments/business-options")
+    suspend fun businessOptions(): BusinessMomentsOptionsResponse
+
+    /** `POST /api/moments/place-preview` for a Business Moment at a verified storefront location. */
+    @POST("api/moments/place-preview")
+    suspend fun businessPlacePreview(
+        @Body body: BusinessMomentPlacePreviewBody,
+    ): BusinessMomentPlacePreviewDto
+
+    /** `POST /api/moments/:id/action-tap`: privacy-safe aggregate tap telemetry on a Business Moment action chip. */
+    @POST("api/moments/{id}/action-tap")
+    suspend fun actionTap(
+        @Path("id") id: String,
+    ): Response<Unit>
 
     /**
      * `GET /api/moments/batch?ids=a,b,c`: several Moments in one read, each as the detail answers it; one that can't be

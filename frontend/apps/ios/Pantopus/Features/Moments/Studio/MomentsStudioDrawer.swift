@@ -20,6 +20,8 @@ import SwiftUI
 
 struct MomentsStudioDrawer: View {
     let model: MomentsComposerModel
+    /// "As Wave B Cafe": the Moment becomes that business's.
+    let onBusiness: (String) -> Void
     let onDone: () -> Void
     @Environment(AuthManager.self) private var auth
     /// The made-up name screen, when "Made-up name" is picked here before there is one.
@@ -71,7 +73,7 @@ struct MomentsStudioDrawer: View {
     private var options: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Who sees it (PHASE-5 A4: the bar keeps one summary line; the details are all here).
-            MomentsStudioAudienceRow(model: model) { showsNameScreen = true }
+            MomentsStudioAudienceRow(model: model, onBusiness: onBusiness) { showsNameScreen = true }
                 .padding(.vertical, Spacing.s2)
                 .sheet(isPresented: $showsNameScreen) {
                     PenNameSetupView { _ in model.pickStudioAudience(.madeUp) }

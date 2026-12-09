@@ -218,6 +218,12 @@ class PostsRepository
             body: PostCommentRequest,
         ): NetworkResult<PostCommentCreateResponse> = safeApiCall { api.createComment(id, body) }.also { markPostChanged(id, it) }
 
+        /** `GET /api/posts/:id/business-reply-options` (Wave B). */
+        suspend fun businessReplyOptions(
+            id: String,
+        ): NetworkResult<app.pantopus.android.data.api.models.posts.BusinessReplyOptionsResponse> =
+            safeApiCall { api.businessReplyOptions(id) }
+
         /**
          * `GET /api/posts/user/:userId` — paged list of posts authored by a
          * user. T5.3.3 My posts uses the signed-in user's id with
