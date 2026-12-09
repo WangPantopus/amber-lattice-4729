@@ -57,6 +57,8 @@ data class BookingDto(
     @Json(name = "where_text") val whereText: String? = null,
     @Json(name = "service_name") val serviceName: String? = null,
     @Json(name = "with_name") val withName: String? = null,
+    /** In the answer to cancelling it: what became of its money. */
+    @Json(name = "cancellation_payment") val cancellationPayment: CancellationPaymentDto? = null,
 )
 
 /** One attendee on a booking (seats / RSVP). */

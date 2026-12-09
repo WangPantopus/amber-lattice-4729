@@ -17,6 +17,7 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.cancelRefund
 import app.pantopus.android.ui.screens.scheduling.payments.CancellationRefundPolicyViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,6 +56,7 @@ class ManageBookingViewModel
         val cancel: StateFlow<CancelSheetState?> = _cancel.asStateFlow()
 
         private var started = false
+        private var readJob: Job? = null
 
         fun start() {
             if (started) {
@@ -70,6 +72,7 @@ class ManageBookingViewModel
             fetch()
         }
 
+        /** Reads it again behind what shows. */
         fun refresh() {
             fetch()
         }
@@ -87,22 +90,25 @@ class ManageBookingViewModel
                 _state.value = ManageBookingUiState.Expired
                 return
             }
-            viewModelScope.launch {
-                when (val result = readBooking()) {
-                    is NetworkResult.Success -> _state.value = ManageBookingUiState.Loaded(map(result.data))
-                    is NetworkResult.Failure -> {
-                        when (errors.decode(result.error, notFoundAs = SchedulingError.Expired)) {
-                            is SchedulingError.Expired, is SchedulingError.Unavailable -> _state.value = ManageBookingUiState.Expired
-                            // What is on screen stays there when it can't be read again.
-                            is SchedulingError.Generic ->
-                                if (_state.value !is ManageBookingUiState.Loaded) {
-                                    _state.value = ManageBookingUiState.Error("We couldn't load this booking. Please try again.")
-                                }
-                            else -> _state.value = ManageBookingUiState.Expired
+            // An earlier read still on its way can't put what it says over this one's: it may be from before a payment.
+            readJob?.cancel()
+            readJob =
+                viewModelScope.launch {
+                    when (val result = readBooking()) {
+                        is NetworkResult.Success -> _state.value = ManageBookingUiState.Loaded(map(result.data))
+                        is NetworkResult.Failure -> {
+                            when (errors.decode(result.error, notFoundAs = SchedulingError.Expired)) {
+                                is SchedulingError.Expired, is SchedulingError.Unavailable -> _state.value = ManageBookingUiState.Expired
+                                // What is on screen stays there when it can't be read again.
+                                is SchedulingError.Generic ->
+                                    if (_state.value !is ManageBookingUiState.Loaded) {
+                                        _state.value = ManageBookingUiState.Error("We couldn't load this booking. Please try again.")
+                                    }
+                                else -> _state.value = ManageBookingUiState.Expired
+                            }
                         }
                     }
                 }
-            }
         }
 
         // ─── Reschedule ───────────────────────────────────────────────────────
@@ -137,7 +143,12 @@ class ManageBookingViewModel
                     }
                     is NetworkResult.Failure ->
                         when (val decoded = errors.decode(r.error)) {
-                            is SchedulingError.Conflict -> _reschedule.update { it?.copy(submitting = false, conflict = decoded) }
+                            // The answer names no other times, so the one refused leaves those that were offered.
+                            is SchedulingError.Conflict ->
+                                _reschedule.update {
+                                    val left = it?.slots.orEmpty().filterNot { slot -> slot.start == startUtc }
+                                    it?.copy(submitting = false, conflict = decoded, slots = left)
+                                }
                             is SchedulingError.Generic ->
                                 _reschedule.update {
                                     it?.copy(

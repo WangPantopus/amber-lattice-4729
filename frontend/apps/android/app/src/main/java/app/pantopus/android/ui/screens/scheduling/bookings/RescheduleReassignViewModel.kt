@@ -18,6 +18,7 @@ import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -94,7 +95,13 @@ class RescheduleReassignViewModel
         private val _committed = MutableStateFlow(false)
         val committed: StateFlow<Boolean> = _committed.asStateFlow()
 
+        private val _notice = MutableStateFlow<String?>(null)
+
+        /** Something to say once the sheet has closed: it moved, and the person picked couldn't take it. */
+        val notice: StateFlow<String?> = _notice.asStateFlow()
+
         private var owner: SchedulingOwner = SchedulingOwner.Personal
+        private var slotsJob: Job? = null
 
         fun open(
             owner: SchedulingOwner,
@@ -121,6 +128,7 @@ class RescheduleReassignViewModel
         }
 
         fun dismiss() {
+            slotsJob?.cancel()
             _state.value = null
         }
 
@@ -128,33 +136,40 @@ class RescheduleReassignViewModel
             _committed.value = false
         }
 
+        fun noticeConsumed() {
+            _notice.value = null
+        }
+
+        /** The times for the sheet that is open: a read for one opened before it can't land on this one. */
         private fun fetchSlots(tz: String) {
-            viewModelScope.launch {
-                val names = async { teamNames() }
-                val from = Instant.now().toString()
-                val to = Instant.now().plusSeconds(WINDOW_SECONDS).toString()
-                when (
-                    val r =
-                        repo.getBookingAvailableSlots(
-                            owner,
-                            bookingId,
-                            from = from,
-                            to = to,
-                            tz = tz,
-                        )
-                ) {
-                    is NetworkResult.Success -> {
-                        val slots = r.data.slots
-                        val members =
-                            slots.flatMap { it.eligibleHosts.orEmpty() }
-                                .distinct()
-                                .map { id -> memberOption(id, names.await()[id]) }
-                        _state.update { sheet -> sheet?.copy(loading = false, slots = slots)?.withMembers(members) }
+            slotsJob?.cancel()
+            slotsJob =
+                viewModelScope.launch {
+                    val names = async { teamNames() }
+                    val from = Instant.now().toString()
+                    val to = Instant.now().plusSeconds(WINDOW_SECONDS).toString()
+                    when (
+                        val r =
+                            repo.getBookingAvailableSlots(
+                                owner,
+                                bookingId,
+                                from = from,
+                                to = to,
+                                tz = tz,
+                            )
+                    ) {
+                        is NetworkResult.Success -> {
+                            val slots = r.data.slots
+                            val members =
+                                slots.flatMap { it.eligibleHosts.orEmpty() }
+                                    .distinct()
+                                    .map { id -> memberOption(id, names.await()[id]) }
+                            _state.update { sheet -> sheet?.copy(loading = false, slots = slots)?.withMembers(members) }
+                        }
+                        is NetworkResult.Failure ->
+                            _state.update { it?.copy(loading = false, slots = emptyList()) }
                     }
-                    is NetworkResult.Failure ->
-                        _state.update { it?.copy(loading = false, slots = emptyList()) }
                 }
-            }
         }
 
         /** Handing it over offers everyone else; moving it starts with whoever goes to it now. */
@@ -240,10 +255,30 @@ class RescheduleReassignViewModel
                             HostRescheduleRequest(startAt = start, hostUserId = host),
                         )
                 ) {
-                    is NetworkResult.Success -> commit()
+                    is NetworkResult.Success -> handOver(current, movedWith = r.data.booking.hostUserId)
                     is NetworkResult.Failure -> applyError(r.error, reassign = false)
                 }
             }
+        }
+
+        /**
+         * A move takes the person picked only where the team shares the service round; elsewhere it stays with whoever
+         * had it. So when it came back with someone else, or with nobody, the one picked is asked for by name. It has
+         * moved either way.
+         */
+        private suspend fun handOver(
+            current: RescheduleSheetUiState,
+            movedWith: String?,
+        ) {
+            val picked = current.selectedMemberId?.takeIf { it != movedWith }
+            if (picked != null) {
+                val handed = repo.reassignBooking(owner, bookingId, ReassignRequest(hostUserId = picked))
+                if (handed is NetworkResult.Failure) {
+                    val name = current.members.firstOrNull { it.id == picked }?.label ?: "them"
+                    _notice.value = listOfNotNull("Moved, but it couldn't go to $name.", refusal(handed.error)).joinToString(" ")
+                }
+            }
+            commit()
         }
 
         private fun applyError(

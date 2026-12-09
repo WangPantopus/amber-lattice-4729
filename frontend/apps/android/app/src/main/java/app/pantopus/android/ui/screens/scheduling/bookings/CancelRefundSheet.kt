@@ -79,7 +79,7 @@ fun CancelRefundSheet(
             state.succeeded ->
                 CancelTerminal(
                     title = "Booking cancelled",
-                    body = cancelledOutcomeBody(state),
+                    body = state.moneyNote ?: cancelledOutcomeBody(state),
                     showRefundRow = state.refundOutcomeIssued,
                     onDone = onDone,
                 )

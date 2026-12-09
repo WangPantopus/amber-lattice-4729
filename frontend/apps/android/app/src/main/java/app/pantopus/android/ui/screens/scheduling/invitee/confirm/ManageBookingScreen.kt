@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,10 +95,19 @@ fun ManageBookingScreen(
     val cancelSheet by viewModel.cancel.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    // Each time it comes back into view: it may have been paid for meanwhile.
+    // Read at once: the screen isn't resumed until its opening animation ends.
+    LaunchedEffect(manageToken) { viewModel.start() }
+    // And each time it comes back into view after that: it may have been paid for meanwhile.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, manageToken) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) viewModel.start() }
+        var opened = false
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    if (opened) viewModel.start()
+                    opened = true
+                }
+            }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
@@ -665,7 +675,8 @@ private fun RescheduleSheet(
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.sheetKeyboardRules(),
     ) {
-        val picking = sheet.loading || sheet.slots.isNotEmpty()
+        val open = conflict?.alternatives?.takeIf { it.isNotEmpty() } ?: sheet.slots
+        val picking = sheet.loading || open.isNotEmpty()
         Column(
             modifier =
                 Modifier
@@ -679,11 +690,16 @@ private fun RescheduleSheet(
                 Text(text = "Pick a new time", style = PantopusTextStyle.h3, color = PantopusColors.appText)
                 current?.let { Text(text = "Now $it", style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary) }
             }
-            val problem = if (conflict != null) "That time was just taken. These are still open." else sheet.errorMessage
+            val problem =
+                when {
+                    conflict == null -> sheet.errorMessage
+                    open.isEmpty() -> "That time was just taken."
+                    else -> "That time was just taken. These are still open."
+                }
             problem?.let { ConfirmBanner(tone = BannerTone.Error, icon = PantopusIcon.AlertCircle, title = it) }
             when {
                 sheet.loading -> SchedulingLoadingSkeleton(rows = 2)
-                sheet.slots.isEmpty() ->
+                open.isEmpty() ->
                     Text(
                         text = "No open times in the next few weeks. Contact your host for a custom time.",
                         style = PantopusTextStyle.small,
@@ -691,7 +707,7 @@ private fun RescheduleSheet(
                     )
                 else ->
                     MoveTimePicker(
-                        slots = conflict?.alternatives?.takeIf { it.isNotEmpty() } ?: sheet.slots,
+                        slots = open,
                         accent = accent,
                         onMove = onMove,
                         modifier = Modifier.weight(1f),

@@ -266,7 +266,7 @@ private fun PriceBreakdown(
     et: PublicEventTypeView,
     accent: androidx.compose.ui.graphics.Color,
 ) {
-    val payNow = et.payNowText.orEmpty()
+    val payNow = et.chargedNowText.orEmpty()
     val balance = et.balanceText?.takeIf { it.isNotBlank() }
     PriceCard {
         // With a deposit, the service's own price; the two amounts under it are its parts.

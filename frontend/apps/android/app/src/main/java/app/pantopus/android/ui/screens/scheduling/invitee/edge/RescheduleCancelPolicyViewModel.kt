@@ -19,6 +19,7 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingTerminalStat
 import app.pantopus.android.ui.screens.scheduling._shared.cancelRefund
 import app.pantopus.android.ui.screens.scheduling._shared.toBookedBusiness
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,6 +61,9 @@ class RescheduleCancelPolicyViewModel
 
         private var token: String = ""
 
+        /** The read of the booking that is out; a later one takes its place, so an older answer never lands last. */
+        private var readJob: Job? = null
+
         /** The times offered, for when the one picked turns out to be taken. */
         private var openSlots: List<SlotDto> = emptyList()
         private var zone: ZoneId = ZoneId.systemDefault()
@@ -75,9 +79,11 @@ class RescheduleCancelPolicyViewModel
 
         /** Reads it again behind what shows, which stays if it can't be read. */
         fun refresh() {
-            viewModelScope.launch {
-                (readBooking() as? NetworkResult.Success)?.let { _state.value = mapLoaded(it.data) }
-            }
+            readJob?.cancel()
+            readJob =
+                viewModelScope.launch {
+                    (readBooking() as? NetworkResult.Success)?.let { _state.value = mapLoaded(it.data) }
+                }
         }
 
         /** Signed in, it's read as that person: the address they gave is only for them. */
@@ -89,19 +95,21 @@ class RescheduleCancelPolicyViewModel
             }
 
         fun load() {
-            viewModelScope.launch {
-                _state.value = ManageUiState.Loading
-                _state.value =
-                    when (val r = readBooking()) {
-                        is NetworkResult.Success -> mapLoaded(r.data)
-                        is NetworkResult.Failure -> {
-                            when (val decoded = errors.decode(r.error, notFoundAs = SchedulingError.Expired)) {
-                                is SchedulingError.Generic -> ManageUiState.Error(decoded.message)
-                                else -> ManageUiState.Terminal(decoded.terminalOrExpired())
+            readJob?.cancel()
+            _state.value = ManageUiState.Loading
+            readJob =
+                viewModelScope.launch {
+                    _state.value =
+                        when (val r = readBooking()) {
+                            is NetworkResult.Success -> mapLoaded(r.data)
+                            is NetworkResult.Failure -> {
+                                when (val decoded = errors.decode(r.error, notFoundAs = SchedulingError.Expired)) {
+                                    is SchedulingError.Generic -> ManageUiState.Error(decoded.message)
+                                    else -> ManageUiState.Terminal(decoded.terminalOrExpired())
+                                }
                             }
                         }
-                    }
-            }
+                }
         }
 
         private fun mapLoaded(data: ManageBookingResponse): ManageUiState {
@@ -175,6 +183,8 @@ class RescheduleCancelPolicyViewModel
             viewModelScope.launch {
                 when (val r = repo.publicCancel(token, reason?.takeIf { it.isNotBlank() })) {
                     is NetworkResult.Success -> {
+                        // A read from before the cancel says nothing true any more.
+                        readJob?.cancel()
                         _state.value = cancelled()
                         _cancel.value = CancelSheetState.Hidden
                     }

@@ -20,6 +20,8 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingTerminalStat
 import app.pantopus.android.ui.screens.scheduling._shared.toTerminalState
 import app.pantopus.android.ui.screens.scheduling.invitee.confirm.InviteeConfirmArgs
 import app.pantopus.android.ui.screens.scheduling.invitee.confirm.InviteePrefill
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.chargedNowCents
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.ownerTypeShown
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -174,7 +176,7 @@ class BookerLandingViewModel
             }
         }
 
-        private fun PublicEventTypeView.canBeBooked(): Boolean = flags.paidSchedulingEnabled || (payNowCents ?: 0) == 0
+        private fun PublicEventTypeView.canBeBooked(): Boolean = flags.paidSchedulingEnabled || chargedNowCents == 0
 
         private fun PublicBookingPageResponse.toLanding(pageSlug: String): BookerLandingUiState {
             val page = page
@@ -229,7 +231,7 @@ class BookerLandingViewModel
                 locationIcon = locationIconFor(eventType.locationMode),
                 pageTimezone = null,
                 detectedTimezone = detectedTimezone,
-                pillar = SchedulingPillar.Personal,
+                pillar = pillarForOwnerType(eventType.ownerTypeShown),
             )
 
         /** A picked time, ready to confirm as the signed-in person; null when its service is no longer on the page. */
@@ -245,9 +247,9 @@ class BookerLandingViewModel
                 oneOffToken = selection.oneOffToken,
                 eventType = eventType,
                 page = page,
-                // A one-off link doesn't say whose it is.
+                // A one-off link doesn't name whose it is.
                 hostName = page?.title.orEmpty().ifBlank { "your host" },
-                ownerType = page?.ownerType,
+                ownerType = page?.ownerType ?: eventType.ownerTypeShown,
                 startAtUtc = selection.startAtUtc,
                 endAtUtc = selection.durationMin?.let { minutes -> start?.plusSeconds(minutes * SECONDS_PER_MINUTE)?.toString() },
                 tz = selection.timezone,

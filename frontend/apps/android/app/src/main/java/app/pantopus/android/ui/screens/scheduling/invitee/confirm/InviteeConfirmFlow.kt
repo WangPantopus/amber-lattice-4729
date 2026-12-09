@@ -87,8 +87,10 @@ fun InviteeConfirmFlow(
     val pillar = pillarForOwner(args.ownerType)
     val context = LocalContext.current
     val paymentSheet = rememberPaymentSheet { result -> viewModel.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
-    LaunchedEffect(viewModel) {
-        viewModel.checkout.collect { clientSecret ->
+    val checkout by viewModel.checkout.collectAsStateWithLifecycle()
+    LaunchedEffect(checkout) {
+        checkout?.let { clientSecret ->
+            viewModel.checkoutShown()
             paymentSheet.presentWithPaymentIntent(
                 paymentIntentClientSecret = clientSecret,
                 configuration = StripePaymentSheets.paymentConfiguration(context = context, customerId = null, ephemeralKey = null),
@@ -193,7 +195,7 @@ fun InviteeConfirmFlow(
                     state.step == ConfirmStep.Details -> "Review booking"
                     else ->
                         // The card sheet took it: only the server's word is missing.
-                        if (state.paymentTaken) "Check again" else ConfirmUtils.reviewCtaLabel(args.eventType.payNowText, paidEnabled)
+                        if (state.paymentTaken) "Check again" else ConfirmUtils.reviewCtaLabel(args.eventType.chargedNowText, paidEnabled)
                 },
             onPrimary = { if (state.timeLetGo) onClose() else viewModel.onPrimary() },
             onAddToCalendar = { addToCalendar(context, args, state) },

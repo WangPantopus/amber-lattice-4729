@@ -170,7 +170,7 @@ sealed interface BusinessReviewsRead {
     data class RefreshFailed(val shownAt: Long) : BusinessReviewsRead
 }
 
-/** The sticky bottom dock. Primary is always "Contact" (message). */
+/** The sticky bottom dock. Primary is "Contact" (message) unless the business is booked or asked for a quote (Wave C). */
 data class BusinessActionDock(
     /** Ghost button beside Contact; `null` shows Contact alone. */
     val secondary: Secondary?,
@@ -204,6 +204,8 @@ data class BusinessProfileContent(
     val viewerIsOwner: Boolean,
     /** The server says customers can ask this business for a quote, and the viewer doesn't work for it (Wave C). */
     val canAskForQuote: Boolean = false,
+    /** Where the viewer books its times in this app (Wave C): the booking page of its first service that has them; null: nowhere. */
+    val bookingPageSlug: String? = null,
     /** The business's public page (web `/b/:username`) is live, so Share can hand out that link. */
     val hasPublicPage: Boolean = false,
     /** P1: licence, bond and insurance from the linked official record; null draws nothing. */

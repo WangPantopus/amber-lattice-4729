@@ -15,8 +15,10 @@ import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,8 +56,8 @@ class BookingsInboxViewModel
         /** The search with filters looks through everyone's, so one business's bookings don't offer it. */
         val hasFilters: Boolean get() = business == null
 
-        /** Whether the person may approve and decline the business's bookings: the server refuses anyone else. */
-        private var runsBookings = false
+        /** The businesses whose bookings the person may approve and decline, by id: the server refuses anyone else. */
+        private val runsBookings = mutableMapOf<String, Boolean>()
 
         private val _scope = MutableStateFlow(if (business == null) ScopeId.All else ScopeId.Business)
         val scope: StateFlow<ScopeId> = _scope.asStateFlow()
@@ -215,7 +217,10 @@ class BookingsInboxViewModel
 
         // ─── Fetch ───────────────────────────────────────────────────────────
 
-        private suspend fun fetch() {
+        /** Its requests belong to the read: one that is dropped for a newer one takes them with it. */
+        private suspend fun fetch() = coroutineScope { fetch(reads = this) }
+
+        private suspend fun fetch(reads: CoroutineScope) {
             val active = ownersForScope()
             if (active.isEmpty()) {
                 _state.value = BookingsInboxUiState.Empty(emptyFor(_segment.value))
@@ -230,13 +235,13 @@ class BookingsInboxViewModel
             var anyFailure = false
             var anySuccess = false
             // Only what waits for a yes has Approve and Decline on it.
-            val access = viewModelScope.async { if (viewingPending) readRunsBookings() }
+            val access = reads.async { if (viewingPending) readRunsBookings(active) }
 
             active.forEach { ctx ->
-                val namesDeferred = viewModelScope.async { repo.getEventTypes(ctx.owner) }
+                val namesDeferred = reads.async { repo.getEventTypes(ctx.owner) }
                 // Pending-badge count is always query-free so the badge stays accurate.
                 val pendingDeferred =
-                    viewModelScope.async {
+                    reads.async {
                         repo.getBookings(ctx.owner, status = BookingSegment.Pending.query)
                     }
                 // Reuse the badge fetch as the shown list only when viewing Pending with no active search.
@@ -244,7 +249,7 @@ class BookingsInboxViewModel
                     if (viewingPending && q == null) {
                         null
                     } else {
-                        viewModelScope.async {
+                        reads.async {
                             repo.getBookings(
                                 ctx.owner,
                                 status = _segment.value.query,
@@ -290,11 +295,24 @@ class BookingsInboxViewModel
 
         private fun stillWaits(booking: BookingDto): Boolean = booking.id !in answering
 
-        /** As the side menu reads a business: its owner holds every permission. A failed read keeps what was known. */
-        private suspend fun readRunsBookings() {
-            val businessId = business?.businessUserId ?: return
-            (team?.access(businessId) as? NetworkResult.Success)?.let { runsBookings = it.data.allows(BOOKINGS_MANAGE) }
-        }
+        /**
+         * As the side menu reads a business: its owner holds every permission. Each business whose bookings show is read,
+         * in the list of everyone's too. A failed read keeps what was known. The reads end with whoever asked.
+         */
+        private suspend fun readRunsBookings(shown: List<OwnerContext>) =
+            coroutineScope {
+                val reads =
+                    shown.mapNotNull { (it.owner as? SchedulingOwner.Business)?.businessUserId }.distinct().map { businessId ->
+                        businessId to async { team?.access(businessId) }
+                    }
+                reads.forEach { (businessId, read) ->
+                    (read.await() as? NetworkResult.Success)?.let { runsBookings[businessId] = it.data.allows(BOOKINGS_MANAGE) }
+                }
+            }
+
+        /** A person's or a home's request is theirs to answer; a business's is for who runs its bookings. */
+        private fun mayAnswer(ctx: OwnerContext): Boolean =
+            (ctx.owner as? SchedulingOwner.Business)?.let { runsBookings[it.businessUserId] == true } ?: true
 
         // ─── Section building ────────────────────────────────────────────────
 
@@ -307,7 +325,7 @@ class BookingsInboxViewModel
                             id = "pending",
                             header = "Needs your approval",
                             dot = true,
-                            rows = rows.map { (b, ctx) -> b.toRowUi(ctx, quickApprove = business == null || runsBookings) },
+                            rows = rows.map { (b, ctx) -> b.toRowUi(ctx, quickApprove = mayAnswer(ctx)) },
                         ),
                     )
                 BookingSegment.Past ->
