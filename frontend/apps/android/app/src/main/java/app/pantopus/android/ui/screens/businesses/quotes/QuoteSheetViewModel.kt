@@ -142,7 +142,9 @@ class QuoteSheetViewModel
 
         fun show(extra: QuoteExtra) =
             edit { draft ->
-                val until = if (extra == QuoteExtra.GoodUntil) LocalDate.now().plusDays(GOOD_FOR_DAYS) else draft.goodUntil
+                // The day is one where the business is, as the server reads it.
+                val today = LocalDate.now(zoneOf(_ui.value.timeZone))
+                val until = if (extra == QuoteExtra.GoodUntil) today.plusDays(GOOD_FOR_DAYS) else draft.goodUntil
                 draft.copy(shown = draft.shown + extra, goodUntil = until)
             }
 
@@ -255,6 +257,13 @@ class QuoteSheetViewModel
                 _ui.update { it.copy(error = problem) }
                 return null
             }
+            // The time is the business's own clock time. Where that is comes with the price: until it has, the phone's
+            // own zone would be sent in its place, so the price is asked for again and Send waits for it.
+            if (draft.startAt != null && _ui.value.timeZone == null) {
+                _ui.update { it.copy(error = ZONE_NOT_KNOWN) }
+                preview(wait = false)
+                return null
+            }
             val items = (draft.lines.checked() as? CheckedLines.Ready)?.items.orEmpty()
             return SendBusinessQuoteRequest(
                 customerUserId = customerId,
@@ -294,6 +303,7 @@ class QuoteSheetViewModel
         private companion object {
             const val PREVIEW_WAIT_MILLIS = 300L
             const val NO_PRICE = "Couldn't work out the fees. They'll show again in a moment."
+            const val ZONE_NOT_KNOWN = "Couldn't check this quote's time yet. Try again in a moment."
             const val GOOD_FOR_DAYS = 14L
             const val MAX_DESCRIPTION = 255
             const val MAX_NOTE = 1000

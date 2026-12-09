@@ -37,6 +37,8 @@ data class BusinessReviewDraft(
     val preparing: Int = 0,
     /** The saved review, when only its photos are still to add. */
     val savedId: String? = null,
+    /** What is said once that review's photos are in or left out, when it isn't the usual thanks. */
+    val savedNotice: String? = null,
     val posting: Boolean = false,
     val error: String? = null,
 )
@@ -80,6 +82,8 @@ class BusinessReviewViewModel
         /** Pictures being made ready; put away with the sheet, so none arrives on a later one. */
         private val preparingJobs = mutableListOf<Job>()
 
+        private var checkJob: Job? = null
+
         private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 2)
         val notices: SharedFlow<String> = _notices.asSharedFlow()
 
@@ -92,16 +96,21 @@ class BusinessReviewViewModel
             viewModelScope.launch { _draft.collect { keep(it) } }
         }
 
-        /** Asks what can be reviewed at the business now. Asking again keeps what is shown until it answers. */
+        /**
+         * Asks what can be reviewed at the business now. Asking again keeps what is shown until it answers, and keeps it
+         * when the ask fails. Only the newest ask is answered, so an older one's answer never lands on another business.
+         */
         fun check(businessId: String) {
             if (businessId.isBlank()) return
             if (_eligibility.value?.businessId != businessId) _eligibility.value = null
-            viewModelScope.launch {
-                val result = reviews.eligible(businessId)
-                val answer = (result as? NetworkResult.Success)?.data?.copy(businessId = businessId)
-                _eligibility.value = answer
-                if (answer != null) reopen(answer)
-            }
+            checkJob?.cancel()
+            checkJob =
+                viewModelScope.launch {
+                    val result = reviews.eligible(businessId)
+                    val answer = (result as? NetworkResult.Success)?.data?.copy(businessId = businessId) ?: return@launch
+                    _eligibility.value = answer
+                    reopen(answer)
+                }
         }
 
         /** The open review's stars and words, kept for a restart; nothing once it's closed or posted. */
@@ -143,7 +152,7 @@ class BusinessReviewViewModel
             val draft = _draft.value ?: return
             if (draft.posting) return
             if (draft.savedId != null) {
-                viewModelScope.launch { finish(draft.businessId, POSTED) }
+                viewModelScope.launch { finish(draft.businessId, draft.savedNotice ?: POSTED) }
                 return
             }
             // Pictures still being made ready when it's put away aren't kept, and stop there.
@@ -191,7 +200,7 @@ class BusinessReviewViewModel
         fun post() {
             val draft = _draft.value ?: return
             if (draft.savedId != null) {
-                if (!draft.posting) viewModelScope.launch { sendPhotos(draft, draft.savedId) }
+                if (!draft.posting) viewModelScope.launch { sendPhotos(draft, draft.savedId, draft.savedNotice ?: POSTED) }
                 return
             }
             val post = draft.about.post ?: return
@@ -234,7 +243,7 @@ class BusinessReviewViewModel
                 finish(draft.businessId, notice)
                 return
             }
-            _draft.value = draft.copy(posting = true, savedId = reviewId, error = null)
+            _draft.value = draft.copy(posting = true, savedId = reviewId, savedNotice = notice.takeIf { it != POSTED }, error = null)
             when (val result = reviewPhotos.add(reviewId, draft.photos)) {
                 is NetworkResult.Success -> finish(draft.businessId, notice)
                 is NetworkResult.Failure -> {

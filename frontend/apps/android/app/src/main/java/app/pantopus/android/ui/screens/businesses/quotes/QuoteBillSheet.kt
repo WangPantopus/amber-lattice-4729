@@ -122,7 +122,8 @@ private fun QuoteBillForm(
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
-            QuoteAddChip("Add a line", "quoteBill.addLine", viewModel::addLine)
+            // The server takes up to this many added lines on a final bill.
+            if (ui.extraLines.size < MAX_EXTRA_LINES) QuoteAddChip("Add a line", "quoteBill.addLine", viewModel::addLine)
             if (ui.tax == null && bill.tipsAvailable == true) QuoteAddChip("Sales tax", "quoteBill.tax") { viewModel.setTax("") }
         }
         if (bill.tipsAvailable == true) {
@@ -195,3 +196,6 @@ private fun BillLine(
         Text(text = amount, color = PantopusColors.appText, fontSize = 14.sp, fontWeight = weight)
     }
 }
+
+/** `extra_lines` on `POST …/quotes/{id}/bill` (`backend/routes/quotes.js`). */
+private const val MAX_EXTRA_LINES = 20

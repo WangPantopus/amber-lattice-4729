@@ -119,14 +119,21 @@ internal fun BusinessReviewSheetHost(viewModel: BusinessReviewViewModel) {
             }
             ReviewPhotoPicker(draft = draft, onPicked = viewModel::addPhotos, onRemove = viewModel::removePhoto)
             draft.error?.let { QuoteSheetError(it, "businessReview.error") }
+            // Posted, and every photo taken out again: nothing is left to add or to leave out.
+            val photosToAdd = draft.savedId != null && draft.photos.isNotEmpty()
             PrimaryButton(
-                title = if (draft.savedId == null) "Post review" else "Add the photos",
+                title =
+                    when {
+                        draft.savedId == null -> "Post review"
+                        photosToAdd -> "Add the photos"
+                        else -> "Done"
+                    },
                 onClick = viewModel::post,
                 isLoading = draft.posting,
                 isEnabled = draft.rating > 0 && draft.preparing == 0,
                 modifier = Modifier.fillMaxWidth().testTag("businessReview.post"),
             )
-            if (draft.savedId != null && !draft.posting) {
+            if (photosToAdd && !draft.posting) {
                 GhostButton(title = "Leave them out", onClick = viewModel::close, modifier = Modifier.fillMaxWidth())
             }
         }
