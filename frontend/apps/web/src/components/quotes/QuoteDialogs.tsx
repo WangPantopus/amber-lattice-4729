@@ -18,7 +18,7 @@ import { quoteCardKey, quoteProblem, setQuoteCard, useBusinessQuoteDetail, useKn
 type Card = businessQuotes.BusinessQuoteCard;
 
 /** What opens over a conversation from a quote's card: the whole quote, declining it, paying its deposit. */
-export default function QuoteDialogs({ dialog, onClose }: { dialog: Exclude<QuoteDialog, { kind: 'change' | 'bill' | 'review' }>; onClose: () => void }) {
+export default function QuoteDialogs({ dialog, onClose }: { dialog: Exclude<QuoteDialog, { kind: 'change' | 'bill' | 'visit' | 'review' }>; onClose: () => void }) {
   if (dialog.kind === 'detail') return <QuoteDetail quoteId={dialog.quoteId} onClose={onClose} />;
   if (dialog.kind === 'decline') return <DeclineQuote card={dialog.card} onClose={onClose} />;
   return <PayDeposit dialog={dialog} onClose={onClose} />;
@@ -55,6 +55,7 @@ function QuoteDetail({ quoteId, onClose }: { quoteId: string; onClose: () => voi
             <QuotePill card={card} />
           </div>
           {card.detail_text && <p className="mt-1 text-sm text-app-text-secondary [overflow-wrap:anywhere]">{card.detail_text}</p>}
+          {card.visit_text && <p className="mt-1 text-sm font-medium text-app-text [overflow-wrap:anywhere]" data-testid="quote-detail-visit-text">{card.visit_text}</p>}
           {card.when_text && (
             <p className="mt-3 flex items-start gap-2 text-sm text-app-text">
               <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-app-text-secondary" aria-hidden /> {card.when_text}

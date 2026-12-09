@@ -541,6 +541,8 @@ export type {
   BookingSlot,
   SlotConflictCode,
   SlotConflict,
+  QuoteVisitCancelIntent,
+  QuoteVisitCancelChoice,
   OneOffLink,
   OneOffLinkInput,
   PublicEventType,

@@ -16,7 +16,7 @@ import { dateFromToday, shortDate, wallTime, zonedIso } from './zonedTime';
 
 export type QuoteFormDialog =
   | { kind: 'new'; businessId: string; customer: { id: string; name: string } }
-  | Extract<QuoteDialog, { kind: 'change' | 'bill' }>;
+  | Extract<QuoteDialog, { kind: 'change' | 'bill' | 'visit' }>;
 
 interface FormProps {
   onClose: () => void;
@@ -28,6 +28,7 @@ interface FormProps {
 export default function QuoteForms({ dialog, ...rest }: FormProps & { dialog: QuoteFormDialog }) {
   if (dialog.kind === 'new') return <QuoteForm businessId={dialog.businessId} customer={dialog.customer} {...rest} />;
   if (dialog.kind === 'bill') return <FinalBill card={dialog.card} {...rest} />;
+  if (dialog.kind === 'visit') return <BookVisit card={dialog.card} {...rest} />;
   return <ChangeQuote card={dialog.card} {...rest} />;
 }
 
@@ -550,6 +551,68 @@ function FinalBill({ card, onClose, onSent }: FormProps & { card: businessQuotes
               ) : preview?.result.quote && <SenderLines quote={preview.result.quote} stale={previewing} />}
           </>
         )}
+      </div>
+    </BottomSheet>
+  );
+}
+
+// ── The job's visit ───────────────────────────────────────────────────────
+
+/**
+ * Book a visit for an accepted job that has none on the calendar (never booked, or unscheduled). The time is the
+ * business's, where it is (`card.time_zone`); its opening hours don't apply, only whether someone who does the service is
+ * free then. One request id for as long as this is open, so a second press is the same visit.
+ */
+function BookVisit({ card, onClose }: FormProps & { card: businessQuotes.BusinessQuoteCard }) {
+  const queryClient = useQueryClient();
+  const zone = card.time_zone;
+  const [when, setWhen] = useState({ date: '', time: '09:00', minutes: card.duration_min ? String(card.duration_min) : '' });
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const clientRequestId = useRef(requestId());
+  const minutes = card.duration_min || 0;
+
+  const send = async () => {
+    const startAt = zonedIso(when.date, when.time, zone);
+    if (!startAt) { setProblem('Pick a day and a time.'); return; }
+    setBusy(true);
+    setProblem(null);
+    try {
+      const result = await api.businessQuotes.bookQuoteVisit(card.business.id, card.id, {
+        start_at: startAt, ...(when.minutes ? { duration_min: Number(when.minutes) } : {}), client_request_id: clientRequestId.current,
+      });
+      setQuoteCard(queryClient, result.card);
+      toast.success('Visit booked.');
+      onClose();
+    } catch (error) {
+      // The server's sentence: the time is taken or has passed, the job has a visit already, or it is closed.
+      setProblem(quoteProblem(queryClient, error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Book a visit" subhead={`For ${card.customer.name}`}
+      footer={(
+        <div className="space-y-2">
+          {problem && <p role="alert" className="text-sm text-red-600" data-testid="quote-visit-error">{problem}</p>}
+          <button type="button" onClick={() => void send()} disabled={busy || !when.date} data-testid="quote-visit-send" className={SEND}>
+            {busy ? 'Booking…' : 'Book a visit'}
+          </button>
+        </div>
+      )}>
+      <div className="space-y-2">
+        <label htmlFor="quote-visit-date" className="block text-sm font-medium text-app-text">When</label>
+        <div className="flex flex-wrap gap-2">
+          <input id="quote-visit-date" type="date" value={when.date} min={dateFromToday(0, zone)} max={dateFromToday(365, zone)} aria-invalid={Boolean(problem)}
+            onChange={(e) => setWhen({ ...when, date: e.target.value })} className={`${FIELD} flex-1 basis-36`} />
+          <input type="time" aria-label="Time" value={when.time} aria-invalid={Boolean(problem)}
+            onChange={(e) => setWhen({ ...when, time: e.target.value })} className={`${FIELD} flex-1 basis-28`} />
+          <select aria-label="How long" value={when.minutes} onChange={(e) => setWhen({ ...when, minutes: e.target.value })} className={`${FIELD} flex-1 basis-28`}>
+            <option value="">How long?</option>
+            {[...new Set([...DURATIONS, ...(minutes ? [minutes] : [])])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{durationText(m)}</option>)}
+          </select>
+        </div>
       </div>
     </BottomSheet>
   );
