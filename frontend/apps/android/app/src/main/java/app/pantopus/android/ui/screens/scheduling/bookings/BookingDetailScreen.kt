@@ -213,6 +213,8 @@ fun BookingDetailScreen(
                         d.canReassign,
                         reassignOnly = false,
                         currentHostId = d.assignedUserId,
+                        offered = d.reassignTo,
+                        assigned = d.assignedOption,
                     )
                 },
                 onReassign = { d ->
@@ -224,6 +226,8 @@ fun BookingDetailScreen(
                         allowReassign = true,
                         reassignOnly = true,
                         currentHostId = d.assignedUserId,
+                        offered = d.reassignTo,
+                        assigned = d.assignedOption,
                     )
                 },
                 onCancel = { d ->
@@ -293,6 +297,8 @@ fun BookingDetailScreen(
                             data.canReassign,
                             reassignOnly = false,
                             currentHostId = data.assignedUserId,
+                            offered = data.reassignTo,
+                            assigned = data.assignedOption,
                         )
                     },
                 )
