@@ -421,7 +421,8 @@ export default function ConfirmedView({ token }: { token: string }) {
             {asking ? "Trying…" : "Try again"}
           </button>
         )}
-        {pickAgain && !payProblem && (outcome === "closed" || (outcome === "unpaid" && !canPay)) && (
+        {/* A booking let go while its payment was asked for is closed with a problem said: it still leads to another time. */}
+        {pickAgain && (outcome === "closed" || (outcome === "unpaid" && !canPay && !payProblem)) && (
           <Link href={pickAgain} className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14.5px] font-bold shadow-sm hover:opacity-95", tk.bg, tk.textOn)}>
             Pick a time again
           </Link>
