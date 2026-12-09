@@ -78,6 +78,10 @@ internal fun ChatQuoteDetailSheet(
                     color = PantopusColors.appText,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("quoteDetail.notice"),
                 )
+                // A refund still on its way: the same request again, never refunded twice.
+                open.noticeRetry?.let { retry ->
+                    GhostButton(title = "Try again", onClick = retry, modifier = Modifier.testTag("quoteDetail.retry"))
+                }
             }
             QuoteButtons(card = open.card, actions = actions, tagPrefix = "quoteDetail")
         }

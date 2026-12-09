@@ -74,9 +74,6 @@ internal class ChatQuotesState(
     var billing by mutableStateOf<BusinessQuoteCardDto?>(null)
     var confirm by mutableStateOf<QuoteConfirm?>(null)
 
-    /** "Book a visit" is choosing a day and time for this job. */
-    var bookingVisit by mutableStateOf<BusinessQuoteCardDto?>(null)
-
     fun compose(change: BusinessQuoteCardDto? = null) {
         viewModel.closeDetail()
         changing = change
@@ -108,7 +105,7 @@ internal class ChatQuotesState(
         onCalendar = { context.addQuoteToCalendar(it) },
         onBookVisit = { card ->
             viewModel.closeDetail()
-            bookingVisit = card
+            viewModel.pickVisitTime(card)
         },
         onCancelJob = { confirm = QuoteConfirm.CancelJob(it) },
         onSeeNew = { messageId ->
@@ -273,14 +270,13 @@ private fun QuoteAsides(
             modifier = Modifier.testTag("chatQuoteCard.supportNotice"),
         )
     }
-    state.bookingVisit?.let { card ->
+    // Kept by the view model, so turning the phone leaves the picker open.
+    val bookingVisit by state.viewModel.pickingVisitTime.collectAsStateWithLifecycle()
+    bookingVisit?.let { card ->
         FutureDateTimePickerDialogs(
             initial = null,
-            onPicked = {
-                state.bookingVisit = null
-                state.viewModel.bookVisit(card, it)
-            },
-            onDismiss = { state.bookingVisit = null },
+            onPicked = { state.viewModel.bookVisit(card, it) },
+            onDismiss = state.viewModel::closeVisitPicker,
         )
     }
 }
@@ -304,7 +300,7 @@ private fun QuoteConfirmDialog(
                 } else {
                     Triple("Withdraw this quote?", "Withdraw", "Keep it")
                 }
-            is QuoteConfirm.CancelJob -> Triple("Cancel this job?", "Cancel the job", "Keep it")
+            is QuoteConfirm.CancelJob -> Triple("Cancel this job?", confirm.card.cancelJobWords(), "Keep it")
         }
     // What calling the job off gives back, in the server's words ("Priya gets $96.00 back.").
     val gives = confirm.card.cancelText?.takeIf { it.isNotBlank() && (confirm is QuoteConfirm.CancelJob || confirm.card.cancelsTheJob) }

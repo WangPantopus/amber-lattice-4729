@@ -46,6 +46,8 @@ data class ChatQuoteDetail(
     val notice: String? = null,
     /** What "Contact Pantopus support" in [notice] opens. */
     val noticeSupportUrl: String? = null,
+    /** A refund the server hasn't heard back about: "Try again" under [notice] sends the same request. */
+    val noticeRetry: (() -> Unit)? = null,
 )
 
 /** What a chat's quotes ask the screen to do, once. */
@@ -298,6 +300,19 @@ class ChatQuotesViewModel
         /** The visit asked for per quote, with its id: the same time asked again is the same request. */
         private val visitRequests = mutableMapOf<String, Pair<String, String>>()
 
+        private val _pickingVisitTime = MutableStateFlow<BusinessQuoteCardDto?>(null)
+
+        /** "Book a visit" is choosing a day and time for this job. */
+        val pickingVisitTime: StateFlow<BusinessQuoteCardDto?> = _pickingVisitTime.asStateFlow()
+
+        fun pickVisitTime(card: BusinessQuoteCardDto) {
+            _pickingVisitTime.value = card
+        }
+
+        fun closeVisitPicker() {
+            _pickingVisitTime.value = null
+        }
+
         /**
          * "Book a visit" (Wave C follow-up 1): the job's visit at the time the business picked, in its own time zone. The card
          * then shows it; a time that's taken, or a job that has one already, says so in the server's words.
@@ -306,6 +321,7 @@ class ChatQuotesViewModel
             card: BusinessQuoteCardDto,
             at: LocalDateTime,
         ) = act(card.id) {
+            _pickingVisitTime.value = null
             val start = at.atZone(zoneOf(card.timeZone)).toInstant().toString()
             val id = visitRequests[card.id]?.takeIf { it.first == start }?.second ?: UUID.randomUUID().toString()
             visitRequests[card.id] = start to id
@@ -330,7 +346,7 @@ class ChatQuotesViewModel
         ) {
             if (quoteId in _busy.value) return
             _busy.update { it + quoteId }
-            _detail.update { it?.copy(notice = null) }
+            _detail.update { it?.copy(notice = null, noticeSupportUrl = null, noticeRetry = null) }
             viewModelScope.launch {
                 try {
                     work()
@@ -370,7 +386,7 @@ class ChatQuotesViewModel
             if (_detail.value == null) {
                 _events.send(ChatQuoteEvent.Notice(message, supportUrl, retry))
             } else {
-                _detail.update { it?.copy(notice = message, noticeSupportUrl = supportUrl) }
+                _detail.update { it?.copy(notice = message, noticeSupportUrl = supportUrl, noticeRetry = retry) }
             }
         }
 

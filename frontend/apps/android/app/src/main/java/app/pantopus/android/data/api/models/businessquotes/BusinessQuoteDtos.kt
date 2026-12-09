@@ -76,8 +76,12 @@ data class BusinessQuoteCardDto(
     @Json(name = "withdraw_text") val withdrawText: String? = null,
     /** What calling the job off gives back, for its confirmation ("Priya gets $96.00 back."); null when nothing. */
     @Json(name = "cancel_text") val cancelText: String? = null,
-    /** One line about the visit under [detailText]: an unscheduled one ("Your visit was unscheduled. The job is still on."). */
+    /** About the visit under [detailText]: an unscheduled one, with the day its deposit comes back by itself. */
     @Json(name = "visit_text") val visitText: String? = null,
+    /** When Pantopus refunds the deposit and cancels the job if no new visit is booked; only while that clock runs. */
+    @Json(name = "refund_deadline") val refundDeadline: String? = null,
+    /** The customer's button words: "Cancel job & get refund" with a deposit held, "Cancel job" without. */
+    @Json(name = "cancel_job_text") val cancelJobText: String? = null,
     /** The replaced quote's price, when it was different. */
     @Json(name = "previous_total_text") val previousTotalText: String? = null,
     /** `none` · `to_pay` · `paid` · `refunded`. */
