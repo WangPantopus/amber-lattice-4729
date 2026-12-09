@@ -15,8 +15,10 @@ import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -215,7 +217,10 @@ class BookingsInboxViewModel
 
         // ─── Fetch ───────────────────────────────────────────────────────────
 
-        private suspend fun fetch() {
+        /** Its requests belong to the read: one that is dropped for a newer one takes them with it. */
+        private suspend fun fetch() = coroutineScope { fetch(reads = this) }
+
+        private suspend fun fetch(reads: CoroutineScope) {
             val active = ownersForScope()
             if (active.isEmpty()) {
                 _state.value = BookingsInboxUiState.Empty(emptyFor(_segment.value))
@@ -230,13 +235,13 @@ class BookingsInboxViewModel
             var anyFailure = false
             var anySuccess = false
             // Only what waits for a yes has Approve and Decline on it.
-            val access = viewModelScope.async { if (viewingPending) readRunsBookings() }
+            val access = reads.async { if (viewingPending) readRunsBookings() }
 
             active.forEach { ctx ->
-                val namesDeferred = viewModelScope.async { repo.getEventTypes(ctx.owner) }
+                val namesDeferred = reads.async { repo.getEventTypes(ctx.owner) }
                 // Pending-badge count is always query-free so the badge stays accurate.
                 val pendingDeferred =
-                    viewModelScope.async {
+                    reads.async {
                         repo.getBookings(ctx.owner, status = BookingSegment.Pending.query)
                     }
                 // Reuse the badge fetch as the shown list only when viewing Pending with no active search.
@@ -244,7 +249,7 @@ class BookingsInboxViewModel
                     if (viewingPending && q == null) {
                         null
                     } else {
-                        viewModelScope.async {
+                        reads.async {
                             repo.getBookings(
                                 ctx.owner,
                                 status = _segment.value.query,
