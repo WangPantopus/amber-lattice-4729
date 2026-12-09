@@ -48,8 +48,10 @@ data class BookingDetailData(
     val requesterFirstName: String,
     val requesterInitials: String,
     val requesterSub: String,
-    /** The number they gave when they booked, as they typed it. */
+    /** What they wrote for a number when they booked, as they typed it. */
     val requesterPhone: String? = null,
+    /** The number in it that a tap dials; null when it holds none, and then it is only read. */
+    val requesterDial: String? = null,
     /** Who to message, when they have an account and this person may write to them. */
     val requesterUserId: String? = null,
     val location: LocationInfo?,
@@ -126,6 +128,14 @@ data class ApproveDeclineSheetState(
 val DECLINE_REASONS: List<String> =
     listOf("Time doesn't work", "Fully booked", "Not a fit", "Other")
 
+private val FIRST_NUMBER = Regex("""\+?\(?\d[\d\s().-]*""")
+
+/**
+ * The number a tap dials: the first one written, without an extension or other words after it (the web's `dialable`).
+ * The field takes any 40 characters, so only its digits and a plus in front reach the dialer; null when it holds no number.
+ */
+internal fun dialable(phone: String): String? = FIRST_NUMBER.find(phone)?.value?.filter { it.isDigit() || it == '+' }
+
 /** Map a `location_mode` to its icon + labels. */
 fun locationInfoFor(mode: String?): LocationInfo? =
     when (mode) {
@@ -177,7 +187,8 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         requesterFirstName = name.split(" ").firstOrNull()?.takeIf { it.isNotBlank() } ?: name,
         requesterInitials = initialsOf(name),
         requesterSub = sub,
-        requesterPhone = booking.inviteePhone?.trim()?.takeIf { phone -> phone.any(Char::isDigit) },
+        requesterPhone = booking.inviteePhone?.trim()?.takeIf { it.isNotEmpty() },
+        requesterDial = booking.inviteePhone?.let(::dialable),
         location = placeFor(pillar),
         requesterUserId = booking.inviteeUserId?.takeIf { it.isNotBlank() },
         intakeAnswers = answers,

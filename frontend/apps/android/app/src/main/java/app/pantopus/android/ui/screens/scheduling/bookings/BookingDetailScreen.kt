@@ -798,7 +798,7 @@ private fun RequesterCard(
                 }
             }
         }
-        data.requesterPhone?.let { CallRow(phone = it, name = data.requesterName) }
+        data.requesterPhone?.let { CallRow(phone = it, dial = data.requesterDial, name = data.requesterName) }
     }
 }
 
@@ -806,10 +806,22 @@ private fun RequesterCard(
 @Composable
 private fun CallRow(
     phone: String,
+    /** The number in [phone] to dial; without one the row is only read. */
+    dial: String?,
     name: String,
 ) {
     val context = LocalContext.current
     val shown = remember(phone) { PhoneNumberUtils.formatNumber(phone, Locale.getDefault().country) ?: phone }
+    val tint = if (dial == null) PantopusColors.appTextSecondary else PantopusColors.primary600
+    val call =
+        if (dial == null) {
+            Modifier
+        } else {
+            Modifier.clickable(onClickLabel = "Call $name", role = Role.Button) {
+                // A device with no phone does nothing.
+                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", dial, null))) }
+            }
+        }
     Row(
         modifier =
             Modifier
@@ -817,18 +829,16 @@ private fun CallRow(
                 .padding(top = Spacing.s2)
                 .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(Radii.lg))
-                .clickable(onClickLabel = "Call $name", role = Role.Button) {
-                    // A device with no phone does nothing.
-                    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))) }
-                }.testTag(BookingDetailTags.REQUESTER_CALL),
+                .then(call)
+                .testTag(BookingDetailTags.REQUESTER_CALL),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         // Under the picture, so the number lines up with the name.
         Box(modifier = Modifier.width(40.dp), contentAlignment = Alignment.Center) {
-            PantopusIconImage(icon = PantopusIcon.Phone, contentDescription = null, size = 17.dp, tint = PantopusColors.primary600)
+            PantopusIconImage(icon = PantopusIcon.Phone, contentDescription = null, size = 17.dp, tint = tint)
         }
-        Text(text = shown, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary600)
+        Text(text = shown, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tint)
     }
 }
 
