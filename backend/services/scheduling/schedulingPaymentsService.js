@@ -403,6 +403,35 @@ function backText(refund, alsoCents = 0) {
   return known && refund.operation === 'release' ? "Your card wasn't charged." : null;
 }
 
+/**
+ * What a cancelled booking gives back, as the business that cancelled it reads it: "Priya's $60.00 refund hasn't gone
+ * through yet. We'll keep trying, and you can try again here." Made from the answer's status, operation and amount: its
+ * `message` is written to the customer. Null with no answer, or one this has no words for.
+ * @param {{ status: string, operation?: string, amount_cents?: number }|null} refund  the booking's cancellation_payment
+ */
+function backTextForBusiness(booking, refund) {
+  if (!refund) return null;
+  const first = String(booking.invitee_name || '').trim().split(/\s+/)[0];
+  const whose = first ? `${first}'s` : "the customer's";
+  const starts = (text) => text[0].toUpperCase() + text.slice(1);
+  const sum = refund.amount_cents > 0 ? `${require('../businessMoney/shared').money(refund.amount_cents)} ` : '';
+  const release = refund.operation === 'release';
+  switch (refund.status) {
+    case 'succeeded':
+      return release ? starts(`${whose} card wasn't charged.`) : starts(`${whose} ${sum}refund was sent. Their bank can take a few days to show it.`);
+    case 'pending':
+      return `${release ? `The hold on ${whose} card hasn't come off yet.` : starts(`${whose} ${sum}refund hasn't gone through yet.`)} We'll keep trying, and you can try again here.`;
+    case 'not_required':
+      return "There's nothing to refund for this booking.";
+    case 'needs_review':
+      return "There's a problem with this booking's payment. Contact Pantopus support.";
+    case 'unavailable':
+      return "We can't check this booking's payment right now. Look again in a moment.";
+    default:
+      return null;
+  }
+}
+
 /** Read-only public projection; a manage-page GET must never contact Stripe. */
 async function cancellationPayment(booking, retry = false) {
   if (!booking.payment_id || !['cancelled', 'declined'].includes(booking.status)) return null;
@@ -476,5 +505,6 @@ module.exports = {
   cancelPaidBooking,
   cancellationPayment,
   backText,
+  backTextForBusiness,
   wayToPay,
 };

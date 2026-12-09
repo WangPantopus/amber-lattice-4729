@@ -116,11 +116,18 @@ async function eligibleHostIds(booking, eventType) {
   return ids;
 }
 
-/** True when a business's booking can be given to someone else: several people share the service, and another of them still does it. */
+/**
+ * True when a business's booking can be given to someone else: several people share the service, and another of them
+ * still does it; or whoever it is with is no longer on the team (they left, or it is an older one hosted by the business
+ * itself), and someone is.
+ */
 async function canReassign(booking, eventType) {
-  if (eventType?.assignment_mode !== 'round_robin') return false;
   try {
-    return (await availabilityService.businessHosts(booking.owner_id, eventType)).some((id) => id !== booking.host_user_id);
+    if (eventType?.assignment_mode === 'round_robin') {
+      return (await availabilityService.businessHosts(booking.owner_id, eventType)).some((id) => id !== booking.host_user_id);
+    }
+    const team = await eligibleHostIds(booking, eventType);
+    return team.size > 0 && !team.has(booking.host_user_id);
   } catch (err) {
     logger.warn('[bookingService] unread who else could take a booking', { bookingId: booking.id, error: err.message });
     return false;
@@ -261,27 +268,41 @@ async function assertNoBlock(owned, personId, words, actorId = null) {
 /** The customer, signed in, may book this. */
 const assertMayBook = (eventType, user) => assertNoBlock(eventType, user?.id, "You can't book with this business.");
 
-/** The business's team may book this person in: known, for a block and nothing else, by the email they typed. */
+// How many of a business's earlier bookings under one email are read for the accounts that made them.
+const EARLIER_BOOKINGS = 50;
+
+/**
+ * The business's team may book this person in. A block counts for an account the business has already had a booking
+ * with under the email they typed. An email by itself never finds an account: refusing one the business has never
+ * dealt with would tell it that the address is on Pantopus, and across a block from it.
+ */
 async function assertMayBookFor(eventType, email, actorId) {
   if (eventType.owner_type !== 'business' || !email || !schedulingOn()) return;
-  const { data, error } = await supabaseAdmin.from('User').select('id').eq('email', normalizeEmail(email)).limit(1).maybeSingle();
+  const { data, error } = await supabaseAdmin.from('Booking').select('invitee_user_id')
+    .eq('owner_type', 'business').eq('owner_id', eventType.owner_id).eq('invitee_email', normalizeEmail(email))
+    .not('invitee_user_id', 'is', null).is('cohost_of_booking_id', null).order('start_at', { ascending: false }).limit(EARLIER_BOOKINGS);
   if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
-  await assertNoBlock(eventType, data?.id, "You can't book this person.", actorId);
+  for (const accountId of new Set((data || []).map((b) => b.invitee_user_id))) {
+    await assertNoBlock(eventType, accountId, "You can't book this person.", actorId);
+  }
 }
 
 /**
  * Whose account a booking the business makes by hand is for: that of an earlier booking of its own which it is booking
- * again, and only while the email is the one that had. An email by itself never finds an account, which would tell a
- * business who is on Pantopus.
+ * again, and only while the email is the one that had. One that had no email (a visit from a quote) goes by its name:
+ * with another name, or none, it is booked for somebody else. An email by itself never finds an account, which would
+ * tell a business who is on Pantopus.
  * @returns {Promise<string|null>} null for someone with no account, or not known to have one
  */
-async function accountToRebook(eventType, { fromBookingId, email, actorId }) {
+async function accountToRebook(eventType, { fromBookingId, email, name, actorId }) {
   if (!fromBookingId || eventType.owner_type !== 'business' || !schedulingOn()) return null;
-  const { data: earlier, error } = await supabaseAdmin.from('Booking').select('invitee_user_id, invitee_email')
+  const { data: earlier, error } = await supabaseAdmin.from('Booking').select('invitee_user_id, invitee_email, invitee_name')
     .eq('id', fromBookingId).eq('owner_type', 'business').eq('owner_id', eventType.owner_id).maybeSingle();
   if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
   if (!earlier) throw new BookingError("The booking you're booking again isn't this business's.", 404, 'BOOKING_NOT_FOUND');
   if (normalizeEmail(earlier.invitee_email) !== normalizeEmail(email)) return null;
+  const words = (text) => String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!normalizeEmail(email) && (!words(name) || words(name) !== words(earlier.invitee_name))) return null;
   await assertNoBlock(eventType, earlier.invitee_user_id, "You can't book this person.", actorId);
   return earlier.invitee_user_id;
 }
@@ -682,6 +703,11 @@ async function alreadyBooked(eventType, startMs, user, details = null) {
       const pay = await payingFor(booking);
       if (pay.closed) return null; // booked afresh
       ({ booking, clientSecret = null } = pay);
+      // Its time to pay is over, as finishPaying has it: it is let go, and they book afresh if the time is still open.
+      if (clientSecret && Date.now() >= bookingMoney.payUntilMs(booking)) {
+        await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; }); // paid, or let go, this moment
+        return null;
+      }
       if (clientSecret && details) booking = await withDetails(booking, eventType, details());
     } catch (err) {
       if (err instanceof BookingError || err.statusCode === 422) throw err;
