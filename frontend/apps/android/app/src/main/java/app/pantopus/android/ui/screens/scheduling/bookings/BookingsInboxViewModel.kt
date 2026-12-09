@@ -59,6 +59,14 @@ class BookingsInboxViewModel
         /** The businesses whose bookings the person may approve and decline, by id: the server refuses anyone else. */
         private val runsBookings = mutableMapOf<String, Boolean>()
 
+        /**
+         * "Share booking link" opens the page's editor, which the server keeps to who runs the bookings: one business's
+         * list offers it once the person's access was asked for, unless the answer was that they don't. A read that
+         * fails leaves it shown, and the page decides. A person's own lists always offer it.
+         */
+        private val _mayShare = MutableStateFlow(business == null)
+        val mayShare: StateFlow<Boolean> = _mayShare.asStateFlow()
+
         private val _scope = MutableStateFlow(if (business == null) ScopeId.All else ScopeId.Business)
         val scope: StateFlow<ScopeId> = _scope.asStateFlow()
 
@@ -234,8 +242,8 @@ class BookingsInboxViewModel
             var pendingCount = 0
             var anyFailure = false
             var anySuccess = false
-            // Only what waits for a yes has Approve and Decline on it.
-            val access = reads.async { if (viewingPending) readRunsBookings(active) }
+            // Only what waits for a yes has Approve and Decline on it; one business's list also needs it for its link.
+            val access = reads.async { readAccess(active, viewingPending) }
 
             active.forEach { ctx ->
                 val namesDeferred = reads.async { repo.getEventTypes(ctx.owner) }
@@ -273,7 +281,8 @@ class BookingsInboxViewModel
                 }
             }
 
-            access.await()
+            // Approve and Decline wait for it; the link's button doesn't hold the rows back.
+            if (viewingPending) access.await()
             nameMap = names
             val rows = data
             currentRows = rows
@@ -294,6 +303,18 @@ class BookingsInboxViewModel
         }
 
         private fun stillWaits(booking: BookingDto): Boolean = booking.id !in answering
+
+        /** What the person may do for the businesses shown, read when the Pending tab or one business's link needs it. */
+        private suspend fun readAccess(
+            shown: List<OwnerContext>,
+            viewingPending: Boolean,
+        ) {
+            // One business's link needs it once; the Pending tab reads it each time, as before.
+            val linkKnown = business?.let { it.businessUserId in runsBookings } ?: true
+            if (!viewingPending && linkKnown) return
+            readRunsBookings(shown)
+            business?.let { _mayShare.value = runsBookings[it.businessUserId] != false }
+        }
 
         /**
          * As the side menu reads a business: its owner holds every permission. Each business whose bookings show is read,

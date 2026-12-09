@@ -175,8 +175,9 @@ fun IntakeFormBody(
                             )
                         }
                     }
-                    // Design intake-booking-frames.jsx:274 marks phone required (red asterisk).
-                    LabeledField(label = "Phone number", required = true) {
+                    // The booking goes through without a phone (`ConfirmUtils` asks only that a typed one is a number), so it
+                    // isn't marked required; the web says "(optional)" the same way.
+                    LabeledField(label = "Phone number (optional)") {
                         ConfirmTextInput(
                             value = values.phone,
                             onValueChange = { onPatch(values.copy(phone = it)) },
@@ -184,6 +185,7 @@ fun IntakeFormBody(
                             leading = "+1",
                             keyboardType = KeyboardType.Phone,
                             enabled = !disabled,
+                            error = errors["phone"],
                             helper = "So ${args.hostName} can reach you.",
                         )
                     }

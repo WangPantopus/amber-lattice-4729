@@ -66,6 +66,8 @@ object ConfirmUtils {
             !isValidEmail(email) -> errors["email"] = "Enter a valid email address"
         }
 
+        phoneError(values.phone)?.let { errors["phone"] = it }
+
         questions.forEachIndexed { index, question ->
             val key = questionKey(question, index)
             val answer = values.answers[key]
@@ -87,6 +89,10 @@ object ConfirmUtils {
 
         return errors
     }
+
+    /** A phone number is theirs to leave out; one that is typed has to be one, as on the web. */
+    private fun phoneError(phone: String): String? =
+        "Enter a valid phone number".takeIf { phone.isNotBlank() && phone.count(Char::isDigit) < MIN_PHONE_DIGITS }
 
     fun isIntakeValid(
         values: IntakeValues,

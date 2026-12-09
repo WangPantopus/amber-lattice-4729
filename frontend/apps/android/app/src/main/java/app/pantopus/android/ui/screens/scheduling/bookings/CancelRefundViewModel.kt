@@ -123,8 +123,14 @@ class CancelRefundViewModel
                 )
         }
 
-        fun dismiss() {
+        /**
+         * Closes the sheet. Closed by the person (Back, a swipe) after the booking was cancelled, the page is read again,
+         * as with Done; the page's own clean-up closes it during a read it is already making.
+         */
+        fun dismiss(byPerson: Boolean = false) {
+            val cancelled = _state.value?.let { it.succeeded || it.alreadyCancelled } == true
             _state.value = null
+            if (byPerson && cancelled) _committed.value = true
         }
 
         fun committedConsumed() {
@@ -166,6 +172,8 @@ class CancelRefundViewModel
                     is NetworkResult.Success -> {
                         // Only the server knows what became of the money: a refund can still be on its way.
                         val money = r.data.booking.cancellationPayment
+                        // The sheet was closed while this was on its way: the page still reads the cancelled booking.
+                        if (_state.value == null) _committed.value = true
                         // Design frame 5/8: re-render to the read-only confirmation
                         // (circle-slash + outcome copy + ghost Done) rather than
                         // dismiss immediately; Done then commits the refetch.
