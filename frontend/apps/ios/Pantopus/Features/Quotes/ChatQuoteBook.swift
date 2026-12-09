@@ -9,6 +9,8 @@
 //  Accepting a quote that asks for a deposit goes straight on to the invoice
 //  payment the rest of the app uses, and the quote is accepted only once the
 //  server says so. One action at a time, so a second tap does nothing.
+//  Calling a job off gives its deposit back first; a refund that doesn't go
+//  through leaves the job on and its sentence on the card.
 //
 
 import Foundation
@@ -24,6 +26,18 @@ public struct ChatQuoteCardRow: Sendable, Hashable, Identifiable {
     public let stamp: String?
     /// One of its buttons is going through.
     public let isBusy: Bool
+    /// Calling the job off stopped at its refund: what the server said.
+    var problem: QuoteRefundProblem?
+}
+
+/// A job that wasn't called off because its deposit's refund didn't go through, in the server's words: drawn under
+/// the card's buttons until the next try.
+public struct QuoteRefundProblem: Sendable, Hashable {
+    public let message: String
+    /// What "Contact Pantopus support" in `message` opens (`support_url`).
+    public let supportUrl: URL?
+    /// "Try again" sends the same request: the refund is only late (`refund_pending`), and is never made twice.
+    public let retry: BusinessQuoteAction?
 }
 
 /// What a button on a quote does.
@@ -36,6 +50,10 @@ public enum BusinessQuoteAction: Sendable, Hashable {
     case bill
     case calendar
     case seeNewQuote
+    /// The business: a time for a job with no visit on the calendar.
+    case bookVisit
+    /// The customer: call off a job whose visit was unscheduled.
+    case cancelJob
 }
 
 /// How an action on a quote went, for the screen to say.
@@ -44,6 +62,8 @@ enum BusinessQuoteOutcome: Equatable {
     /// Nothing changed, and that is fine (the payment sheet was closed).
     case unchanged(message: String)
     case failed(message: String)
+    /// The server's sentence is drawn on the card (a refund that didn't go through).
+    case onCard(message: String)
     /// The payment has a choice of its own (a tip): its own screen takes it.
     case openInvoice(id: String)
     /// A second tap while the first is going through.
@@ -70,6 +90,8 @@ final class ChatQuoteBook {
     @ObservationIgnored private var lastAsk = 0
     @ObservationIgnored private var shownAsk: [String: Int] = [:]
     private(set) var busyQuoteId: String?
+    /// Per quote, a job that wasn't called off because its refund didn't go through.
+    private var problems: [String: QuoteRefundProblem] = [:]
 
     init(api: APIClient) {
         self.api = api
@@ -109,6 +131,10 @@ final class ChatQuoteBook {
         cards[id]
     }
 
+    func problem(for id: String) -> QuoteRefundProblem? {
+        problems[id]
+    }
+
     /// The card an action just answered.
     func note(_ card: BusinessQuoteCardDTO) {
         lastAsk += 1
@@ -120,7 +146,9 @@ final class ChatQuoteBook {
         guard ask >= shownAsk[card.id] ?? 0 else { return }
         shownAsk[card.id] = ask
         misses.remove(card.id)
-        guard cards[card.id] != card else { return }
+        // A job that is no longer on has no refund left to try.
+        let solved = card.state != "accepted" && problems.removeValue(forKey: card.id) != nil
+        guard cards[card.id] != card || solved else { return }
         cards[card.id] = card
         onChange?()
     }
@@ -236,11 +264,22 @@ final class ChatQuoteBook {
         return false
     }
 
+    /// Calls off a job whose visit was unscheduled: its deposit comes back in full first, with no yes from the business.
+    func cancelJob(_ card: BusinessQuoteCardDTO) async -> BusinessQuoteOutcome {
+        await perform(card, wants: ["withdrawn"], saying: "Job cancelled.", retry: .cancelJob) {
+            let answer: BusinessQuoteCardResponse = try await self.api.request(BusinessQuotesEndpoints.cancelJob(id: card.id))
+            self.note(answer.card)
+            return .done(message: "Job cancelled.")
+        }
+    }
+
     // MARK: - The business
 
+    /// Takes back a quote still out, or calls off an accepted job, giving a paid deposit back in full first.
     func withdraw(_ card: BusinessQuoteCardDTO, businessId: String) async -> BusinessQuoteOutcome {
         let message = card.state == "sent" ? "Quote withdrawn." : "Cancelled."
-        return await perform(card, wants: ["withdrawn"], saying: message) {
+        let retry: BusinessQuoteAction? = card.state == "accepted" ? .withdraw : nil
+        return await perform(card, wants: ["withdrawn"], saying: message, retry: retry) {
             let answer: BusinessQuoteCardResponse = try await self.api.request(
                 BusinessQuotesEndpoints.withdraw(businessId: businessId, id: card.id, expectedState: card.state)
             )
@@ -262,15 +301,17 @@ final class ChatQuoteBook {
     // MARK: - One at a time
 
     /// `wants` are the states it ends in and `saying` what is said then: when the answer is lost but it went through,
-    /// that is what is said.
+    /// that is what is said. `retry` is what Try again does when a refund is only late.
     private func perform(
         _ card: BusinessQuoteCardDTO,
         wants: Set<String>,
         saying done: String,
+        retry: BusinessQuoteAction? = nil,
         _ work: () async throws -> BusinessQuoteOutcome
     ) async -> BusinessQuoteOutcome {
         guard busyQuoteId == nil else { return .ignored }
         busyQuoteId = card.id
+        problems[card.id] = nil
         onChange?()
         defer {
             busyQuoteId = nil
@@ -281,13 +322,21 @@ final class ChatQuoteBook {
         } catch {
             logger.warning("quote action failed: \(error)")
             // It may have moved on (replaced, withdrawn, accepted elsewhere): show what it is now.
-            if let now = BusinessQuoteRefusalBody.from(error)?.card {
+            let refusal = BusinessQuoteRefusalBody.from(error)
+            if let now = refusal?.card {
                 note(now)
             } else {
                 await readOne(card.id)
             }
             if let state = cards[card.id]?.state, state != card.state, wants.contains(state) { return .done(message: done) }
-            return .failed(message: MoneyErrorBody.message(for: error, fallback: "Couldn't change this quote. Try again."))
+            let message = MoneyErrorBody.message(for: error, fallback: "Couldn't change this quote. Try again.")
+            // The job is still on: its sentence stays on the card, with Try again while the refund is only late.
+            if let refusal, refusal.isRefundProblem {
+                let again = refusal.code == "refund_pending" ? retry : nil
+                problems[card.id] = QuoteRefundProblem(message: message, supportUrl: refusal.supportUrl, retry: again)
+                return .onCard(message: message)
+            }
+            return .failed(message: message)
         }
     }
 }

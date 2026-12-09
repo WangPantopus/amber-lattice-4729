@@ -3850,7 +3850,8 @@ public final class ChatConversationViewModel {
                 side: message.userId == sendingIdentityId ? .outgoing : .incoming,
                 card: card,
                 stamp: Self.stampLabel(for: message, currentUserId: sendingIdentityId, sent: true),
-                isBusy: quotes.busyQuoteId == card.id
+                isBusy: quotes.busyQuoteId == card.id,
+                problem: quotes.problem(for: card.id)
             ))
         }
         guard let invoiceId = Self.moneyInvoiceId(of: message), let card = moneyCard(for: message, invoiceId: invoiceId) else {

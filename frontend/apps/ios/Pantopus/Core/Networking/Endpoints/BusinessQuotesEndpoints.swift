@@ -35,6 +35,12 @@ public enum BusinessQuotesEndpoints {
         Endpoint(method: .post, path: "/api/quotes/\(id)/decline", body: BusinessQuoteDeclineRequest(reason: reason))
     }
 
+    /// `POST /api/quotes/:quoteId/cancel` → `{ card }` — route `backend/routes/quotes.js`.
+    /// The customer calls off a job whose visit was unscheduled; the deposit comes back in full first.
+    public static func cancelJob(id: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/quotes/\(id)/cancel")
+    }
+
     // MARK: The business
 
     /// `POST /api/businesses/:businessId/quotes/preview` → `{ quote, payouts_ready }` — route `backend/routes/quotes.js`.
@@ -70,5 +76,11 @@ public enum BusinessQuotesEndpoints {
     /// `POST /api/businesses/:businessId/quotes/:quoteId/done` → `{ card }` — route `backend/routes/quotes.js`.
     public static func done(businessId: String, id: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/quotes/\(id)/done")
+    }
+
+    /// `POST /api/businesses/:businessId/quotes/:quoteId/visit` → `{ card, booking_id }` — route
+    /// `backend/routes/quotes.js`. Books the job's visit at the time the business picks.
+    public static func bookVisit(businessId: String, id: String, body: BusinessQuoteVisitRequest) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/quotes/\(id)/visit", body: body)
     }
 }

@@ -136,6 +136,48 @@ struct QuotePickerRow<Control: View>: View {
     }
 }
 
+/// When the job starts and how long it takes, on the business's clock: the quote's time, and a job's new visit.
+struct QuoteWhenPickers: View {
+    @Binding var startAt: Date
+    /// Minutes; nil for no set length.
+    @Binding var duration: Int?
+    let durations: [Int]
+    /// Where the business is: its 9:00 AM is what the times mean.
+    let timeZone: TimeZone
+    let identifier: String
+
+    var body: some View {
+        QuotePickerRow(title: "Starts") {
+            DatePicker("Starts", selection: $startAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                .labelsHidden()
+                .tint(Theme.Color.business)
+                .environment(\.timeZone, timeZone)
+                .accessibilityIdentifier("\(identifier).when.start")
+        }
+        QuotePickerRow(title: "Takes") {
+            Menu {
+                Picker("Takes", selection: $duration) {
+                    Text("Not sure yet").tag(Int?.none)
+                    ForEach(durations, id: \.self) { minutes in
+                        Text(QuoteTime.length(minutes)).tag(Int?.some(minutes))
+                    }
+                }
+            } label: {
+                HStack(spacing: Spacing.s1) {
+                    Text(duration.map(QuoteTime.length) ?? "Not sure yet")
+                        .scaledFont(16)
+                    Icon(.chevronDown, size: 14, color: Theme.Color.business)
+                }
+                .foregroundStyle(Theme.Color.business)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Takes, \(duration.map(QuoteTime.length) ?? "Not sure yet")")
+            .accessibilityIdentifier("\(identifier).when.duration")
+        }
+    }
+}
+
 /// The sending button, always in reach, with what stopped it just above.
 struct QuoteSendBar: View {
     let title: String
