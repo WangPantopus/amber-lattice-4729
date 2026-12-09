@@ -109,6 +109,8 @@ export default function BookingsInboxPage() {
   const [reloadKey, setReloadKey] = useState(0);
   // Someone else changed a booking: the list stays while it is read again. With no list on screen it loads as usual.
   const quietly = useRef(false);
+  // The list last read: a quiet read is only ever of the same one.
+  const lastRead = useRef<unknown[]>([]);
   useBookingNews(() => {
     quietly.current = phase === "ready";
     setReloadKey((k) => k + 1);
@@ -174,8 +176,11 @@ export default function BookingsInboxPage() {
   // Bookings for the active scope + tab + search.
   useEffect(() => {
     let alive = true;
-    const quiet = quietly.current;
+    // Another tab, scope or search asked for in the same moment is a different list: it loads as usual.
+    const list = [owners, scope, tab, debouncedQ];
+    const quiet = quietly.current && list.every((v, i) => v === lastRead.current[i]);
     quietly.current = false;
+    lastRead.current = list;
     if (!quiet) setPhase("loading");
     const targets = ownersForScope(scope, owners);
     if (targets.length === 0) {

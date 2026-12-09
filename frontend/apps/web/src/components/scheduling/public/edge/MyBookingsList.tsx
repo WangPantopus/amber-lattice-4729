@@ -343,6 +343,8 @@ export default function MyBookingsList() {
   const [reloadKey, setReloadKey] = useState(0);
   // The business changed one: the list stays while it is read again. With no list on screen it loads as usual.
   const quietly = useRef(false);
+  // Whose list was last read: a quiet read is only ever of the same one.
+  const lastRead = useRef("");
   useBookingNews(() => {
     quietly.current = bookings !== null;
     setReloadKey((k) => k + 1);
@@ -350,8 +352,10 @@ export default function MyBookingsList() {
 
   useEffect(() => {
     let cancelled = false;
-    const quiet = quietly.current;
+    const list = `${owner.ownerType}:${owner.ownerId ?? ""}:${owner.homeId ?? ""}`;
+    const quiet = quietly.current && lastRead.current === list;
     quietly.current = false;
+    lastRead.current = list;
     if (!quiet) {
       setBookings(null);
       setError(null);
