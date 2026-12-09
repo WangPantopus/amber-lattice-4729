@@ -86,6 +86,7 @@ object BusinessProfileMapper {
 
         val serviceArea = buildServiceArea(primaryLocation, profile)
         val phoneNumber = profile?.publicPhone ?: primaryLocation?.phone
+        val services = (publicResponse?.catalog ?: emptyList()).map { buildService(it, detail, booksHere) }
 
         return BusinessProfileContent(
             businessId = business.id,
@@ -97,7 +98,7 @@ object BusinessProfileMapper {
             status = status,
             hours = hours,
             serviceArea = serviceArea,
-            services = (publicResponse?.catalog ?: emptyList()).map { buildService(it, detail, booksHere) },
+            services = services,
             gallery = emptyList(),
             reviewSummary = buildReviewSummary(business, reviewsResponse),
             reviews = (reviewsResponse?.reviews ?: emptyList()).map { buildReview(it) },
@@ -108,6 +109,7 @@ object BusinessProfileMapper {
             websiteUrl = normalizedWebsite(profile?.website),
             viewerIsOwner = detail.access?.isOwner == true,
             canAskForQuote = canAskForQuote(detail),
+            bookingPageSlug = services.firstNotNullOfOrNull { it.booking?.pageSlug },
             hasPublicPage = publicResponse != null,
             trust = trustCard(publicResponse),
         )
@@ -599,8 +601,8 @@ object BusinessProfileMapper {
         phoneNumber: String?,
     ): BusinessActionDock {
         val isClosed = status?.isOpen == false
-        // "Book" needs the business's booking page, which the payload doesn't
-        // carry yet, so it isn't offered. "Call" only when there is a number.
+        // The ghost "Book" isn't offered: a business that is booked online has Book as its main
+        // button (`bookingPageSlug`). "Call" only when there is a number.
         val secondary = if (phoneNumber.isNullOrBlank()) null else BusinessActionDock.Secondary.Call
         val note = if (isClosed) "Closed now — messages answered when they reopen" else null
         return BusinessActionDock(secondary = secondary, note = note)

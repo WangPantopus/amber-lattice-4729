@@ -156,7 +156,12 @@ data class ManageActions(
 /** What became of the money of a booking that was cancelled. */
 @JsonClass(generateAdapter = true)
 data class CancellationPaymentDto(
+    /** Written to the customer. */
     val message: String? = null,
+    /** `succeeded`, `not_required`, `pending` (still being sent), `needs_review` or `unavailable` (couldn't be read). */
+    val status: String? = null,
+    /** `refund`, or `release` for a hold that comes off a card never charged. */
+    val operation: String? = null,
 )
 
 /** Payment block on the manage view (null if free). */

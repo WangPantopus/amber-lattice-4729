@@ -39,7 +39,8 @@ import app.pantopus.android.ui.theme.Spacing
  * button beside a ghost secondary ("Book" when open, "Call" when
  * newly-claimed / closed), with an optional closed note above.
  *
- * With [onAskForQuote] (Wave C) the primary is "Ask for a quote", and Contact and Call are the quiet buttons beside it.
+ * With [onBookTimes] (Wave C) the primary is "Book": a business whose times can be booked online is booked. Otherwise,
+ * with [onAskForQuote], it is "Ask for a quote". Either way Contact and Call are the quiet buttons beside it.
  *
  * Mirror of iOS `Features/BusinessProfile/Components/ActionBar.swift`.
  */
@@ -51,6 +52,7 @@ fun ActionBar(
     onCall: () -> Unit,
     modifier: Modifier = Modifier,
     onAskForQuote: (() -> Unit)? = null,
+    onBookTimes: (() -> Unit)? = null,
 ) {
     Column(
         modifier =
@@ -90,7 +92,7 @@ fun ActionBar(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                if (onAskForQuote != null) {
+                if (onBookTimes != null || onAskForQuote != null) {
                     if (dock.secondary == BusinessActionDock.Secondary.Call) {
                         QuietIconButton(icon = PantopusIcon.Phone, label = "Call", tag = "businessProfile.call", onClick = onCall)
                     }
@@ -100,13 +102,7 @@ fun ActionBar(
                         tag = "businessProfile.contact",
                         onClick = onContact,
                     )
-                    PrimaryButton(
-                        label = "Ask for a quote",
-                        icon = PantopusIcon.FileText,
-                        tag = "businessProfile.askQuote",
-                        onClick = onAskForQuote,
-                        modifier = Modifier.weight(1f),
-                    )
+                    MainButton(onBookTimes = onBookTimes, onAskForQuote = onAskForQuote, modifier = Modifier.weight(1f))
                 } else {
                     dock.secondary?.let { secondary ->
                         SecondaryButton(
@@ -125,6 +121,32 @@ fun ActionBar(
                 }
             }
         }
+    }
+}
+
+/** The one filled button of a business that does work for people: Book where its times are online, else Ask for a quote. */
+@Composable
+private fun MainButton(
+    onBookTimes: (() -> Unit)?,
+    onAskForQuote: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    if (onBookTimes != null) {
+        PrimaryButton(
+            label = "Book",
+            icon = PantopusIcon.CalendarPlus,
+            tag = "businessProfile.book",
+            onClick = onBookTimes,
+            modifier = modifier,
+        )
+    } else if (onAskForQuote != null) {
+        PrimaryButton(
+            label = "Ask for a quote",
+            icon = PantopusIcon.FileText,
+            tag = "businessProfile.askQuote",
+            onClick = onAskForQuote,
+            modifier = modifier,
+        )
     }
 }
 

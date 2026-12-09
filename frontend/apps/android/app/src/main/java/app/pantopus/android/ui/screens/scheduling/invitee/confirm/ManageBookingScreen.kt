@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,10 +95,19 @@ fun ManageBookingScreen(
     val cancelSheet by viewModel.cancel.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    // Each time it comes back into view: it may have been paid for meanwhile.
+    // Read at once: the screen isn't resumed until its opening animation ends.
+    LaunchedEffect(manageToken) { viewModel.start() }
+    // And each time it comes back into view after that: it may have been paid for meanwhile.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, manageToken) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) viewModel.start() }
+        var opened = false
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    if (opened) viewModel.start()
+                    opened = true
+                }
+            }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }

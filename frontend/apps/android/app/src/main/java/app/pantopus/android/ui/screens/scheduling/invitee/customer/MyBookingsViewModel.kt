@@ -64,6 +64,13 @@ class MyBookingsViewModel
         private var readJob: Job? = null
         private var openJob: Job? = null
 
+        /** Book again was tapped: the next read is the one that may find the booking it made. */
+        private var bookedAgain = false
+
+        /** The booking that is opening was opened by its Pay button: said by the tap that opened it, not a later one. */
+        var opensToPay = false
+            private set
+
         fun start() {
             if (started) {
                 refresh()
@@ -87,13 +94,23 @@ class MyBookingsViewModel
         private suspend fun fetch() {
             when (val r = repo.getMyBookings()) {
                 is NetworkResult.Success -> {
-                    showIfNew(r.data.bookings)
+                    if (bookedAgain) {
+                        bookedAgain = false
+                        showIfNew(r.data.bookings)
+                    }
                     all = r.data.bookings
                     rebuild()
                 }
                 // What is on screen stays there when it can't be read again.
                 is NetworkResult.Failure -> if (all == null) _state.value = MyBookingsUiState.Error("Couldn't load your bookings.")
             }
+        }
+
+        /** Book again, on Past: they are off to the booking page, and the read on their way back looks for what they booked. */
+        fun bookingAgain() {
+            // A read from before the tap can't be the one that finds it.
+            readJob?.cancel()
+            bookedAgain = true
         }
 
         /** Someone who booked again from Past comes back to the booking they made. */
@@ -110,8 +127,12 @@ class MyBookingsViewModel
         }
 
         /** Opens with what this phone kept when it booked, or else asks: the booking may have been made on another. */
-        fun onRowTap(bookingId: String) {
+        fun onRowTap(
+            bookingId: String,
+            toPay: Boolean = false,
+        ) {
             if (openJob?.isActive == true) return
+            opensToPay = toPay
             openJob =
                 viewModelScope.launch {
                     val kept = runCatching { manageTokens.manageToken(bookingId).first() }.getOrNull()
