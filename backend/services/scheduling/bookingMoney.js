@@ -643,6 +643,9 @@ async function saleOfBill(invoiceId) {
   return { ...(data.payment ? { soldType: 'booking', basis: data.payment.fee_basis || null } : {}), payoutAfter: isAhead(data) ? payoutAfter(data) : null };
 }
 
+// When a bill paid before its visit is paid out, for a booking's bill and a quote's final bill alike.
+const BILL_BEFORE_VISIT_TEXT = "Paid out 48 hours after the visit, or after they pay if that's later.";
+
 /**
  * When what a business is about to ask for one of its bookings is paid out, in words; null when as any invoice is, or
  * when the booking can't be read: the price it is said beside is shown all the same.
@@ -652,7 +655,7 @@ async function billPayoutText(businessId, bookingId) {
   const { data, error } = await supabaseAdmin.from('Booking').select('status, end_at')
     .eq('id', bookingId).eq('owner_type', 'business').eq('owner_id', businessId).maybeSingle();
   if (error) logger.warn('[bookingMoney] a bill priced without when it is paid out', { bookingId, error: error.message });
-  return data && isAhead(data) ? "Paid out 48 hours after the visit, or after they pay if that's later." : null;
+  return data && isAhead(data) ? BILL_BEFORE_VISIT_TEXT : null;
 }
 
 /** A visit is over with something left to pay: whoever handles the business's money hears once. Never fails the visit. */
@@ -675,4 +678,4 @@ async function remindToCollect(booking) {
 }
 
 module.exports = { CHECKOUT_HOLD_MS, payUntilMs, moneyFor, moneyShown, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance,
-  ifCancelled, cancelOutcome, settleBillOnCancel, dropUnpaidBill, sweepCancelledBills, refundNotMade, saleOfBill, billPayoutText, remindToCollect };
+  ifCancelled, cancelOutcome, settleBillOnCancel, dropUnpaidBill, sweepCancelledBills, refundNotMade, saleOfBill, billPayoutText, BILL_BEFORE_VISIT_TEXT, remindToCollect };
