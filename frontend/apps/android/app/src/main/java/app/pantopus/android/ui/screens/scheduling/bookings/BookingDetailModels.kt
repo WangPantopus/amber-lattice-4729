@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.scheduling.BookingActionsDto
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
 import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.BookingParticipantDto
+import app.pantopus.android.data.api.models.scheduling.CancelChoiceDto
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.ui.screens.businesses.money.BookingPayLink
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillStatus
@@ -88,6 +89,8 @@ data class BookingDetailData(
     val collectAsk: String? = null,
     /** A cancelled one's refund, in the server's words for the business (decision 10, Dec 8). */
     val refund: RefundShown? = null,
+    /** A quote's visit: what Cancel offers (unschedule it, or cancel the job), as the server words them. */
+    val cancelChoices: List<CancelChoiceDto> = emptyList(),
     /** Set instead while the guest, who has no account, can be sent a payment link. */
     val payLink: BookingPayLink? = null,
 ) {
@@ -224,6 +227,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         collectText = collectText(),
         collectAsk = collectAsk(),
         refund = refundShown(),
+        cancelChoices = cancelChoices(),
         payLink = payLinkPrefill(),
     )
 }
@@ -234,6 +238,10 @@ data class RefundShown(
     val canRetry: Boolean,
     val supportUrl: String?,
 )
+
+/** A quote's visit's choices, each with something to call it by. */
+private fun BookingDetailResponse.cancelChoices(): List<CancelChoiceDto> =
+    quoteVisit?.cancelChoices.orEmpty().filter { it.key.isNotBlank() && !it.label.isNullOrBlank() }
 
 private fun BookingDetailResponse.refundShown(): RefundShown? {
     val money = cancellationPayment ?: return null

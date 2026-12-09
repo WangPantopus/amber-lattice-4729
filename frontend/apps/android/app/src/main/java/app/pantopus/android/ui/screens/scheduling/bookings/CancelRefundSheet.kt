@@ -64,6 +64,7 @@ fun CancelRefundSheet(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     onRetryRefund: () -> Unit = {},
+    onSelectChoice: (String) -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -81,8 +82,13 @@ fun CancelRefundSheet(
                 )
             state.succeeded ->
                 CancelTerminal(
-                    title = "Booking cancelled",
-                    body = state.moneyNote ?: cancelledOutcomeBody(state),
+                    title =
+                        when (state.chosen?.key) {
+                            CHOICE_UNSCHEDULE -> "Visit unscheduled"
+                            CHOICE_CANCEL_JOB -> "Job cancelled"
+                            else -> "Booking cancelled"
+                        },
+                    body = state.moneyNote ?: state.chosen?.detail?.takeIf { it.isNotBlank() } ?: cancelledOutcomeBody(state),
                     showRefundRow = state.refundOutcomeIssued,
                     onDone = onDone,
                     supportUrl = state.supportUrl,
@@ -93,6 +99,7 @@ fun CancelRefundSheet(
             else ->
                 CancelForm(
                     state = state,
+                    onSelectChoice = onSelectChoice,
                     onSelectReason = onSelectReason,
                     onSetOther = onSetOther,
                     onSetNote = onSetNote,
@@ -107,6 +114,7 @@ fun CancelRefundSheet(
 @Composable
 private fun CancelForm(
     state: CancelSheetUiState,
+    onSelectChoice: (String) -> Unit,
     onSelectReason: (String) -> Unit,
     onSetOther: (String) -> Unit,
     onSetNote: (String) -> Unit,
@@ -142,6 +150,10 @@ private fun CancelForm(
             }
         }
 
+        if (state.choices.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.s4))
+            CancelChoices(state = state, onSelect = onSelectChoice)
+        }
         Spacer(Modifier.height(Spacing.s4))
         CancelReasonChips(state = state, onSelect = onSelectReason, onSetOther = onSetOther)
         Spacer(Modifier.height(Spacing.s3))
@@ -168,7 +180,7 @@ private fun CancelForm(
         if (!state.refundFailed) {
             state.errorMessage?.let {
                 Spacer(Modifier.height(Spacing.s3))
-                CancelInlineError(it)
+                CancelInlineError(it, supportUrl = state.errorSupportUrl)
             }
         }
 
@@ -177,6 +189,7 @@ private fun CancelForm(
             when {
                 state.submitting -> "Cancelling"
                 state.refundFailed -> "Retry refund"
+                state.chosen != null -> state.chosen?.label ?: "Cancel booking"
                 state.showRefund -> "Cancel & refund"
                 else -> "Cancel booking"
             }
@@ -188,9 +201,52 @@ private fun CancelForm(
             leadingIcon = icon,
             loading = state.submitting,
             onClick = onConfirm,
+            // A quote's visit waits for one of its two choices.
+            enabled = state.choices.isEmpty() || state.chosen != null,
             modifier = Modifier.testTag("cancelConfirm"),
         )
         Spacer(Modifier.height(Spacing.s4))
+    }
+}
+
+/** The server's two choices for a quote's visit: what each does under it, and why one that's off is off. */
+@Composable
+private fun CancelChoices(
+    state: CancelSheetUiState,
+    onSelect: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        state.choices.forEach { choice ->
+            val on = choice.key == state.selectedChoice
+            val open = choice.available != false
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radii.lg))
+                        .background(if (on) PantopusColors.errorBg else PantopusColors.appSurface)
+                        .border(1.dp, if (on) PantopusColors.errorLight else PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                        .clickable(enabled = open) { onSelect(choice.key) }
+                        .padding(Spacing.s3)
+                        .testTag("cancelChoice.${choice.key}"),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+            ) {
+                Text(
+                    text = choice.label.orEmpty(),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color =
+                        when {
+                            !open -> PantopusColors.appTextMuted
+                            on -> PantopusColors.error
+                            else -> PantopusColors.appText
+                        },
+                )
+                (if (open) choice.detail else choice.whyNot ?: choice.detail)?.takeIf { it.isNotBlank() }?.let {
+                    Text(text = it, fontSize = 12.sp, color = if (open) PantopusColors.appTextSecondary else PantopusColors.appTextMuted)
+                }
+            }
+        }
     }
 }
 
@@ -587,7 +643,10 @@ private fun alreadyCancelledBody(state: CancelSheetUiState): String =
     }
 
 @Composable
-private fun CancelInlineError(message: String) {
+private fun CancelInlineError(
+    message: String,
+    supportUrl: String? = null,
+) {
     Row(
         modifier =
             Modifier
@@ -605,11 +664,14 @@ private fun CancelInlineError(message: String) {
             size = 16.dp,
             tint = PantopusColors.error,
         )
-        Text(
+        SupportLinkedText(
             text = message,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            supportUrl = supportUrl,
+            style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
             color = PantopusColors.error,
         )
     }
 }
+
+private const val CHOICE_UNSCHEDULE = "unschedule"
+private const val CHOICE_CANCEL_JOB = "cancel_job"

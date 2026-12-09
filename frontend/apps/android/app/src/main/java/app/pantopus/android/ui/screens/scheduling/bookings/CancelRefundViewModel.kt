@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.bookings
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.scheduling.CancelChoiceDto
 import app.pantopus.android.data.api.models.scheduling.CancellationPaymentDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingError
@@ -54,7 +55,19 @@ data class CancelSheetUiState(
     val canRetryRefund: Boolean = false,
     /** What "Contact Pantopus support" in [moneyNote] opens. */
     val supportUrl: String? = null,
+    /**
+     * A quote's visit is never cancelled alone (decision 1, Dec 8): Cancel offers the server's two choices, and the one
+     * picked goes back as the cancel's `intent`.
+     */
+    val choices: List<CancelChoiceDto> = emptyList(),
+    val selectedChoice: String? = null,
+    /** What "Contact Pantopus support" in [errorMessage] opens. */
+    val errorSupportUrl: String? = null,
 ) {
+    /** The choice that was picked, once it went through. */
+    val chosen: CancelChoiceDto?
+        get() = choices.firstOrNull { it.key == selectedChoice }
+
     /** Per-preset policy explainer under the refund money rows (frames 2–4). Mirrors iOS. */
     val refundPolicyCopy: String
         get() =
@@ -108,6 +121,7 @@ class CancelRefundViewModel
             creditRedeemed: Boolean = false,
             alreadyCancelled: Boolean = false,
             refundIssued: Boolean = false,
+            choices: List<CancelChoiceDto> = emptyList(),
         ) {
             this.owner = owner
             val paid = hasPayment && flags.paidSchedulingEnabled
@@ -124,7 +138,14 @@ class CancelRefundViewModel
                     creditRedeemed = credit,
                     alreadyCancelled = alreadyCancelled,
                     refundOutcomeIssued = paid && refundIssued,
+                    choices = choices,
                 )
+        }
+
+        /** Picks one of a quote's visit's choices; one the server drew off can't be picked. */
+        fun selectChoice(key: String) {
+            if (_state.value?.choices?.firstOrNull { it.key == key }?.available == false) return
+            _state.update { it?.copy(selectedChoice = key, errorMessage = null, errorSupportUrl = null) }
         }
 
         /**
@@ -169,10 +190,11 @@ class CancelRefundViewModel
 
         fun confirm() {
             val current = _state.value ?: return
-            _state.update { it?.copy(submitting = true, errorMessage = null) }
+            if (current.choices.isNotEmpty() && current.chosen == null) return
+            _state.update { it?.copy(submitting = true, errorMessage = null, errorSupportUrl = null) }
             val reason = composeReason(current)
             viewModelScope.launch {
-                when (val r = repo.cancelBooking(owner, bookingId, reason)) {
+                when (val r = repo.cancelBooking(owner, bookingId, reason, current.selectedChoice)) {
                     is NetworkResult.Success -> {
                         // Only the server knows what became of the money: a refund can still be on its way.
                         val money = r.data.booking.cancellationPayment
@@ -277,9 +299,12 @@ class CancelRefundViewModel
                             }
                         else ->
                             _state.update {
+                                // A quote's visit: the server says why, as it says it (a refund on its way, paid in full…).
+                                val ours = it?.choices.isNullOrEmpty()
                                 it?.copy(
                                     submitting = false,
-                                    errorMessage = "Couldn't cancel — try again.",
+                                    errorMessage = if (ours) "Couldn't cancel — try again." else decoded.message,
+                                    errorSupportUrl = decoded.supportUrl.takeUnless { ours },
                                 )
                             }
                     }

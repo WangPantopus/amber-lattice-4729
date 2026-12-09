@@ -46,7 +46,7 @@ sealed class SchedulingError {
     data object NotAvailable501 : SchedulingError()
 
     /** Anything else — carries the server code/message for display. */
-    data class Generic(val code: String?, val message: String) : SchedulingError()
+    data class Generic(val code: String?, val message: String, val supportUrl: String? = null) : SchedulingError()
 }
 
 /**
@@ -108,7 +108,7 @@ class SchedulingErrorDecoder
                 code == CODE_CONFLICT && (envelope.alternatives != null || errorCode in SLOT_CODES) ->
                     SchedulingError.Conflict(errorCode ?: SLOT_TAKEN, envelope.alternatives.orEmpty())
                 else ->
-                    SchedulingError.Generic(errorCode, envelope.message ?: errorCode ?: "Something went wrong.")
+                    SchedulingError.Generic(errorCode, envelope.message ?: errorCode ?: "Something went wrong.", envelope.supportUrl)
             }
         }
 
