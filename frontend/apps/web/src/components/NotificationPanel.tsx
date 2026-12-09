@@ -11,6 +11,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { isHiddenOnWeb, resolveWebNotificationPath } from '@/lib/notificationRoutes';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
 import type { Notification } from '@pantopus/types';
+import NoticeCancelJob from '@/components/quotes/NoticeCancelJob';
 import { NOTIFICATION_PANEL_CLASS, type NotificationBellMode } from './notificationPanelFrame';
 
 /**
@@ -301,6 +302,7 @@ export default function NotificationPanel({
                         <p className="text-xs text-app-muted mt-0.5 line-clamp-2">{notif.body}</p>
                       )}
                       <p className="text-[10px] text-app-muted mt-1">{timeAgo(notif.created_at)}</p>
+                      <NoticeCancelJob notif={notif} className="mt-2" />
                     </div>
 
                     {/* Delete on hover */}

@@ -3,6 +3,7 @@
 import React from 'react';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
 import type { Notification } from '@pantopus/types';
+import NoticeCancelJob from '@/components/quotes/NoticeCancelJob';
 
 interface NotificationRowProps {
   notif: Notification;
@@ -19,12 +20,13 @@ function NotificationRow({ notif, isSelected, onClick, onDelete, deleting = fals
         !notif.is_read ? 'bg-blue-50/40' : ''
       } ${isSelected ? 'ring-2 ring-inset ring-blue-400' : ''}`}
     >
+      <div className="min-w-0 flex-1">
       {/* The row's own action. The delete button below is its sibling, not inside it: a button's content is
           flattened for screen readers, so a button inside a button can't be reached. */}
       <button
         type="button"
         onClick={() => onClick(notif)}
-        className="flex min-w-0 flex-1 gap-3 text-left cursor-pointer"
+        className="flex w-full min-w-0 gap-3 text-left cursor-pointer"
       >
         {/* Icon */}
         <span className="block text-xl flex-shrink-0 mt-0.5">{notif.icon || '🔔'}</span>
@@ -49,6 +51,9 @@ function NotificationRow({ notif, isSelected, onClick, onDelete, deleting = fals
           <span className="block text-[10px] text-app-text-muted mt-1">{timeAgo(notif.created_at)}</span>
         </span>
       </button>
+      {/* A notice that offers it: Cancel job & get refund, under the words (beside the row's own button). */}
+      <NoticeCancelJob notif={notif} className="mt-2 pl-8" />
+      </div>
 
       {/* Delete on hover */}
       <button
