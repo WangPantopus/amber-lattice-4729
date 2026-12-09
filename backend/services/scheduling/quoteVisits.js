@@ -18,7 +18,11 @@ const { ensurePage, uniqueViolation } = require('./bookingPages');
 const { MODE_OF_WHERE, whereChoices } = require('./bookingPlace');
 const { BOOKINGS_PERMISSION, ownerColumns, schedulingOn } = require('./schedulingShared');
 
+const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
+
 const DEFAULT_MINUTES = 60;
+/** The booking that is this quote's visit: one id for a quote, whoever books it and however often. */
+const visitIdOf = (quoteId) => uuidFrom(`quote-visit:${quoteId}`);
 // Every booking books something: a visit whose quote named no bookable service books this, which nobody else can.
 const VISIT_SLUG = 'quoted-visit';
 const isVisitType = (eventType) => eventType.slug === VISIT_SLUG && eventType.visibility === 'secret';
@@ -69,7 +73,8 @@ async function tellTeamItIsTaken(quote) {
       businessTimeZone(quote.business_user_id), payerShortName(quote.customer_user_id),
       getTeamMembersWithPermissions(quote.business_user_id, [BOOKINGS_PERMISSION]),
     ]);
-    const when = DateTime.fromISO(quote.start_at, { zone }).toFormat("ccc, LLL d 'at' h:mm a");
+    // In the zone the quote's card shows its time in: a business that hasn't said where it is reads 'UTC' above.
+    const when = DateTime.fromISO(quote.start_at, { zone: zone === 'UTC' ? FALLBACK_TIME_ZONE : zone }).toFormat("ccc, LLL d 'at' h:mm a");
     const { createNotification } = require('../notificationService');
     await Promise.all(people.map((userId) => createNotification({
       userId,
@@ -117,7 +122,7 @@ async function bookQuoteVisit(quote) {
     if (!schedulingOn()) return { booked: false, reason: 'off' };
     const startMs = Date.parse(quote.start_at || '');
     if (!Number.isFinite(startMs)) return { booked: false, reason: 'no_time' };
-    const id = uuidFrom(`quote-visit:${quote.id}`);
+    const id = visitIdOf(quote.id);
     const already = async () => {
       const { data, error } = await supabaseAdmin.from('Booking').select('status').eq('id', id).maybeSingle();
       if (error) throw error;
@@ -172,4 +177,4 @@ async function bookQuoteVisit(quote) {
   }
 }
 
-module.exports = { bookQuoteVisit, isVisitType };
+module.exports = { bookQuoteVisit, isVisitType, visitIdOf };

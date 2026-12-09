@@ -1439,12 +1439,12 @@ class StripeService {
    *   - captured: it is recorded now (capturePayment reads Stripe first and records what it finds);
    *   - the hold is still there and the payment has stood untouched for `takeoverAfterMs`: it is captured again, under
    *     the same Stripe key, so two attempts are one capture. `beforeCapture`, when given, runs first; when it answers
-   *     false the hold is left as it is;
+   *     false the hold is left as it is. With `release` (what it pays for was called off) the hold is let go instead;
    *   - the hold is gone (cancelled, or lapsed after seven days): the payment is marked cancelled, so what it was for
    *     can be paid again.
    * Answers the payment's status now. Throws when Stripe or the database can't be read, or a capture failed again.
    */
-  async resumeStalledCapture(paymentId, { takeoverAfterMs = 2 * 60 * 1000, beforeCapture = null } = {}) {
+  async resumeStalledCapture(paymentId, { takeoverAfterMs = 2 * 60 * 1000, beforeCapture = null, release = false } = {}) {
     const payment = await this._readPayment(paymentId);
     if (payment.payment_status !== PAYMENT_STATES.CAPTURE_PENDING || payment.gig_id || !payment.stripe_payment_intent_id) {
       return payment.payment_status;
@@ -1465,6 +1465,13 @@ class StripeService {
     } else if (intent.status === 'requires_capture') {
       const quietForMs = Date.now() - Date.parse(payment.updated_at);
       if (!(quietForMs >= takeoverAfterMs)) return payment.payment_status;
+      if (release) {
+        // A capture that lands first makes this fail, and the next call records it.
+        logger.warn('Stalled capture let go', { paymentId });
+        await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-cancel:${payment.id}:${intent.id}` });
+        await unlessMovedOn(() => transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED));
+        return (await this._readPayment(paymentId)).payment_status;
+      }
       if (beforeCapture && (await beforeCapture()) === false) return payment.payment_status;
       logger.warn('Capture taken up again', { paymentId, captureAttempts: payment.capture_attempts || 0 });
       await unlessMovedOn(() => this.capturePayment(paymentId));

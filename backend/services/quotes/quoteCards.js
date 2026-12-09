@@ -43,12 +43,16 @@ async function readRows(quoteIds, actorUserId) {
 async function followVisits(rows) {
   const booked = rows.filter((row) => row.quote.booking_id);
   if (booked.length === 0) return;
-  const { data, error } = await supabaseAdmin.from('Booking').select('id, start_at, status').in('id', booked.map((row) => row.quote.booking_id));
-  if (error) {
-    logger.warn('quoteCards.visits_unread', { error: error.message });
-    return;
+  const visits = new Map();
+  // A hundred at a time, as their quotes are read: the ids go in the request's address.
+  for (let i = 0; i < booked.length; i += 100) {
+    const { data, error } = await supabaseAdmin.from('Booking').select('id, start_at, status').in('id', booked.slice(i, i + 100).map((row) => row.quote.booking_id));
+    if (error) {
+      logger.warn('quoteCards.visits_unread', { error: error.message });
+      return;
+    }
+    for (const visit of data) visits.set(visit.id, visit);
   }
-  const visits = new Map(data.map((visit) => [visit.id, visit]));
   for (const { quote } of booked) {
     const visit = visits.get(quote.booking_id);
     if (!visit) continue;
@@ -132,7 +136,8 @@ function wordsFor(row, role, state, zone) {
   // Taken back before it was accepted, or the job called off after.
   if (state === 'withdrawn') return { label: quote.accepted_at ? 'Cancelled' : 'Withdrawn', detail: null };
   if (state === 'declined') return { label: 'Declined', detail: role === 'business' ? quote.decline_reason || null : null };
-  if (state === 'done') return { label: row.balance?.paid_at || row.deposit?.paid_at ? 'Paid' : 'Done', detail: null };
+  // "Paid" while the business holds money for it: a payment given back in full leaves its invoice void.
+  if (state === 'done') return { label: row.balance?.status === 'paid' || row.deposit?.status === 'paid' ? 'Paid' : 'Done', detail: null };
   if (state !== 'accepted') return { label: 'Quote', detail: null };
   const deposit = depositStateOf(row, state);
   if (balanceStateOf(row, state) === 'billed') {

@@ -10,6 +10,8 @@ const logger = require('../../utils/logger');
 const { money } = require('../businessMoney/shared');
 
 const TEAM = ['quotes.manage'];
+// Who runs the business's bookings: the permission scheduling asks of them.
+const BOOKINGS = 'bookings.manage';
 // The conversation; or, once it is gone, where conversations are.
 const customerLink = (quote) => (quote.room_id ? `/chat/${quote.room_id}` : '/app/chat');
 const teamLink = (quote) => (quote.room_id ? `/app/businesses/${quote.business_user_id}/chat/${quote.room_id}` : `/app/businesses/${quote.business_user_id}/dashboard`);
@@ -105,4 +107,25 @@ async function quoteDeclined(quote) {
   });
 }
 
-module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined };
+/**
+ * An accepted quote's visit isn't on the calendar and nothing took its time: it couldn't be put there (`unavailable`), or
+ * the time had passed when the quote was accepted (`past`). The people who run the business's bookings hear, once.
+ */
+async function visitNotBooked(quote, reason) {
+  const { DateTime } = require('luxon');
+  const { businessTimeZone } = require('../businessMoney/shared');
+  // The zone the quote's card shows its time in: a business that hasn't said where it is reads 'UTC' here.
+  const known = await businessTimeZone(quote.business_user_id);
+  const zone = require('./quoteCards').zoneOf({ time_zone: known === 'UTC' ? null : known });
+  const when = DateTime.fromISO(quote.start_at, { zone }).setLocale('en-US').toFormat("ccc, LLL d 'at' h:mm a").replace(/[  ]/g, ' ');
+  const name = await customerName(quote);
+  await tellTeam(quote, {
+    type: 'quote_visit_not_booked',
+    title: reason === 'past' ? `Pick another time with ${name}` : `Add ${name}'s visit to your calendar`,
+    body: reason === 'past' ? `They accepted your quote, but ${when} had already passed.`
+      : `They accepted your quote for ${when}, but it couldn't be put on your calendar.`,
+    permissions: [BOOKINGS],
+  });
+}
+
+module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked };
