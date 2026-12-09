@@ -50,7 +50,10 @@ export function useBusinessQuoteCard(quoteId: string, embedded: Card | null, ver
     if (before && before.version === version && before.embedded === embedded) return;
     seen.set(quoteId, { version, embedded });
     if (!before) return;
-    if (embedded && embedded !== before.embedded) queryClient.setQueryData(quoteCardKey(quoteId), embedded);
+    // A page of messages read again hands over a new copy of the card it already brought: that says nothing new, and
+    // must not undo what an Accept or a Withdraw answered while the page was on its way.
+    const news = Boolean(embedded) && embedded !== before.embedded && JSON.stringify(embedded) !== JSON.stringify(before.embedded);
+    if (news) queryClient.setQueryData(quoteCardKey(quoteId), embedded);
     else if (version !== before.version) void queryClient.invalidateQueries({ queryKey: quoteCardKey(quoteId) });
   }, [quoteId, embedded, version, queryClient]);
 

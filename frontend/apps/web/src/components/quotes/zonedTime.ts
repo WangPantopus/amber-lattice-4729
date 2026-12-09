@@ -23,10 +23,15 @@ export function zonedIso(date: string, time: string, timeZone?: string | null): 
   const wanted = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(clock[1]), Number(clock[2]));
   // The zone's offset at the first guess, then at the corrected instant (they differ only around a clock change).
   let at = wanted;
-  for (let i = 0; i < 2; i += 1) {
+  const off = () => {
     const shown = wallTime(new Date(at), timeZone);
-    at += wanted - Date.parse(`${shown.date}T${shown.time}:00Z`);
-  }
+    return wanted - Date.parse(`${shown.date}T${shown.time}:00Z`);
+  };
+  for (let i = 0; i < 2; i += 1) at += off();
+  // A time the clocks skip that day (2:30 on the morning they go forward) is no time there: it is read as the clock
+  // would show it an hour on (3:30), in every zone, and never as the hour before.
+  const skipped = off();
+  if (skipped > 0) at += skipped;
   return Number.isFinite(at) ? new Date(at).toISOString() : null;
 }
 

@@ -13,6 +13,8 @@ import { refreshReviews } from './useReviewOpening';
 
 const MAX_PHOTOS = 5;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+// The pictures the server takes (its upload refuses the rest, an SVG among them, after the review is posted).
+const PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/heic', 'image/heif']);
 const GONE = new Set(['OWN_BUSINESS', 'REVIEW_NOT_FOUND', 'REVIEW_NOT_ALLOWED']);
 
 type Posted = Awaited<ReturnType<typeof api.businessReviews.postReview>>;
@@ -43,7 +45,12 @@ export default function ReviewSheet({ businessId, opening, stars = 0, onClose, o
   useEffect(() => () => photosRef.current.forEach((photo) => URL.revokeObjectURL(photo.url)), []);
 
   // The offers and the lists are read again only on the way out: whatever opened this sheet may draw it from them.
+  // Leaving the page with the review posted and the sheet still up (its photos didn't go) is a way out too, or the
+  // offer kept from before would still be drawn for a review that is already posted.
+  const unread = useRef(false);
+  useEffect(() => () => { if (unread.current) refreshReviews(queryClient, businessId); }, [queryClient, businessId]);
   const finish = (result: Posted, photosSent: boolean) => {
+    unread.current = false;
     refreshReviews(queryClient, businessId);
     onPosted?.(result);
     toast.success(photosSent ? 'Thanks for your review.' : 'Your review is posted, without its photos.');
@@ -59,6 +66,7 @@ export default function ReviewSheet({ businessId, opening, stars = 0, onClose, o
       try {
         result = await api.businessReviews.postReview(opening, { rating, ...(comment.trim() ? { comment: comment.trim() } : {}) });
         setPosted(result);
+        unread.current = true;
       } catch (error) {
         const refused = apiError(error);
         // Not (or no longer) theirs to review: the offer goes away, with the server's reason. Anything else keeps the words.
@@ -95,7 +103,7 @@ export default function ReviewSheet({ businessId, opening, stars = 0, onClose, o
   };
 
   const addPhotos = (picked: File[]) => {
-    const fine = picked.filter((file) => file.type.startsWith('image/') && file.size > 0 && file.size <= MAX_PHOTO_BYTES);
+    const fine = picked.filter((file) => PHOTO_TYPES.has(file.type) && file.size > 0 && file.size <= MAX_PHOTO_BYTES);
     const taken = fine.slice(0, Math.max(0, MAX_PHOTOS - photos.length));
     const refused = picked.length - fine.length;
     const over = fine.length - taken.length;

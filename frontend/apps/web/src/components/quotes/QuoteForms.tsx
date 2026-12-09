@@ -31,11 +31,16 @@ export default function QuoteForms({ dialog, ...rest }: FormProps & { dialog: Qu
   return <ChangeQuote card={dialog.card} {...rest} />;
 }
 
+// As many lines as the server takes on a quote, and as many more on its final bill.
+const MAX_LINES = 20;
 const SEND = 'h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50';
 
 // ── The quote ─────────────────────────────────────────────────────────────
 
-/** A line filled in from one of the business's services remembers which, for as long as the line is there. */
+/**
+ * A line filled in from one of the business's services remembers which, for as long as the line is there. The lines of
+ * a quote being changed all remember its service (they don't say which of them it was): it stays while one of them does.
+ */
 type QuoteLine = LineDraft & { serviceId?: string };
 
 interface Draft {
@@ -47,15 +52,13 @@ interface Draft {
   note: string | null;
   goodUntil: string | null;
   tax: string | null;
-  /** The service of the quote being changed (its lines don't say which of them it was). */
-  serviceId: string | null;
 }
 
 // Refusals that nothing typed in the form can fix: Send stays off. The team's role can change back; the others can't.
 const ROLE_REFUSALS = new Set(['not_allowed', 'not_your_business']);
 const FINAL_REFUSALS = new Set(['UNABLE_TO_QUOTE', 'NOT_PUBLISHED', ...ROLE_REFUSALS]);
 
-const newDraft = (): Draft => ({ lines: [emptyLine()], deposit: null, when: null, note: null, goodUntil: null, tax: null, serviceId: null });
+const newDraft = (): Draft => ({ lines: [emptyLine()], deposit: null, when: null, note: null, goodUntil: null, tax: null });
 
 // What was typed for a customer and not sent yet: closing the form (or a stray tap beside it) loses nothing. It is kept
 // in memory with this session's query client, which every sign-out or change of account throws away (QueryProvider).
@@ -70,6 +73,9 @@ function keptDrafts(queryClient: QueryClient): Map<string, KeptDraft> {
   keptBySession.set(queryClient, drafts);
   return drafts;
 }
+
+// A line emptied out is a new line: what is typed into it next isn't the service it held.
+const withoutServiceWhenBlank = (line: QuoteLine): QuoteLine => (line.serviceId && isBlank(line) ? { ...line, serviceId: undefined } : line);
 
 const DURATIONS = [30, 60, 90, 120, 180, 240, 300, 360, 480];
 function durationText(minutes: number): string {
@@ -89,16 +95,16 @@ function ChangeQuote({ card, ...rest }: FormProps & { card: businessQuotes.Busin
     // A quote never outlasts its time, so the last day of one with a time may be only that time's own day, which
     // nobody chose: it isn't carried over, or a job moved later would keep the old day as its quote's last.
     const endsWithItsTime = Boolean(data.card.start_at) && Date.parse(data.card.expires_at) >= Date.parse(data.card.start_at as string);
+    const serviceId = data.change?.catalog_item_id || undefined;
     return {
       // The title is the first line's words (the server keeps the first 120 characters) unless someone gave it others.
       title: data.card.title && data.card.title !== data.lines[0]?.description.slice(0, 120) ? data.card.title : undefined,
-      lines: data.lines.map((line) => ({ description: line.description, amount: dollarsText(line.amount_cents), quantity: String(line.quantity) })),
+      lines: data.lines.map((line) => ({ description: line.description, amount: dollarsText(line.amount_cents), quantity: String(line.quantity), serviceId })),
       deposit: data.card.deposit_cents > 0 ? dollarsText(data.card.deposit_cents) : null,
       when: start ? { ...start, minutes: data.card.duration_min ? String(data.card.duration_min) : '' } : null,
       note: data.note || null,
       goodUntil: endsWithItsTime ? null : data.change?.expires_at ?? null,
       tax: data.tax_cents > 0 ? dollarsText(data.tax_cents) : null,
-      serviceId: data.change?.catalog_item_id ?? null,
     };
   }, [detail.data]);
   // Read once: a refetch behind the form must not undo what is being typed.
@@ -241,8 +247,8 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
     }
     // A day: the quote lasts to the end of it where the business is.
     if (draft.goodUntil !== null && draft.goodUntil < dateFromToday(0, where)) return fail('goodUntil', 'Pick a day from today on, or remove it.');
-    // The service of the first line that still has one; a changed quote keeps the one it had.
-    const serviceId = draft.lines.find((line) => !isBlank(line) && line.serviceId)?.serviceId || draft.serviceId;
+    // The service of the first line that still has one.
+    const serviceId = draft.lines.find((line) => !isBlank(line) && line.serviceId)?.serviceId;
     const body = {
       customer_user_id: customer.id,
       line_items: checked.lines,
@@ -279,7 +285,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
       }
       // A service since deleted has no field to take it out of: the next send goes without it.
       if (refused.field === 'catalog_item_id') {
-        setDraft((now) => ({ ...now, serviceId: null, lines: now.lines.map((line) => ({ ...line, serviceId: undefined })) }));
+        setDraft((now) => ({ ...now, lines: now.lines.map((line) => ({ ...line, serviceId: undefined })) }));
       }
       // Set up payouts is said in its own block, under the deposit (with or without a preview to hand).
       if (refused.code === 'PAYOUTS_NOT_READY') setPayoutsRefused(true);
@@ -317,7 +323,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
         )}
 
         <div className="[&>*:last-child]:mb-0">
-          <LineItemRows lines={draft.lines} onChange={(lines) => patch({ lines })} idPrefix="quote" inputClassName={FIELD} quantity="several"
+          <LineItemRows lines={draft.lines} onChange={(lines) => patch({ lines: lines.map(withoutServiceWhenBlank) })} idPrefix="quote" inputClassName={FIELD} quantity="several"
             labels={{ what: 'What’s it for?', price: 'Price', quantity: 'Qty' }} placeholder={draft.lines.length > 1 ? 'What' : 'Deep clean'} badField={problem?.field} />
         </div>
 
@@ -367,7 +373,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
         )}
 
         <div className="flex flex-wrap gap-2">
-          {draft.lines.length < 20 && <AddChip label="Add a line" testId="quote-add-line" onClick={() => openField(`line-${draft.lines.length}-what`, { lines: [...draft.lines, emptyLine()] })} />}
+          {draft.lines.length < MAX_LINES && <AddChip label="Add a line" testId="quote-add-line" onClick={() => openField(`line-${draft.lines.length}-what`, { lines: [...draft.lines, emptyLine()] })} />}
           {draft.deposit === null && <AddChip label="Deposit" testId="quote-add-deposit" onClick={() => openField('deposit', { deposit: '' })} />}
           {draft.when === null && <AddChip label="When" testId="quote-add-when" onClick={() => openField('when', { when: { date: '', time: '09:00', minutes: '' } })} />}
           {draft.note === null && <AddChip label="Note" testId="quote-add-note" onClick={() => openField('note', { note: '' })} />}
@@ -522,7 +528,7 @@ function FinalBill({ card, onClose, onSent }: FormProps & { card: businessQuotes
               </OptionalField>
             )}
             <div className="flex flex-wrap gap-2">
-              <AddChip label="Add a line" onClick={() => { setExtra([...extra, emptyLine()]); setJustOpened(`line-${extra.length}-what`); }} />
+              {extra.length < MAX_LINES && <AddChip label="Add a line" onClick={() => { setExtra([...extra, emptyLine()]); setJustOpened(`line-${extra.length}-what`); }} />}
               {tax === null && bill.tips_available && <AddChip label="Sales tax" onClick={() => { setTax(bill.tax_cents > 0 ? dollarsText(bill.tax_cents) : ''); setJustOpened('tax'); }} />}
               {dueDate === null && <AddChip label="Due date" onClick={() => { setDueDate(''); setJustOpened('due'); }} />}
             </div>
