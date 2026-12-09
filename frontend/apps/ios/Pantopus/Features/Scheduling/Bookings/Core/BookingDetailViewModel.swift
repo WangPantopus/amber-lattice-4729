@@ -33,6 +33,10 @@ final class BookingDetailViewModel {
     var chat: BookingChat?
     private var isOpeningChat = false
     private var teamName: String?
+    /// Whose name `teamName` is.
+    private var teamNameHost: String?
+    /// The team was asked for the name of whoever has this booking, whatever came back.
+    private var teamWasRead = false
     private var mayWrite = false
     private var generation = 0
 
@@ -168,7 +172,8 @@ final class BookingDetailViewModel {
         var items: [BookingRowAction] = []
         let status = SchedulingPillStatus(backend: booking.status)
         let isOn = status == .confirmed || status == .active
-        if isOn, canReassign, may(\.reassign) {
+        // The server says for a business's booking, a request included; a home's while it is on.
+        if canReassign, detail?.actions.map(\.reassign) ?? isOn {
             items.append(BookingRowAction(title: "Reassign", icon: .userRound) { [weak self] in
                 self?.presentReassign()
             })
@@ -404,9 +409,13 @@ extension BookingDetailViewModel {
         booking?.ownerType == "business" ? booking?.ownerId : nil
     }
 
-    /// Who the booking is assigned to. At a business that is a name from its team, or nobody.
+    /// Who the booking is assigned to. At a business that is a name from its team; nobody while the team is being
+    /// read, and "Team member" when the team can't be read or doesn't name them.
     var assignedName: String? {
-        businessId == nil ? "Team member" : teamName
+        guard businessId != nil else { return "Team member" }
+        // Given to someone else since: the name read before isn't theirs.
+        guard teamNameHost == booking?.hostUserId else { return nil }
+        return teamName ?? (teamWasRead ? "Team member" : nil)
     }
 
     func readAssigned() async {
@@ -414,6 +423,8 @@ extension BookingDetailViewModel {
         let team = await AssignmentLoader.members(businessId: businessId, client: .shared)
         guard booking?.hostUserId == host, !Task.isCancelled else { return }
         teamName = team.first { $0.id == host }?.name
+        teamNameHost = host
+        teamWasRead = true
     }
 }
 

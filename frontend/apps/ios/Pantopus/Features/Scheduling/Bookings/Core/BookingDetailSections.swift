@@ -92,11 +92,10 @@ extension BookingDetailView {
         }
     }
 
-    /// The number they booked with: a tap calls it.
+    /// The number they booked with: a tap calls it. One that can't be dialled as it is written is only shown.
     @ViewBuilder
     private func phoneLink(_ phone: String) -> some View {
-        let digits = phone.filter { $0.isASCII && ($0.isNumber || $0 == "+") }
-        if let url = URL(string: "tel:\(digits)"), !digits.isEmpty {
+        if let number = BookingPhone.dialled(phone), let url = URL(string: "tel:\(number)") {
             Link(destination: url) {
                 Text(phone)
                     .scaledFont(13, weight: .semibold)
@@ -106,6 +105,11 @@ extension BookingDetailView {
             }
             .accessibilityLabel("Call \(phone)")
             .accessibilityIdentifier("scheduling.bookingDetail.phone")
+        } else {
+            Text(phone)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.Color.appTextMuted)
+                .lineLimit(1)
         }
     }
 
@@ -319,5 +323,26 @@ extension BookingDetailView {
         case "phone", "phone_call": .phone
         default: .calendar
         }
+    }
+}
+
+/// The number a booking's phone dials.
+enum BookingPhone {
+    /// Its digits, with a "+" only in front. What follows "ext" or "x" is an extension, which isn't dialled. Nil for
+    /// one that can't be dialled as it is written: letters in it, a "+" inside it, no digits.
+    static func dialled(_ phone: String) -> String? {
+        var head = phone.lowercased()
+        if let letter = head.firstIndex(where: \.isLetter) {
+            let rest = head[letter...]
+            let word = rest.prefix(while: \.isLetter)
+            guard ["x", "ext", "extension"].contains(String(word)),
+                  !rest.dropFirst(word.count).contains(where: \.isLetter) else { return nil }
+            head = String(head[..<letter])
+        }
+        if let mark = head.firstIndex(where: { "#,;".contains($0) }) { head = String(head[..<mark]) }
+        let kept = head.filter { $0.isASCII && ($0.isNumber || $0 == "+") }
+        let digits = kept.filter { $0 != "+" }
+        guard !digits.isEmpty, kept == digits || kept == "+" + digits else { return nil }
+        return kept
     }
 }

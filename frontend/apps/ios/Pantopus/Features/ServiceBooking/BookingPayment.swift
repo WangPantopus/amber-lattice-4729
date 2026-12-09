@@ -67,6 +67,11 @@ struct BookingPayment {
         }
     }
 
+    /// After the card went through: has the server ask Stripe again. What it then says is read from the booking.
+    func askAgain() async {
+        _ = await confirm()
+    }
+
     private static let notStarted = "Couldn't start your payment. Try again."
 
     private static func refusal(_ error: SchedulingError) -> Outcome {

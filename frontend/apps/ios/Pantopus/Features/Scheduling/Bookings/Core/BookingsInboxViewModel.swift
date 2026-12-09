@@ -49,16 +49,21 @@ final class BookingsInboxViewModel {
     /// At a business: this person may change its bookings (its owner, or `bookings.manage`). Nothing is offered before
     /// that is known.
     private var mayManage = false
+    /// The server has said what this person may do. Until it has, each read of the list asks again.
+    private var accessIsKnown = false
 
     /// Approve, Decline, Reschedule and Cancel are offered.
     var canManage: Bool {
         owner.businessIdValue == nil || mayManage
     }
 
-    func readAccess() async {
-        guard let id = owner.businessIdValue else { return }
+    /// `again`: asked even when it is known, for someone whose role changed while the list was open.
+    func readAccess(again: Bool = false) async {
+        guard again || !accessIsKnown, let id = owner.businessIdValue else { return }
         let access = await NavigationDrawerAccess.read(for: .business(id: id, title: "", subtitle: ""))
-        if let access { mayManage = access.business("bookings.manage") }
+        guard let access else { return }
+        mayManage = access.business("bookings.manage")
+        accessIsKnown = true
     }
 
     var accent: Color {
@@ -125,6 +130,7 @@ final class BookingsInboxViewModel {
     }
 
     func refresh() async {
+        await readAccess(again: true)
         await loadSummary()
         await fetch()
     }
@@ -132,6 +138,7 @@ final class BookingsInboxViewModel {
     /// Back from a booking that may have been changed: what is on screen stays while it reads, and when it can't.
     func reread() async {
         guard phase == .ready else { return }
+        await readAccess()
         await loadSummary()
         guard phase == .ready else { return }
         await fetch(quietly: true)

@@ -42,9 +42,12 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
     public var whereText: String?
     /// What was paid and what is left, for a business's booking.
     public var money: BookingMoneyDTO?
+    /// In the answer to a cancel: how giving its money back stands.
+    public var cancellation: BookingCancellationDTO?
 
     enum CodingKeys: String, CodingKey {
         case id
+        case cancellation = "cancellation_payment"
         case serviceName = "service_name"
         case withName = "with_name"
         case whereText = "where_text"

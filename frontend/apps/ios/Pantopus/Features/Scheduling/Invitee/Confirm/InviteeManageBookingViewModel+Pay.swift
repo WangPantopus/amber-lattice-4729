@@ -24,8 +24,13 @@ extension InviteeManageBookingViewModel {
         payError = nil
         paysAgain = false
         defer { isPaying = false }
-        switch await BookingPayment(manageToken: token, client: client).finish() {
-        case .paid, .left:
+        let payment = BookingPayment(manageToken: token, client: client)
+        switch await payment.finish() {
+        case .paid:
+            await reread()
+            await waitUntilHeard(payment)
+            return
+        case .left:
             break
         case let .declined(message), let .closed(message), let .refused(message):
             payError = message
@@ -34,6 +39,21 @@ extension InviteeManageBookingViewModel {
             paysAgain = true
         }
         await reread()
+    }
+
+    /// The card went through and the booking still reads unpaid: the server is asked again 2, 5 and 10 seconds later,
+    /// with Pay still busy. After that it says so; trying again only asks, and charges nothing twice.
+    private func waitUntilHeard(_ payment: BookingPayment) async {
+        for pause in [2, 3, 5] {
+            guard response?.money?.payNow != nil else { return }
+            try? await Task.sleep(for: .seconds(pause))
+            guard !Task.isCancelled else { return }
+            await payment.askAgain()
+            await reread()
+        }
+        guard response?.money?.payNow != nil else { return }
+        payError = "We haven't heard that your payment went through yet. Try again in a moment."
+        paysAgain = true
     }
 }
 

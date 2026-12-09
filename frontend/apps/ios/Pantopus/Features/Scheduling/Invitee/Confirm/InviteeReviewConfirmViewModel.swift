@@ -125,10 +125,10 @@ final class InviteeReviewConfirmViewModel {
     /// The row above the total (the JSX `TotalsBox` rows): the service, and what it costs.
     var priceRow: (label: String, amount: String)? {
         guard let event = eventType else { return nil }
-        return (
-            "\(event.name) · \(EdgeFormat.duration(event.bookingDuration))",
-            ConfirmFormat.money(cents: event.priceCents ?? 0, currency: event.currency)
-        )
+        // A business's service: the server's words for the price, like every other amount of it here.
+        let price = (isBusiness ? event.priceText : nil)
+            ?? ConfirmFormat.money(cents: event.priceCents ?? 0, currency: event.currency)
+        return ("\(event.name) · \(EdgeFormat.duration(event.bookingDuration))", price)
     }
 
     var summary: BookingSummary {

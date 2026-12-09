@@ -211,7 +211,7 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
     /// Where the bill is paid: the invoice in the app, or a payment link in the browser. Nil when nothing waits.
     public var payPlace: URL? {
         if let bill = billToPay { return URL(string: "pantopus://invoices/\(bill)") }
-        return payUrl.flatMap(URL.init(string:)).flatMap { $0.scheme?.hasPrefix("http") == true ? $0 : nil }
+        return payUrl.flatMap(URL.init(string:)).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
     }
 }
 
@@ -319,18 +319,21 @@ public struct BookingPayResponse: Decodable, Sendable, Hashable {
 
 /// What a cancelled booking gives its customer back.
 public struct BookingCancellationDTO: Decodable, Sendable, Hashable {
-    /// "Your booking is cancelled. We sent $60.00 back to your card…"
+    /// `succeeded` | `pending` (still on its way) | `not_required` | `needs_review` | `unavailable` (not known now).
+    public let status: String?
+    /// "Your booking is cancelled. We sent $60.00 back to your card…": written for the customer.
     public let message: String?
     /// Still on its way: cancelling again tries again.
     public let canRetry: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case message
+        case status, message
         case canRetry = "can_retry"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try? decoder.container(keyedBy: CodingKeys.self)
+        status = c?.lenient(String.self, forKey: .status)
         message = c?.lenient(String.self, forKey: .message)
         canRetry = c?.lenient(Bool.self, forKey: .canRetry) ?? false
     }
