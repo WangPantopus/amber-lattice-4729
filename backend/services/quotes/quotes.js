@@ -479,9 +479,15 @@ async function paidError(quoteId) {
  * finance.manage.
  */
 async function withdraw({ businessId, businessName, quoteId, actorId, expectedState = 'sent' }) {
-  const row = await readRow(quoteId, actorId);
+  let row = await readRow(quoteId, actorId);
   if (!row || !same(row.quote.business_user_id, businessId)) throw notFound();
   if (row.balance && row.quote.status === 'accepted' && !row.can_bill) throw fail(403, 'not_allowed', "Your role on this business's team doesn't allow that.");
+  if (expectedState === 'accepted') {
+    // Calling off a job its customer paid a deposit for gives the deposit back first, all of it: a business never keeps
+    // one for a job it called off. A refund that hasn't gone through leaves the job on, and asking again finishes it.
+    row = await caughtUp(row, actorId);
+    if (row.quote.status === 'accepted') await refundDeposit(row, { actorId, side: 'business' });
+  }
   // Asked again under the quote's lock ('accepted_unbilled'): a bill sent since this was read refuses it too.
   const from = expectedState !== 'accepted' ? 'sent' : row.can_bill ? 'accepted' : 'accepted_unbilled';
   const done = await close(row.quote, 'withdrawn', { side: 'business', from });
@@ -490,6 +496,74 @@ async function withdraw({ businessId, businessName, quoteId, actorId, expectedSt
   if (done.closed !== 'accepted') return;
   void quoteNotices.jobCancelled(done.quote, businessName);
   void cancelVisit(done.quote, actorId);
+}
+
+/** The row with its deposit's payment caught up: one paid a moment ago makes the quote accepted. */
+async function caughtUp(row, actorId) {
+  if (row.quote.status !== 'sent' || row.deposit?.status !== 'paid') return row;
+  const invoice = await invoicePayments.readInvoice(row.deposit.id);
+  if (invoice) await onInvoicePaid(invoice);
+  return (await readRow(row.quote.id, actorId)) || row;
+}
+
+/**
+ * Gives back what is left of an accepted job's paid deposit, all of it, before the job is called off. The same request
+ * every time (one id for the quote), so asking again never refunds twice. Throws the refund's own refusal, the job
+ * untouched; one that names support carries what that opens (`support_url`).
+ * @returns {Promise<number>} the cents given back now (0: nothing was held)
+ */
+async function refundDeposit(row, { actorId, side }) {
+  if (row.deposit?.status !== 'paid') return 0;
+  const invoice = await invoicePayments.readInvoice(row.deposit.id);
+  if (!invoice?.payment_id || invoice.status !== 'paid') return 0;
+  try {
+    const { refund, payment } = await require('../businessMoney/refunds').refundBusinessPayment({
+      businessId: row.quote.business_user_id, paymentId: invoice.payment_id, amountCents: null,
+      reason: side === 'customer' ? 'requested_by_customer' : 'other', note: 'The job was cancelled',
+      clientRequestId: `quote-job-cancel:${row.quote.id}`, actorId: side === 'customer' ? null : actorId,
+    });
+    // Its invoice is void once all of it is back (the refund does that; done again here, harmlessly, before the close).
+    await require('../paymentRefundService').settleInvoiceAfterRefund(payment);
+    return refund?.amountCents ?? 0;
+  } catch (err) {
+    const url = require('../scheduling/schedulingPaymentsService').supportUrl('quote', row.quote.id, err.message);
+    throw Object.assign(err, { quoteId: row.quote.id }, url ? { support_url: url } : {});
+  }
+}
+
+/** The quote's visit as it stands ({ id, status }), or null when it has none. Throws when it can't be read. */
+async function visitOf(quote) {
+  const id = quote.booking_id || (quote.start_at ? require('../scheduling/quoteVisits').visitIdOf(quote.id) : null);
+  if (!id) return null;
+  const { data, error } = await supabaseAdmin.from('Booking').select('id, status, start_at, end_at').eq('id', id).maybeSingle();
+  if (error) throw unavailable();
+  return data || null;
+}
+
+const OPEN_VISIT = ['pending', 'confirmed'];
+/** An accepted job whose visit was unscheduled (cancelled while the job stayed on) and has no new one. */
+const isUnscheduled = (quote, visit) => quote.status === 'accepted' && Boolean(visit) && ['cancelled', 'declined'].includes(visit.status);
+
+/**
+ * POST /quotes/:quoteId/cancel — the customer calls off an accepted job whose visit the business unscheduled, and gets
+ * its deposit back in full: the way out when no new time comes.
+ */
+async function customerCancel({ quoteId, customerId }) {
+  const quote = await readQuote(quoteId);
+  if (!quote || !same(quote.customer_user_id, customerId)) throw notFound();
+  let row = await readRow(quoteId, customerId);
+  if (!row) throw notFound();
+  row = await caughtUp(row, customerId);
+  if (row.quote.status !== 'accepted') throw closedError(row.quote.status, quoteId, 'customer');
+  const visit = await visitOf(row.quote);
+  if (visit && OPEN_VISIT.includes(visit.status)) {
+    throw fail(409, 'VISIT_BOOKED', "Your visit is booked again, so the job can't be cancelled here. Message the business.", { quoteId });
+  }
+  if (!isUnscheduled(row.quote, visit)) throw fail(409, 'NOT_CANCELLABLE', "This job can't be cancelled here. Message the business.", { quoteId });
+  const back = await refundDeposit(row, { side: 'customer' });
+  const done = await close(row.quote, 'withdrawn', { side: 'customer', from: 'accepted' });
+  if (done.closed !== 'accepted') return;
+  void quoteNotices.cancelledByCustomer(done.quote, { refundedCents: back }).catch((err) => logger.warn('quotes.cancel_notice_skipped', { quoteId, error: err.message }));
 }
 
 /** POST /quotes/:quoteId/decline */
@@ -606,8 +680,9 @@ async function keepVisit(quoteId, bookingId) {
   let failure;
   for (const wait of [0, ...VISIT_RETRY_MS]) {
     if (wait) await pause(wait);
+    // Not over another visit booked for the job meanwhile (Book a visit): that one is its visit.
     const { data, error } = await supabaseAdmin.from('BusinessQuote').update({ booking_id: bookingId, updated_at: new Date().toISOString() })
-      .eq('id', quoteId).in('status', ['accepted', 'done']).select('id');
+      .eq('id', quoteId).in('status', ['accepted', 'done']).or(`booking_id.is.null,booking_id.eq.${bookingId}`).select('id');
     if (!error) return data.length > 0;
     failure = error;
   }
@@ -631,6 +706,174 @@ async function cancelVisit(quote, actorId) {
     });
   } catch (err) {
     logger.warn('quotes.visit_not_cancelled', { quoteId: quote.id, error: err.message });
+  }
+}
+
+// ── Unscheduling a visit, booking a new one ──────────────────
+
+const QUOTE_PAID = () => fail(409, 'QUOTE_PAID', 'This job is paid in full. Move the visit to another time instead.');
+
+/**
+ * The payments of a job whose visit was unscheduled wait (payout_after 'infinity') until a new visit is booked (then 48
+ * hours after it: schedulingPaymentsService.movePayout), the customer pays the final bill (then 48 hours after that:
+ * onInvoicePaid), or the job is called off (then it is refunded). Never throws.
+ */
+async function holdPayouts(quoteId) {
+  try {
+    const ids = (await Promise.all([depositPaymentOf(quoteId), billPaymentOf(quoteId)])).filter(Boolean);
+    if (!ids.length) return;
+    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: 'infinity' }).in('id', ids).is('transfer_completed_at', null);
+    if (error) throw error;
+  } catch (err) {
+    logger.error('quotes.payout_not_held', { quoteId, error: err.message });
+  }
+}
+
+/**
+ * Unschedules an accepted job's visit: the visit is cancelled and nothing else is. The job stays on, its payments wait
+ * (holdPayouts), whoever was going hears the visit is off, and the customer that the job is still on.
+ * @returns {Promise<object>} the booking, cancelled
+ */
+async function unscheduleVisit({ row, booking, actorId, reason }) {
+  if (row.quote.status === 'done') throw QUOTE_PAID();
+  const cancelled = await bookings().cancelBooking(booking.id, actorId, reason, 'host', { quiet: true });
+  if (cancelled.status !== 'cancelled' || !same(cancelled.cancelled_by, actorId)) return cancelled; // someone else's cancel, told by them
+  await holdPayouts(row.quote.id);
+  const businessName = await invoicePayments.businessNameOf(row.quote.business_user_id);
+  await Promise.all([
+    require('../scheduling/bookingNotifyService').notifyBookingEvent({
+      booking: { ...cancelled, invitee_user_id: null, invitee_email: null }, eventType: { name: row.quote.title }, kind: 'cancelled',
+    }).catch((err) => logger.warn('quotes.unscheduled_host_not_told', { quoteId: row.quote.id, error: err.message })),
+    quoteNotices.visitUnscheduled(row.quote, businessName),
+  ]);
+  void audit({ businessUserId: row.quote.business_user_id, actorUserId: actorId, action: 'quotes.unschedule', targetType: 'BusinessQuote', targetId: row.quote.id, metadata: { booking_id: booking.id } });
+  return cancelled;
+}
+
+/** Whether this booking is the quote's own visit. */
+const isVisitOf = (quote, bookingId) => same(quote.booking_id, bookingId)
+  || (!quote.booking_id && same(require('../scheduling/quoteVisits').visitIdOf(quote.id), bookingId));
+
+
+/** The two things Cancel on a quote's visit can mean, for this person: as GET /scheduling/bookings/:id draws them. */
+function choicesFor(row) {
+  const { quote } = row;
+  const done = quote.status === 'done';
+  const held = row.deposit?.status === 'paid';
+  const billed = Boolean(row.balance) && ['sent', 'viewed', 'overdue'].includes(row.balance.status);
+  const card = quoteCards.cardFromRow(row, 'business');
+  const first = String(card.customer?.name || '').trim().split(/\s+/)[0] || 'the customer';
+  const whyNotJob = done ? 'This job is paid in full.' : !row.can_quote ? 'Ask someone who handles quotes to cancel the job.'
+    : billed && !row.can_bill ? "Your role on this business's team doesn't allow that." : null;
+  return [
+    { key: 'unschedule', label: 'Unschedule visit', detail: `The job stays on. Book a new time with ${first} later.`,
+      available: !done, why_not: done ? 'This job is paid in full. Move the visit to another time instead.' : null },
+    { key: 'cancel_job', label: held ? 'Cancel job and refund deposit' : 'Cancel job', detail: quoteCards.cancelTextFor(row, 'business'),
+      available: !whyNotJob, why_not: whyNotJob },
+  ];
+}
+
+/**
+ * For GET /scheduling/bookings/:id on a quote's visit: its quote, the conversation, and (while it can be cancelled) what
+ * Cancel offers. Null for any other booking, or when the quote can't be read.
+ */
+async function visitChoices(booking, actorId, { canCancel }) {
+  const quoteId = booking.policy_snapshot?.quote_id;
+  if (!quoteId) return null;
+  const row = await readRow(quoteId, actorId).catch(() => null);
+  if (!row) return null;
+  const live = ['accepted', 'done'].includes(row.quote.status) && isVisitOf(row.quote, booking.id);
+  return { quote_id: row.quote.id, room_id: row.quote.room_id || null, cancel_choices: canCancel && live ? choicesFor(row) : [] };
+}
+
+/**
+ * POST /scheduling/bookings/:id/cancel on a quote's visit: `intent` 'unschedule' (the job stays on) or 'cancel_job' (the
+ * quote's own Cancel job, deposit refunded). Null when the booking is no quote's open visit any more: cancelled as any
+ * other. Answers { booking, quote_card }.
+ */
+async function cancelQuoteVisit({ booking, actorId, intent, reason }) {
+  const quoteId = booking.policy_snapshot?.quote_id;
+  if (!quoteId || !OPEN_VISIT.includes(booking.status)) return null;
+  const row = await readRow(quoteId, actorId);
+  if (!row || !['accepted', 'done'].includes(row.quote.status) || !isVisitOf(row.quote, booking.id)) return null;
+  if (!intent) {
+    throw fail(409, 'QUOTE_VISIT_CHOICE', 'This visit is part of a job. Choose whether to unschedule it or cancel the job.', { cancel_choices: choicesFor(row) });
+  }
+  let cancelled;
+  if (intent === 'unschedule') {
+    cancelled = await unscheduleVisit({ row, booking, actorId, reason });
+  } else {
+    if (row.quote.status === 'done') throw fail(409, 'QUOTE_PAID', 'This job is paid in full.');
+    if (!row.can_quote) throw fail(403, 'not_allowed', 'Ask someone who handles quotes to cancel the job.');
+    const businessId = row.quote.business_user_id;
+    await withdraw({ businessId, businessName: await invoicePayments.businessNameOf(businessId), quoteId, actorId, expectedState: 'accepted' });
+    const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('id', booking.id).maybeSingle();
+    if (error) throw unavailable();
+    cancelled = data;
+  }
+  return { booking: cancelled, quote_card: await cardFor(quoteId, actorId, 'business') };
+}
+
+/**
+ * POST /businesses/:id/quotes/:quoteId/visit — books an accepted job's visit at the time the business picks: one never
+ * booked (no time, or the time was taken or had passed), or one unscheduled. The caller has checked quotes.manage. The
+ * same client_request_id answers the same booking. Answers { bookingId, made }.
+ */
+async function bookVisitFor({ businessId, quoteId, actorId, body }) {
+  const { schedulingOn } = require('../scheduling/schedulingShared');
+  if (!schedulingOn()) throw fail(403, 'SCHEDULING_UNAVAILABLE', 'Online booking is off.');
+  const row = await acceptedRow(businessId, quoteId, actorId);
+  const { quote } = row;
+  if (quote.status !== 'accepted') throw closedError(quote.status, quoteId, 'business');
+  const startMs = Date.parse(body.start_at);
+  if (!(startMs > Date.now())) throw fail(422, 'VALIDATION', "Choose a time that hasn't passed.", { field: 'start_at' });
+  if (startMs > Date.now() + MAX_START_AHEAD_DAYS * 24 * 60 * 60 * 1000) throw fail(422, 'VALIDATION', 'Choose a time within the next year.', { field: 'start_at' });
+  const id = invoicePayments.uuidFrom(`quote-visit:${quote.id}:${String(body.client_request_id).toLowerCase()}`);
+  const visit = await visitOf(quote);
+  if (visit && same(visit.id, id)) return { bookingId: id, made: false }; // this request, again
+  if (visit && OPEN_VISIT.includes(visit.status)) throw fail(409, 'VISIT_BOOKED', 'This job already has a visit. Move it instead.', { quoteId });
+  try {
+    await checkCustomer(quote);
+  } catch (err) {
+    if (err.code === 'UNABLE_TO_QUOTE') throw fail(422, 'UNABLE_TO_QUOTE', "You can't book this person.");
+    throw err;
+  }
+  const { bookQuoteVisit } = require('../scheduling/quoteVisits');
+  const made = await bookQuoteVisit({ ...quote, start_at: new Date(startMs).toISOString(), duration_min: body.duration_min || quote.duration_min || null },
+    { id, tellTeam: false });
+  if (!made.booked) {
+    if (made.reason === 'taken') throw fail(409, 'VISIT_TAKEN', 'That time is already booked. Pick another time.', { quoteId });
+    if (made.reason === 'past') throw fail(422, 'VALIDATION', "Choose a time that hasn't passed.", { field: 'start_at' });
+    if (made.reason === 'cancelled') throw fail(409, 'QUOTE_REQUEST_REUSED', 'This visit was booked and cancelled already. Pick the time again.', { quoteId });
+    if (made.reason === 'off') throw fail(403, 'SCHEDULING_UNAVAILABLE', 'Online booking is off.');
+    throw fail(503, 'UNAVAILABLE', "We couldn't book this visit. Please try again.");
+  }
+  // The job's visit from now: over one that was unscheduled, never over one booked meanwhile.
+  const { data: kept, error } = await supabaseAdmin.from('BusinessQuote').update({ booking_id: id, updated_at: new Date().toISOString() })
+    .eq('id', quote.id).eq('status', 'accepted').or(`booking_id.is.null,booking_id.eq.${id}${visit ? `,booking_id.eq.${visit.id}` : ''}`).select('id');
+  if (error || !kept?.length) {
+    await bookings().cancelBooking(id, actorId, null, 'host').catch((err) => logger.warn('quotes.extra_visit_not_cancelled', { quoteId, error: err.message }));
+    if (error) throw unavailable();
+    throw fail(409, 'VISIT_BOOKED', 'This job already has a visit. Move it instead.', { quoteId });
+  }
+  const { data: booked } = await supabaseAdmin.from('Booking').select('*').eq('id', id).maybeSingle();
+  // Its payments wait for it: 48 hours after it, whether they waited for the old one, were held, or waited for nothing.
+  if (booked) await holdForVisit(quote.id, booked);
+  quoteCards.wakeCard(quote.id);
+  void audit({ businessUserId: businessId, actorUserId: actorId, action: 'quotes.book_visit', targetType: 'BusinessQuote', targetId: quote.id, metadata: { booking_id: id } });
+  return { bookingId: id, made: true };
+}
+
+/** A job's payments not paid out yet wait for its visit: paid out 48 hours after it. Never throws. */
+async function holdForVisit(quoteId, booking) {
+  try {
+    const ids = (await Promise.all([depositPaymentOf(quoteId), billPaymentOf(quoteId)])).filter(Boolean);
+    if (!ids.length) return;
+    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: require('../scheduling/schedulingPaymentsService').payoutAfter(booking) })
+      .in('id', ids).is('transfer_completed_at', null);
+    if (error) throw error;
+  } catch (err) {
+    logger.error('quotes.payout_not_moved', { quoteId, error: err.message });
   }
 }
 
@@ -765,6 +1008,13 @@ async function onInvoicePaid(invoice) {
       const { error } = await supabaseAdmin.from('BusinessQuote').update({ status: 'done', balance_invoice_id: invoice.id, closed_at: now, updated_at: now })
         .eq('id', invoice.quote_id).eq('status', 'accepted');
       if (error) throw error;
+      // A deposit held while the job had no visit (holdPayouts) goes with the final bill: the customer paid for the job.
+      const deposit = await depositPaymentOf(invoice.quote_id);
+      if (deposit) {
+        const { error: releaseError } = await supabaseAdmin.from('Payment').update({ payout_after: new Date(Date.now() + PAYOUT_AFTER_MS).toISOString() })
+          .eq('id', deposit).eq('payout_after', 'infinity').is('transfer_completed_at', null);
+        if (releaseError) throw releaseError;
+      }
       return true;
     }
     const { data: rows, error } = await supabaseAdmin.from('BusinessQuote').update({
@@ -929,6 +1179,10 @@ async function markDone({ businessId, quoteId, actorId }) {
   if (row.quote.status === 'done') return;
   if (row.quote.status !== 'accepted') throw closedError(row.quote.status, quoteId, 'business');
   if (quoteCards.balanceStateOf(row, 'accepted') !== 'none') throw fail(409, 'NOT_PAID_YET', "This isn't paid in full yet.", { quoteId });
+  // A deposit held for a job with no visit is never paid out by calling the job done.
+  if (row.deposit?.status === 'paid' && isUnscheduled(row.quote, await visitOf(row.quote))) {
+    throw fail(409, 'VISIT_UNSCHEDULED', "This job's visit was unscheduled. Book a new visit, or cancel the job.", { quoteId });
+  }
   const now = new Date().toISOString();
   const { error } = await supabaseAdmin.from('BusinessQuote').update({ status: 'done', closed_at: now, updated_at: now }).eq('id', quoteId).eq('status', 'accepted');
   if (error) throw fail(503, 'UNAVAILABLE', "We couldn't change this quote. Please try again.");
@@ -936,5 +1190,6 @@ async function markDone({ businessId, quoteId, actorId }) {
 
 module.exports = {
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
+  customerCancel, bookVisitFor, cancelQuoteVisit, visitChoices,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid,
 };

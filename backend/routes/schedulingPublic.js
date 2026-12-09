@@ -160,7 +160,8 @@ async function bookingActionState(booking, eventType, payment) {
   const now = Date.now();
   const isActive = ['pending', 'confirmed'].includes(booking.status);
   const ofBusiness = booking.owner_type === 'business' && schedulingOn();
-  const inviteeCancelAllowed = bookingService.guestMayCancel(booking, eventType);
+  // A quote's visit is part of a job agreed in a chat: its customer messages the business to change it (Wave C follow-up 1).
+  const inviteeCancelAllowed = bookingService.guestMayCancel(booking, eventType) && !(ofBusiness && booking.policy_snapshot?.quote_id);
   // A home's room or car has no times to pick from: it is cancelled and booked again.
   const inviteeReschedAllowed = eventType ? eventType.allow_invitee_reschedule !== false : false;
   const reschedDeadlineMs = startMs - (policy.reschedule_cutoff_min || 0) * 60000;
@@ -699,6 +700,11 @@ const tokenCancelSchema = Joi.object({ reason: Joi.string().max(500).allow('', n
 router.post('/booking/:token/cancel', bookingWriteLimiter, validate(tokenCancelSchema), asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
+  // A quote's visit: cancelling it alone would leave the job and its deposit as they were. Its customer asks the business.
+  if (ctx.booking.owner_type === 'business' && schedulingOn() && ctx.booking.policy_snapshot?.quote_id && ['pending', 'confirmed'].includes(ctx.booking.status)) {
+    const name = await businessNameOf(ctx.booking).catch(() => null);
+    return res.status(409).json({ error: 'QUOTE_VISIT', message: `This visit is part of your job with ${name || 'the business'}. Message them to change it.` });
+  }
   try {
     const updated = await bookingService.cancelBooking(ctx.booking.id, ctx.booking.invitee_user_id, req.body.reason, 'invitee');
     res.json({ booking: { id: updated.id, status: updated.status }, cancellation_payment: updated.cancellation_payment });

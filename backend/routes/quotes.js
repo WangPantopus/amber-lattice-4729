@@ -11,11 +11,13 @@
  *     POST /:businessId/quotes/:quoteId/bill/preview  the final bill, priced (finance.manage)
  *     POST /:businessId/quotes/:quoteId/bill        send the final bill (finance.manage)
  *     POST /:businessId/quotes/:quoteId/done        nothing is left to pay (quotes.manage)
+ *     POST /:businessId/quotes/:quoteId/visit       book the job's visit at a time the business picks (quotes.manage)
  *
  *   Either side, mounted at /api/quotes
  *     GET  /:quoteId                                the whole quote
  *     POST /:quoteId/accept { expected_total_cents }  the customer accepts; with a deposit, the invoice to pay
  *     POST /:quoteId/decline { reason? }            the customer says no
+ *     POST /:quoteId/cancel                         the customer calls off a job whose visit was unscheduled
  */
 
 const express = require('express');
@@ -36,7 +38,8 @@ async function sendError(req, res, err, side, fallback) {
   if (err?.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: "Couldn't check this right now. Please try again.", code: err.code });
   if (err?.statusCode && (err.statusCode < 500 || err.statusCode === 503) && !isStripeFault(err)) {
     const card = err.quoteId && err.statusCode === 409 ? await quotes.cardFor(err.quoteId, req.user.id, side).catch(() => null) : null;
-    return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}), ...(card ? { card } : {}) });
+    return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}), ...(card ? { card } : {}),
+      ...(err.support_url ? { support_url: err.support_url } : {}) });
   }
   logger.error(fallback, { error: err?.message });
   return res.status(500).json({ error: `${fallback}. Please try again.`, code: 'INTERNAL_ERROR' });
@@ -167,6 +170,20 @@ businessRouter.post('/:businessId/quotes/:quoteId/done', verifyToken, async (req
   }
 });
 
+businessRouter.post('/:businessId/quotes/:quoteId/visit', verifyToken, contentCreationLimiter, validate(Joi.object({
+  start_at: Joi.date().iso().required(),
+  duration_min: Joi.number().integer().min(15).max(10_080).allow(null).optional(),
+  client_request_id: Joi.string().uuid().required(),
+})), async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'quotes.manage'))) return;
+    const { bookingId, made } = await quotes.bookVisitFor({ businessId: req.params.businessId, quoteId: req.params.quoteId, actorId: req.user.id, body: req.body });
+    res.status(made ? 201 : 200).json({ card: await quotes.cardFor(req.params.quoteId, req.user.id, 'business'), booking_id: bookingId });
+  } catch (err) {
+    await sendError(req, res, err, 'business', "Couldn't book this visit");
+  }
+});
+
 // ============ EITHER SIDE ============
 
 router.get('/:quoteId', verifyToken, async (req, res) => {
@@ -193,6 +210,15 @@ router.post('/:quoteId/decline', verifyToken, validate(Joi.object({ reason: Joi.
     res.json({ card: await quotes.cardFor(req.params.quoteId, req.user.id, 'customer') });
   } catch (err) {
     await sendError(req, res, err, 'customer', "Couldn't decline this quote");
+  }
+});
+
+router.post('/:quoteId/cancel', verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    await quotes.customerCancel({ quoteId: req.params.quoteId, customerId: req.user.id });
+    res.json({ card: await quotes.cardFor(req.params.quoteId, req.user.id, 'customer') });
+  } catch (err) {
+    await sendError(req, res, err, 'customer', "Couldn't cancel this job");
   }
 });
 

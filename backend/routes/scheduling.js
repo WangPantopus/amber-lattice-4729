@@ -771,6 +771,8 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
       actions: { ...actions, collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
       // What a pending one waits for, for a reader with no buttons too: its customer's payment, or the business's yes.
       waiting_for: booking.status === 'pending' ? (waiting.has(booking.id) ? 'payment' : 'approval') : null,
+      // A quote's visit: its quote, and what Cancel offers (unschedule it, or cancel the job).
+      quote_visit: booking.policy_snapshot?.quote_id ? await require('../services/quotes/quotes').visitChoices(booking, req.user.id, { canCancel: actions.cancel }) : null,
       pay_link: payLink,
       // What cancelling gives back is said only where cancelling or turning it down is offered: not for a visit that has started.
       cancel_text: actions.cancel || actions.decline ? cancelling : null,
@@ -885,6 +887,23 @@ async function lifecycleHandler(req, res, fn) {
     throw err;
   }
 }
+
+// Cancel on a quote's visit (Wave C follow-up 1): never the visit alone. `intent` 'unschedule' cancels the visit and keeps
+// the job on; 'cancel_job' is the quote's Cancel job (its deposit refunded in full). Without one: 409 QUOTE_VISIT_CHOICE,
+// with the two choices. Every other booking, and a visit whose job is over, goes on to the plain cancel below.
+router.post('/bookings/:id/cancel', validate(Joi.object({ intent: Joi.string().valid('unschedule', 'cancel_job') }).unknown(true)), asyncHandler(async (req, res, next) => {
+  const booking = await loadOwnedBooking(req, 'edit');
+  if (booking.owner_type !== 'business' || !schedulingOn() || !booking.policy_snapshot?.quote_id) return next();
+  try {
+    const done = await require('../services/quotes/quotes').cancelQuoteVisit({ booking, actorId: req.user.id, intent: req.body.intent, reason: req.body.reason });
+    if (!done) return next();
+    return res.json(done);
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message,
+      ...(err.cancel_choices ? { cancel_choices: err.cancel_choices } : {}), ...(err.support_url ? { support_url: err.support_url } : {}) });
+  }
+}));
 
 router.post('/bookings/:id/approve', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id))));
 router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason))));

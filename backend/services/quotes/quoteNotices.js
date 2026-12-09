@@ -128,4 +128,33 @@ async function visitNotBooked(quote, reason) {
   });
 }
 
-module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked };
+/** The business unscheduled the job's visit: the customer hears the job is still on. Once for each visit. */
+async function visitUnscheduled(quote, businessName) {
+  try {
+    if (await acrossBlock(quote)) return;
+    await require('../notificationService').createNotification({
+      userId: quote.customer_user_id,
+      type: 'quote_visit_unscheduled',
+      title: `${businessName} unscheduled your visit`,
+      body: `${quote.title} is still on. They'll book a new time with you.`,
+      link: customerLink(quote),
+      metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.business_user_id, booking_id: quote.booking_id || null },
+      context: 'personal',
+      idempotencyKey: `quote-visit-unscheduled:${quote.id}:${quote.booking_id || 'visit'}`,
+    });
+  } catch (err) {
+    logger.warn('quoteNotices.unscheduled_skipped', { quoteId: quote.id, error: err.message });
+  }
+}
+
+/** The customer called off the job (its visit was unscheduled): the team hears, and what of the deposit came back. */
+async function cancelledByCustomer(quote, { refundedCents = 0 } = {}) {
+  await tellTeam(quote, {
+    type: 'quote_cancelled_by_customer',
+    title: `${await customerName(quote)} cancelled the job`,
+    body: refundedCents > 0 ? `${quote.title}. Their ${money(refundedCents)} deposit was refunded.` : `${quote.title}.`,
+    permissions: refundedCents > 0 ? [...TEAM, 'finance.view'] : TEAM,
+  });
+}
+
+module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked, visitUnscheduled, cancelledByCustomer };
