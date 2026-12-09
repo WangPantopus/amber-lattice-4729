@@ -434,6 +434,18 @@ function backTextForBusiness(booking, refund) {
   }
 }
 
+const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'support@pantopus.com';
+
+/**
+ * What "Contact Pantopus support" opens, for a sentence that says it: an email to support, its subject naming what it is
+ * about ("Refund for booking 1a2b3c4d"). Null when none of `texts` says it.
+ * @param {'booking'|'quote'} what
+ */
+function supportUrl(what, id, ...texts) {
+  if (!texts.some((text) => /Pantopus support/.test(String(text || '')))) return null;
+  return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Refund for ${what} ${String(id || '').slice(0, 8)}`)}`;
+}
+
 /** Read-only public projection; a manage-page GET must never contact Stripe. */
 async function cancellationPayment(booking, retry = false) {
   if (!booking.payment_id || !['cancelled', 'declined'].includes(booking.status)) return null;
@@ -508,5 +520,6 @@ module.exports = {
   cancellationPayment,
   backText,
   backTextForBusiness,
+  supportUrl,
   wayToPay,
 };
