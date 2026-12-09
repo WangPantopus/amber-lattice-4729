@@ -2312,6 +2312,10 @@ extension ChatConversationView {
                 onOpen: { openMoneyCard($0) },
                 onAction: { action, invoiceId in
                     Task { await viewModel.moneyCardAction(action, invoiceId: invoiceId) }
+                },
+                onListBusiness: {
+                    leaveWithoutKeyboard()
+                    DeepLinkRouter.shared.handle(path: "/businesses/new")
                 }
             )
             if let ask = reviewing.ask(aboutBill: card.card.invoiceId) {

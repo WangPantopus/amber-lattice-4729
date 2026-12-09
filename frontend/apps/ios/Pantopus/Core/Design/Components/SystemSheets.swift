@@ -55,6 +55,17 @@ public enum InviteLinks {
         return publicWebOrigin + "/u/" + encoded
     }
 
+    /// "List your business" for a business that isn't on Pantopus, sent from the customer's own phone (founder,
+    /// December 8). The name rides after the `#`, which browsers never send to a server, and the page fills it in.
+    public static func businessInviteUrl(name: String) -> URL? {
+        let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
+        let encoded = clean.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        return URL(string: publicWebOrigin + "/list-your-business" + (encoded.isEmpty ? "" : "#name=" + encoded))
+    }
+
+    public static let businessInviteMessage = "You should be on Pantopus. Make your free business page here:"
+
     /// This build's web origin (`PantopusPublicWebURL`), or production when
     /// it's missing or not an http(s) URL. No trailing slash.
     private static var publicWebOrigin: String {

@@ -99,6 +99,8 @@ public struct MoneyCardDTO: Codable, Sendable, Hashable {
     public let paidAt: String?
     public let refundedCents: Int
     public let actions: MoneyCardActionsDTO
+    /// The person paid, on their newest payment, once people have paid them twice and they own no business.
+    public let offerBusiness: Bool
 
     private enum CodingKeys: String, CodingKey {
         case invoiceId = "invoice_id"
@@ -112,6 +114,7 @@ public struct MoneyCardDTO: Codable, Sendable, Hashable {
         case paidAt = "paid_at"
         case refundedCents = "refunded_cents"
         case actions
+        case offerBusiness = "offer_business"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -129,6 +132,7 @@ public struct MoneyCardDTO: Codable, Sendable, Hashable {
         paidAt = try? c.decodeIfPresent(String.self, forKey: .paidAt)
         refundedCents = (try? c.decodeIfPresent(Int.self, forKey: .refundedCents)) ?? 0
         actions = (try? c.decodeIfPresent(MoneyCardActionsDTO.self, forKey: .actions)) ?? MoneyCardActionsDTO()
+        offerBusiness = (try? c.decodeIfPresent(Bool.self, forKey: .offerBusiness)) ?? false
     }
 
     public init(
@@ -144,7 +148,8 @@ public struct MoneyCardDTO: Codable, Sendable, Hashable {
         label: String,
         paidAt: String? = nil,
         refundedCents: Int = 0,
-        actions: MoneyCardActionsDTO = MoneyCardActionsDTO()
+        actions: MoneyCardActionsDTO = MoneyCardActionsDTO(),
+        offerBusiness: Bool = false
     ) {
         self.invoiceId = invoiceId
         self.kind = kind
@@ -159,6 +164,7 @@ public struct MoneyCardDTO: Codable, Sendable, Hashable {
         self.paidAt = paidAt
         self.refundedCents = refundedCents
         self.actions = actions
+        self.offerBusiness = offerBusiness
     }
 
     public var isPayer: Bool {

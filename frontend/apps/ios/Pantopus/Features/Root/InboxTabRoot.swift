@@ -364,7 +364,8 @@ private extension InboxTabRoot {
                     onCancel: { if !path.isEmpty { path.removeLast() } },
                     onInvite: { systemSheet = .share(items: InviteLinks.shareItems) }
                 )
-            }
+            },
+            invitesBusinesses: true
         )
     }
 
