@@ -57,6 +57,14 @@ extension InviteeManageBookingViewModel {
         checksAgain = false
     }
 
+    /// Paid since, or nothing to pay any more: the wait and its words go.
+    func forgetPayingIfPaid() {
+        guard response?.money?.payNow == nil else { return }
+        payError = nil
+        paysAgain = false
+        checksAgain = false
+    }
+
     private func settles() {
         payError = BookingPayment.settlingWords
         checksAgain = true
