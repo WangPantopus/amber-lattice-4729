@@ -486,7 +486,11 @@ async function withdraw({ businessId, businessName, quoteId, actorId, expectedSt
     // Calling off a job its customer paid a deposit for gives the deposit back first, all of it: a business never keeps
     // one for a job it called off. A refund that hasn't gone through leaves the job on, and asking again finishes it.
     row = await caughtUp(row, actorId);
-    if (row.quote.status === 'accepted') await refundDeposit(row, { actorId, side: 'business' });
+    if (row.quote.status === 'accepted' && row.deposit?.status === 'paid') {
+      // A final bill being paid this moment is settled first: the job isn't called off under it, deposit refunded or not.
+      await settlePayments(row.quote, 'business');
+      await refundDeposit(row, { actorId, side: 'business' });
+    }
   }
   // Asked again under the quote's lock ('accepted_unbilled'): a bill sent since this was read refuses it too.
   const from = expectedState !== 'accepted' ? 'sent' : row.can_bill ? 'accepted' : 'accepted_unbilled';
@@ -560,6 +564,7 @@ async function customerCancel({ quoteId, customerId }) {
     throw fail(409, 'VISIT_BOOKED', "Your visit is booked again, so the job can't be cancelled here. Message the business.", { quoteId });
   }
   if (!isUnscheduled(row.quote, visit)) throw fail(409, 'NOT_CANCELLABLE', "This job can't be cancelled here. Message the business.", { quoteId });
+  await settlePayments(row.quote, 'customer');
   const back = await refundDeposit(row, { side: 'customer' });
   const done = await close(row.quote, 'withdrawn', { side: 'customer', from: 'accepted' });
   if (done.closed !== 'accepted') return;
@@ -830,7 +835,11 @@ async function bookVisitFor({ businessId, quoteId, actorId, body }) {
   if (startMs > Date.now() + MAX_START_AHEAD_DAYS * 24 * 60 * 60 * 1000) throw fail(422, 'VALIDATION', 'Choose a time within the next year.', { field: 'start_at' });
   const id = invoicePayments.uuidFrom(`quote-visit:${quote.id}:${String(body.client_request_id).toLowerCase()}`);
   const visit = await visitOf(quote);
-  if (visit && same(visit.id, id)) return { bookingId: id, made: false }; // this request, again
+  if (visit && same(visit.id, id)) {
+    // This request again: its visit, unless that was unscheduled since (then the id is spent).
+    if (OPEN_VISIT.includes(visit.status)) return { bookingId: id, made: false };
+    throw fail(409, 'QUOTE_REQUEST_REUSED', 'This visit was booked and cancelled already. Pick the time again.', { quoteId });
+  }
   if (visit && OPEN_VISIT.includes(visit.status)) throw fail(409, 'VISIT_BOOKED', 'This job already has a visit. Move it instead.', { quoteId });
   try {
     await checkCustomer(quote);
