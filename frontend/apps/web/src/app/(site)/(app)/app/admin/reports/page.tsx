@@ -58,6 +58,16 @@ const REPLY_STATE_LABELS: Record<string, string> = { held: 'hidden until reviewe
 function TargetSummary({ report }: { report: AdminReport }) {
   const t = report.target as Record<string, any> | null;
   if (!t) return <p className="text-sm text-app-text-secondary">This {(KIND_LABELS[report.kind] || 'item').toLowerCase()} no longer exists.</p>;
+  if (report.kind === 'user' && report.review) {
+    return (
+      <div className="space-y-1">
+        <p className="text-sm text-app-text whitespace-pre-wrap line-clamp-6">{report.review.comment || 'A review without words.'}</p>
+        <p className="text-xs text-app-text-muted">
+          {report.review.rating} of 5 stars{report.review.of ? `, for ${personLabel(report.review.of)}` : ''} · Written by {personLabel(t as ReportPerson)}
+        </p>
+      </div>
+    );
+  }
   if (report.kind === 'user') return <p className="text-sm font-medium text-app-text">{personLabel(t as ReportPerson)}</p>;
   if (report.kind === 'reply') {
     const post = t.post as { title: string | null; excerpt: string; archived: boolean; missing?: boolean } | undefined;
@@ -185,6 +195,27 @@ export default function AdminReportsPage() {
     }
   };
 
+  const removeReview = async (report: AdminReport) => {
+    if (acting) return;
+    const confirmed = await confirmStore.open({
+      title: 'Remove this review?',
+      description: 'It is deleted for good, with no undo, and its writer can’t review that business again. They are told, the rating changes at once, and every open report on it is closed.',
+      confirmLabel: 'Remove review',
+      variant: 'destructive',
+    });
+    if (!confirmed) return;
+    setActing(`${report.kind}:${report.id}`);
+    try {
+      await api.admin.removeReportedReview(report.id);
+      toast.success('Review removed');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to remove the review');
+    } finally {
+      fetchReports();
+      setActing(null);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-app-surface">
       {/* Header */}
@@ -239,7 +270,7 @@ export default function AdminReportsPage() {
               return (
                 <li key={key} className="rounded-xl border border-app-border bg-app-surface p-4">
                   <div className="flex flex-wrap items-center gap-2 mb-2">
-                    <span className="text-[10px] font-semibold uppercase px-2 py-1 rounded bg-slate-100 text-slate-700">{KIND_LABELS[report.kind] || report.kind}</span>
+                    <span className="text-[10px] font-semibold uppercase px-2 py-1 rounded bg-slate-100 text-slate-700">{report.review ? 'Review' : KIND_LABELS[report.kind] || report.kind}</span>
                     <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase px-2 py-1 rounded bg-red-50 text-red-700">
                       <Flag className="w-3 h-3" />{REASON_LABELS[report.reason] || report.reason}
                     </span>
@@ -282,6 +313,15 @@ export default function AdminReportsPage() {
                             className="px-3 py-1.5 rounded-lg text-sm font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition"
                           >
                             Remove post
+                          </button>
+                        )}
+                        {report.kind === 'user' && report.review && (
+                          <button
+                            onClick={() => removeReview(report)}
+                            disabled={acting === key}
+                            className="px-3 py-1.5 rounded-lg text-sm font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition"
+                          >
+                            Remove review
                           </button>
                         )}
                         {report.kind === 'reply' && (report.target as { moderation_state?: string } | null)?.moderation_state !== 'removed' && (

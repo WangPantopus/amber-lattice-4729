@@ -224,13 +224,6 @@ export default function ApproveDeclineSheet({
                 ))}
               </dl>
             )}
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Add a note (optional)"
-              rows={2}
-              className="w-full resize-none rounded-lg border border-app-border bg-app-surface-sunken px-3 py-2.5 text-[13px] text-app-text placeholder:text-app-text-muted focus:border-app-border-strong focus:outline-none"
-            />
             {error && (
               <Banner tone="error" icon={AlertCircle}>
                 {error}

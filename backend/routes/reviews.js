@@ -1,7 +1,7 @@
 // ============================================================
 // REVIEW ROUTES
-// Create and read reviews: of a person or business after a completed gig, and of a business after a paid invoice or a
-// completed booking (services/businessReviews.js)
+// Create and read reviews: of a person or business after a completed gig, and of a business after a paid invoice, a
+// completed booking or a finished quote (services/businessReviews.js)
 // ============================================================
 
 const express = require('express');
@@ -28,7 +28,8 @@ const createReviewSchema = Joi.object({
   gig_id: Joi.string().uuid(),
   invoice_id: Joi.string().uuid(),
   booking_id: Joi.string().uuid(),
-  // Who a task's review is about; a business's is whoever sent the invoice or holds the booking.
+  quote_id: Joi.string().uuid(),
+  // Who a task's review is about; a business's is whoever sent the invoice or quote, or holds the booking.
   reviewee_id: Joi.string().uuid().when('gig_id', { is: Joi.exist(), then: Joi.required() }),
   rating: Joi.number().integer().min(1).max(5).required(),
   comment: Joi.string().max(2000).allow('', null),
@@ -45,8 +46,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * POST /api/reviews
- * Leave a review: with `gig_id`, for someone after a completed gig (below); with `invoice_id` or `booking_id`, for the
- * business that was paid or visited (services/businessReviews.js).
+ * Leave a review: with `gig_id`, for someone after a completed gig (below); with `invoice_id`, `booking_id` or
+ * `quote_id`, for the business that was paid, visited or did the job (services/businessReviews.js).
  * Rules for a gig:
  *   - The gig must be in 'completed' status
  *   - Reviewer must be gig owner OR accepted worker
@@ -197,6 +198,8 @@ router.post('/:reviewId/report', verifyToken, validate(reportReviewSchema), asyn
 router.get('/user/:userId', optionalAuth, async (req, res) => {
   try {
     const { userId } = req.params;
+    // An id that is no id is a bad request, not a failed read.
+    if (!UUID.test(String(userId))) return res.status(400).json({ error: 'Invalid user id', code: 'VALIDATION' });
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const offset = (page - 1) * limit;
@@ -210,10 +213,9 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
       return 'unknown';
     };
 
-    const summaryRead = businessReviews.summary(userId);
+    const numbersRead = businessReviews.listNumbers(userId);
     const blockedRead = blockService.blockedUserIds(req.user?.id);
-    // Both are awaited below; a failure there answers for them.
-    summaryRead.catch(() => {});
+    // Awaited below; a failure there answers for it.
     blockedRead.catch(() => {});
     const { data: reviewRows, error, count } = await supabaseAdmin
       .from('Review')
@@ -239,15 +241,15 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
       .order('id', { ascending: false })
       .range(offset, offset + limit - 1);
 
-    const [numbers, blocked] = await Promise.all([summaryRead, blockedRead]);
+    const [numbers, blocked] = await Promise.all([numbersRead, blockedRead]);
     const shown = (rows) => (rows || []).filter((r) => !blocked.has(r.reviewer_id));
     const reviews = shown(reviewRows);
     const totals = {
-      total: numbers.review_count,
+      total: count ?? numbers.review_count ?? reviews.length,
       average_rating: numbers.average_rating,
       paid_customer_count: numbers.paid_customer_count,
       distribution: numbers.distribution,
-      has_more: offset + limit < numbers.review_count,
+      has_more: offset + limit < (count ?? numbers.review_count ?? 0),
     };
 
     // PGRST103: a page past the last one, which is an empty page.
@@ -348,12 +350,15 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
     res.json({
       reviews: enriched,
       ...totals,
-      total: count ?? totals.total,
       counts: roleCounts,
       page,
       limit,
     });
   } catch (err) {
+    // The viewer's blocks couldn't be read: nothing is listed, and the app is told it can ask again.
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') {
+      return res.status(503).json({ error: "We couldn't load reviews right now. Please try again.", code: err.code });
+    }
     logger.error('Reviews fetch error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch reviews' });
   }

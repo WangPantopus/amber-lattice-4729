@@ -51,9 +51,11 @@ const payLinks = require('../services/businessMoney/payLinks');
 const customers = require('../services/businessMoney/customers');
 const moneyCards = require('../services/moneyCards');
 const senderQuote = require('../services/businessMoney/senderQuote');
+const quoteCards = require('../services/quotes/quoteCards');
+const quotes = require('../services/quotes/quotes');
 const { financialWriteLimiter } = require('../middleware/rateLimiter');
 
-const { knownInvoiceRecipients, subtotalOf, MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW } = invoiceSending;
+const { knownInvoiceRecipients, subtotalOf, MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT } = invoiceSending;
 
 const router = express.Router();
 
@@ -73,11 +75,11 @@ async function actingFor(req, res, permission, { needsVerified = false } = {}) {
 
 /** Errors thrown by the money services carry their status, code and message (safe to show). */
 function sendError(res, err, fallback, logLine) {
-  if (err?.statusCode && err.statusCode < 500) {
+  if (err?.statusCode && err.statusCode < 500 && !shared.isStripeFault(err)) {
     return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}),
       ...(err.quote ? { quote: err.quote } : {}) });
   }
-  if (err?.statusCode === 503) return res.status(503).json({ error: err.message, code: err.code || 'UNAVAILABLE' });
+  if (err?.statusCode === 503 && !shared.isStripeFault(err)) return res.status(503).json({ error: err.message, code: err.code || 'UNAVAILABLE' });
   logger.error(logLine, { error: err?.message });
   return res.status(500).json({ error: fallback, code: 'INTERNAL_ERROR' });
 }
@@ -138,6 +140,7 @@ router.get('/invoices/received', verifyToken, async (req, res) => {
       // A check at a plan (Plans for the holidays B5) is paid on the plan, never listed as an invoice.
       .is('plan_post_id', null)
       .or(NOT_AN_UNPAID_COUNTER_ROW)
+      .or(NOT_AN_UNPAID_DEPOSIT)
       // A person's Pay (money loop) is never owed and never listed here: its card in the chat is its record.
       .or('way_in.is.null,way_in.neq.person_pay');
     if (state === 'paid') query = query.not('paid_at', 'is', null);
@@ -260,11 +263,20 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
   try {
     const { invoiceId } = req.params;
     const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice')
-      .select('id, status, recipient_user_id, payment_id, stripe_payment_intent_id, plan_post_id').eq('id', invoiceId).maybeSingle();
+      .select('id, status, business_user_id, recipient_user_id, payment_id, stripe_payment_intent_id, plan_post_id, quote_id, quote_part').eq('id', invoiceId).maybeSingle();
     if (error || !invoice) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
     if (invoice.plan_post_id) return res.status(409).json({ error: 'Pay this check from its plan.', code: 'PLAN_CHECK' });
     if (invoice.recipient_user_id !== req.user.id) return res.status(403).json({ error: 'Not authorized', code: 'NOT_RECIPIENT' });
-    if (invoice.status === 'void') return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
+    const deposit = invoicePayments.isDeposit(invoice);
+    if (invoice.status === 'void') {
+      if (!deposit) return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
+      // Its payment is let go now, so the answer can say what became of it.
+      if (invoice.payment_id) {
+        await invoicePayments.finalize(invoiceId, { source: 'confirm' })
+          .catch((err) => logger.warn('Invoice confirm: payment not let go yet', { invoiceId, error: err.message }));
+      }
+      throw await quotes.depositCalledOff(invoice);
+    }
     if (invoice.status !== 'paid' && (!invoice.payment_id || !invoice.stripe_payment_intent_id)) {
       return res.status(400).json({ error: 'No payment initiated for this invoice', code: 'NO_PAYMENT' });
     }
@@ -275,6 +287,7 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
       logger.warn('Invoice confirm: payment check failed', { invoiceId, error: err.message });
       return res.status(503).json({ error: "We couldn't confirm this payment yet. Please try again in a moment.", code: 'PAYMENT_CHECK_FAILED' });
     }
+    if (deposit && ['void', 'refused'].includes(result.outcome)) throw await quotes.depositCalledOff(result.invoice);
     if (result.outcome === 'void') return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
     // Money between people: a total would be passed, so nothing was taken and the card hold was let go.
     if (result.outcome === 'refused') {
@@ -380,6 +393,7 @@ async function tipsAndTax(req, res, subtotal) {
 const quoteSchema = Joi.object({
   recipient_user_id: Joi.string().uuid().allow(null).optional(),
   gig_id: Joi.string().uuid().allow(null).optional(),
+  booking_id: Joi.string().uuid().allow(null).optional(), // the booking this would be the bill of
   line_items: Joi.array().items(Joi.object({
     description: Joi.string().max(255).allow('').optional(),
     amount_cents: Joi.number().integer().min(0).required(),
@@ -406,8 +420,11 @@ router.post('/:businessId/invoices/quote', verifyToken, validate(quoteSchema), a
       shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, lead: Boolean(req.body.gig_id) }),
       shared.payoutAccountReady(businessId).then(Boolean),
     ]);
-    const quote = await senderQuote.senderQuote({ payeeUserId: businessId, amountCents: subtotal, taxCents, basis });
-    res.json({ quote: { ...quote, payouts_ready: ready, payouts_text: ready ? null : 'Set up payouts first.' } });
+    const [quote, bookingText] = await Promise.all([
+      senderQuote.senderQuote({ payeeUserId: businessId, amountCents: subtotal, taxCents, basis }),
+      req.body.booking_id ? require('../services/scheduling/bookingMoney').billPayoutText(businessId, req.body.booking_id) : null,
+    ]);
+    res.json({ quote: { ...quote, payout_text: bookingText || quote.payout_text, payouts_ready: ready, payouts_text: ready ? null : 'Set up payouts first.' } });
   } catch (err) {
     sendError(res, err, 'Failed to price this invoice', 'Invoice sender quote error');
   }
@@ -476,6 +493,7 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
       // Checks at a plan (B5) are on the plan's guest list, not here.
       .is('plan_post_id', null)
       .or(NOT_AN_UNPAID_COUNTER_ROW)
+      .or(NOT_AN_UNPAID_DEPOSIT)
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
     if (req.query.status) query = query.eq('status', String(req.query.status));
@@ -518,11 +536,13 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) =
     if (req.body?.status !== 'void') return res.status(400).json({ error: 'Only voiding is supported via PATCH', code: 'INVALID_STATUS' });
     if (!UUID.test(String(invoiceId))) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
 
-    const { data: invoice, error: fetchErr } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, plan_post_id')
+    const { data: invoice, error: fetchErr } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, plan_post_id, quote_part')
       .eq('id', invoiceId).eq('business_user_id', businessId).maybeSingle();
     if (fetchErr || !invoice || invoice.plan_post_id) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
     if (invoice.status === 'paid') return res.status(400).json({ error: 'Cannot void a paid invoice', code: 'ALREADY_PAID' });
     if (invoice.status === 'void') return res.status(400).json({ error: 'Invoice is already voided', code: 'ALREADY_VOID' });
+    // A quote's deposit goes with its quote, never alone: an open quote would be left with nothing to accept it by.
+    if (invoicePayments.isDeposit(invoice)) return res.status(409).json({ error: "This is a quote's deposit. Withdraw the quote instead.", code: 'QUOTE_DEPOSIT' });
     // A payer may have approved the card a moment ago: Stripe says so first, and a payment that went through stands.
     if (invoice.payment_id) {
       const check = await invoicePayments.finalize(invoiceId, { source: 'void_check' });
@@ -543,6 +563,8 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) =
     void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.invoice_void', targetType: 'BusinessInvoice', targetId: invoiceId });
     // Its bill in the payer's Mail shows Void, leaves the Counter and stays readable (Mail tab, SRV-7).
     void invoiceBills.onInvoiceVoid(invoiceId);
+    // A quote's final bill taken back (Wave C): its card offers to send it again.
+    quoteCards.wakeCard(updated.quote_id);
     // A payment the payer started is let go, so their card isn't held for something that can't be paid. A capture
     // already in flight is refunded in full when it lands (invoicePayments.finalize). Never holds up the void.
     if (invoice.payment_id) {
@@ -589,6 +611,8 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
       can_view: can('finance.view'),
       can_manage: can('finance.manage'),
       can_see_customers: can('insights.view'),
+      // Wave C: show "Quote" in a customer's chat.
+      can_quote: can('quotes.manage'),
       switches: { pay_links: payLinksOn, invoice_tips: tipsOn, invoice_refunds: refundsOn, statement: statementOn },
       payouts_ready: ready,
       verified_published: Boolean(business?.verified && business?.published),
@@ -641,8 +665,11 @@ router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema)
       memo: req.body.memo || null, dueDate: req.body.due_date || null, customerLabel: req.body.customer_label || null,
       recipientEmail: req.body.recipient_email || null, clientRequestId: req.body.client_request_id || null, bill,
     });
-    void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.pay_link_create', targetType: 'BusinessInvoice',
-      targetId: made.invoice.id, metadata: { total_cents: made.invoice.total_cents, emailed: Boolean(made.email?.sent) } });
+    // One line for a link, however often the same request is sent: an answer that repeats one made nothing.
+    if (!made.email?.repeated) {
+      void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.pay_link_create', targetType: 'BusinessInvoice',
+        targetId: made.invoice.id, metadata: { total_cents: made.invoice.total_cents, emailed: Boolean(made.email?.sent) } });
+    }
     const [row] = await businessRows([made.invoice]);
     res.status(bill && made.email.repeated ? 200 : 201).json({ invoice: row, email: made.email });
   } catch (err) {

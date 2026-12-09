@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.bookings
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.scheduling.CancellationPaymentDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
@@ -36,7 +37,6 @@ data class CancelSheetUiState(
     val selectedReason: String? = null,
     val otherText: String = "",
     val note: String = "",
-    val notify: Boolean = true,
     val showRefund: Boolean = false,
     val refundPreset: RefundPreset = RefundPreset.Full,
     val creditRedeemed: Boolean = false,
@@ -48,6 +48,8 @@ data class CancelSheetUiState(
     val succeeded: Boolean = false,
     val alreadyCancelled: Boolean = false,
     val refundOutcomeIssued: Boolean = false,
+    /** Said in place of the usual line once it's cancelled: the money isn't back yet, or wasn't taken. */
+    val moneyNote: String? = null,
 ) {
     /** Per-preset policy explainer under the refund money rows (frames 2–4). Mirrors iOS. */
     val refundPolicyCopy: String
@@ -121,8 +123,14 @@ class CancelRefundViewModel
                 )
         }
 
-        fun dismiss() {
+        /**
+         * Closes the sheet. Closed by the person (Back, a swipe) after the booking was cancelled, the page is read again,
+         * as with Done; the page's own clean-up closes it during a read it is already making.
+         */
+        fun dismiss(byPerson: Boolean = false) {
+            val cancelled = _state.value?.let { it.succeeded || it.alreadyCancelled } == true
             _state.value = null
+            if (byPerson && cancelled) _committed.value = true
         }
 
         fun committedConsumed() {
@@ -139,10 +147,6 @@ class CancelRefundViewModel
 
         fun setNote(value: String) {
             _state.update { it?.copy(note = value) }
-        }
-
-        fun toggleNotify() {
-            _state.update { it?.copy(notify = !it.notify) }
         }
 
         fun selectPreset(preset: RefundPreset) {
@@ -165,7 +169,11 @@ class CancelRefundViewModel
             val reason = composeReason(current)
             viewModelScope.launch {
                 when (val r = repo.cancelBooking(owner, bookingId, reason)) {
-                    is NetworkResult.Success ->
+                    is NetworkResult.Success -> {
+                        // Only the server knows what became of the money: a refund can still be on its way.
+                        val money = r.data.booking.cancellationPayment
+                        // The sheet was closed while this was on its way: the page still reads the cancelled booking.
+                        if (_state.value == null) _committed.value = true
                         // Design frame 5/8: re-render to the read-only confirmation
                         // (circle-slash + outcome copy + ghost Done) rather than
                         // dismiss immediately; Done then commits the refetch.
@@ -174,13 +182,27 @@ class CancelRefundViewModel
                                 submitting = false,
                                 succeeded = true,
                                 errorMessage = null,
-                                refundOutcomeIssued = it.showRefund,
+                                refundOutcomeIssued = it.showRefund && (money == null || money.wentBack()),
+                                moneyNote = money?.saidToWhoCancelled(),
                             )
                         }
+                    }
                     is NetworkResult.Failure -> applyError(r.error)
                 }
             }
         }
+
+        private fun CancellationPaymentDto.wentBack(): Boolean = status == MONEY_DONE && operation != MONEY_RELEASE
+
+        /** What the person who cancelled reads when the money isn't simply back; null leaves the usual line. */
+        private fun CancellationPaymentDto.saidToWhoCancelled(): String? =
+            when (status) {
+                MONEY_DONE -> NOT_CHARGED.takeIf { operation == MONEY_RELEASE }
+                "pending" -> if (operation == MONEY_RELEASE) HOLD_NOT_OFF_YET else REFUND_NOT_SENT_YET
+                "needs_review" -> PAYMENT_PROBLEM
+                "unavailable" -> PAYMENT_UNREAD
+                else -> null
+            }
 
         private fun composeReason(state: CancelSheetUiState): String? {
             val base =
@@ -241,5 +263,15 @@ class CancelRefundViewModel
                         it?.copy(submitting = false, errorMessage = "Couldn't cancel — try again.")
                     }
             }
+        }
+
+        private companion object {
+            const val MONEY_DONE = "succeeded"
+            const val MONEY_RELEASE = "release"
+            const val NOT_CHARGED = "The card wasn't charged."
+            const val REFUND_NOT_SENT_YET = "The refund hasn't gone through yet. We'll keep trying."
+            const val HOLD_NOT_OFF_YET = "The hold on the card hasn't come off yet. We'll keep trying."
+            const val PAYMENT_PROBLEM = "There's a problem with this booking's payment. Contact Pantopus support."
+            const val PAYMENT_UNREAD = "We couldn't check its payment just now. Open the booking again in a moment."
         }
     }

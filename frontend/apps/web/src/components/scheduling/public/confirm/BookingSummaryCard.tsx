@@ -25,7 +25,7 @@ import { pillarTokens, type Pillar } from "@/components/scheduling";
 import {
   formatSlotRange,
   initialsFromName,
-  locationLabel,
+  placeLabel,
   pillarLabel,
   tzChipLabel,
 } from "./confirmUtils";
@@ -44,6 +44,10 @@ interface BookingSummaryCardProps {
   tz: string;
   locationMode?: EventTypeLocationMode | null;
   locationDetail?: string | null;
+  /** The server's words for where a business's booking is. */
+  whereText?: string | null;
+  /** Under it: the address just typed, before it is booked. */
+  whereDetail?: string | null;
   inviteeName?: string | null;
   guests?: string[];
   answers?: SummaryAnswer[];
@@ -105,6 +109,8 @@ export default function BookingSummaryCard({
   tz,
   locationMode,
   locationDetail,
+  whereText,
+  whereDetail,
   inviteeName,
   guests = [],
   answers = [],
@@ -117,8 +123,9 @@ export default function BookingSummaryCard({
 }: BookingSummaryCardProps) {
   const tk = pillarTokens(pillar);
   const [answersOpen, setAnswersOpen] = useState(false);
-  const LocationIcon = locationIconFor(locationMode);
-  const loc = locationLabel(locationMode, locationDetail);
+  const LocationIcon = whereText ? MapPin : locationIconFor(locationMode);
+  const loc = placeLabel({ business: pillar === "business", mode: locationMode, detail: locationDetail, whereText });
+  const locSub = whereDetail || loc?.sub;
   const strike = struck ? "line-through decoration-app-text-muted" : "";
   const cleanGuests = guests.map((g) => g.trim()).filter(Boolean);
   const hasAttendees = Boolean(inviteeName) || cleanGuests.length > 0;
@@ -182,7 +189,7 @@ export default function BookingSummaryCard({
       {/* When */}
       <Row
         icon={Calendar}
-        last={!locationMode && !hasAttendees && answers.length === 0}
+        last={!loc && !hasAttendees && answers.length === 0}
       >
         <p
           className={clsx(
@@ -215,11 +222,11 @@ export default function BookingSummaryCard({
       </Row>
 
       {/* Where */}
-      {locationMode && (
+      {loc && (
         <Row icon={LocationIcon} last={!hasAttendees && answers.length === 0}>
           <p className="text-[13px] font-semibold text-app-text">{loc.label}</p>
-          {loc.sub && (
-            <p className="mt-0.5 text-xs text-app-text-secondary">{loc.sub}</p>
+          {locSub && (
+            <p className="mt-0.5 break-words text-xs text-app-text-secondary">{locSub}</p>
           )}
         </Row>
       )}

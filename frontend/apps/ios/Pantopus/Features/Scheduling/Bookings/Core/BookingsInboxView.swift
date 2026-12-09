@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  E1 Bookings Inbox (Stream I8). A tabbed list-of-rows: custom top bar
-//  (back · "Bookings" · search · filter), an owner scope pill, the
+//  (back · "Bookings" · search · filter), the
 //  Upcoming/Pending/Past/Cancelled segmented control (Pending badge), and
 //  day-sectioned booking rows with a "Share booking link" FAB. Pending rows
 //  approve inline or open the decline sheet. Loading / empty / error states are
@@ -27,7 +27,6 @@ struct BookingsInboxView: View {
         @Bindable var viewModel = viewModel
         return VStack(spacing: Spacing.s0) {
             topBar
-            scopePills
             if viewModel.searchVisible {
                 searchField($viewModel.searchText)
             }
@@ -41,6 +40,8 @@ struct BookingsInboxView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
+        .task { await viewModel.readAccess() }
+        .onBookingsChanged { await viewModel.reread() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in
             BookingActionSheetView(
@@ -90,68 +91,6 @@ struct BookingsInboxView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-    }
-
-    // MARK: - Scope pills
-
-    /// The cross-owner scope row (All / Personal / Home / Business) matching the
-    /// design's horizontally-scrolling pill switcher. The inbox is scoped to a
-    /// single owner per route, so the pill for the active owner is filled in its
-    /// identity colour and the others are rendered (for parity) but disabled —
-    /// cross-owner navigation needs an owner directory the route doesn't carry
-    /// (deferred). The active pill follows the owner-polymorphic accent.
-    private var scopePills: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 7) {
-                ForEach(BookingScopeFilter.allCases) { scope in
-                    scopePill(scope)
-                }
-            }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, 11)
-            .padding(.bottom, Spacing.s1 - 1)
-        }
-        .accessibilityIdentifier("scheduling.bookingsInbox.scopePills")
-    }
-
-    private func scopePill(_ scope: BookingScopeFilter) -> some View {
-        let isActive = scope == viewModel.activeScopeKey
-        let color = scopeColor(scope)
-        return HStack(spacing: Spacing.s2 - 2) {
-            if scope != .all {
-                Circle()
-                    .fill(isActive ? Theme.Color.appTextInverse.opacity(0.9) : color)
-                    .frame(width: 7, height: 7)
-            }
-            Text(scope.label)
-                .font(.system(size: 12, weight: isActive ? .bold : .semibold))
-                .foregroundStyle(isActive ? Theme.Color.appTextInverse : Theme.Color.appTextStrong)
-        }
-        .padding(.horizontal, Spacing.s3 + 1)
-        .frame(height: 31)
-        .background {
-            if isActive {
-                Capsule().fill(color)
-            } else {
-                Capsule().fill(Theme.Color.appSurface)
-                Capsule().strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-            }
-        }
-        // Inbox is scoped to one owner per route; the non-active pills render for
-        // visual parity but can't re-scope without an owner directory (deferred).
-        .allowsHitTesting(false)
-        .accessibilityLabel("Scope \(scope.label)")
-        .accessibilityAddTraits(isActive ? [.isSelected] : [])
-    }
-
-    /// Identity colour for a scope pill. "All" uses the neutral product sky; the
-    /// pillars use their identity accent.
-    private func scopeColor(_ scope: BookingScopeFilter) -> Color {
-        switch scope {
-        case .all, .personal: Theme.Color.personal
-        case .home: Theme.Color.home
-        case .business: Theme.Color.business
-        }
     }
 
     // MARK: - Segmented tabs
@@ -297,8 +236,12 @@ extension BookingsInboxView {
             .closesKeyboardFirst(searchFocused)
         }
         .scrollDismissesKeyboard(.immediately)
-        .refreshable { await viewModel.refresh() }
-        .overlay(alignment: .bottomTrailing) { fab }
+        // Its own task: a redraw cancels the pull's, and with it the read.
+        .refreshable { await Task { await viewModel.refresh() }.value }
+        .overlay(alignment: .bottomTrailing) {
+            // Never over Approve, and only for whoever may change the page it opens.
+            if viewModel.canManage, viewModel.selectedTab != .pending { fab }
+        }
     }
 
     private func sectionHeader(_ section: BookingSection) -> some View {
@@ -317,7 +260,7 @@ extension BookingsInboxView {
         return BookingRowView(
             booking: booking,
             eventName: viewModel.eventName(for: booking),
-            showQuickActions: isPending,
+            showQuickActions: isPending && viewModel.canManage,
             onTap: { viewModel.openDetail(booking) },
             onApprove: { Task { await viewModel.approve(booking) } },
             onDecline: { viewModel.presentDecline(booking) },
@@ -415,7 +358,7 @@ extension BookingsInboxView {
     }
 
     private var emptyCTA: EmptyState.CTA? {
-        guard viewModel.selectedTab == .upcoming else { return nil }
+        guard viewModel.canManage, viewModel.selectedTab == .upcoming else { return nil }
         return .init(title: "Share your booking link") {
             await MainActor.run { viewModel.shareBookingLink() }
         }

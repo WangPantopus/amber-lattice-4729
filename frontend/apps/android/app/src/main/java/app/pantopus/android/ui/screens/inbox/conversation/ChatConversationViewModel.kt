@@ -38,6 +38,7 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.api.net.readableForbiddenMessage
 import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.blocks.BlocksRepository
+import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.chats.ActiveChatThread
 import app.pantopus.android.data.chats.ChatComposerDraft
@@ -115,6 +116,8 @@ class ChatConversationViewModel
         private val outbox: ChatOutbox? = null,
         /** Money cards (money loop, Dec 3): live states, and decline, cancel and refund. */
         private val money: MoneyRepository? = null,
+        /** Quote cards (Wave C): live states. */
+        quotes: BusinessQuotesRepository? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<ChatConversationUiState>(ChatConversationUiState.Loading)
         val state: StateFlow<ChatConversationUiState> = _state.asStateFlow()
@@ -199,6 +202,14 @@ class ChatConversationViewModel
 
         /** Invoices whose card a socket message made this chat read; each is asked for once. */
         private val moneyCardsAsked = mutableSetOf<String>()
+
+        /** The quotes drawn in this chat (Wave C). */
+        private val quoteCards =
+            ChatQuoteCards(quotes, viewModelScope) { card ->
+                rebuild()
+                // Its final bill, a card of its own in this chat, moved on with it.
+                card.balanceInvoiceId?.takeIf { it in moneyCards }?.let { readMoneyCards(listOf(it)) }
+            }
 
         /** Invoices with a decline, cancel or refund going through. */
         private val moneyBusy = mutableSetOf<String>()
@@ -1098,6 +1109,22 @@ class ChatConversationViewModel
                 val mimeType = URLConnection.guessContentTypeFromName(file.name) ?: "image/png"
                 val kind = if (mimeType.startsWith("image/")) ChatQueuedAttachmentKind.Image else ChatQueuedAttachmentKind.Document
                 queueAttachment(kind, file.name, mimeType, bytes)
+            }
+        }
+
+        private var offeredDraft: String? = null
+
+        /**
+         * Words another screen suggests ("Ask for a quote"): in the box, unsent, unless the person already has something
+         * there. Untouched, they are nobody's draft and aren't kept as one.
+         */
+        fun offerDraft(words: String) {
+            viewModelScope.launch {
+                draftLoadJob?.join()
+                val started = _composerText.value.isNotBlank() || _queuedAttachments.value.isNotEmpty() || _editingMessageId.value != null
+                if (started) return@launch
+                offeredDraft = words
+                _composerText.value = words
             }
         }
 
@@ -2697,7 +2724,8 @@ class ChatConversationViewModel
             val draft = composerDraft(target, topic, attachments)
             if (draft == submittingDraft) return
             val files = attachments.map { UploadFile(it.filename, it.mimeType, requireNotNull(it.bytes)) }
-            outbox?.saveDraft(draft, files) { message ->
+            val untouched = draft.text == offeredDraft && attachments.isEmpty()
+            outbox?.saveDraft(if (untouched) draft.copy(text = "") else draft, files) { message ->
                 if (sendTarget() == target && !draftSaveFailed) {
                     draftSaveFailed = true
                     _actionFailure.value = message
@@ -4374,12 +4402,7 @@ class ChatConversationViewModel
                     return@forEachIndexed
                 }
                 if (message.resolvedType == "system") {
-                    val card = moneyCardOf(message)
-                    if (card != null) {
-                        rows.add(ChatTimelineRow.MoneyCard(ChatMoneyCard(message.id, card, busy = card.invoiceId in moneyBusy)))
-                    } else {
-                        rows.add(ChatTimelineRow.SystemNote(message.id, message.resolvedText))
-                    }
+                    rows.add(systemRowOf(message))
                     return@forEachIndexed
                 }
                 val side = if (message.userId == messageIdentityId) ChatMessageSide.Outgoing else ChatMessageSide.Incoming
@@ -4510,10 +4533,15 @@ class ChatConversationViewModel
         private fun resolveScrollTarget(rows: List<ChatTimelineRow>) {
             if (didResolveScrollTarget) return
             val target = scrollToMessageId ?: return
-            val rowId = "bubble_$target"
-            if (rows.none { it.rowId == rowId }) return
+            val row = rows.firstOrNull { it.messageId == target } ?: return
             didResolveScrollTarget = true
-            _pendingScrollTarget.value = rowId
+            _pendingScrollTarget.value = row.rowId
+        }
+
+        /** "See the new quote": scrolls to that message, or opens the newest ones when it isn't loaded here. */
+        fun showMessage(messageId: String) {
+            val row = (_state.value as? ChatConversationUiState.Loaded)?.rows?.firstOrNull { it.messageId == messageId }
+            if (row != null) _pendingScrollTarget.value = row.rowId else returnToLatestMessages()
         }
 
         /**
@@ -4631,6 +4659,13 @@ class ChatConversationViewModel
                 else -> ChatBubbleBody.Text(message.resolvedText)
             }
 
+        /** A server-written message: its quote or money card, or else its own line. */
+        private fun systemRowOf(message: ChatMessageDto): ChatTimelineRow {
+            quoteCards.cardOf(message)?.let { return ChatTimelineRow.QuoteCard(message.id, it) }
+            val card = moneyCardOf(message) ?: return ChatTimelineRow.SystemNote(message.id, message.resolvedText)
+            return ChatTimelineRow.MoneyCard(ChatMoneyCard(message.id, card, busy = card.invoiceId in moneyBusy))
+        }
+
         /**
          * The live card for a server-written money message, or null to draw its line. A message read with the history
          * carries its card; one that came by socket has none, so its card is read once and the line shows until then
@@ -4664,8 +4699,12 @@ class ChatConversationViewModel
          * shows its state now. Called when the chat comes back to the screen.
          */
         fun refreshMoneyCards() {
+            quoteCards.refresh(messages)
+            readMoneyCards(messages.mapNotNull(::moneyInvoiceIdOf).distinct())
+        }
+
+        private fun readMoneyCards(ids: List<String>) {
             val repo = money ?: return
-            val ids = messages.mapNotNull(::moneyInvoiceIdOf).distinct()
             if (ids.isEmpty()) return
             viewModelScope.launch {
                 var changed = false

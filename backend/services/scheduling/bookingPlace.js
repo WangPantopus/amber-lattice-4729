@@ -74,20 +74,36 @@ async function forTeam(bookings, viewerId, runsBookings) {
  * Someone is deleting their account: their address goes from every booking done at theirs, past and coming (booked by
  * the account, or by its own email with nobody signed in), and from the copies that hold a co-host's time. For before
  * the account goes: the bookings stop naming it then. Throws when it can't; doing it again is harmless.
- * @returns {Promise<number>} how many bookings were theirs
+ * @returns {Promise<{ count: number, restore: () => Promise<void> }>} count: how many bookings were theirs. restore: for
+ *   when the account stays after all (its deletion failed further on): puts back the addresses this call cleared, on
+ *   the bookings that still have none, so a business's coming visits keep where to go. They are kept only in memory.
  */
 async function forgetAddresses(userId, email) {
-  const theirs = (by) => readAllRows((from, to) => by(supabaseAdmin.from('Booking').select('id', { count: 'exact' })
+  const theirs = (by) => readAllRows((from, to) => by(supabaseAdmin.from('Booking').select('id, location_detail', { count: 'exact' })
     .eq('owner_type', 'business').eq('location_mode', MODE_OF_WHERE.customer)).order('id').range(from, to));
   const found = await Promise.all([
     theirs((q) => q.eq('invitee_user_id', userId)),
     email ? theirs((q) => q.is('invitee_user_id', null).eq('invitee_email', email)) : [],
   ]);
-  const ids = found.flat().map((b) => b.id);
+  const rows = found.flat();
+  const ids = rows.map((b) => b.id);
   const clear = (column) => readByIds(ids, (some) => supabaseAdmin.from('Booking')
     .update({ location_detail: null, updated_at: new Date().toISOString() }).in(column, some).not('location_detail', 'is', null));
   await Promise.all([clear('id'), clear('cohost_of_booking_id')]);
-  return ids.length;
+  const had = rows.filter((b) => b.location_detail);
+  const restore = async () => {
+    // Each booking by itself: one that can't be written doesn't leave the ones after it without their address.
+    const failed = [];
+    for (const b of had) {
+      for (const column of ['id', 'cohost_of_booking_id']) {
+        const { error } = await supabaseAdmin.from('Booking').update({ location_detail: b.location_detail, updated_at: new Date().toISOString() })
+          .eq(column, b.id).eq('location_mode', MODE_OF_WHERE.customer).is('location_detail', null);
+        if (error) failed.push(b.id);
+      }
+    }
+    if (failed.length) throw new Error(`${new Set(failed).size} of ${had.length} bookings didn't get their address back`);
+  };
+  return { count: ids.length, restore };
 }
 
 // ── The business's address ───────────────────────────────────
@@ -166,11 +182,15 @@ async function whereTextFor(booking, eventType, viewerId) {
   return bookingWhere(booking, eventType, await placesFor([booking]), isCustomer(booking, viewerId) ? 'customer' : 'anyone');
 }
 
+/** What a booking is called: a visit booked from a quote by that quote's title, kept on it; any other by its service. */
+const serviceNameOf = (booking, eventType) => booking.policy_snapshot?.title || eventType?.name || null;
+
 /**
- * A list of bookings, each of a business's with `where_text`; for customers also what it is and who with. One round of
- * reads, however many. Never throws: what couldn't be read is null. For the team, pass the bookings forTeam answered.
+ * A list of bookings, each of a business's with what it is and where (`service_name`, `where_text`); for customers also
+ * who with. One round of reads, however many. Never throws: what couldn't be read is null. For the team, pass the bookings
+ * forTeam answered.
  * @param {{ viewer: 'business'|'customer', viewerId?: string }} who
- * @returns {Promise<Map<string, { where_text: string|null, service_name?: string|null, with_name?: string|null }>>}
+ * @returns {Promise<Map<string, { service_name: string|null, where_text: string|null, with_name?: string|null }>>}
  */
 async function describeBookings(bookings, { viewer, viewerId }) {
   const rows = (bookings || []).filter((b) => b.owner_type === 'business');
@@ -186,8 +206,9 @@ async function describeBookings(bookings, { viewer, viewerId }) {
     const type = typeOf.get(b.event_type_id);
     const who = !asCustomer ? 'business' : isCustomer(b, viewerId) ? 'customer' : 'anyone';
     return [b.id, {
+      service_name: serviceNameOf(b, type),
       where_text: bookingWhere(b, type, places, who),
-      ...(asCustomer ? { service_name: type?.name || null, with_name: nameOf.get(b.owner_id) || null } : {}),
+      ...(asCustomer ? { with_name: nameOf.get(b.owner_id) || null } : {}),
     }];
   }));
 }
@@ -236,5 +257,5 @@ async function whereChoices(businessId, locationId) {
 
 module.exports = {
   MODE_OF_WHERE, whereOf, customerAddress, withoutAddress, forTeam, forgetAddresses, placesFor, eventTypeWhere, bookingWhere, whereTextFor,
-  describeBookings, placeForGuest, placeForHost, whereChoices,
+  serviceNameOf, describeBookings, placeForGuest, placeForHost, whereChoices,
 };

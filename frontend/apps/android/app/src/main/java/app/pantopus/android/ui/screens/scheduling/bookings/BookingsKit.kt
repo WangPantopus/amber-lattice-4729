@@ -181,7 +181,7 @@ private val STAMP_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d ·
 /** Timeline-node stamp: "Jun 12 · 9:04 AM" (null when the source is blank). */
 fun shortStamp(utc: String?): String? = parseUtc(utc)?.format(STAMP_FMT)
 
-/** Whether the booking's end time is in the past (drives "Met"/follow-up timeline + docks). */
+/** Whether the booking's end time is in the past (drives the "Met" step + docks). */
 fun eventEnded(endUtc: String?): Boolean {
     val end = parseUtc(endUtc) ?: return false
     return end.toInstant().isBefore(Instant.now())

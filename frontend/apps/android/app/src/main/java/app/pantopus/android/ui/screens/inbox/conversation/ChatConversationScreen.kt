@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
@@ -328,6 +329,14 @@ fun ChatConversationScreen(
         rememberPaymentSheet { result -> personMoney.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
     // A card's Decline, Cancel or Refund asks first: none can be undone.
     var moneyConfirm by remember { mutableStateOf<MoneyConfirm?>(null) }
+    // Quotes (Wave C): their buttons, and the sheets they open over the chat.
+    val quotes = rememberChatQuotes()
+    val quotesBusy by quotes.viewModel.busy.collectAsStateWithLifecycle()
+    val moneyHub by quotes.viewModel.hub.collectAsStateWithLifecycle()
+    val quoteActions = remember(quotes, quotesBusy, viewModel) { quotes.actions(quotesBusy, context, viewModel::showMessage) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    // Reviewing a business one has paid (Wave C): stars under its card.
+    val reviewPrompt = rememberChatReviewPrompt((state as? ChatConversationUiState.Loaded)?.rows.orEmpty(), snackbarHostState)
     // Coming back (from paying, or after the other person acted) reads the cards in this chat again.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshMoneyCards() }
     var showGigPicker by remember { mutableStateOf(false) }
@@ -344,7 +353,6 @@ fun ChatConversationScreen(
     // Photos (and the tapped index) shown in the full-screen viewer.
     var viewerPhotos by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
     var viewerFile by remember { mutableStateOf<ChatOpenFile?>(null) }
-    val snackbarHostState = remember { SnackbarHostState() }
     // Images and videos share the same private attachment upload and viewer.
     val photoPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5)) { uris ->
@@ -468,6 +476,8 @@ fun ChatConversationScreen(
     var aiOpeningDone by rememberSaveable { mutableStateOf(false) }
     // So does a picture shared in from Today: after that it lives in the thread's draft.
     var sharedFileDone by rememberSaveable { mutableStateOf(false) }
+    // And words from "Ask for a quote".
+    var draftTextDone by rememberSaveable { mutableStateOf(false) }
     var focusComposer by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         viewModel.configure(
@@ -489,6 +499,10 @@ fun ChatConversationScreen(
         if (!sharedFileDone) {
             sharedFileDone = true
             args.sharedFile?.let(viewModel::attachShared)
+        }
+        if (!draftTextDone) {
+            draftTextDone = true
+            args.draftText?.let(viewModel::offerDraft)
         }
     }
     LifecycleStartEffect(viewModel) {
@@ -754,6 +768,8 @@ fun ChatConversationScreen(
                                         onRefund = { id -> moneyConfirm = MoneyConfirm.Refund(id) },
                                         onListBusiness = { DeepLinkRouter.handle("/businesses/new") },
                                     ),
+                                quoteCardActions = quoteActions,
+                                reviewPrompt = reviewPrompt,
                             )
                         }
                     is ChatConversationUiState.Error -> ErrorFrame(message = s.message, onRetry = viewModel::refresh)
@@ -882,6 +898,9 @@ fun ChatConversationScreen(
         }
 
         if (showAttachSheet) {
+            val billable = invoiceCustomer != null && invoiceBusinessId != null
+            // What this person may send was read when the chat opened; a read that failed then is made again now.
+            LaunchedEffect(invoiceBusinessId) { invoiceBusinessId?.let(quotes.viewModel::bindBusiness) }
             ChatAttachSheet(
                 onDismiss = { showAttachSheet = false },
                 onCamera = {
@@ -907,7 +926,9 @@ fun ChatConversationScreen(
                 onLocation = { viewModel.sendCurrentLocation() },
                 onGig = { showGigPicker = true },
                 onListing = { showListingPicker = true },
-                onSendInvoice = invoiceCustomer?.takeIf { invoiceBusinessId != null }?.let { { showSendInvoice = true } },
+                // Each shows only to someone on the team the server would let send it; Invoice as before until it says.
+                onSendQuote = { quotes.compose() }.takeIf { billable && moneyHub?.canQuote == true },
+                onSendInvoice = { showSendInvoice = true }.takeIf { billable && moneyHub?.canManage != false },
                 onRequestMoney =
                     (personMoneyOffer as? PersonMoneyOffer.Known)?.takeIf { personMoneyUserId != null && it.showsRequest }?.let {
                         {
@@ -979,6 +1000,16 @@ fun ChatConversationScreen(
                 },
             )
         }
+        ChatQuotesOverlay(
+            state = quotes,
+            businessId = invoiceBusinessId,
+            customer = invoiceCustomer,
+            actions = quoteActions,
+            snackbar = snackbarHostState,
+            // The server wrote the card into this chat: read it in now rather than wait for the socket.
+            onSent = viewModel::refresh,
+            onOpenPayouts = onOpenBusinessPayouts,
+        )
         val sendTo = invoiceCustomer
         if (showSendInvoice && invoiceBusinessId != null && sendTo != null) {
             ChatSendInvoiceSheet(
@@ -3087,6 +3118,15 @@ private fun AiWelcomeCard(
  */
 private const val NEAR_BOTTOM_ROW_SLACK = 2
 
+/** The key of a row the server wrote: a card, or the line it starts as. */
+private const val CARD_ROW_PREFIX = "system_"
+
+/** How tall each card on screen is. */
+private fun LazyListState.cardSizes(): Map<Any, Int> =
+    layoutInfo.visibleItemsInfo
+        .filter { it.key.toString().startsWith(CARD_ROW_PREFIX) }
+        .associate { it.key to it.size }
+
 private val PHOTO_BUBBLE_WIDTH = 200.dp
 private val PHOTO_BUBBLE_HEIGHT = 130.dp
 
@@ -3131,6 +3171,10 @@ internal fun PopulatedFrame(
     timelineSession: String? = null,
     /** What a money card's buttons do (money loop, Dec 3). */
     moneyCardActions: ChatMoneyCardActions = ChatMoneyCardActions(),
+    /** What a quote card's buttons do (Wave C). */
+    quoteCardActions: ChatQuoteCardActions = ChatQuoteCardActions(),
+    /** The one card that asks "How was it?" (Wave C); null: none does. */
+    reviewPrompt: ChatReviewPrompt? = null,
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -3239,6 +3283,22 @@ internal fun PopulatedFrame(
                 lastHeight = height
             }
     }
+    // A card arrives as its one line and grows once it's read, and can gain a button or its stars later. A reader at the
+    // newest message stays there, and sees all of it.
+    LaunchedEffect(listState) {
+        var sizes = emptyMap<Any, Int>()
+        var wasAtBottom = false
+        snapshotFlow { listState.cardSizes() to !listState.canScrollForward }
+            .collect { (now, atBottom) ->
+                val grew = now.any { (key, size) -> size > (sizes[key] ?: size) }
+                if (grew && wasAtBottom && !atBottom) {
+                    listState.scrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+                } else {
+                    wasAtBottom = atBottom
+                }
+                sizes = now
+            }
+    }
     // Backwards pagination: fetch an older page only when the FIRST item
     // actually becomes visible after the initial scroll-to-bottom. The old
     // composition-scoped trigger fired on first paint and chain-fired on
@@ -3313,7 +3373,10 @@ internal fun PopulatedFrame(
                     is ChatTimelineRow.TopicDivider -> TopicDividerRow(label = row.label)
                     is ChatTimelineRow.BroadcastReference -> BroadcastReferenceCard(reference = row.reference)
                     is ChatTimelineRow.SystemNote -> SystemNoteRow(text = row.text)
-                    is ChatTimelineRow.MoneyCard -> ChatMoneyCardRow(model = row.model, actions = moneyCardActions)
+                    is ChatTimelineRow.MoneyCard ->
+                        ChatMoneyCardRow(row.model, moneyCardActions, footer = reviewPrompt.footerFor(row.model.card.invoiceId))
+                    is ChatTimelineRow.QuoteCard ->
+                        ChatQuoteCardRow(row.card, quoteCardActions, footer = reviewPrompt.footerFor(row.card.id))
                     is ChatTimelineRow.Bubble ->
                         BubbleRow(
                             content = row.content,

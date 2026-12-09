@@ -64,6 +64,8 @@ data class NotificationPreferencesDto(
     @Json(name = "suggestions_muted") val suggestionsMuted: Map<String, Any?>? = null,
     /** The push about a connection's new Moment (Moments contract v3): default on; an older server leaves it out. */
     @Json(name = "moments_enabled") val momentsEnabled: Boolean? = null,
+    /** "How was your visit?", a day after paying or visiting a business (Wave C); null from a server without it. */
+    @Json(name = "review_reminders_enabled") val reviewRemindersEnabled: Boolean? = null,
 )
 
 /**
@@ -92,6 +94,7 @@ data class NotificationPreferences(
     val suggestionsMuted: Map<String, String>? = null,
     /** "Moments from your connections"; null on a server without it, which then has no such switch. */
     val momentsEnabled: Boolean? = null,
+    val reviewRemindersEnabled: Boolean? = null,
     /** What Today's brief watches for (the once-only question on At home); an empty answer is "Not now". */
     val briefInterests: BriefInterests? = null,
 ) {
@@ -133,6 +136,7 @@ data class NotificationPreferences(
                 suggestionsMuted =
                     dto.suggestionsMuted?.entries?.mapNotNull { (kind, end) -> (end as? String)?.let { kind to it } }?.toMap(),
                 momentsEnabled = dto.momentsEnabled,
+                reviewRemindersEnabled = dto.reviewRemindersEnabled,
             )
 
         /** `2026-11-19T16:00:00.000Z` or with an offset; null when it isn't a time. */
@@ -172,6 +176,7 @@ data class NotificationPreferencesPatch(
     val clearSuggestionMutes: Boolean? = null,
     /** "Moments from your connections" on or off (sent only to a server that showed the switch). */
     val momentsEnabled: Boolean? = null,
+    val reviewRemindersEnabled: Boolean? = null,
     /** What Today's brief watches for (the once-only question on At home); an empty answer is "Not now". */
     val briefInterests: BriefInterests? = null,
 ) {
@@ -197,6 +202,7 @@ data class NotificationPreferencesPatch(
             suggestionsEnabled = newer.suggestionsEnabled ?: suggestionsEnabled,
             clearSuggestionMutes = newer.clearSuggestionMutes ?: clearSuggestionMutes,
             momentsEnabled = newer.momentsEnabled ?: momentsEnabled,
+            reviewRemindersEnabled = newer.reviewRemindersEnabled ?: reviewRemindersEnabled,
             briefInterests = newer.briefInterests ?: briefInterests,
         )
 
@@ -275,6 +281,7 @@ class NotificationPreferencesPatchJsonAdapter {
         value.suggestionsEnabled?.let { writer.name("suggestions_enabled").value(it) }
         if (value.clearSuggestionMutes == true) writer.name("suggestions_muted").beginObject().endObject()
         value.momentsEnabled?.let { writer.name("moments_enabled").value(it) }
+        value.reviewRemindersEnabled?.let { writer.name("review_reminders_enabled").value(it) }
         value.briefInterests?.let { writeBriefInterests(writer.name("brief_interests"), it) }
         writer.endObject()
     }

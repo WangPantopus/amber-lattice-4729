@@ -117,25 +117,72 @@ async function hasPermission(businessUserId, userId, permission, { throwOnError 
  *
  * @param {string} businessUserId - The business's user ID
  * @param {string} userId - The acting user's personal ID
+ * @param {{ orRunsTasks?: boolean }} [options] - orRunsTasks: also true for someone who may run or post the business's
+ *   tasks though their inbox was taken away (who is on the business's side of its tasks; the same reads)
  * @returns {Promise<boolean>} Throws a 503 error when a read fails: it can't show that a deny is absent.
  */
-async function canReplyInInbox(businessUserId, userId) {
-  const permissions = ['inbox.reply', 'gigs.manage', 'gigs.post'];
+async function canReplyInInbox(businessUserId, userId, { orRunsTasks = false } = {}) {
   const [membership, overrides, roles] = await Promise.all([
     getActiveMembership(businessUserId, userId, { throwOnError: true }),
     supabaseAdmin.from('BusinessPermissionOverride').select('permission, allowed')
-      .eq('business_user_id', businessUserId).eq('user_id', userId).in('permission', permissions),
+      .eq('business_user_id', businessUserId).eq('user_id', userId).in('permission', INBOX_RULE_PERMISSIONS),
     supabaseAdmin.from('BusinessRolePermission').select('role_base, permission, allowed')
-      .in('permission', permissions),
+      .in('permission', INBOX_RULE_PERMISSIONS),
   ]);
   if (overrides.error || roles.error) throw authorizationUnavailable();
   if (!membership) return false;
-  if (membership.role_base === 'owner') return true;
-  const set = new Map((overrides.data || []).filter((row) => typeof row.allowed === 'boolean').map((row) => [row.permission, row.allowed]));
-  if (set.has('inbox.reply')) return set.get('inbox.reply');
-  const byRole = new Set((roles.data || []).filter((row) => row.role_base === membership.role_base && row.allowed === true)
+  const { answers, runsTasks } = inboxRule(membership.role_base, overrides.data, roles.data);
+  return answers || (orRunsTasks && runsTasks);
+}
+
+// What the inbox rule reads, and the rule itself for one team member: their role, their own overrides of these
+// permissions (rows with `permission` and `allowed`) and the role defaults (rows with `role_base` too).
+const INBOX_RULE_PERMISSIONS = ['inbox.reply', 'gigs.manage', 'gigs.post'];
+function inboxRule(roleBase, overrides, roleDefaults) {
+  if (roleBase === 'owner') return { answers: true, runsTasks: true };
+  const set = new Map((overrides || []).filter((row) => typeof row.allowed === 'boolean').map((row) => [row.permission, row.allowed]));
+  const byRole = new Set((roleDefaults || []).filter((row) => row.role_base === roleBase && row.allowed === true)
     .map((row) => row.permission));
-  return ['gigs.manage', 'gigs.post'].some((permission) => set.get(permission) ?? byRole.has(permission));
+  const runsTasks = ['gigs.manage', 'gigs.post'].some((permission) => set.get(permission) ?? byRole.has(permission));
+  return { answers: set.has('inbox.reply') ? set.get('inbox.reply') : runsTasks, runsTasks };
+}
+
+/**
+ * canReplyInInbox for many team members at once, in two reads however many there are: of these active team rows
+ * ({ business_user_id, user_id, role_base }), the ones who may answer in their business's conversations. Every chat
+ * message to or from a business asks this of its whole team.
+ *
+ * @param {Array<{business_user_id: string, user_id: string, role_base: string}>} teamRows
+ * @returns {Promise<Array>} The rows that may answer. Throws a 503 error when a read fails.
+ */
+async function inboxRepliers(teamRows) {
+  const rows = (teamRows || []).filter((row) => row?.business_user_id && row.user_id);
+  if (rows.length === 0) return [];
+  const businessIds = [...new Set(rows.map((row) => String(row.business_user_id)))];
+  const userIds = [...new Set(rows.map((row) => String(row.user_id)))];
+  const overrides = [];
+  for (let offset = 0; offset < businessIds.length; offset += 100) {
+    for (let from = 0; ; from += 1000) {
+      let query = supabaseAdmin.from('BusinessPermissionOverride').select('business_user_id, user_id, permission, allowed')
+        .in('business_user_id', businessIds.slice(offset, offset + 100)).in('permission', INBOX_RULE_PERMISSIONS);
+      // A few people (the ones connected, or one business's seats): read only theirs.
+      if (userIds.length <= 100) query = query.in('user_id', userIds);
+      const { data, error } = await query.order('business_user_id').order('user_id').order('permission').range(from, from + 999);
+      if (error || !Array.isArray(data)) throw authorizationUnavailable();
+      overrides.push(...data);
+      if (data.length < 1000) break;
+    }
+  }
+  const { data: roleDefaults, error: roleError } = await supabaseAdmin.from('BusinessRolePermission')
+    .select('role_base, permission, allowed').in('permission', INBOX_RULE_PERMISSIONS);
+  if (roleError) throw authorizationUnavailable();
+  const own = new Map();
+  for (const row of overrides) {
+    const key = `${row.business_user_id}:${row.user_id}`.toLowerCase();
+    if (!own.has(key)) own.set(key, []);
+    own.get(key).push(row);
+  }
+  return rows.filter((row) => inboxRule(row.role_base, own.get(`${row.business_user_id}:${row.user_id}`.toLowerCase()), roleDefaults).answers);
 }
 
 /**
@@ -188,6 +235,13 @@ async function getUserAccess(businessUserId, userId) {
       basePerms.delete(ov.permission);
     }
   }
+
+  // inbox.reply is listed exactly when the chat routes let this person answer (canReplyInInbox): set for them it
+  // decides, either way; otherwise whoever may run or post the business's tasks. The apps show the Inbox from this
+  // list, so it never offers a conversation the server refuses or hides one it would open.
+  const inbox = (overrides || []).find((ov) => ov.permission === 'inbox.reply' && typeof ov.allowed === 'boolean');
+  if (inbox ? inbox.allowed : (basePerms.has('gigs.manage') || basePerms.has('gigs.post'))) basePerms.add('inbox.reply');
+  else basePerms.delete('inbox.reply');
 
   return {
     permissions: Array.from(basePerms),
@@ -582,6 +636,7 @@ async function writeAuditLog(businessUserId, actorUserId, action, targetType, ta
 
 module.exports = {
   canReplyInInbox,
+  inboxRepliers,
   getBusinessMemberIdsByRole,
   getBusinessPrimaryOwnerId,
   getBusinessPayoutAccount,

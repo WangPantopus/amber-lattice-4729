@@ -30,6 +30,9 @@ const fail = (status, code, error, extra = {}) => Object.assign(new Error(error)
 // A person's "Pay" (money loop) is the same: the payer started it and pays at once; unpaid, it is nobody's to list.
 const NOT_AN_UNPAID_COUNTER_ROW = 'way_in.is.null,way_in.not.in.(counter_qr,person_pay),paid_at.not.is.null';
 
+// A quote's deposit (Wave C) is the same: a step of accepting the quote, nothing anyone owes until it is paid.
+const NOT_AN_UNPAID_DEPOSIT = 'quote_part.is.null,quote_part.neq.deposit,paid_at.not.is.null';
+
 /**
  * The people a crew already knows, the only ones it can invoice: those it invoiced before, who booked with it, whose
  * task it accepted, who wrote to it in a direct chat, the people on its customer record, and the sender's own
@@ -44,7 +47,8 @@ async function knownInvoiceRecipients(businessId, senderId, onlyUserId = null) {
   const connected = supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'accepted');
   const sources = await Promise.all([
     recent(supabaseAdmin.from('BusinessInvoice').select('recipient_user_id')
-      .eq('business_user_id', businessId).not('recipient_user_id', 'is', null).or(NOT_AN_UNPAID_COUNTER_ROW), 'recipient_user_id', 'created_at'),
+      .eq('business_user_id', businessId).not('recipient_user_id', 'is', null).or(NOT_AN_UNPAID_COUNTER_ROW).or(NOT_AN_UNPAID_DEPOSIT),
+    'recipient_user_id', 'created_at'),
     recent(supabaseAdmin.from('Booking').select('invitee_user_id').eq('owner_type', 'business')
       .eq('owner_id', businessId).not('invitee_user_id', 'is', null), 'invitee_user_id', 'created_at'),
     recent(supabaseAdmin.from('Gig').select('user_id').eq('accepted_by', businessId), 'user_id', 'accepted_at'),
@@ -128,22 +132,79 @@ async function feeEstimate(businessId, soldType, basis, subtotal, taxCents) {
  * Whether the business may send this person a price or a bill: someone the recipient picker could offer, a person it
  * already knows, not just anyone whose id the sender has, not someone who has blocked it or the sender (or whom either
  * has blocked), and never someone on its own team. Throws when it can't be checked.
+ *
+ * Someone who hid from the business isn't in the picker, but `agreed`: they accepted the job this bills, and hiding
+ * doesn't undo that; `asking`: a quote can go to one who has written to the business since.
  */
-async function mayBeSentTo(businessId, senderId, recipient) {
+async function mayBeSentTo(businessId, senderId, recipient, { agreed = false, asking = false } = {}) {
   const { isBlocked } = require('../blockService');
   const [known, blockedByCrew, blockedBySender, insider] = await Promise.all([
-    knownInvoiceRecipients(businessId, senderId, recipient.id),
+    agreed || knownInvoiceRecipients(businessId, senderId, recipient.id).then((people) => people.size > 0),
     isBlocked(recipient.id, businessId),
     isBlocked(recipient.id, senderId),
     shared.isBusinessInsider(businessId, recipient.id),
   ]);
-  return !(known.size === 0 || recipient.account_type === 'business' || blockedByCrew || blockedBySender || insider);
+  if (recipient.account_type === 'business' || blockedByCrew || blockedBySender || insider) return false;
+  return known || (asking && wroteSinceHiding(businessId, recipient.id));
+}
+
+/** Whether someone who hid from the business has written to it since. Throws when it can't be checked. */
+async function wroteSinceHiding(businessId, personId) {
+  const { data: record, error } = await supabaseAdmin.from('BusinessCustomer').select('hidden_at')
+    .eq('business_user_id', businessId).eq('user_id', personId).maybeSingle();
+  if (error) throw error;
+  if (!record?.hidden_at) return false;
+  const { data: wrote, error: wroteError } = await supabaseAdmin.from('ChatMessage')
+    .select('id, room:room_id!inner(type, member:ChatParticipant!inner(user_id))')
+    .eq('user_id', personId).neq('type', 'system').gt('created_at', record.hidden_at)
+    .eq('room.type', 'direct').eq('room.member.user_id', businessId).limit(1);
+  if (wroteError) throw wroteError;
+  return wrote.length > 0;
 }
 
 /** The account an invoice or quote is for: { id, name, username, account_type }, or null. */
 async function readRecipient(recipientId) {
   const { data } = await supabaseAdmin.from('User').select('id, name, username, account_type').eq('id', recipientId).maybeSingle();
   return data || null;
+}
+
+async function senderName(businessId) {
+  const { data } = await supabaseAdmin.from('User').select('name, username').eq('id', businessId).maybeSingle();
+  return data?.name || data?.username || 'A business';
+}
+
+/**
+ * The payer's notice of an unpaid invoice, once. Nothing is sent when either the recipient or the business has blocked
+ * the other, or when that can't be checked. Never throws.
+ */
+async function notifyPayer(invoice, businessName = null) {
+  try {
+    const { recipient_user_id: payerId, business_user_id: businessId } = invoice;
+    if (!['sent', 'viewed', 'overdue'].includes(invoice.status) || await require('../blockService').isBlocked(payerId, businessId)) return;
+    await require('../notificationService').createNotification({
+      userId: payerId,
+      type: 'invoice_received',
+      title: 'Invoice Received',
+      body: `${businessName || await senderName(businessId)} sent you an invoice for ${shared.money(invoice.total_cents)}`,
+      link: `/app/invoice/${invoice.id}`,
+      metadata: { invoice_id: invoice.id, business_id: businessId, amount_cents: invoice.total_cents },
+      context: 'personal',
+      idempotencyKey: `invoice-received:${invoice.id}`,
+    });
+  } catch (err) {
+    logger.warn('Invoice notification skipped', { invoiceId: invoice.id, error: err.message });
+  }
+}
+
+/**
+ * An invoice sent again (the first answer was lost, or the server died sending it): the payer's notice, the bill in their
+ * Mail and its card in the conversation. They get one of each, whatever the first send got to (SRV-7). The email goes
+ * with the first send only. Never waits.
+ */
+function deliverAgain(invoice) {
+  void notifyPayer(invoice);
+  void invoiceBills.deliverBillSafe(invoice);
+  void moneyCards.writeCard(invoice);
 }
 
 /** The id of the invoice a send makes: one for each business, sender and client_request_id (32 hex digits). */
@@ -153,6 +214,23 @@ function requestInvoiceId(businessId, userId, clientRequestId) {
     .digest('hex').slice(0, 32);
 }
 
+// How many invoices one request can make, each after the one before was voided (a quote's bill, sendInvoice).
+const REQUEST_INVOICES = 16;
+
+/**
+ * Whether this request made `invoiceId`: under its first id, or (a quote's bill, sendInvoice) under the id that follows
+ * one whose invoice was voided.
+ */
+function isRequestInvoice(invoiceId, businessId, userId, clientRequestId) {
+  const wanted = String(invoiceId || '').replaceAll('-', '').toLowerCase();
+  let id = requestInvoiceId(businessId, userId, clientRequestId);
+  for (let step = 0; step < REQUEST_INVOICES; step += 1) {
+    if (id === wanted) return true;
+    id = requestInvoiceId(businessId, userId, id);
+  }
+  return false;
+}
+
 /**
  * Sends a named invoice. The caller has checked that the actor may (finance.manage). Answers { invoice, made }: made is
  * false when a retry with the same clientRequestId found the first one. Throws a refusal (statusCode, code, message).
@@ -160,18 +238,20 @@ function requestInvoiceId(businessId, userId, clientRequestId) {
  * @param {object} opts
  * @param {'pantopus'|'own'|null} [opts.basis]  who brought the customer, when the caller already knows
  * @param {object} [opts.columns]  more of the row, e.g. what it is the bill of
+ * @param {boolean} [opts.agreed]  the customer accepted the job this bills (see mayBeSentTo)
  * @param {(invoice: object) => Promise<void>} [opts.onMade]  runs once the row is saved, before anyone hears of it; when
- *   it throws the invoice is voided and nobody does
+ *   it throws the invoice is voided and nobody does. A retry that finds the invoice unpaid runs it again first, so it
+ *   must be safe to run twice
  */
 async function sendInvoice({
   businessId, actorId: userId, recipientId: recipient_user_id, gigId: gig_id = null, lineItems: line_items, dueDate: due_date = null,
   memo = null, clientRequestId: client_request_id = null, tipsOn: wantsTips = false, taxCents: wantsTax = 0,
-  basis: knownBasis = null, columns = {}, onMade = null,
+  basis: knownBasis = null, columns = {}, agreed = false, onMade = null,
 }) {
   const recipient = await readRecipient(recipient_user_id);
   if (!recipient) throw fail(404, 'RECIPIENT_NOT_FOUND', 'Recipient not found');
   // 422 (not 403) so clients show this message, which doesn't say which; a failed check refuses too.
-  if (!(await mayBeSentTo(businessId, userId, recipient))) throw fail(422, undefined, 'Unable to send an invoice to this person.');
+  if (!(await mayBeSentTo(businessId, userId, recipient, { agreed }))) throw fail(422, undefined, 'Unable to send an invoice to this person.');
 
   const subtotal_cents = subtotalOf(line_items);
   const { tipsOn, taxCents } = await checkedTipsAndTax(businessId, { tipsOn: wantsTips, taxCents: wantsTax }, subtotal_cents);
@@ -179,7 +259,7 @@ async function sendInvoice({
   // A send keeps its identity through an uncertain reply: a retry with the same client_request_id answers with the
   // invoice the first attempt made, and the recipient is notified once. Scoped to the business and the sender, using
   // the existing primary key for races.
-  const requestId = client_request_id ? requestInvoiceId(businessId, userId, client_request_id) : null;
+  let requestId = client_request_id ? requestInvoiceId(businessId, userId, client_request_id) : null;
   const readRequestInvoice = async () => {
     const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', requestId).maybeSingle();
     if (error) throw error;
@@ -187,25 +267,33 @@ async function sendInvoice({
   };
   const sameId = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
   const itemsKey = (items) => JSON.stringify((items || []).map((item) => [item.description, item.amount_cents, item.quantity || 1]));
-  const acknowledgeRetry = (existing) => {
+  const acknowledgeRetry = async (existing) => {
     const sameInvoice = sameId(existing.business_user_id, businessId)
       && sameId(existing.recipient_user_id, recipient_user_id)
       && sameId(existing.gig_id, gig_id)
+      && sameId(existing.quote_id, columns.quote_id)
       && itemsKey(existing.line_items) === itemsKey(line_items)
       && (existing.due_date ? Date.parse(existing.due_date) : null) === (due_date ? new Date(due_date).getTime() : null)
       && (existing.memo || null) === (memo || null)
       && Boolean(existing.tips_on) === tipsOn && (existing.tax_cents || 0) === taxCents;
     if (!sameInvoice) throw fail(409, 'INVOICE_REQUEST_REUSED', 'This invoice request was already used for a different invoice.');
-    // The bill in the payer's Mail is one per invoice: a retry makes sure it exists, never a second (SRV-7). The same
-    // for its card in the conversation; the email went with the first send only.
-    void invoiceBills.deliverBillSafe(existing);
-    void moneyCards.writeCard(existing);
+    // One that was voided since is answered as it is; nobody is sent it again.
+    if (existing.status === 'void') return { invoice: existing, made: false };
+    // The first send may still be at its onMade step, or have stopped before it: done here too, before anyone hears. When
+    // it refuses, nobody does; voiding the invoice is left to the send that made it.
+    if (onMade && ['sent', 'viewed', 'overdue'].includes(existing.status)) await onMade(existing);
+    deliverAgain(existing);
     return { invoice: existing, made: false };
   };
-  if (requestId) {
-    const existing = await readRequestInvoice();
-    if (existing) return acknowledgeRetry(existing);
+  // A quote's bill that was voided wasn't sent (onMade failed), or was taken back since: sending it makes another.
+  const unsent = (existing) => Boolean(columns.quote_id) && existing?.status === 'void';
+  let earlier = requestId ? await readRequestInvoice() : null;
+  for (let voided = 1; unsent(earlier); voided += 1) {
+    if (voided >= REQUEST_INVOICES) throw fail(409, 'INVOICE_REQUEST_REUSED', 'This bill was sent and taken back too many times. Close it and start again.');
+    requestId = requestInvoiceId(businessId, userId, requestId);
+    earlier = await readRequestInvoice();
   }
+  if (earlier) return acknowledgeRetry(earlier);
 
   if (subtotal_cents < invoicePayments.MIN_CARD_CENTS) throw fail(400, 'INVOICE_TOO_SMALL', 'An invoice must come to at least $0.50.');
   if (subtotal_cents + taxCents > invoicePayments.MAX_INVOICE_CENTS) {
@@ -244,13 +332,15 @@ async function sendInvoice({
     .select()
     .maybeSingle();
   if (insertErr) {
+    // The quote already has its bill (one standing invoice of each part).
+    if (insertErr.code === '23505' && columns.quote_id) throw fail(409, 'QUOTE_ALREADY_BILLED', 'The final bill was already sent.');
     logger.error('Invoice creation failed', { error: insertErr.message });
     throw fail(500, 'INSERT_FAILED', 'Failed to create invoice');
   }
   if (!invoice) {
     // A concurrent retry of the same send inserted it first.
     const existing = requestId ? await readRequestInvoice() : null;
-    if (existing) return acknowledgeRetry(existing);
+    if (existing && !unsent(existing)) return acknowledgeRetry(existing);
     logger.error('Invoice creation returned no row', { businessId });
     throw fail(500, 'INSERT_FAILED', 'Failed to create invoice');
   }
@@ -260,33 +350,21 @@ async function sendInvoice({
     } catch (err) {
       const { error } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);
       if (error) logger.error('Unsent invoice not voided', { invoiceId: invoice.id, error: error.message });
+      // A retry that ran beside this send may have put its bill in the payer's Mail already: it reads Void.
+      if (!error) void invoiceBills.onInvoiceVoid(invoice.id);
       throw err;
     }
   }
   void audit({ businessUserId: businessId, actorUserId: userId, action: 'finance.invoice_send', targetType: 'BusinessInvoice',
     targetId: invoice.id, metadata: { total_cents: invoice.total_cents, tips_on: tipsOn } });
 
-  const { isBlocked } = require('../blockService');
-  const { data: bizUser } = await supabaseAdmin.from('User').select('name, username').eq('id', businessId).maybeSingle();
-  // Notify the recipient (non-blocking) through the shared notification service. Nothing is sent when either the
-  // recipient or the business has blocked the other, or when the block check itself fails.
-  isBlocked(recipient_user_id, businessId)
-    .then((blocked) => (blocked ? null : require('../notificationService').createNotification({
-      userId: recipient_user_id,
-      type: 'invoice_received',
-      title: 'Invoice Received',
-      body: `${bizUser?.name || bizUser?.username || 'A business'} sent you an invoice for ${shared.money(invoice.total_cents)}`,
-      link: `/app/invoice/${invoice.id}`,
-      metadata: { invoice_id: invoice.id, business_id: businessId, amount_cents: invoice.total_cents },
-      context: 'personal',
-    })))
-    .catch((err) => logger.warn('Invoice notification skipped', { invoiceId: invoice.id, error: err.message }));
+  const name = await senderName(businessId);
+  void notifyPayer(invoice, name);
   // A bill, a window envelope, goes to the payer's Mail and follows the morning delivery rule (Mail tab, SRV-7).
   void invoiceBills.deliverBillSafe(invoice);
   // The invoice's card in the conversation between the two, and one email to the payer (money loop). Only this call,
   // the one that made the invoice, does either; a retry finds the first card.
   void moneyCards.writeCard(invoice).then(async () => {
-    const name = bizUser?.name || bizUser?.username || 'A business';
     await moneyEmails.sendArrivalEmail(invoice, { senderName: name, whatFor: moneyCards.whatFor(invoice) });
   }).catch((err) => logger.warn('Invoice card or email skipped', { invoiceId: invoice.id, error: err.message }));
 
@@ -294,6 +372,6 @@ async function sendInvoice({
 }
 
 module.exports = {
-  MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, knownInvoiceRecipients, subtotalOf, checkedTipsAndTax,
-  feeEstimate, mayBeSentTo, readRecipient, requestInvoiceId, sendInvoice,
+  MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT, knownInvoiceRecipients, subtotalOf, checkedTipsAndTax,
+  feeEstimate, mayBeSentTo, readRecipient, requestInvoiceId, isRequestInvoice, deliverAgain, sendInvoice,
 };

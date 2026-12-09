@@ -20,6 +20,7 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
     public let endAt: String?
     public let inviteeName: String?
     public let inviteeEmail: String?
+    public var inviteePhone: String?
     public let inviteeUserId: String?
     public let inviteeTimezone: String?
     public let hostUserId: String?
@@ -35,9 +36,22 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
     public let updatedAt: String?
     /// `GET /my-bookings` only: the booking page's slug while it is live, for "Book again".
     public let pageSlug: String?
+    /// A business's booking (Wave C): the service, the business and the place, each only when the server says.
+    public var serviceName: String?
+    public var withName: String?
+    public var whereText: String?
+    /// What was paid and what is left, for a business's booking.
+    public var money: BookingMoneyDTO?
+    /// In the answer to a cancel: how giving its money back stands.
+    public var cancellation: BookingCancellationDTO?
 
     enum CodingKeys: String, CodingKey {
         case id
+        case cancellation = "cancellation_payment"
+        case serviceName = "service_name"
+        case withName = "with_name"
+        case whereText = "where_text"
+        case money
         case ownerType = "owner_type"
         case ownerId = "owner_id"
         case eventTypeId = "event_type_id"
@@ -46,6 +60,7 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
         case endAt = "end_at"
         case inviteeName = "invitee_name"
         case inviteeEmail = "invitee_email"
+        case inviteePhone = "invitee_phone"
         case inviteeUserId = "invitee_user_id"
         case inviteeTimezone = "invitee_timezone"
         case hostUserId = "host_user_id"
@@ -109,6 +124,21 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
     public let attendees: [BookingAttendeeDTO]?
     public let eventType: BookingEventTypeMetaDTO?
     public var participant: BookingParticipantDTO?
+    /// What was paid and what is left, and what this person may do (business Wave C).
+    public var money: BookingMoneyDTO?
+    public var actions: BookingHostActionsDTO?
+    public var payLink: BookingPayLinkDTO?
+    /// What cancelling gives back, in the server's words ("Priya gets $60.00 back.").
+    public var cancelText: String?
+    /// Where it happens, in the server's words.
+    public var whereText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case booking, attendees, eventType, participant, money, actions
+        case payLink = "pay_link"
+        case whereText = "where_text"
+        case cancelText = "cancel_text"
+    }
 }
 
 /// A signed-in participant's own capability, separate from the full owner response.
@@ -165,6 +195,8 @@ public struct CreateBookingRequest: Encodable, Sendable {
     public var inviteePhone: String?
     public var inviteeTimezone: String?
     public var intakeAnswers: JSONValue?
+    /// The customer's, for a service done at theirs.
+    public var address: String?
 
     enum CodingKeys: String, CodingKey {
         case eventTypeId = "event_type_id"
@@ -175,6 +207,7 @@ public struct CreateBookingRequest: Encodable, Sendable {
         case inviteePhone = "invitee_phone"
         case inviteeTimezone = "invitee_timezone"
         case intakeAnswers = "intake_answers"
+        case address
     }
 
     public init(
@@ -185,8 +218,10 @@ public struct CreateBookingRequest: Encodable, Sendable {
         inviteeEmail: String? = nil,
         inviteePhone: String? = nil,
         inviteeTimezone: String? = nil,
-        intakeAnswers: JSONValue? = nil
+        intakeAnswers: JSONValue? = nil,
+        address: String? = nil
     ) {
+        self.address = address
         self.eventTypeId = eventTypeId
         self.startAt = startAt
         self.durationMin = durationMin

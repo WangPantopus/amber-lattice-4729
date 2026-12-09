@@ -101,8 +101,10 @@ struct SendPayLinkTab: View {
             }
             PrimaryButton(title: "Done") { onDone() }
                 .accessibilityIdentifier("createPayLink.done")
-            GhostButton(title: "Make another") { viewModel.startAnotherPayLink() }
-                .accessibilityIdentifier("createPayLink.another")
+            if viewModel.bookingId == nil {
+                GhostButton(title: "Make another") { viewModel.startAnotherPayLink() }
+                    .accessibilityIdentifier("createPayLink.another")
+            }
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)

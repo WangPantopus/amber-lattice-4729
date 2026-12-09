@@ -6,10 +6,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.HostRescheduleRequest
-import app.pantopus.android.data.api.models.scheduling.ProposeRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.ReassignRequest
 import app.pantopus.android.data.api.models.scheduling.SlotDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
@@ -17,6 +18,8 @@ import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,10 +29,7 @@ import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
 
-/** Whether the new time is proposed to the invitee, or applied immediately. */
-enum class RescheduleAuthority { Propose, Now }
-
-/** A reassign candidate host (id-only — names need a team roster the A8 contract doesn't expose). */
+/** Someone who can take the booking: by name on a business's team, where the viewer may read it. */
 data class MemberOption(
     val id: String,
     val initials: String,
@@ -50,20 +50,29 @@ data class RescheduleSheetUiState(
     val selectedStart: String? = null,
     val members: List<MemberOption> = emptyList(),
     val selectedMemberId: String? = null,
-    val authority: RescheduleAuthority = RescheduleAuthority.Now,
-    val notify: Boolean = true,
+    /** Who on a business's team goes to it now: whoever moves it keeps them, unless they pick someone else. */
+    val currentHostId: String? = null,
     val conflict: SchedulingError.Conflict? = null,
     val errorMessage: String? = null,
-    val proposed: Boolean = false,
-)
+) {
+    /** The times the person picked to go can make. */
+    val openSlots: List<SlotDto>
+        get() = slots.filter { slot -> selectedMemberId == null || slot.eligibleHosts?.contains(selectedMemberId) != false }
+
+    /** Without a day or time the person now picked can't make. */
+    fun fitted(): RescheduleSheetUiState =
+        copy(
+            selectedStart = selectedStart?.takeIf { start -> openSlots.any { it.start == start } },
+            selectedDayEpoch = selectedDayEpoch?.takeIf { day -> openSlots.any { slotLocalDate(it)?.toEpochDay() == day } },
+        )
+}
 
 /**
  * E4 Reschedule / Reassign sheet. Reuses the shared `SlotTimeList` over a day
- * strip; honors tz (renders local, sends UTC). "Reschedule now" →
- * `POST /bookings/:id/reschedule`; "Propose to invitee" →
- * `…/propose-reschedule`; reassign-only → `…/reassign`. A 409 `SLOT_CONFLICT`
- * routes to the shared `ConflictAlternativesSheet`; `PAST_DEADLINE`/`INVALID_TIME`
- * and `INVALID_HOST` surface inline. On commit it sets [committed] so the detail
+ * strip; honors tz (renders local, sends UTC). Reschedule →
+ * `POST /bookings/:id/reschedule`; reassign-only → `…/reassign`. A 409
+ * `SLOT_CONFLICT` routes to the shared `ConflictAlternativesSheet`; any other
+ * refusal shows inline, in the server's words. On commit it sets [committed] so the detail
  * screen refetches.
  */
 @HiltViewModel
@@ -73,6 +82,7 @@ class RescheduleReassignViewModel
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
         savedStateHandle: SavedStateHandle,
+        private val team: BusinessTeamRepository? = null,
     ) : ViewModel() {
         private val bookingId: String =
             savedStateHandle.get<String>(
@@ -85,7 +95,13 @@ class RescheduleReassignViewModel
         private val _committed = MutableStateFlow(false)
         val committed: StateFlow<Boolean> = _committed.asStateFlow()
 
+        private val _notice = MutableStateFlow<String?>(null)
+
+        /** Something to say once the sheet has closed: it moved, and the person picked couldn't take it. */
+        val notice: StateFlow<String?> = _notice.asStateFlow()
+
         private var owner: SchedulingOwner = SchedulingOwner.Personal
+        private var slotsJob: Job? = null
 
         fun open(
             owner: SchedulingOwner,
@@ -94,6 +110,7 @@ class RescheduleReassignViewModel
             currentEndUtc: String?,
             allowReassign: Boolean,
             reassignOnly: Boolean,
+            currentHostId: String? = null,
         ) {
             this.owner = owner
             val tz = ZoneId.systemDefault().id
@@ -105,12 +122,13 @@ class RescheduleReassignViewModel
                     currentLabel = slotRangeLabel(currentStartUtc, currentEndUtc),
                     tz = tz,
                     loading = true,
-                    authority = RescheduleAuthority.Now,
+                    currentHostId = currentHostId,
                 )
             fetchSlots(tz)
         }
 
         fun dismiss() {
+            slotsJob?.cancel()
             _state.value = null
         }
 
@@ -118,41 +136,61 @@ class RescheduleReassignViewModel
             _committed.value = false
         }
 
-        private fun fetchSlots(tz: String) {
-            viewModelScope.launch {
-                val from = Instant.now().toString()
-                val to = Instant.now().plusSeconds(WINDOW_SECONDS).toString()
-                when (
-                    val r =
-                        repo.getBookingAvailableSlots(
-                            owner,
-                            bookingId,
-                            from = from,
-                            to = to,
-                            tz = tz,
-                        )
-                ) {
-                    is NetworkResult.Success -> {
-                        val slots = r.data.slots
-                        val members =
-                            slots.flatMap { it.eligibleHosts.orEmpty() }
-                                .distinct()
-                                .map { MemberOption(it, it.take(2).uppercase(), "Member") }
-                        val firstDay = slots.firstOrNull()?.let { slotLocalDate(it)?.toEpochDay() }
-                        _state.update {
-                            it?.copy(
-                                loading = false,
-                                slots = slots,
-                                members = members,
-                                selectedDayEpoch = firstDay,
-                            )
-                        }
-                    }
-                    is NetworkResult.Failure ->
-                        _state.update { it?.copy(loading = false, slots = emptyList()) }
-                }
-            }
+        fun noticeConsumed() {
+            _notice.value = null
         }
+
+        /** The times for the sheet that is open: a read for one opened before it can't land on this one. */
+        private fun fetchSlots(tz: String) {
+            slotsJob?.cancel()
+            slotsJob =
+                viewModelScope.launch {
+                    val names = async { teamNames() }
+                    val from = Instant.now().toString()
+                    val to = Instant.now().plusSeconds(WINDOW_SECONDS).toString()
+                    when (
+                        val r =
+                            repo.getBookingAvailableSlots(
+                                owner,
+                                bookingId,
+                                from = from,
+                                to = to,
+                                tz = tz,
+                            )
+                    ) {
+                        is NetworkResult.Success -> {
+                            val slots = r.data.slots
+                            val members =
+                                slots.flatMap { it.eligibleHosts.orEmpty() }
+                                    .distinct()
+                                    .map { id -> memberOption(id, names.await()[id]) }
+                            _state.update { sheet -> sheet?.copy(loading = false, slots = slots)?.withMembers(members) }
+                        }
+                        is NetworkResult.Failure ->
+                            _state.update { it?.copy(loading = false, slots = emptyList()) }
+                    }
+                }
+        }
+
+        /** Handing it over offers everyone else; moving it starts with whoever goes to it now. */
+        private fun RescheduleSheetUiState.withMembers(members: List<MemberOption>): RescheduleSheetUiState {
+            if (reassignOnly) return copy(members = members.filterNot { it.id == currentHostId })
+            val kept = copy(members = members, selectedMemberId = currentHostId?.takeIf { id -> members.any { it.id == id } })
+            return kept.copy(selectedDayEpoch = kept.openSlots.firstOrNull()?.let { slotLocalDate(it)?.toEpochDay() })
+        }
+
+        private suspend fun teamNames(): Map<String, String> {
+            val businessId = (owner as? SchedulingOwner.Business)?.businessUserId ?: return emptyMap()
+            val members = (team?.members(businessId) as? NetworkResult.Success)?.data?.members.orEmpty()
+            return members.mapNotNull { it.user }
+                .mapNotNull { user -> (user.name?.takeIf { it.isNotBlank() } ?: user.username)?.let { user.id to it } }
+                .toMap()
+        }
+
+        private fun memberOption(
+            id: String,
+            name: String?,
+        ) = if (name == null) MemberOption(id, "·", "Member") else MemberOption(id, initialsOf(name), name)
 
         fun selectDay(epochDay: Long) {
             _state.update { it?.copy(selectedDayEpoch = epochDay) }
@@ -163,15 +201,7 @@ class RescheduleReassignViewModel
         }
 
         fun selectMember(id: String) {
-            _state.update { it?.copy(selectedMemberId = id, errorMessage = null) }
-        }
-
-        fun setAuthority(value: RescheduleAuthority) {
-            _state.update { it?.copy(authority = value) }
-        }
-
-        fun toggleNotify() {
-            _state.update { it?.copy(notify = !it.notify) }
+            _state.update { it?.copy(selectedMemberId = id, errorMessage = null)?.fitted() }
         }
 
         fun dismissConflict() {
@@ -180,13 +210,7 @@ class RescheduleReassignViewModel
 
         /** Re-submit immediately with a slot picked from the conflict-alternatives sheet. */
         fun pickAlternative(slot: SlotDto) {
-            _state.update {
-                it?.copy(
-                    selectedStart = slot.start,
-                    conflict = null,
-                    authority = RescheduleAuthority.Now,
-                )
-            }
+            _state.update { it?.copy(selectedStart = slot.start, conflict = null) }
             confirm()
         }
 
@@ -219,78 +243,59 @@ class RescheduleReassignViewModel
 
         private fun confirmReschedule(current: RescheduleSheetUiState) {
             val start = current.selectedStart ?: return
-            val host = current.selectedMemberId
+            // Left unsaid, a service the team shares could go to whoever is next.
+            val host = current.selectedMemberId ?: current.currentHostId
             _state.update { it?.copy(submitting = true, errorMessage = null, conflict = null) }
             viewModelScope.launch {
-                if (current.authority == RescheduleAuthority.Propose) {
-                    when (
-                        val r =
-                            repo.proposeReschedule(
-                                owner,
-                                bookingId,
-                                ProposeRescheduleRequest(startAt = start, hostUserId = host),
-                            )
-                    ) {
-                        is NetworkResult.Success ->
-                            _state.update {
-                                it?.copy(
-                                    submitting = false,
-                                    proposed = true,
-                                )
-                            }
-                        is NetworkResult.Failure -> applyError(r.error, reassign = false)
-                    }
-                } else {
-                    when (
-                        val r =
-                            repo.rescheduleBooking(
-                                owner,
-                                bookingId,
-                                HostRescheduleRequest(startAt = start, hostUserId = host),
-                            )
-                    ) {
-                        is NetworkResult.Success -> commit()
-                        is NetworkResult.Failure -> applyError(r.error, reassign = false)
-                    }
+                when (
+                    val r =
+                        repo.rescheduleBooking(
+                            owner,
+                            bookingId,
+                            HostRescheduleRequest(startAt = start, hostUserId = host),
+                        )
+                ) {
+                    is NetworkResult.Success -> handOver(current, movedWith = r.data.booking.hostUserId)
+                    is NetworkResult.Failure -> applyError(r.error, reassign = false)
                 }
             }
         }
 
-        private fun applyError(
-            error: app.pantopus.android.data.api.net.NetworkError,
-            reassign: Boolean,
+        /**
+         * A move takes the person picked only where the team shares the service round; elsewhere it stays with whoever
+         * had it. So when it came back with someone else, or with nobody, the one picked is asked for by name. It has
+         * moved either way.
+         */
+        private suspend fun handOver(
+            current: RescheduleSheetUiState,
+            movedWith: String?,
         ) {
-            when (val decoded = errors.decode(error)) {
-                is SchedulingError.Conflict ->
-                    _state.update {
-                        it?.copy(
-                            submitting = false,
-                            conflict = decoded,
-                        )
-                    }
-                is SchedulingError.Generic ->
-                    _state.update {
-                        it?.copy(submitting = false, errorMessage = messageFor(decoded.code, reassign))
-                    }
-                else ->
-                    _state.update {
-                        it?.copy(
-                            submitting = false,
-                            errorMessage = genericError(reassign),
-                        )
-                    }
+            val picked = current.selectedMemberId?.takeIf { it != movedWith }
+            if (picked != null) {
+                val handed = repo.reassignBooking(owner, bookingId, ReassignRequest(hostUserId = picked))
+                if (handed is NetworkResult.Failure) {
+                    val name = current.members.firstOrNull { it.id == picked }?.label ?: "them"
+                    _notice.value = listOfNotNull("Moved, but it couldn't go to $name.", refusal(handed.error)).joinToString(" ")
+                }
             }
+            commit()
         }
 
-        private fun messageFor(
-            code: String?,
+        private fun applyError(
+            error: NetworkError,
             reassign: Boolean,
-        ): String =
-            when (code) {
-                "PAST_DEADLINE" -> "This is past the reschedule cutoff for this booking."
-                "INVALID_TIME" -> "That time isn't valid. Pick another."
-                "INVALID_HOST" -> "That member can't take this booking."
-                else -> genericError(reassign)
+        ) {
+            val conflict = errors.decode(error) as? SchedulingError.Conflict
+            val message = if (conflict == null) refusal(error) ?: genericError(reassign) else null
+            _state.update { it?.copy(submitting = false, conflict = conflict, errorMessage = message) }
+        }
+
+        /** Why the server refused, in its own sentence. */
+        private fun refusal(error: NetworkError): String? =
+            when (error) {
+                is NetworkError.ClientError -> NetworkError.ClientError.friendlyClientMessage(error.body)
+                is NetworkError.Forbidden -> error.reason
+                else -> null
             }
 
         private fun genericError(reassign: Boolean): String =

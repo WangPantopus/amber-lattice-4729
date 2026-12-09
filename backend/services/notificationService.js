@@ -873,13 +873,19 @@ async function notifyTransferCompleted({ userId, gigId, gigTitle, amount }) {
   });
 }
 
+/** What a disputed payment was for, and where its payer sees it: an invoice and a booking have no gig. */
+function disputeSubject({ gigId, gigTitle, invoiceId, bookingId }) {
+  if (invoiceId) return { subject: 'an invoice', link: `/app/invoice/${invoiceId}`, ids: { invoice_id: invoiceId } };
+  if (bookingId) return { subject: 'a booking', link: '/app/scheduling/my-bookings', ids: { booking_id: bookingId } };
+  return { subject: `"${gigTitle || 'a gig'}"`, link: `/gigs/${gigId}`, ids: { gig_id: gigId } };
+}
+
 /**
- * Notify user about a dispute on their payment.
+ * Notify user about a dispute on their payment. Whoever was paid for an invoice or a booking opens their wallet.
  */
-async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, walletLink = '/app/wallet' }) {
+async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, bookingId, walletLink = '/app/wallet' }) {
   const isProvider = role === 'provider';
-  // An invoice payment has no gig: the notice names the invoice and opens it (the payer) or the wallet (the owner).
-  const subject = invoiceId ? 'an invoice' : `"${gigTitle || 'a gig'}"`;
+  const { subject, link, ids } = disputeSubject({ gigId, gigTitle, invoiceId, bookingId });
   return createNotification({
     userId,
     type: 'dispute_created',
@@ -888,8 +894,8 @@ async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, 
       ? `A dispute has been filed for ${subject}. Funds are frozen while we investigate.`
       : `Your payment for ${subject} is under dispute. We'll keep you updated.`,
     icon: '⚖️',
-    link: invoiceId ? (isProvider ? walletLink : `/app/invoice/${invoiceId}`) : `/gigs/${gigId}`,
-    metadata: invoiceId ? { invoice_id: invoiceId, role } : { gig_id: gigId, role },
+    link: isProvider && (invoiceId || bookingId) ? walletLink : link,
+    metadata: { ...ids, role },
   });
 }
 
@@ -897,9 +903,9 @@ async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, 
  * Notify user about a dispute resolution.
  */
 async function notifyDisputeResolved({
-  userId, gigId, gigTitle, won, invoiceId, isProvider, owedCents = 0, collectedCents = 0, walletLink = '/app/wallet',
+  userId, gigId, gigTitle, won, invoiceId, bookingId, isProvider, owedCents = 0, collectedCents = 0, walletLink = '/app/wallet',
 }) {
-  const subject = invoiceId ? 'an invoice' : `"${gigTitle || 'a gig'}"`;
+  const { subject, link, ids } = disputeSubject({ gigId, gigTitle, invoiceId, bookingId });
   // A lost dispute the payee's wallet couldn't cover: they owe the rest, paid from their next earnings.
   const owed = !won && isProvider && owedCents > 0 ? `$${(owedCents / 100).toFixed(2)}` : null;
   const taken = collectedCents > 0 ? `$${(collectedCents / 100).toFixed(2)} came out of your wallet and ` : '';
@@ -914,8 +920,8 @@ async function notifyDisputeResolved({
           + 'earnings, and withdrawals wait until it is paid.'
         : `The dispute for ${subject} has been resolved. Funds have been adjusted.`,
     icon: won ? '✅' : '📋',
-    link: invoiceId ? (isProvider ? walletLink : `/app/invoice/${invoiceId}`) : `/gigs/${gigId}`,
-    metadata: invoiceId ? { invoice_id: invoiceId, won } : { gig_id: gigId, won },
+    link: isProvider && (invoiceId || bookingId) ? walletLink : link,
+    metadata: { ...ids, won },
   });
 }
 

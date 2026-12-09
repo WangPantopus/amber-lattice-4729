@@ -10,6 +10,7 @@ import StatementView from '@/components/business/money/StatementView';
 import CustomersView from '@/components/business/money/CustomersView';
 import PaymentPanel from '@/components/business/money/PaymentPanel';
 import CounterQrPanel from '@/components/business/money/CounterQrPanel';
+import { LINK_FOR_BOOKING } from '@/components/business/money/payLinkForBooking';
 
 export type MoneySection = 'overview' | 'invoices' | 'statement' | 'customers' | 'payouts';
 
@@ -66,7 +67,7 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
       )}
       {section === 'invoices' && (
         <InvoicesTab key={version} businessId={businessId} canManage={hub.can_manage} hub={hub} onOpenPayment={openPayment}
-          presetRecipient={preset} onPresetUsed={presetUsed} chatInvoice={chatInvoice}
+          presetRecipient={preset} onPresetUsed={presetUsed} chatInvoice={chatInvoice} linkForBooking={searchParams.get(LINK_FOR_BOOKING)}
           onSetUpPayouts={isOwner ? () => go('payouts') : undefined} />
       )}
       {section === 'statement' && <StatementView key={version} businessId={businessId} />}

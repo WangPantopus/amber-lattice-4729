@@ -13,7 +13,7 @@ const emailService = require('../emailService');
 const { buildIcs } = require('./icsService');
 const { isEmailSuppressed, schedulingOn } = require('./schedulingShared');
 const notifyPrefs = require('./schedulingNotifyPrefs');
-const { placeForGuest, placeForHost } = require('./bookingPlace');
+const { placeForGuest, placeForHost, serviceNameOf } = require('./bookingPlace');
 const { getBusinessMemberIdsByRole } = require('../../utils/businessPermissions');
 const { loadChatPeople } = require('../chatPeople');
 const { isInternalBusinessEmail } = require('../businessClaim/internalEmail');
@@ -137,7 +137,7 @@ async function buildBookingIcs({ booking, eventType, method, organizer, location
     uid: booking.id,
     start: booking.start_at,
     end: booking.end_at,
-    summary: eventType ? eventType.name : 'Appointment',
+    summary: serviceNameOf(booking, eventType) || 'Appointment',
     description: eventType ? eventType.description || '' : '',
     location: location || '',
     organizerEmail: organizer ? organizer.email : undefined,
@@ -164,6 +164,41 @@ function hostBookingLink(booking) {
   return `/app/scheduling/bookings/${booking.id}${ownerQuery}`;
 }
 
+/** The business whose booking it is, as its customer knows it; null for a person's or a home's, or when it can't be read. */
+async function businessNameOf(booking) {
+  if (booking.owner_type !== 'business' || !schedulingOn()) return null;
+  const { data } = await supabaseAdmin.from('User').select('name').eq('id', booking.owner_id).maybeSingle();
+  return data?.name || null;
+}
+
+/**
+ * What a business's customer is told, naming the business: who did what, when, and what comes back to their card.
+ * @param {'business'|'customer'} [by]  who did it; neither, when both agreed or it ran out
+ * @returns {{ title: string, body: string, more: string }|null} title also heads the email, and `more` follows it there
+ */
+function customerWords({ kind, name, service, when, proposed, by, back }) {
+  const mine = by === 'customer';
+  const its = by === 'business';
+  const yours = `your ${service}`;
+  return {
+    request: { title: `${name} got your request for ${service}`, body: when, more: "We'll email you when it's confirmed." },
+    confirmed: { title: `${name} confirmed ${yours}`, body: when, more: 'The invite is attached: add it to your calendar.' },
+    rescheduled: {
+      title: its ? `${name} moved ${yours}` : mine ? `You moved ${yours} with ${name}` : `Your ${service} with ${name} was moved`,
+      body: `It's now ${when}.`, more: 'The new invite is attached.',
+    },
+    cancelled: {
+      title: its ? `${name} cancelled ${yours}` : mine ? `You cancelled ${yours} with ${name}` : `Your ${service} with ${name} was cancelled`,
+      body: `${back ? `${back} ` : ''}It was ${when}.`, more: back || '',
+    },
+    declined: { title: `${name} couldn't confirm ${yours}`, body: `${back ? `${back} ` : ''}You asked for ${when}.`, more: 'You can pick another time.' },
+    reschedule_proposed: {
+      title: `${name} suggested a new time for ${yours}`, body: `${proposed || when}. Open your booking to accept it.`,
+      more: proposed ? `It would be ${proposed}.` : '',
+    },
+  }[kind] || null;
+}
+
 /**
  * Fire notifications for a booking lifecycle transition.
  * @param {Object} args
@@ -172,12 +207,14 @@ function hostBookingLink(booking) {
  * @param {Object} [args.page]
  * @param {'request'|'confirmed'|'cancelled'|'declined'|'rescheduled'} args.kind
  * @param {string} [args.manageToken]  raw token for the invitee manage link
+ * @param {'business'|'customer'} [args.by]  who did it, for a business's customer
+ * @param {string|null} [args.back]  what comes back to their card, in words (schedulingPaymentsService.backText)
  */
-async function notifyBookingEvent({ booking, eventType, page, kind, manageToken }) {
+async function notifyBookingEvent({ booking, eventType, page, kind, manageToken, by, back = null }) {
   try {
     const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
     const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
-    const eventName = (eventType && eventType.name) || 'Appointment';
+    const eventName = serviceNameOf(booking, eventType) || 'Appointment';
     const manageUrl = manageToken ? `${APP_URL}/booking/${manageToken}` : null;
 
     // Copy keyed by transition.
@@ -243,6 +280,13 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken 
 
     if (!copy) return;
 
+    // A business's customer reads who it is from; everyone else, and the business's own people, as before.
+    const businessName = await businessNameOf(booking);
+    const lengthMs = Date.parse(booking.end_at) - Date.parse(booking.start_at);
+    const proposed = booking.proposed_start_at
+      ? formatWhen(booking.proposed_start_at, new Date(Date.parse(booking.proposed_start_at) + lengthMs).toISOString(), inviteeTz) : null;
+    const words = businessName ? customerWords({ kind, name: businessName, service: eventName, when: whenInvitee, proposed, by, back }) : null;
+
     const link = hostBookingLink(booking);
 
     // --- Host, then owner when distinct — respect each person's notification prefs.
@@ -264,8 +308,8 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken 
     if (booking.invitee_user_id) {
       await notifyAppUser(booking.invitee_user_id, {
         type: copy.invType,
-        title: copy.invSubject,
-        body: whenInvitee,
+        title: words ? words.title : copy.invSubject,
+        body: words ? words.body : whenInvitee,
         // The host detail is owner-only; an invitee's own bookings live in
         // My bookings (same rule as the reminder below).
         link: booking.invitee_user_id === booking.host_user_id ? link : '/app/scheduling/my-bookings',
@@ -282,7 +326,7 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken 
       }
       const html = bookingEmailHtml({
         heading: copy.invHeading,
-        intro: copy.invIntro,
+        intro: words ? escapeHtml(`${words.title.replace(/\.$/, '')}. ${words.more}`.trim()) : copy.invIntro,
         whenLabel: whenInvitee,
         locationLabel: place.text,
         manageUrl,
@@ -290,7 +334,7 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken 
       });
       await emailService.sendEmail({
         to: booking.invitee_email,
-        subject: copy.invSubject,
+        subject: words ? words.title : copy.invSubject,
         html,
         attachments,
       });
@@ -358,7 +402,7 @@ async function notifyReminderUser(userId, booking, kind, notice) {
 }
 
 async function sendBookingReminder({ booking, eventType, page, kind, offsetMinutes }) {
-  const eventName = (eventType && eventType.name) || 'Appointment';
+  const eventName = serviceNameOf(booking, eventType) || 'Appointment';
   const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
   const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
   const label = Number.isFinite(offsetMinutes) ? formatLead(offsetMinutes) : (kind === 'reminder_1h' ? 'in about an hour' : 'tomorrow');
@@ -407,10 +451,12 @@ async function sendBookingReminder({ booking, eventType, page, kind, offsetMinut
     if (delivery?.success !== true) throw new Error('BOOKING_REMINDER_HOST_EMAIL_UNAVAILABLE');
   }
 
+  const businessName = await businessNameOf(booking);
+  const what = businessName ? `${eventName} with ${businessName}` : eventName;
   if (booking.invitee_user_id) {
     await notifyReminderUser(booking.invitee_user_id, booking, kind, {
       type: 'booking_reminder',
-      title: `Reminder: ${eventName} ${label}`,
+      title: `Reminder: ${what} ${label}`,
       body: whenInvitee,
       link: booking.invitee_user_id === booking.host_user_id ? link : '/app/scheduling/my-bookings',
       metadata: { booking_id: booking.id, kind },
@@ -420,18 +466,18 @@ async function sendBookingReminder({ booking, eventType, page, kind, offsetMinut
     const [organizer, place] = await Promise.all([inviteOrganizer(booking), placeForGuest(booking, eventType)]);
     const attachments = [await buildBookingIcs({ booking, eventType, method: 'REQUEST', organizer, location: place.calendar })];
     const html = bookingEmailHtml({
-      heading: `Reminder: ${eventName}`,
-      intro: `This is a reminder for your upcoming <strong>${escapeHtml(eventName)}</strong>, ${label}.`,
+      heading: `Reminder: ${what}`,
+      intro: `This is a reminder for your upcoming <strong>${escapeHtml(what)}</strong>, ${label}.`,
       whenLabel: whenInvitee,
       locationLabel: place.text,
       manageUrl: null,
       footerNote: 'You are receiving this because you have an upcoming booking.',
     });
-    const delivery = await emailService.sendEmail({ to: booking.invitee_email, subject: `Reminder: ${eventName} ${label}`, html, attachments });
+    const delivery = await emailService.sendEmail({ to: booking.invitee_email, subject: `Reminder: ${what} ${label}`, html, attachments });
     // sendEmail reports provider rejection/unavailability as a value. The worker
     // must see failure so its existing catch releases the claim for a later retry.
     if (delivery?.success !== true) throw new Error('BOOKING_REMINDER_EMAIL_UNAVAILABLE');
   }
 }
 
-module.exports = { notifyBookingEvent, sendBookingReminder, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };
+module.exports = { notifyBookingEvent, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };

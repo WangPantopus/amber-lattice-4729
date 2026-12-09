@@ -177,7 +177,9 @@ async function history(businessId, userId) {
     supabaseAdmin.from('BusinessInvoice').select('id, status, total_cents, way_in, created_at, memo, payment_id, plan_post_id')
       .eq('business_user_id', businessId).eq('recipient_user_id', userId).in('status', ['sent', 'viewed', 'overdue']).is('plan_post_id', null)
       // A counter payment the customer started and left is nothing the business asked for: never an open item.
-      .or('way_in.is.null,way_in.neq.counter_qr').limit(100),
+      .or('way_in.is.null,way_in.neq.counter_qr')
+      // Nor is a quote's deposit, until it is paid.
+      .or('quote_part.is.null,quote_part.neq.deposit').limit(100),
     supabaseAdmin.from('Booking').select('id, start_at, status, payment_id, created_at').eq('owner_type', 'business')
       .eq('owner_id', businessId).eq('invitee_user_id', userId).order('start_at', { ascending: false }).limit(100),
   ]);

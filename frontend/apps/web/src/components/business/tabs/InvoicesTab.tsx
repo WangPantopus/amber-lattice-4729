@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { Copy, FileText, Link2, Plus, X, Trash2 } from 'lucide-react';
+import { Copy, FileText, Link2, Plus, X } from 'lucide-react';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
 import type { BusinessInvoice, InvoiceLineItem, InvoiceRecipient } from '@pantopus/api';
@@ -12,7 +12,9 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
 import QRCode from '@/components/ui/QRCode';
 import { apiError, parseDollars } from '@/components/money/money';
+import LineItemRows, { emptyLine } from '@/components/money/LineItemRows';
 import { takeChatInvoicePerson } from '@/components/business/money/invoiceFromChat';
+import { bookingHref, LINK_FOR_BOOKING } from '@/components/business/money/payLinkForBooking';
 
 const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   draft: { bg: 'bg-gray-100', text: 'text-gray-600' },
@@ -71,11 +73,13 @@ interface Props {
   onPresetUsed?: () => void;
   /** "Send invoice" from a conversation: the form opens with this person, and closing it goes back there. */
   chatInvoice?: { personId: string; back: string | null } | null;
+  /** "Send a payment link" from a booking (its id): the form opens as a link for what is left, and closing it goes back there. */
+  linkForBooking?: string | null;
   /** Opens the business's payouts (the owner's Set up payouts), when the form finds them not set up. */
   onSetUpPayouts?: () => void;
 }
 
-export default function InvoicesTab({ businessId, canManage, hub = null, onOpenPayment, presetRecipient = null, onPresetUsed, chatInvoice = null, onSetUpPayouts }: Props) {
+export default function InvoicesTab({ businessId, canManage, hub = null, onOpenPayment, presetRecipient = null, onPresetUsed, chatInvoice = null, linkForBooking = null, onSetUpPayouts }: Props) {
   const router = useRouter();
   const [invoices, setInvoices] = useState<BusinessInvoice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -106,7 +110,7 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
   const [recipientRetry, setRecipientRetry] = useState(0);
   const [memo, setMemo] = useState('');
   const [dueDate, setDueDate] = useState('');
-  const [lineItems, setLineItems] = useState([{ description: '', amount: '', quantity: '1' }]);
+  const [lineItems, setLineItems] = useState([emptyLine()]);
   const [creating, setCreating] = useState(false);
   // Wave A: who it is for (someone you know, or a payment link anyone signed in can pay), tips and a tax line.
   const [mode, setMode] = useState<'named' | 'link'>('named');
@@ -177,6 +181,38 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
     }
     return () => { live = false; };
   }, [businessId, canManage, chatPersonId, chatBack, router]);
+  // From a booking: what is left to pay, and who for, as the booking says now; it is filled in to be read and sent.
+  const bookingApplied = useRef<string | null>(null);
+  // The booking this form's link is the bill of.
+  const billedBooking = useRef<string | null>(null);
+  useEffect(() => {
+    if (!linkForBooking || !canManage || !linksAvailable || bookingApplied.current === linkForBooking) return;
+    let live = true;
+    let read = false;
+    api.scheduling.getBooking(linkForBooking, { ownerType: 'business', ownerId: businessId })
+      .then((detail) => {
+        if (!live) return;
+        read = true;
+        const ask = detail.participant ? null : detail.pay_link;
+        if (detail.participant || !ask) { toast.info("There's nothing to ask for on this booking now."); return; }
+        chatReturn.current = bookingHref(businessId, linkForBooking);
+        billedBooking.current = ask.booking_id || null;
+        setMode('link'); setLabel(detail.booking.invitee_name || ''); setEmail(detail.booking.invitee_email || '');
+        setLineItems([{ description: ask.label, amount: (ask.amount_cents / 100).toFixed(2), quantity: '1' }]);
+        setShowCreate(true);
+      })
+      .catch((err: unknown) => { if (live) toast.error(apiError(err).message); })
+      .finally(() => {
+        // A booking that couldn't be read stays in the address: loading the page again asks again.
+        if (!live || !read) return;
+        bookingApplied.current = linkForBooking;
+        // As from a conversation: Back from the booking later shows the list, not this form again.
+        const here = new URL(window.location.href);
+        here.searchParams.delete(LINK_FOR_BOOKING);
+        router.replace(`${here.pathname}${here.search}`);
+      });
+    return () => { live = false; };
+  }, [businessId, canManage, linksAvailable, linkForBooking, router]);
   // A retry of the same draft (a lost reply, a second tap) keeps its request id, so
   // the server answers with the invoice it already sent instead of sending another.
   const pendingCreate = useRef<{ draft: string; id: string } | null>(null);
@@ -293,12 +329,16 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
       const extras = tipsAvailable ? { tips_on: tipsOn, tax_cents: taxCents } : {};
       if (mode === 'link') {
         const payload = { line_items: parsedItems, due_date: dueDate.trim() || null, memo: memo.trim() || null,
-          customer_label: label.trim() || null, recipient_email: email.trim() || null, ...extras };
+          customer_label: label.trim() || null, recipient_email: email.trim() || null, ...extras,
+          ...(billedBooking.current ? { booking_id: billedBooking.current } : {}) };
         const draft = JSON.stringify(payload);
         if (pendingCreate.current?.draft !== draft) pendingCreate.current = { draft, id: crypto.randomUUID() };
         const made = await api.businessMoney.createPayLink(businessId, { ...payload, client_request_id: pendingCreate.current.id });
         pendingCreate.current = null;
-        setMadeLink({ url: made.invoice.pay_link_url || '', emailText: made.email.sent ? `Emailed to ${email.trim()}.` : made.email.text || null });
+        setMadeLink({ url: made.invoice.pay_link_url || '',
+          // Someone else's, or an earlier tap's: what was typed here went nowhere.
+          emailText: billedBooking.current && made.email.repeated ? 'This booking already has a payment link. This is it.'
+            : made.email.sent ? `Emailed to ${email.trim()}.` : made.email.text || null });
         loadInvoices();
         return;
       }
@@ -327,14 +367,11 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
   const closeCreate = () => {
     setShowCreate(false); setMadeLink(null); setMode('named');
     setRecipient(null); setRecipientQuery(''); setMemo(''); setDueDate(''); setTipsOn(false); setTaxText(''); setLabel(''); setEmail('');
-    setLineItems([{ description: '', amount: '', quantity: '1' }]);
+    setLineItems([emptyLine()]);
     const back = chatReturn.current;
     chatReturn.current = null;
+    billedBooking.current = null;
     if (back) router.push(back);
-  };
-
-  const updateLineItem = (index: number, field: string, value: string) => {
-    setLineItems(prev => prev.map((item, i) => i === index ? { ...item, [field]: value } : item));
   };
 
   const listError = loadError && (
@@ -579,20 +616,8 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
 
               <div>
                 <label className="text-xs text-app-text-secondary mb-1 block">Line Items</label>
-                {lineItems.map((item, i) => (
-                  <div key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-2 mb-2">
-                    <input type="text" value={item.description} onChange={e => updateLineItem(i, 'description', e.target.value)} placeholder="Description" aria-label={`Line ${i + 1} description`}
-                      className="w-full min-w-0 sm:flex-[2] text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text placeholder:text-app-text-muted focus:outline-none focus:ring-1 focus:ring-violet-500" />
-                    <input type="text" value={item.amount} onChange={e => updateLineItem(i, 'amount', e.target.value)} placeholder="$0.00" inputMode="decimal" aria-label={`Line ${i + 1} unit amount`}
-                      className="min-w-0 flex-1 text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text placeholder:text-app-text-muted focus:outline-none focus:ring-1 focus:ring-violet-500" />
-                    <input type="text" value={item.quantity} onChange={e => updateLineItem(i, 'quantity', e.target.value)} placeholder="1" inputMode="numeric" aria-label={`Line ${i + 1} quantity`}
-                      className="w-12 shrink-0 text-sm px-2 py-2 border border-app-border rounded-lg bg-app-surface text-app-text text-center focus:outline-none focus:ring-1 focus:ring-violet-500" />
-                    {lineItems.length > 1 && (
-                      <button aria-label="Remove line item" onClick={() => setLineItems(prev => prev.filter((_, j) => j !== i))} className="shrink-0 text-red-500 hover:text-red-700"><Trash2 className="w-4 h-4" /></button>
-                    )}
-                  </div>
-                ))}
-                <button onClick={() => setLineItems(prev => [...prev, { description: '', amount: '', quantity: '1' }])}
+                <LineItemRows lines={lineItems} onChange={setLineItems} idPrefix="invoice" />
+                <button onClick={() => setLineItems(prev => [...prev, emptyLine()])}
                   className="flex items-center gap-1 text-xs text-violet-600 font-medium hover:underline">
                   <Plus className="w-3.5 h-3.5" /> Add line item
                 </button>

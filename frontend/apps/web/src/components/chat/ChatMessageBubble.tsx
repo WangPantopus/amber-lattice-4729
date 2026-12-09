@@ -8,7 +8,8 @@ import type { ChatMessage } from '@pantopus/types';
 import { chatPersonAvatar, chatPersonHandle, chatPersonName, extractAttachments, resolveMessageType } from '../../hooks/useChatMessages';
 import ChatRichCard from './ChatRichCard';
 import MoneyRequestCard from './MoneyRequestCard';
-import type { money } from '@pantopus/api';
+import BusinessQuoteCard from './BusinessQuoteCard';
+import type { businessQuotes, money } from '@pantopus/api';
 import ImageLightbox from './ImageLightbox';
 import { PostLinkContent } from '../feed/LinkPreviewCard';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
@@ -289,6 +290,31 @@ function ChatMessageBubble({ msg, currentUserId, isMine, showSender = false, rep
           <div className={`text-[10px] text-app-muted mt-0.5 ${isMine ? 'text-right mr-1' : 'ml-1'}`}>{ts}</div>
         </div>
       </div>
+    );
+  }
+
+  // A business's quote (Wave C), written by the server the same way.
+  const quoteId = msgType === 'system' && metadata.kind === 'quote' && typeof metadata.quote_id === 'string'
+    && /^[a-f0-9-]{36}$/i.test(metadata.quote_id) ? metadata.quote_id : null;
+  if (quoteId) {
+    const carried = msg as ChatMessage & { quote?: businessQuotes.BusinessQuoteCard | null; sync_version?: number };
+    return (
+      <div data-chat-message-id={msg.id} className={`flex mb-1 ${isMine ? 'justify-end' : 'justify-start'}`}>
+        <div className="max-w-[85%]">
+          <BusinessQuoteCard quoteId={quoteId} embedded={carried.quote || null} version={Number(carried.sync_version) || 0} fallbackText={msgText} isMine={isMine} />
+          <div className={`text-[10px] text-app-muted mt-0.5 ${isMine ? 'text-right mr-1' : 'ml-1'}`}>{ts}</div>
+        </div>
+      </div>
+    );
+  }
+
+  // Any other line the server wrote: centered, as in the apps, never as if the person it is filed under had typed it.
+  // Some begin where a name should be ("left the chat").
+  if (msgType === 'system') {
+    return (
+      <p data-chat-message-id={msg.id} className="mx-auto my-2 max-w-[85%] whitespace-pre-wrap text-center text-xs text-app-text-secondary [overflow-wrap:anywhere]">
+        {/^[a-z]/.test(msgText) ? `${isMine ? 'You' : who} ${msgText}` : msgText}
+      </p>
     );
   }
 

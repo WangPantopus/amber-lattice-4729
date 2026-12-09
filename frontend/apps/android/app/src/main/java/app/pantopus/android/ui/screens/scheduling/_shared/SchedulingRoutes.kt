@@ -162,10 +162,21 @@ object SchedulingRoutes {
     ) = "scheduling/booking-page/preview" + ownerQuery(ownerKind, ownerId)
 
     // ── A5 Invitee discovery (public) ─────────────────────────────────────────
-    const val PUBLIC_BOOKING = "book/{$ARG_SLUG}"
+    const val ARG_SERVICE = "service"
+    const val PUBLIC_BOOKING = "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}"
     const val PUBLIC_BOOKING_ONEOFF = "book/o/{$ARG_ONEOFF_TOKEN}"
 
-    fun publicBooking(slug: String) = "book/$slug"
+    /** A booking page; with [service] (its slug) it opens straight on picking a time for that one (Wave C). */
+    fun publicBooking(
+        slug: String,
+        service: String? = null,
+    ) = if (service == null) "book/$slug" else "book/$slug?$ARG_SERVICE=$service"
+
+    /** A booking's final bill: the invoice screen every bill is paid in. */
+    fun bookingBill(invoiceId: String) = "invoices/$invoiceId"
+
+    /** A business's payouts, which a payment link needs first. */
+    fun businessPayments(businessId: String) = "businesses/$businessId/payments"
 
     fun publicBookingOneOff(token: String) = "book/o/$token"
 
@@ -181,6 +192,13 @@ object SchedulingRoutes {
 
     // ── A8 Bookings inbox & core ──────────────────────────────────────────────
     const val BOOKINGS_INBOX = "scheduling/bookings"
+
+    /** [BOOKINGS_INBOX] as the nav graph declares it: an owner's bookings, or everyone's the person runs. */
+    const val BOOKINGS_INBOX_ROUTE = "$BOOKINGS_INBOX?$OWNER_ARGS"
+
+    /** One business's bookings, from its side menu. */
+    fun businessBookings(businessId: String) = BOOKINGS_INBOX + ownerQuery(OWNER_KIND_BUSINESS, businessId)
+
     const val BOOKING_DETAIL = "scheduling/bookings/{$ARG_BOOKING_ID}?$OWNER_ARGS"
 
     fun bookingDetail(

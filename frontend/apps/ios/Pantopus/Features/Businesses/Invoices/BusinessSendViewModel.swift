@@ -76,6 +76,8 @@ public final class BusinessSendViewModel {
     public var customerLabel: String = ""
     public var recipientEmail: String = ""
     public private(set) var madePayLink: MadePayLink?
+    /// The booking the link is for; then a pay-link is all the sheet makes.
+    public var bookingId: String?
 
     // MARK: Counter QR
 
@@ -134,6 +136,7 @@ public final class BusinessSendViewModel {
     /// team member only sees the counter QR, and only while pay-links are on.
     public var tabs: [BusinessSendTab] {
         let payLinks = access?.switches.payLinks == true
+        if bookingId != nil { return payLinks && canManage ? [.payLink] : [] }
         guard canManage else { return payLinks ? [.counterQR] : [] }
         return payLinks ? BusinessSendTab.allCases : [.named]
     }
@@ -371,7 +374,7 @@ public extension BusinessSendViewModel {
         }
         let label = customerLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         let email = recipientEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-        let draft = CreatePayLinkRequest(
+        var draft = CreatePayLinkRequest(
             lineItems: items,
             taxCents: tax,
             tipsOn: offersTipsAndTax ? tipsOn : nil,
@@ -380,25 +383,14 @@ public extension BusinessSendViewModel {
             customerLabel: label.isEmpty ? nil : label,
             recipientEmail: email.isEmpty ? nil : email
         )
+        draft.bookingId = bookingId
         if pendingPayLink?.draft != draft { pendingPayLink = (draft, UUID().uuidString) }
-        guard let requestId = pendingPayLink?.id else { return false }
+        draft.clientRequestId = pendingPayLink?.id
         isSending = true
         defer { isSending = false }
         do {
             let made: CreatePayLinkResponse = try await api.request(
-                BusinessMoneyEndpoints.createPayLink(
-                    businessId: businessId,
-                    body: CreatePayLinkRequest(
-                        lineItems: draft.lineItems,
-                        taxCents: draft.taxCents,
-                        tipsOn: draft.tipsOn,
-                        memo: draft.memo,
-                        dueDate: draft.dueDate,
-                        customerLabel: draft.customerLabel,
-                        recipientEmail: draft.recipientEmail,
-                        clientRequestId: requestId
-                    )
-                )
+                BusinessMoneyEndpoints.createPayLink(businessId: businessId, body: draft)
             )
             pendingPayLink = nil
             guard let url = made.invoice.payLinkUrl else {

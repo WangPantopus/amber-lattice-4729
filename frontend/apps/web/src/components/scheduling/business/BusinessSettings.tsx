@@ -21,7 +21,6 @@ import {
   Globe,
   Hourglass,
   Lock,
-  Shield,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -60,7 +59,6 @@ import {
   approvalWindowLabel,
   brandingPatch,
   bufferLabel,
-  cancellationLabel,
   confirmationNote,
   horizonLabel,
   minNoticeLabel,
@@ -340,32 +338,6 @@ export default function BusinessSettings() {
               />
             </Group>
           </div>
-
-          {/* Policy — hidden when gated */}
-          {!gated && (
-            <section>
-              <AccentOverline className="pb-2 pt-4">Policy</AccentOverline>
-              <Card>
-                <SettingRow
-                  icon={Shield}
-                  label="Cancellation & no-show policy"
-                  sub={cancellationLabel(page.cancellation_policy) ?? undefined}
-                  href="/app/scheduling/payments/policy"
-                  last
-                  trailing={
-                    cancellationLabel(page.cancellation_policy) ? (
-                      <Chevron />
-                    ) : (
-                      <div className="flex items-center gap-1.5">
-                        <Chip tone="warning">Set up</Chip>
-                        <Chevron />
-                      </div>
-                    )
-                  }
-                />
-              </Card>
-            </section>
-          )}
 
           {/* Notifications */}
           <div style={{ opacity: gated ? 0.7 : 1 }}>

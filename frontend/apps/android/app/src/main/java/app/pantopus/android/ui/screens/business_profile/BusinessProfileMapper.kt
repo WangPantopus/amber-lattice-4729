@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.business_profile
 
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogBookingDto
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
 import app.pantopus.android.data.api.models.businesses.BusinessHoursDto
@@ -9,6 +10,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessLocationDto
 import app.pantopus.android.data.api.models.businesses.BusinessProfileDetailDto
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.businesses.BusinessUserDetailDto
+import app.pantopus.android.data.api.models.profile.GigReviewsResponse
 import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.models.profile.PublicProfileReview
 import app.pantopus.android.ui.screens.businesses.MyBusinessesViewModel
@@ -36,11 +38,13 @@ object BusinessProfileMapper {
     private const val MINUTES_PER_DAY = 24 * 60
     private const val LAST_MINUTE_OF_DAY = MINUTES_PER_DAY - 1
 
+    /** [booksHere] says which services this app can book; left out (the owner's own frame), none is offered. */
     fun build(
         detail: BusinessDetailResponse,
         publicResponse: BusinessPublicResponse?,
         reviewsResponse: PublicProfileDto?,
         now: LocalDateTime? = null,
+        booksHere: (BusinessCatalogBookingDto) -> Boolean = { false },
     ): BusinessProfileContent {
         val business = detail.business
         val profile = detail.profile
@@ -82,6 +86,7 @@ object BusinessProfileMapper {
 
         val serviceArea = buildServiceArea(primaryLocation, profile)
         val phoneNumber = profile?.publicPhone ?: primaryLocation?.phone
+        val services = (publicResponse?.catalog ?: emptyList()).map { buildService(it, detail, booksHere) }
 
         return BusinessProfileContent(
             businessId = business.id,
@@ -93,7 +98,7 @@ object BusinessProfileMapper {
             status = status,
             hours = hours,
             serviceArea = serviceArea,
-            services = (publicResponse?.catalog ?: emptyList()).map { buildService(it) },
+            services = services,
             gallery = emptyList(),
             reviewSummary = buildReviewSummary(business, reviewsResponse),
             reviews = (reviewsResponse?.reviews ?: emptyList()).map { buildReview(it) },
@@ -103,6 +108,8 @@ object BusinessProfileMapper {
             phoneNumber = phoneNumber,
             websiteUrl = normalizedWebsite(profile?.website),
             viewerIsOwner = detail.access?.isOwner == true,
+            canAskForQuote = canAskForQuote(detail),
+            bookingPageSlug = services.firstNotNullOfOrNull { it.booking?.pageSlug },
             hasPublicPage = publicResponse != null,
             trust = trustCard(publicResponse),
         )
@@ -464,7 +471,11 @@ object BusinessProfileMapper {
 
     // MARK: Services
 
-    private fun buildService(item: BusinessCatalogItemDto): BusinessServiceRow =
+    private fun buildService(
+        item: BusinessCatalogItemDto,
+        business: BusinessDetailResponse,
+        booksHere: (BusinessCatalogBookingDto) -> Boolean,
+    ): BusinessServiceRow =
         BusinessServiceRow(
             id = item.id,
             name = item.name,
@@ -472,7 +483,25 @@ object BusinessProfileMapper {
             priceLabel = priceLabel(item),
             unit = null,
             icon = PantopusIcon.Tag,
+            quotable = canAskForQuote(business) && item.canAskQuote == true,
+            booking = if (isCustomer(business)) booking(item, booksHere) else null,
         )
+
+    /** Nobody books or asks for a quote from a business they work for. */
+    private fun isCustomer(business: BusinessDetailResponse): Boolean = business.access?.hasAccess != true
+
+    private fun canAskForQuote(business: BusinessDetailResponse): Boolean = isCustomer(business) && business.canAskQuote == true
+
+    /** Only a service the server says can be booked (`book_url`), and this app can book. */
+    private fun booking(
+        item: BusinessCatalogItemDto,
+        booksHere: (BusinessCatalogBookingDto) -> Boolean,
+    ): BusinessServiceBooking? {
+        val booking = item.booking?.takeIf { !item.bookUrl.isNullOrBlank() && booksHere(it) } ?: return null
+        val pageSlug = booking.pageSlug?.takeIf(String::isNotBlank) ?: return null
+        val eventTypeSlug = booking.eventTypeSlug?.takeIf(String::isNotBlank) ?: return null
+        return BusinessServiceBooking(pageSlug, eventTypeSlug, payText = booking.payText?.takeIf(String::isNotBlank))
+    }
 
     private fun priceLabel(item: BusinessCatalogItemDto): String {
         val currency = item.currency?.uppercase(Locale.US) ?: "USD"
@@ -519,7 +548,37 @@ object BusinessProfileMapper {
             timestamp = relativeTimestamp(review.createdAt),
             verified = false,
             ownerReply = review.ownerResponse?.takeIf { it.isNotBlank() },
+            paidCustomer = review.paidCustomer == true,
+            reportId = review.id,
+            photos = review.mediaUrls.orEmpty().filter(::isPhoto),
         )
+
+    /**
+     * A review can carry a video or a document as well (a PDF, a Word, Excel or text file); only its pictures are shown.
+     * The server keeps each file's own ending in its address.
+     */
+    private fun isPhoto(url: String): Boolean {
+        val ending = url.substringBefore('?').substringBefore('#').substringAfterLast('.')
+        return ending.lowercase() in PHOTOS
+    }
+
+    /** The summary with each star's share and the paid customers, once their own read has them (Wave C). */
+    fun withNumbers(
+        summary: BusinessReviewSummary?,
+        numbers: GigReviewsResponse?,
+    ): BusinessReviewSummary? {
+        if (summary == null || numbers == null) return summary
+        val counts = STARS_DOWN.map { numbers.distribution?.get(it.toString()) ?: 0 }
+        val total = counts.sum()
+        return summary.copy(
+            distribution = if (total > 0) counts.map { it.toDouble() / total } else summary.distribution,
+            paidCustomers = numbers.paidCustomerCount ?: 0,
+        )
+    }
+
+    /** The endings of the pictures the server takes (`ALLOWED_IMAGE_TYPES`, `backend/services/s3Service.js`). */
+    private val PHOTOS = setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif")
+    private val STARS_DOWN = 5 downTo 1
 
     private fun relativeTimestamp(iso: String?): String {
         if (iso.isNullOrEmpty()) return ""
@@ -548,8 +607,8 @@ object BusinessProfileMapper {
         phoneNumber: String?,
     ): BusinessActionDock {
         val isClosed = status?.isOpen == false
-        // "Book" needs the business's booking page, which the payload doesn't
-        // carry yet, so it isn't offered. "Call" only when there is a number.
+        // The ghost "Book" isn't offered: a business that is booked online has Book as its main
+        // button (`bookingPageSlug`). "Call" only when there is a number.
         val secondary = if (phoneNumber.isNullOrBlank()) null else BusinessActionDock.Secondary.Call
         val note = if (isClosed) "Closed now — messages answered when they reopen" else null
         return BusinessActionDock(secondary = secondary, note = note)

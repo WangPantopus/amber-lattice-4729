@@ -10,15 +10,18 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { money, payoutAccountReady } = require('../businessMoney/shared');
 const { audit } = require('../businessActing');
+const { businessHosts, schedulesSetBy } = require('./availabilityService');
 const { loadBusinessHours } = require('./businessHours');
 const { MODE_OF_WHERE, whereChoices, whereOf } = require('./bookingPlace');
-const { ensurePage, uniqueViolation } = require('./bookingPages');
+const { findPage, ensurePage, uniqueViolation } = require('./bookingPages');
 const { canManageOwner, ownerColumns, schedulingOn } = require('./schedulingShared');
 const payments = require('./schedulingPaymentsService');
 
 const { MIN_CARD_CENTS } = payments;
 
 const KINDS = new Set(['service', 'class', 'rental']);
+/** True while a catalog item can be booked online at all: published, and a kind that is booked. */
+const isBookedOnline = (item) => Boolean(item) && item.status === 'active' && KINDS.has(item.kind);
 const DEFAULT_DURATION_MIN = 60;
 // A price is one amount only when its unit doesn't multiply it ("per hour" does).
 const ONE_AMOUNT_UNIT = /^(flat( rate| fee)?|fixed|each|total|((per )?(visit|session|service|class|job|appointment|rental)))?$/i;
@@ -54,6 +57,37 @@ function payOf(eventType) {
 const ownerPayText = (eventType) => payments.payText(eventType, { forBusiness: true });
 const depositOf = (eventType) => (payOf(eventType) === 'deposit' ? eventType.deposit_cents : null);
 
+// What a customer who cancels gets back of what they paid when they booked: the business's choices, in order, each a rule
+// the event type has fields for. A service newly switched on has the first.
+const CANCEL_RULES = {
+  '24h': { cancellation_window_min: 24 * 60, refund_policy: 'none' },
+  '48h': { cancellation_window_min: 48 * 60, refund_policy: 'partial' },
+  always: { cancellation_window_min: 0, refund_policy: 'full' },
+};
+const [FIRST_CANCEL] = Object.keys(CANCEL_RULES);
+const KEPT_AFTER = { none: 'you keep what they paid', partial: 'they get half back', deposit_only: 'you keep the deposit' };
+
+/** Nothing is kept from a customer who cancels before the visit. */
+const givesAllBack = (rule) => rule.refund_policy === 'full' || !rule.cancellation_window_min || (rule.refund_policy === 'deposit_only' && rule.deposit_refundable);
+
+/** Which of those rules a linked event type has; 'custom' for another, which its owner made in Scheduling. */
+function cancelOf(link) {
+  if (link.allow_invitee_cancel === false) return 'custom';
+  if (givesAllBack(link)) return 'always';
+  return Object.keys(CANCEL_RULES).find((key) => CANCEL_RULES[key].refund_policy === link.refund_policy
+    && CANCEL_RULES[key].cancellation_window_min === link.cancellation_window_min) || 'custom';
+}
+
+function cancelChoice(key, rule) {
+  const words = rule.allow_invitee_cancel === false ? { label: "They can't cancel", detail: 'If you cancel, they get everything back' }
+    : givesAllBack(rule) ? { label: 'Always a full refund', detail: 'Any time before the visit' }
+      : { label: `Free until ${payments.spanText(rule.cancellation_window_min)} before`, detail: `After that, ${KEPT_AFTER[rule.refund_policy]}` };
+  return { key, ...words, available: true, why_not: null };
+}
+
+const cancelChoices = (link) => [...Object.entries(CANCEL_RULES), ...(link && cancelOf(link) === 'custom' ? [['custom', link]] : [])]
+  .map(([key, rule]) => cancelChoice(key, rule));
+
 // ── Reads ────────────────────────────────────────────────────
 
 async function readItem(businessId, itemId) {
@@ -77,14 +111,36 @@ async function readLink(itemId) {
 /** The first place the catalog says offers the service. */
 const catalogPlace = (item) => (item.available_at_location_ids || [])[0] || null;
 
-const staffOf = (link) => (link?.assignees || []).filter((a) => a.is_active).sort((a, b) => a.priority - b.priority).map((a) => a.subject_id);
+const pickedFor = (link) => (link?.assignees || []).filter((a) => a.is_active).sort((a, b) => a.priority - b.priority).map((a) => a.subject_id);
 
-/** Of these people, those who set up a schedule of their own. */
-async function anyoneScheduled(userIds) {
-  if (!userIds.length) return false;
-  const { data, error } = await supabaseAdmin.from('AvailabilitySchedule').select('id').in('user_id', userIds).eq('is_default', true).limit(1);
+/** Of these people, those on the business's team today. */
+async function onTeam(businessId, userIds) {
+  if (!userIds.length) return [];
+  const { data, error } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', businessId).eq('is_active', true).in('user_id', userIds);
   if (error) throw error;
-  return data.length > 0;
+  const there = new Set(data.map((m) => m.user_id));
+  return userIds.filter((id) => there.has(id));
+}
+
+/** Who does the service: the people picked for it, without anyone who has left the team. Nobody: anyone. */
+const staffOf = (businessId, link) => onTeam(businessId, pickedFor(link));
+
+/** True when one of these people set up a schedule of their own. */
+const anyoneScheduled = async (userIds) => (await schedulesSetBy(userIds)).size > 0;
+
+/**
+ * True when nobody is picked and the owner who then does the service keeps a schedule of their own: customers see the
+ * opening hours only where that schedule is free too (availabilityService.resolveBusinessMembers).
+ */
+async function ownerNarrows(businessId, link, hours, staff) {
+  if (!hours?.timezone || staff.length || link?.availability_source === 'business_hours') return false;
+  try {
+    return await anyoneScheduled(await businessHosts(businessId, link || { id: null }));
+  } catch (err) {
+    // Only a sentence depends on it: the sheet is still shown when the team can't be read.
+    logger.warn('serviceBooking.owner_schedule_unread', { businessId, error: err.message });
+    return false;
+  }
 }
 
 /** Why the service can't be booked online as things stand, or null. */
@@ -104,6 +160,7 @@ function pageBlocked(link) {
   return null;
 }
 
+/** How its customers can pay. asks_cancel: something is paid when they book, so what cancelling gives back (cancelChoices) matters. */
 function payChoices(item, payoutsReady) {
   const price = oneAmount(item);
   const whyNot = !price ? (item.price_cents > 0 ? "This service's price isn't one amount." : 'Add a price to this service first.')
@@ -112,25 +169,30 @@ function payChoices(item, payoutsReady) {
   const most = price ? price - MIN_CARD_CENTS : 0;
   const noDeposit = whyNot || (most < MIN_CARD_CENTS ? "This price is too small to split." : null);
   return [
-    { key: 'full', label: 'Full price', detail: price ? `${money(price)} when they book` : 'When they book', available: !whyNot, why_not: whyNot },
-    { key: 'deposit', label: 'A deposit', detail: 'The rest after the visit', available: !noDeposit, why_not: noDeposit,
+    { key: 'full', label: 'Full price', detail: price ? `${money(price)} when they book` : 'When they book', available: !whyNot, why_not: whyNot, asks_cancel: true },
+    { key: 'deposit', label: 'A deposit', detail: 'The rest after the visit', available: !noDeposit, why_not: noDeposit, asks_cancel: true,
       min_cents: noDeposit ? null : MIN_CARD_CENTS, max_cents: noDeposit ? null : most },
-    { key: 'visit', label: 'Nothing now', detail: 'They pay you after the visit', available: true, why_not: null },
+    { key: 'visit', label: 'Nothing now', detail: 'They pay you after the visit', available: true, why_not: null, asks_cancel: false },
   ];
 }
 
-function hoursText(hours, staff) {
+function hoursText(hours, staff, ownerToo = false) {
   if (!hours) return 'Customers see the times your team has set.';
-  return staff.length ? "Customers see the times you're open and the people you picked are free." : "Customers see the times you're open.";
+  if (staff.length) return "Customers see the times you're open and the people you picked are free.";
+  return ownerToo ? "Customers see the times you're open and the owner is free." : "Customers see the times you're open.";
 }
 
 /** Everything the business's "Book online" sheet shows for one service, whether or not it was ever switched on. */
 async function readServiceBooking({ businessId, itemId, canChange }) {
   const [item, link, payouts] = await Promise.all([readItem(businessId, itemId), readLink(itemId), payoutAccountReady(businessId)]);
-  const staff = staffOf(link);
+  const staff = await staffOf(businessId, link);
+  // One never booked online is read at the place switching it on would use (setServiceBooking): the catalog's. So the
+  // sheet says up front what the switch would refuse, and the address it shows is the one customers would read.
+  const place = link ? link.location_id : catalogPlace(item);
   const [hours, scheduled, where] = await Promise.all([
-    loadBusinessHours(businessId, link?.location_id), anyoneScheduled(staff), whereChoices(businessId, link ? link.location_id : catalogPlace(item)),
+    loadBusinessHours(businessId, place), anyoneScheduled(staff), whereChoices(businessId, place),
   ]);
+  const ownerToo = await ownerNarrows(businessId, link, hours, staff);
   const blocked = blockedBecause(item, hours, scheduled) || pageBlocked(link);
   const price = oneAmount(item);
   const pay = link ? payOf(link) : price && payouts ? 'full' : 'visit';
@@ -145,10 +207,12 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     deposit_cents: link ? depositOf(link) : null,
     deposit_text: link && depositOf(link) ? money(depositOf(link)) : null,
     pay_text: ownerPayText({ owner_type: 'business', ...shown }),
+    cancel: link ? cancelOf(link) : FIRST_CANCEL,
+    cancel_choices: cancelChoices(link),
     duration_min: bookableMinutes(item.duration_minutes) || link?.default_duration || DEFAULT_DURATION_MIN,
     requires_approval: Boolean(link?.requires_approval),
     staff_user_ids: staff,
-    hours_text: hoursText(hours, staff),
+    hours_text: hoursText(hours, staff, ownerToo),
     location_id: link?.location_id || null,
     // Null for one its owner made a phone or video call in Scheduling.
     where: link ? whereOf(link) : where.starts,
@@ -170,21 +234,26 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
  */
 async function livePage({ businessId, actorUserId, timezone }) {
   const owner = { ownerType: 'business', ownerId: businessId, oc: ownerColumns('business', businessId) };
-  const page = await ensurePage(owner, actorUserId);
-  if (page.is_live) return { page, closed: [] };
+  // Only someone who runs the business's bookings puts its page online, or makes one: asked before a page is made.
+  const there = await findPage('business', businessId);
+  if (there?.is_live) return { page: there, closed: [] };
   if (!(await canManageOwner('business', businessId, actorUserId, 'edit'))) {
     throw fail(403, 'not_allowed', "Your role on this business's team doesn't allow that.");
   }
+  const page = there || await ensurePage(owner, actorUserId);
+  if (page.is_live) return { page, closed: [] };
   const { data: others, error: closeError } = await supabaseAdmin.from('EventType').update({ is_active: false, updated_at: new Date().toISOString() })
     .eq('page_id', page.id).eq('is_active', true).is('catalog_item_id', null).select('name');
   if (closeError) throw closeError;
   const closed = others.map((t) => t.name);
   const { data: business } = await supabaseAdmin.from('User').select('name, username').eq('id', businessId).maybeSingle();
   const patch = { is_live: true, title: page.title || business?.name || null, updated_at: new Date().toISOString(), ...(timezone ? { timezone } : {}) };
-  // A page nobody has seen yet takes the business's own name in its link, when that is free.
+  // A page nobody has seen yet takes the business's own name in its link, when that is free. One that was changed since
+  // it was made (opened, closed, edited) may have had its link given out, and keeps it.
   const named = slugFrom(business?.username || business?.name, '');
   const save = (fields) => supabaseAdmin.from('BookingPage').update(fields).eq('id', page.id).select('*').single();
-  if (/^business-[0-9a-f]{8}(-[a-z0-9]+)?$/.test(page.slug) && named.length >= 3) {
+  const untouched = Date.parse(page.updated_at) === Date.parse(page.created_at);
+  if (untouched && /^business-[0-9a-f]{8}(-[a-z0-9]+)?$/.test(page.slug) && named.length >= 3) {
     const first = await save({ ...patch, slug: named });
     if (!first.error) return { page: first.data, closed };
     if (!uniqueViolation(first.error)) throw first.error;
@@ -214,13 +283,16 @@ async function setStaff(eventTypeId, userIds) {
   if (error) throw error;
 }
 
-async function checkStaff(businessId, userIds) {
-  if (!userIds.length) return;
-  const { data, error } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', businessId).eq('is_active', true).in('user_id', userIds);
-  if (error) throw error;
-  if (new Set(data.map((m) => m.user_id)).size !== new Set(userIds).size) {
-    throw fail(422, 'STAFF_INVALID', "Choose people who are on this business's team.");
-  }
+/**
+ * The people asked for, who must be on the team. One who was picked before and has left since is dropped: they left
+ * while the sheet was open.
+ */
+async function staffAsked(businessId, link, userIds) {
+  const asked = [...new Set(userIds.map((id) => id.toLowerCase()))];
+  const there = await onTeam(businessId, asked);
+  const picked = pickedFor(link);
+  if (asked.some((id) => !there.includes(id) && !picked.includes(id))) throw fail(422, 'STAFF_INVALID', "Choose people who are on this business's team.");
+  return there;
 }
 
 async function checkLocation(businessId, locationId) {
@@ -269,8 +341,7 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
     return { note: null };
   }
 
-  const staff = body.staff_user_ids ? [...new Set(body.staff_user_ids.map((id) => id.toLowerCase()))] : staffOf(link);
-  if (body.staff_user_ids) await checkStaff(businessId, staff);
+  const staff = await (body.staff_user_ids ? staffAsked(businessId, link, body.staff_user_ids) : staffOf(businessId, link));
   if (body.location_id) await checkLocation(businessId, body.location_id);
   // Which of its locations: what was asked for, or kept; a new link, the catalog's.
   const place = body.location_id !== undefined ? body.location_id : link ? link.location_id : catalogPlace(item);
@@ -303,6 +374,8 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
     if (!choice.available) throw fail(422, 'WHERE_INVALID', choice.why_not, { fix: 'location' });
     locationMode = MODE_OF_WHERE[where];
   }
+  // What cancelling gives back: what was asked for, or kept; a new link, the first choice.
+  const cancel = CANCEL_RULES[body.cancel] ? body.cancel : link ? null : FIRST_CANCEL;
   const duration = body.duration_min || bookableMinutes(item.duration_minutes) || link?.default_duration || DEFAULT_DURATION_MIN;
   const { page, closed } = await livePage({ businessId, actorUserId, timezone: hours?.timezone });
   const eventTypeId = await saveLink({
@@ -310,6 +383,7 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
     fields: {
       ...serviceFields(item, { pay, deposit, duration, link }),
       requires_approval: body.requires_approval ?? link?.requires_approval ?? false,
+      ...(cancel && !(link && cancelOf(link) === cancel) ? { ...CANCEL_RULES[cancel], allow_invitee_cancel: true } : {}),
       location_id: locationId,
       ...(locationMode ? { location_mode: locationMode } : {}),
       // A place its owner wrote in Scheduling goes when the service is done elsewhere.
@@ -345,8 +419,9 @@ function serviceFields(item, { pay, deposit = 0, duration, link }) {
 }
 
 /**
- * A service was edited: what customers book follows. A draft or archived service stops being bookable, and is switched
- * on again by its owner. Throws, so an edit whose price customers wouldn't see is never answered as saved.
+ * A service was edited: what customers book follows. A draft or archived service, or one made a kind that isn't booked
+ * (a product), stops being bookable, and is switched on again by its owner. Throws, so an edit whose price customers
+ * wouldn't see is never answered as saved.
  */
 async function syncServiceBooking(item) {
   const { data: links, error } = await supabaseAdmin.from('EventType')
@@ -359,7 +434,7 @@ async function syncServiceBooking(item) {
     const deposit = pay === 'deposit' && price - link.deposit_cents >= MIN_CARD_CENTS ? link.deposit_cents : 0;
     const { error: saveError } = await supabaseAdmin.from('EventType').update({
       ...serviceFields(item, { pay, deposit, duration: bookableMinutes(item.duration_minutes) || link.default_duration, link }),
-      ...(item.status === 'active' ? {} : { is_active: false }),
+      ...(isBookedOnline(item) ? {} : { is_active: false }),
       updated_at: new Date().toISOString(),
     }).eq('id', link.id);
     if (saveError) throw saveError;
@@ -380,12 +455,16 @@ async function linksByItem(items, columns) {
 
 /**
  * The business's public services, each one that can be booked online with its `book_url` and `booking`. One read, none
- * while scheduling is off. Never fails the page: a read that fails leaves the services without a Book button.
+ * while scheduling is off. Never fails the page: a read that fails leaves the services without a Book button, as does a
+ * block between the business and whoever is looking (`viewerId`).
  */
-async function attachBooking(items) {
+async function attachBooking(items, { businessId, viewerId = null }) {
   try {
-    const links = await linksByItem(items, 'owner_type, slug, is_active, visibility, default_duration, price_cents, deposit_cents, pay_when');
-    if (!links.size) return items;
+    const [links, blocked] = await Promise.all([
+      linksByItem(items, 'owner_type, slug, is_active, visibility, default_duration, price_cents, deposit_cents, pay_when'),
+      viewerId && schedulingOn() ? require('../blockService').isBlocked(viewerId, businessId) : false,
+    ]);
+    if (!links.size || blocked) return items;
     return items.map((item) => {
       const link = links.get(item.id);
       if (!link || !link.is_active || link.visibility !== 'public' || !link.page?.is_live || link.page.is_paused) return item;
@@ -406,10 +485,16 @@ async function attachBooking(items) {
   }
 }
 
-/** The business's own catalog list, while scheduling is on: whether each service is booked online. */
+/** The business's own catalog list, while scheduling is on: whether each service is booked online. Unread, it isn't said. */
 async function attachOwnerBooking(items) {
   if (!schedulingOn()) return items;
-  const links = await linksByItem(items, 'owner_type, slug, is_active, price_cents, deposit_cents, pay_when');
+  let links;
+  try {
+    links = await linksByItem(items, 'owner_type, slug, is_active, price_cents, deposit_cents, pay_when');
+  } catch (err) {
+    logger.warn('serviceBooking.attach_failed', { error: err.message });
+    return items;
+  }
   return items.map((item) => {
     const link = links.get(item.id);
     return {
@@ -419,4 +504,4 @@ async function attachOwnerBooking(items) {
   });
 }
 
-module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, attachBooking, attachOwnerBooking };
+module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, attachBooking, attachOwnerBooking, isBookedOnline };

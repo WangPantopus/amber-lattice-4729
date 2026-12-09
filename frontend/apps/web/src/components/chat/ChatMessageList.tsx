@@ -9,6 +9,7 @@ import { chatReplyRoomHref } from './chatOutbox';
 import ChatDateSeparator from './ChatDateSeparator';
 import ChatMessageBubble from './ChatMessageBubble';
 import type { ChatMessage, ChatReplyQuote } from './ChatMessageBubble';
+import { QuoteDialogsProvider } from '@/components/quotes/QuoteContext';
 
 interface ChatMessageListProps {
   currentUserId?: string | null;
@@ -40,6 +41,10 @@ interface ChatMessageListProps {
   canChangeMessage?: (message: ChatMessage) => boolean;
   onEdit?: (message: ChatMessage) => void;
   onDelete?: (message: ChatMessage) => void;
+  /** Something was sent from over the list (a quote, a final bill): read the newest messages. */
+  onRefresh?: () => void;
+  /** Opens the conversation at a message that isn't loaded here. */
+  onOpenMessage?: (messageId: string) => void;
 }
 
 /** Within this distance of the bottom, the list follows new messages. */
@@ -79,6 +84,8 @@ export default function ChatMessageList({
   canChangeMessage,
   onEdit,
   onDelete,
+  onRefresh,
+  onOpenMessage,
 }: ChatMessageListProps) {
   const scrollRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -238,6 +245,14 @@ export default function ChatMessageList({
     return () => observer.disconnect();
   }, []);
 
+  // "See the new quote": to the message if it is loaded, else the conversation opens there.
+  const showMessage = useCallback((messageId: string) => {
+    const index = messages.findIndex((message) => String(message.id) === messageId);
+    if (index < 0) { onOpenMessage?.(messageId); return; }
+    followingRef.current = index === messages.length - 1;
+    virtualizer.scrollToIndex(index, { align: 'center' });
+  }, [messages, onOpenMessage, virtualizer]);
+
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el || Date.now() - userScrollAtRef.current > 1000) return;
@@ -278,6 +293,7 @@ export default function ChatMessageList({
   }, [messages, onVisibleMessage, renderedIds]);
 
   return (
+    <QuoteDialogsProvider onSent={onRefresh} showMessage={showMessage}>
     <section
       ref={scrollRef}
       onScroll={handleScroll}
@@ -369,5 +385,6 @@ export default function ChatMessageList({
         </div>
       )}
     </section>
+    </QuoteDialogsProvider>
   );
 }

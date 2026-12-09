@@ -118,7 +118,7 @@ final class DiscoverySlotPickerViewModel {
 
     var summaryDetail: String? {
         guard let eventType else { return nil }
-        let duration = (eventType.defaultDuration ?? eventType.durations?.first).map { "\($0) min" }
+        let duration = (eventType.defaultDuration ?? eventType.durations?.first).map(EdgeFormat.duration)
         let trailing = hostName.map { "with \($0)" }
             ?? DiscoveryLocation.label(mode: eventType.locationMode, detail: eventType.locationDetail)
         return [duration, trailing].compactMap { $0 }.joined(separator: " · ")
@@ -175,6 +175,7 @@ final class DiscoverySlotPickerViewModel {
                 )
                 guard generation == fetchGeneration else { return }
                 eventType = response.eventType
+                InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
                 rangeSlots = response.slots
                 switch response.status {
                 case .paused:

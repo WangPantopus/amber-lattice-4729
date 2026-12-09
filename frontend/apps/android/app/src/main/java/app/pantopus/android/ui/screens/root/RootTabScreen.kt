@@ -115,6 +115,7 @@ import app.pantopus.android.ui.screens.beacon_profile.BEACON_HANDLE_KEY
 import app.pantopus.android.ui.screens.beacon_profile.BeaconProfileScreen
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_BUSINESS_ID_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PAGE_SLUG_KEY
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_REVIEW_KEY
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileScreen
 import app.pantopus.android.ui.screens.businesses.BusinessAccessGate
 import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
@@ -165,6 +166,7 @@ import app.pantopus.android.ui.screens.compose.pulse.PulseComposeViewModel
 import app.pantopus.android.ui.screens.connections.ConnectionsChatTarget
 import app.pantopus.android.ui.screens.connections.ConnectionsScreen
 import app.pantopus.android.ui.screens.contentdetail.GigDetailScreen
+import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailScreen
 import app.pantopus.android.ui.screens.contentdetail.ListingDetailScreen
 import app.pantopus.android.ui.screens.creator_audience.YourAudienceScreen
@@ -488,6 +490,7 @@ import app.pantopus.android.ui.screens.profile.sources.rememberProfileMarksEntry
 import app.pantopus.android.ui.screens.review_claims.ReviewClaimDetailScreen
 import app.pantopus.android.ui.screens.review_claims.ReviewClaimsScreen
 import app.pantopus.android.ui.screens.saved_places.SavedPlacesScreen
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling.automations.MessageTemplateEditorScreen
 import app.pantopus.android.ui.screens.scheduling.automations.RemindersQuickSetupScreen
@@ -1108,10 +1111,13 @@ private object ChildRoutes {
     /** P1.6 — Typed Business **public** profile screen (A10.6). `businessId`
      *  is the business User UUID. Lives at the singular `business/{id}` so the
      *  plural `businesses/{id}` is free for the A10.7 owner view (B1.6). */
-    const val BUSINESS_PROFILE = "business/{$BUSINESS_PROFILE_BUSINESS_ID_KEY}"
+    const val BUSINESS_PROFILE = "business/{$BUSINESS_PROFILE_BUSINESS_ID_KEY}?$BUSINESS_PROFILE_REVIEW_KEY={$BUSINESS_PROFILE_REVIEW_KEY}"
 
     /** Build the concrete path for a Business Profile. */
-    fun businessProfile(businessId: String): String = "business/$businessId"
+    fun businessProfile(
+        businessId: String,
+        review: Boolean = false,
+    ): String = if (review) "business/$businessId?$BUSINESS_PROFILE_REVIEW_KEY=true" else "business/$businessId"
 
     /** P4.2 — A13.10 Edit Business Page (owner-only). Pushed from the
      *  `BusinessProfileScreen` overflow when `viewerIsOwner` is true,
@@ -1608,6 +1614,9 @@ private object ChildRoutes {
 
     /** Today's sky shared into the thread: the file's name in the share folder ([skyShareFile]). */
     const val CHAT_SHARE_KEY = "share"
+
+    /** Words put in the thread's message box, unsent ("Ask for a quote", Wave C; empty otherwise). */
+    const val CHAT_DRAFT_KEY = "draft"
     const val CHAT_CONVERSATION =
         "chat/{$CHAT_KIND_KEY}/{$CHAT_ID_KEY}?" +
             "$CHAT_NAME_KEY={$CHAT_NAME_KEY}" +
@@ -1630,7 +1639,8 @@ private object ChildRoutes {
             "&$CHAT_AI_NUDGE_KEY={$CHAT_AI_NUDGE_KEY}" +
             "&$CHAT_AI_CONVERSATION_KEY={$CHAT_AI_CONVERSATION_KEY}" +
             "&$CHAT_AI_OPENING_KEY={$CHAT_AI_OPENING_KEY}" +
-            "&$CHAT_SHARE_KEY={$CHAT_SHARE_KEY}"
+            "&$CHAT_SHARE_KEY={$CHAT_SHARE_KEY}" +
+            "&$CHAT_DRAFT_KEY={$CHAT_DRAFT_KEY}"
 
     /** New message contact picker (T6.6b P25). Reached from Chat list
      *  compose button + empty-state CTA. */
@@ -2042,6 +2052,13 @@ private object ChildRoutes {
             "&$CHAT_BUSINESS_ID_KEY=${enc(asBusinessUserId.orEmpty())}"
     }
 
+    /** A customer's chat with a business, from its page; "Ask for a quote" puts words in its box ([CHAT_DRAFT_KEY]). */
+    fun businessChat(chat: GigOpenChatEvent): String {
+        val route = chatConversationRoom(chat.roomId, chat.displayName, chat.initials, chat.verified)
+        val draft = chat.draftText ?: return route
+        return "$route&$CHAT_DRAFT_KEY=${java.net.URLEncoder.encode(draft, "UTF-8").replace("+", "%20")}"
+    }
+
     /** Build the chat-conversation path for a Chat Search result. Carries
      *  the matched message id so the conversation opens scrolled to it
      *  (empty for name-only matches → opens at the latest message). */
@@ -2441,6 +2458,20 @@ private fun EmailFallbackDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("OK") } },
     )
+}
+
+/** Opens [route] in place of the page it was opened from, which is done with: Done after booking again isn't the cancelled one. */
+private fun NavHostController.leaveFor(
+    route: String,
+    leaving: Int,
+) = navigate(route) { popUpTo(leaving) { inclusive = true } }
+
+/** Opens the customer's chat with the business they booked; [leaving] is the booking page it was booked on, which is done with. */
+private fun NavHostController.openBookedBusinessChat(
+    business: BookedBusiness,
+    leaving: Int? = null,
+) = navigate(ChildRoutes.chatConversationFromPicker(business.id, business.name, initialsFromName(business.name), false, null)) {
+    leaving?.let { popUpTo(it) { inclusive = true } }
 }
 
 private fun NavHostController.isOnBackStack(route: String): Boolean = runCatching { getBackStackEntry(route) }.isSuccess
@@ -3496,7 +3527,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessProfile -> {
-                navController.navigate(ChildRoutes.businessProfile(pending.businessId))
+                navController.navigate(ChildRoutes.businessProfile(pending.businessId, review = pending.review))
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessPage -> {
@@ -4965,7 +4996,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = SchedulingRoutes.PUBLIC_BOOKING,
-                    arguments = listOf(navArgument(SchedulingRoutes.ARG_SLUG) { type = NavType.StringType }),
+                    arguments =
+                        listOf(
+                            navArgument(SchedulingRoutes.ARG_SLUG) { type = NavType.StringType },
+                            navArgument(SchedulingRoutes.ARG_SERVICE) {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
+                        ),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
@@ -4973,6 +5011,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         slug = entry.arguments?.getString(SchedulingRoutes.ARG_SLUG).orEmpty(),
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
+                        onMessage = { navController.openBookedBusinessChat(it, leaving = entry.destination.id) },
+                        onManage = { navController.leaveFor(SchedulingRoutes.manageBooking(it), leaving = entry.destination.id) },
                     )
                 }
                 composable(
@@ -4985,6 +5025,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         oneOffToken = entry.arguments?.getString(SchedulingRoutes.ARG_ONEOFF_TOKEN).orEmpty(),
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
+                        onMessage = { navController.openBookedBusinessChat(it, leaving = entry.destination.id) },
+                        onManage = { navController.leaveFor(SchedulingRoutes.manageBooking(it), leaving = entry.destination.id) },
                     )
                 }
                 composable(
@@ -4997,6 +5039,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         manageToken = entry.arguments?.getString(SchedulingRoutes.ARG_MANAGE_TOKEN).orEmpty(),
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
+                        onBookAgain = { navController.leaveFor(SchedulingRoutes.publicBooking(it), leaving = entry.destination.id) },
                     )
                 }
                 composable(SchedulingRoutes.MY_BOOKINGS) {
@@ -5005,6 +5048,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     MyBookingsScreen(
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
+                        onMessage = { navController.openBookedBusinessChat(it) },
                     )
                 }
                 composable(SchedulingRoutes.OPEN_IN_APP_INTERSTITIAL) {
@@ -5023,7 +5067,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onNavigate = { route -> navController.navigate(route) },
                     )
                 }
-                composable(SchedulingRoutes.BOOKINGS_INBOX) {
+                composable(route = SchedulingRoutes.BOOKINGS_INBOX_ROUTE, arguments = schedulingOwnerNavArgs()) {
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
                     BookingsInboxScreen(
@@ -5043,6 +5087,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         bookingId = entry.arguments?.getString(SchedulingRoutes.ARG_BOOKING_ID).orEmpty(),
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
+                        onOpenChat = { chat ->
+                            val initials = initialsFromName(chat.customerName)
+                            navController.navigate(
+                                if (chat.asBusinessUserId == null) {
+                                    ChildRoutes.chatConversationFromPicker(chat.customerId, chat.customerName, initials, false, null)
+                                } else {
+                                    ChildRoutes.chatConversationRoom(chat.roomId, chat.customerName, initials, false, chat.asBusinessUserId)
+                                },
+                            )
+                        },
                     )
                 }
                 composable(SchedulingRoutes.BOOKING_SEARCH) {
@@ -6245,6 +6299,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenProfile = { reviewerId ->
                             navController.navigate(ChildRoutes.publicProfile(reviewerId))
                         },
+                        // A business's name in its chat, say: Back from its page goes to where the name was tapped.
+                        onOpenBusiness = openBusiness@{ businessId ->
+                            if (navController.currentBackStackEntry?.id != profileEntry.id) return@openBusiness
+                            navController.leaveFor(ChildRoutes.businessProfile(businessId), leaving = profileEntry.destination.id)
+                        },
                         // A Posts tab card opens the post's page, as in Pulse.
                         onOpenPost = openPost@{ postId ->
                             if (navController.currentBackStackEntry?.id != profileEntry.id) return@openPost
@@ -6281,25 +6340,26 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = ChildRoutes.BUSINESS_PROFILE,
-                    arguments = listOf(navArgument(BUSINESS_PROFILE_BUSINESS_ID_KEY) { type = NavType.StringType }),
+                    arguments =
+                        listOf(
+                            navArgument(BUSINESS_PROFILE_BUSINESS_ID_KEY) { type = NavType.StringType },
+                            navArgument(BUSINESS_PROFILE_REVIEW_KEY) {
+                                type = NavType.BoolType
+                                defaultValue = false
+                            },
+                        ),
                 ) { backStackEntry ->
                     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                     val businessId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_BUSINESS_ID_KEY) ?: ""
                     BusinessProfileScreen(
                         onBack = { navController.popBackStack() },
-                        onOpenMessages = { roomId, displayName, initials, verified ->
-                            navController.navigate(
-                                ChildRoutes.chatConversationRoom(
-                                    roomId = roomId,
-                                    displayName = displayName,
-                                    initials = initials,
-                                    verified = verified,
-                                ),
-                            )
-                        },
+                        onOpenMessages = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
                         onShare = { text -> appContext.shareText(text, "Share business") },
                         onOpenWebsite = { uri -> runCatching { uriHandler.openUri(uri) } },
                         onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId, via = PlansRoutes.VIA_BUSINESS_PAGE)) },
+                        onBookService = { navController.navigate(SchedulingRoutes.publicBooking(it.pageSlug, service = it.eventTypeSlug)) },
+                        onBookTimes = { pageSlug -> navController.navigate(SchedulingRoutes.publicBooking(pageSlug)) },
+                        openReview = backStackEntry.arguments?.getBoolean(BUSINESS_PROFILE_REVIEW_KEY) == true,
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
                 }
@@ -6335,19 +6395,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     val businessId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_BUSINESS_ID_KEY) ?: ""
                     BusinessProfileScreen(
                         onBack = { navController.popBackStack() },
-                        onOpenMessages = { roomId, displayName, initials, verified ->
-                            navController.navigate(
-                                ChildRoutes.chatConversationRoom(
-                                    roomId = roomId,
-                                    displayName = displayName,
-                                    initials = initials,
-                                    verified = verified,
-                                ),
-                            )
-                        },
+                        onOpenMessages = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
                         onShare = { text -> appContext.shareText(text, "Share business") },
                         onOpenWebsite = { uri -> runCatching { uriHandler.openUri(uri) } },
                         onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId, via = PlansRoutes.VIA_BUSINESS_PAGE)) },
+                        onBookService = { navController.navigate(SchedulingRoutes.publicBooking(it.pageSlug, service = it.eventTypeSlug)) },
+                        onBookTimes = { pageSlug -> navController.navigate(SchedulingRoutes.publicBooking(pageSlug)) },
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
                 }
@@ -6585,6 +6638,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.StringType
                                 defaultValue = ""
                             },
+                            navArgument(ChildRoutes.CHAT_DRAFT_KEY) {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
                         ),
                 ) { entry ->
                     val args = entry.arguments ?: return@composable
@@ -6686,6 +6743,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         aiConversationId = args.getString(ChildRoutes.CHAT_AI_CONVERSATION_KEY)?.takeIf { kind == "ai" && it.isNotBlank() },
                         aiOpening = args.getString(ChildRoutes.CHAT_AI_OPENING_KEY)?.takeIf { kind == "ai" && it.isNotBlank() },
                         sharedFile = skyShareFile(appContext, args.getString(ChildRoutes.CHAT_SHARE_KEY)).takeIf { kind != "ai" },
+                        draftText = args.getString(ChildRoutes.CHAT_DRAFT_KEY)?.takeIf { kind != "ai" && it.isNotBlank() },
                         // One-to-one chats with a person only: not a room (group, plan, home), a business chat or the assistant.
                         onSendCard = sendCardTo.takeIf { kind == "person" && args.getString(ChildRoutes.CHAT_IDENTITY_KEY) != "business" },
                         onOpenBusinessPayouts = { businessId -> navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
@@ -8558,8 +8616,20 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(
                     route = ChildRoutes.BUSINESS_CATALOG,
                     arguments = listOf(navArgument(BUSINESS_CATALOG_BUSINESS_ID_KEY) { type = NavType.StringType }),
-                ) {
-                    BusinessCatalogScreen(onBack = { navController.popBackStack() })
+                ) { backStackEntry ->
+                    val businessId = backStackEntry.arguments?.getString(BUSINESS_CATALOG_BUSINESS_ID_KEY).orEmpty()
+                    BusinessCatalogScreen(
+                        onBack = { navController.popBackStack() },
+                        onFixBooking = { fix ->
+                            navController.navigate(
+                                if (fix == "payouts") {
+                                    ChildRoutes.businessPaymentsOwner(businessId)
+                                } else {
+                                    ChildRoutes.businessLocations(businessId)
+                                },
+                            )
+                        },
+                    )
                 }
                 composable(
                     route = ChildRoutes.BUSINESS_INBOX,
@@ -9415,6 +9485,7 @@ private fun routeForDrawer(
     when (destination) {
         // "To pay": the received list, retitled (money loop, Dec 3).
         NavigationDrawerDestination.ToPay -> ChildRoutes.RECEIVED_INVOICES
+        NavigationDrawerDestination.MyBookings -> SchedulingRoutes.MY_BOOKINGS
         NavigationDrawerDestination.MyHomes -> ChildRoutes.MY_HOMES
         NavigationDrawerDestination.MyBusinesses -> ChildRoutes.MY_BUSINESSES
         NavigationDrawerDestination.Connections -> ChildRoutes.CONNECTIONS
@@ -9465,6 +9536,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.BusinessCatalog,
         NavigationDrawerDestination.BusinessPages,
         NavigationDrawerDestination.BusinessInbox,
+        NavigationDrawerDestination.BusinessBookings,
         NavigationDrawerDestination.BusinessPostTask,
         NavigationDrawerDestination.BusinessTeam,
         NavigationDrawerDestination.BusinessMoney,
@@ -9520,6 +9592,7 @@ private fun businessRouteForDrawer(
         // C4 — the custom-pages CMS (iOS and the web's Pages tab), not the profile-field editor.
         NavigationDrawerDestination.BusinessPages -> ChildRoutes.businessPages(businessId)
         NavigationDrawerDestination.BusinessInbox -> ChildRoutes.businessInbox(businessId)
+        NavigationDrawerDestination.BusinessBookings -> SchedulingRoutes.businessBookings(businessId)
         NavigationDrawerDestination.BusinessPostTask -> ChildRoutes.quickPostGig(GigsCategory.All.key)
         NavigationDrawerDestination.BusinessTeam -> ChildRoutes.businessTeam(businessId)
         NavigationDrawerDestination.BusinessMoney -> ChildRoutes.businessMoney(businessId)

@@ -49,7 +49,6 @@ struct InviteeRescheduleView: View {
                 }
                 .sheet(isPresented: $viewModel.showSlotTakenSheet) {
                     SlotTakenSheet(
-                        mode: viewModel.slotTakenAlternatives.isEmpty ? .fullyBooked : .alternatives,
                         alternatives: viewModel.slotTakenAlternatives,
                         takenTimeLabel: viewModel.slotTakenLabel,
                         timeZoneIdentifier: viewModel.timezoneId,
@@ -86,9 +85,6 @@ struct InviteeRescheduleView: View {
     private var pickerScroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                if let banner = viewModel.inlineBanner {
-                    ConfirmBanner(tone: .warning, icon: .alertTriangle, title: "Couldn't reschedule", message: banner)
-                }
                 SlotPicker(
                     state: viewModel.slotPickerState,
                     slots: viewModel.daySlots,
@@ -112,6 +108,10 @@ struct InviteeRescheduleView: View {
         }
         .safeAreaInset(edge: .bottom) {
             ConfirmFooter {
+                // By the button, so it shows wherever the times are scrolled to.
+                if let banner = viewModel.inlineBanner {
+                    ConfirmBanner(tone: .warning, icon: .alertTriangle, title: "Couldn't reschedule", message: banner)
+                }
                 if viewModel.submitting {
                     ConfirmShimmerButton(label: "Rescheduling")
                 } else {

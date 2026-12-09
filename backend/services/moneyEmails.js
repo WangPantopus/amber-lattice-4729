@@ -42,7 +42,7 @@ function ownerTypeOf(account) {
 /**
  * Emails the payer that `invoice` arrived. `senderName` is how the card names the sender. Answers { sent, reason? }.
  */
-async function sendArrivalEmail(invoice, { senderName, whatFor }) {
+async function sendArrivalEmail(invoice, { senderName, whatFor, link = `${webBase()}/app/invoice/${invoice?.id}`, isQuote = false }) {
   try {
     const payerId = invoice.recipient_user_id;
     const senderId = senderOf(invoice);
@@ -65,9 +65,10 @@ async function sendArrivalEmail(invoice, { senderName, whatFor }) {
       toEmail: payer.email,
       fromName: senderName,
       isPerson,
+      isQuote,
       whatFor,
       amountText: money(invoice.total_cents),
-      link: `${webBase()}/app/invoice/${invoice.id}`,
+      link,
       stopLink: `${webBase()}/api/money/emails/stop${stop}`,
       oneClickStopLink: `${webBase()}/api/money/emails/stop${stop}`,
     });
@@ -79,13 +80,31 @@ async function sendArrivalEmail(invoice, { senderName, whatFor }) {
 }
 
 /**
+ * Emails the customer that a quote arrived (Wave C): the same rules, once, and the link opens the conversation.
+ * Answers { sent, reason? }. Never throws.
+ */
+async function sendQuoteEmail(quote, { senderName }) {
+  return sendArrivalEmail(
+    { id: quote.id, business_user_id: quote.business_user_id, recipient_user_id: quote.customer_user_id, total_cents: quote.total_cents },
+    { senderName, whatFor: quote.title, link: `${webBase()}/app/chat/${quote.room_id}`, isQuote: true },
+  );
+}
+
+/** What a stop link is about: an invoice or request, or a quote (its customer as the recipient). Null for neither. */
+async function stopLinkRow(id) {
+  const { data: invoice } = await supabaseAdmin.from('BusinessInvoice').select('id, business_user_id, recipient_user_id').eq('id', id).maybeSingle();
+  if (invoice) return invoice;
+  const { data: quote } = await supabaseAdmin.from('BusinessQuote').select('id, business_user_id, customer_user_id').eq('id', id).maybeSingle();
+  return quote ? { id: quote.id, business_user_id: quote.business_user_id, recipient_user_id: quote.customer_user_id } : null;
+}
+
+/**
  * The stop link: the payer of this invoice gets no more invoice or request emails from its sender. Answers the
  * sender's name when it worked, null for a bad link. Safe to repeat.
  */
 async function stopEmails(invoiceId, signature) {
   if (!/^[0-9a-f-]{36}$/i.test(String(invoiceId || '')) || !stopSignatureOk(invoiceId, signature)) return null;
-  const { data: invoice } = await supabaseAdmin.from('BusinessInvoice').select('id, business_user_id, recipient_user_id')
-    .eq('id', invoiceId).maybeSingle();
+  const invoice = await stopLinkRow(invoiceId);
   if (!invoice?.recipient_user_id) return null;
   const [{ data: payer }, { data: sender }] = await Promise.all([
     supabaseAdmin.from('User').select('email').eq('id', invoice.recipient_user_id).maybeSingle(),
@@ -103,4 +122,4 @@ async function stopEmails(invoiceId, signature) {
   return partyOf(sender.id, people, accounts).name;
 }
 
-module.exports = { sendArrivalEmail, stopEmails, stopSignature };
+module.exports = { sendArrivalEmail, sendQuoteEmail, stopEmails, stopSignature };

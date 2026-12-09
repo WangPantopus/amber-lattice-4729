@@ -34,7 +34,7 @@ const {
 } = require('../utils/moduleSchemas');
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
-const { canActAsBusiness, canReplyAsBusiness } = require('../services/chatBusinessAccess');
+const { canActAsBusiness, canReplyAsBusiness, onBusinessSide } = require('../services/chatBusinessAccess');
 const { ilikeContains } = require('../utils/escapeIlike');
 const { publicPayment, payeePayment, publicGigFee } = require('../stripe/gigPaymentProof');
 const paidGigAcceptance = require('../services/gigPaymentAcceptance');
@@ -4100,7 +4100,7 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
       return res.status(400).json({ error: 'This gig is no longer accepting bids' });
     }
 
-    if (await canActAsBusiness(gig.user_id, userId)) {
+    if (await onBusinessSide(gig.user_id, userId)) {
       return res.status(400).json({ error: 'You cannot bid on your own gig' });
     }
 
@@ -4479,7 +4479,7 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
       .single();
     if (gigErr || !gig) return res.status(404).json({ error: 'Gig not found' });
     if (gigBiddingClosed(gig)) return res.status(409).json({ error: 'This gig is no longer accepting bids' });
-    if (await canActAsBusiness(gig.user_id, userId)) {
+    if (await onBusinessSide(gig.user_id, userId)) {
       return res.status(400).json({ error: 'You cannot bid on your own gig' });
     }
 
@@ -4565,7 +4565,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     }
 
     // Recheck old bids and membership changes before payment or worker assignment.
-    if (await canActAsBusiness(gig.user_id, bid.user_id)) {
+    if (await onBusinessSide(gig.user_id, bid.user_id)) {
       return res.status(400).json({ error: 'You cannot accept your own task' });
     }
 
@@ -4813,7 +4813,7 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
     }
 
     // Recheck old bids and membership changes before payment or worker assignment.
-    if (await canActAsBusiness(gig.user_id, bid.user_id)) {
+    if (await onBusinessSide(gig.user_id, bid.user_id)) {
       return res.status(400).json({ error: 'You cannot accept your own task' });
     }
 
@@ -5103,7 +5103,7 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, async (req, res) 
       return res.status(409).json({ error: 'This counter-offer is no longer available. Refresh the task.' });
     }
     if (await blockService.isBlocked(gig.user_id, userId)) return res.status(403).json({ error: 'Cannot respond to this task' });
-    if (await canActAsBusiness(gig.user_id, userId)) {
+    if (await onBusinessSide(gig.user_id, userId)) {
       return res.status(400).json({ error: 'You cannot bid on your own gig' });
     }
 
@@ -5184,7 +5184,7 @@ router.post('/:gigId/bids/:bidId/counter/decline', verifyToken, async (req, res)
       .single();
 
     if (gigErr || !gig) return res.status(404).json({ error: 'Gig not found' });
-    if (await canActAsBusiness(gig.user_id, userId)) {
+    if (await onBusinessSide(gig.user_id, userId)) {
       return res.status(400).json({ error: 'You cannot bid on your own gig' });
     }
 
@@ -7752,7 +7752,7 @@ router.patch('/:id/my-bid', verifyToken, validate(editBidSchema), async (req, re
       .single();
     if (gigErr || !gig) return res.status(404).json({ error: 'Gig not found' });
     if (gigBiddingClosed(gig)) return res.status(409).json({ error: 'This gig is no longer accepting bids' });
-    if (await canActAsBusiness(gig.user_id, userId)) {
+    if (await onBusinessSide(gig.user_id, userId)) {
       return res.status(400).json({ error: 'You cannot bid on your own gig' });
     }
 
@@ -7961,6 +7961,12 @@ router.get('/:gigId/chat-room', verifyToken, async (req, res) => {
     const isOwner = ownerAccess.allowed || answersForOwner;
     const viaBusiness = ownerAccess.viaBusiness || (answersForOwner && String(gig.user_id) !== String(userId));
     const isAcceptedWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
+
+    // Someone who runs the business's tasks but whose inbox the owner took away: the chat is the business's, and every
+    // chat route refuses them, so it isn't opened for them here either (not as the business, and never as themselves).
+    if (ownerAccess.viaBusiness && !answersForOwner && !isAcceptedWorker) {
+      return res.status(403).json({ error: "You don't have access to this business's conversations.", code: 'INBOX_ACCESS_REQUIRED' });
+    }
 
     // Check if user has a bid on this gig
     const { data: userBid } = await supabaseAdmin

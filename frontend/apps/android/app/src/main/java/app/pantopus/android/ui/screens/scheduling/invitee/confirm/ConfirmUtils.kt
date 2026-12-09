@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 
 import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingRequest
+import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -46,22 +47,26 @@ object ConfirmUtils {
 
     /**
      * Validate the intake form. Returns a `{ field -> message }` map; empty = valid.
-     * Field keys: `firstName` · `lastName` · `email` · `<questionKey>` · `guest<i>`.
+     * Field keys: `firstName` · `email` · `<questionKey>` · `guest<i>`.
      */
     fun validateIntake(
         values: IntakeValues,
         questions: List<IntakeQuestion> = emptyList(),
+        addressNeeded: Boolean = false,
     ): Map<String, String> {
         val errors = linkedMapOf<String, String>()
+        if (addressNeeded && values.address.trim().length < MIN_ADDRESS) errors["address"] = "Enter the address they should come to"
 
+        // One name is enough: not everyone has two.
         if (values.firstName.isBlank()) errors["firstName"] = "Enter your first name"
-        if (values.lastName.isBlank()) errors["lastName"] = "Enter your last name"
 
         val email = values.email.trim()
         when {
             email.isEmpty() -> errors["email"] = "Enter your email address"
             !isValidEmail(email) -> errors["email"] = "Enter a valid email address"
         }
+
+        phoneError(values.phone)?.let { errors["phone"] = it }
 
         questions.forEachIndexed { index, question ->
             val key = questionKey(question, index)
@@ -85,6 +90,10 @@ object ConfirmUtils {
         return errors
     }
 
+    /** A phone number is theirs to leave out; one that is typed has to be one, as on the web. */
+    private fun phoneError(phone: String): String? =
+        "Enter a valid phone number".takeIf { phone.isNotBlank() && phone.count(Char::isDigit) < MIN_PHONE_DIGITS }
+
     fun isIntakeValid(
         values: IntakeValues,
         questions: List<IntakeQuestion> = emptyList(),
@@ -97,6 +106,7 @@ object ConfirmUtils {
         durationMin: Int? = null,
         timezone: String? = null,
         questions: List<IntakeQuestion> = emptyList(),
+        addressNeeded: Boolean = false,
     ): PublicCreateBookingRequest {
         val name = "${values.firstName.trim()} ${values.lastName.trim()}".trim()
         val answers = linkedMapOf<String, Any?>()
@@ -120,6 +130,7 @@ object ConfirmUtils {
 
         val phone = values.phone.trim()
         return PublicCreateBookingRequest(
+            address = values.address.trim().takeIf { addressNeeded && it.isNotEmpty() },
             startAt = startAtUtc,
             name = name,
             email = values.email.trim(),
@@ -132,43 +143,11 @@ object ConfirmUtils {
 
     // ─── Money / pricing (D2) ───────────────────────────────────────────────
 
-    fun priceMode(
-        priceCents: Int?,
-        depositCents: Int?,
-    ): PriceMode {
-        val price = priceCents ?: 0
-        if (price <= 0) return PriceMode.Free
-        val deposit = depositCents ?: 0
-        return if (deposit in 1 until price) PriceMode.Deposit else PriceMode.Full
-    }
-
-    /** What the invitee pays now — full price, or the deposit when deposit < price. */
-    fun dueNowCents(
-        priceCents: Int?,
-        depositCents: Int?,
-    ): Int = if (priceMode(priceCents, depositCents) == PriceMode.Deposit) depositCents ?: 0 else priceCents ?: 0
-
-    fun balanceCents(
-        priceCents: Int?,
-        depositCents: Int?,
-    ): Int =
-        if (priceMode(priceCents, depositCents) == PriceMode.Deposit) {
-            (priceCents ?: 0) - (depositCents ?: 0)
-        } else {
-            0
-        }
-
-    /** Primary CTA label for the review step. */
+    /** Primary CTA label for the review step: what the server says is paid when booking, or nothing (Wave C). */
     fun reviewCtaLabel(
-        priceCents: Int?,
-        depositCents: Int?,
-        currency: String?,
+        payNowText: String?,
         paidEnabled: Boolean,
-    ): String {
-        if (!paidEnabled || priceMode(priceCents, depositCents) == PriceMode.Free) return "Confirm booking"
-        val due = formatCents(dueNowCents(priceCents, depositCents), currency)
-        return "Pay $due & book"
-    }
+    ): String = if (paidEnabled && !payNowText.isNullOrBlank()) "Pay $payNowText & book" else "Confirm booking"
 
     /**
      * Exact currency string for a line item / total ("$40.00", "$0.00").
@@ -254,6 +233,24 @@ object ConfirmUtils {
             else -> LocationLabel("Details to follow", null)
         }
 
+    /**
+     * Where a booking is. A business's is the server's words (Wave C) or, for a call, what it was; with neither there is
+     * no place to show, rather than one made up.
+     */
+    fun placeLabel(
+        ownerType: String?,
+        whereText: String?,
+        mode: String?,
+        detail: String?,
+    ): LocationLabel? {
+        val where = whereText?.trim().orEmpty()
+        return when {
+            where.isNotEmpty() -> LocationLabel(where, null)
+            ownerType != OWNER_BUSINESS || mode in CALL_MODES -> locationLabel(mode, detail)
+            else -> null
+        }
+    }
+
     /** "30 min" · "1 hr" · "1 hr 30 min". */
     fun durationLabel(min: Int?): String {
         if (min == null || min <= 0) return ""
@@ -315,11 +312,31 @@ object ConfirmUtils {
     private val TIME_NO_MERIDIEM: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm", Locale.US)
     private val MERIDIEM_ONLY: DateTimeFormatter = DateTimeFormatter.ofPattern("a", Locale.US)
     private val ABBR_ONLY: DateTimeFormatter = DateTimeFormatter.ofPattern("zzz", Locale.US)
+    private const val MIN_ADDRESS = 5
+    const val MAX_ADDRESS = 300
+    const val OWNER_BUSINESS = "business"
+    private val CALL_MODES = setOf("phone", "video", "custom")
     private val TXN_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
     private val TXN_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 }
 
-enum class PriceMode { Free, Full, Deposit }
+/**
+ * What booking it takes, in cents; 0 for nothing. A business's is the server's `pay_now_cents`. A person's or a home's
+ * priced event type has no such field and is charged its whole price when it is booked.
+ */
+val PublicEventTypeView.chargedNowCents: Int get() = payNowCents ?: priceCents ?: 0
+
+/** That amount in words: the server's own for a business, and a person's price written out; null when nothing is taken. */
+val PublicEventTypeView.chargedNowText: String?
+    get() =
+        payNowText?.takeIf { it.isNotBlank() }
+            ?: priceCents?.takeIf { payNowCents == null && it > 0 }?.let { ConfirmUtils.formatCents(it, currency) }
+
+/**
+ * Whose it is, where no page says (a one-off link): the server says where only a business's service is done, so one that
+ * says so, either way, is a business's.
+ */
+val PublicEventTypeView.ownerTypeShown: String? get() = ConfirmUtils.OWNER_BUSINESS.takeIf { addressNeeded != null }
 
 /** Plain-language location summary for the booking. */
 data class LocationLabel(

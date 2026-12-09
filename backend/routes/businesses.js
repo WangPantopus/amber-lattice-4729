@@ -162,6 +162,19 @@ function conflictSentence(verdict) {
   return kind === 'unchecked' ? ADDRESS_REFUSALS.service_error : ADDRESS_CONFLICT_SENTENCE;
 }
 
+/**
+ * Rate limiter: 10 one-tap service requests a person a minute. Each is a message in the business's conversation with a
+ * push to its team (services/quotes/askForQuote.js sayRequest), and a different note makes a new one.
+ */
+const catalogRequestLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `catalog-request-${req.user?.id || req.ip}`,
+  message: { error: 'Too many requests. Please try again in a minute.', code: 'RATE_LIMITED' },
+});
+
 /** Rate limiter: 20 address validations per business per hour. */
 const addressValidationLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
@@ -2931,6 +2944,7 @@ const serviceBookingSchema = Joi.object({
   staff_user_ids: Joi.array().items(Joi.string().uuid()).max(50),
   location_id: Joi.string().uuid().allow(null),
   where: Joi.string().valid('business', 'customer'),
+  cancel: Joi.string().valid('24h', '48h', 'always', 'custom'),
 });
 
 /** Runs one of the two routes below for someone on the team with `permission`; sends every refusal they can make. */
@@ -3161,7 +3175,7 @@ router.post('/:businessId/catalog/:itemId/purchase', verifyToken, validate(purch
 /**
  * POST /:businessId/catalog/:itemId/request — Ask the business for a catalog item: the customer's message in their chat
  */
-router.post('/:businessId/catalog/:itemId/request', verifyToken, async (req, res) => {
+router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestLimiter, async (req, res) => {
   try {
     const { businessId, itemId } = req.params;
     const actorUserId = req.user.id;
@@ -3189,6 +3203,15 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, async (req, res
     if (await require('../services/blockService').isBlocked(actorUserId, businessId)) {
       return res.status(403).json({ error: 'Unable to message this user' });
     }
+    // The business's own team doesn't request its services: its page offers them no button (can_ask_quote), and the
+    // request would be a message, with a push, to their own inbox.
+    let insider;
+    try {
+      insider = await require('../services/businessMoney/shared').isBusinessInsider(businessId, actorUserId);
+    } catch (_) {
+      return res.status(503).json({ error: "We couldn't send your request right now. Please try again.", code: 'INSIDER_CHECK_UNAVAILABLE' });
+    }
+    if (insider) return res.status(403).json({ error: "You can't request a service from your own business.", code: 'OWN_BUSINESS' });
 
     // Get business name
     const { data: bizUser } = await supabaseAdmin
@@ -3966,7 +3989,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     const asking = askForQuote.canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: featuredItems || [], viewerId: req.user?.id });
 
     // Which of them can be booked online (never throws); read while the rest of the page is.
-    const catalog = serviceBooking.attachBooking(featuredItems || []);
+    const catalog = serviceBooking.attachBooking(featuredItems || [], { businessId: bizUser.id, viewerId: req.user?.id });
 
     // Get founding slot number if this is a founding business
     let foundingSlot = null;
@@ -4028,7 +4051,9 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const offset = (page - 1) * limit;
-    const ratingFilter = req.query.rating ? parseInt(req.query.rating, 10) : null;
+    // One to five stars, or no filter: the list and its total then always answer for the same thing.
+    const askedRating = parseInt(req.query.rating, 10);
+    const ratingFilter = askedRating >= 1 && askedRating <= 5 ? askedRating : null;
 
     // The business's own reviews, as its customers see them: the list, the average and the stars agree. (An owner's
     // personal task reviews are on their own profile, never here: they are not the business's to show or answer.)
@@ -4040,11 +4065,11 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
       .order('id', { ascending: false })
       .range(offset, offset + limit - 1);
 
-    if (ratingFilter && ratingFilter >= 1 && ratingFilter <= 5) {
+    if (ratingFilter) {
       query = query.eq('rating', ratingFilter);
     }
 
-    const [{ data: reviews, error, count }, numbers] = await Promise.all([query, businessReviews.summary(businessId)]);
+    const [{ data: reviews, error, count }, numbers] = await Promise.all([query, businessReviews.listNumbers(businessId)]);
 
     // PGRST103: a page past the last one, which is an empty page.
     if (error && error.code !== 'PGRST103') {
@@ -4090,7 +4115,7 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
 
     res.json({
       reviews: enriched,
-      total: count ?? (ratingFilter ? numbers.distribution[ratingFilter] : numbers.review_count) ?? 0,
+      total: count ?? (ratingFilter ? numbers.distribution?.[ratingFilter] : numbers.review_count) ?? 0,
       average_rating: numbers.average_rating,
       paid_customer_count: numbers.paid_customer_count,
       distribution: numbers.distribution,

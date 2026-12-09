@@ -12,7 +12,6 @@
 
 import SwiftUI
 
-// swiftlint:disable:next type_body_length
 struct InviteeReviewConfirmView: View {
     @State private var viewModel: InviteeReviewConfirmViewModel
     @Environment(\.dismiss) private var dismiss
@@ -61,13 +60,14 @@ struct InviteeReviewConfirmView: View {
                 if viewModel.slotTakenActive { slotTakenBanner }
                 Group {
                     BookingSummaryCard(summary: viewModel.summary, showAnswers: true)
-                    if viewModel.showsPaidSurfaces { priceSection }
-                    refundLink
-                    // ApplyCreditRow: dashed-border tappable button (design Frames 1–5).
-                    // Backend doesn't expose credit/promo data yet; rendered as a
-                    // placeholder (no action) so the design structure is present.
-                    if viewModel.showsPaidSurfaces { applyCreditRow }
-                    if viewModel.showsPaidSurfaces { paymentSection }
+                    if viewModel.showsPaidSurfaces {
+                        priceSection
+                    } else if let pay = viewModel.eventType?.priceLine {
+                        payLine(pay)
+                    }
+                    if viewModel.asksApproval { approvalLine }
+                    if viewModel.showsPaidSurfaces { refund }
+                    if viewModel.showsPaidSurfaces { securedLine }
                     if viewModel.needsDetails { needDetailsNote }
                 }
                 .opacity(viewModel.state == .confirming ? 0.85 : 1)
@@ -82,7 +82,7 @@ struct InviteeReviewConfirmView: View {
     private var footer: some View {
         ConfirmFooter {
             if viewModel.state == .confirming {
-                ConfirmShimmerButton(label: "Confirming your booking")
+                ConfirmShimmerButton(label: viewModel.asksApproval ? "Sending your request" : "Confirming your booking")
             } else {
                 ConfirmPrimaryButton(
                     label: viewModel.ctaLabel,
@@ -107,64 +107,60 @@ struct InviteeReviewConfirmView: View {
 
     // MARK: - Price block
 
+    /// Nothing is paid now: when it is, in the server's words.
+    private func payLine(_ text: String) -> some View {
+        noteLine(text, icon: .creditCard)
+            .accessibilityIdentifier("scheduling.inviteeReviewConfirm.pay")
+    }
+
+    private var approvalLine: some View {
+        noteLine("\(viewModel.page?.businessName ?? "The host") confirms each booking", icon: .clock)
+            .accessibilityIdentifier("scheduling.inviteeReviewConfirm.approval")
+    }
+
+    private func noteLine(_ text: String, icon: PantopusIcon) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(icon, size: 14, color: Theme.Color.appTextSecondary)
+                .accessibilityHidden(true)
+            Text(text)
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var priceSection: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ConfirmOverline("Price")
             totalsBox
             if viewModel.isDeposit { depositNote }
-            // CreditChip: shown when a credit row (credit:true) is present in
-            // the totals (Frame 4 · Package credit applied). Backend doesn't yet
-            // expose credit data — chip renders when the ViewModel emits a credit
-            // row, so it's ready once that data flows.
-            if viewModel.hasCreditApplied { creditChip }
         }
-    }
-
-    /// "1 session credit applied" green pill (design Frame 4, below the totals box).
-    private var creditChip: some View {
-        HStack(spacing: Spacing.s2) {
-            Icon(.ticketCheck, size: 13, strokeWidth: 2.2, color: Theme.Color.success)
-            Text("1 session credit applied")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.Color.success)
-        }
-        .padding(.horizontal, Spacing.s2 + 2)
-        .padding(.vertical, 5)
-        .background(Theme.Color.successBg)
-        .overlay(Capsule().strokeBorder(Theme.Color.successLight, lineWidth: 1))
-        .clipShape(Capsule())
     }
 
     private var totalsBox: some View {
-        let price = viewModel.eventType?.priceCents ?? 0
-        let deposit = viewModel.eventType?.depositCents ?? 0
-        let currency = viewModel.eventType?.currency
-        return VStack(spacing: Spacing.s0) {
-            // Itemized fee rows (the lead line item is the priced event; fee/tax
-            // breakdown rows are deferred — the model exposes no fee/tax fields).
-            ForEach(Array(viewModel.priceRows.enumerated()), id: \.offset) { _, row in
-                priceLineRow(row)
-            }
+        VStack(spacing: Spacing.s0) {
+            if let row = viewModel.priceRow { priceLineRow(label: row.label, amount: row.amount) }
             Rectangle()
                 .fill(Theme.Color.appBorder)
                 .frame(height: 1)
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, 6)
-            if viewModel.isDeposit {
-                totalRow(title: "Due now", amount: ConfirmFormat.money(cents: deposit, currency: currency), hero: true)
+            if let balance = viewModel.balanceLabel {
+                totalRow(title: "Due now", amount: viewModel.dueNowLabel, hero: true)
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Balance at your visit")
+                    Text("Balance after your visit")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     Spacer()
-                    Text(ConfirmFormat.money(cents: price - deposit, currency: currency))
+                    Text(balance)
                         .font(.system(size: 13, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.Color.appTextStrong)
                 }
                 .padding(.top, 6)
             } else {
-                totalRow(title: "Total", amount: ConfirmFormat.money(cents: price, currency: currency), hero: true)
+                totalRow(title: "Total", amount: viewModel.dueNowLabel, hero: true)
             }
         }
         .padding(.horizontal, 13)
@@ -179,17 +175,15 @@ struct InviteeReviewConfirmView: View {
         )
     }
 
-    private func priceLineRow(_ row: InviteeReviewConfirmViewModel.PriceRow) -> some View {
+    private func priceLineRow(label: String, amount: String) -> some View {
         HStack {
-            Text(row.label)
-                .font(.system(size: 12.5, weight: row.strong ? .semibold : .medium))
-                .foregroundStyle(row.strong ? Theme.Color.appText : Theme.Color.appTextStrong)
+            Text(label)
             Spacer()
-            Text(row.amount)
-                .font(.system(size: 12.5, weight: row.credit ? .bold : (row.strong ? .semibold : .medium)))
+            Text(amount)
                 .monospacedDigit()
-                .foregroundStyle(row.credit ? Theme.Color.success : (row.strong ? Theme.Color.appText : Theme.Color.appTextStrong))
         }
+        .font(.system(size: 12.5, weight: .semibold))
+        .foregroundStyle(Theme.Color.appText)
         .padding(.vertical, Spacing.s1)
     }
 
@@ -210,40 +204,23 @@ struct InviteeReviewConfirmView: View {
         // Bold the "<amount> deposit" span, matching the JSX `DepositNote` <b>.
         (
             Text("You pay a ")
-                + Text("\(viewModel.depositAmountLabel) deposit").fontWeight(.bold).foregroundColor(Theme.Color.appTextStrong)
-                + Text(" now. The rest is due at your visit.")
+                + Text("\(viewModel.dueNowLabel) deposit").fontWeight(.bold).foregroundColor(Theme.Color.appTextStrong)
+                + Text(" now. The rest is due after your visit.")
         )
         .font(.system(size: 11))
         .foregroundStyle(Theme.Color.appTextSecondary)
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// "Apply package credit or promo code" dashed-border button (design Frames 1–4).
-    /// When a credit is already applied (Frame 4) the label switches to
-    /// "Credit applied · use a different one". Backend credit/promo endpoint is
-    /// not yet wired — button is present as the designed placeholder.
-    private var applyCreditRow: some View {
-        Button {} label: {
-            HStack(spacing: Spacing.s2) {
-                Icon(.tag, size: 15, color: viewModel.accent)
-                Text(viewModel.hasCreditApplied ? "Credit applied · use a different one" : "Apply package credit or promo code")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
-            }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.vertical, Spacing.s2 + 2)
-            .frame(maxWidth: .infinity)
-            .background(Theme.Color.appSurface)
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4]))
-                    .foregroundStyle(Theme.Color.appBorderStrong)
-            )
+    /// What comes back on cancelling, where something is paid now: in the server's words at a business, and nothing else.
+    @ViewBuilder
+    private var refund: some View {
+        if let text = viewModel.eventType?.refundText {
+            noteLine(text, icon: .shieldCheck)
+                .accessibilityIdentifier("scheduling.inviteeReviewConfirm.refund")
+        } else if viewModel.page?.businessName == nil {
+            refundLink
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("scheduling.inviteeReviewConfirm.applyCredit")
     }
 
     private var refundLink: some View {
@@ -265,44 +242,14 @@ struct InviteeReviewConfirmView: View {
 
     // MARK: - Payment
 
-    private var paymentSection: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            ConfirmOverline("Payment")
-            HStack(spacing: Spacing.s3) {
-                Icon(.creditCard, size: 16, strokeWidth: 2.1, color: viewModel.accent)
-                    .frame(width: 30, height: 30)
-                    .background(DiscoveryTheme.accentBg(forOwnerType: viewModel.page?.ownerType))
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Payment method")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                    Text("Choose a card or Apple Pay")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: Spacing.s0)
-                Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
-            }
-            .padding(Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .fill(Theme.Color.appSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                            .strokeBorder(Theme.Color.primary200, lineWidth: 1.5)
-                    )
-            )
-            HStack(spacing: Spacing.s1) {
-                Icon(.lock, size: 12, color: Theme.Color.appTextMuted)
-                Text("Payments secured by Stripe")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.Color.appTextMuted)
-            }
-            .frame(maxWidth: .infinity)
+    private var securedLine: some View {
+        HStack(spacing: Spacing.s1) {
+            Icon(.lock, size: 12, color: Theme.Color.appTextMuted)
+            Text("Payments secured by Stripe")
+                .font(.system(size: 10.5))
+                .foregroundStyle(Theme.Color.appTextMuted)
         }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Banners / states
@@ -311,7 +258,7 @@ struct InviteeReviewConfirmView: View {
         ConfirmBanner(
             tone: .error,
             icon: .calendarX,
-            title: "This time was just taken",
+            title: viewModel.slotTakenTitle,
             message: viewModel.slotTakenBannerBody,
             linkLabel: "See other times"
         ) { viewModel.presentSlotTaken() }

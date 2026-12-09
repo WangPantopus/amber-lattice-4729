@@ -5,23 +5,24 @@
 // when the booking was paid (else cancel-only). Surfaces the response's
 // refund_issued, and the guarded states: ALREADY_CANCELLED (read-only terminal),
 // PAST_DEADLINE (policy-blocked), REFUND_FAILED (banner + retry).
+// A paid booking is cancelled with a 200 even when what was paid for it hasn't gone
+// back yet: the answer's cancellation_payment says so, and the sheet stays to say it.
 // Credit-redeemed path: CreditSwitch replaces the RefundSection when the
 // booking was paid with a package credit.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
-  Bell,
   CircleSlash,
   Receipt,
   RotateCw,
-  Ticket,
   XCircle,
 } from "lucide-react";
 import * as api from "@pantopus/api";
-import type { Booking, SchedulingOwnerRef } from "@pantopus/types";
+import type { Booking, BookingManageView, SchedulingOwnerRef } from "@pantopus/types";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { decodeError } from "@/components/scheduling/decodeError";
+import { formatCents } from "@/components/money/money";
 import type { Pillar } from "@/components/scheduling/pillarTokens";
 import { Banner, ReasonChips } from "./primitives";
 import { formatWhen, inviteeDisplay, viewerTz } from "./format";
@@ -33,6 +34,22 @@ const CANCEL_REASONS = [
   "Other",
 ];
 
+type CancelOutcome = NonNullable<BookingManageView["cancellation_payment"]>;
+
+/** True while what the customer paid is still on its way back, or couldn't be checked. */
+const isUnsettled = (outcome: CancelOutcome) => !["succeeded", "not_required"].includes(outcome.status);
+
+// The server's own words are for the customer ("your refund"). These are for whoever cancelled on them.
+function unsettledText(outcome: CancelOutcome): string {
+  if (outcome.status === "pending") {
+    if (outcome.operation === "release") return "The hold on their card hasn't come off yet. We'll keep trying, and you can try again here.";
+    const refund = outcome.amount_cents ? `${formatCents(outcome.amount_cents)} refund` : "refund";
+    return `Their ${refund} hasn't gone through yet. We'll keep trying, and you can try again here.`;
+  }
+  if (outcome.status === "unavailable") return "We couldn't check what they paid just now.";
+  return "There's a problem with what they paid. Contact Pantopus support.";
+}
+
 // Design-spec refund presets
 type RefundPreset = "Full" | "Partial" | "Per policy";
 
@@ -43,6 +60,7 @@ export default function CancelRefundSheet({
   eventName,
   owner,
   paid,
+  cancelText,
   onDone,
 }: {
   open: boolean;
@@ -52,6 +70,8 @@ export default function CancelRefundSheet({
   owner: SchedulingOwnerRef;
   pillar?: Pillar;
   paid: boolean;
+  /** What the customer gets back, in the server's words; undefined from a server that doesn't say. */
+  cancelText?: string | null;
   onDone: () => void;
 }) {
   const tz = viewerTz();
@@ -63,21 +83,15 @@ export default function CancelRefundSheet({
   const [alreadyCancelled, setAlreadyCancelled] = useState(false);
   const [succeeded, setSucceeded] = useState(false);
   const [refundIssued, setRefundIssued] = useState(false);
-  const [notifyInvitee, setNotifyInvitee] = useState(true);
+  // Cancelled, and what they paid isn't back: what the server says of it.
+  const [unsettled, setUnsettled] = useState<CancelOutcome | null>(null);
+  // The page hasn't read the booking since it was cancelled: it does when this closes.
+  const doneOwed = useRef(false);
   // Refund section state
   const [refundPreset, setRefundPreset] = useState<RefundPreset>("Full");
 
   // Detect payment context.
   const refundable = paid && !!booking.payment_id;
-  // Credit-redeemed path: booking was paid with a package credit (no payment_id
-  // but has package_credit_id). The API field may not yet exist in the type;
-  // we cast via unknown to avoid a TypeScript error while keeping the runtime
-  // branch ready.
-  const creditRedeemed =
-    paid &&
-    !booking.payment_id &&
-    !!((booking as unknown as Record<string, unknown>).package_credit_id);
-  const [restoreCredit, setRestoreCredit] = useState(true);
 
   useEffect(() => {
     if (open) {
@@ -88,14 +102,14 @@ export default function CancelRefundSheet({
       setAlreadyCancelled(false);
       setSucceeded(false);
       setRefundIssued(false);
+      setUnsettled(null);
+      doneOwed.current = false;
       setSubmitting(false);
-      setNotifyInvitee(true);
       setRefundPreset("Full");
-      setRestoreCredit(true);
     }
   }, [open]);
 
-  const confirmLabel = refundable ? "Cancel & refund" : "Cancel booking";
+  const confirmLabel = cancelText === undefined && refundable ? "Cancel & refund" : "Cancel booking";
 
   const submit = async () => {
     setSubmitting(true);
@@ -114,10 +128,15 @@ export default function CancelRefundSheet({
         owner,
       );
       const issued = !!res.booking?.refund_issued;
+      const outcome = res.booking?.cancellation_payment;
+      const waits = outcome && isUnsettled(outcome) ? outcome : null;
       setRefundIssued(issued);
+      setUnsettled(waits);
       setSucceeded(true);
       setSubmitting(false);
-      onDone();
+      // onDone reads the booking again, which takes this sheet away: not before it has said what isn't back.
+      doneOwed.current = Boolean(waits);
+      if (!waits) onDone();
     } catch (err) {
       const d = decodeError(err);
       if (d.kind === "error" && d.code === "ALREADY_CANCELLED") {
@@ -138,6 +157,15 @@ export default function CancelRefundSheet({
     }
   };
 
+  const close = () => {
+    if (submitting) return;
+    onClose();
+    if (doneOwed.current) {
+      doneOwed.current = false;
+      onDone();
+    }
+  };
+
   // ── Terminal: already-cancelled or succeeded ──────────────────────────────
   const terminalState = alreadyCancelled
     ? "already"
@@ -148,7 +176,7 @@ export default function CancelRefundSheet({
   return (
     <BottomSheet
       open={open}
-      onClose={() => !submitting && onClose()}
+      onClose={close}
       title="Cancel booking"
     >
       {terminalState ? (
@@ -165,11 +193,32 @@ export default function CancelRefundSheet({
             <p className="mt-1.5 max-w-xs text-sm text-app-text-secondary">
               {terminalState === "already"
                 ? "This booking has already been cancelled."
-                : refundIssued
-                  ? "The booking has been cancelled and a refund has been issued to the card on file."
-                  : "The booking has been cancelled."}
+                : unsettled
+                  ? `The booking has been cancelled. ${unsettledText(unsettled)}`
+                  : refundIssued
+                    ? "The booking has been cancelled and a refund has been issued to the card on file."
+                    : "The booking has been cancelled."}
             </p>
           </div>
+
+          {terminalState === "done" && unsettled && error && (
+            <Banner tone="error" icon={AlertCircle}>
+              {error}
+            </Banner>
+          )}
+          {/* Cancelling a cancelled booking again is how the server is asked to send it once more. */}
+          {terminalState === "done" && unsettled && unsettled.status !== "needs_review" && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={submit}
+              data-testid="booking-cancel-retry"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-app-border text-sm font-bold text-app-text transition hover:bg-app-hover disabled:opacity-70"
+            >
+              <RotateCw className="h-4 w-4" aria-hidden />
+              {submitting ? "Trying" : unsettled.status === "pending" ? "Try again" : "Check again"}
+            </button>
+          )}
 
           {/* Refund row in terminal (for success with refund) */}
           {terminalState === "done" && refundIssued && (
@@ -187,8 +236,9 @@ export default function CancelRefundSheet({
 
           <button
             type="button"
-            onClick={() => onClose()}
-            className="h-11 w-full rounded-xl border border-app-border text-sm font-bold text-app-text transition hover:bg-app-hover"
+            onClick={close}
+            disabled={submitting}
+            className="h-11 w-full rounded-xl border border-app-border text-sm font-bold text-app-text transition hover:bg-app-hover disabled:opacity-70"
           >
             Done
           </button>
@@ -230,7 +280,11 @@ export default function CancelRefundSheet({
           />
 
           {/* Refund section — full UI (paid card path) */}
-          {refundable && !refundFailed && (
+          {cancelText && !refundFailed && (
+            <p className="rounded-xl border border-app-border bg-app-surface px-3 py-2.5 text-sm text-app-text" data-testid="booking-cancel-text">{cancelText}</p>
+          )}
+          {/* The server says what goes back: there is nothing to choose. */}
+          {refundable && !refundFailed && cancelText === undefined && (
             <div className="rounded-2xl border border-app-border bg-app-surface p-3">
               <div className="mb-2.5 flex items-center gap-1.5">
                 <Receipt
@@ -306,61 +360,6 @@ export default function CancelRefundSheet({
               </p>
             </div>
           )}
-
-          {/* Credit-redeemed path — restore session credit switch */}
-          {creditRedeemed && (
-            <button
-              type="button"
-              onClick={() => setRestoreCredit((v) => !v)}
-              className="flex w-full items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-3 py-3 text-left transition hover:bg-app-hover"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-app-info-bg">
-                <Ticket
-                  className="h-[18px] w-[18px] text-app-info"
-                  aria-hidden
-                />
-              </span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[13px] font-bold text-app-text">
-                  Restore 1 session credit
-                </div>
-                <div className="text-[10.5px] text-app-text-muted">
-                  Paid with a session package
-                </div>
-              </div>
-              <div
-                className={`relative h-[25px] w-[42px] shrink-0 rounded-full transition ${restoreCredit ? "bg-app-info-solid" : "bg-app-border-strong"}`}
-              >
-                <div
-                  className={`absolute top-[2.5px] h-5 w-5 rounded-full bg-white shadow transition-all ${restoreCredit ? "right-[2.5px]" : "left-[2.5px]"}`}
-                />
-              </div>
-            </button>
-          )}
-
-          {/* Notify invitee toggle */}
-          <button
-            type="button"
-            onClick={() => setNotifyInvitee((v) => !v)}
-            className="flex w-full items-center gap-3 rounded-xl border border-app-border bg-app-surface px-3 py-2.5 text-left transition hover:bg-app-hover"
-          >
-            <Bell
-              className="h-[17px] w-[17px] shrink-0 text-app-text-secondary"
-              aria-hidden
-            />
-            <div className="flex-1 min-w-0">
-              <div className="text-[12.5px] font-semibold text-app-text">
-                Notify invitee
-              </div>
-            </div>
-            <div
-              className={`relative h-[25px] w-[42px] shrink-0 rounded-full transition ${notifyInvitee ? "bg-app-info-solid" : "bg-app-border-strong"}`}
-            >
-              <div
-                className={`absolute top-[2.5px] h-5 w-5 rounded-full bg-white shadow transition-all ${notifyInvitee ? "right-[2.5px]" : "left-[2.5px]"}`}
-              />
-            </div>
-          </button>
 
           {error && (
             <Banner tone="error" icon={AlertCircle}>

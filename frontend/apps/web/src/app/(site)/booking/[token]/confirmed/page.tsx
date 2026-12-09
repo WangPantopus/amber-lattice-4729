@@ -7,8 +7,8 @@ import type { Metadata } from "next";
 import { ConfirmedView } from "@/components/scheduling/public/confirm";
 
 export const metadata: Metadata = {
-  title: "Booking confirmed | Pantopus",
-  description: "Your booking is confirmed.",
+  title: "Your booking | Pantopus",
+  description: "Your booking on Pantopus.",
   robots: { index: false, follow: false },
 };
 

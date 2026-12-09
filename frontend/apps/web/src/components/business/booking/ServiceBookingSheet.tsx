@@ -1,0 +1,315 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Copy } from 'lucide-react';
+import * as api from '@pantopus/api';
+import type { serviceBooking } from '@pantopus/api';
+import { copyToClipboard } from '@pantopus/utils';
+import BottomSheet from '@/components/ui/BottomSheet';
+import { toast } from '@/components/ui/toast-store';
+import { apiError, parseDollars } from '@/components/money/money';
+import { businessTabHref } from '@/components/business/workspaceTabs';
+import { decodeError } from '@/components/scheduling/decodeError';
+import { webFeatureFlags } from '@/lib/featureFlags';
+
+export const serviceBookingKey = (businessId: string, itemId?: string) => ['service-booking', businessId, ...(itemId ? [itemId] : [])] as const;
+
+// On, but the page customers book on is off or paused: the switch still works, and one press opens the page.
+const STILL_ON = new Set(['PAGE_PAUSED', 'PAGE_OFF']);
+// The card isn't asked for anything until the visit.
+const FREE_TO_BOOK = 'visit';
+const LENGTHS = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480];
+
+function lengthText(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours ? `${hours} hr` : '', rest ? `${rest} min` : ''].filter(Boolean).join(' ');
+}
+
+function fixHref(businessId: string, itemId: string, fix: string | null | undefined): { href: string; label: string } | null {
+  if (fix === 'hours' || fix === 'location') return { href: businessTabHref(businessId, 'locations'), label: fix === 'hours' ? 'Add your hours' : 'Add your address' };
+  if (fix === 'payouts') return { href: `${businessTabHref(businessId, 'money')}&section=payouts`, label: 'Set up payouts' };
+  if (fix === 'service') return { href: `/app/business/${businessId}/catalog/${itemId}/edit`, label: 'Edit the service' };
+  return null;
+}
+
+interface Draft {
+  on: boolean;
+  pay: string;
+  deposit: string;
+  cancel: string | null;
+  minutes: number;
+  approve: boolean;
+  staff: string[];
+  where: string | null;
+}
+
+const dollars = (cents: number | null | undefined) => (cents ? (cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100)) : '');
+
+function draftOf(booking: serviceBooking.ServiceBooking): Draft {
+  return { on: booking.on, pay: booking.pay, deposit: dollars(booking.deposit_cents), cancel: booking.cancel ?? null, minutes: booking.duration_min, approve: booking.requires_approval, staff: booking.staff_user_ids, where: booking.where ?? null };
+}
+
+/** A few ways to do it, as the server sends them: one that isn't possible says why. */
+function Choices({ name, label, choices, value, onPick }: {
+  name: string;
+  label: string;
+  choices: serviceBooking.ServiceChoice[];
+  value: string | null;
+  onPick: (key: string) => void;
+}) {
+  return (
+    <fieldset className="min-w-0">
+      <legend className="mb-1.5 text-xs text-app-text-secondary">{label}</legend>
+      <div className="space-y-2">
+        {choices.map((c) => (
+          <label key={c.key} className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 ${value === c.key ? 'border-violet-500 bg-violet-50' : 'border-app-border'} ${c.available ? 'cursor-pointer' : 'opacity-70'}`}>
+            <input type="radio" name={name} value={c.key} checked={value === c.key} disabled={!c.available} onChange={() => onPick(c.key)} className="mt-0.5 h-4 w-4 accent-violet-600" data-testid={`${name}-${c.key}`} />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-app-text">{c.label}</span>
+              <span className="block text-xs text-app-text-secondary">{c.available ? c.detail : c.why_not || c.detail}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/**
+ * "Allow online booking" for one service: a switch, what customers pay to book and get back, where it is and how long it takes. The rest (who
+ * does it, approving each one) is under More. Everything offered, and why something isn't, is the server's answer.
+ */
+export default function ServiceBookingSheet({ businessId, item, onClose, onChanged }: {
+  businessId: string;
+  item: { id: string; name: string };
+  onClose: () => void;
+  onChanged?: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: serviceBookingKey(businessId, item.id),
+    queryFn: async () => (await api.serviceBooking.getServiceBooking(businessId, item.id)).booking,
+    staleTime: 0,
+  });
+  const booking = query.data;
+  const [draft, setDraft] = useState<Draft | null>(null);
+  useEffect(() => { if (booking) setDraft((now) => now ?? draftOf(booking)); }, [booking]);
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<{ message: string; fix?: string | null } | null>(null);
+  const patch = (change: Partial<Draft>) => { setProblem(null); setDraft((now) => (now ? { ...now, ...change } : now)); };
+
+  const team = useQuery({
+    queryKey: ['business-members', businessId],
+    queryFn: async () => (await api.businessIam.getTeamMembers(businessId)).members,
+    enabled: more,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const members = team.data;
+
+  // Paying to book has its own switch on the web: until it is on, customers here book only what costs nothing to book.
+  const paidHere = webFeatureFlags.schedulingPaid;
+  const choices = (booking?.pay_choices || []).map((choice) => (paidHere || choice.key === FREE_TO_BOOK || !choice.available ? choice
+    : { ...choice, available: false, why_not: "Customers can't pay to book on the web yet." }));
+  const choice = choices.find((c) => c.key === draft?.pay);
+  const cancelChoices = (choice?.asks_cancel && booking?.cancel_choices) || [];
+  const cantSwitchOn = Boolean(booking && !booking.on && booking.blocked && !STILL_ON.has(booking.blocked.code));
+  const readOnly = booking ? !booking.can_change : true;
+  // With the page off, saving it "on" again is itself the change: that opens the page.
+  const changed = Boolean(booking && draft && (JSON.stringify(draft) !== JSON.stringify(draftOf(booking)) || (draft.on && booking.blocked?.code === 'PAGE_OFF')));
+
+  const toggle = () => {
+    if (!draft) return;
+    // Switched on for the first time: something customers can do.
+    const usable = choice?.available ? draft.pay : choices.find((c) => c.available)?.key || draft.pay;
+    patch({ on: !draft.on, ...(draft.on ? {} : { pay: usable }) });
+  };
+
+  const save = async () => {
+    if (!draft || !booking) return;
+    let deposit: number | null = null;
+    if (draft.on && draft.pay === 'deposit') {
+      deposit = parseDollars(draft.deposit);
+      if (!deposit) { setProblem({ message: 'Enter the deposit as a dollar amount.' }); return; }
+    }
+    setBusy(true);
+    setProblem(null);
+    try {
+      const result = await api.serviceBooking.setServiceBooking(businessId, item.id, draft.on ? {
+        on: true, pay: draft.pay, ...(draft.pay === 'deposit' ? { deposit_cents: deposit } : {}),
+        ...(cancelChoices.length && draft.cancel ? { cancel: draft.cancel } : {}),
+        duration_min: draft.minutes, requires_approval: draft.approve, staff_user_ids: draft.staff,
+        ...(draft.where ? { where: draft.where } : {}),
+      } : { on: false });
+      queryClient.setQueryData(serviceBookingKey(businessId, item.id), result.booking);
+      setDraft(draftOf(result.booking));
+      onChanged?.();
+      toast.success(result.booking.on ? (booking.on ? 'Saved.' : 'Online booking is on.') : 'Online booking is off.');
+      const note = result.note ?? result.booking.note;
+      if (note) toast.info(note);
+      if (!result.booking.on) onClose();
+    } catch (error) {
+      const refused = apiError(error);
+      setProblem({ message: refused.message, fix: (error as { data?: { fix?: string } } | null)?.data?.fix });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Opens the page itself; what was changed here and not saved stays as it is.
+  const reopen = async () => {
+    const paused = booking?.blocked?.code === 'PAGE_PAUSED';
+    setBusy(true);
+    setProblem(null);
+    try {
+      if (paused) await api.scheduling.updateBookingPage({ is_paused: false }, { ownerType: 'business', ownerId: businessId });
+      const opened = paused ? null : (await api.serviceBooking.setServiceBooking(businessId, item.id, { on: true })).booking;
+      if (opened) queryClient.setQueryData(serviceBookingKey(businessId, item.id), opened);
+      const now = opened ?? (await query.refetch()).data;
+      if (now && !now.blocked) toast.success('Customers can book again.');
+      if (opened?.note) toast.info(opened.note);
+      onChanged?.();
+    } catch (error) {
+      setProblem({ message: paused ? decodeError(error).message : apiError(error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fix = fixHref(businessId, item.id, booking?.blocked?.fix);
+  const problemFix = fixHref(businessId, item.id, problem?.fix);
+
+  return (
+    <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Online booking" subhead={item.name}
+      footer={booking && draft && !readOnly ? (
+        <div className="space-y-2">
+          {problem && (
+            <p role="alert" className="text-sm text-red-600" data-testid="service-booking-error">
+              {problem.message} {problemFix && <Link href={problemFix.href} className="font-semibold underline">{problemFix.label}</Link>}
+            </p>
+          )}
+          <button type="button" onClick={() => void save()} disabled={busy || !changed} data-testid="service-booking-save"
+            className="h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
+        </div>
+      ) : undefined}>
+      {!booking || !draft ? (
+        query.isError ? (
+          <div role="alert" className="py-6 text-center">
+            <p className="text-sm text-app-text-secondary">{apiError(query.error).message}</p>
+            <button type="button" onClick={() => void query.refetch()} className="mt-2 text-sm font-semibold text-violet-700 hover:underline">Try again</button>
+          </div>
+        ) : <div className="h-40 animate-pulse rounded-xl bg-app-surface-sunken" role="status" aria-label="Loading online booking" />
+      ) : (
+        <>
+        <fieldset disabled={readOnly || busy} className="min-w-0 space-y-4" data-testid="service-booking">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p id="service-booking-switch" className="text-sm font-semibold text-app-text">Allow online booking</p>
+              <p className="text-xs text-app-text-secondary">Customers pick a time and book it themselves.</p>
+            </div>
+            <button type="button" role="switch" aria-checked={draft.on} aria-labelledby="service-booking-switch" onClick={toggle} disabled={cantSwitchOn} data-testid="service-booking-switch"
+              className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-50 ${draft.on ? 'bg-violet-600' : 'bg-app-border-strong'}`}>
+              <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${draft.on ? 'left-6' : 'left-1'}`} />
+            </button>
+          </div>
+
+          {readOnly && <p className="text-sm text-app-text-secondary">Your role can see this but not change it.</p>}
+          {booking.blocked && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" data-testid="service-booking-blocked">
+              {booking.blocked.text} {fix && <Link href={fix.href} className="font-semibold underline">{fix.label}</Link>}
+              {booking.on && !readOnly && STILL_ON.has(booking.blocked.code) && (
+                <button type="button" onClick={() => void reopen()} data-testid="service-booking-reopen" className="font-semibold underline disabled:opacity-50">
+                  {booking.blocked.code === 'PAGE_PAUSED' ? 'Take bookings again' : 'Open bookings'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {draft.on && (
+            <>
+              <Choices name="service-pay" label="They pay" choices={choices} value={draft.pay} onPick={(pay) => patch({ pay })} />
+              {draft.pay === 'deposit' && (
+                <div>
+                  <label htmlFor="service-deposit" className="mb-1 block text-xs text-app-text-secondary">Deposit</label>
+                  <input id="service-deposit" type="text" inputMode="decimal" autoComplete="off" value={draft.deposit} onChange={(e) => patch({ deposit: e.target.value })} placeholder="$0.00"
+                    className="w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text placeholder:text-app-text-muted focus:outline-none focus:ring-1 focus:ring-violet-500 sm:max-w-40 sm:text-sm" />
+                </div>
+              )}
+              {cancelChoices.length > 0 && (
+                <Choices name="service-cancel" label="If they cancel" choices={cancelChoices} value={draft.cancel} onPick={(cancel) => patch({ cancel })} />
+              )}
+              {booking.where_choices && booking.where_choices.length > 0 && (
+                <Choices name="service-where" label="Where" choices={booking.where_choices} value={draft.where} onPick={(where) => patch({ where })} />
+              )}
+              <div>
+                <label htmlFor="service-length" className="mb-1 block text-xs text-app-text-secondary">How long it takes</label>
+                <select id="service-length" value={draft.minutes} onChange={(e) => patch({ minutes: Number(e.target.value) })}
+                  className="w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text focus:outline-none focus:ring-1 focus:ring-violet-500 sm:max-w-52 sm:text-sm">
+                  {[...new Set([...LENGTHS, draft.minutes])].filter(Boolean).sort((a, b) => a - b).map((m) => <option key={m} value={m}>{lengthText(m)}</option>)}
+                </select>
+              </div>
+              {booking.hours_text && <p className="text-xs text-app-text-secondary">{booking.hours_text}</p>}
+
+              {!more ? (
+                <button type="button" onClick={() => setMore(true)} className="text-sm font-semibold text-violet-700 hover:underline">More</button>
+              ) : (
+                <div className="space-y-4">
+                  <label className="flex items-start gap-2.5">
+                    <input type="checkbox" checked={draft.approve} onChange={(e) => patch({ approve: e.target.checked })} className="mt-0.5 h-4 w-4 accent-violet-600" />
+                    <span><span className="block text-sm font-medium text-app-text">Approve each booking</span><span className="block text-xs text-app-text-secondary">You say yes or no before it&apos;s confirmed.</span></span>
+                  </label>
+                  {members && members.length > 1 && (
+                    <fieldset>
+                      <legend className="mb-1.5 text-xs text-app-text-secondary">Who does it</legend>
+                      <div className="space-y-1.5">
+                        {members.map((member) => {
+                          const id = member.user?.id;
+                          if (!id) return null;
+                          return (
+                            <label key={id} className="flex items-center gap-2.5 text-sm text-app-text">
+                              <input type="checkbox" checked={draft.staff.includes(id)} className="h-4 w-4 accent-violet-600"
+                                onChange={(e) => patch({ staff: e.target.checked ? [...draft.staff, id] : draft.staff.filter((s) => s !== id) })} />
+                              {member.user?.name || member.user?.username || 'Team member'}
+                            </label>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-1.5 text-xs text-app-text-secondary">{draft.staff.length === 0 ? 'No one picked: whoever runs the business.' : draft.staff.length === 1 ? 'Customers see their free times.' : 'Whoever is free, in turn. Customers see only the business.'}</p>
+                    </fieldset>
+                  )}
+                  {/* The team couldn't be read, or isn't this person's to read: what is saved keeps the people already picked. */}
+                  {team.isError && (
+                    <p className="text-xs text-app-text-secondary" data-testid="service-team-unread">
+                      {(team.error as { statusCode?: number } | null)?.statusCode === 403 ? (
+                        "Your role can't see the team, so who does it stays as it is."
+                      ) : (
+                        <>
+                          We couldn&apos;t load your team, so who does it stays as it is.{' '}
+                          <button type="button" onClick={() => void team.refetch()} className="font-semibold text-violet-700 hover:underline">Try again</button>
+                        </>
+                      )}
+                    </p>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+        </fieldset>
+        {/* Outside the fieldset: someone who can read this and not change it can still copy the link. */}
+        {booking.on && booking.book_url && (
+          <div className="mt-4 flex items-center gap-2 rounded-lg border border-app-border px-3 py-2">
+            <span className="min-w-0 flex-1 truncate text-sm text-app-text-secondary">{booking.book_url.replace(/^https?:\/\//, '')}</span>
+            <button type="button" onClick={() => void copyToClipboard(booking.book_url!).then((ok) => (ok ? toast.success('Link copied') : toast.error('Could not copy the link')))}
+              className="flex shrink-0 items-center gap-1 text-sm font-semibold text-violet-700 hover:underline"><Copy className="h-3.5 w-3.5" aria-hidden /> Copy</button>
+          </div>
+        )}
+        </>
+      )}
+    </BottomSheet>
+  );
+}

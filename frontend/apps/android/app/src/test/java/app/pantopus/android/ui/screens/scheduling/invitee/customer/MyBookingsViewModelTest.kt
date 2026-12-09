@@ -99,7 +99,7 @@ class MyBookingsViewModelTest {
             val vm = vm()
             vm.start()
             advanceUntilIdle()
-            // upcoming is empty → Empty; switch to Past shows the past booking
+            // Nothing upcoming; switch to Past shows the past booking
             vm.selectTab(MyBookingsTab.Past)
             advanceUntilIdle()
             val loaded = vm.state.value as MyBookingsUiState.Loaded
@@ -130,13 +130,18 @@ class MyBookingsViewModelTest {
         }
 
     @Test
-    fun row_tap_without_token_shows_toast() =
+    fun row_tap_without_token_asks_the_server() =
         runTest(dispatcher) {
             every { manageTokens.manageToken("b9") } returns flowOf(null)
+            coEvery { repo.openMyBooking("b9") } returnsMany
+                listOf(NetworkResult.Failure(NetworkError.NotFound), NetworkResult.Success("tok-9"))
             val vm = vm()
             vm.onRowTap("b9")
             advanceUntilIdle()
             assertNull(vm.openManage.value)
             assertNotNull(vm.toast.value)
+            vm.onRowTap("b9")
+            advanceUntilIdle()
+            assertEquals("tok-9", vm.openManage.value)
         }
 }

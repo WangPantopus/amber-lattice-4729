@@ -11,12 +11,16 @@ import app.pantopus.android.data.api.models.scheduling.BookResourceRequest
 import app.pantopus.android.data.api.models.scheduling.BookResourceResponse
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
 import app.pantopus.android.data.api.models.scheduling.BookingPageResponse
+import app.pantopus.android.data.api.models.scheduling.BookingPayDto
+import app.pantopus.android.data.api.models.scheduling.BookingPaymentConfirmedDto
 import app.pantopus.android.data.api.models.scheduling.BookingReasonRequest
 import app.pantopus.android.data.api.models.scheduling.BookingResponse
 import app.pantopus.android.data.api.models.scheduling.BookingSummaryResponse
 import app.pantopus.android.data.api.models.scheduling.BuyPackageRequest
 import app.pantopus.android.data.api.models.scheduling.BuyPackageResponse
 import app.pantopus.android.data.api.models.scheduling.CheckSlugResponse
+import app.pantopus.android.data.api.models.scheduling.CollectBalanceDto
+import app.pantopus.android.data.api.models.scheduling.CollectBalanceRequest
 import app.pantopus.android.data.api.models.scheduling.CreateBlockRequest
 import app.pantopus.android.data.api.models.scheduling.CreateBookingRequest
 import app.pantopus.android.data.api.models.scheduling.CreateBookingResponse
@@ -66,7 +70,6 @@ import app.pantopus.android.data.api.models.scheduling.PollCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PollDetailResponse
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateRequest
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateResponse
-import app.pantopus.android.data.api.models.scheduling.ProposeRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PublicBookingMutationResponse
 import app.pantopus.android.data.api.models.scheduling.PublicBookingPageResponse
@@ -346,6 +349,15 @@ open class SchedulingRepository
         ): NetworkResult<CreateBookingResponse> =
             safeApiCall { api.createBooking(owner.basePath, body.copy(ownerType = owner.ownerType, ownerId = owner.ownerId)) }
 
+        open suspend fun collectBalance(
+            owner: SchedulingOwner,
+            bookingId: String,
+            clientRequestId: String,
+        ): NetworkResult<CollectBalanceDto> =
+            safeApiCall {
+                api.collectBalance(owner.basePath, bookingId, CollectBalanceRequest(clientRequestId), owner.ownerType, owner.ownerId)
+            }
+
         open suspend fun approveBooking(
             owner: SchedulingOwner,
             bookingId: String,
@@ -399,12 +411,6 @@ open class SchedulingRepository
             bookingId: String,
             message: String? = null,
         ): NetworkResult<SchedulingOkResponse> = safeApiCall { api.nudgeBooking(owner.basePath, bookingId, NudgeRequest(message)) }
-
-        open suspend fun proposeReschedule(
-            owner: SchedulingOwner,
-            bookingId: String,
-            body: ProposeRescheduleRequest,
-        ): NetworkResult<BookingResponse> = safeApiCall { api.proposeReschedule(owner.basePath, bookingId, body) }
 
         open suspend fun applyCredit(
             owner: SchedulingOwner,
@@ -474,6 +480,9 @@ open class SchedulingRepository
         open suspend fun getMyPackages(): NetworkResult<MyPackagesResponse> = safeApiCall { api.getMyPackages() }
 
         open suspend fun getMyBookings(): NetworkResult<GetBookingsResponse> = safeApiCall { api.getMyBookings() }
+
+        /** Opens one's own booking on any phone (Wave C): what its manage screen is read with. */
+        open suspend fun openMyBooking(id: String): NetworkResult<String> = safeApiCall { api.openMyBooking(id).manageToken }
 
         // ─── Home coordination / business team availability ──────────────────
 
@@ -598,6 +607,17 @@ open class SchedulingRepository
             body: PublicCreateBookingRequest,
         ): NetworkResult<PublicBookingCreatedResponse> = safeApiCall { publicApi.createBooking(slug, eventTypeSlug, body) }
 
+        /** The same, as the signed-in customer (Wave C): the booking is then theirs, and can be paid for. */
+        open suspend fun createBookingSignedIn(
+            slug: String,
+            eventTypeSlug: String,
+            body: PublicCreateBookingRequest,
+        ): NetworkResult<PublicBookingCreatedResponse> = safeApiCall { api.createPublicBooking(slug, eventTypeSlug, body) }
+
+        /** After the card sheet: the booking once its payment is in. */
+        open suspend fun confirmBookingPayment(manageToken: String): NetworkResult<BookingPaymentConfirmedDto> =
+            safeApiCall { publicApi.confirmPayment(manageToken) }
+
         open suspend fun publicJoinWaitlist(
             slug: String,
             eventTypeSlug: String,
@@ -615,6 +635,19 @@ open class SchedulingRepository
             token: String,
             body: PublicCreateBookingRequest,
         ): NetworkResult<PublicBookingCreatedResponse> = safeApiCall { publicApi.createOneOffBooking(token, body) }
+
+        /** The same, as the signed-in customer (Wave C): the booking is then theirs, and can be paid for. */
+        open suspend fun createOneOffBookingSignedIn(
+            token: String,
+            body: PublicCreateBookingRequest,
+        ): NetworkResult<PublicBookingCreatedResponse> = safeApiCall { api.createOneOffBooking(token, body) }
+
+        /** The same, as the signed-in customer (Wave C): the address they gave comes with it. */
+        open suspend fun getManageBookingSignedIn(token: String): NetworkResult<ManageBookingResponse> =
+            safeApiCall { api.getManageBooking(token) }
+
+        /** The way to pay for a booking the signed-in customer left unpaid (Wave C). */
+        open suspend fun payForBooking(manageToken: String): NetworkResult<BookingPayDto> = safeApiCall { api.payForBooking(manageToken) }
 
         open suspend fun publicGetManageBooking(token: String): NetworkResult<ManageBookingResponse> =
             safeApiCall { publicApi.getManageBooking(token) }

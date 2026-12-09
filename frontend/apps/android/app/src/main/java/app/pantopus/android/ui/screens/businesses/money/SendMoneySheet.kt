@@ -85,6 +85,7 @@ fun SendMoneySheet(
     val hubState by viewModel.hub.collectAsStateWithLifecycle()
     val tab by viewModel.tab.collectAsStateWithLifecycle()
     val madeLink by viewModel.madeLink.collectAsStateWithLifecycle()
+    val bookingId by viewModel.bookingId.collectAsStateWithLifecycle()
 
     Column(
         modifier =
@@ -109,7 +110,7 @@ fun SendMoneySheet(
                     TextButton(onClick = viewModel::retryHub) { Text("Try again") }
                 }
             is SendHubState.Ready -> {
-                val tabs = visibleTabs(hub.hub)
+                val tabs = visibleTabs(hub.hub, forBooking = bookingId != null)
                 if (tabs.size > 1) {
                     MoneySegmented(
                         options = tabs.map { it.label },
@@ -131,7 +132,12 @@ fun SendMoneySheet(
                     !hub.hub.payoutsReady ->
                         PayoutsFirst(canOpenPayouts = canOpenPayouts, onOpenPayouts = onOpenPayouts)
                     shown == SendTab.PayLink && made != null ->
-                        MadeLinkPanel(link = made, onCopied = onCopied, onAnother = viewModel::startAnotherLink, onDone = onDismiss)
+                        MadeLinkPanel(
+                            link = made,
+                            onCopied = onCopied,
+                            onAnother = viewModel::startAnotherLink.takeIf { bookingId == null },
+                            onDone = onDismiss,
+                        )
                     else -> BillForm(viewModel = viewModel, hub = hub.hub, tab = shown, onDismiss = onDismiss)
                 }
             }
@@ -140,8 +146,15 @@ fun SendMoneySheet(
     }
 }
 
-private fun visibleTabs(hub: BusinessMoneyHubDto): List<SendTab> =
-    if (hub.switches.payLinks) SendTab.entries.toList() else listOf(SendTab.Named)
+private fun visibleTabs(
+    hub: BusinessMoneyHubDto,
+    forBooking: Boolean,
+): List<SendTab> =
+    when {
+        !hub.switches.payLinks -> listOf(SendTab.Named)
+        forBooking -> listOf(SendTab.PayLink)
+        else -> SendTab.entries.toList()
+    }
 
 @Composable
 private fun Notice(
@@ -417,7 +430,7 @@ private val DUE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MM
 
 /** The due date, picked with the system date picker (today onward); never typed. */
 @Composable
-private fun DueDateRow(
+internal fun DueDateRow(
     date: LocalDate?,
     onPick: (LocalDate?) -> Unit,
 ) {
@@ -483,7 +496,7 @@ private fun DueDateRow(
 private fun MadeLinkPanel(
     link: MadePayLink,
     onCopied: () -> Unit,
-    onAnother: () -> Unit,
+    onAnother: (() -> Unit)?,
     onDone: () -> Unit,
 ) {
     var showQr by remember { mutableStateOf(false) }
@@ -517,7 +530,7 @@ private fun MadeLinkPanel(
             QrPlate(url = link.url, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
         PrimaryButton(title = "Done", onClick = onDone, modifier = Modifier.fillMaxWidth().testTag("sendMoney.madeLink.done"))
-        GhostButton(title = "Make another", onClick = onAnother, modifier = Modifier.fillMaxWidth())
+        onAnother?.let { GhostButton(title = "Make another", onClick = it, modifier = Modifier.fillMaxWidth()) }
     }
 }
 

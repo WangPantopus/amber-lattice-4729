@@ -8,16 +8,21 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { businessTimeZone, payerShortName, personNames } = require('../businessMoney/shared');
+const { businessTimeZone, payerShortName } = require('../businessMoney/shared');
+const { loadChatPeople } = require('../chatPeople');
 const { uuidFrom } = require('../businessMoney/invoicePayments');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const availability = require('./availabilityService');
 const notify = require('./bookingNotifyService');
 const { ensurePage, uniqueViolation } = require('./bookingPages');
 const { MODE_OF_WHERE, whereChoices } = require('./bookingPlace');
-const { bookingsPermission, ownerColumns, schedulingOn } = require('./schedulingShared');
+const { BOOKINGS_PERMISSION, ownerColumns, schedulingOn } = require('./schedulingShared');
+
+const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 
 const DEFAULT_MINUTES = 60;
+/** The booking that is this quote's visit: one id for a quote, whoever books it and however often. */
+const visitIdOf = (quoteId) => uuidFrom(`quote-visit:${quoteId}`);
 // Every booking books something: a visit whose quote named no bookable service books this, which nobody else can.
 const VISIT_SLUG = 'quoted-visit';
 const isVisitType = (eventType) => eventType.slug === VISIT_SLUG && eventType.visibility === 'secret';
@@ -66,9 +71,10 @@ async function tellTeamItIsTaken(quote) {
   try {
     const [zone, who, people] = await Promise.all([
       businessTimeZone(quote.business_user_id), payerShortName(quote.customer_user_id),
-      getTeamMembersWithPermissions(quote.business_user_id, [bookingsPermission()]),
+      getTeamMembersWithPermissions(quote.business_user_id, [BOOKINGS_PERMISSION]),
     ]);
-    const when = DateTime.fromISO(quote.start_at, { zone }).toFormat("ccc, LLL d 'at' h:mm a");
+    // In the zone the quote's card shows its time in: a business that hasn't said where it is reads 'UTC' above.
+    const when = DateTime.fromISO(quote.start_at, { zone: zone === 'UTC' ? FALLBACK_TIME_ZONE : zone }).toFormat("ccc, LLL d 'at' h:mm a");
     const { createNotification } = require('../notificationService');
     await Promise.all(people.map((userId) => createNotification({
       userId,
@@ -87,6 +93,25 @@ async function tellTeamItIsTaken(quote) {
 }
 
 /**
+ * A service its people do together: the others' time is held too, each with a copy of the visit as a booking made in
+ * Scheduling has (bookingService.createBooking), so nothing else is booked over it. The business agreed the time, so one
+ * of them who is busy then doesn't undo the visit: theirs isn't held, and that is logged. Never throws.
+ */
+async function holdOthers(bookingId, row, others) {
+  for (const hostId of others) {
+    try {
+      const { error } = await supabaseAdmin.from('Booking').insert({ ...row, host_user_id: hostId, cohost_of_booking_id: bookingId });
+      if (error) throw error;
+      const { error: attendeeError } = await supabaseAdmin.from('BookingAttendee')
+        .insert({ booking_id: bookingId, user_id: hostId, is_required: true, rsvp_status: 'pending' });
+      if (attendeeError) throw attendeeError;
+    } catch (err) {
+      logger.warn('quoteVisits.cohost_not_held', { bookingId, hostId, error: err.message });
+    }
+  }
+}
+
+/**
  * Books the visit an accepted quote names. Never throws, and the same quote always gives the same booking.
  * @param {object} quote  a BusinessQuote row: id, business_user_id, customer_user_id, start_at, and where it has them
  *   duration_min, catalog_item_id, title, room_id, created_by_user_id
@@ -97,7 +122,7 @@ async function bookQuoteVisit(quote) {
     if (!schedulingOn()) return { booked: false, reason: 'off' };
     const startMs = Date.parse(quote.start_at || '');
     if (!Number.isFinite(startMs)) return { booked: false, reason: 'no_time' };
-    const id = uuidFrom(`quote-visit:${quote.id}`);
+    const id = visitIdOf(quote.id);
     const already = async () => {
       const { data, error } = await supabaseAdmin.from('Booking').select('status').eq('id', id).maybeSingle();
       if (error) throw error;
@@ -107,31 +132,33 @@ async function bookQuoteVisit(quote) {
     if (before) return before;
     if (startMs <= Date.now()) return { booked: false, reason: 'past' };
 
-    const [types, names, zone] = await Promise.all([visitTypes(quote), personNames([quote.customer_user_id]), businessTimeZone(quote.business_user_id)]);
+    // The customer goes by the name the business knows from the chat the quote is in.
+    const [types, people, zone] = await Promise.all([visitTypes(quote), loadChatPeople([quote.customer_user_id]), businessTimeZone(quote.business_user_id)]);
+    const title = String(quote.title || '').trim().slice(0, 200);
     const end = new Date(startMs + (quote.duration_min || types[0].default_duration || DEFAULT_MINUTES) * 60 * 1000).toISOString();
     // Whoever does the service and is free then; the business picked the time, so its hours don't come into it.
     const [hosts, place] = await Promise.all([availability.businessHosts(quote.business_user_id, types[0]), visitPlace(quote, types)]);
     for (const hostId of hosts) {
       for (const eventType of types) {
-        const { data: booking, error } = await supabaseAdmin.from('Booking').insert({
-          id,
+        const row = {
           ...ownerColumns('business', quote.business_user_id),
           event_type_id: eventType.id,
           page_id: eventType.page_id,
-          host_user_id: hostId,
-          invitee_user_id: quote.customer_user_id,
-          invitee_name: names.get(String(quote.customer_user_id))?.first || null,
+          invitee_name: people.get(String(quote.customer_user_id))?.displayName || null,
           invitee_timezone: zone,
           start_at: new Date(startMs).toISOString(),
           end_at: end,
           status: 'confirmed',
           ...place,
-          policy_snapshot: { quote_id: quote.id }, // its money is the quote's
+          policy_snapshot: { quote_id: quote.id, ...(title ? { title } : {}) }, // its money is the quote's, and so is what it's called
           created_via: 'manual',
           created_by: quote.created_by_user_id || null,
-        }).select('*').single();
+        };
+        const { data: booking, error } = await supabaseAdmin.from('Booking')
+          .insert({ id, ...row, host_user_id: hostId, invitee_user_id: quote.customer_user_id }).select('*').single();
         if (!error) {
-          await notify.notifyBookingEvent({ booking, eventType: { ...eventType, name: quote.title || eventType.name }, kind: 'confirmed' });
+          if (eventType.assignment_mode === 'collective') await holdOthers(id, row, hosts.filter((other) => other !== hostId));
+          await notify.notifyBookingEvent({ booking, eventType, kind: 'confirmed' });
           return { booked: true, booking_id: id };
         }
         if (error.code === '23505') return (await already()) || { booked: false, reason: 'unavailable' };
@@ -150,4 +177,4 @@ async function bookQuoteVisit(quote) {
   }
 }
 
-module.exports = { bookQuoteVisit, isVisitType };
+module.exports = { bookQuoteVisit, isVisitType, visitIdOf };

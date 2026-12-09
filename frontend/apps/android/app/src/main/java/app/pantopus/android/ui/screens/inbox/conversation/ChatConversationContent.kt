@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.inbox.conversation
 import androidx.compose.runtime.Immutable
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.ai.AIScreenContext
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
 import app.pantopus.android.data.api.models.chats.ChatAttachmentDto
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposeDraftFields
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -166,6 +167,8 @@ data class ChatConversationRouteArgs(
     val aiOpening: String? = null,
     /** Today's sky, shared from under the sun card: put in the composer once, to send with a note. */
     val sharedFile: File? = null,
+    /** "Ask for a quote" (Wave C): words put in the composer once, unsent. */
+    val draftText: String? = null,
 )
 
 /**
@@ -602,6 +605,11 @@ sealed interface ChatTimelineRow {
     data class MoneyCard(val model: ChatMoneyCard) : ChatTimelineRow {
         override val rowId: String = "system_${model.messageId}"
         override val messageId: String = model.messageId
+    }
+
+    /** A business's quote, drawn as its live card (Wave C). */
+    data class QuoteCard(override val messageId: String, val card: BusinessQuoteCardDto) : ChatTimelineRow {
+        override val rowId: String = "system_$messageId"
     }
 }
 

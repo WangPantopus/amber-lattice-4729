@@ -2,9 +2,12 @@
 
 package app.pantopus.android.ui.screens.scheduling.bookings
 
+import app.pantopus.android.data.api.models.scheduling.BookingActionsDto
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
+import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.BookingParticipantDto
 import app.pantopus.android.data.scheduling.SchedulingOwner
+import app.pantopus.android.ui.screens.businesses.money.BookingPayLink
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillStatus
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -13,13 +16,21 @@ import app.pantopus.android.ui.theme.PantopusIcon
 data class IntakeAnswer(val label: String, val value: String)
 
 /** A booking's location, mapped from the event type's `location_mode`. */
-data class LocationInfo(val icon: PantopusIcon, val value: String, val sub: String)
+data class LocationInfo(val icon: PantopusIcon, val value: String, val sub: String?)
 
 /**
  * One node in the booking status timeline (design frames 1/3/5 · "Status" card).
  * Mirrors iOS `BookingTimelineStep`.
  */
 data class TimelineStep(val label: String, val time: String?, val done: Boolean)
+
+/** A chat with a booking's customer, as its business or as oneself. */
+data class BookingChat(
+    val roomId: String,
+    val customerId: String,
+    val customerName: String,
+    val asBusinessUserId: String?,
+)
 
 /** The mapped detail view model the E2 screen renders. */
 data class BookingDetailData(
@@ -37,26 +48,49 @@ data class BookingDetailData(
     val requesterFirstName: String,
     val requesterInitials: String,
     val requesterSub: String,
+    /** What they wrote for a number when they booked, as they typed it. */
+    val requesterPhone: String? = null,
+    /** The number in it that a tap dials; null when it holds none, and then it is only read. */
+    val requesterDial: String? = null,
+    /** Who to message, when they have an account and this person may write to them. */
+    val requesterUserId: String? = null,
     val location: LocationInfo?,
     val intakeAnswers: List<IntakeAnswer>,
-    val assignedHostInitials: String?,
+    /** Who on a business's team goes to it. */
+    val assignedUserId: String? = null,
+    /** Their name, where the viewer may read the team. */
+    val assignedName: String? = null,
     val timeline: List<TimelineStep>,
     val cancelledNote: String?,
+    /** The customer cancelled it themself. */
+    val cancelledByRequester: Boolean = false,
     val rescheduled: Boolean,
     val eventEnded: Boolean,
     val hasConflict: Boolean,
     val hasPayment: Boolean,
     val creditRedeemed: Boolean,
-    val refundIssued: Boolean,
     val currency: String?,
     // Server-/status-derived gates for the dock + kebab actions.
     val canApprove: Boolean,
+    val canDecline: Boolean,
     val canReschedule: Boolean,
     val canReassign: Boolean,
     val canCancel: Boolean,
+    val canMarkNoShow: Boolean = false,
     val participant: BookingParticipantDto? = null,
+    /** "$60.00 deposit paid · $160.00 to collect", from the server (Wave C). */
+    val moneyText: String? = null,
+    /** What cancelling it does, in the server's words (Wave C). */
+    val cancelText: String? = null,
+    /** Set while this person may send the bill for what's left. */
+    val collectText: String? = null,
+    /** Set instead while the guest, who has no account, can be sent a payment link. */
+    val payLink: BookingPayLink? = null,
 ) {
     val isActive: Boolean get() = status == BookingStatus.Pending || status == BookingStatus.Confirmed
+
+    /** Whether anything is in the "More actions" menu. */
+    val hasMenu: Boolean get() = canDecline || canReschedule || canReassign || canCancel || canMarkNoShow
 }
 
 data class BookingRsvpUiState(val busy: Boolean = false, val error: String? = null)
@@ -93,6 +127,14 @@ data class ApproveDeclineSheetState(
 /** The fixed decline reasons the E3 sheet offers (last is free-text "Other"). */
 val DECLINE_REASONS: List<String> =
     listOf("Time doesn't work", "Fully booked", "Not a fit", "Other")
+
+private val FIRST_NUMBER = Regex("""\+?\(?\d[\d\s().-]*""")
+
+/**
+ * The number a tap dials: the first one written, without an extension or other words after it (the web's `dialable`).
+ * The field takes any 40 characters, so only its digits and a plus in front reach the dialer; null when it holds no number.
+ */
+internal fun dialable(phone: String): String? = FIRST_NUMBER.find(phone)?.value?.filter { it.isDigit() || it == '+' }
 
 /** Map a `location_mode` to its icon + labels. */
 fun locationInfoFor(mode: String?): LocationInfo? =
@@ -137,7 +179,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         ownerLabel = ownerLabelFor(pillar),
         status = status,
         pillStatus = status.toPillStatus(),
-        eventName = eventType?.name?.takeIf { it.isNotBlank() } ?: "Booking",
+        eventName = listOfNotNull(serviceName, eventType?.name).firstOrNull { it.isNotBlank() } ?: "Booking",
         whenRange = rangeLabel(booking.startAt, booking.endAt),
         startUtc = booking.startAt,
         endUtc = booking.endAt,
@@ -145,17 +187,18 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         requesterFirstName = name.split(" ").firstOrNull()?.takeIf { it.isNotBlank() } ?: name,
         requesterInitials = initialsOf(name),
         requesterSub = sub,
-        location = locationInfoFor(eventType?.locationMode),
+        requesterPhone = booking.inviteePhone?.trim()?.takeIf { it.isNotEmpty() },
+        requesterDial = booking.inviteePhone?.let(::dialable),
+        location = placeFor(pillar),
+        requesterUserId = booking.inviteeUserId?.takeIf { it.isNotBlank() },
         intakeAnswers = answers,
-        assignedHostInitials =
-            booking.hostUserId?.takeIf {
-                pillar == SchedulingPillar.Business
-            }?.let { initialsOf(it.take(2)) },
-        timeline = timelineFor(status, booking.createdAt, booking.updatedAt, booking.startAt, ended),
+        assignedUserId = booking.hostUserId?.takeIf { pillar == SchedulingPillar.Business },
+        timeline = timelineFor(booking, status, ended, waitsForPayment()),
         cancelledNote =
             booking.cancelReason?.takeIf {
                 status == BookingStatus.Cancelled || status == BookingStatus.Declined
             },
+        cancelledByRequester = booking.cancelledBy != null && booking.cancelledBy == booking.inviteeUserId,
         rescheduled = !booking.previousStartAt.isNullOrBlank(),
         eventEnded = ended,
         // The booking payload carries no overlap flag yet, so the conflict banner
@@ -163,16 +206,58 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         hasConflict = false,
         hasPayment = !booking.paymentId.isNullOrBlank(),
         creditRedeemed = !booking.packageCreditId.isNullOrBlank(),
-        // The owner-side BookingDto carries no `refund_issued`; the refund line
-        // renders for paid cancelled bookings (amount deferred until pricing lands).
-        refundIssued = false,
         currency = null,
-        canApprove = participant == null && status == BookingStatus.Pending,
-        canReschedule = participant == null && isActive,
-        canReassign = participant == null && isActive && pillar != SchedulingPillar.Personal,
-        canCancel = participant == null && status == BookingStatus.Confirmed,
+        canApprove = status == BookingStatus.Pending && allows { approve },
+        canDecline = status == BookingStatus.Pending && allows { decline },
+        canReschedule = isActive && allows { reschedule },
+        canReassign = isActive && pillar != SchedulingPillar.Personal && allows { reassign },
+        // A request is declined; one that only waits to be paid for is cancelled.
+        canCancel = (status == BookingStatus.Confirmed && allows { cancel }) || waitsForPayment(),
+        canMarkNoShow = participant == null && actions?.noShow == true,
         participant = participant,
+        moneyText = moneyText(),
+        cancelText = cancelText?.takeIf { it.isNotBlank() },
+        collectText = collectText(),
+        payLink = payLinkPrefill(),
     )
+}
+
+/** Whether this person may do it: as the server says for a business's booking, and anyone who runs it for the others. */
+private fun BookingDetailResponse.allows(action: BookingActionsDto.() -> Boolean?): Boolean =
+    participant == null && (actions == null || actions.action() == true)
+
+/** Nobody has to say yes to it yet: its customer hasn't paid. Such a one can be cancelled, where a request is declined. */
+private fun BookingDetailResponse.waitsForPayment(): Boolean =
+    participant == null && BookingStatus.fromRaw(booking.status) == BookingStatus.Pending && actions?.cancel == true
+
+/** A business's booking says where it is or, for a call, what it is; never a place made up from its kind. */
+private fun BookingDetailResponse.placeFor(pillar: SchedulingPillar): LocationInfo? {
+    val where = (whereText ?: booking.whereText)?.takeIf { it.isNotBlank() }
+    val mode = eventType?.locationMode
+    return when {
+        where != null -> LocationInfo(PantopusIcon.MapPin, where, null)
+        pillar == SchedulingPillar.Business && mode !in setOf("phone", "video", "custom") -> null
+        else -> locationInfoFor(mode)
+    }
+}
+
+private fun BookingDetailResponse.moneyText(): String? = (money ?: booking.money)?.text?.takeIf { it.isNotBlank() }
+
+private fun BookingDetailResponse.payLinkPrefill(): BookingPayLink? {
+    val link = payLink?.takeIf { actions?.payLink == true } ?: return null
+    val amount = link.amountCents?.takeIf { it > 0 } ?: return null
+    return BookingPayLink(
+        bookingId = link.bookingId ?: booking.id,
+        label = link.label.orEmpty(),
+        amountCents = amount,
+        guestName = booking.inviteeName,
+        guestEmail = booking.inviteeEmail,
+    )
+}
+
+private fun BookingDetailResponse.collectText(): String? {
+    if (actions?.collectBalance != true) return null
+    return (money ?: booking.money)?.balanceText?.takeIf { it.isNotBlank() }?.let { "Collect $it" } ?: "Collect the balance"
 }
 
 /**
@@ -180,16 +265,17 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
  * stamps + the lifecycle status, mirroring iOS `timelineSteps`.
  */
 private fun timelineFor(
+    booking: BookingDto,
     status: BookingStatus,
-    createdAt: String?,
-    updatedAt: String?,
-    startAt: String?,
     ended: Boolean,
+    waitsForPayment: Boolean,
 ): List<TimelineStep> {
-    val steps = mutableListOf(TimelineStep("Requested", shortStamp(createdAt), done = true))
+    val steps = mutableListOf(TimelineStep("Requested", shortStamp(booking.createdAt), done = true))
+    val updatedAt = booking.updatedAt
+    val startAt = booking.startAt
     when (status) {
         BookingStatus.Pending ->
-            steps += TimelineStep("Awaiting approval", null, done = false)
+            steps += TimelineStep(if (waitsForPayment) "Waiting for payment" else "Awaiting approval", null, done = false)
         BookingStatus.Confirmed, BookingStatus.Completed -> {
             steps += TimelineStep("Confirmed", shortStamp(updatedAt), done = true)
             steps +=
@@ -198,7 +284,6 @@ private fun timelineFor(
                     shortStamp(startAt),
                     done = ended,
                 )
-            if (ended) steps += TimelineStep("Follow-up", "Pending", done = false)
         }
         BookingStatus.NoShow -> {
             steps += TimelineStep("Confirmed", null, done = true)

@@ -99,6 +99,17 @@ data class BusinessServiceRow(
     val priceLabel: String,
     val unit: String? = null,
     val icon: PantopusIcon = PantopusIcon.Tag,
+    /** The viewer can ask for a quote on it (Wave C). */
+    val quotable: Boolean = false,
+    /** The viewer can book it in this app (Wave C): "Book" takes the place of "Ask for a quote". */
+    val booking: BusinessServiceBooking? = null,
+)
+
+/** Where a service's times are, and what it costs to book one, in the server's words. */
+data class BusinessServiceBooking(
+    val pageSlug: String,
+    val eventTypeSlug: String,
+    val payText: String? = null,
 )
 
 /** Tint role for a "Recent work" gallery tile placeholder. */
@@ -119,6 +130,8 @@ data class BusinessReviewSummary(
     val count: Int,
     /** Five fractions in `0..1`, ordered 5★→1★; null when they aren't known, which shows no bars. */
     val distribution: List<Double>?,
+    /** How many came from people who paid the business through Pantopus; 0 says nothing (Wave C). */
+    val paidCustomers: Int = 0,
 )
 
 /** One review card. */
@@ -132,6 +145,11 @@ data class BusinessReviewCard(
     val verified: Boolean = false,
     /** The business's published reply; `null` until it answers. */
     val ownerReply: String? = null,
+    /** The "Paid customer" mark (Wave C). */
+    val paidCustomer: Boolean = false,
+    /** Set when the review can be reported. */
+    val reportId: String? = null,
+    val photos: List<String> = emptyList(),
 )
 
 /**
@@ -152,7 +170,7 @@ sealed interface BusinessReviewsRead {
     data class RefreshFailed(val shownAt: Long) : BusinessReviewsRead
 }
 
-/** The sticky bottom dock. Primary is always "Contact" (message). */
+/** The sticky bottom dock. Primary is "Contact" (message) unless the business is booked or asked for a quote (Wave C). */
 data class BusinessActionDock(
     /** Ghost button beside Contact; `null` shows Contact alone. */
     val secondary: Secondary?,
@@ -184,6 +202,10 @@ data class BusinessProfileContent(
     val phoneNumber: String?,
     val websiteUrl: String?,
     val viewerIsOwner: Boolean,
+    /** The server says customers can ask this business for a quote, and the viewer doesn't work for it (Wave C). */
+    val canAskForQuote: Boolean = false,
+    /** Where the viewer books its times in this app (Wave C): the booking page of its first service that has them; null: nowhere. */
+    val bookingPageSlug: String? = null,
     /** The business's public page (web `/b/:username`) is live, so Share can hand out that link. */
     val hasPublicPage: Boolean = false,
     /** P1: licence, bond and insurance from the linked official record; null draws nothing. */

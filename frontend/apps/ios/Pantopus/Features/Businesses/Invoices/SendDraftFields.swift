@@ -194,12 +194,12 @@ struct SendQuoteBlock: View {
             ForEach(quote.lines) { line in
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
                     Text(line.label)
-                        .font(.system(size: 13, weight: isTotal(line) ? .semibold : .regular))
+                        .scaledFont(13, weight: isTotal(line) ? .semibold : .regular)
                         .foregroundStyle(isTotal(line) ? Theme.Color.appText : Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: Spacing.s2)
                     Text(line.text)
-                        .font(.system(size: isTotal(line) ? 15 : 13, weight: isTotal(line) ? .bold : .medium))
+                        .scaledFont(isTotal(line) ? 15 : 13, weight: isTotal(line) ? .bold : .medium)
                         .monospacedDigit()
                         .foregroundStyle(Theme.Color.appText)
                 }
@@ -211,7 +211,7 @@ struct SendQuoteBlock: View {
             }
             if let payout = quote.payoutText, !payout.isEmpty {
                 Text(payout)
-                    .font(.system(size: 12))
+                    .scaledFont(12)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("\(identifier).fee.payout")

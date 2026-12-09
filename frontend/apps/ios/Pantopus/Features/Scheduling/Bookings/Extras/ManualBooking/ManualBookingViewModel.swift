@@ -9,8 +9,9 @@
 //  since there is no host "new-booking" slots endpoint. Create posts the
 //  owner-scoped `POST /bookings`; a 409 surfaces the Foundation SlotTakenSheet,
 //  and a client-side overlap pre-check surfaces the advisory Double-Book warning
-//  (E10). Neighbor search + skip-approval/notifications are not backed by the
-//  create API (documented gaps) — the invitee form posts name + contact.
+//  (E10). Neighbor search is not backed by the create API (documented gap) —
+//  the invitee form posts name + contact, and the address for a service done
+//  at the customer's.
 //
 
 // swiftlint:disable type_body_length
@@ -76,11 +77,9 @@ final class ManualBookingViewModel: WizardModel {
     var inviteeEmail = ""
     var inviteePhone = ""
     var note = ""
-
-    // Step 4 — review (toggles are visual; the create API accepts neither —
-    // booking approval follows the event type's requires_approval).
-    var skipApproval = false
-    var skipNotifications = false
+    /// Where to go, for a service done at the customer's; they may not have said yet.
+    var address = ""
+    private(set) var takesAddress = false
 
     // Create
     private(set) var isCreating = false
@@ -253,6 +252,7 @@ final class ManualBookingViewModel: WizardModel {
                 SchedulingPublicEndpoints.slots(slug: slug, eventTypeSlug: eventType.slug, from: from, to: to, tz: tz)
             )
             slots = response.slots
+            takesAddress = response.eventType.addressNeeded == true
             if let firstDay = slots.compactMap({ slotDay($0) }).min() {
                 selectedDay = firstDay
             }
@@ -352,7 +352,8 @@ final class ManualBookingViewModel: WizardModel {
             inviteeName: trimmedName.isEmpty ? nil : trimmedName,
             inviteeEmail: contactMode == .email ? nonEmpty(inviteeEmail) : nil,
             inviteePhone: contactMode == .phone ? nonEmpty(inviteePhone) : nil,
-            inviteeTimezone: tz
+            inviteeTimezone: tz,
+            address: takesAddress ? nonEmpty(address) : nil
         )
         do {
             let response: BookingResponse = try await client.request(
@@ -423,6 +424,7 @@ final class ManualBookingViewModel: WizardModel {
         inviteeEmail = ""
         inviteePhone = ""
         note = ""
+        address = ""
         createdBookingId = nil
         createError = nil
     }

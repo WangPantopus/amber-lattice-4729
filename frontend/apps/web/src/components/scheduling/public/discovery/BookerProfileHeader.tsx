@@ -2,16 +2,14 @@
 
 // C5 — Booking landing / booker profile header. Pillar-themed gradient banner,
 // host avatar, name + headline + blurb, a share affordance
-// (opens the W0 ShareLink in a bottom sheet) and the dismissible open-in-app
-// banner. Reuses W0 ShareLink + pillarTokens; never hardcodes colors.
+// (opens the W0 ShareLink in a bottom sheet). Reuses W0 ShareLink + pillarTokens; never hardcodes colors.
 
 import { useState } from "react";
-import { Share2, Smartphone, X } from "lucide-react";
+import { Share2 } from "lucide-react";
 import clsx from "clsx";
 import type { PublicPageView } from "@pantopus/types";
 import { ShareLink, pillarTokens, type Pillar } from "@/components/scheduling";
 import BottomSheet from "@/components/ui/BottomSheet";
-import OpenInAppButton from "@/components/public-share/OpenInAppButton";
 import {
   PILLAR_AVATAR,
   PILLAR_BANNER,
@@ -24,18 +22,8 @@ interface BookerProfileHeaderProps {
   pillar: Pillar;
   /** Absolute avatar URL (resolved server-side), or null for initials. */
   avatarUrl: string | null;
-  /** Canonical https URL for this booking page (share + open-in-app). */
+  /** Canonical https URL for this booking page, to share. */
   pageUrl: string;
-  /** pantopus:/// deep link for this page. */
-  appUrl: string;
-  /** Store download fallback (resolved from the request UA). */
-  fallbackUrl: string | null;
-  /**
-   * Whether to show the open-in-app banner. Design restricts it to multi-type
-   * landing pages only (FrameMulti) — single, paused, empty, loading, and error
-   * frames all omit it.
-   */
-  showAppBanner?: boolean;
 }
 
 export default function BookerProfileHeader({
@@ -43,13 +31,9 @@ export default function BookerProfileHeader({
   pillar,
   avatarUrl,
   pageUrl,
-  appUrl,
-  fallbackUrl,
-  showAppBanner = false,
 }: BookerProfileHeaderProps) {
   const tk = pillarTokens(pillar);
   const [shareOpen, setShareOpen] = useState(false);
-  const [appBannerOpen, setAppBannerOpen] = useState(true);
   const name = hostNameFrom(page.title, "Pantopus host");
 
   return (
@@ -114,33 +98,6 @@ export default function BookerProfileHeader({
           )}
         </div>
       </div>
-
-      {showAppBanner && appBannerOpen && (
-        <div className="mx-4 mt-3 flex items-center gap-2.5 rounded-2xl border border-app-info-light bg-app-info-bg px-3 py-2.5">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-app-surface text-app-info">
-            <Smartphone className="h-4 w-4" aria-hidden />
-          </span>
-          <p className="min-w-0 flex-1 text-xs font-semibold text-app-text">
-            Get a faster booking experience
-          </p>
-          <OpenInAppButton
-            appUrl={appUrl}
-            linkHref={pageUrl}
-            fallbackUrl={fallbackUrl}
-            className="shrink-0 rounded-lg bg-app-info-solid px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
-          >
-            Open
-          </OpenInAppButton>
-          <button
-            type="button"
-            onClick={() => setAppBannerOpen(false)}
-            aria-label="Dismiss"
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-app-text-muted hover:text-app-text"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden />
-          </button>
-        </div>
-      )}
 
       <BottomSheet
         open={shareOpen}

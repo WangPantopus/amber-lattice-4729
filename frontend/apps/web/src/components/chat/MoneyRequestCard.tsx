@@ -10,6 +10,8 @@ import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { apiError, requestId } from '@/components/money/money';
 import { refreshMoney } from '@/components/money/useToPay';
+import { useQuoteDialogs } from '@/components/quotes/QuoteContext';
+import HowWasIt from '@/components/reviews/HowWasIt';
 
 type MoneyCard = money.MoneyCard;
 
@@ -59,6 +61,7 @@ export default function MoneyRequestCard({ invoiceId, initial, fallbackText, isM
   isMine: boolean;
 }) {
   const queryClient = useQueryClient();
+  const dialogs = useQuoteDialogs();
   const [busy, setBusy] = useState<null | 'decline' | 'cancel' | 'refund'>(null);
   const [closedOffer, setClosedOffer] = useState(false);
   // One id for this payment's refund: pressing Refund again after an unclear answer finishes the same refund, as on
@@ -120,11 +123,16 @@ export default function MoneyRequestCard({ invoiceId, initial, fallbackText, isM
           <span className="truncate">{headline(card)}</span>
         </div>
         {card.what_for && <p className="mt-1.5 line-clamp-2 text-sm text-app-text">{card.what_for}</p>}
-        <div className="mt-2 flex items-center justify-between gap-2">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <span className="text-xl font-bold text-app-text">{card.amount_text}</span>
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${PILL[card.state] || PILL.to_pay}`}>{card.label}</span>
+          <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${PILL[card.state] || PILL.to_pay}`}>{card.label}</span>
         </div>
       </div>
+      {/* A business's bill, paid: how was it? (Only while the server says this bill can be reviewed.) */}
+      {card.kind === 'invoice' && card.state === 'paid' && card.viewer_role === 'payer' && card.from?.is_business && (
+        <HowWasIt businessId={card.from.id} invoiceId={invoiceId} className="border-t border-app-border px-4 py-2.5"
+          onOpen={(opening, stars) => dialogs.open({ kind: 'review', businessId: card.from.id, opening, stars })} />
+      )}
       {(card.actions.pay || card.actions.decline || card.actions.cancel || card.actions.refund) && (
         <div className="flex gap-2 border-t border-app-border px-3 py-2.5">
           {card.actions.pay && (

@@ -109,6 +109,8 @@ fun PublicProfileScreen(
     onComposeBroadcast: () -> Unit = {},
     onOpenGig: (String) -> Unit = {},
     onOpenProfile: (String) -> Unit = {},
+    /** A business's account: its own page in place of this one (business id), as on the web. Null shows this one. */
+    onOpenBusiness: ((String) -> Unit)? = null,
     /** Opens a post from the Posts tab, as a tap on a Pulse card does. */
     onOpenPost: (String) -> Unit = {},
     /** Your own profile's Edit profile. */
@@ -234,6 +236,8 @@ fun PublicProfileScreen(
         onPauseOrDispose { }
     }
     RefreshOnStoreChange(viewModel::load)
+    val businessId = onOpenBusiness?.let { state.businessId }
+    LaunchedEffect(businessId) { businessId?.let { onOpenBusiness?.invoke(it) } }
     // The `monthly_receipt` push opens last month in full, once its receipt has loaded.
     LaunchedEffect(expandMonthlyReceipt, ownerExtras?.receipt) {
         if (expandMonthlyReceipt && !receiptOpened && ownerExtras?.receipt != null) {
@@ -300,7 +304,7 @@ fun PublicProfileScreen(
         Column(Modifier.fillMaxSize()) {
             refreshNotice?.let { RefreshFailedLine(it, Modifier.padding(horizontal = Spacing.s4)) }
             Box(Modifier.weight(1f)) {
-                when (val s = state) {
+                when (val s = if (businessId == null) state else PublicProfileUiState.Loading) {
                     PublicProfileUiState.Loading -> LoadingLayout(onBack = onBack, onMenu = onOpenMenu)
                     is PublicProfileUiState.Error ->
                         ErrorLayout(message = s.message, onRetry = { viewModel.refresh() }, onBack = onBack, onMenu = onOpenMenu)
@@ -1409,6 +1413,10 @@ private fun ConnectHeaderButton(
         )
     }
 }
+
+/** The business this account is, once it's read; null for a person. */
+private val PublicProfileUiState.businessId: String?
+    get() = (this as? PublicProfileUiState.Loaded)?.content?.profile?.takeIf { it.accountType == "business" }?.id
 
 /** The profile's public link (web `/u/:username`, the link web's own profile Share uses), or null without one. */
 private fun profileShareUrl(state: PublicProfileUiState): String? {
