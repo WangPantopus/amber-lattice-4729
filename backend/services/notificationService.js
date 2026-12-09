@@ -266,7 +266,9 @@ const MAIL_TYPES = new Set([
   'mail_new', 'mail_summary', 'mail_urgent', 'mail_interrupt',
 ]);
 
-function prefFieldForType(type) {
+function prefFieldForType(type, contextType = null) {
+  // A review of a business, told to its team, isn't a task of theirs: their Gig Updates switch says nothing about it.
+  if (type === 'review_received' && contextType === 'business') return null;
   if (GIG_TYPES.has(type)) return 'gig_updates_enabled';
   if (HOME_TYPES.has(type)) return 'home_reminders_enabled';
   if (MAIL_TYPES.has(type)) return 'mail_summary_enabled';
@@ -279,9 +281,9 @@ function prefFieldForType(type) {
  * via granular UserNotificationPreferences toggles.
  * Returns true by default if no preferences row exists.
  */
-async function isTypeEnabled(userId, type) {
+async function isTypeEnabled(userId, type, contextType = null) {
   try {
-    const prefField = prefFieldForType(type);
+    const prefField = prefFieldForType(type, contextType);
 
     // If not a categorized type, allow by default
     if (!prefField) return true;
@@ -429,7 +431,7 @@ async function createNotification({ id, userId: addressedTo, type, title, body, 
     // Send push notification only if:
     // 1. User has global push enabled (MailPreferences.push_notifications)
     // 2. User hasn't disabled this specific notification type (UserNotificationPreferences)
-    if (sendPush) Promise.all([isPushEnabled(userId), isTypeEnabled(userId, type)])
+    if (sendPush) Promise.all([isPushEnabled(userId), isTypeEnabled(userId, type, contextType)])
       .then(async ([pushEnabled, typeEnabled]) => {
         if (!pushEnabled || !typeEnabled) return;
         if (!(await readableNotifications([data])).length) return;
@@ -523,7 +525,7 @@ async function createBulkNotifications(notifications, { sendPush = true } = {}) 
       (async () => {
         const pushEnabledByUser = new Map();
         const typePrefsByUser = new Map();
-        const neededPrefFields = new Set(readable.map((n) => prefFieldForType(n.type)).filter(Boolean));
+        const neededPrefFields = new Set(readable.map((n) => prefFieldForType(n.type, n.context_type)).filter(Boolean));
         const typePrefSelect = ['user_id', ...neededPrefFields].join(', ');
 
         for (let i = 0; i < uniqueUserIds.length; i += CHUNK_SIZE) {
@@ -562,7 +564,7 @@ async function createBulkNotifications(notifications, { sendPush = true } = {}) 
         const eligible = readable.filter((notif) => {
           const uid = String(notif.user_id);
           if (!pushEnabledByUser.get(uid)) return false;
-          const prefField = prefFieldForType(notif.type);
+          const prefField = prefFieldForType(notif.type, notif.context_type);
           if (!prefField) return true;
           const prefRow = typePrefsByUser.get(uid);
           if (prefRow === null) return false; // fail closed on read error
@@ -871,13 +873,19 @@ async function notifyTransferCompleted({ userId, gigId, gigTitle, amount }) {
   });
 }
 
+/** What a disputed payment was for, and where its payer sees it: an invoice and a booking have no gig. */
+function disputeSubject({ gigId, gigTitle, invoiceId, bookingId }) {
+  if (invoiceId) return { subject: 'an invoice', link: `/app/invoice/${invoiceId}`, ids: { invoice_id: invoiceId } };
+  if (bookingId) return { subject: 'a booking', link: '/app/scheduling/my-bookings', ids: { booking_id: bookingId } };
+  return { subject: `"${gigTitle || 'a gig'}"`, link: `/gigs/${gigId}`, ids: { gig_id: gigId } };
+}
+
 /**
- * Notify user about a dispute on their payment.
+ * Notify user about a dispute on their payment. Whoever was paid for an invoice or a booking opens their wallet.
  */
-async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, walletLink = '/app/wallet' }) {
+async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, bookingId, walletLink = '/app/wallet' }) {
   const isProvider = role === 'provider';
-  // An invoice payment has no gig: the notice names the invoice and opens it (the payer) or the wallet (the owner).
-  const subject = invoiceId ? 'an invoice' : `"${gigTitle || 'a gig'}"`;
+  const { subject, link, ids } = disputeSubject({ gigId, gigTitle, invoiceId, bookingId });
   return createNotification({
     userId,
     type: 'dispute_created',
@@ -886,8 +894,8 @@ async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, 
       ? `A dispute has been filed for ${subject}. Funds are frozen while we investigate.`
       : `Your payment for ${subject} is under dispute. We'll keep you updated.`,
     icon: '⚖️',
-    link: invoiceId ? (isProvider ? walletLink : `/app/invoice/${invoiceId}`) : `/gigs/${gigId}`,
-    metadata: invoiceId ? { invoice_id: invoiceId, role } : { gig_id: gigId, role },
+    link: isProvider && (invoiceId || bookingId) ? walletLink : link,
+    metadata: { ...ids, role },
   });
 }
 
@@ -895,9 +903,9 @@ async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, 
  * Notify user about a dispute resolution.
  */
 async function notifyDisputeResolved({
-  userId, gigId, gigTitle, won, invoiceId, isProvider, owedCents = 0, collectedCents = 0, walletLink = '/app/wallet',
+  userId, gigId, gigTitle, won, invoiceId, bookingId, isProvider, owedCents = 0, collectedCents = 0, walletLink = '/app/wallet',
 }) {
-  const subject = invoiceId ? 'an invoice' : `"${gigTitle || 'a gig'}"`;
+  const { subject, link, ids } = disputeSubject({ gigId, gigTitle, invoiceId, bookingId });
   // A lost dispute the payee's wallet couldn't cover: they owe the rest, paid from their next earnings.
   const owed = !won && isProvider && owedCents > 0 ? `$${(owedCents / 100).toFixed(2)}` : null;
   const taken = collectedCents > 0 ? `$${(collectedCents / 100).toFixed(2)} came out of your wallet and ` : '';
@@ -912,8 +920,8 @@ async function notifyDisputeResolved({
           + 'earnings, and withdrawals wait until it is paid.'
         : `The dispute for ${subject} has been resolved. Funds have been adjusted.`,
     icon: won ? '✅' : '📋',
-    link: invoiceId ? (isProvider ? walletLink : `/app/invoice/${invoiceId}`) : `/gigs/${gigId}`,
-    metadata: invoiceId ? { invoice_id: invoiceId, won } : { gig_id: gigId, won },
+    link: isProvider && (invoiceId || bookingId) ? walletLink : link,
+    metadata: { ...ids, won },
   });
 }
 
@@ -1489,7 +1497,7 @@ async function notifyMailDelivered({
  * whether a push was asked for. Throws when it can't be sent.
  */
 async function pushStoredNotification(row) {
-  const [pushEnabled, typeEnabled] = await Promise.all([isPushEnabled(row.user_id), isTypeEnabled(row.user_id, row.type)]);
+  const [pushEnabled, typeEnabled] = await Promise.all([isPushEnabled(row.user_id), isTypeEnabled(row.user_id, row.type, row.context_type)]);
   if (!pushEnabled || !typeEnabled) return false;
   if (!(await readableNotifications([row])).length) return false;
   emitDesktopAlert(row);

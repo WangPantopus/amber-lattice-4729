@@ -451,6 +451,8 @@ const PUBLIC_USER_PROFILE_SELECT = [
   'show_phone',
   'created_at',
   'average_rating',
+  // Beside the average it goes with (update_user_rating keeps both): the profile's count when its reviews can't be read.
+  'review_count',
   'followers_count',
   'social_links',
   // Worker history, already public through GET /api/gigs/reliability/:userId.
@@ -4133,17 +4135,28 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
   const profileSkills = skillsRes.status === 'fulfilled' ? (skillsRes.value.data || []) : [];
 
   // Fetch reviews for this user
+  // The average is the account's own, over all its reviews (update_user_rating), not over the few listed here.
   let reviews = [];
-  let averageRating = 0;
   let reviewCount = 0;
 
   try {
-    const { data: reviewData, count: revCount } = await supabaseAdmin
+    const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
+    // Nobody reads the reviews of someone they blocked, or who blocked them. Read beside the reviews; awaited below.
+    const blockedRead = audience ? Promise.resolve(new Set()) : require('../services/blockService').blockedUserIds(viewerId);
+    blockedRead.catch(() => {});
+    const { data: reviewRows, count: revCount, error: reviewsError } = await supabaseAdmin
       .from('Review')
-      .select('*', { count: 'exact' })
+      .select(REVIEW_COLUMNS, { count: 'exact' })
       .eq('reviewee_id', userData.id)
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(20);
+    // The count is the account's own, whoever reads: it stands when the blocks can't be read and no review is listed.
+    // When the reviews themselves can't be read it is the count the account carries (update_user_rating keeps it).
+    reviewCount = reviewsError ? (Number(publicUserData.review_count) || 0) : (revCount || 0);
+    if (reviewsError) throw new Error(reviewsError.message);
+    const blocked = await blockedRead;
+    const reviewData = (reviewRows || []).filter((r) => !blocked.has(r.reviewer_id));
 
     if (reviewData && reviewData.length > 0) {
       const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
@@ -4168,10 +4181,6 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
         reviewer_avatar: reviewerMap[r.reviewer_id]?.profile_picture_url || null,
         reviewer_username: chosenUsernameOrNull(reviewerMap[r.reviewer_id]?.username),
       }));
-
-      const totalRating = reviews.reduce((sum, r) => sum + r.rating, 0);
-      averageRating = Math.round((totalRating / reviews.length) * 100) / 100;
-      reviewCount = revCount || reviews.length;
     }
   } catch (reviewErr) {
     logger.warn('Could not fetch reviews', { error: reviewErr.message });
@@ -4223,7 +4232,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
     no_show_count: publicUserData.no_show_count || 0,
     late_cancel_count: publicUserData.late_cancel_count || 0,
     reliability_score: publicUserData.reliability_score ?? null,
-    average_rating: averageRating || publicUserData.average_rating || 0,
+    average_rating: Number(publicUserData.average_rating) || 0,
     review_count: reviewCount,
     followers_count: publicUserData.followers_count || 0,
     reviews: reviews,
@@ -6668,6 +6677,21 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.warn('Account deletion could not read circles', { userId, error: err.message });
     }
 
+    // ── 3f. Bookings: the address a business was to come to ──────
+    // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so the address
+    // the person gave for one done at theirs is cleared while the booking still names them; nothing would find it after.
+    // One booked with no account is theirs by their email, and only once they have confirmed it: an address typed at
+    // sign-up may be someone else's, whose bookings keep where to go.
+    let restoreBookingAddresses = null;
+    try {
+      const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
+      const forgotten = await require('../services/scheduling/bookingPlace').forgetAddresses(userId, email);
+      restoreBookingAddresses = forgotten.restore;
+      if (forgotten.count) logger.info('Account deletion cleared the address on bookings', { userId, count: forgotten.count });
+    } catch (err) {
+      return stopDeletion('booking_addresses', 'Booking', err);
+    }
+
     // ── 4. Delete User row ───────────────────────────────────────
     // This triggers ON DELETE CASCADE for ~70+ tables (Posts, Gigs,
     // Wallet, Listings, Notifications, Chat participants, etc.)
@@ -6682,6 +6706,10 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     if (deleteError) {
       logger.error('User row deletion failed', { userId, error: deleteError.message, errorCode: deleteError.code || null });
+      // The account stays, so the addresses its bookings had (3f) go back: a business still has to find its way there.
+      if (restoreBookingAddresses) {
+        await restoreBookingAddresses().catch((err) => logger.error('Booking addresses not put back after a failed account deletion', { userId, error: err.message }));
+      }
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 

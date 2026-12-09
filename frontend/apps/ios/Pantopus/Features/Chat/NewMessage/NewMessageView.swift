@@ -19,17 +19,21 @@ public struct NewMessageView: View {
     private let title: String
     private let emptyHeadline: String?
     private let emptyBody: String?
+    /// Messages' own picker: a search that finds nobody offers to invite a business.
+    private let invitesBusinesses: Bool
 
     public init(
         viewModel: NewMessageViewModel,
         title: String = "New message",
         emptyHeadline: String? = nil,
-        emptyBody: String? = nil
+        emptyBody: String? = nil,
+        invitesBusinesses: Bool = false
     ) {
         _viewModel = State(initialValue: viewModel)
         self.title = title
         self.emptyHeadline = emptyHeadline
         self.emptyBody = emptyBody
+        self.invitesBusinesses = invitesBusinesses
     }
 
     public var body: some View {
@@ -277,27 +281,6 @@ public struct NewMessageView: View {
         .accessibilityIdentifier("newMessageContent")
     }
 
-    /// Pivot used when search is active but no rows match. Distinct
-    /// from the full empty frame so the search bar stays addressable.
-    private var searchEmptyState: some View {
-        VStack(spacing: Spacing.s3) {
-            Icon(.search, size: 28, strokeWidth: 1.8, color: Theme.Color.primaryInk)
-                .frame(width: 56, height: 56)
-                .background(Theme.Color.primary50)
-                .clipShape(Circle())
-            Text(viewModel.isSearching ? "Searching…" : viewModel.normalizedSearch.count < 2 ? "Keep typing" : "No matches")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-            Text(viewModel.isSearching ? "Finding people on Pantopus." : viewModel.normalizedSearch.count < 2
-                ? "Enter at least 2 characters to search." : "Try a different name, username or area.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-        }
-        .padding(.top, Spacing.s10)
-        .frame(maxWidth: .infinity)
-        .accessibilityIdentifier("newMessageNoMatches")
-    }
-
     private func sectionCard(_ section: NewMessageSection) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
@@ -332,6 +315,52 @@ public struct NewMessageView: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        }
+    }
+}
+
+private extension NewMessageView {
+    /// Pivot used when search is active but no rows match. Distinct
+    /// from the full empty frame so the search bar stays addressable.
+    var searchEmptyState: some View {
+        VStack(spacing: Spacing.s3) {
+            Icon(.search, size: 28, strokeWidth: 1.8, color: Theme.Color.primaryInk)
+                .frame(width: 56, height: 56)
+                .background(Theme.Color.primary50)
+                .clipShape(Circle())
+            Text(viewModel.isSearching ? "Searching…" : viewModel.normalizedSearch.count < 2 ? "Keep typing" : "No matches")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.Color.appText)
+            Text(viewModel.isSearching ? "Finding people on Pantopus." : viewModel.normalizedSearch.count < 2
+                ? "Enter at least 2 characters to search." : "Try a different name, username or area.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            if invitesBusinesses, !viewModel.isSearching, viewModel.normalizedSearch.count >= 2 {
+                InviteBusinessLink(name: viewModel.searchText)
+            }
+        }
+        .padding(.top, Spacing.s10)
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("newMessageNoMatches")
+    }
+}
+
+/// "Invite them": the share sheet with the link to "List your business", sent from the customer's own phone.
+private struct InviteBusinessLink: View {
+    let name: String
+
+    var body: some View {
+        if let url = InviteLinks.businessInviteUrl(name: name) {
+            // One text, so Copy and apps that take a single item keep the link.
+            ShareLink(item: "\(InviteLinks.businessInviteMessage) \(url.absoluteString)") {
+                Text("Is it a business? Invite them")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.business)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("newMessageInviteBusiness")
         }
     }
 }

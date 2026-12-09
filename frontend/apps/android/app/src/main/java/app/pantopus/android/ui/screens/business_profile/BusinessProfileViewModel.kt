@@ -1,21 +1,28 @@
-@file:Suppress("PackageNaming")
+@file:Suppress("PackageNaming", "TooManyFunctions")
 
 package app.pantopus.android.ui.screens.business_profile
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogBookingDto
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
 import app.pantopus.android.data.api.models.businesses.BusinessHoursDto
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.plans.PlanDto
+import app.pantopus.android.data.api.models.profile.GigReviewsResponse
 import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessPagesRepository
+import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.profile.ProfileRepository
+import app.pantopus.android.data.reviews.ReviewsRepository
+import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.ui.screens.businesses.page_blocks.BusinessPageBlock
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -45,6 +52,9 @@ private const val PAGE_EMPTY_MESSAGE = "This business page has no published cont
  * (RN's `?pageSlug=`). Present only on the named-page route.
  */
 const val BUSINESS_PROFILE_PAGE_SLUG_KEY = "pageSlug"
+
+/** "How was your visit?" opened the page (Wave C). */
+const val BUSINESS_PROFILE_REVIEW_KEY = "review"
 
 /**
  * C4 — state of the named custom page the deep link asked for. [None] when
@@ -87,6 +97,11 @@ class BusinessProfileViewModel
         private val businessPages: BusinessPagesRepository,
         savedStateHandle: SavedStateHandle,
         private val plans: PlansRepository,
+        private val quotes: BusinessQuotesRepository? = null,
+        private val reviewNumbers: ReviewsRepository? = null,
+        private val bookingFlags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
+        /** Who is looking, so their own reviews have nothing to report. */
+        private val viewer: AuthRepository? = null,
     ) : ViewModel() {
         /**
          * The business id. A `/b/:username` link opens with the username, which
@@ -143,6 +158,8 @@ class BusinessProfileViewModel
         private var reviews: PublicProfileDto? = null
         private var reviewsFetchedAt = 0L
         private var reviewsRead: BusinessReviewsRead = BusinessReviewsRead.Loading
+        private var numbers: GigReviewsResponse? = null
+        private var numbersJob: Job? = null
 
         /**
          * Entry and every return. Back on a loaded page, it stays as it is while its reads check for what changed
@@ -162,6 +179,12 @@ class BusinessProfileViewModel
             page = null
             _state.value = BusinessProfileUiState.Loading
             loadJob = viewModelScope.launch { fetch() }
+        }
+
+        /** A review was posted from here: the page's rating and its reviews are read again, behind what it shows. */
+        fun reviewPosted() {
+            refreshQuietly()
+            readReviews(force = true)
         }
 
         /** The Reviews section's retry; the rest of the page stays as it is. */
@@ -227,8 +250,36 @@ class BusinessProfileViewModel
                         )
                     }
                     is NetworkResult.Failure -> {
-                        _toastMessage.value = friendlyMessage(result.error)
+                        _toastMessage.value = refusalMessage(result.error)
                     }
+                }
+                isStartingInquiry = false
+            }
+        }
+
+        /**
+         * "Ask for a quote" (Wave C), about one service when its button was tapped: the chat with the business, with the
+         * server's words in its message box, unsent.
+         */
+        fun askForQuote(serviceId: String?) {
+            val loaded = _state.value as? BusinessProfileUiState.Loaded ?: return
+            val repo = quotes ?: return
+            if (isStartingInquiry) return
+            isStartingInquiry = true
+            val name = loaded.content.header.displayName
+            viewModelScope.launch {
+                when (val result = repo.ask(businessId, subject = "Quote from $name", catalogItemId = serviceId)) {
+                    is NetworkResult.Success ->
+                        _openChatEvents.emit(
+                            GigOpenChatEvent(
+                                roomId = result.data.roomId,
+                                displayName = name,
+                                initials = initialsFromName(name),
+                                verified = loaded.content.header.isVerified,
+                                draftText = result.data.draftText?.takeIf { it.isNotBlank() },
+                            ),
+                        )
+                    is NetworkResult.Failure -> _toastMessage.value = refusalMessage(result.error)
                 }
                 isStartingInquiry = false
             }
@@ -322,6 +373,7 @@ class BusinessProfileViewModel
          * read asks the server.
          */
         private fun readReviews(force: Boolean = false) {
+            readNumbers()
             reviewsJob?.cancel()
             // What the section already shows stays during the read; only a section with no answer yet waits.
             val unanswered = reviews == null && reviewsRead != BusinessReviewsRead.Loaded
@@ -340,6 +392,20 @@ class BusinessProfileViewModel
                             is NetworkResult.Failure -> reviewsAfterFailure(result.error)
                         }
                     publish()
+                }
+        }
+
+        /** Each star's share and the paid customers (Wave C); without them the summary reads as it did. */
+        private fun readNumbers() {
+            val repo = reviewNumbers ?: return
+            numbersJob?.cancel()
+            numbersJob =
+                viewModelScope.launch {
+                    val result = repo.numbers(businessId)
+                    if (result is NetworkResult.Success) {
+                        numbers = result.data
+                        publish()
+                    }
                 }
         }
 
@@ -365,15 +431,29 @@ class BusinessProfileViewModel
                 else -> BusinessReviewsRead.Failed(friendlyMessage(error))
             }
 
+        /** While paying to book is off, a service that takes money then isn't booked here: nobody holds a time they can't pay for. */
+        private fun booksHere(booking: BusinessCatalogBookingDto): Boolean =
+            LaunchFeatures.publicScheduling && (bookingFlags.paidSchedulingEnabled || (booking.payNowCents ?: 0) == 0)
+
         /** Shows the page with the reviews as they stand. Until the page's own reads answer, there is no page to show. */
         private fun publish() {
             val current = page ?: return
+            val content = BusinessProfileMapper.build(current.detail, current.publicResponse, reviews, booksHere = ::booksHere)
             _state.value =
                 BusinessProfileUiState.Loaded(
-                    BusinessProfileMapper
-                        .build(current.detail, current.publicResponse, reviews)
-                        .copy(reviewsRead = reviewsRead),
+                    content.copy(
+                        reviewsRead = reviewsRead,
+                        reviewSummary = BusinessProfileMapper.withNumbers(content.reviewSummary, numbers),
+                        reviews = withoutReportOnOwn(content.reviews),
+                    ),
                 )
+        }
+
+        /** The viewer's own reviews, every one of them, have no Report: the server would refuse it. */
+        private fun withoutReportOnOwn(cards: List<BusinessReviewCard>): List<BusinessReviewCard> {
+            val viewerId = (viewer?.state?.value as? AuthRepository.State.SignedIn)?.user?.id ?: return cards
+            val own = reviews?.reviews.orEmpty().filter { it.reviewerId == viewerId }.mapNotNull { it.id }.toSet()
+            return if (own.isEmpty()) cards else cards.map { if (it.reportId in own) it.copy(reportId = null) else it }
         }
 
         /**
@@ -433,6 +513,13 @@ class BusinessProfileViewModel
                 NetworkError.Forbidden -> "This business profile is private."
                 is NetworkError.Transport -> "Check your connection and try again."
                 else -> "Something went wrong. Try again."
+            }
+
+        /** Contact or Ask refused: the server's own words, as when either has blocked the other. */
+        private fun refusalMessage(error: NetworkError): String =
+            when (error) {
+                is NetworkError.Forbidden, is NetworkError.ClientError -> error.message
+                else -> friendlyMessage(error)
             }
 
         private fun initialsFromName(name: String): String {

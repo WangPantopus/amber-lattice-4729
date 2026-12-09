@@ -122,13 +122,13 @@ public enum BusinessesEndpoints {
     }
 
     /// `POST /api/businesses/:businessId/inbox/start` — open (or resume) a
-    /// direct inquiry chat with a business. Body `{ subject? }`; returns
-    /// `{ roomId, existing }`. Route `backend/routes/businesses.js:3939`.
-    public static func startInquiry(businessId: String, subject: String? = nil) -> Endpoint {
+    /// direct inquiry chat with a business. Body `{ subject?, catalog_item_id? }`;
+    /// returns `{ roomId, existing, draft_text }`. Route `backend/routes/businesses.js:3939`.
+    public static func startInquiry(businessId: String, subject: String? = nil, catalogItemId: String? = nil) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/businesses/\(businessId)/inbox/start",
-            body: StartBusinessInquiryBody(subject: subject)
+            body: StartBusinessInquiryBody(subject: subject, catalogItemId: catalogItemId)
         )
     }
 

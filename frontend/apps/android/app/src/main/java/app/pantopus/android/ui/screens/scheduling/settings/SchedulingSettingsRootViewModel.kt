@@ -59,7 +59,10 @@ data class SettingsData(
     val savingRow: String? = null,
     /** Key of the row that just finished saving (shows SavedChip briefly). */
     val justSavedRow: String? = null,
-)
+) {
+    /** A business's refunds follow each service's own rule, set with its online booking; not the page's. */
+    val hasPolicyRow: Boolean get() = paidEnabled && !isBusiness
+}
 
 /**
  * A3 Scheduling Settings Root ("Booking settings").

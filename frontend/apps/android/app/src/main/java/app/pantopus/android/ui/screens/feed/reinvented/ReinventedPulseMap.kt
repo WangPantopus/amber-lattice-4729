@@ -68,6 +68,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pantopus.android.R
+import app.pantopus.android.data.moments.MomentPosting
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.screens.feed.living.LivingBeamsLayer
@@ -120,7 +121,7 @@ private const val LAID_OUT_FRAMES = 600
 internal fun ReinventedPulseMap(
     state: ReinventedMapState,
     camera: CameraPositionState,
-    focused: String?,
+    highlights: ReinventedPulsePosting,
     padding: PaddingValues,
     onMoved: (ReinventedBox) -> Unit,
     onOpen: (ReinventedMapItem, List<ReinventedMapItem>) -> Unit,
@@ -166,7 +167,23 @@ internal fun ReinventedPulseMap(
         // Live beams (phase 4); never on My Atlas, the person's own private map. Not for the far view the map opens on
         // before it is taken to its place: they were read there, then again where it landed.
         if (ready && centered && !state.atlas) LivingBeamsLayer(camera, state.time, light.dark)
-        if (ready) ReinventedMapPins(state.drawOrder, focused, camera, light, onOpen)
+        if (ready) ReinventedMapPins(state.drawOrder, highlights, camera, light, onOpen)
+        if (ready && !state.atlas && highlights.postings.isNotEmpty()) {
+            val activePostings =
+                remember(highlights.postings, state.items) {
+                    highlights.postings.filterNot { posting ->
+                        posting.stage == MomentPosting.Stage.DONE && state.items.any { it.containsMoment(posting.momentId) }
+                    }
+                }
+            if (activePostings.isNotEmpty()) {
+                ReinventedPostingPinsLayer(
+                    postings = activePostings,
+                    avatarUrl = highlights.avatarUrl,
+                    camera = camera,
+                    onTap = highlights.onTapPosting,
+                )
+            }
+        }
     }
 }
 
@@ -306,11 +323,14 @@ internal fun ReinventedMapBackFromExplore(
 @Composable
 private fun ReinventedMapPins(
     items: List<ReinventedMapItem>,
-    focused: String?,
+    highlights: ReinventedPulsePosting,
     camera: CameraPositionState,
     light: LivingLight,
     onOpen: (ReinventedMapItem, List<ReinventedMapItem>) -> Unit,
 ) {
+    val focused = highlights.focused
+    val spotlight = highlights.spotlightId
+    val viewerId = highlights.viewerId
     val density = LocalDensity.current
     val origin = LocalWindowOrigin.current
     val radius = with(density) { GROUP_RADIUS.toPx() }
@@ -319,14 +339,31 @@ private fun ReinventedMapPins(
     // A second tap must reach the same picture when a group cannot be split by zooming.
     var tappedStack by rememberSaveable { mutableStateOf<String?>(null) }
     val separateFocus = focused?.takeUnless { it == tappedStack }
-    LaunchedEffect(items, focused, separateFocus, camera.isMoving, size) {
+    LaunchedEffect(items, focused, separateFocus, spotlight, viewerId, camera.isMoving, size) {
         if (focused != tappedStack) tappedStack = null
         if (camera.isMoving) return@LaunchedEffect
         val projection = camera.projection ?: return@LaunchedEffect
-        groups = reinventedGroups(items, projection, Point(size.width / 2, size.height / 2), radius, separateFocus)
+        groups =
+            reinventedGroups(
+                items = items,
+                projection = projection,
+                middle = Point(size.width / 2, size.height / 2),
+                radius = radius,
+                focused = separateFocus,
+                spotlight = spotlight,
+                viewerId = viewerId,
+            )
     }
-    // Before the first rest every pin stands alone, faces only beyond the nearest.
-    val shown = groups ?: items.mapIndexed { n, item -> ReinventedPinGroup(item, listOf(item), n < REINVENTED_PICTURE_PINS) }
+    // Before the first rest every pin stands alone, faces only beyond the nearest. Spotlighted pin draws last (on top).
+    val shown =
+        remember(groups, items, spotlight) {
+            val raw = groups ?: items.mapIndexed { n, item -> ReinventedPinGroup(item, listOf(item), n < REINVENTED_PICTURE_PINS) }
+            if (spotlight == null) {
+                raw
+            } else {
+                raw.filterNot { it.lead.matchesSpotlight(spotlight) } + raw.filter { it.lead.matchesSpotlight(spotlight) }
+            }
+        }
     val scope = rememberCoroutineScope()
     val tap = { group: ReinventedPinGroup ->
         val zoom = camera.position.zoom
@@ -349,14 +386,15 @@ private fun ReinventedMapPins(
                 // Seeing the leading picture can promote another member. Keep the same focus target for that stack.
                 key(if (origin == null) group.lead.id else group.members.minOf { it.id }) {
                     val lead = group.lead
+                    val emphasized = lead.id == focused || lead.matchesSpotlight(spotlight)
                     // A drag that starts on a pin moves the map and is no tap (PHASE-6 D: the map owns it); a tap opens.
                     val pinKey = "pin-${lead.id}"
                     val onTap =
                         rememberPinDrag(camera)
                             .windowOriginFocus(pinKey) { wanted -> group.members.any { "pin-${it.id}" == wanted } }
                             .clickable(role = Role.Button) { origin.openFrom(pinKey) { tap(group) } }
-                    LivingPin(lead, light, lead.id == focused, onTap) { tapped ->
-                        ReinventedMapPin(lead, lead.id == focused, tapped, picture = group.picture, count = group.count)
+                    LivingPin(lead, light, emphasized, onTap) { tapped ->
+                        ReinventedMapPin(lead, emphasized, tapped, picture = group.picture, count = group.count)
                     }
                 }
             }

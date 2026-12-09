@@ -79,7 +79,7 @@ fun CancelRefundSheet(
             state.succeeded ->
                 CancelTerminal(
                     title = "Booking cancelled",
-                    body = cancelledOutcomeBody(state),
+                    body = state.moneyNote ?: cancelledOutcomeBody(state),
                     showRefundRow = state.refundOutcomeIssued,
                     onDone = onDone,
                 )
@@ -443,7 +443,7 @@ private fun RestoreCreditCard(
     }
 }
 
-/** The reusable pill toggle track used by the notify + restore-credit rows. */
+/** The pill toggle track of the restore-credit row. */
 @Composable
 private fun ToggleTrack(
     on: Boolean,

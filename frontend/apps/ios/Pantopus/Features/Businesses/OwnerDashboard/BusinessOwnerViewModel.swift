@@ -82,7 +82,7 @@ public final class BusinessOwnerViewModel {
         self.client = client
         self.defaults = defaults
         injectedContent = content
-        profile = BusinessProfileViewModel(businessId: businessId, client: client)
+        profile = BusinessProfileViewModel(businessId: businessId, client: client, isPreview: true)
     }
 
     /// Entry and every return: the view's `.task` runs again each time the dashboard shows. Only the first load shows
@@ -447,7 +447,8 @@ extension BusinessOwnerViewModel {
             meta: meta,
             rating: dto.rating,
             body: dto.comment ?? "",
-            reply: nonEmpty(dto.ownerResponse)
+            reply: nonEmpty(dto.ownerResponse),
+            paidCustomer: dto.paidCustomer ?? false
         )
     }
 

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.MailDraft
 import app.pantopus.android.ui.components.composeMail
@@ -101,6 +102,12 @@ fun BookingPageManageScreen(
                     )
                 is BookingPageManageUiState.Error ->
                     ErrorState(headline = "Couldn't load your booking link", message = s.message, onRetry = viewModel::refresh)
+                BookingPageManageUiState.NotAllowed ->
+                    EmptyState(
+                        icon = PantopusIcon.Lock,
+                        headline = "Your role can't change this booking link",
+                        subcopy = "Whoever runs this business's bookings can.",
+                    )
                 is BookingPageManageUiState.Loaded ->
                     LoadedBody(
                         form = s.form,

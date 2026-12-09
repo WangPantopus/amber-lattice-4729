@@ -217,6 +217,11 @@ class NotificationSettingsViewModel
                         current.copy(momentsEnabled = isOn),
                         NotificationPreferencesPatch(momentsEnabled = isOn),
                     )
+                RowId.REVIEW_REMINDERS ->
+                    applyLocally(
+                        current.copy(reviewRemindersEnabled = isOn),
+                        NotificationPreferencesPatch(reviewRemindersEnabled = isOn),
+                    )
                 RowId.QUIET_HOURS -> setQuietHours(current, isOn)
                 RowId.SUGGESTIONS ->
                     applyLocally(
@@ -617,6 +622,16 @@ class NotificationSettingsViewModel
                             subtext = "Active gig status changes",
                             control = RowControl.Toggle(prefs.gigUpdatesEnabled),
                         ),
+                        // Reviews of a business (Wave C): only once the server has the switch.
+                        prefs.reviewRemindersEnabled?.let { on ->
+                            GroupedListRow(
+                                id = RowId.REVIEW_REMINDERS,
+                                label = "Review reminders",
+                                subtext = "A day after you pay or visit a business",
+                                control = RowControl.Toggle(on),
+                                testTag = "settings.notifications.reviewReminders",
+                            )
+                        },
                         // Launch cut #1 (Beacon): no Beacon updates to alert about.
                         GroupedListRow(
                             id = RowId.BEACON_PUSH,
@@ -740,6 +755,7 @@ class NotificationSettingsViewModel
             const val AQI_ALERTS = "alerts.aqi"
             const val HOME_REMINDERS = "alerts.homeReminders"
             const val GIG_UPDATES = "alerts.gigUpdates"
+            const val REVIEW_REMINDERS = "alerts.reviewReminders"
             const val BEACON_PUSH = "alerts.beaconPush"
             const val MAIL_SUMMARY = "alerts.mailSummary"
             const val MOMENTS = "alerts.moments"

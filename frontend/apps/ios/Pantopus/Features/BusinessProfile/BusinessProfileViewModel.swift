@@ -54,6 +54,9 @@ public final class BusinessProfileViewModel {
     /// Transient toast surface.
     public var toastMessage: String?
 
+    /// What the viewer can review here now (business Wave C); nil hides "Write a review".
+    public private(set) var reviewAsk: EligibleReviewDTO?
+
     /// C4 — the named custom page, when the entry point carried a slug.
     public private(set) var namedPage: BusinessProfileNamedPageState = .none
 
@@ -63,6 +66,8 @@ public final class BusinessProfileViewModel {
     /// C4 — slug from `pantopus://b/:username/:slug` (RN's `?pageSlug=`).
     private let pageSlug: String?
     private let client: APIClient
+    /// The owner's preview: the page as a customer sees it, though its own team reads it.
+    private let isPreview: Bool
     private let logger = Logger(label: "app.pantopus.ios.BusinessProfile")
     private var isStartingInquiry = false
 
@@ -80,10 +85,11 @@ public final class BusinessProfileViewModel {
     private var reviewsRead: BusinessReviewsRead = .loading
     private var reviewsGeneration = 0
 
-    init(businessId: String, pageSlug: String? = nil, client: APIClient = .shared) {
+    init(businessId: String, pageSlug: String? = nil, client: APIClient = .shared, isPreview: Bool = false) {
         self.businessId = businessId
         self.pageSlug = pageSlug
         self.client = client
+        self.isPreview = isPreview
         if let pageSlug, !pageSlug.isEmpty {
             namedPage = .loading(title: pageSlug)
         }
@@ -132,6 +138,16 @@ public final class BusinessProfileViewModel {
     /// destination for the host to push. Mirrors RN/web
     /// `startBusinessInquiry`.
     public func resolveChatDestination() async -> InboxConversationDestination? {
+        await openChat(quoteFor: nil, asksQuote: false)
+    }
+
+    /// "Ask for a quote", for one service or for the business: the same chat, with the server's words waiting unsent
+    /// in the message box (a message already being written there stays as it was).
+    public func resolveQuoteDestination(service: BusinessServiceRow?) async -> InboxConversationDestination? {
+        await openChat(quoteFor: service, asksQuote: true)
+    }
+
+    private func openChat(quoteFor service: BusinessServiceRow?, asksQuote: Bool) async -> InboxConversationDestination? {
         guard case let .loaded(content) = state else { return nil }
         guard !isStartingInquiry else { return nil }
         isStartingInquiry = true
@@ -146,8 +162,12 @@ public final class BusinessProfileViewModel {
         }()
         do {
             let response: StartBusinessInquiryResponse = try await client.request(
-                BusinessesEndpoints.startInquiry(businessId: businessId, subject: subject)
+                BusinessesEndpoints.startInquiry(businessId: businessId, subject: subject, catalogItemId: service?.id)
             )
+            if asksQuote {
+                let words = service.map { "Hi! I\u{2019}d like a quote for \($0.name)." } ?? "Hi! I\u{2019}d like a quote."
+                ChatComposerStart.request(response.draftText ?? words, for: response.roomId)
+            }
             return InboxConversationDestination(
                 mode: .room(id: response.roomId),
                 displayName: name,
@@ -155,6 +175,10 @@ public final class BusinessProfileViewModel {
                 identityKind: "business",
                 verified: content.header.isVerified
             )
+        } catch let APIError.forbidden(message?) {
+            // The page is open, so a refusal here isn't a private profile: the server says why (someone blocked).
+            toastMessage = message
+            return nil
         } catch let error as APIError {
             toastMessage = friendlyMessage(for: error)
             return nil
@@ -169,8 +193,22 @@ public final class BusinessProfileViewModel {
     private func fetch() async {
         guard await readPage(), !Task.isCancelled else { return }
         async let reviewsSettled: Void = readReviews()
+        async let askSettled: Void = readReviewAsk()
         await loadNamedPage(username: page?.detail.business.username)
         await reviewsSettled
+        await askSettled
+    }
+
+    /// A business's own team reviews nothing there, so it isn't asked.
+    private func readReviewAsk() async {
+        guard let detail = page?.detail, detail.access?.isOnTeam != true else {
+            reviewAsk = nil
+            return
+        }
+        // A read that failed keeps what the page had.
+        let eligible = await BusinessReviewAsk.read(businessId: detail.business.id, api: client)
+        guard let eligible, !Task.isCancelled else { return }
+        reviewAsk = eligible.first
     }
 
     /// The page's own reads: the detail, the public page and the hours. The first answer shows the page and a later
@@ -449,6 +487,12 @@ extension BusinessProfileViewModel {
             return nil
         }()
         let serviceArea = buildServiceArea(location: primaryLocation, profile: profile)
+        let phoneNumber = profile?.publicPhone ?? primaryLocation?.phone
+        // The server says which businesses and services a quote can be asked of. The business's answer is the signed-in
+        // one, which knows who is looking; the public page, read signed out, says which services, and is all the owner's
+        // preview goes by.
+        let isCustomer = isPreview || detail.access?.isOnTeam != true
+        let mayAsk = isPreview ? publicResponse?.canAskQuote == true : isCustomer && detail.canAskQuote == true
         let pendingSavePlace = savedPlace(
             business: business,
             label: resolvedDisplayName,
@@ -467,15 +511,15 @@ extension BusinessProfileViewModel {
             status: status,
             hours: hours,
             serviceArea: serviceArea,
-            services: (publicResponse?.catalog ?? []).map(buildService),
+            services: (publicResponse?.catalog ?? []).map { buildService($0, mayAsk: mayAsk, mayBook: isCustomer) },
             gallery: [],
             reviewSummary: buildReviewSummary(business: business, reviewsResponse: reviewsResponse),
             reviews: (reviewsResponse?.reviews ?? []).map(buildReview),
             reviewsRead: reviewsRead,
-            dock: buildDock(status: status, phoneNumber: profile?.publicPhone ?? primaryLocation?.phone),
+            dock: buildDock(status: status, phoneNumber: phoneNumber, asksQuote: mayAsk),
             savedPlace: pendingSavePlace,
             isNewlyClaimed: isNewlyClaimed,
-            phoneNumber: profile?.publicPhone ?? primaryLocation?.phone,
+            phoneNumber: phoneNumber,
             websiteURL: normalizedWebsite(profile?.website),
             viewerIsOwner: detail.access?.isOwner ?? false,
             hasPublicPage: publicResponse != nil,
@@ -501,7 +545,7 @@ extension BusinessProfileViewModel {
             BusinessStatCell(
                 id: "rating",
                 value: String(format: "%.1f", rating),
-                label: "\(reviewCount) reviews",
+                label: "\(reviewCount) review\(reviewCount == 1 ? "" : "s")",
                 leadingStar: true,
                 tint: .star
             )
@@ -803,14 +847,16 @@ extension BusinessProfileViewModel {
 
     // MARK: Services
 
-    private func buildService(_ item: BusinessCatalogItemDTO) -> BusinessServiceRow {
+    private func buildService(_ item: BusinessCatalogItemDTO, mayAsk: Bool, mayBook: Bool) -> BusinessServiceRow {
         BusinessServiceRow(
             id: item.id,
             name: item.name,
             detail: item.description,
             priceLabel: priceLabel(for: item),
             unit: nil,
-            icon: .tag
+            icon: .tag,
+            asksQuote: mayAsk && item.canAskQuote == true,
+            booking: mayBook ? BusinessServiceBooking(item) : nil
         )
     }
 
@@ -844,7 +890,13 @@ extension BusinessProfileViewModel {
         let reviewTotal = business.reviewCount ?? reviewsResponse?.reviewCount ?? 0
         guard reviewTotal > 0 else { return nil }
         let average = business.averageRating ?? reviewsResponse?.averageRating ?? 0
-        return BusinessReviewSummary(average: average, count: reviewTotal, distribution: [])
+        return BusinessReviewSummary(average: average, count: reviewTotal, distribution: starBars(reviewsResponse, of: reviewTotal))
+    }
+
+    /// How many gave five stars, four and so on, once every review is here to count.
+    private func starBars(_ answer: PublicProfile?, of total: Int) -> [Double] {
+        guard let listed = answer?.reviews, listed.count == total else { return [] }
+        return (1...5).reversed().map { stars in Double(listed.filter { $0.rating == stars }.count) / Double(total) }
     }
 
     private func buildReview(_ raw: PublicProfileReview) -> BusinessReviewCard {
@@ -854,13 +906,16 @@ extension BusinessProfileViewModel {
             reviewerAvatarURL: raw.reviewerAvatar.flatMap(URL.init(string:)),
             rating: raw.rating,
             body: raw.comment ?? raw.content ?? "",
-            timestamp: relativeTimestamp(raw.createdAt),
+            timestamp: Self.reviewTime(raw.createdAt),
             verified: false,
-            ownerReply: raw.ownerResponse.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            ownerReply: raw.ownerResponse.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
+            paidCustomer: raw.paidCustomer ?? false,
+            reviewerId: raw.reviewerId,
+            photoURLs: raw.mediaUrls
         )
     }
 
-    private func relativeTimestamp(_ iso: String?) -> String {
+    static func reviewTime(_ iso: String?) -> String {
         guard let iso else { return "" }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -881,13 +936,13 @@ extension BusinessProfileViewModel {
 
     // MARK: Dock
 
-    private func buildDock(status: BusinessOpenState?, phoneNumber: String?) -> BusinessActionDock {
+    private func buildDock(status: BusinessOpenState?, phoneNumber: String?, asksQuote: Bool) -> BusinessActionDock {
         let isClosed = status?.isOpen == false
         // "Book" needs the business's booking page, which the payload doesn't
         // carry yet, so it isn't offered. "Call" only when there is a number.
         let secondary: BusinessActionDock.Secondary? = (phoneNumber?.isEmpty ?? true) ? nil : .call
         let note = isClosed ? "Closed now — messages answered when they reopen" : nil
-        return BusinessActionDock(secondary: secondary, note: note)
+        return BusinessActionDock(secondary: secondary, note: note, asksQuote: asksQuote)
     }
 
     // MARK: Misc

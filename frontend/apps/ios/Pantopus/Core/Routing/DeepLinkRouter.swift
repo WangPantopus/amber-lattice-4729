@@ -349,6 +349,11 @@ final class DeepLinkRouter {
         if AuthManager.isOAuthCallback(url) { return }
 
         let destination = resolve(url: url)
+        // `/b/:username?review=1` (a review reminder): the page opens the review once it has loaded.
+        if case let .businessProfile(business) = destination,
+           URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "review", value: "1")) == true {
+            BusinessReviewAsk.want(business: business)
+        }
         // URLs and enum-associated values can contain reset tokens, invite
         // secrets, addresses or account identifiers. Diagnostics receive only
         // a fixed category; the original destination stays in the routing flow.

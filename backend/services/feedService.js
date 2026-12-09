@@ -2362,15 +2362,17 @@ async function loadMapPosts({
   postType,
   limit = 50,
   createdAfter = null,
+  filtersRead: sharedFiltersRead = null,
+  scopeAccessRead: sharedScopeAccessRead = null,
 }) {
   const normalizedSurface = FEED_SURFACES.includes(surface) ? surface : 'place';
   const queryLimit = Math.max(Number(limit) || 50, 1);
   // Connections also excludes muted or blocked reposters from its author graph.
-  const filtersRead = settle(getMuteAndHideFilters(userId));
+  const filtersRead = sharedFiltersRead || settle(getMuteAndHideFilters(userId));
 
   // 1. Who the surface reads: Place every post for the area, Connections the list's graph (connectionsGraph)
   const [scopeAccess, graph] = await Promise.all([
-    postScopeAccess(userId),
+    sharedScopeAccessRead || postScopeAccess(userId),
     normalizedSurface === 'connections' ? connectionsGraph(userId, filtersRead) : null,
   ]);
 
@@ -2442,12 +2444,58 @@ async function loadMapPosts({
  * @returns {Promise<object[]>}
  */
 async function getMapFeed(opts) {
-  // A Place map reads at most the cap around the box's center. (The empty-map hint below searches
-  // wider, but it returns one displayed point, never a post.)
-  const box = opts.surface === 'connections' ? {} : capPlaceBox(opts);
+  // A Place map reads at most the cap around the box's center, unless the caller explicitly
+  // requests a bounded wide read (Pulse, reinvented: still strictly capped at `limit` rows).
+  const box = opts.surface === 'connections' || opts.allowWide ? {} : capPlaceBox(opts);
   const shown = await loadMapPosts({ ...opts, ...box });
   // 8. Enrich; this applies the response privacy, which puts each pin at its displayed point
   return enrichFeedPosts(shown.map(({ post }) => post), opts.userId);
+}
+
+/**
+ * Combined Place + Connections map feed for Pulse, reinvented: shares one mute/hide filter read,
+ * one postScopeAccess read, deduplicates overlapping rows before enrichment, and runs a single
+ * enrichFeedPosts pass. Returns `{ posts, capped }` where `capped` is true when either surface
+ * reached `limit`.
+ */
+async function getCombinedMapFeed(opts) {
+  const { includePlace = true, includeConnections = true, allowWide = false } = opts;
+  if (!includePlace && !includeConnections) return { posts: [], capped: false };
+  const queryLimit = Math.max(Number(opts.limit) || 50, 1);
+  const filtersRead = settle(getMuteAndHideFilters(opts.userId));
+  const scopeAccessRead = postScopeAccess(opts.userId);
+  const placeBox = allowWide ? {} : capPlaceBox(opts);
+
+  const [placeShown, connShown] = await Promise.all([
+    includePlace
+      ? loadMapPosts({ ...opts, ...placeBox, surface: 'place', filtersRead, scopeAccessRead })
+      : [],
+    includeConnections
+      ? loadMapPosts({ ...opts, surface: 'connections', filtersRead, scopeAccessRead }).catch((error) => {
+        logger.warn('feed.combined_map_connections_failed', { error: error.message });
+        return [];
+      })
+      : [],
+  ]);
+
+  const capped = placeShown.length >= queryLimit || connShown.length >= queryLimit;
+  const seen = new Set();
+  const merged = [];
+  for (const entry of placeShown) {
+    if (!seen.has(entry.post.id)) {
+      seen.add(entry.post.id);
+      merged.push(entry.post);
+    }
+  }
+  for (const entry of connShown) {
+    if (!seen.has(entry.post.id)) {
+      seen.add(entry.post.id);
+      merged.push(entry.post);
+    }
+  }
+  if (!merged.length) return { posts: [], capped };
+  const enriched = await enrichFeedPosts(merged, opts.userId);
+  return { posts: enriched, capped };
 }
 
 /**
@@ -2603,6 +2651,7 @@ async function findNearestMapPost({ userId, surface = 'place', postType, latitud
 module.exports = {
   getListFeed,
   getMapFeed,
+  getCombinedMapFeed,
   getPlaceMapPostsByIds,
   getReadablePostsByIds,
   getUnplacedConnectionPosts,

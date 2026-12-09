@@ -1,7 +1,10 @@
 'use client';
 
 import React, { useRef } from 'react';
+import { useParams } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
+import * as api from '@pantopus/api';
 import { BlockPreview } from '@/components/business/BlockPreview';
 import { PublicBlock } from '@/components/business/PublicBlockRenderer';
 import BlockEditor from '@/components/business/BlockEditor';
@@ -26,8 +29,20 @@ interface BlockCanvasProps {
   onExitPreview: () => void;
 }
 
-// Preview mode context (dummy — blocks render as-is with no live business data)
+// Until the business's own services, hours and places are read, or when its page isn't public.
 const previewCtx = { locations: [], hours: [], catalog: [], business: {}, profile: {} };
+
+/** The business as someone signed out sees it: the team has no Ask for a quote of its own. Not counted as a visit. */
+async function readAsVisitor(businessId: string) {
+  const { business } = await api.businesses.getBusiness(businessId);
+  const res = await fetch(`/api/businesses/public/${encodeURIComponent(business.username)}`, { credentials: 'omit' });
+  if (!res.ok) throw new Error(`Public page: ${res.status}`);
+  const page = await res.json();
+  return {
+    locations: page.locations || [], hours: page.hours || [], catalog: page.catalog || [],
+    business: page.business || {}, profile: page.profile || {}, signedIn: false, canAskQuote: Boolean(page.can_ask_quote),
+  };
+}
 
 export default function BlockCanvas({
   blocks,
@@ -49,6 +64,8 @@ export default function BlockCanvas({
 }: BlockCanvasProps) {
   const blockRefs = useRef<(HTMLDivElement | null)[]>([]);
   const selectedBlock = selectedBlockIndex !== null ? blocks[selectedBlockIndex] : null;
+  const businessId = String(useParams().id);
+  const visitor = useQuery({ queryKey: ['business-as-visitor', businessId], queryFn: () => readAsVisitor(businessId), enabled: showPreview, retry: false });
 
   return (
     <div className="flex-1 flex min-w-0 flex-col md:flex-row md:min-h-0 md:overflow-hidden relative">
@@ -63,7 +80,7 @@ export default function BlockCanvas({
           {/* Preview mode header */}
           {showPreview && (
             <div className="mb-4 px-4 py-2 rounded-lg bg-violet-50 border border-violet-200 text-xs text-violet-700 flex items-center justify-between">
-              <span>Preview mode — this is how visitors will see your page</span>
+              <span>{visitor.isError ? 'Preview mode — services, hours and places show on your page itself' : 'Preview mode — this is how visitors will see your page'}</span>
               <button onClick={onExitPreview} className="font-semibold hover:underline">Exit preview</button>
             </div>
           )}
@@ -205,7 +222,7 @@ export default function BlockCanvas({
                       {/* Block content */}
                       <div className={showPreview ? '' : 'pl-6'}>
                         {showPreview ? (
-                          <PublicBlock block={block} ctx={previewCtx} />
+                          <div inert><PublicBlock block={block} ctx={visitor.data ?? previewCtx} /></div>
                         ) : (
                           <BlockPreview block={block} />
                         )}

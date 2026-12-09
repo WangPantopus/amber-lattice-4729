@@ -29,6 +29,8 @@ const PERSON_WAYS = new Set(['person_request', 'person_pay']);
 const UNPAID = new Set(['sent', 'viewed', 'overdue']);
 // A payment the receiver can still refund themselves: captured, not yet paid out.
 const REFUNDABLE_PAYMENT_STATES = new Set(['captured_hold']);
+// "List your business" (founder, December 8): offered to a person paid by people this many times who has no business.
+const OFFER_BUSINESS_AFTER = 2;
 
 const INVOICE_COLUMNS = 'id, business_user_id, recipient_user_id, line_items, memo, total_cents, status, paid_at, refunded_cents, '
   + 'way_in, pay_link_token, plan_post_id, payment_id, closed_reason';
@@ -121,10 +123,38 @@ async function refundablePayments(invoices) {
 }
 
 /**
+ * The one payment whose card offers `userId` "List your business": their newest from a person, once people have paid
+ * them OFFER_BUSINESS_AFTER times and while they own no business. Null when there is nothing to offer (and reads
+ * nothing unless one of `invoices` is such a payment). Never throws. Each app remembers a "Not now" itself.
+ */
+async function businessOfferFor(userId, invoices) {
+  if (!invoices.some((inv) => isPersonRow(inv) && same(inv.business_user_id, userId) && stateOf(inv) === 'paid')) return null;
+  try {
+    const { data: paid, error } = await supabaseAdmin.from('BusinessInvoice').select('id')
+      .eq('business_user_id', userId).in('way_in', [...PERSON_WAYS]).eq('status', 'paid')
+      .order('paid_at', { ascending: false, nullsFirst: false }).order('id').limit(OFFER_BUSINESS_AFTER);
+    if (error) throw error;
+    const newest = (paid || [])[0]?.id;
+    if ((paid || []).length < OFFER_BUSINESS_AFTER || !invoices.some((inv) => same(inv.id, newest))) return null;
+    const [seats, team] = await Promise.all([
+      supabaseAdmin.from('SeatBinding').select('seat:seat_id ( role_base, is_active )').eq('user_id', userId),
+      supabaseAdmin.from('BusinessTeam').select('id').eq('user_id', userId).eq('role_base', 'owner').eq('is_active', true).limit(1),
+    ]);
+    if (seats.error || team.error) throw seats.error || team.error;
+    const owns = (team.data || []).length > 0
+      || (seats.data || []).some(({ seat }) => seat?.is_active && seat.role_base === 'owner');
+    return owns ? null : newest;
+  } catch (err) {
+    logger.warn('moneyCards.offer_unread', { error: err.message });
+    return null;
+  }
+}
+
+/**
  * The card for `viewerId` (the identity the viewer acts as: themselves, or the business in a business chat), or null
  * when they are neither the payer nor the one paid.
  */
-function cardFromRow(invoice, viewerId, { people, accounts, refundable }) {
+function cardFromRow(invoice, viewerId, { people, accounts, refundable, offerOn = null }) {
   const role = same(viewerId, invoice.recipient_user_id) ? 'payer' : same(viewerId, invoice.business_user_id) ? 'payee' : null;
   if (!role || invoice.plan_post_id) return null;
   const kind = kindOf(invoice);
@@ -152,6 +182,8 @@ function cardFromRow(invoice, viewerId, { people, accounts, refundable }) {
       cancel: role === 'payee' && toPay && kind === 'request',
       refund: role === 'payee' && kind !== 'invoice' && state === 'paid' && refundable.get(invoice.payment_id) === true,
     },
+    // The person paid, on their newest payment only: "List your business".
+    offer_business: role === 'payee' && kind !== 'invoice' && state === 'paid' && same(invoice.id, offerOn),
   };
 }
 
@@ -197,8 +229,9 @@ async function cardsForMessages(messages, identityUserId) {
     const invoices = await readInvoices(cards.map((m) => m.metadata.invoice_id));
     if (invoices.length === 0) return out;
     const byId = new Map(invoices.map((inv) => [String(inv.id).toLowerCase(), inv]));
-    const [parties, refundable, members] = await Promise.all([
+    const [parties, refundable, members, offerOn] = await Promise.all([
       partiesFor(invoices), refundablePayments(invoices), roomMembers(cards.map((m) => m.room_id)),
+      businessOfferFor(identityUserId, invoices),
     ]);
     for (const message of cards) {
       const invoice = byId.get(String(message.metadata.invoice_id).toLowerCase());
@@ -209,7 +242,7 @@ async function cardsForMessages(messages, identityUserId) {
       const inRoom = members.get(String(message.room_id)) || new Set();
       if (inRoom.size !== 2 || !inRoom.has(String(invoice.business_user_id).toLowerCase())
         || !inRoom.has(String(invoice.recipient_user_id).toLowerCase())) continue;
-      const card = cardFromRow(invoice, identityUserId, { ...parties, refundable });
+      const card = cardFromRow(invoice, identityUserId, { ...parties, refundable, offerOn });
       if (card) out.set(message.id, card);
     }
   } catch (err) {
@@ -224,8 +257,10 @@ async function cardForViewer(invoiceId, identityIds) {
   if (!invoice) return null;
   const viewer = (identityIds || []).find((id) => same(id, invoice.recipient_user_id) || same(id, invoice.business_user_id));
   if (!viewer) return null;
-  const [parties, refundable] = await Promise.all([partiesFor([invoice]), refundablePayments([invoice])]);
-  return cardFromRow(invoice, viewer, { ...parties, refundable });
+  const [parties, refundable, offerOn] = await Promise.all([
+    partiesFor([invoice]), refundablePayments([invoice]), businessOfferFor(viewer, [invoice]),
+  ]);
+  return cardFromRow(invoice, viewer, { ...parties, refundable, offerOn });
 }
 
 /** The readable line old apps show, the same for both people. */
@@ -259,13 +294,22 @@ async function writeCard(invoice) {
     if (existing) return { roomId, messageId: existing.id };
     const { people, accounts } = await partiesFor([invoice]);
     const sender = partyOf(senderId, people, accounts);
+    // The card's id comes from the invoice's, so two writes at once (a double tap, a retry that overlaps) make one card:
+    // the second finds the id taken. The look-up above still comes first: cards sent before this have ids of their own.
+    const id = require('./businessMoney/invoicePayments').uuidFrom(`money-card:${String(invoice.id).toLowerCase()}`);
     const { data: message, error } = await supabaseAdmin.from('ChatMessage').insert({
+      id,
       room_id: roomId,
       user_id: senderId,
       type: 'system',
       message: readableLine(invoice, sender.name),
       metadata: { kind: CARD_KIND, invoice_id: invoice.id, v: 1 },
     }).select('id').single();
+    if (error?.code === '23505') {
+      const { data: first, error: firstError } = await supabaseAdmin.from('ChatMessage').select('id, room_id').eq('id', id).maybeSingle();
+      if (firstError || !first) throw firstError || error;
+      return { roomId: first.room_id, messageId: first.id };
+    }
     if (error) throw error;
     // The conversation moves up both people's lists.
     await supabaseAdmin.from('ChatRoom').update({ updated_at: new Date().toISOString() }).eq('id', roomId)
@@ -279,12 +323,14 @@ async function writeCard(invoice) {
 
 /**
  * How many requests the person owes now: invoices and people's requests sent to them, unpaid, not cancelled or
- * declined. A plan's check, a counter payment and a person's Pay are never owed here. Throws on a read error.
+ * declined. A plan's check, a counter payment, a person's Pay and a quote's deposit are never owed here. Throws on a
+ * read error.
  */
 async function toPayCount(userId) {
   const { count, error } = await supabaseAdmin.from('BusinessInvoice').select('id', { count: 'exact', head: true })
     .eq('recipient_user_id', userId).in('status', [...UNPAID]).is('plan_post_id', null)
-    .or('way_in.is.null,way_in.in.(invoice,pay_link,person_request)');
+    .or('way_in.is.null,way_in.in.(invoice,pay_link,person_request)')
+    .or('quote_part.is.null,quote_part.neq.deposit');
   if (error) throw error;
   return count || 0;
 }

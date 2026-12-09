@@ -12,7 +12,9 @@ import SwiftUI
 
 struct CancelBookingSheet: View {
     let eventRecap: String
-    let policySentence: String
+    /// What cancelling gives back, where something was paid.
+    let refund: String?
+    let policySentence: String?
     let isCancelling: Bool
     let onConfirm: (String?) -> Void
     let onKeep: () -> Void
@@ -21,12 +23,14 @@ struct CancelBookingSheet: View {
 
     init(
         eventRecap: String,
-        policySentence: String,
+        refund: String? = nil,
+        policySentence: String?,
         isCancelling: Bool,
         onConfirm: @escaping (String?) -> Void,
         onKeep: @escaping () -> Void
     ) {
         self.eventRecap = eventRecap
+        self.refund = refund
         self.policySentence = policySentence
         self.isCancelling = isCancelling
         self.onConfirm = onConfirm
@@ -34,12 +38,15 @@ struct CancelBookingSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: Spacing.s4) {
-            Capsule()
-                .fill(Theme.Color.appBorderStrong)
-                .frame(width: 36, height: 4)
-                .padding(.top, Spacing.s2)
+        ScrollView {
+            form
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Theme.Color.appBg)
+    }
 
+    private var form: some View {
+        VStack(spacing: Spacing.s4) {
             VStack(spacing: Spacing.s3) {
                 Icon(.xCircle, size: 30, strokeWidth: 1.9, color: Theme.Color.error)
                     .frame(width: 64, height: 64)
@@ -53,6 +60,15 @@ struct CancelBookingSheet: View {
                         .font(.system(size: 12.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .multilineTextAlignment(.center)
+                    if let refund {
+                        Text(refund)
+                            .scaledFont(15, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, Spacing.s1)
+                            .accessibilityIdentifier("scheduling.inviteeManageBooking.refund")
+                    }
                 }
             }
 
@@ -68,19 +84,22 @@ struct CancelBookingSheet: View {
                     .padding(.vertical, 11)
                     .frame(minHeight: 64, alignment: .topLeading)
                     .typesInFieldOnTap()
-                    .background(Theme.Color.appSurface)
+                    .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                             .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                     )
             }
 
-            HStack(alignment: .top, spacing: Spacing.s2) {
-                Icon(.info, size: 13, color: Theme.Color.appTextMuted)
-                Text(policySentence)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                Spacer(minLength: Spacing.s0)
+            if let policySentence {
+                HStack(alignment: .top, spacing: Spacing.s2) {
+                    Icon(.info, size: 13, color: Theme.Color.appTextMuted)
+                    Text(policySentence)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: Spacing.s0)
+                }
             }
 
             VStack(spacing: Spacing.s2) {
@@ -116,13 +135,11 @@ struct CancelBookingSheet: View {
                 .buttonStyle(.plain)
                 .disabled(isCancelling)
             }
-
-            Spacer(minLength: Spacing.s0)
         }
         .padding(.horizontal, Spacing.s4)
+        .padding(.top, Spacing.s5)
         .padding(.bottom, Spacing.s4)
         .frame(maxWidth: .infinity)
-        .background(Theme.Color.appBg)
     }
 }
 

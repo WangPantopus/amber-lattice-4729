@@ -505,8 +505,21 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       }
 
       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false });
-      // The new Pulse opens the list the post is in and says where it went.
-      notifyFeedPostCreated({ lists: pulseListOf(newPost) });
+      // The new Pulse opens the list the post is in, brings its pin into view and says where it went.
+      const createdWithCoords = newPost as typeof newPost & { effective_latitude?: number | null; effective_longitude?: number | null };
+      const postLat =
+        typeof createdWithCoords.effective_latitude === 'number'
+          ? createdWithCoords.effective_latitude
+          : typeof newPost.latitude === 'number'
+            ? newPost.latitude
+            : null;
+      const postLng =
+        typeof createdWithCoords.effective_longitude === 'number'
+          ? createdWithCoords.effective_longitude
+          : typeof newPost.longitude === 'number'
+            ? newPost.longitude
+            : null;
+      notifyFeedPostCreated({ lists: pulseListOf(newPost), postId: newPost.id, latitude: postLat, longitude: postLng });
       if (withoutLayers) toast.success('Posted. The stamp, poll and dots were left off: the new Pulse isn’t on for you right now.');
       else toast.success('Posted!');
       return true;

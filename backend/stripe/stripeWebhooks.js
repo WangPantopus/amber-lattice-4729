@@ -767,6 +767,8 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
         await require('../services/businessMoney/invoicePayments').finalize(recorded.metadata.invoice_id, { paymentId: recorded.id, source: 'webhook' });
       } else if (recorded?.metadata?.kind === 'package') {
         await require('../services/scheduling/packageService').onCaptured(recorded);
+      } else if (isBusinessBooking(recorded)) {
+        await settleBusinessBooking(recorded);
       } else if (recorded?.payment_type === 'plan_payment') {
         await require('../services/plans/planPaid').onPaymentAuthorized(recorded);
       }
@@ -833,23 +835,11 @@ async function handlePaymentIntentFailed(paymentIntent, req) {
   if (!payment) return;
   if (await reconcileLegacyAuthorization(payment, req)) return;
 
-  // An invoice is paid at a card form: the decline shows there, and the same payment goes on when the payer tries
-  // another card (the PaymentIntent stays open). charge.failed has already marked it authorization_failed by the time
-  // this event arrives, so the generic branch below would cancel it, and the next card would be charged against a
-  // canceled payment. Keep it recoverable; no notice, the payer is looking at the error.
-  if (isInvoicePayment(payment)
-    && [PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.READY_TO_AUTHORIZE, PAYMENT_STATES.AUTHORIZATION_FAILED].includes(payment.payment_status)) {
-    const failureFields = {
+  if (takesAnotherCard(payment)) {
+    await recordDeclinedCard(payment, {
       failure_code: paymentIntent.last_payment_error?.code,
       failure_message: paymentIntent.last_payment_error?.message,
-    };
-    if (payment.payment_status === PAYMENT_STATES.AUTHORIZATION_FAILED) {
-      assertSupabaseOk(await supabaseAdmin.from('Payment')
-        .update({ ...failureFields, updated_at: new Date().toISOString() })
-        .eq('id', payment.id), 'Invoice payment failure record failed', { paymentId: payment.id });
-    } else {
-      await transitionPaymentStatus(payment.id, PAYMENT_STATES.AUTHORIZATION_FAILED, failureFields);
-    }
+    });
     return;
   }
 
@@ -1006,6 +996,46 @@ async function handlePaymentIntentRequiresAction(paymentIntent, req) {
   }
 }
 
+/** A payment for a business's booking (services/scheduling/schedulingPaymentsService.js). */
+function isBusinessBooking(payment) {
+  return payment?.payment_type === 'booking_payment' && Boolean(payment.metadata?.business_user_id);
+}
+
+/** A business's invoice or booking is paid at a card form: after a declined card, the next one goes on the same PaymentIntent. */
+function takesAnotherCard(payment) {
+  return isInvoicePayment(payment) || isBusinessBooking(payment);
+}
+
+/**
+ * A card was declined on such a payment, which stays open for the next one; no notice, the payer is looking at the error.
+ * Stripe sends charge.failed and payment_intent.payment_failed, in either order and sometimes late: one that comes after
+ * another card worked, or after the payment was let go, changes nothing.
+ */
+async function recordDeclinedCard(payment, failureFields) {
+  const untried = [PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.READY_TO_AUTHORIZE];
+  if (untried.includes(payment.payment_status)) {
+    try {
+      await transitionPaymentStatus(payment.id, PAYMENT_STATES.AUTHORIZATION_FAILED, failureFields);
+    } catch (err) {
+      // The other event may have been first.
+      const now = await findPaymentByField('id', payment.id);
+      if (untried.includes(now?.payment_status)) throw err;
+    }
+  } else if (payment.payment_status === PAYMENT_STATES.AUTHORIZATION_FAILED) {
+    assertSupabaseOk(await supabaseAdmin.from('Payment').update({ ...failureFields, updated_at: new Date().toISOString() })
+      .eq('id', payment.id).eq('payment_status', PAYMENT_STATES.AUTHORIZATION_FAILED), 'Declined card record failed', { paymentId: payment.id });
+  }
+}
+
+/** Charges and confirms the booking a payment is for. While someone else is mid-capture it throws, and the event comes back. */
+async function settleBusinessBooking(payment) {
+  const bookingId = payment.booking_id || payment.metadata?.booking_id;
+  const settled = await require('../services/scheduling/bookingService').settlePaidBooking(bookingId);
+  if (settled && !settled.paid && settled.booking.status === 'pending') {
+    throw Object.assign(new Error('Booking payment capture still in progress'), { statusCode: 503 });
+  }
+}
+
 /**
  * payment_intent.amount_capturable_updated (Phase 6c)
  *
@@ -1043,6 +1073,12 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
     return;
   }
 
+  // A business's booking (Wave C): the guest approved their card, so it is charged and confirmed at once, or, when the
+  // business approves each one, held and the business told. A person's or a home's booking waits for its host, below.
+  if (isBusinessBooking(payment)) {
+    await settleBusinessBooking(payment);
+    return;
+  }
 
   // A gift to a Support Train's gift fund is taken as soon as its hold is placed: nothing else captures it, and the
   // gift is recorded only when the payment company says the money moved (handlePaymentIntentSucceeded), so a hold left
@@ -1175,10 +1211,8 @@ async function handleChargeFailed(charge) {
     PAYMENT_STATES.DISPUTED,
   ];
 
-  if (isInvoicePayment(payment) && payment.payment_status === PAYMENT_STATES.AUTHORIZATION_FAILED) {
-    // A second declined card on the same invoice payment: it stays recoverable, only the reason is recorded.
-    assertSupabaseOk(await supabaseAdmin.from('Payment').update({ ...failureFields, updated_at: nowIso })
-      .eq('id', payment.id), 'Invoice payment failure record failed', { paymentId: payment.id });
+  if (takesAnotherCard(payment)) {
+    await recordDeclinedCard(payment, failureFields);
     return;
   }
 
@@ -1242,13 +1276,18 @@ async function handleChargeRefunded(charge) {
  * so nobody reads its notices.
  */
 async function payeeNoticeTarget(payment) {
-  const businessId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.business_user_id : null;
+  const businessId = payment.metadata?.type === 'invoice_payment' || isBusinessBooking(payment) ? payment.metadata.business_user_id : null;
   // A person paid by a person (money loop) reads their own notices, in their wallet.
   const personWay = ['person_request', 'person_pay'].includes(payment.metadata?.way_in);
   if (!businessId || payment.payee_id !== businessId || personWay) return { userId: payment.payee_id, walletLink: undefined };
   const { getBusinessPrimaryOwnerId } = require('../utils/businessPermissions');
   const ownerId = await getBusinessPrimaryOwnerId(businessId).catch(() => null);
   return { userId: ownerId || payment.payee_id, walletLink: `/app/businesses/${businessId}/dashboard?tab=payments` };
+}
+
+/** The booking a payment is for, or null. Like an invoice's, its dispute notices have no gig to name or open. */
+function bookingIdOf(payment) {
+  return payment.payment_type === 'booking_payment' ? payment.booking_id || payment.metadata?.booking_id || null : null;
 }
 
 async function handleDisputeCreated(dispute) {
@@ -1354,6 +1393,7 @@ async function handleDisputeCreated(dispute) {
 
   // An invoice payment has no gig, so its notices name the invoice.
   const invoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
+  const bookingId = bookingIdOf(payment);
 
   // Notify requester (payer)
   notifyDisputeCreated({
@@ -1362,6 +1402,7 @@ async function handleDisputeCreated(dispute) {
     gigTitle,
     role: 'requester',
     invoiceId,
+    bookingId,
   });
 
   // Notify provider (payee)
@@ -1372,6 +1413,7 @@ async function handleDisputeCreated(dispute) {
     gigTitle,
     role: 'provider',
     invoiceId,
+    bookingId,
     walletLink: payeeTarget.walletLink,
   });
 
@@ -1406,18 +1448,19 @@ async function handleDisputeCreated(dispute) {
         })
         .eq('id', payment.id);
 
-      // Notify the payer so a human is aware. An invoice payment has no gig: like the other dispute
-      // notices, this one names and opens the invoice (it opened /gigs/null).
+      // Notify the payer so a human is aware. An invoice or booking payment has no gig: like the other
+      // dispute notices, this one names and opens the invoice or the booking (it opened /gigs/null).
       await createNotification({
         userId: payment.payer_id,
         type: 'dispute_evidence_failed',
         title: 'Action may be needed on your dispute',
-        body: `A dispute was filed on your payment for ${invoiceId ? 'an invoice' : `"${gigTitle}"`}. Our team has been alerted, but you may want to check your email for any communication from your bank.`,
+        body: `A dispute was filed on your payment for ${invoiceId ? 'an invoice' : bookingId ? 'a booking' : `"${gigTitle}"`}. Our team has been alerted, but you may want to check your email for any communication from your bank.`,
         icon: '⚠️',
-        link: invoiceId ? `/app/invoice/${invoiceId}` : `/gigs/${payment.gig_id}`,
-        metadata: invoiceId
-          ? { payment_id: payment.id, dispute_id: dispute.id, invoice_id: invoiceId }
-          : { payment_id: payment.id, dispute_id: dispute.id, gig_id: payment.gig_id },
+        link: invoiceId ? `/app/invoice/${invoiceId}` : bookingId ? '/app/scheduling/my-bookings' : `/gigs/${payment.gig_id}`,
+        metadata: {
+          payment_id: payment.id, dispute_id: dispute.id,
+          ...(invoiceId ? { invoice_id: invoiceId } : bookingId ? { booking_id: bookingId } : { gig_id: payment.gig_id }),
+        },
       });
     } catch (fallbackErr) {
       logger.error('Failed to record dispute evidence fallback', {
@@ -1533,9 +1576,9 @@ async function handleDisputeClosed(dispute) {
 
     // Notify both parties — dispute won
     const wonInvoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
-    notifyDisputeResolved({ userId: payment.payer_id, gigId: payment.gig_id, gigTitle, won: false, invoiceId: wonInvoiceId });
+    notifyDisputeResolved({ userId: payment.payer_id, gigId: payment.gig_id, gigTitle, won: false, invoiceId: wonInvoiceId, bookingId: bookingIdOf(payment) });
     const wonPayeeTarget = await payeeNoticeTarget(payment);
-    notifyDisputeResolved({ userId: wonPayeeTarget.userId, gigId: payment.gig_id, gigTitle, won: true, invoiceId: wonInvoiceId, isProvider: true, walletLink: wonPayeeTarget.walletLink });
+    notifyDisputeResolved({ userId: wonPayeeTarget.userId, gigId: payment.gig_id, gigTitle, won: true, invoiceId: wonInvoiceId, bookingId: bookingIdOf(payment), isProvider: true, walletLink: wonPayeeTarget.walletLink });
 
   } else if (status === 'lost') {
     logger.error('Dispute LOST — funds are gone', {
@@ -1608,9 +1651,9 @@ async function handleDisputeClosed(dispute) {
 
     // Notify both parties — dispute lost
     const lostInvoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
-    notifyDisputeResolved({ userId: payment.payer_id, gigId: payment.gig_id, gigTitle, won: true, invoiceId: lostInvoiceId });
+    notifyDisputeResolved({ userId: payment.payer_id, gigId: payment.gig_id, gigTitle, won: true, invoiceId: lostInvoiceId, bookingId: bookingIdOf(payment) });
     const lostPayeeTarget = await payeeNoticeTarget(payment);
-    notifyDisputeResolved({ userId: lostPayeeTarget.userId, gigId: payment.gig_id, gigTitle, won: false, invoiceId: lostInvoiceId, isProvider: true, owedCents, collectedCents, walletLink: lostPayeeTarget.walletLink });
+    notifyDisputeResolved({ userId: lostPayeeTarget.userId, gigId: payment.gig_id, gigTitle, won: false, invoiceId: lostInvoiceId, bookingId: bookingIdOf(payment), isProvider: true, owedCents, collectedCents, walletLink: lostPayeeTarget.walletLink });
 
   } else {
     // warning_closed or other status

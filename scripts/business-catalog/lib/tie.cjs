@@ -134,6 +134,8 @@ function tieReason(kind, first, second) {
   if (kind === 'p') {
     const apart = metres(a, b);
     if (apart != null && apart > NEAR_M) return null;
+    // Registry rows carry no coordinates: require the same state so a shared 1-800 number never ties across states.
+    if (apart == null && (!a.state || !b.state || a.state !== b.state)) return null;
     return mayAgree(a, b) && namesAgree(a.name, b.name) ? 'phone+name' : null;
   }
   // An address group shares the whole street key (see compareBlock).
@@ -227,11 +229,17 @@ async function foldBlocks({ blocksFile, linksFile, outFile }) {
   if (linksFile && fs.existsSync(linksFile)) {
     for await (const line of lines(fs.createReadStream(linksFile))) {
       if (!line) continue;
-      const { a, b } = JSON.parse(line);
+      const link = JSON.parse(line);
+      const { a, b } = link;
+      const reason = link.reason || 'atp_record';
+      if (link.check_name) {
+        const [na, nb] = a < b ? [link.a_name, link.b_name] : [link.b_name, link.a_name];
+        if (!namesAgree(na, nb)) continue;
+      }
       if (groups.join(a, b)) {
-        counts.atp_record += 1;
-        if (!reasons.has(a)) reasons.set(a, 'atp_record');
-        if (!reasons.has(b)) reasons.set(b, 'atp_record');
+        counts[reason] = (counts[reason] || 0) + 1;
+        if (!reasons.has(a)) reasons.set(a, reason);
+        if (!reasons.has(b)) reasons.set(b, reason);
       }
     }
   }
@@ -270,10 +278,13 @@ async function foldBlocks({ blocksFile, linksFile, outFile }) {
 /** The rule as this build applied it, written into report.json for the person who reads the ties. */
 const RULE = {
   tied: 'the names read as the same (businessTieRule.namesAgree) AND (the same phone OR the same street and ZIP)',
-  also_tied: ['an Overture row naming the same AllThePlaces record', 'the same brand (Wikidata id) at the same street and ZIP'],
+  also_tied: [
+    'an Overture row naming the same AllThePlaces record',
+    'the same brand (Wikidata id) at the same street and ZIP',
+    'two registry records carrying the exact same NPI or USDOT, or the exact same EIN or UBI when names agree',
+  ],
   phone_tie_max_m: NEAR_M,
-  phone_guard: 'a phone tie also needs the two points within 1 km when both have one: a chain\'s stores share one '
-    + 'central number but are different locations',
+  phone_guard: 'a phone tie needs the two points within 1 km when both have one, or the same state when either lacks coordinates',
   never: 'a name alone never ties; nothing is dropped',
   big_group_rows: MAX_GROUP,
 };

@@ -469,7 +469,6 @@ struct ReinventedPostedNote: ViewModifier {
                     }
                     return
                 }
-                map.reread()
                 Task { note = await pulse.showPosted(created) }
             }
             .overlay(alignment: .bottom) {

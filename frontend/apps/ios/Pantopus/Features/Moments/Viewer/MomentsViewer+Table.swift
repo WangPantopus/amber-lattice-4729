@@ -212,12 +212,12 @@ extension MomentsViewer {
             .environment(\.colorScheme, .light)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(model.isMine ? "Your Moment" : author?.name ?? "")
+                    Text(author?.kind == .business ? author?.name ?? "" : (model.isMine ? "Your Moment" : author?.name ?? ""))
                         .font(.system(size: 17, weight: .semibold))
                         .lineLimit(1)
-                    if author?.verified == true, !model.isMine {
+                    if author?.verified == true, !model.isMine || author?.kind == .business {
                         MomentVerifiedCheck(size: 15, border: 0)
-                            .accessibilityLabel("Verified resident")
+                            .accessibilityLabel(author?.kind == .business ? "Verified business" : "Verified resident")
                             .accessibilityHidden(false)
                     }
                 }

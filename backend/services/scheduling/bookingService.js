@@ -9,11 +9,14 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('util');
 const availabilityService = require('./availabilityService');
 const notify = require('./bookingNotifyService');
 const payments = require('./schedulingPaymentsService');
 const packages = require('./packageService');
-const { ownerColumns, generateToken, normalizeEmail } = require('./schedulingShared');
+const bookingMoney = require('./bookingMoney');
+const { whereOf } = require('./bookingPlace');
+const { ownerColumns, generateToken, hashToken, normalizeEmail, schedulingOn } = require('./schedulingShared');
 
 const MIN_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MIN_MS;
@@ -39,10 +42,17 @@ function buildPolicySnapshot(et) {
     deposit_cents: et.deposit_cents,
     deposit_refundable: et.deposit_refundable,
     no_show_fee_cents: et.no_show_fee_cents,
-    price_cents: et.price_cents,
+    // What booking it charges. A business's service paid for after the visit charges nothing; its price is total_cents.
+    price_cents: et.pay_when === 'visit' ? 0 : et.price_cents,
     currency: et.currency,
+    ...(et.owner_type === 'business' ? {
+      total_cents: et.price_cents, requires_approval: et.requires_approval === true, allow_invitee_cancel: et.allow_invitee_cancel !== false,
+    } : {}),
   };
 }
+
+/** True when a booking's guest may cancel it: as it was when they booked a business's, whatever the service says now. */
+const guestMayCancel = (booking, eventType) => (booking.policy_snapshot?.allow_invitee_cancel ?? eventType?.allow_invitee_cancel) !== false;
 
 async function getEventTypeById(id) {
   const { data } = await supabaseAdmin.from('EventType').select('*').eq('id', id).maybeSingle();
@@ -55,22 +65,45 @@ async function getPageById(id) {
   return data || null;
 }
 
-/** Load a booking plus its event type + page (for notifications / policy). */
-async function getBookingContext(bookingId) {
-  const { data: booking } = await supabaseAdmin.from('Booking').select('*').eq('id', bookingId).maybeSingle();
+/**
+ * The event type to look for a booking's new time with: a business's visit keeps its own length, which a quote set or
+ * the service has changed since.
+ */
+function eventTypeFor(booking, eventType) {
+  if (!eventType || booking.owner_type !== 'business') return eventType;
+  const minutes = Math.round((Date.parse(booking.end_at) - Date.parse(booking.start_at)) / MIN_MS);
+  return { ...eventType, default_duration: minutes, durations: [minutes] };
+}
+
+/**
+ * Load a booking plus its event type + page (for notifications / policy).
+ * @param {{ strict?: boolean }} [options]  strict: throws when it can't be read, where null would say there is none
+ */
+async function getBookingContext(bookingId, { strict = false } = {}) {
+  const { data: booking, error } = await supabaseAdmin.from('Booking').select('*').eq('id', bookingId).maybeSingle();
+  if (error && strict) throw error;
   if (!booking) return null;
   const [eventType, page] = await Promise.all([getEventTypeById(booking.event_type_id), getPageById(booking.page_id)]);
   return { booking, eventType, page };
 }
 
 /**
- * Who may legitimately host this booking: the owner themselves (personal pages, and the
- * owning user of a home/business page) plus the event type's active assignees — the same set
- * the availability engine draws from in `resolveMembers`.
+ * Who may legitimately host this booking. Personal and home: the owner themselves, plus the event type's active
+ * assignees. A business: anyone on its team, never the business itself (a booking's host is whose time it takes).
  * @returns {Promise<Set<string>>}
  */
 async function eligibleHostIds(booking, eventType) {
   const ids = new Set();
+  if (booking.owner_type === 'business') {
+    const { data: team, error } = await supabaseAdmin
+      .from('BusinessTeam')
+      .select('user_id')
+      .eq('business_user_id', booking.owner_id)
+      .eq('is_active', true);
+    if (error) throw error;
+    for (const m of team || []) ids.add(m.user_id);
+    return ids;
+  }
   if (booking.owner_user_id) ids.add(booking.owner_user_id);
   if (booking.owner_type === 'user' && booking.owner_id) ids.add(booking.owner_id);
   if (eventType && eventType.id) {
@@ -82,6 +115,24 @@ async function eligibleHostIds(booking, eventType) {
     for (const a of assignees || []) if (a.subject_id) ids.add(a.subject_id);
   }
   return ids;
+}
+
+/**
+ * True when a business's booking can be given to someone else: several people share the service, and another of them
+ * still does it; or whoever it is with is no longer on the team (they left, or it is an older one hosted by the business
+ * itself), and someone is.
+ */
+async function canReassign(booking, eventType) {
+  try {
+    if (eventType?.assignment_mode === 'round_robin') {
+      return (await availabilityService.businessHosts(booking.owner_id, eventType)).some((id) => id !== booking.host_user_id);
+    }
+    const team = await eligibleHostIds(booking, eventType);
+    return team.size > 0 && !team.has(booking.host_user_id);
+  } catch (err) {
+    logger.warn('[bookingService] unread who else could take a booking', { bookingId: booking.id, error: err.message });
+    return false;
+  }
 }
 
 /** Fair round-robin pick among eligible hosts: lowest assigned_count, then highest priority, then oldest last_assigned_at. */
@@ -193,7 +244,119 @@ async function assertBookingLimits(eventType, startMs, invitee = {}, recurrenceG
   }
 }
 
-async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null }) {
+const CANT_MOVE = "You can't move this booking. You can still cancel it.";
+
+/**
+ * A block, either way, stops a business and a person booking with each other, or writing about it, as it stops their
+ * quotes, and it never says why. Cancelling always works. Personal and Home bookings are as they were.
+ * @param {{ owner_type: string, owner_id: string }} owned  an event type or a booking
+ * @param {string|null} personId  the customer, when they are known
+ * @param {string} words          what the one asking reads
+ * @param {string|null} [actorId] the teammate asking, whose own blocks count too
+ */
+async function assertNoBlock(owned, personId, words, actorId = null) {
+  if (owned.owner_type !== 'business' || !personId || !schedulingOn()) return;
+  const { isBlocked } = require('../blockService');
+  let blocks;
+  try {
+    blocks = await Promise.all([isBlocked(personId, owned.owner_id), actorId ? isBlocked(personId, actorId) : false]);
+  } catch (_) {
+    throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+  }
+  if (blocks.some(Boolean)) throw new BookingError(words, 422, 'UNABLE_TO_BOOK');
+}
+
+/** The customer, signed in, may book this. */
+const assertMayBook = (eventType, user) => assertNoBlock(eventType, user?.id, "You can't book with this business.");
+
+// How many of a business's earlier bookings under one email are read for the accounts that made them.
+const EARLIER_BOOKINGS = 50;
+
+/**
+ * The business's team may book this person in. A block counts for an account the business has already had a booking
+ * with under the email they typed. An email by itself never finds an account: refusing one the business has never
+ * dealt with would tell it that the address is on Pantopus, and across a block from it.
+ */
+async function assertMayBookFor(eventType, email, actorId) {
+  if (eventType.owner_type !== 'business' || !email || !schedulingOn()) return;
+  const { data, error } = await supabaseAdmin.from('Booking').select('invitee_user_id')
+    .eq('owner_type', 'business').eq('owner_id', eventType.owner_id).eq('invitee_email', normalizeEmail(email))
+    .not('invitee_user_id', 'is', null).is('cohost_of_booking_id', null).order('start_at', { ascending: false }).limit(EARLIER_BOOKINGS);
+  if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+  for (const accountId of new Set((data || []).map((b) => b.invitee_user_id))) {
+    await assertNoBlock(eventType, accountId, "You can't book this person.", actorId);
+  }
+}
+
+/**
+ * Whose account a booking the business makes by hand is for: that of an earlier booking of its own which it is booking
+ * again, and only while the email is the one that had. One that had no email (a visit from a quote) goes by its name:
+ * with another name, or none, it is booked for somebody else. An email by itself never finds an account, which would
+ * tell a business who is on Pantopus.
+ * @returns {Promise<string|null>} null for someone with no account, or not known to have one
+ */
+async function accountToRebook(eventType, { fromBookingId, email, name, actorId }) {
+  if (!fromBookingId || eventType.owner_type !== 'business' || !schedulingOn()) return null;
+  const { data: earlier, error } = await supabaseAdmin.from('Booking').select('invitee_user_id, invitee_email, invitee_name')
+    .eq('id', fromBookingId).eq('owner_type', 'business').eq('owner_id', eventType.owner_id).maybeSingle();
+  if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+  if (!earlier) throw new BookingError("The booking you're booking again isn't this business's.", 404, 'BOOKING_NOT_FOUND');
+  if (normalizeEmail(earlier.invitee_email) !== normalizeEmail(email)) return null;
+  const words = (text) => String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!normalizeEmail(email) && (!words(name) || words(name) !== words(earlier.invitee_name))) return null;
+  await assertNoBlock(eventType, earlier.invitee_user_id, "You can't book this person.", actorId);
+  return earlier.invitee_user_id;
+}
+
+/** A manage link's row. It expires a generous window after the booking, so a leaked one can't manage it indefinitely (covers reasonable reschedules). */
+const manageTokenRow = (bookingId, hash, startMs) => ({
+  booking_id: bookingId, token_hash: hash, kind: 'manage', single_use: false,
+  expires_at: new Date(Math.max(startMs, Date.now()) + 90 * DAY_MS).toISOString(),
+});
+
+/** Is this booking the signed-in person's own: booked by their account, or by nobody's with their confirmed email. */
+async function isTheirs(booking, user) {
+  if (booking.invitee_user_id) return booking.invitee_user_id === user.id;
+  if (!user.email || normalizeEmail(booking.invitee_email) !== normalizeEmail(user.email)) return false;
+  return Boolean(await confirmedEmailOf(user));
+}
+
+/**
+ * The email this signed-in person has confirmed is theirs, lowercased; null when they have none, or haven't confirmed
+ * it. A booking made with no account is its guest's by this alone. Throws when the sign-in service can't be asked.
+ * @param {{ id: string, email?: string, emailConfirmed?: boolean|null }} user  the signed-in person (req.user)
+ */
+async function confirmedEmailOf(user) {
+  const email = normalizeEmail(user.email);
+  if (!email || user.emailConfirmed === false) return null;
+  if (user.emailConfirmed === true) return email;
+  // This sign-in doesn't say whether the email is confirmed.
+  const { data, error } = await supabaseAdmin.auth.admin.getUserById(user.id);
+  if (error) throw error;
+  return data?.user?.email_confirmed_at && normalizeEmail(data.user.email) === email ? email : null;
+}
+
+/**
+ * The manage link of someone's own booking, for opening it on any device they sign in on: a customer with an account is
+ * never emailed one. Worked out from the booking, the person and the server's own key (as holidayCards.cardLinkToken is),
+ * so asking again answers the same link and keeps one row; only its hash is stored.
+ * @param {{ id: string, email?: string, emailConfirmed?: boolean|null }} user  the signed-in person (req.user)
+ * @returns {Promise<string|null>} null when there is no such booking, or it isn't theirs
+ */
+async function manageTokenFor(bookingId, user) {
+  const { data: booking, error } = await supabaseAdmin.from('Booking').select('id, start_at, invitee_user_id, invitee_email').eq('id', bookingId).maybeSingle();
+  if (error && error.code !== '22P02') throw error;
+  if (!booking || !(await isTheirs(booking, user))) return null;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) throw new Error('No key to make a manage link with');
+  const token = crypto.createHmac('sha256', key).update(`pantopus:booking-manage:v1:${booking.id}:${user.id}`).digest('hex');
+  const { error: saveError } = await supabaseAdmin.from('BookingToken')
+    .upsert(manageTokenRow(booking.id, hashToken(token), Date.parse(booking.start_at)), { onConflict: 'token_hash' });
+  if (saveError) throw saveError;
+  return token;
+}
+
+async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
   const duration = durationMin || eventType.default_duration;
   if (!(eventType.durations || [eventType.default_duration]).includes(duration)) {
@@ -228,12 +391,15 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   await assertBookingLimits(eventType, startMs, invitee, recurrenceGroupId);
 
   // Resolve host + attendees by assignment mode.
+  // The host is the person whose time the booking takes, never the business: the overlap guard and everyone's busy
+  // times are keyed on it, so one person can't be booked twice at once across a business's services.
   const mode = eventType.assignment_mode || 'one_on_one';
+  const ownerHostId = eventType.owner_type === 'business' ? null : oc.owner_user_id;
   let hostUserId = null;
   let enforceExclusive = true;
   let attendees = [];
   if (mode === 'group') {
-    hostUserId = oc.owner_user_id || avail.eligibleHosts[0] || null;
+    hostUserId = ownerHostId || avail.eligibleHosts[0] || null;
     // Only opt out of the exclusion constraint when the slot genuinely holds more than one
     // seat. A group event left at the default seat_cap=1 would otherwise fall through BOTH
     // guards — the constraint skips enforce_exclusive=false rows, and the
@@ -241,7 +407,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     // constraint covers it — leaving concurrent bookings completely unguarded.
     enforceExclusive = Math.max(1, eventType.seat_cap || 1) <= 1;
   } else if (mode === 'collective') {
-    hostUserId = avail.eligibleHosts[0] || oc.owner_user_id || null;
+    hostUserId = avail.eligibleHosts[0] || ownerHostId || null;
     attendees = avail.eligibleHosts; // all required members
   } else if (mode === 'round_robin') {
     const eligible = requestedHostId && avail.eligibleHosts.includes(requestedHostId) ? [requestedHostId] : avail.eligibleHosts;
@@ -249,7 +415,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     if (!hostUserId) throw new BookingError('No host is available for that time.', 409, 'NO_HOST');
   } else {
     // one_on_one
-    hostUserId = oc.owner_user_id || avail.eligibleHosts[0] || null;
+    hostUserId = ownerHostId || avail.eligibleHosts[0] || null;
   }
 
   // Group seat-cap is enforced atomically by the booking_enforce_group_cap DB trigger
@@ -261,6 +427,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   const status = priced || eventType.requires_approval ? 'pending' : 'confirmed';
 
   const row = {
+    ...(id ? { id } : {}),
     event_type_id: eventType.id,
     ...oc,
     page_id: eventType.page_id,
@@ -274,7 +441,8 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     end_at: endIso,
     status,
     location_mode: eventType.location_mode,
-    location_detail: eventType.location_detail || null,
+    // Done at the customer's: their address, and never the place its owner wrote for the event type, which would read as theirs.
+    location_detail: (whereOf(eventType) === 'customer' ? address : address || eventType.location_detail) || null,
     intake_answers: intakeAnswers || {},
     policy_snapshot: buildPolicySnapshot(eventType),
     buffer_before_min: eventType.buffer_before_min || 0,
@@ -287,7 +455,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
 
   const { data: booking, error } = await supabaseAdmin.from('Booking').insert(row).select('*').single();
   if (error) {
-    if (isOverlapViolation(error)) {
+    if (isOverlapViolation(error) || (id && error.code === '23505')) {
       throw new BookingError('That time was just taken. Please pick another.', 409, 'SLOT_TAKEN');
     }
     if (/GROUP_SLOT_FULL/.test(error.message || '')) {
@@ -310,6 +478,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
       const { error: sibErr } = await supabaseAdmin.from('Booking').insert(
         coHosts.map((uid) => ({
           ...row,
+          ...(id ? { id: crypto.randomUUID() } : {}),
           host_user_id: uid,
           cohost_of_booking_id: booking.id,
           // Reservation shadows keep the meeting facts but no invitee identity/contact —
@@ -339,17 +508,9 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     if (attErr) logger.warn('[bookingService] attendee insert failed (booking still created)', { bookingId: booking.id, error: attErr.message });
   }
 
-  // Manage token for the invitee (raw token returned once). Expires a generous window after the
-  // booking so a leaked link can't manage the booking indefinitely (covers reasonable reschedules).
+  // Manage token for the invitee (raw token returned once).
   const { token, hash } = generateToken();
-  const tokenExpiresMs = Math.max(startMs, Date.now()) + 90 * 24 * 60 * 60 * 1000;
-  await supabaseAdmin.from('BookingToken').insert({
-    booking_id: booking.id,
-    token_hash: hash,
-    kind: 'manage',
-    single_use: false,
-    expires_at: new Date(tokenExpiresMs).toISOString(),
-  });
+  await supabaseAdmin.from('BookingToken').insert(manageTokenRow(booking.id, hash, startMs));
 
   // Payment (priced only). Roll back the booking on any failure so a doomed booking never leaves
   // a phantom hold on the slot.
@@ -371,18 +532,203 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     booking.payment_id = pay.paymentId;
   }
 
-  // A business now knows its guest as a customer (Wave A: feature 'booking'); never fails the booking.
-  void recordBookingContact(booking);
-
-  await notify.notifyBookingEvent({
-    booking,
-    eventType,
-    page,
-    kind: status === 'pending' ? 'request' : 'confirmed',
-    manageToken: token,
-  });
+  // A business hears of a paid booking once it is paid for (settlePaidBooking), not when its checkout opens: until then
+  // its guest isn't its customer either (chargeAndConfirm records them), or a checkout nobody finished would leave one.
+  if (!(priced && eventType.owner_type === 'business')) {
+    // A business now knows its guest as a customer (Wave A: feature 'booking'); never fails the booking.
+    void recordBookingContact(booking);
+    await notify.notifyBookingEvent({
+      booking,
+      eventType,
+      page,
+      kind: status === 'pending' ? 'request' : 'confirmed',
+      manageToken: token,
+    });
+  }
 
   return { booking, manageToken: token, clientSecret };
+}
+
+// How many times one person can book the same service at the same time again, after each was cancelled.
+const MAX_SAME = 20;
+const OPEN = ['pending', 'confirmed'];
+// A first tap that is still starting its payment is waited for, this long; one this old never will.
+const STARTING_MS = 5000;
+const NEVER_STARTED_MS = 60 * 1000;
+const stillBooking = () => new BookingError("We're still booking this. Please try again in a moment.", 409, 'BOOKING_IN_PROGRESS');
+
+/**
+ * Books a business's service once, for a customer who is signed in: their second tap, or a try after an answer that was
+ * lost, is answered with the booking they made and not "that time was just taken". Anyone else's is createBooking.
+ * @param {Object} args  as createBooking
+ * @param {Object|null} user  the signed-in person (req.user)
+ * @returns {Promise<{ booking, manageToken, clientSecret, again?: true }>}
+ */
+async function bookOnce(args, user) {
+  const { eventType, invitee } = args;
+  const startMs = Date.parse(args.startIso);
+  if (eventType?.owner_type !== 'business' || !schedulingOn() || !invitee?.user_id || invitee.user_id !== user?.id || !Number.isFinite(startMs)) {
+    return createBooking(args);
+  }
+  const made = await alreadyBooked(eventType, startMs, user, () => args);
+  if (made) return made;
+  try {
+    return await createBooking({ ...args, id: await freeBookingId(eventType, startMs, user) });
+  } catch (err) {
+    // What is in the way may be this same booking, made by the other of two taps.
+    const meanwhile = err.statusCode === 409 ? await alreadyBooked(eventType, startMs, user, () => args) : null;
+    if (!meanwhile) throw err;
+    return meanwhile;
+  }
+}
+
+/** The id a booking of this person's, of this service at this time, is made with: two at once can't both be. */
+async function freeBookingId(eventType, startMs, user) {
+  const { uuidFrom } = require('../businessMoney/invoicePayments');
+  const ids = Array.from({ length: MAX_SAME }, (_, n) => uuidFrom(`booking:${eventType.id}:${user.id}:${startMs}:${n}`));
+  const { data, error } = await supabaseAdmin.from('Booking').select('id').in('id', ids);
+  if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+  const used = new Set(data.map((b) => b.id));
+  return ids.find((next) => !used.has(next)) || null;
+}
+
+/** A booking with no payment left to make or give back is let go, quietly. */
+async function giveBackTime(booking, reason) {
+  const closed = await transitionBooking(booking.id, ['pending'], { status: 'cancelled', cancel_reason: reason, ics_sequence: (booking.ics_sequence || 0) + 1 });
+  if (closed) await syncCohostSiblings(booking.id, { status: 'cancelled' });
+}
+
+/** True for a booking that takes a payment which was never begun. */
+const isUnstarted = (b) => b.status === 'pending' && !b.payment_id && !b.package_credit_id && b.policy_snapshot?.price_cents > 0;
+
+/**
+ * Where a business's booking that waits to be paid for stands. Stripe says first whether it was paid.
+ * @returns {Promise<{ booking: Object, paid?: boolean, clientSecret?: string, closed?: boolean }>} clientSecret: the way to
+ *   pay it; closed: its time was let go. Throws BOOKING_IN_PROGRESS while it is being made, or paid.
+ */
+async function payingFor(booking) {
+  if (isUnstarted(booking)) {
+    if (Date.now() - Date.parse(booking.created_at) < NEVER_STARTED_MS) throw stillBooking();
+    await giveBackTime(booking, 'Payment was not started.');
+    return { booking, closed: true };
+  }
+  const settled = await settlePaidBooking(booking.id);
+  const now = settled?.booking || booking;
+  if (!OPEN.includes(now.status)) return { booking: now, closed: true };
+  if (now.status !== 'pending' || settled?.paid) return { booking: now, paid: true };
+  const pay = await payments.wayToPay(now.payment_id);
+  if (pay.closed) {
+    await giveBackTime(now, 'Payment was not completed in time.');
+    return { booking: now, closed: true };
+  }
+  if (!pay.clientSecret) throw stillBooking();
+  return { booking: now, clientSecret: pay.clientSecret };
+}
+
+/**
+ * "Finish paying": the way to pay for a business's booking its customer left unpaid, for that customer, signed in. Throws
+ * BookingErrors; anything else is a payment that couldn't be checked.
+ * @returns {Promise<{ booking: Object, paid: boolean, clientSecret: string|null }>} paid: it was already, or the card is held
+ */
+async function finishPaying(booking, user) {
+  if (!user || booking.invitee_user_id !== user.id) throw new BookingError('Sign in with the account you booked with to pay.', 403, 'NOT_YOUR_BOOKING');
+  const letGo = () => new BookingError("This time wasn't paid for, so it was let go. You can book again.", 409, 'BOOKING_CLOSED');
+  if (['cancelled', 'declined'].includes(booking.status)) throw new BookingError('This booking was cancelled.', 409, 'BOOKING_CLOSED');
+  if (booking.owner_type !== 'business' || !(booking.payment_id || isUnstarted(booking))) {
+    throw new BookingError("There's nothing to pay for this booking.", 409, 'NOTHING_TO_PAY');
+  }
+  if (booking.status !== 'pending') return { booking, paid: true, clientSecret: null };
+  await assertMayBook(booking, user);
+  const pay = await payingFor(booking);
+  if (pay.closed) throw letGo();
+  if (pay.clientSecret && Date.now() >= bookingMoney.payUntilMs(pay.booking)) {
+    try {
+      await letGoUnpaid(pay.booking.id);
+    } catch (err) {
+      throw err.code === 'BAD_STATE' ? stillBooking() : err; // paid, or let go, this moment
+    }
+    throw letGo();
+  }
+  return { booking: pay.booking, paid: !pay.clientSecret, clientSecret: pay.clientSecret || null };
+}
+
+/**
+ * A booking nobody has paid for yet, with the details its customer has just sent: they may have gone back from paying to
+ * correct them. Checked as createBooking checks them; the same ones change nothing. Throws when they can't be saved.
+ * @param {Object} details  as createBooking's: { durationMin, invitee, intakeAnswers, address }
+ */
+async function withDetails(booking, eventType, { durationMin, invitee, intakeAnswers, address }) {
+  const minutes = durationMin || eventType.default_duration;
+  if (!(eventType.durations || [eventType.default_duration]).includes(minutes)) throw new BookingError('Unsupported duration.', 400, 'BAD_DURATION');
+  const endMs = Date.parse(booking.start_at) + minutes * MIN_MS;
+  const moved = endMs !== Date.parse(booking.end_at);
+  const asked = {
+    invitee_name: invitee.name || null, invitee_phone: invitee.phone || null, invitee_timezone: invitee.timezone || null, intake_answers: intakeAnswers || {},
+    ...(address ? { location_detail: address } : {}),
+  };
+  const patch = Object.fromEntries(Object.entries(asked).filter(([field, value]) => !isDeepStrictEqual(value, booking[field])));
+  if (moved) {
+    const endIso = new Date(endMs).toISOString();
+    const avail = await availabilityService.isSlotAvailable({
+      ownerType: booking.owner_type, ownerId: booking.owner_id, eventType, startIso: booking.start_at, endIso, hostUserId: booking.host_user_id,
+      viewerTimezone: invitee.timezone, excludeBookingId: booking.id,
+    });
+    if (!avail.available) throw new BookingError('That time is no longer available.', 409, 'SLOT_UNAVAILABLE');
+    patch.end_at = endIso;
+  }
+  if (!Object.keys(patch).length) return booking;
+  const { data, error } = await supabaseAdmin.from('Booking').update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', booking.id).eq('status', 'pending').select('*').maybeSingle();
+  if (isOverlapViolation(error)) throw new BookingError('That time was just taken. Please pick another.', 409, 'SLOT_TAKEN');
+  if (error) {
+    logger.error('[bookingService] new details not saved', { bookingId: booking.id, errorCode: error.code });
+    throw new BookingError("We couldn't save your changes. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+  }
+  if (!data) throw stillBooking(); // paid for or let go this moment: asked again, it is read as it is then
+  if (moved) {
+    await syncCohostSiblings(booking.id, { end_at: data.end_at });
+    await payments.movePayout(data);
+  }
+  return data;
+}
+
+/**
+ * This person's booking of this service at this time, as createBooking answers one, with the way to pay if it isn't paid
+ * yet; null when there is none.
+ * @param {() => Object} [details]  the details they sent this time, kept while it isn't paid (withDetails)
+ */
+async function alreadyBooked(eventType, startMs, user, details = null) {
+  const read = async () => {
+    const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('event_type_id', eventType.id).eq('invitee_user_id', user.id)
+      .eq('start_at', new Date(startMs).toISOString()).in('status', OPEN).is('cohost_of_booking_id', null).order('created_at').limit(1).maybeSingle();
+    if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+    return data;
+  };
+  let booking = await read();
+  for (const until = Date.now() + STARTING_MS; booking && isUnstarted(booking) && Date.now() < until;) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    booking = await read();
+  }
+  if (!booking) return null;
+  let clientSecret = null;
+  if (booking.status === 'pending' && (booking.payment_id || isUnstarted(booking))) {
+    try {
+      const pay = await payingFor(booking);
+      if (pay.closed) return null; // booked afresh
+      ({ booking, clientSecret = null } = pay);
+      // Its time to pay is over, as finishPaying has it: it is let go, and they book afresh if the time is still open.
+      if (clientSecret && Date.now() >= bookingMoney.payUntilMs(booking)) {
+        await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; }); // paid, or let go, this moment
+        return null;
+      }
+      if (clientSecret && details) booking = await withDetails(booking, eventType, details());
+    } catch (err) {
+      if (err instanceof BookingError || err.statusCode === 422) throw err;
+      logger.warn('[bookingService] payment of a repeated booking unchecked', { bookingId: booking.id, error: err.message });
+      throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+    }
+  }
+  return { booking, manageToken: await manageTokenFor(booking.id, user), clientSecret, again: true };
 }
 
 /**
@@ -476,6 +822,12 @@ async function syncCohostSiblings(bookingId, patch) {
   return error || null;
 }
 
+/** A quote's visit moved or was cancelled: the quote's card in their chat shows it now. Never throws, never waited for. */
+function wakeQuoteCard(booking) {
+  const quoteId = booking.policy_snapshot?.quote_id;
+  if (quoteId) require('../quotes/quoteCards').wakeCard(quoteId);
+}
+
 /** The business's customer record for a booking's signed-in guest (booked, and later paid). Never throws. */
 async function recordBookingContact(booking) {
   try {
@@ -497,9 +849,18 @@ async function approveBooking(bookingId, actorUserId) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending'], 'approve');
+  if (schedulingOn() && !ctx.booking.payment_id && (await bookingMoney.waitingToBePaid([ctx.booking])).size) {
+    throw new BookingError("The guest's payment hasn't gone through yet.", 402, 'CAPTURE_FAILED');
+  }
   // Capture the held payment FIRST; if capture fails, leave the booking pending rather than
   // confirming a booking we couldn't charge for.
   if (ctx.booking.payment_id) {
+    if (ctx.booking.owner_type === 'business') {
+      const charged = await chargeAndConfirm(ctx, actorUserId);
+      if (!charged.paid) throw new BookingError("The guest's payment hasn't gone through yet.", 402, 'CAPTURE_FAILED');
+      if (charged.booking.status !== 'confirmed') throw new BookingError('Cannot approve: the booking is no longer pending.', 409, 'BAD_STATE');
+      return charged.booking;
+    }
     const cap = await payments.captureForBooking(ctx.booking.payment_id);
     if (cap && cap.success === false) {
       throw new BookingError('Could not capture payment; booking left pending.', 402, 'CAPTURE_FAILED');
@@ -521,6 +882,160 @@ async function approveBooking(bookingId, actorUserId) {
   return updated;
 }
 
+/**
+ * Takes a business's booking's held payment and confirms it, once, whoever asks and however many ask at once: the
+ * guest's app, Stripe's webhook, the sweep, the business approving. Only Stripe says it is paid.
+ * @returns {Promise<{ paid: boolean, booking: Object }>} the booking as it now stands
+ */
+async function chargeAndConfirm(ctx, actorUserId = null) {
+  const { booking } = ctx;
+  const readNow = async () => (await getBookingContext(booking.id))?.booking || booking;
+  const money = require('../businessMoney/invoicePayments');
+  let status;
+  try {
+    status = await money.captureNow(booking.payment_id, { beforeCapture: async () => {
+      // Cancelled since: nothing is taken, and the cancel lets the hold go.
+      if (!['pending', 'confirmed'].includes((await readNow()).status)) throw Object.assign(new Error('Booking closed'), { captureRefused: true });
+    } });
+  } catch (err) {
+    if (!err.captureRefused) throw err;
+    return { paid: false, booking: await readNow() };
+  }
+  if (!money.PAID_STATES.has(status)) return { paid: false, booking: await readNow() };
+
+  const updated = await transitionBooking(booking.id, ['pending'], { status: 'confirmed' });
+  if (!updated) {
+    const now = await readNow();
+    // Turned down while its money was being taken: the guest gets it back. A cancelled one is never refunded here: the
+    // cancel decided, in one step with the payment, what goes back.
+    if (now.status === 'declined') await refundDeclined(now, actorUserId);
+    return { paid: true, booking: now };
+  }
+  // Only the caller that confirmed it does what follows.
+  await syncCohostSiblings(booking.id, { status: 'confirmed' });
+  await payments.settleCardFee(booking.payment_id);
+  void recordBookingContact(updated); // paid now: the customer record counts it
+  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'confirmed' });
+  return { paid: true, booking: updated };
+}
+
+/**
+ * The guest's payment sheet closed, or Stripe says their card was approved: a business's booking is charged and
+ * confirmed at once. One the business approves itself keeps the card held, and the business hears of it now. A
+ * person's and a home's booking wait for their host as before; this only says whether they are paid.
+ * @returns {Promise<{ paid: boolean, booking: Object }|null>} null when the booking has no payment, or is gone: not paid
+ */
+async function settlePaidBooking(bookingId) {
+  const ctx = await getBookingContext(bookingId, { strict: true });
+  if (!ctx || !ctx.booking.payment_id) return null;
+  const { booking } = ctx;
+  // Already confirmed, or closed: nothing is taken or given back by asking.
+  const open = booking.owner_type === 'business' && booking.status === 'pending';
+  const needsApproval = booking.policy_snapshot?.requires_approval ?? ctx.eventType?.requires_approval;
+  if (open && !needsApproval) return chargeAndConfirm(ctx);
+  const held = await payments.isHeldOrPaid(booking.payment_id, { ask: open });
+  if (open && held && await claimNotice(booking.id, 'request_notice')) {
+    await notify.notifyBookingEvent({ booking, eventType: ctx.eventType, page: ctx.page, kind: 'request' });
+  }
+  return { paid: held, booking };
+}
+
+/** True for the one caller that may send this notice about the booking (the reminder log's unique key). */
+async function claimNotice(bookingId, kind) {
+  const { error } = await supabaseAdmin.from('BookingReminderLog').insert({ booking_id: bookingId, kind });
+  return !error;
+}
+
+/** True when the business was told of the request: the card was held then, and has lapsed since. */
+async function wasRequested(bookingId) {
+  const { data, error } = await supabaseAdmin.from('BookingReminderLog').select('id').eq('booking_id', bookingId).eq('kind', 'request_notice').maybeSingle();
+  if (error) throw error;
+  return Boolean(data);
+}
+
+/** A booking nobody paid for in time gives its time back, quietly unless the business had heard of it. */
+async function letGoUnpaid(bookingId) {
+  await cancelBooking(bookingId, null, 'Payment was not completed in time.', 'system', { quiet: !(await wasRequested(bookingId)) });
+}
+
+/**
+ * Of these pending bookings, the ones rightly waiting for their business to approve, which Stripe need not be asked
+ * about again: the card is held, the hold has time left, the visit hasn't come, and the business was told (so the first
+ * look, which tells it, is never skipped). A hold that runs out is asked about again. A read that fails skips none.
+ * @returns {Promise<Set<string>>} their ids
+ */
+async function heldForApproval(rows) {
+  const now = Date.now();
+  const held = rows.filter((row) => row.policy_snapshot?.requires_approval === true && Date.parse(row.start_at) > now
+    && row.payment?.payment_status === 'authorized' && Date.parse(row.payment.authorization_expires_at || '') > now);
+  if (!held.length) return new Set();
+  try {
+    const told = await require('../businessMoney/shared').readByIds(held.map((row) => row.id), (ids) => supabaseAdmin
+      .from('BookingReminderLog').select('booking_id').eq('kind', 'request_notice').in('booking_id', ids));
+    return new Set(told.map((log) => log.booking_id));
+  } catch (err) {
+    logger.warn('[bookingService] unpaid sweep: notices unread', { error: err.message });
+    return new Set();
+  }
+}
+
+/**
+ * A business's bookings whose checkout nobody finished, run every few minutes: Stripe is asked first (an app that
+ * closed, a webhook that never came), and one still unpaid after half an hour gives its time back, quietly: the
+ * business never heard of it. One whose time has come (booked minutes before) is let go too, unless a card is held for
+ * it. The bills of cancelled bookings that weren't settled with them are settled too. Answers how many were let go.
+ */
+async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100, maxPages = 10 } = {}) {
+  if (schedulingOn()) await bookingMoney.sweepCancelledBills();
+  // All of them, a page at a time and before any is changed: the first page alone could be bookings that are rightly
+  // waiting for the business, with the unpaid ones behind them never looked at.
+  const since = new Date(Date.now() - DAY_MS).toISOString();
+  const until = new Date(Date.now() - olderThanMs).toISOString();
+  const rows = [];
+  for (let page = 0; page < maxPages; page += 1) {
+    const { data, error } = await supabaseAdmin.from('Booking')
+      .select('id, created_at, start_at, payment_id, policy_snapshot, payment:payment_id(payment_status, authorization_expires_at)')
+      .eq('owner_type', 'business').eq('status', 'pending').not('payment_id', 'is', null).gte('start_at', since).lte('created_at', until)
+      .order('start_at').order('id').range(page * limit, (page + 1) * limit - 1);
+    if (error) {
+      logger.warn('[bookingService] unpaid sweep unread', { error: error.message });
+      if (!rows.length) return 0;
+      break;
+    }
+    rows.push(...(data || []));
+    if ((data || []).length < limit) break;
+  }
+  const waiting = await heldForApproval(rows);
+  let released = 0;
+  for (const row of rows) {
+    if (waiting.has(row.id)) continue;
+    try {
+      if (Date.parse(row.start_at) <= Date.now()) {
+        if (await payments.isHeldOrPaid(row.payment_id, { ask: true })) continue;
+      } else {
+        const settled = await settlePaidBooking(row.id);
+        if (!settled || settled.paid || settled.booking.status !== 'pending') continue;
+      }
+      if (Date.now() - Date.parse(row.created_at) < bookingMoney.CHECKOUT_HOLD_MS) continue;
+      await letGoUnpaid(row.id);
+      released += 1;
+    } catch (err) {
+      if (err.code !== 'BAD_STATE') logger.warn('[bookingService] unpaid sweep item failed', { bookingId: row.id, error: err.message });
+    }
+  }
+  return released;
+}
+
+/**
+ * A request turned down gives back all of what was taken to book it. refundForBooking never throws; when a business's
+ * couldn't be made, whoever handles its money hears (bookingMoney.refundNotMade).
+ */
+async function refundDeclined(booking, actorUserId) {
+  const refund = await payments.refundForBooking({ booking, initiatedBy: actorUserId, reason: 'booking_declined', inFull: true });
+  if (refund.error && booking.owner_type === 'business' && schedulingOn()) await bookingMoney.refundNotMade(booking);
+  return refund;
+}
+
 async function declineBooking(bookingId, actorUserId, reason) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
@@ -533,40 +1048,92 @@ async function declineBooking(bookingId, actorUserId, reason) {
   await syncCohostSiblings(bookingId, { status: 'declined' });
   // Side effects only for the transition winner; refundForBooking never throws (logs and
   // returns {refunded:false} on gateway failure), so ordering after the flip loses nothing.
-  if (ctx.booking.payment_id) await payments.refundForBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason: 'booking_declined' });
+  // A request turned down gives back all of its payment, whatever the policy: they paid for something nobody agreed to.
+  const refund = ctx.booking.payment_id ? await refundDeclined(ctx.booking, actorUserId) : null;
   if (ctx.booking.package_credit_id) await packages.restoreForBooking(ctx.booking);
-  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'declined' });
+  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'declined', by: 'business',
+    back: payments.backText(refund?.refunded || refund?.pending ? refund.refundRequest : null) });
   return updated;
 }
 
 /**
  * Cancel a booking.
- * @param {string} actorRole  'host' | 'invitee' | 'system' — gates invitee-side rules.
+ * @param {string} actorRole  'host' | 'invitee' | 'system' — gates invitee-side rules, and what a business gives back.
+ * @param {{ quiet?: boolean }} [options]  quiet: tells nobody (a checkout nobody finished)
  */
-async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host') {
+async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host', { quiet = false } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   if (ctx.booking.status === 'cancelled') {
-    return { ...ctx.booking, cancellation_payment: await payments.cancellationPayment(ctx.booking, true) };
+    if (schedulingOn()) await bookingMoney.settleBillOnCancel(ctx.booking); // as it may not have been with the cancel
+    return { ...ctx.booking, cancellation_payment: (await bookingMoney.cancelOutcome(ctx.booking, { retry: true })).answer };
   }
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'cancel');
-  if (actorRole === 'invitee' && ctx.eventType && ctx.eventType.allow_invitee_cancel === false) {
+  if (actorRole === 'invitee' && !guestMayCancel(ctx.booking, ctx.eventType)) {
     throw new BookingError('This booking cannot be cancelled by the guest.', 403, 'INVITEE_CANCEL_DISABLED');
   }
+  if (actorRole === 'invitee') assertNotStarted(ctx.booking, 'cancel');
   const result = ctx.booking.payment_id
-    ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason })
+    ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason, byOwner: actorRole !== 'invitee' })
     : { booking: await transitionBooking(bookingId, ['pending', 'confirmed'], {
     status: 'cancelled', cancel_reason: reason || null, cancelled_by: actorUserId || null,
     ics_sequence: (ctx.booking.ics_sequence || 0) + 1, // iTIP CANCEL must outrank prior REQUESTs
     }), transitioned: true };
   const updated = result.booking;
-  if (!updated) throw new BookingError('Cannot cancel: the booking already reached a terminal state.', 409, 'BAD_STATE');
+  if (!updated) throw new BookingError("This booking can't be cancelled any more.", 409, 'BAD_STATE');
   if (result.transitioned) {
+    wakeQuoteCard(updated);
     await syncCohostSiblings(bookingId, { status: 'cancelled' });
     if (ctx.booking.package_credit_id) await packages.restoreForBooking(ctx.booking);
-    await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'cancelled' });
+    await bookingMoney.settleBillOnCancel(updated);
   }
-  return { ...updated, cancellation_payment: await payments.cancellationPayment(updated, true) };
+  // Before its customer is told, so they are told what comes back.
+  const { answer, back } = await bookingMoney.cancelOutcome(updated, { retry: true });
+  if (result.transitioned && !quiet) {
+    await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'cancelled',
+      by: { host: 'business', invitee: 'customer' }[actorRole], back });
+  }
+  return { ...updated, cancellation_payment: answer };
+}
+
+/** True for a business's booking "moved" to the time, and the person, it has: nothing changes, and nobody is told. */
+function keepsItsTime(booking, newStartIso, newHostId = null) {
+  return booking.owner_type === 'business' && schedulingOn() && Date.parse(newStartIso) === Date.parse(booking.start_at)
+    && (!newHostId || newHostId === booking.host_user_id);
+}
+
+/** The times to move a booking to: a business's doesn't offer the one it has. */
+function otherTimes(booking, slots) {
+  return slots.filter((slot) => !keepsItsTime(booking, slot.start));
+}
+
+/** Refuses a customer's change to a business's visit that has started: they may have had it. */
+function assertNotStarted(booking, what) {
+  if (booking.owner_type !== 'business' || !schedulingOn() || booking.status !== 'confirmed' || Date.parse(booking.start_at) > Date.now()) return;
+  throw new BookingError(`Your visit has started, so you can't ${what} it. Message the business.`, 409, 'VISIT_STARTED');
+}
+
+/**
+ * The policy snapshot to store when a paid booking moves, or null when nothing changes.
+ *  - A guest moves it after its free cancellation ended: free_cancel_until is when that was (the earliest is kept).
+ *  - A business moves its own: nothing a guest lost by moving it counts any more, and a new time that is already too late
+ *    to cancel free is free until it starts (free_until_start). So it is when that guest then moves it themself.
+ */
+function policyAfterMove(booking, actorRole, newStartMs, nowMs = Date.now()) {
+  if (!booking.payment_id) return null;
+  const policy = booking.policy_snapshot || {};
+  if (booking.owner_type === 'business' && schedulingOn() && (actorRole !== 'invitee' || policy.free_until_start)) {
+    if (newStartMs === Date.parse(booking.start_at)) return null;
+    const { free_cancel_until: lost, free_until_start: freed, ...terms } = policy;
+    const late = nowMs > payments.freeCancelUntilMs(terms, newStartMs);
+    if (!lost && Boolean(freed) === late) return null;
+    return late ? { ...terms, free_until_start: true } : terms;
+  }
+  if (actorRole !== 'invitee') return null;
+  const freeUntilMs = payments.freeCancelUntilMs(policy, Date.parse(booking.start_at));
+  if (!Number.isFinite(freeUntilMs) || nowMs <= freeUntilMs) return null;
+  if (Date.parse(policy.free_cancel_until || '') <= freeUntilMs) return null;
+  return { ...policy, free_cancel_until: new Date(freeUntilMs).toISOString() };
 }
 
 /**
@@ -578,6 +1145,10 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'reschedule');
   const { booking, eventType, page } = ctx;
+  await assertNoBlock(booking, booking.invitee_user_id, CANT_MOVE, actorRole === 'host' ? actorUserId : null);
+  if (keepsItsTime(booking, newStartIso, requestedHostId)) return booking;
+  if (actorRole === 'invitee') assertNotStarted(booking, 'move');
+  if (actorRole === 'invitee' && !eventType) throw new BookingError("This can't be moved. Cancel it and book another time.", 409, 'RESCHEDULE_UNAVAILABLE');
   const mode = (eventType && eventType.assignment_mode) || 'one_on_one';
   if (actorRole === 'invitee' && eventType && eventType.allow_invitee_reschedule === false) {
     throw new BookingError('This booking cannot be rescheduled by the guest.', 403, 'INVITEE_RESCHEDULE_DISABLED');
@@ -602,22 +1173,27 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   const avail = await availabilityService.isSlotAvailable({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    eventType,
+    eventType: eventTypeFor(booking, eventType),
     startIso: newStartIso,
     endIso: newEndIso,
     hostUserId: booking.host_user_id,
     viewerTimezone: booking.invitee_timezone,
     excludeBookingId: booking.id, // don't let the booking block its own new (possibly overlapping) time
   });
+  // A business's one-to-one or group booking whose host can't keep it goes to the person free at the new time: an older
+  // booking hosted by the business itself, or one whose host has left the team.
+  const switchesHost = !avail.available && avail.eligibleHosts.length > 0
+    && booking.owner_type === 'business' && ['one_on_one', 'group'].includes(mode);
   if (!avail.available) {
     // Round-robin may switch to a different eligible host below, but only if SOME host is free;
     // for every other mode (and round-robin with no eligible host) the slot must be free.
-    if (mode !== 'round_robin' || !avail.eligibleHosts.length) {
+    if ((mode !== 'round_robin' && !switchesHost) || !avail.eligibleHosts.length) {
       throw new BookingError('That time is not available.', 409, 'SLOT_UNAVAILABLE');
     }
   }
 
   let nextHost = booking.host_user_id;
+  if (switchesHost) nextHost = avail.eligibleHosts[0];
   if (mode === 'round_robin') {
     const eligible = requestedHostId && avail.eligibleHosts.includes(requestedHostId) ? [requestedHostId] : avail.eligibleHosts;
     nextHost = (await pickRoundRobinHost(eventType.id, eligible)) || booking.host_user_id;
@@ -626,12 +1202,18 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   // Moving into a different day must respect that day's cap (the trigger backstops this).
   await assertBookingLimits(eventType, newStartMs, {});
 
+  // A paid booking the guest moves after its free cancellation ended keeps that end: a later cancel is refunded under
+  // the policy as it was when they moved it, not from the new time. A move made while cancelling was still free, and
+  // every host move, leave the refund measured from the new time; a business's move never costs its customer more.
+  const policySnapshot = policyAfterMove(booking, actorRole, newStartMs);
+
   const { data: updated, error } = await supabaseAdmin
     .from('Booking')
     .update({
       start_at: newStartIso,
       end_at: newEndIso,
       previous_start_at: booking.start_at,
+      ...(policySnapshot ? { policy_snapshot: policySnapshot } : {}),
       host_user_id: nextHost,
       // iTIP revision: strictly increasing, so calendar clients apply the update. The old
       // boolean (`previous_start_at ? 1 : 0`) re-issued SEQUENCE:1 on every later move.
@@ -639,14 +1221,16 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
       updated_at: new Date().toISOString(),
     })
     .eq('id', bookingId)
+    .in('status', ['pending', 'confirmed']) // a cancel that landed meanwhile wins
     .select('*')
-    .single();
+    .maybeSingle();
   if (error) {
     if (/GROUP_SLOT_FULL/.test(error.message || '')) throw new BookingError('This time is fully booked.', 409, 'SLOT_FULL');
     if (/DAILY_CAP_REACHED/.test(error.message || '')) throw new BookingError('This day is fully booked for this event type.', 409, 'DAILY_CAP_REACHED');
     if (isOverlapViolation(error)) throw new BookingError('That time was just taken.', 409, 'SLOT_TAKEN');
     throw new BookingError('Could not reschedule.', 500, 'RESCHEDULE_FAILED');
   }
+  if (!updated) throw new BookingError('Cannot reschedule: the booking is no longer active.', 409, 'BAD_STATE');
 
   // Move collective co-host reservations with the primary (single statement — all-or-nothing).
   // If a co-host's new time was taken between the pre-check and now, the meeting cannot move:
@@ -662,6 +1246,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
         start_at: booking.start_at,
         end_at: booking.end_at,
         previous_start_at: booking.previous_start_at,
+        ...(policySnapshot ? { policy_snapshot: booking.policy_snapshot } : {}),
         host_user_id: booking.host_user_id,
         ics_sequence: booking.ics_sequence || 0, // nothing was mailed for the failed move
         updated_at: new Date().toISOString(),
@@ -676,23 +1261,51 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     throw new BookingError('Could not reschedule.', 500, 'RESCHEDULE_FAILED');
   }
 
+  wakeQuoteCard(updated);
+  // A business is paid 48 hours after the visit, so the payout moves with it.
+  await payments.movePayout(updated);
+
   // Round-robin fairness: count the rotation against the newly-assigned host.
   if (mode === 'round_robin' && nextHost && nextHost !== booking.host_user_id) {
     await bumpAssigneeRotation(eventType.id, nextHost);
   }
-  await notify.notifyBookingEvent({ booking: updated, eventType, page, kind: 'rescheduled' });
+  await notify.notifyBookingEvent({ booking: updated, eventType, page, kind: 'rescheduled', by: { host: 'business', invitee: 'customer' }[actorRole] });
   return updated;
+}
+
+/** The visit happened: marked done by hand, or by itself after its end time (jobs/bookingReminders). */
+async function completeBooking(bookingId) {
+  const ctx = await getBookingContext(bookingId);
+  if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
+  if (ctx.booking.status === 'completed') return ctx.booking;
+  assertTransition(ctx.booking, ['confirmed'], 'complete');
+  if (Date.parse(ctx.booking.start_at) > Date.now()) throw new BookingError("This booking hasn't started yet.", 409, 'NOT_STARTED');
+  const updated = await transitionBooking(bookingId, ['confirmed'], { status: 'completed' });
+  if (!updated) throw new BookingError("This booking can't be marked done any more.", 409, 'BAD_STATE');
+  await syncCohostSiblings(bookingId, { status: 'completed' });
+  await onCompleted(updated);
+  return updated;
+}
+
+/** What follows a visit that is over, once for each: by hand above, or by the job that closes what has ended. */
+async function onCompleted(booking) {
+  if (booking.owner_type === 'business' && !booking.cohost_of_booking_id && schedulingOn()) await bookingMoney.remindToCollect(booking);
 }
 
 async function markNoShow(bookingId, actorUserId) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['confirmed', 'completed'], 'mark no-show');
+  if (ctx.booking.owner_type === 'business' && schedulingOn() && Date.parse(ctx.booking.start_at) > Date.now()) {
+    throw new BookingError("This booking hasn't started yet.", 409, 'NOT_STARTED');
+  }
   const updated = await transitionBooking(bookingId, ['confirmed', 'completed'], { status: 'no_show' });
-  if (!updated) throw new BookingError('Cannot mark no-show: the booking already reached a terminal state.', 409, 'BAD_STATE');
+  if (!updated) throw new BookingError("This booking can't be marked a no-show any more.", 409, 'BAD_STATE');
   await syncCohostSiblings(bookingId, { status: 'no_show' });
   // Winner-only, so a double-tap can't issue the no-show fee/refund adjustment twice.
   if (ctx.booking.payment_id) await payments.refundForBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason: 'no_show', noShow: true });
+  // Nobody owes the rest of a visit that didn't happen: a bill for it that isn't paid yet is cancelled.
+  if (updated.owner_type === 'business' && schedulingOn()) await bookingMoney.dropUnpaidBill(updated);
   return updated;
 }
 
@@ -713,12 +1326,14 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
     .from('Booking')
     .update({ host_user_id: newHostId, updated_at: new Date().toISOString() })
     .eq('id', bookingId)
+    .in('status', ['pending', 'confirmed'])
     .select('*')
-    .single();
+    .maybeSingle();
   if (error) {
     if (isOverlapViolation(error)) throw new BookingError('That host is busy at this time.', 409, 'HOST_BUSY');
     throw new BookingError('Could not reassign.', 500, 'REASSIGN_FAILED');
   }
+  if (!updated) throw new BookingError('Cannot reassign: the booking is no longer active.', 409, 'BAD_STATE');
   return updated;
 }
 
@@ -727,7 +1342,7 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
  * recurrence_group_id. Sessions that conflict are skipped (returned in `failed`).
  * @returns {Promise<{ recurrenceGroupId, created: object[], failed: Array<{start, error}> }>}
  */
-async function createRecurringBookings({ eventType, page, sessions, invitee = {}, intakeAnswers = {}, createdVia = 'in_app', actorUserId = null }) {
+async function createRecurringBookings({ eventType, page, sessions, invitee = {}, intakeAnswers = {}, createdVia = 'in_app', actorUserId = null, address = null }) {
   if (!Array.isArray(sessions) || !sessions.length) throw new BookingError('No sessions provided.', 400, 'NO_SESSIONS');
   if (sessions.length > 52) throw new BookingError('Too many sessions (max 52).', 400, 'TOO_MANY_SESSIONS');
   const recurrenceGroupId = crypto.randomUUID();
@@ -735,7 +1350,7 @@ async function createRecurringBookings({ eventType, page, sessions, invitee = {}
   const failed = [];
   for (const startIso of sessions) {
     try {
-      const result = await createBooking({ eventType, page, startIso, invitee, intakeAnswers, createdVia, actorUserId, recurrenceGroupId });
+      const result = await createBooking({ eventType, page, startIso, invitee, intakeAnswers, createdVia, actorUserId, recurrenceGroupId, address });
       created.push(result.booking);
     } catch (err) {
       failed.push({ start: startIso, error: err.code || 'ERROR', message: err.message });
@@ -750,6 +1365,8 @@ async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'propose reschedule');
+  await assertNoBlock(ctx.booking, ctx.booking.invitee_user_id, CANT_MOVE, actorUserId);
+  if (keepsItsTime(ctx.booking, newStartIso, hostId)) return ctx.booking;
   if (!Number.isFinite(new Date(newStartIso).getTime())) throw new BookingError('Invalid start time.', 400, 'BAD_START');
   const { data: updated } = await supabaseAdmin
     .from('Booking')
@@ -766,6 +1383,7 @@ async function acceptProposedReschedule(bookingId, actorUserId) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   if (!ctx.booking.proposed_start_at) throw new BookingError('No pending reschedule proposal.', 409, 'NO_PROPOSAL');
+  assertNotStarted(ctx.booking, 'move');
   const updated = await rescheduleBooking(bookingId, actorUserId, ctx.booking.proposed_start_at, 'system', ctx.booking.proposed_host_id);
   const { error: clearErr } = await supabaseAdmin
     .from('Booking')
@@ -792,6 +1410,8 @@ module.exports = {
   createRecurringBookings,
   createResourceBooking,
   approveBooking,
+  settlePaidBooking,
+  sweepUnpaidBookings,
   declineBooking,
   cancelBooking,
   rescheduleBooking,
@@ -799,9 +1419,24 @@ module.exports = {
   acceptProposedReschedule,
   declineProposedReschedule,
   markNoShow,
+  canReassign,
+  completeBooking,
+  onCompleted,
   reassignBooking,
+  manageTokenFor,
+  confirmedEmailOf,
+  bookOnce,
+  alreadyBooked,
+  finishPaying,
+  guestMayCancel,
+  assertNoBlock,
+  assertMayBook,
+  assertMayBookFor,
+  accountToRebook,
+  otherTimes,
   getBookingContext,
   getEventTypeById,
+  eventTypeFor,
   // exported for tests
   _internal: { isOverlapViolation, buildPolicySnapshot, pickRoundRobinHost },
 };

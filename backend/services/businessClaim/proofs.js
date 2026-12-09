@@ -102,11 +102,13 @@ const PROOF_ORDER = ['registry_phone', 'domain_email', 'dns_txt', 'catalog_phone
 
 /**
  * The proofs a found business can use, fastest first. `members` are the tied entries of one result:
- * { source: 'public_record'|'catalog'|'map_place', has_phone, website_domain, website, street, home_like }.
+ * { source: 'public_record'|'catalog'|'map_place', has_phone, has_registry_phone?, public_phone?, website_domain, website, street, home_like }.
  */
 function availableProofs(members, chainDomains = new Set()) {
   const proofs = new Set(['document']);
-  const registryPhone = members.some((m) => m.source === 'public_record' && m.has_phone);
+  const registryPhone = members.some((m) => (m.has_registry_phone != null
+    ? Boolean(m.has_registry_phone)
+    : m.source === 'public_record' && m.has_phone));
   if (registryPhone) proofs.add('registry_phone');
   // A chain's domain (many locations, or a brand) proves a job at the chain, not this store.
   const usable = (m) => {
@@ -115,7 +117,8 @@ function availableProofs(members, chainDomains = new Set()) {
   };
   if (members.some((m) => usable(m) && ownDomain(usable(m)))) proofs.add('domain_email');
   if (members.some((m) => usable(m))) proofs.add('dns_txt');
-  if (!registryPhone && members.some((m) => m.source !== 'public_record' && m.has_phone)) proofs.add('catalog_phone');
+  const listingPhone = members.some((m) => Boolean(m.public_phone) || (m.source !== 'public_record' && m.has_phone));
+  if (!registryPhone && listingPhone) proofs.add('catalog_phone');
   if (members.some((m) => m.street) && !members.some((m) => m.home_like)) proofs.add('mail_code');
   return PROOF_ORDER.filter((proof) => proofs.has(proof));
 }
@@ -160,9 +163,40 @@ function categoryOfRecord(record) {
   return KIND_LABELS[record.kind] || null;
 }
 
+/**
+ * Shapes a catalog row's embedded national registry record into the PublicBusinessRecord server shape used by
+ * trustLinesForRecord, enrich, businessFile, and nonprofit EIN auto-approval. Never carries private_people.
+ */
+function recordFromCatalog(place) {
+  const reg = place?.registry;
+  if (!reg) return null;
+  return {
+    id: null,
+    source: reg.source,
+    source_id: reg.source_id,
+    source_label: reg.source_label || 'Public record',
+    kind: reg.kind,
+    name: place.name,
+    address: place.home_like || place.is_individual ? null : (place.street || null),
+    city: place.city || null,
+    state: place.state || null,
+    zipcode: place.zipcode || null,
+    phone_e164: reg.phone_e164 || null,
+    website_domain: place.website_domain || null,
+    status: reg.status || null,
+    valid_from: reg.since ? `${reg.since}-01-01` : null,
+    is_individual: Boolean(place.is_individual),
+    is_home_like: Boolean(place.home_like),
+    identifiers: reg.identifiers || {},
+    facts: reg.facts || {},
+    checked_on: isoDay(place.source_date),
+    fetched_at: place.source_date || null,
+  };
+}
+
 // A domain on this many listings or more is a chain's: its email or DNS proves a job there, not one store.
 const CHAIN_LISTINGS = 3;
 
 module.exports = {
-  categoryOfRecord, CHAIN_LISTINGS, httpsUrl, isoDay, domainOf, ownDomain, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, availableProofs, PROOF_ORDER,
+  categoryOfRecord, recordFromCatalog, CHAIN_LISTINGS, httpsUrl, isoDay, domainOf, ownDomain, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, availableProofs, PROOF_ORDER,
 };

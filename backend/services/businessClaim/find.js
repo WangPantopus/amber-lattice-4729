@@ -68,7 +68,13 @@ async function attachTieFields(candidates) {
   missing.forEach((c, i) => {
     const record = full[i].value;
     if (record) {
-      c._server = c._server || { phone_e164: record.phone_e164 || null, address: record.address || null, zipcode: record.zipcode || null };
+      c._server = c._server || {
+        phone_e164: record.phone_e164 || null,
+        address: record.address || null,
+        zipcode: record.zipcode || null,
+        source_id: record.source_id || null,
+        identifiers: record.identifiers || {},
+      };
       c._category = categoryOfRecord(record);
     }
   });
@@ -94,6 +100,7 @@ const day = isoDay;
 
 function fromRecord(c, exact) {
   const server = c._server || {};
+  const identifiers = { ...(c.identifiers_public || {}), ...(server.identifiers || {}) };
   return {
     candidate_id: `rec:${c.id}`,
     source: 'public_record',
@@ -106,17 +113,21 @@ function fromRecord(c, exact) {
     state: c.state || null,
     zipcode: c.zipcode || null,
     distance_m: null,
-    licence: c.licence || c.identifiers_public?.licence || null,
+    licence: c.licence || identifiers.licence || null,
     status: c.status || null,
     since: year(c.since),
     phone_hint: c.phone_hint || maskPhone(server.phone_e164) || null,
     has_phone: Boolean(c.has_phone || server.phone_e164),
+    has_registry_phone: Boolean(c.has_phone || server.phone_e164),
     public_phone: null,
     website_domain: c.website_domain || null,
     website: null,
     checked_on: day(c.checked_on),
     claimed_by: c.claimed ? (c.claimed_business_user_id || 'someone') : null,
     home_like: Boolean(c.is_home_like || c.is_individual),
+    reg_source: c.source || null,
+    reg_source_id: server.source_id || null,
+    reg_identifiers: identifiers,
     exact,
     tie: { name: c.name, phone_e164: server.phone_e164 || null, street: server.address || c.street || null,
       zipcode: server.zipcode || c.zipcode, city: c.city, state: c.state },
@@ -124,36 +135,52 @@ function fromRecord(c, exact) {
 }
 
 function fromCatalog(p, exact) {
+  const reg = p.registry || null;
+  const hasListing = p.has_place_listing !== false;
+  const isRegistry = Boolean(reg);
+  const regPhone = reg?.phone_e164 || null;
+  const publicPhone = p.phone_e164 || null;
   return {
     candidate_id: `cat:${p.pantopus_id}`,
-    source: 'catalog',
-    source_label: p.source_label || 'Business listing',
-    kind: 'place',
+    source: isRegistry ? 'public_record' : 'catalog',
+    source_label: isRegistry ? (reg.source_label || 'Public record') : (p.source_label || 'Business listing'),
+    kind: isRegistry ? reg.kind : 'place',
     name: p.name,
     category: p.category || null,
-    street: p.home_like ? null : (p.street || null),
+    street: p.home_like || p.is_individual ? null : (p.street || null),
     city: p.city || null,
     state: p.state || null,
     zipcode: p.zipcode || null,
     distance_m: Number.isFinite(p.distance_m) ? Math.round(p.distance_m) : null,
-    licence: null,
-    status: null,
-    since: null,
-    phone_hint: null,
-    has_phone: Boolean(p.phone_e164),
-    public_phone: p.phone_e164 || null,
+    licence: reg?.licence || null,
+    status: reg?.status || null,
+    since: year(reg?.since),
+    phone_hint: maskPhone(regPhone) || null,
+    has_phone: isRegistry ? Boolean(regPhone || publicPhone) : Boolean(publicPhone),
+    has_registry_phone: Boolean(regPhone),
+    public_phone: publicPhone,
     website_domain: p.website_domain || domainOf(p.website),
     website: p.website || null,
     brand: p.brand || null,
     checked_on: day(p.source_date),
     claimed_by: null,
-    home_like: Boolean(p.home_like),
+    home_like: Boolean(p.home_like || p.is_individual),
+    has_place_listing: hasListing,
+    reg_source: reg?.source || null,
+    reg_source_id: reg?.source_id || null,
+    reg_identifiers: reg?.identifiers || null,
     lat: p.lat,
     lng: p.lng,
     ids: { pantopus_id: p.pantopus_id, overture_id: p.ids?.overture_id || null, fsq_id: p.ids?.fsq_id || null },
     exact,
-    tie: { name: p.name, phone_e164: p.phone_e164, street: p.home_like ? null : p.street, zipcode: p.zipcode,
-      city: p.city, state: p.state },
+    tie: {
+      name: p.name,
+      phone_e164: publicPhone || regPhone || null,
+      street: p.home_like || p.is_individual ? null : p.street,
+      zipcode: p.zipcode,
+      city: p.city,
+      state: p.state,
+    },
   };
 }
 
@@ -197,14 +224,39 @@ function metersBetween(a, b) {
   return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+const cleanId = (v) => String(v || '').replace(/[\s-]/g, '').toUpperCase();
+
+function idKeysOf(entry) {
+  const exact = new Set();
+  const shared = new Set();
+  const ids = entry.reg_identifiers || {};
+  const scope = entry.reg_source || entry.state || '';
+  if (entry.reg_source && entry.reg_source_id) {
+    exact.add(`src:${entry.reg_source}:${cleanId(entry.reg_source_id)}`);
+  }
+  if (ids.npi) exact.add(`npi:${cleanId(ids.npi)}`);
+  if (ids.usdot) exact.add(`usdot:${cleanId(ids.usdot)}`);
+  if (ids.licence || entry.licence) {
+    const lic = cleanId(ids.licence || entry.licence);
+    if (lic && scope) exact.add(`lic:${scope}:${lic}`);
+  }
+  if (ids.state_entity_id && scope) {
+    exact.add(`ent:${scope}:${cleanId(ids.state_entity_id)}`);
+  }
+  if (ids.ein) shared.add(`ein:${cleanId(ids.ein)}`);
+  if (ids.ubi) shared.add(`ubi:${cleanId(ids.ubi)}`);
+  return { exact, shared };
+}
+
 /** The tie rule, with the map's stand-in: a map place and a listing tie by name within 100 m. */
-/** An entry's tie keys, worked out once: its phone, its street key, its folded name. */
+/** An entry's tie keys, worked out once: its phone, its street key, its folded name, and its official ids. */
 function keysOf(entry) {
   if (!entry.keys) {
     entry.keys = {
       phone: normalizePhone(entry.tie.phone_e164),
       street: normalizeStreet(entry.tie.street, entry.tie.zipcode),
       folded: foldName(entry.name),
+      ids: idKeysOf(entry),
     };
   }
   return entry.keys;
@@ -215,10 +267,13 @@ function tieOf(a, b) {
     if (a.source === 'map_place' && b.source === 'map_place') return 'none';
     return metersBetween(a, b) <= MAP_SAME_PLACE_M && namesAgree(a.name, b.name) ? 'tied' : 'none';
   }
-  // The tie rule answers 'tied' or 'offer' only when the phone, the street key or the folded name is the same; the
-  // rest is 'none' without asking it (a search's 20 entries make 200 pairs).
+  // Exact shared official numbers tie at once (so a Postgres public record and its copy in catalog.sqlite never split).
   const ka = keysOf(a);
   const kb = keysOf(b);
+  for (const key of ka.ids.exact) if (kb.ids.exact.has(key)) return 'tied';
+  for (const key of ka.ids.shared) if (kb.ids.shared.has(key) && namesAgree(a.name, b.name)) return 'tied';
+  // The tie rule answers 'tied' or 'offer' only when the phone, the street key or the folded name is the same; the
+  // rest is 'none' without asking it (a search's 20 entries make 200 pairs).
   const maybe = (ka.phone && ka.phone === kb.phone) || (ka.street && ka.street === kb.street)
     || (ka.folded && ka.folded === kb.folded);
   return maybe ? tie(a.tie, b.tie) : 'none';
@@ -242,8 +297,14 @@ function compareRanks(a, b) {
   return 0;
 }
 
-// Of a tied group, the record leads (official), then the listing, then the map place.
-const LEAD = { public_record: 0, catalog: 1, map_place: 2 };
+// Of a tied group, a live Postgres record leads (nightly bond/insurance), then a catalog registry record, then a
+// business listing, then a map place.
+function leadOrder(m) {
+  if (m.candidate_id.startsWith('rec:')) return 0;
+  if (m.source === 'public_record') return 1;
+  if (m.source === 'catalog') return 2;
+  return 3;
+}
 
 function groupEntries(entries) {
   const groups = [];
@@ -282,7 +343,7 @@ const LINKED_SQL = `SELECT business_user_id,
  * Postgres read (a few ms; the Data API costs 60-80 ms a call in production), else the Data API.
  */
 async function linkedPlaces(entries) {
-  const pantopusIds = entries.filter((e) => e.source === 'catalog').map((e) => e.ids.pantopus_id).filter(Boolean);
+  const pantopusIds = entries.map((e) => e.ids?.pantopus_id).filter(Boolean);
   // attributes.catalog_ids.osm_ref holds the OSM ref ('node/123'); the candidate id is 'osm:node/123'.
   const osmRefs = entries.filter((e) => e.source === 'map_place').map((e) => e.candidate_id.slice(4));
   const linked = new Map();
@@ -320,10 +381,11 @@ async function linkedPlaces(entries) {
 // ─── The answer ────────────────────────────────────────────────────────────
 
 function resultOf(group, businessId, chainDomains) {
-  const members = [...group.members].sort((a, b) => LEAD[a.source] - LEAD[b.source]);
+  const members = [...group.members].sort((a, b) => leadOrder(a) - leadOrder(b));
   const lead = members[0];
   const homeLike = members.some((m) => m.home_like);
   const listingPhone = members.find((m) => m.public_phone)?.public_phone || null;
+  const maskedHint = lead.phone_hint || members.find((m) => m.phone_hint)?.phone_hint || null;
   let phoneDisplay = null;
   let phoneMasked = false;
   if (lead.source === 'public_record' && lead.phone_hint) {
@@ -331,9 +393,23 @@ function resultOf(group, businessId, chainDomains) {
     phoneMasked = true;
   } else if (listingPhone) {
     phoneDisplay = displayPhone(listingPhone);
+  } else if (maskedHint) {
+    phoneDisplay = maskedHint;
+    phoneMasked = true;
   }
   const claimedBy = members.map((m) => m.claimed_by).filter(Boolean);
   const pick = (key) => members.map((m) => m[key]).find((value) => value != null && value !== '') ?? null;
+  const also = [];
+  for (const m of members.slice(1)) {
+    // A catalog copy of the same Postgres public record needs no duplicate agency badge; if it also carries a place
+    // listing, keep the "Business listing" badge so the client still has its catalog id for domain/postcard proofs.
+    if (lead.candidate_id.startsWith('rec:') && m.candidate_id.startsWith('cat:')
+      && m.reg_source && m.reg_source === lead.reg_source) {
+      if (m.has_place_listing) also.push({ candidate_id: m.candidate_id, source_label: 'Business listing' });
+      continue;
+    }
+    also.push({ candidate_id: m.candidate_id, source_label: m.source_label });
+  }
   return {
     candidate_id: lead.candidate_id,
     source: lead.source,
@@ -355,7 +431,7 @@ function resultOf(group, businessId, chainDomains) {
     checked_on: pick('checked_on'),
     already_claimed: claimedBy.length > 0,
     claimed_by_this_business: Boolean(businessId) && claimedBy.includes(businessId),
-    also: members.slice(1).map((m) => ({ candidate_id: m.candidate_id, source_label: m.source_label })),
+    also,
     maybe_also: group.maybe.map(({ entry, reason }) => ({
       candidate_id: entry.candidate_id, name: entry.name, source_label: entry.source_label, reason,
     })),
@@ -394,7 +470,11 @@ async function find(params) {
       .then((r) => ({ ...r, exact: false })));
   }
   if (phone) {
-    catalogCalls.push(sources.call('catalog', 'byPhone', [phone, { limit: 5 }], []).then((r) => ({ ...r, exact: true })));
+    catalogCalls.push(sources.call('catalog', 'byPhone', [phone, { limit: MAX_RESULTS }], []).then((r) => ({ ...r, exact: true })));
+  }
+  const numbers = [...new Set([params.licence && String(params.licence).trim(), query.number].filter(Boolean))];
+  for (const num of numbers) {
+    catalogCalls.push(sources.call('catalog', 'byNumber', [num, { limit: MAX_RESULTS }], []).then((r) => ({ ...r, exact: true })));
   }
   if (query.isName && query.text.includes('.') && domainOf(query.text)) {
     catalogCalls.push(sources.call('catalog', 'byDomain', [domainOf(query.text), { limit: 5 }], []).then((r) => ({ ...r, exact: true })));

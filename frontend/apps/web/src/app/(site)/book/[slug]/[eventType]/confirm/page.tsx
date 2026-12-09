@@ -6,13 +6,16 @@
 
 import type { Metadata } from "next";
 import type { PublicBookingPage } from "@pantopus/types";
-import { fetchPublicBooking } from "@/lib/publicShare";
+import { fetchPublicBooking, fetchPublicEventType, readFailed } from "@/lib/publicShare";
 import {
   PausedView,
   UnavailableView,
   pillarForOwner,
 } from "@/components/scheduling";
 import { ConfirmFlow } from "@/components/scheduling/public/confirm";
+import PublicErrorState from "@/components/scheduling/public/discovery/PublicErrorState";
+import { priceMode } from "@/components/scheduling/public/confirm/confirmUtils";
+import { webFeatureFlags } from "@/lib/featureFlags";
 import type { PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm";
 
 type RouteParams = { slug: string; eventType: string };
@@ -54,18 +57,14 @@ export default async function ConfirmPage({
 }) {
   const { slug, eventType } = await params;
   const sp = await searchParams;
-  const result = await fetchPublicBooking(slug);
+  const [result, asked] = await Promise.all([fetchPublicBooking(slug), fetchPublicEventType(slug, eventType)]);
   const data = result.data as PublicBookingPage | null;
 
+  // The host's questions couldn't be read: a form without them would book without the answers the host asked for.
+  if (data && !asked.data && readFailed(asked.status)) return <PublicErrorState />;
+
   if (!data) {
-    if (result.status >= 500) {
-      return (
-        <UnavailableView
-          title="Something went wrong"
-          message="We couldn't load this booking page. Please try again."
-        />
-      );
-    }
+    if (readFailed(result.status)) return <PublicErrorState />;
     return (
       <UnavailableView
         title="This link isn't available"
@@ -111,13 +110,24 @@ export default async function ConfirmPage({
     );
   }
 
+  // Paying to book has its own switch: until it is on, nobody holds a time here that they can't pay for.
+  if (priceMode(et) !== "free" && !webFeatureFlags.schedulingPaid) {
+    return (
+      <UnavailableView
+        title="This can't be booked here yet"
+        message={`Ask ${host} for a time instead.`}
+        pillar={pillar}
+      />
+    );
+  }
+
   const duration = Number(sp.duration);
 
   return (
     <ConfirmFlow
       slug={slug}
       eventTypeSlug={eventType}
-      eventType={et}
+      eventType={{ ...et, questions: (asked.data as PublicEventTypeWithQuestions | null)?.questions }}
       page={page}
       hostName={host}
       startAt={sp.start ?? null}

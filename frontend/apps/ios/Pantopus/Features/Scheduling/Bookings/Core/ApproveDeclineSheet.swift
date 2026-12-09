@@ -106,8 +106,7 @@ final class ApproveDeclineViewModel {
 struct ApproveDeclineSheet: View {
     @State private var viewModel: ApproveDeclineViewModel
     let onCompleted: () async -> Void
-    /// "Propose another time" hand-off (the parent swaps in the reschedule sheet
-    /// in propose mode). Hidden when nil.
+    /// "Pick another time" hand-off (the parent swaps in the reschedule sheet). Hidden when nil.
     var onProposeTime: (() -> Void)?
     /// View-only conflict signal (design frame 3): when true the review mode shows
     /// the amber "This slot overlaps a confirmed booking" banner. There is no
@@ -176,7 +175,7 @@ struct ApproveDeclineSheet: View {
                 Button(action: onProposeTime) {
                     HStack(spacing: Spacing.s2) {
                         Icon(.calendarPlus, size: 15, color: Theme.Color.primaryInk)
-                        Text("Propose another time")
+                        Text("Pick another time instead")
                             .font(.system(size: 12.5, weight: .bold))
                             .foregroundStyle(Theme.Color.primaryInk)
                     }

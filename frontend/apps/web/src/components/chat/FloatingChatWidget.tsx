@@ -4,6 +4,7 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { useBadges } from '@/contexts/BadgeContext';
+import { isBusinessChat } from '@/components/UnifiedFAB';
 import { useFloatingChatHidden } from './floatingChatHidden';
 
 // Every app page shows the closed bubble. Load the inbox and conversation
@@ -34,7 +35,7 @@ export default function FloatingChatWidget() {
 
   // Keep Home recovery and decision-history text unobstructed. Messages remain in
   // the app header while this focused flow is open.
-  if (keptOff || pathname?.startsWith('/app/chat') || pathname === '/app/homes/member-removals'
+  if (keptOff || pathname?.startsWith('/app/chat') || isBusinessChat(pathname ?? '') || pathname === '/app/homes/member-removals'
     || /^\/app\/homes\/[^/]+\/owners\/review-claim\/history\/?$/.test(pathname ?? '')) return null;
 
   const handleSelectConversation = (chat: ActiveChat) => {

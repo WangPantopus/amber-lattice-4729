@@ -24,6 +24,7 @@ const feedService = require('../feedService');
 const logger = require('../../utils/logger');
 const store = require('../moments/momentStore');
 const momentPlace = require('../moments/momentPlace');
+const businessMoments = require('../moments/businessMoments');
 const { resolveLocation } = require('../context/locationResolver');
 const { postScopeAccess } = require('./readAccess');
 const postStudio = require('./postStudio');
@@ -161,7 +162,55 @@ function decodeCursor(text, { reach, miles, chip, circle = null, filters = null,
   if (!(posts == null || posts === 'done' || (typeof posts?.createdAt === 'string' && typeof posts?.id === 'string'))) {
     throw fail(400, 'INVALID_CURSOR', 'This list has changed. Pull to refresh.');
   }
-  return { band, posts, mark };
+  return { band, posts, mark, business: businessMark(state.bz) };
+}
+
+// ─── Business Moments among people's things ────────────────────────────────
+
+// At most one Business Moment for this many things people posted, and never ahead of all of them.
+const PEOPLE_PER_BUSINESS = 5;
+
+const isBusinessItem = (item) => item.type === 'moment' && businessMoments.isBusinessMomentRow(item.row);
+
+/** Where the Business Moments go on, from a cursor: things by people since the last one (`n`) and the last one (`k`). */
+function businessMark(state) {
+  const n = Number.isInteger(state?.n) && state.n > 0 ? Math.min(state.n, PEOPLE_PER_BUSINESS) : 0;
+  const k = state?.k;
+  return { n, k: Number.isInteger(k?.b) && Number.isFinite(k?.at) && typeof k?.id === 'string' ? { b: k.b, at: k.at, id: k.id } : null };
+}
+
+/**
+ * `items` (what people posted, in the list's order) with the Business Moments set in among them: one after every
+ * PEOPLE_PER_BUSINESS, in the order given. Business Moments are kept out of the reads that page by time and band, and
+ * set in only here, so moving one down never moves where the list goes on. A list that ends with fewer than that many
+ * things, and no Business Moment yet, ends with one.
+ *
+ * `n`: things by people since the last Business Moment; `placed`: whether the list has one already; `done`: whether the
+ * list ends here; `fits(business, item)`: whether a Business Moment may follow that item; `set(business, item)`: the
+ * Business Moment as listed after it (`item` null: first in a list that holds nothing else).
+ */
+function amongPeople(items, business, { n = 0, placed = false, done = true, fits = () => true, set }) {
+  const left = [...business];
+  const out = [];
+  const taken = [];
+  let since = n;
+  let last = null;
+  const take = () => {
+    const item = left.shift();
+    out.push(set(item, last));
+    taken.push(item);
+    since = 0;
+  };
+  for (const item of items) {
+    out.push(item);
+    // A Pantopus-wide notice isn't a person's.
+    if (item.post?.is_global_pin) continue;
+    last = item;
+    since += 1;
+    if (since >= PEOPLE_PER_BUSINESS && left.length && fits(left[0], item)) take();
+  }
+  if (done && left.length && (since >= PEOPLE_PER_BUSINESS || (!placed && !taken.length))) take();
+  return { items: out, taken, n: Math.min(since, PEOPLE_PER_BUSINESS) };
 }
 
 // ─── Bands ─────────────────────────────────────────────────────────────────
@@ -512,7 +561,7 @@ async function listPage(userId, {
   studioInBox?.catch(() => {});
   // The Moments are read when the chip shows them, or on the first page to say whether `live` has any.
   const shownRead = shape.moments || firstPage
-    ? withKept(store.shownInBox(userId, boxAround(place.latitude, place.longitude, reachM)),
+    ? withKept(store.shownInBox(userId, boxAround(place.latitude, place.longitude, reachM), null, { allowWide: true }),
       store.shownKept(userId, { box: boxAround(place.latitude, place.longitude, reachM) })).then((entries) => entries
       .map((entry) => {
         const meters = haversineMeters(place.latitude, place.longitude, entry.point.latitude, entry.point.longitude);
@@ -574,7 +623,8 @@ async function listPage(userId, {
       readAhead(0);
     }
   }
-  const allMoments = await momentsRead;
+  const everyMoment = await momentsRead;
+  const allMoments = everyMoment.filter((item) => !isBusinessItem(item));
 
   const items = [];
   let band = startBand;
@@ -614,6 +664,21 @@ async function listPage(userId, {
     mark = null;
     if (!ahead && shape.posts && band < bands.length && items.length < limit) readAhead(band);
   }
+  // The Business Moments, nearest band first, from where the last page left off. One is listed with the things it
+  // follows: under their band, or its own if that is farther.
+  const { n, k } = from?.business || businessMark(null);
+  const business = everyMoment.filter(isBusinessItem).sort((a, b) => (a.bandIndex - b.bandIndex) || newerFirst(a, b))
+    .filter((item) => !k || item.bandIndex > k.b || (item.bandIndex === k.b && below(item.key, k)));
+  const mixed = amongPeople(items, business, {
+    n, placed: Boolean(k), done: !next,
+    fits: (moment, item) => moment.bandIndex <= item.bandIndex,
+    set: (moment, item) => ({ ...moment, bandIndex: Math.max(moment.bandIndex, item?.bandIndex ?? 0) }),
+  });
+  items.splice(0, items.length, ...mixed.items);
+  if (next) {
+    const lastTaken = mixed.taken[mixed.taken.length - 1];
+    next = { ...next, bz: { n: mixed.n, k: lastTaken ? { b: lastTaken.bandIndex, at: lastTaken.key.at, id: lastTaken.key.id } : k } };
+  }
   if (chipsFromReads) {
     // The bands the page didn't need were read too (all at once, above): what they saw counts for the chips.
     if (ahead) await Promise.all([...ahead.values()].map((read) => read.catch(() => null)));
@@ -648,6 +713,20 @@ function postPasses(post, { shape, filtered, chip }) {
   if (!shape.posts) return false;
   if (filtered) return filtered.tests.post(post);
   return chip === 'all' || inChip(chip, post);
+}
+
+/**
+ * Of more posts than the map draws (MAP_CAP), the ones it keeps: map.js's own pick (balanceMarks: Heads-ups and the
+ * reader's own first, then spread over the box), from the map's order (Heads-ups, then newest), so no row lacks its pin.
+ */
+function keptByMap(posts, box, userId) {
+  // eslint-disable-next-line global-require
+  const { balanceMarks } = require('./map');
+  const marks = posts.map((post) => ({
+    id: post.id, latitude: post.latitude, longitude: post.longitude, heads_up: post.post_type === 'alert', post,
+    ms: Date.parse(post.created_at || '') || 0,
+  })).sort((a, b) => Number(b.heads_up) - Number(a.heads_up) || b.ms - a.ms);
+  return balanceMarks(marks, box, MAP_CAP, userId).map((mark) => mark.post);
 }
 
 function inBox(point, box) {
@@ -703,7 +782,7 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   // With the time row (`time`), as the map draws them: the live ones, then the kept ones that ended (a live kept one is
   // a ring on the map).
   const keptRead = store.shownKept(userId, { box });
-  const momentsRead = withKept(store.shownInBox(userId, box), filters?.time
+  const momentsRead = withKept(store.shownInBox(userId, box, null, { allowWide: true }), filters?.time
     ? keptRead.then((kept) => kept.filter((entry) => store.momentState(entry.row) === 'ended')) : keptRead);
   // The page's Moments are among the `limit` nearest Moments after the cursor: they are made ready as soon as the
   // Moments are read, beside the posts' read, not after it (the opening time, as 6a's prepare).
@@ -717,26 +796,37 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   });
   const readyRead = prepare(userId, placedMomentsRead.then(({ listed }) => listed
     .filter((item) => afterKey(item.key, from?.key ?? null)).slice(0, limit)));
-  const [posts, { placed: placedMoments, listed }, filtered] = await Promise.all([
-    // Tonight and This weekend on the time row keep only events: only events are read then, as the map reads them.
-    feedService.getMapFeed({
-      userId, surface: 'place', ...box, limit: MAP_CAP,
-      ...(filtersOf.FORWARD_TIMES.includes(filters?.time) ? { postType: 'event' } : {}),
-      // With the time row, read from before its start (Today's midnight is the place's own, never more than a day
-      // back; two days hold it anywhere): the filters' own time test below is the rule, this only spares older posts.
-      ...(BOX_READ_BACK_MS[filters?.time] ? { createdAfter: new Date(Date.now() - BOX_READ_BACK_MS[filters.time]).toISOString() } : {}),
-    }),
+  const connectionsOnly = filters?.shared === 'connections';
+  const boxPostOpts = {
+    userId, ...box, limit: MAP_CAP, allowWide: true,
+    includePlace: !connectionsOnly, includeConnections: true,
+    ...(filtersOf.FORWARD_TIMES.includes(filters?.time) ? { postType: 'event' } : {}),
+    // With the time row, read from before its start (Today's midnight is the place's own, never more than a day
+    // back; two days hold it anywhere): the filters' own time test below is the rule, this only spares older posts.
+    ...(BOX_READ_BACK_MS[filters?.time] ? { createdAfter: new Date(Date.now() - BOX_READ_BACK_MS[filters.time]).toISOString() } : {}),
+  };
+  const [postFeed, { placed: placedMoments, listed }, filtered] = await Promise.all([
+    // Place + readable Connections posts in one shared enrichment pass, matching GET /api/reinvented/map.
+    feedService.getCombinedMapFeed(boxPostOpts),
     placedMomentsRead,
     filteredRead,
   ]);
+  const { posts, capped: postsCapped } = postFeed;
   const shape = filtered ? filtered.shape : CHIPS[chip];
   const placedPosts = posts.filter((post) => inBox(post, box));
-  const all = [
-    ...placedPosts.filter((post) => postPasses(post, { shape, filtered, chip })).map((post) => ({
+  // Place and Connections together can be more than the map draws: the list keeps the ones the map keeps.
+  const passing = placedPosts.filter((post) => postPasses(post, { shape, filtered, chip }));
+  const overCap = passing.length > MAP_CAP;
+  const byPeople = [
+    ...(overCap ? keptByMap(passing, box, userId) : passing).map((post) => ({
       type: 'post', key: { d: distance(post), at: micros(post.created_at), id: post.id }, post,
     })),
-    ...listed,
+    ...listed.filter((item) => !isBusinessItem(item)),
   ].sort(nearerFirst);
+  // Business Moments set in among them, each with the place in the order of the item it follows: just after its id.
+  const all = amongPeople(byPeople, listed.filter(isBusinessItem), {
+    set: (moment, item) => (item ? { ...moment, key: { ...item.key, id: String(item.key.id).slice(0, -1) } } : moment),
+  }).items;
   const left = all.filter((item) => afterKey(item.key, from?.key ?? null));
   const items = left.slice(0, limit).map((item) => ({ ...item, bandIndex: null }));
   let next = left.length > limit ? { z: 'box', k: items[items.length - 1].key, ...askMarks } : null;
@@ -764,7 +854,7 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
     userId, reach: 'around', miles, chip, chipsRead, readyRead, place: null, bands, items, next, studioInBox, recentPasses,
     filters, endLine: BOX_END,
     extra: {
-      count: firstPage ? all.length : null, ...(firstPage && posts.length >= MAP_CAP ? { count_more: true } : {}),
+      count: firstPage ? all.length : null, ...(firstPage && (postsCapped || overCap) ? { count_more: true } : {}),
       ...(await noPlaceCountRead),
     },
   });

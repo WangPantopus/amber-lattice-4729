@@ -1,11 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
+import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import Field from '../shared/Field';
 import PriceField from '../shared/PriceField';
 import { centsFromPriceInput, formatCatalogPrice, PRICE_INPUT_ERROR } from '../shared/catalogPrice';
+import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
+
+const ServiceBookingSheet = dynamic(() => import('../booking/ServiceBookingSheet'), { ssr: false });
+
+// Launch cut #5 (Public scheduling): while it is off, no service offers online booking.
+const bookingAvailable = launchFeatures.publicScheduling && webFeatureFlags.scheduling;
+// What customers can book a time for.
+const BOOKABLE = new Set(['service', 'class', 'rental']);
 
 interface CatalogTabProps {
   catalog: Record<string, any>[];
@@ -24,6 +34,17 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
   const pendingCreate = useRef<{ draft: string; id: string } | null>(null);
 
   useEffect(() => { setItems(initialCatalog); }, [initialCatalog]);
+
+  // Which services are booked online: the catalog's own list says, while scheduling is on.
+  const [bookingFor, setBookingFor] = useState<{ id: string; name: string } | null>(null);
+  const bookable = bookingAvailable && items.some((item) => BOOKABLE.has(item.kind));
+  const bookingList = useQuery({
+    queryKey: ['service-booking', businessId, 'list'],
+    queryFn: async () => (await api.businesses.getCatalogItems(businessId)).items as unknown as { id: string; booking?: { on: boolean; pay_text: string | null } | null }[],
+    enabled: bookable,
+    retry: false,
+  });
+  const bookingOf = (itemId: string) => bookingList.data?.find((item) => item.id === itemId)?.booking;
 
   const addItem = async () => {
     if (!addForm.name) return;
@@ -130,11 +151,20 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
                     </span>
                   )}
                 </div>
-                <div className="text-xs text-app-secondary capitalize">{item.kind?.replace('_', ' ')}</div>
+                <div className="text-xs text-app-secondary">
+                  <span className="capitalize">{item.kind?.replace('_', ' ')}</span>
+                  {bookingOf(item.id)?.on && <span className="text-emerald-700"> · Booked online{bookingOf(item.id)?.pay_text && <span className="hidden sm:inline">, {bookingOf(item.id)?.pay_text}</span>}</span>}
+                </div>
               </div>
               <div className="flex items-center gap-3">
                 {item.price_cents != null && (
                   <span className="text-sm font-semibold text-app-strong">{formatCatalogPrice(item.price_cents)}</span>
+                )}
+                {bookable && BOOKABLE.has(item.kind) && (
+                  <button type="button" onClick={() => setBookingFor({ id: item.id, name: item.name })} data-testid={`service-booking-${item.id}`}
+                    className="text-xs text-violet-600 hover:text-violet-700" aria-label={`Online booking for ${item.name}`}>
+                    Booking
+                  </button>
                 )}
                 {canEdit && <Link
                   href={`/app/business/${businessId}/catalog/${item.id}/edit`}
@@ -150,6 +180,9 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
             </div>
           ))}
         </div>
+      )}
+      {bookingFor && (
+        <ServiceBookingSheet businessId={businessId} item={bookingFor} onClose={() => setBookingFor(null)} onChanged={() => { void bookingList.refetch(); }} />
       )}
     </div>
   );

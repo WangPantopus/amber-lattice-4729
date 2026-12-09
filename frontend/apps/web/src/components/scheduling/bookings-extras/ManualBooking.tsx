@@ -21,6 +21,7 @@ import clsx from "clsx";
 import type { LucideIcon } from "lucide-react";
 import * as api from "@pantopus/api";
 import type {
+  Booking,
   BookingSlot,
   EventType,
   SchedulingOwnerRef,
@@ -33,7 +34,7 @@ import {
   pillarTokens,
   type Pillar,
 } from "@/components/scheduling/pillarTokens";
-import { Field, InlineError, TextInput, ToggleRow } from "./ui";
+import { Field, InlineError, TextInput } from "./ui";
 import { durationLabel, fmtDateTime } from "./format";
 import DoubleBookWarning from "./DoubleBookWarning";
 
@@ -104,6 +105,7 @@ export default function ManualBooking({
   pillar,
   pageSlug,
   eventTypes,
+  again,
   onCreated,
   onBackToBookings,
 }: {
@@ -111,32 +113,37 @@ export default function ManualBooking({
   pillar: Pillar;
   pageSlug: string | null;
   eventTypes: EventType[];
+  /** Booking someone in again: their last booking. */
+  again?: Booking | null;
   onCreated?: (bookingId: string) => void;
   onBackToBookings?: () => void;
 }) {
   const tk = pillarTokens(pillar);
-  const [step, setStep] = useState<Step>(1);
+  const sameType = eventTypes.find((e) => e.id === again?.event_type_id)?.id;
+  const [step, setStep] = useState<Step>(sameType ? 2 : 1);
   const [eventTypeId, setEventTypeId] = useState<string | null>(
-    eventTypes[0]?.id ?? null,
+    sameType ?? eventTypes[0]?.id ?? null,
   );
   const [slot, setSlot] = useState<BookingSlot | null>(null);
   const [tz, setTz] = useState<string>(() => detectTimezone());
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
+  const [name, setName] = useState(again?.invitee_name ?? "");
+  const [email, setEmail] = useState(again?.invitee_email ?? "");
+  const [phone, setPhone] = useState(again?.invitee_phone ?? "");
   const [note, setNote] = useState("");
+  const [address, setAddress] = useState(again?.location_mode === "ask" ? again.location_detail ?? "" : "");
+  // The booking this one is made again from, until it is someone else's.
+  const [againId, setAgainId] = useState(again?.id ?? null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
-  // Step 4 toggles (designed in onbehalf-frames.jsx Frame 5).
-  const [skipApproval, setSkipApproval] = useState(true);
-  const [skipNotifications, setSkipNotifications] = useState(false);
-
   const selectedEventType = useMemo(
     () => eventTypes.find((e) => e.id === eventTypeId) ?? null,
     [eventTypes, eventTypeId],
   );
+
+  // A business's service done at the customer's: where to go, if they know it.
+  const atCustomers = owner.ownerType === "business" && selectedEventType?.location_mode === "ask";
 
   const canNext =
     (step === 1 && !!selectedEventType) ||
@@ -158,6 +165,8 @@ export default function ManualBooking({
           invitee_phone: phone.trim() || undefined,
           invitee_timezone: tz,
           intake_answers: note.trim() ? { note: note.trim() } : undefined,
+          ...(atCustomers && address.trim() ? { address: address.trim() } : {}),
+          ...(againId ? { from_booking_id: againId } : {}),
         },
         owner,
       );
@@ -217,6 +226,8 @@ export default function ManualBooking({
               setEmail("");
               setPhone("");
               setNote("");
+              setAddress("");
+              setAgainId(null);
             }}
             className="w-full rounded-xl border border-app-border bg-app-surface px-5 py-2.5 text-sm font-semibold text-app-text transition hover:bg-app-hover"
           >
@@ -359,7 +370,17 @@ export default function ManualBooking({
                 autoComplete="off"
               />
             </Field>
-            <Field label="Note for the invitee (optional)">
+            {atCustomers && (
+              <Field label="Address (optional)" hint="Where you'll go">
+                <TextInput
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  maxLength={300}
+                  autoComplete="off"
+                />
+              </Field>
+            )}
+            <Field label="Note (optional)">
               <TextInput
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
@@ -405,23 +426,6 @@ export default function ManualBooking({
               </div>
             ))}
           </dl>
-          {/* Skip approval + Skip notifications toggles (design Frame 5) */}
-          <div className="mt-3 flex flex-col gap-2.5">
-            <ToggleRow
-              label="Skip approval"
-              sub="Confirm the booking now"
-              checked={skipApproval}
-              onChange={setSkipApproval}
-              pillar={pillar}
-            />
-            <ToggleRow
-              label="Skip notifications"
-              sub="Don't notify the invitee"
-              checked={skipNotifications}
-              onChange={setSkipNotifications}
-              pillar={pillar}
-            />
-          </div>
           {error && (
             <div className="mt-4">
               <InlineError message={error} />

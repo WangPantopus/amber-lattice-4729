@@ -94,6 +94,13 @@ struct MomentsSeenBySheet: View {
         model.viewers?.count ?? model.moment?.viewerCount ?? 0
     }
 
+    /// A business reads how many people watched, never who (the server sends no names).
+    private var emptyWords: String {
+        model.ring?.author.kind == .business
+            ? "Businesses see how many people watched, never who."
+            : "People who watch it show up here."
+    }
+
     /// The text card drawn as a picture, for Save to Photos.
     private var cardPicture: UIImage? {
         guard let moment = model.moment, moment.kind == .text else { return nil }
@@ -106,7 +113,7 @@ struct MomentsSeenBySheet: View {
         VStack(spacing: 0) {
             Divider().overlay(Theme.Color.appBorder)
             if viewers.isEmpty {
-                Text(model.viewers == nil ? "" : "People who watch it show up here.")
+                Text(model.viewers == nil ? "" : emptyWords)
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

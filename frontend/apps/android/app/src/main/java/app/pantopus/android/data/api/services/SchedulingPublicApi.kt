@@ -1,6 +1,7 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.scheduling.AvailableSlotsResponse
+import app.pantopus.android.data.api.models.scheduling.BookingPaymentConfirmedDto
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.OneOffBookingView
 import app.pantopus.android.data.api.models.scheduling.PollDetailResponse
@@ -105,6 +106,12 @@ interface SchedulingPublicApi {
     suspend fun getIcs(
         @Path("token") token: String,
     ): ResponseBody
+
+    /** `POST /api/public/booking/:token/confirm-payment` — after the card sheet; safe to ask again. */
+    @POST("api/public/booking/{token}/confirm-payment")
+    suspend fun confirmPayment(
+        @Path("token") token: String,
+    ): BookingPaymentConfirmedDto
 
     /** `POST /api/public/booking/:token/reschedule`. */
     @POST("api/public/booking/{token}/reschedule")

@@ -139,6 +139,8 @@ export interface AdminReport {
   closable: boolean;
   /** "Report this card" (launch key holiday_card_memories): the report shares that one card, opened with getReportedCard. */
   shared_card?: { kind: 'card' | 'reply' } | null;
+  /** The report is about a review this person wrote (Wave C). */
+  review?: { id: string; rating: number; comment: string | null; of: ReportPerson | null } | null;
 }
 
 export async function getReports(status: ReportStatus = 'pending'): Promise<{
@@ -198,6 +200,11 @@ export async function getReportedCardMediaBlob(reportId: string, fileId: string,
     { responseType: 'blob', signal },
   );
   return response.data;
+}
+
+/** Take a reported review down: the rating follows at once, its writer is told, and every open report on it is closed. */
+export async function removeReportedReview(reportId: string): Promise<{ removed: boolean; review_id?: string; reports_closed?: number }> {
+  return post(`/api/admin/reports/user/${reportId}/remove-review`, {});
 }
 
 /** Take a reported reply down (moderation) and close every open report on it; its writer is told. */

@@ -136,7 +136,7 @@ struct DiscoverySlotPickerView: View {
     private var summaryHeader: some View {
         HStack(spacing: Spacing.s3) {
             Icon(
-                DiscoveryLocation.icon(mode: viewModel.eventType?.locationMode),
+                viewModel.eventType?.whereText == nil ? DiscoveryLocation.icon(mode: viewModel.eventType?.locationMode) : .mapPin,
                 size: 16,
                 color: viewModel.accent
             )

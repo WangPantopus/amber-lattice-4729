@@ -2,14 +2,9 @@
 //  ReinventedPulseView.swift
 //  Pantopus
 //
-//  "Pulse, reinvented" phase 1 (PHASE-1 §2 pieces 2 to 5; board B1): Pulse as it opens while `pulse_reinvented` is on.
-//  The top row (the side menu, the scope pill with the town's name, the chat button), the Map | Atlas switch, the chips
-//  the place has, and the list over the map. Phase 6 (PHASE-6 §2 A3): on a phone the list is a sheet with three rests
-//  (peek, half: how it opens, full), moved only by its header (`ReinventedPulseSheet`); the List button is gone, the
-//  sheet is the list. A Moment that fades is borderless and full
-//  width with its time left; a post that stays is today's Pulse card with a status line. Bands mark the distance; the
-//  list ends "Caught up around you. Keep exploring?". Built beside today's feed (`FeedView`), which shows whenever the
-//  switch is off.
+//  "Pulse, reinvented" phase 1 (PHASE-1 §2 pieces 2 to 5; board B1): Pulse while `pulse_reinvented` is on.
+//  Top row, Map | Atlas switch, chips, and list over the live map (sheet on phone, side panel when wide).
+//  Built beside today's feed (`FeedView`), which shows whenever the switch is off.
 //
 
 import MapKit
@@ -40,6 +35,8 @@ struct ReinventedPulseView: View {
     @State private var atlasItem: MomentDTO?
     /// Someone's kept Moment that has ended, opened from its row or its pin: shown as its row shows it, never the viewer.
     @State private var keptItem: MomentDTO?
+    /// Co-located posts/mixed pins at one spot (e.g. sharing an approximate-area cell): pick any item from the stack.
+    @State private var spotGroup: ReinventedSpotGroup?
     /// "This Moment has ended." after a link to one that can't be played.
     @State private var linkNote: String?
     /// 700 pt wide or more (PHASE-6 E): the list floats as a panel at the left, folded away to a peek when asked.
@@ -116,12 +113,22 @@ struct ReinventedPulseView: View {
         .task { await strip.read() }
         // A post made in the composer: the list it is in opens (Close circle or Around me) and says where it went.
         .modifier(ReinventedPostedNote(pulse: model, map: map))
+        .modifier(ReinventedMomentPostingHost(
+            model: model,
+            map: map,
+            strip: strip,
+            firstLook: firstLook,
+            inAtlas: $inAtlas,
+            height: $height,
+            topOffset: topHeight
+        ))
         .onChange(of: filterStore.filters) { _, _ in applyFilters() }
         .onChange(of: map.time) { _, _ in applyFilters() }
         // On a phone (or a narrow window) Filters is a sheet; side by side, a card at the right (`filtersCard`).
         .sheet(isPresented: Binding(get: { showsFilters && !wide }, set: { showsFilters = $0 })) {
             ReinventedPulseFiltersSheet(map: map) { showsFilters = false }
         }
+        .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
         .sheet(item: $keptItem) { moment in
             ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
                 .presentationDetents([.large])
@@ -269,6 +276,10 @@ struct ReinventedPulseView: View {
     /// lights the pin and scrolls the list to its row (raising the sheet from its peek); a tap on the lit pin opens it.
     private func open(_ item: ReinventedMapModel.Item, group: [ReinventedMapModel.Item], half: ReinventedMapBox?) {
         postWindow.noteTap() // the same tap reaches the map: it never closes the post's window (PHASE-6 §8 O)
+        if !inAtlas, ReinventedSpotSheetModifier.needsSpotSheet(group) {
+            spotGroup = ReinventedSpotGroup(items: group)
+            return
+        }
         if model.box != nil, map.focused != item.id, let row = rowId(of: item) {
             map.focused = item.id
             model.scrollTarget = row
@@ -276,22 +287,22 @@ struct ReinventedPulseView: View {
             return
         }
         if !inAtlas, let run = ReinventedPinGroup.run(of: group, isMine: { model.isMine($0) }) { return playRun(run) }
-        switch item {
-        case let .ring(ring):
-            watch(ring)
-        case let .mark(mark):
-            if !postWindow.open(post: mark.post.id) { onOpenPost(mark.post.id) }
-        case let .kept(kept):
-            if inAtlas { atlasItem = kept.moment } else { open(kept.moment) }
-        case let .ticket(ticket):
-            DeepLinkRouter.shared.handle(path: "/plans/\(ticket.id)")
-        }
+        openSingle(item)
     }
 }
 
 // MARK: - Over the map, or beside it
 
 extension ReinventedPulseView {
+    private func openSingle(_ item: ReinventedMapModel.Item) {
+        switch item {
+        case let .ring(ring): watch(ring)
+        case let .mark(mark): if !postWindow.open(post: mark.post.id) { onOpenPost(mark.post.id) }
+        case let .kept(kept): if inAtlas { atlasItem = kept.moment } else { open(kept.moment) }
+        case let .ticket(ticket): DeepLinkRouter.shared.handle(path: "/plans/\(ticket.id)")
+        }
+    }
+
     /// A phone, or a screen too narrow for both: the rail on the map, the list's sheet over it, the top line on top.
     @ViewBuilder
     private func overMap(in geo: GeometryProxy) -> some View {

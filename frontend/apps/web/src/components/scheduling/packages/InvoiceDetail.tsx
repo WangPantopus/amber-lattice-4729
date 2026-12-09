@@ -21,6 +21,7 @@ import {
   ChevronRight,
   FileText,
   List,
+  Lock,
   Send,
   Share2,
 } from "lucide-react";
@@ -49,7 +50,7 @@ import {
   recipientLabel,
   timelineEvents,
 } from "@/components/scheduling/packages/invoiceHelpers";
-import { InvoiceStatusPill } from "@/components/scheduling/packages/ui";
+import { EmptyHero, InvoiceStatusPill } from "@/components/scheduling/packages/ui";
 import PaidFeatureGate from "@/components/scheduling/packages/PaidFeatureGate";
 import { launchFeatures } from "@/lib/featureFlags";
 
@@ -69,9 +70,13 @@ export default function InvoiceDetail({
   const router = useRouter();
   const pillar = pillarForOwner(owner.ownerType);
 
-  const [phase, setPhase] = useState<"loading" | "error" | "ready">("loading");
+  // "denied": the server refused the invoice (403): this person may not see the business's money.
+  const [phase, setPhase] = useState<"loading" | "error" | "denied" | "ready">("loading");
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [sending, setSending] = useState(false);
+  // Sending a business's invoice needs finance.manage (POST /invoices/:id/send). Until the server has said this person
+  // holds it there is no Send button, so nobody is shown one it would refuse.
+  const [maySend, setMaySend] = useState(owner.ownerType !== "business");
   const sendIntent = useRef<{ scope: string; id: string } | null>(null);
 
   const load = useCallback(() => {
@@ -84,8 +89,9 @@ export default function InvoiceDetail({
         setInvoice(res.invoice ?? null);
         setPhase(res.invoice ? "ready" : "error");
       })
-      .catch(() => {
-        if (alive) setPhase("error");
+      .catch((err) => {
+        if (!alive) return;
+        setPhase((err as { statusCode?: number })?.statusCode === 403 ? "denied" : "error");
       });
     return () => {
       alive = false;
@@ -93,6 +99,27 @@ export default function InvoiceDetail({
   }, [id, owner]);
 
   useEffect(() => load(), [load]);
+
+  useEffect(() => {
+    if (owner.ownerType !== "business" || !owner.ownerId) {
+      setMaySend(owner.ownerType !== "business");
+      return undefined;
+    }
+    let alive = true;
+    setMaySend(false);
+    api.businessIam
+      .getMyBusinessAccess(owner.ownerId)
+      .then((access) => {
+        if (!alive) return;
+        setMaySend(Boolean(access?.hasAccess && (access.isOwner || access.permissions?.includes("finance.manage"))));
+      })
+      .catch(() => {
+        /* not known: no Send button */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [owner.ownerType, owner.ownerId]);
 
   const send = async () => {
     if (sending) return;
@@ -118,8 +145,11 @@ export default function InvoiceDetail({
   };
 
   const status = invoice ? invoiceStatus(invoice) : null;
+  // Only what the server sends again (POST /invoices/:id/send): an invoice sent by name that is still owed. One paid
+  // from a link or at the counter is shared by its link, and nothing is ever a draft there.
+  const way = invoice ? str(invoice.way_in) : null;
   const canSend =
-    status === "draft" || status === "sent" || status === "overdue";
+    maySend && (!way || way === "invoice") && (status === "sent" || status === "overdue");
   // Design: paid → Share + Download PDF; void → Share; refunded → Share + Download PDF.
   // There is no PDF route yet, so Download PDF is omitted, like mark-paid and refund.
   const canShare = status === "paid" || status === "void" || status === "refunded";
@@ -175,6 +205,15 @@ export default function InvoiceDetail({
           <ErrorState message="We couldn't load this invoice." onRetry={load} />
         )}
 
+        {phase === "denied" && (
+          <EmptyHero
+            icon={Lock}
+            pillar={pillar}
+            title="You can't see this invoice"
+            body="Invoices are for the people who handle this business's money. Ask an owner to give you access."
+          />
+        )}
+
         {phase === "ready" && invoice && (
           <>
             <Body invoice={invoice} pillar={pillar} />
@@ -187,11 +226,7 @@ export default function InvoiceDetail({
                   className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary-600 text-[13.5px] font-bold text-white shadow-sm transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <Send className="h-4 w-4" aria-hidden />
-                  {sending
-                    ? "Sending…"
-                    : status === "draft"
-                      ? "Send"
-                      : "Resend"}
+                  {sending ? "Sending…" : "Resend"}
                 </button>
               )}
               {canShare && (

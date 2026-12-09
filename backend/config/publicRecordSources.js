@@ -31,6 +31,7 @@ const LAUNCH_STATES = ['WA', 'OR'];
 
 // The licence labels as each page shows them, so the manifest says exactly what was read.
 const PDDL = 'Open Data Commons Public Domain Dedication and License (PDDL) 1.0';
+const CC0 = 'Creative Commons 1.0 Universal (Public Domain Dedication)';
 const PUBLIC_DOMAIN = 'Public Domain';
 const US_GOV = 'Public Domain U.S. Government';
 const FEDERAL_WORK = 'No licence shown; a work of the U.S. federal government, public domain under 17 U.S.C. 105';
@@ -312,8 +313,9 @@ const SOURCES = {
     files: {
       quarterly_corporate: {
         page: 'https://dos.fl.gov/sunbiz/other-services/data-downloads/',
-        holds: 'The quarterly corporate data file (fixed-width, every active entity). Served only over the '
-          + 'Division\'s public SFTP login, so an operator downloads it and the CLI reads it with --file',
+        holds: 'The quarterly corporate data file (fixed-width). Served only over the Division\'s public SFTP login: the '
+          + 'monthly catalog fetches it when it holds that login (FL_SUNBIZ_SFTP_USER, FL_SUNBIZ_SFTP_PASSWORD); otherwise an '
+          + 'operator downloads it and the CLI reads it with --file',
         terms: {
           licence: NO_LABEL,
           read_on: '2026-12-02',
@@ -398,6 +400,927 @@ const SOURCES = {
         url: 'https://data.wa.gov/api/v3/views/brpd-b6zd/export.csv',
         holds: 'Cannabis licences up for renewal, the same columns',
         terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-02' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  // ── Wave 2B: Free explicitly Public Domain / CC0 / ODC PDDL state & municipal registries ────────────────────────────
+  pa_dos: {
+    label: 'Pennsylvania Dept. of State',
+    kind: 'registration',
+    publisher: 'Pennsylvania Department of State',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'PA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.pa.gov/xvd7-5r2c',
+        page: 'https://data.pa.gov/d/xvd7-5r2c',
+        url: 'https://data.pa.gov/api/v3/views/xvd7-5r2c/export.csv',
+        holds: 'Registered Pennsylvania businesses (~2.40M unique filings across 4.22M officer rows); officer names go to private_people only',
+        terms: { licence: US_GOV, link: 'https://www.usa.gov/government-works', read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  pa_sales_tax: {
+    label: 'Pennsylvania Dept. of Revenue',
+    kind: 'registration',
+    publisher: 'Pennsylvania Department of Revenue',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'PA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.pa.gov/ugeq-ckxd',
+        page: 'https://data.pa.gov/d/ugeq-ckxd',
+        url: 'https://data.pa.gov/api/v3/views/ugeq-ckxd/export.csv',
+        holds: 'Active PA Sales, Use & Hotel Occupancy Tax licenses (~338k retail/service storefronts & sole proprietors)',
+        terms: { licence: US_GOV, link: 'https://www.usa.gov/government-works', read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  pa_childcare: {
+    label: 'Pennsylvania DHS Child Care',
+    kind: 'childcare_licence',
+    publisher: 'Pennsylvania Department of Human Services',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'PA',
+    fetch: 'download',
+    files: {
+      providers: {
+        dataset: 'data.pa.gov/ajn5-kaxt',
+        page: 'https://data.pa.gov/d/ajn5-kaxt',
+        url: 'https://data.pa.gov/api/v3/views/ajn5-kaxt/export.csv',
+        holds: 'Licensed PA childcare providers (~7.5k); responsible person names go to private_people; email column is never read',
+        terms: { licence: US_GOV, link: 'https://www.usa.gov/government-works', read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  tx_franchise: {
+    label: 'Texas Comptroller',
+    kind: 'registration',
+    publisher: 'Texas Comptroller of Public Accounts',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'TX',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.texas.gov/9cir-efmm',
+        page: 'https://data.texas.gov/d/9cir-efmm',
+        url: 'https://data.texas.gov/api/v3/views/9cir-efmm/export.csv',
+        holds: 'Active Texas Franchise Taxpayers (~3.04M active entities with SOS file number, charter date, and NAICS)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  tx_sales_tax: {
+    label: 'Texas Sales Tax Permits',
+    kind: 'registration',
+    publisher: 'Texas Comptroller of Public Accounts',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'TX',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.texas.gov/jrea-zgmq',
+        page: 'https://data.texas.gov/d/jrea-zgmq',
+        url: 'https://data.texas.gov/api/v3/views/jrea-zgmq/export.csv',
+        holds: 'Active Texas Sales Tax Permit Holders (~898k retail/service outlets incl. sole proprietors, DBA, street, and NAICS)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  tx_childcare: {
+    label: 'Texas HHSC Child Care',
+    kind: 'childcare_licence',
+    publisher: 'Texas Health and Human Services Commission',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'TX',
+    fetch: 'download',
+    files: {
+      providers: {
+        dataset: 'data.texas.gov/bc5r-88dy',
+        page: 'https://data.texas.gov/d/bc5r-88dy',
+        url: 'https://data.texas.gov/api/v3/views/bc5r-88dy/export.csv',
+        holds: 'Active Texas licensed childcare & daycare operations (~14.9k); director names go to private_people; email is never read',
+        terms: { licence: CC0, link: 'https://creativecommons.org/publicdomain/zero/1.0/', read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  la_businesses: {
+    label: 'City of Los Angeles',
+    kind: 'registration',
+    publisher: 'City of Los Angeles Office of Finance',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.lacity.org/6rrh-rzua',
+        page: 'https://data.lacity.org/d/6rrh-rzua',
+        url: 'https://data.lacity.org/api/v3/views/6rrh-rzua/export.csv',
+        holds: 'Active Los Angeles registered businesses (~634k incl. sole proprietors, DBA, and NAICS)',
+        terms: { licence: CC0, link: 'https://creativecommons.org/publicdomain/zero/1.0/', read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  sf_businesses: {
+    label: 'San Francisco Treasurer & Tax Collector',
+    kind: 'registration',
+    publisher: 'City and County of San Francisco',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.sfgov.org/g8m3-pdis',
+        page: 'https://data.sfgov.org/d/g8m3-pdis',
+        url: 'https://data.sfgov.org/api/v3/views/g8m3-pdis/export.csv',
+        holds: 'Active San Francisco registered business locations (~129k open locations after filtering closed/ended)',
+        terms: { licence: PDDL, link: 'http://opendatacommons.org/licenses/pddl/1.0/', read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  seattle_biz: {
+    label: 'City of Seattle',
+    kind: 'registration',
+    publisher: 'City of Seattle Finance and Administrative Services',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'WA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'cos-data.seattle.gov/wnbq-64tb',
+        page: 'https://cos-data.seattle.gov/d/wnbq-64tb',
+        url: 'https://cos-data.seattle.gov/api/v3/views/wnbq-64tb/export.csv',
+        holds: 'Active Seattle Business License Tax Certificates (~86k with trade name, WA UBI, NAICS, and phone)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  de_biz: {
+    label: 'Delaware Division of Revenue',
+    kind: 'registration',
+    publisher: 'State of Delaware Division of Revenue',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'DE',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.delaware.gov/5zy2-grhr',
+        page: 'https://data.delaware.gov/d/5zy2-grhr',
+        url: 'https://data.delaware.gov/api/v3/views/5zy2-grhr/export.csv',
+        holds: 'Active Delaware statewide business licenses (~75k incl. sole proprietors, trade names, and business activity)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  de_prof: {
+    label: 'Delaware Professional Regulation',
+    kind: 'contractor_licence',
+    publisher: 'State of Delaware Division of Professional Regulation',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'DE',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.delaware.gov/pjnv-eaih',
+        page: 'https://data.delaware.gov/d/pjnv-eaih',
+        url: 'https://data.delaware.gov/api/v3/views/pjnv-eaih/export.csv',
+        holds: 'Active Delaware professional and occupational licenses (~118k; individual licensees are findable by number only)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  de_childcare: {
+    label: 'Delaware Child Care Licensing',
+    kind: 'childcare_licence',
+    publisher: 'State of Delaware Office of Child Care Licensing',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'DE',
+    fetch: 'download',
+    files: {
+      providers: {
+        dataset: 'data.delaware.gov/iuzd-3dbt',
+        page: 'https://data.delaware.gov/d/iuzd-3dbt',
+        url: 'https://data.delaware.gov/api/v3/views/iuzd-3dbt/export.csv',
+        holds: 'Licensed Delaware childcare providers and facilities (~1.2k)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  co_tradenames: {
+    label: 'Colorado Trade Names',
+    kind: 'registration',
+    publisher: 'Colorado Department of State',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CO',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.colorado.gov/u7sb-g482',
+        page: 'https://data.colorado.gov/d/u7sb-g482',
+        url: 'https://data.colorado.gov/api/v3/views/u7sb-g482/export.csv',
+        holds: 'Active Colorado registered trade names / DBAs (~264k incl. sole proprietors); registrant person names go to private_people',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  co_dora: {
+    label: 'Colorado DORA Licensing',
+    kind: 'contractor_licence',
+    publisher: 'Colorado Department of Regulatory Agencies',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CO',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.colorado.gov/7s5z-vewr',
+        page: 'https://data.colorado.gov/d/7s5z-vewr',
+        url: 'https://data.colorado.gov/api/v3/views/7s5z-vewr/export.csv',
+        holds: 'Active Colorado professional and occupational licenses (~611k; individuals without an entity name are findable by number only)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  co_childcare: {
+    label: 'Colorado Child Care',
+    kind: 'childcare_licence',
+    publisher: 'Colorado Department of Early Childhood',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CO',
+    fetch: 'download',
+    files: {
+      providers: {
+        dataset: 'data.colorado.gov/a9rr-k8mu',
+        page: 'https://data.colorado.gov/d/a9rr-k8mu',
+        url: 'https://data.colorado.gov/api/v3/views/a9rr-k8mu/export.csv',
+        holds: 'Licensed Colorado child care facilities (~4.5k)',
+        terms: { licence: PDDL, link: 'http://opendatacommons.org/licenses/pddl/1.0/', read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  denver_biz: {
+    label: 'City of Denver',
+    kind: 'registration',
+    publisher: 'City and County of Denver',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CO',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.colorado.gov/s9wt-dsfz',
+        page: 'https://data.colorado.gov/d/s9wt-dsfz',
+        url: 'https://data.colorado.gov/api/v3/views/s9wt-dsfz/export.csv',
+        holds: 'Active Denver business licenses (~56.6k)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  ct_dcp: {
+    label: 'Connecticut DCP Licensing',
+    kind: 'contractor_licence',
+    publisher: 'Connecticut Department of Consumer Protection',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CT',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.ct.gov/ngch-56tr',
+        page: 'https://data.ct.gov/d/ngch-56tr',
+        url: 'https://data.ct.gov/api/v3/views/ngch-56tr/export.csv',
+        holds: 'Active Connecticut state licenses and credentials (~200k businesses + ~569k individual credentials; excludes liquor brand rows)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  or_bcd: {
+    label: 'Oregon Building Codes Division',
+    kind: 'contractor_licence',
+    publisher: 'Oregon Building Codes Division',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'OR',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.oregon.gov/vhbr-cuaq',
+        page: 'https://data.oregon.gov/d/vhbr-cuaq',
+        url: 'https://data.oregon.gov/api/v3/views/vhbr-cuaq/export.csv',
+        holds: 'Active Oregon electrical, plumbing, boiler, and trade licenses (~47k; individual licensees without a business DBA are findable by number only)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  wa_cpa: {
+    label: 'Washington Board of Accountancy',
+    kind: 'contractor_licence',
+    publisher: 'Washington State Board of Accountancy',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'WA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.wa.gov/6du3-3h9e',
+        page: 'https://data.wa.gov/d/6du3-3h9e',
+        url: 'https://data.wa.gov/api/v3/views/6du3-3h9e/export.csv',
+        holds: 'Active Washington Certified Public Accountants (~26.5k individual credentials, findable by licence number only)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  kcmo_biz: {
+    label: 'City of Kansas City',
+    kind: 'registration',
+    publisher: 'City of Kansas City, Missouri',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'MO',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.kcmo.org/pnm4-68wg',
+        page: 'https://data.kcmo.org/d/pnm4-68wg',
+        url: 'https://data.kcmo.org/api/v3/views/pnm4-68wg/export.csv',
+        holds: 'Kansas City, MO business license holders (~28k)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  brla_biz: {
+    label: 'East Baton Rouge Parish',
+    kind: 'registration',
+    publisher: 'City of Baton Rouge / Parish of East Baton Rouge',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'LA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.brla.gov/xw6s-bcqm',
+        page: 'https://data.brla.gov/d/xw6s-bcqm',
+        url: 'https://data.brla.gov/api/v3/views/xw6s-bcqm/export.csv',
+        holds: 'Open registered businesses in East Baton Rouge Parish (~37.5k); contact person goes to private_people; home-based flag honored',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  dc_bbl: {
+    label: 'DC Dept. of Licensing',
+    kind: 'registration',
+    publisher: 'District of Columbia Department of Licensing and Consumer Protection',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'DC',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'opendata.dc.gov/basic-business-licenses',
+        page: 'https://opendata.dc.gov/pages/terms-of-use',
+        url: 'https://maps2.dcgis.dc.gov/dcgis/rest/services/FEEDS/DCRA/MapServer/0/query',
+        holds: 'Active commercial DC Basic Business Licenses (~43.6k, excluding single/two-family residential rentals; owner/agent names are never fetched)',
+        terms: { licence: CC0, link: 'https://creativecommons.org/publicdomain/zero/1.0/', read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  // ── Wave 2C & Wave 3: Nationwide U.S. Federal Public Domain (17 U.S.C. § 105) + verified PD/CC0/PDDL food & local ──
+  fdic_banks: {
+    label: 'FDIC BankFind',
+    kind: 'registration',
+    publisher: 'Federal Deposit Insurance Corporation',
+    wave: 2,
+    cadence: 'monthly',
+    national: true,
+    fetch: 'download',
+    files: {
+      institutions: {
+        page: 'https://banks.data.fdic.gov/docs/',
+        url: 'https://banks.data.fdic.gov/api/institutions',
+        holds: 'Active FDIC-insured banks and savings institutions (~4.2k main offices with CERT, address, website, established date)',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+      locations: {
+        page: 'https://banks.data.fdic.gov/docs/',
+        url: 'https://banks.data.fdic.gov/api/locations',
+        holds: 'Active FDIC-insured bank branches nationwide (~74k branches)',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  ncua_cu: {
+    label: 'NCUA Credit Unions',
+    kind: 'registration',
+    publisher: 'National Credit Union Administration',
+    wave: 2,
+    cadence: 'quarterly',
+    national: true,
+    fetch: 'download',
+    files: {
+      call_report: {
+        page: 'https://ncua.gov/analysis/credit-union-corporate-call-report-data/quarterly-data',
+        holds: 'Active federally insured credit unions (~4.3k) and branches (~22.8k) with street address and phone',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  usda_snap: {
+    label: 'USDA SNAP Retailers',
+    kind: 'registration',
+    publisher: 'U.S. Department of Agriculture, Food and Nutrition Service',
+    wave: 2,
+    cadence: 'monthly',
+    national: true,
+    fetch: 'download',
+    files: {
+      retailers: {
+        page: 'https://www.fns.usda.gov/snap/retailer-locator',
+        url: 'https://services1.arcgis.com/RLQu0rK7h4kbsBq5/arcgis/rest/services/snap_retailer_location_data/FeatureServer/0/query',
+        holds: 'Active SNAP-authorized grocery stores, markets, and convenience stores nationwide (~247k locations)',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  sec_adv: {
+    label: 'SEC Investment Advisers',
+    kind: 'registration',
+    publisher: 'U.S. Securities and Exchange Commission (IAPD)',
+    wave: 2,
+    cadence: 'monthly',
+    national: true,
+    fetch: 'download',
+    files: {
+      sec_firms: {
+        page: 'https://adviserinfo.sec.gov/compilation',
+        holds: 'SEC-registered investment adviser firms (Form ADV compilation XML feed)',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+      state_firms: {
+        page: 'https://adviserinfo.sec.gov/compilation',
+        holds: 'State-registered investment adviser firms (Form ADV compilation XML feed)',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  usda_fsis: {
+    label: 'USDA FSIS',
+    kind: 'registration',
+    publisher: 'U.S. Department of Agriculture, Food Safety and Inspection Service',
+    wave: 2,
+    cadence: 'monthly',
+    national: true,
+    fetch: 'download',
+    files: {
+      directory: {
+        page: 'https://www.fsis.usda.gov/inspection/establishments/meat-poultry-and-egg-product-inspection-directory',
+        url: 'https://www.fsis.usda.gov/sites/default/files/media_file/documents/MPI_Directory_by_Establishment_Name.csv',
+        holds: 'Active USDA-inspected commercial meat, poultry, and egg establishments nationwide (~7.3k)',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  cms_providers: {
+    label: 'CMS Care Compare',
+    kind: 'health_credential',
+    publisher: 'Centers for Medicare & Medicaid Services',
+    wave: 2,
+    cadence: 'monthly',
+    national: true,
+    fetch: 'download',
+    files: {
+      hospitals: {
+        page: 'https://data.cms.gov/provider-data/dataset/xubh-q36u',
+        url: 'https://data.cms.gov/provider-data/api/1/datastore/query/xubh-q36u/0/download?format=csv',
+        holds: 'Medicare-certified hospitals',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+      nursing_homes: {
+        page: 'https://data.cms.gov/provider-data/dataset/4pq5-n9py',
+        url: 'https://data.cms.gov/provider-data/api/1/datastore/query/4pq5-n9py/0/download?format=csv',
+        holds: 'Medicare-certified nursing homes',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+      home_health: {
+        page: 'https://data.cms.gov/provider-data/dataset/6jpm-sxkc',
+        url: 'https://data.cms.gov/provider-data/api/1/datastore/query/6jpm-sxkc/0/download?format=csv',
+        holds: 'Medicare-certified home health agencies',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+      hospice: {
+        page: 'https://data.cms.gov/provider-data/dataset/yc9t-dgbk',
+        url: 'https://data.cms.gov/provider-data/api/1/datastore/query/yc9t-dgbk/0/download?format=csv',
+        holds: 'Medicare-certified hospice providers',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+      dialysis: {
+        page: 'https://data.cms.gov/provider-data/dataset/23ew-n7w9',
+        url: 'https://data.cms.gov/provider-data/api/1/datastore/query/23ew-n7w9/0/download?format=csv',
+        holds: 'Medicare-certified dialysis facilities',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  cms_clia: {
+    label: 'CMS CLIA Labs',
+    kind: 'health_credential',
+    publisher: 'Centers for Medicare & Medicaid Services',
+    wave: 2,
+    cadence: 'quarterly',
+    national: true,
+    fetch: 'download',
+    files: {
+      pos: {
+        page: 'https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/provider-of-services-file-clinical-laboratories',
+        holds: 'Active CLIA-certified clinical laboratories, clinics, pharmacies, and urgent care testing sites nationwide (~299k)',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  cms_pos: {
+    label: 'CMS Provider of Services',
+    kind: 'health_credential',
+    publisher: 'Centers for Medicare & Medicaid Services',
+    wave: 2,
+    cadence: 'quarterly',
+    national: true,
+    fetch: 'download',
+    files: {
+      pos: {
+        page: 'https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/provider-of-services-file-internet-quality-improvement-and-evaluation-system',
+        holds: 'Active Medicare and Medicaid certified healthcare facilities nationwide (hospitals, SNFs, home health, hospices, ASCs, FQHCs, rural health clinics; ~75k)',
+        terms: { licence: FEDERAL_WORK, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  king_health: {
+    label: 'King County Food Safety',
+    kind: 'registration',
+    publisher: 'Public Health — Seattle & King County',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'WA',
+    fetch: 'download',
+    files: {
+      inspections: {
+        dataset: 'data.kingcounty.gov/r878-4sxa',
+        page: 'https://data.kingcounty.gov/d/r878-4sxa',
+        url: 'https://data.kingcounty.gov/api/v3/views/r878-4sxa/export.csv',
+        holds: 'Active King County food establishments inspected within the past 3 years (~12.5k, deduplicated to latest inspection)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  nola_biz: {
+    label: 'City of New Orleans',
+    kind: 'registration',
+    publisher: 'City of New Orleans Bureau of Revenue',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'LA',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.nola.gov/iqay-p646',
+        page: 'https://data.nola.gov/d/iqay-p646',
+        url: 'https://data.nola.gov/api/v3/views/iqay-p646/export.csv',
+        holds: 'Active New Orleans occupational business licenses (~17k); owner names go to private_people only',
+        terms: { licence: CC0, link: 'https://creativecommons.org/publicdomain/zero/1.0/', read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  co_liquor: {
+    label: 'Colorado Liquor Enforcement',
+    kind: 'liquor_licence',
+    publisher: 'Colorado Department of Revenue',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CO',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.colorado.gov/ier5-5ms2',
+        page: 'https://data.colorado.gov/d/ier5-5ms2',
+        url: 'https://data.colorado.gov/api/v3/views/ier5-5ms2/export.csv',
+        holds: 'Active Colorado liquor licenses (~20.5k)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  tx_mixed_bev: {
+    label: 'Texas Mixed Beverage Permits',
+    kind: 'liquor_licence',
+    publisher: 'Texas Comptroller of Public Accounts',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'TX',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.texas.gov/8f4g-cpk9',
+        page: 'https://data.texas.gov/d/8f4g-cpk9',
+        url: 'https://data.texas.gov/api/v3/views/8f4g-cpk9/export.csv',
+        holds: 'Active Texas mixed beverage TABC permit holders (~35k bars and restaurants)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  buffalo_biz: {
+    label: 'City of Buffalo',
+    kind: 'registration',
+    publisher: 'City of Buffalo Office of Licenses',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'NY',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.buffalony.gov/qcyy-feh8',
+        page: 'https://data.buffalony.gov/d/qcyy-feh8',
+        url: 'https://data.buffalony.gov/api/v3/views/qcyy-feh8/export.csv',
+        holds: 'Active City of Buffalo business licenses',
+        terms: { licence: US_GOV, link: 'https://www.usa.gov/government-works', read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  ct_auto: {
+    label: 'Connecticut DMV Auto Licenses',
+    kind: 'contractor_licence',
+    publisher: 'Connecticut Department of Motor Vehicles',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'CT',
+    fetch: 'download',
+    files: {
+      active: {
+        dataset: 'data.ct.gov/apne-w8c6',
+        page: 'https://data.ct.gov/d/apne-w8c6',
+        url: 'https://data.ct.gov/api/v3/views/apne-w8c6/export.csv',
+        holds: 'Active Connecticut licensed automobile dealers and repairers (~5.4k)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  moco_food: {
+    label: 'Montgomery County Food Safety',
+    kind: 'registration',
+    publisher: 'Montgomery County, MD Department of Health and Human Services',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'MD',
+    fetch: 'download',
+    files: {
+      inspections: {
+        dataset: 'data.montgomerycountymd.gov/dkrp-gr48',
+        page: 'https://data.montgomerycountymd.gov/d/dkrp-gr48',
+        url: 'https://data.montgomerycountymd.gov/api/v3/views/dkrp-gr48/export.csv',
+        holds: 'Active Montgomery County, MD food service facilities inspected since July 2024 (~13k); owner column is never read',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  austin_food: {
+    label: 'Austin Food Inspections',
+    kind: 'registration',
+    publisher: 'City of Austin Public Health',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'TX',
+    fetch: 'download',
+    files: {
+      inspections: {
+        dataset: 'datahub.austintexas.gov/ecmv-9xxi',
+        page: 'https://datahub.austintexas.gov/d/ecmv-9xxi',
+        url: 'https://datahub.austintexas.gov/api/v3/views/ecmv-9xxi/export.csv',
+        holds: 'Active Austin, TX food establishments inspected within the past 3 years (~6.4k)',
+        terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  cambridge_food: {
+    label: 'City of Cambridge',
+    kind: 'registration',
+    publisher: 'City of Cambridge Inspectional Services',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'MA',
+    fetch: 'download',
+    files: {
+      permits: {
+        dataset: 'data.cambridgema.gov/iect-ma2e',
+        page: 'https://data.cambridgema.gov/d/iect-ma2e',
+        url: 'https://data.cambridgema.gov/api/v3/views/iect-ma2e/export.csv',
+        holds: 'Cambridge, MA food establishment permits (~7.1k); applicant name is never read',
+        terms: { licence: PDDL, link: 'http://opendatacommons.org/licenses/pddl/1.0/', read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  boston_food: {
+    label: 'City of Boston',
+    kind: 'registration',
+    publisher: 'City of Boston Inspectional Services & Licensing Board',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'MA',
+    fetch: 'download',
+    files: {
+      food: {
+        page: 'https://data.boston.gov/dataset/active-food-establishment-licenses',
+        holds: 'Active Boston food establishment licenses (~3.4k)',
+        terms: { licence: PDDL, link: 'http://opendatacommons.org/licenses/pddl/1.0/', read_on: '2026-12-06' },
+      },
+      licensing: {
+        page: 'https://data.boston.gov/dataset/licensing-board-licenses',
+        holds: 'Active Boston Licensing Board licenses (~3.7k); applicant and manager names are never read',
+        terms: { licence: PDDL, link: 'http://opendatacommons.org/licenses/pddl/1.0/', read_on: '2026-12-06' },
+      },
+    },
+    terms_verified: true,
+    legal_check: false,
+  },
+
+  pgh_food: {
+    label: 'Allegheny County Health Dept.',
+    kind: 'registration',
+    publisher: 'Allegheny County Health Department (WPRDC)',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'PA',
+    fetch: 'download',
+    files: {
+      inspections: {
+        page: 'https://data.wprdc.org/dataset/allegheny-county-restaurant-food-facility-inspection-violations',
+        url: 'https://data.wprdc.org/datastore/dump/1c9cf8d8-f3db-4364-b925-d7078c2fb02f',
+        holds: 'Active Allegheny County / Pittsburgh food facilities (~5.2k, deduplicated to latest inspection)',
+        terms: { licence: CC0, link: 'https://creativecommons.org/publicdomain/zero/1.0/', read_on: '2026-12-06' },
       },
     },
     terms_verified: true,

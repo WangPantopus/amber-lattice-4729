@@ -218,8 +218,9 @@ fun ReinventedPulseScreen(
     watch.KeptCard()
     MomentMailItHost(viewModel.viewer)
     TogetherStudioOpener(windowActions.onCompose)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        ReinventedToast(viewModel.toast.collectAsStateWithLifecycle().value, onDismiss = viewModel::dismissToast)
+    ReinventedPostingToastOverlay(viewModel, mapModel) {
+        if (atlas) atlas = false
+        if (height == ReinventedHeight.List) height = ReinventedHeight.Middle
     }
 }
 
@@ -719,8 +720,12 @@ private fun ReinventedPulseLayout(
     list: @Composable (Modifier, Boolean) -> Unit,
 ) {
     val pulseMap by mapModel.state.collectAsStateWithLifecycle()
+    val postings by mapModel.postings.collectAsStateWithLifecycle()
+    val spotlightId by mapModel.spotlightId.collectAsStateWithLifecycle()
     // The phone and wide layouts host the same list under different map controls.
     var guessSpotsOpen by rememberSaveable { mutableStateOf(false) }
+    var askedPostingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var spotPins by remember { mutableStateOf<List<ReinventedMapItem>?>(null) }
     // In My Atlas the map's pins are the person's own kept Moments.
     val mapState = if (atlas.on) pulseMap.copy(items = atlas.pins, deck = atlas.pins, atlas = true) else pulseMap
     val flight by mapModel.flight.collectAsStateWithLifecycle()
@@ -808,8 +813,10 @@ private fun ReinventedPulseLayout(
         val follow = rememberFollowArea(camera, followModel, followOn)
         val open = { item: ReinventedMapItem, pins: List<ReinventedMapItem> ->
             mapModel.firstLook.moved()
-            // Following, a first tap on a pin lights it and the map glides there (its row comes first); a second opens it.
-            if (followOn && item !is ReinventedMapItem.Ticket && mapState.focused != item.id) {
+            if (!atlas.on && pins.needsSpotSheet()) {
+                spotPins = pins
+            } else if (followOn && item !is ReinventedMapItem.Ticket && mapState.focused != item.id) {
+                // Following, a first tap on a pin lights it and the map glides there (its row comes first); a second opens it.
                 mapModel.focus(item)
                 if (height == ReinventedHeight.Map) onHeight(ReinventedHeight.Middle)
                 onPinPicked()
@@ -843,7 +850,15 @@ private fun ReinventedPulseLayout(
                     ReinventedPulseMap(
                         state = mapState,
                         camera = camera,
-                        focused = mapState.focused.takeIf { height == ReinventedHeight.Map || followOn },
+                        highlights =
+                            ReinventedPulsePosting(
+                                focused = mapState.focused.takeIf { height == ReinventedHeight.Map || followOn },
+                                postings = postings,
+                                avatarUrl = mapModel.viewerAvatarUrl,
+                                spotlightId = spotlightId,
+                                viewerId = mapModel.viewerId,
+                                onTapPosting = { askedPostingId = it.momentId },
+                            ),
                         padding = padding,
                         onMoved = { box ->
                             atlas.onMoved(box)
@@ -868,6 +883,15 @@ private fun ReinventedPulseLayout(
         if (guessSpotsOpen) {
             ReinventedGuessSpotsSheet(mapState.guessSpots, onWatch = actions.onWatch, onDismiss = { guessSpotsOpen = false })
         }
+        spotPins?.let { pins ->
+            ReinventedSpotSheet(
+                items = pins,
+                onSelect = { picked -> openPin(picked, atlas, actions, onOpenMoment, onOpenRing) },
+                onWatchMoments = { onOpenGroup(it) },
+                onDismiss = { spotPins = null },
+            )
+        }
+        ReinventedPostingDialog(mapModel, askedPostingId, onDismissAsked = { askedPostingId = null })
         ReinventedFiltersHost(tools, mapState.time, mapModel, wide)
         val followState by followModel.state.collectAsStateWithLifecycle()
         // The wider first look (2026-11-29): an empty opening view looks wider, once a visit; asking the map is a move too.

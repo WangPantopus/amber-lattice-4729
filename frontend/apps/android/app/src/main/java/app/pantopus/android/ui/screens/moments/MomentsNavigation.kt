@@ -11,6 +11,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import app.pantopus.android.data.api.models.moments.MomentRingDto
+import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeScreen
 import app.pantopus.android.ui.screens.moments.studio.MomentsStudioGateViewModel
 import app.pantopus.android.ui.screens.moments.viewer.MomentsViewerScreen
@@ -26,10 +27,16 @@ object MomentsRoutes {
     /** Photos and videos shared from another app, by their names in the share folder, joined with commas. */
     const val SHARED_KEY = "shared"
 
+    /** The business a Moment is shared as (its account id), from that business's own page (Wave B). */
+    const val BUSINESS_KEY = "business"
+
     /** Posting (P1 to P4): the camera first, or the Library or Text tab with `mode`. */
-    const val COMPOSE = "moments/compose?$MODE_KEY={$MODE_KEY}&$SHARED_KEY={$SHARED_KEY}"
+    const val COMPOSE = "moments/compose?$MODE_KEY={$MODE_KEY}&$SHARED_KEY={$SHARED_KEY}&$BUSINESS_KEY={$BUSINESS_KEY}"
 
     fun compose(mode: String = "camera"): String = "moments/compose?$MODE_KEY=$mode"
+
+    /** Posting as a business, from its own page: pinned at its storefront. */
+    fun composeAsBusiness(businessId: String): String = "moments/compose?$BUSINESS_KEY=${android.net.Uri.encode(businessId)}"
 
     /**
      * Posting what another app's share sheet handed to Pantopus ([app.pantopus.android.sharein.ShareInActivity]): once
@@ -74,6 +81,8 @@ data class MomentsExternalRoutes(
     val openMap: () -> Unit,
     /** A person's profile, or a business's page (`business`), over the viewer. */
     val openProfile: (userId: String, business: Boolean) -> Unit = { _, _ -> },
+    /** A Business Moment's action chip (Wave B), over the viewer. */
+    val businessActions: BusinessActionRoutes = BusinessActionRoutes(),
 )
 
 /** Registers every Moments page. Call inside the root `NavHost`. */
@@ -88,6 +97,7 @@ fun NavGraphBuilder.momentsRoutes(
         MomentsViewerScreen(
             onClose = { if (!nav.popBackStack()) external.openMap() },
             onOpenProfile = external.openProfile,
+            businessActions = external.businessActions,
             studio = studio,
         )
     }
@@ -100,6 +110,10 @@ fun NavGraphBuilder.momentsRoutes(
                     defaultValue = "camera"
                 },
                 navArgument(MomentsRoutes.SHARED_KEY) {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument(MomentsRoutes.BUSINESS_KEY) {
                     type = NavType.StringType
                     defaultValue = ""
                 },

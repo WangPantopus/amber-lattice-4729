@@ -27,6 +27,7 @@ const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
+const businessReviews = require('../services/businessReviews');
 const { canViewProfessionalProfile, isBlocked, isScopedBlocked, canViewProfileField } = require('../utils/visibilityPolicy');
 const { hasBlocked } = require('../services/blockService');
 const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
@@ -496,16 +497,11 @@ router.get('/:username', optionalAuth, async (req, res) => {
       .select('skill_name')
       .eq('user_id', user.id);
 
-    // Get review stats
-    const { data: reviews } = await supabaseAdmin
-      .from('Review')
-      .select('rating')
-      .eq('reviewee_id', user.id);
-
-    const reviewCount = reviews?.length || 0;
-    const avgRating = reviewCount > 0
-      ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / reviewCount) * 100) / 100
-      : 0;
+    // Review stats, counted in the database (services/businessReviews.js); none when they can't be read.
+    const numbers = await businessReviews.summary(user.id).catch((err) => {
+      logger.warn('Professional profile: review stats unread', { userId: user.id, error: err.message });
+      return { review_count: 0, average_rating: 0 };
+    });
 
     // Named by the Local Profile, as in discovery.
     const named = reviewerRow(user, await loadChatPeople([user.id]));
@@ -533,8 +529,8 @@ router.get('/:username', optionalAuth, async (req, res) => {
       portfolio: portfolio || [],
       skills: (skills || []).map(s => s.skill_name),
       review_stats: {
-        count: reviewCount,
-        average: avgRating,
+        count: numbers.review_count,
+        average: numbers.average_rating,
       },
     });
   } catch (err) {

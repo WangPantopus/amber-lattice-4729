@@ -56,6 +56,7 @@ extension NavigationDrawerViewModel {
                 item(.tag, "Catalog", .businessCatalog),
                 item(.file, "Pages", .businessPages),
                 item(.inbox, "Inbox", .businessInbox),
+                item(.calendarCheck, "Bookings", .businessBookings),
                 item(.plusCircle, "Post Task", .businessPostTask)
             ]),
             NavigationDrawerSection(id: "manage", overline: "Manage", items: [

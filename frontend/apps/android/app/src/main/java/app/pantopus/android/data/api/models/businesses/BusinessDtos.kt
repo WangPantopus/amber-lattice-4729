@@ -260,6 +260,9 @@ object BusinessPermission {
     const val SENSITIVE_VIEW = "sensitive.view"
     const val FINANCE_VIEW = "finance.view"
     const val FINANCE_MANAGE = "finance.manage"
+    const val PULSE_REPLY = "pulse.reply"
+    const val MOMENTS_POST = "moments.post"
+    const val INBOX_REPLY = "inbox.reply"
 }
 
 /**
@@ -272,6 +275,8 @@ data class BusinessDetailResponse(
     val profile: BusinessProfileDetailDto? = null,
     val locations: List<BusinessLocationDto> = emptyList(),
     val access: BusinessAccessDto? = null,
+    /** Whether the viewer can ask it for a quote (Wave C); absent for its own team. */
+    @Json(name = "can_ask_quote") val canAskQuote: Boolean? = null,
 )
 
 /**
@@ -307,6 +312,22 @@ data class BusinessCatalogItemDto(
     val currency: String? = null,
     @Json(name = "image_url") val imageUrl: String? = null,
     @Json(name = "is_featured") val isFeatured: Boolean? = null,
+    /** Customers can ask for a quote on it (Wave C). */
+    @Json(name = "can_ask_quote") val canAskQuote: Boolean? = null,
+    /** Its times can be booked online; null: they can't (Wave C). */
+    @Json(name = "book_url") val bookUrl: String? = null,
+    val booking: BusinessCatalogBookingDto? = null,
+)
+
+/** Where a service's times are, and what booking one costs then. */
+@JsonClass(generateAdapter = true)
+data class BusinessCatalogBookingDto(
+    @Json(name = "page_slug") val pageSlug: String? = null,
+    @Json(name = "event_type_slug") val eventTypeSlug: String? = null,
+    /** What is paid when booking; null or 0: nothing. */
+    @Json(name = "pay_now_cents") val payNowCents: Int? = null,
+    /** "$60.00 deposit now, $160.00 after". */
+    @Json(name = "pay_text") val payText: String? = null,
 )
 
 /**
@@ -438,6 +459,8 @@ data class BusinessOwnerReviewDto(
     @Json(name = "reviewer_name") val reviewerName: String? = null,
     @Json(name = "reviewer_avatar") val reviewerAvatar: String? = null,
     @Json(name = "gig_title") val gigTitle: String? = null,
+    /** This person paid the business through Pantopus before writing (Wave C). */
+    @Json(name = "paid_customer") val paidCustomer: Boolean? = null,
 )
 
 /** `GET /api/businesses/:businessId/reviews` response (subset). */

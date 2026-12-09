@@ -418,8 +418,7 @@ function PaymentSettingsPageContent() {
                 Scheduling payments
               </h2>
               <p className="text-sm text-app-text-secondary">
-                Connect Stripe to take Calendarly booking payments and get paid
-                out.
+                Connect Stripe to take payments for bookings and get paid out.
               </p>
             </div>
             <SchedulingConnectPanel />

@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -68,16 +69,16 @@ fun IntakeFormBody(
 ) {
     val values = state.values
     val errors = state.shownErrors
-    val disabled = state.holdExpired || state.submitting
+    val disabled = state.timeLetGo || state.submitting
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
         // FrameExpired: the warn banner stays at full opacity above the dimmed body.
-        if (state.holdExpired) {
+        if (state.timeLetGo) {
             ConfirmBanner(
                 tone = BannerTone.Warning,
                 icon = PantopusIcon.Timer,
-                title = "This held time just expired",
-                body = "Someone else can book it now. Pick another time to keep going.",
+                title = "That time was let go",
+                body = "Pick a time again to keep going.",
             )
         }
 
@@ -85,7 +86,7 @@ fun IntakeFormBody(
         // opacity 0.5/0.85 and disable it; iOS wraps the same group.
         val bodyDim =
             when {
-                state.holdExpired -> 0.5f
+                state.timeLetGo -> 0.5f
                 state.submitting -> 0.85f
                 else -> 1f
             }
@@ -99,29 +100,8 @@ fun IntakeFormBody(
                 whenLabel = ConfirmUtils.formatSlotRange(state.slotStartUtc, state.slotEndUtc, state.tz),
                 tzLabel = ConfirmUtils.tzChipLabel(state.tz, state.slotStartUtc),
                 onEdit = onEditSlot,
-                onChangeTz = if (state.holdExpired) null else onChangeTz,
+                onChangeTz = if (state.timeLetGo) null else onChangeTz,
             )
-
-            if (!state.holdExpired) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.Clock,
-                        contentDescription = null,
-                        size = 13.dp,
-                        tint = PantopusColors.appTextSecondary,
-                        modifier = Modifier.padding(end = Spacing.s1),
-                    )
-                    Text(
-                        text = "We're holding this time for ${holdLabel(state.holdSecondsLeft)}",
-                        style = PantopusTextStyle.caption,
-                        color = PantopusColors.appTextSecondary,
-                    )
-                }
-            }
 
             // Your info — collapses into the "Booking as" chip when prefilled.
             Column {
@@ -144,14 +124,13 @@ fun IntakeFormBody(
                                 }
                             }
                             Box(modifier = Modifier.weight(1f)) {
-                                LabeledField(label = "Last name", required = true) {
+                                LabeledField(label = "Last name") {
                                     ConfirmTextInput(
                                         value = values.lastName,
                                         onValueChange = { onPatch(values.copy(lastName = it)) },
                                         placeholder = "Chen",
                                         enabled = !disabled,
-                                        error = errors["lastName"],
-                                        valid = errors["lastName"] == null && values.lastName.isNotBlank(),
+                                        valid = values.lastName.isNotBlank(),
                                     )
                                 }
                             }
@@ -183,8 +162,22 @@ fun IntakeFormBody(
             Column {
                 ConfirmOverline("A few questions")
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-                    // Design intake-booking-frames.jsx:274 marks phone required (red asterisk).
-                    LabeledField(label = "Phone number", required = true) {
+                    if (args.eventType.addressNeeded == true) {
+                        LabeledField(label = "Address", required = true) {
+                            ConfirmTextInput(
+                                value = values.address,
+                                onValueChange = { onPatch(values.copy(address = it.take(ConfirmUtils.MAX_ADDRESS))) },
+                                modifier = Modifier.testTag("scheduling.confirm.address"),
+                                placeholder = "Street, unit and city",
+                                enabled = !disabled,
+                                error = errors["address"],
+                                helper = "Where ${args.hostName} should come.",
+                            )
+                        }
+                    }
+                    // The booking goes through without a phone (`ConfirmUtils` asks only that a typed one is a number), so it
+                    // isn't marked required; the web says "(optional)" the same way.
+                    LabeledField(label = "Phone number (optional)") {
                         ConfirmTextInput(
                             value = values.phone,
                             onValueChange = { onPatch(values.copy(phone = it)) },
@@ -192,7 +185,8 @@ fun IntakeFormBody(
                             leading = "+1",
                             keyboardType = KeyboardType.Phone,
                             enabled = !disabled,
-                            helper = "For a text reminder before the call.",
+                            error = errors["phone"],
+                            helper = "So ${args.hostName} can reach you.",
                         )
                     }
                     questions.forEachIndexed { index, question ->
@@ -678,10 +672,4 @@ fun ConfirmTextInput(
             )
         }
     }
-}
-
-private fun holdLabel(secondsLeft: Int): String {
-    val m = secondsLeft / 60
-    val s = (secondsLeft % 60).toString().padStart(2, '0')
-    return "$m:$s"
 }

@@ -695,6 +695,8 @@ public enum ChatTimelineRow: Identifiable, Sendable, Hashable {
     case systemLine(ChatDayDivider)
     /// An invoice or a person's request, as its live card (money loop).
     case moneyCard(ChatMoneyCardRow)
+    /// A business's quote, as its live card (business Wave C).
+    case quoteCard(ChatQuoteCardRow)
 
     public var id: String {
         switch self {
@@ -704,6 +706,7 @@ public enum ChatTimelineRow: Identifiable, Sendable, Hashable {
         case let .bubble(bubble): "bubble_\(bubble.id)"
         case let .systemLine(line): "system_\(line.id)"
         case let .moneyCard(card): "money_\(card.id)"
+        case let .quoteCard(card): "quote_\(card.id)"
         }
     }
 }

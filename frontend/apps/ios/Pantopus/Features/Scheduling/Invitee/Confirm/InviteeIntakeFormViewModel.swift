@@ -62,6 +62,7 @@ final class InviteeIntakeFormViewModel {
     var firstName = ""
     var lastName = ""
     var email = ""
+    var address = ""
     var answers: [String: InviteeAnswer] = [:]
     var guests: [GuestEntry] = []
     var showGuests = false
@@ -74,11 +75,6 @@ final class InviteeIntakeFormViewModel {
     /// account (unauthenticated path, Frame 4). Surfaces a "You have an account —
     /// open in app" info banner below the email field in `yourInfoSection`.
     var existingAccountDetected = false
-
-    // Slot hold countdown (client-side soft hold — backend 409s if truly taken).
-    private(set) var holdRemaining = 300
-    private(set) var holdExpired = false
-    private var holdTask: Task<Void, Never>?
 
     private var didLoad = false
     private var isFetching = false
@@ -161,12 +157,6 @@ final class InviteeIntakeFormViewModel {
         (eventType?.questions ?? []).sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
     }
 
-    var holdLabel: String {
-        let minutes = holdRemaining / 60
-        let seconds = holdRemaining % 60
-        return String(format: "%d:%02d", minutes, seconds)
-    }
-
     // MARK: - Loading
 
     func load() async {
@@ -214,18 +204,25 @@ final class InviteeIntakeFormViewModel {
         case .active, .secret, .unknown:
             break
         }
-        guard let event = view.eventTypes.first(where: { $0.slug == eventTypeSlug }) else {
+        guard var event = view.eventTypes.first(where: { $0.slug == eventTypeSlug }) else {
             state = .error(message: "This booking type isn't available")
             return
+        }
+        if event.questions == nil {
+            event.questions = InviteeBookingDraftStore.shared.questions(slug: slug, eventTypeSlug: eventTypeSlug)
         }
         eventType = event
         applyPrefill()
         state = .ready
-        startHoldCountdown()
     }
 
     private func applyPrefill() {
         guard let prefill, !isPrefilled else { return }
+        // An account with no name yet: they type one.
+        guard !prefill.name.trimmingCharacters(in: .whitespaces).isEmpty else {
+            if email.isEmpty { email = prefill.email }
+            return
+        }
         isPrefilled = true
         email = prefill.email
         let parts = prefill.name.split(separator: " ", maxSplits: 1).map(String.init)
@@ -240,26 +237,18 @@ final class InviteeIntakeFormViewModel {
         }
     }
 
-    // MARK: - Hold countdown
+    // MARK: - Prefill chip
 
-    private func startHoldCountdown() {
-        holdTask?.cancel()
-        holdTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard let self else { return }
-                if holdExpired { return }
-                if holdRemaining > 0 {
-                    holdRemaining -= 1
-                } else {
-                    holdExpired = true
-                    return
-                }
-            }
-        }
+    /// A business's booking is the account's own: it's in their My bookings, and only its account can pay for it.
+    var canBookAsSomeoneElse: Bool {
+        page?.ownerType?.lowercased() != "business"
     }
 
-    // MARK: - Prefill chip
+    /// Signed in and booking a business: the booking goes with the account's own email, whatever else they type (an
+    /// account with no name yet types one).
+    var usesAccountEmail: Bool {
+        prefill != nil && !canBookAsSomeoneElse
+    }
 
     func clearPrefill() {
         isPrefilled = false
@@ -348,11 +337,6 @@ final class InviteeIntakeFormViewModel {
         return firstName.trimmingCharacters(in: .whitespaces).isEmpty ? "Enter your first name" : nil
     }
 
-    var lastNameError: String? {
-        guard !isPrefilled, touched.contains("lastName") else { return nil }
-        return lastName.trimmingCharacters(in: .whitespaces).isEmpty ? "Enter your last name" : nil
-    }
-
     var emailError: String? {
         guard !isPrefilled, touched.contains("email") else { return nil }
         let trimmed = email.trimmingCharacters(in: .whitespaces)
@@ -367,11 +351,26 @@ final class InviteeIntakeFormViewModel {
         return answered ? nil : "This question is required"
     }
 
+    /// The service is done at the customer's: they say where.
+    var needsAddress: Bool {
+        eventType?.addressNeeded == true
+    }
+
+    private var trimmedAddress: String {
+        address.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var addressError: String? {
+        guard needsAddress, touched.contains("address") else { return nil }
+        if trimmedAddress.count < 5 { return "Enter the address they should come to" }
+        return trimmedAddress.count > 300 ? "Keep the address under 300 characters" : nil
+    }
+
     var isValid: Bool {
+        if needsAddress, !(5...300).contains(trimmedAddress.count) { return false }
         if !isPrefilled {
             let trimmedEmail = email.trimmingCharacters(in: .whitespaces)
             guard !firstName.trimmingCharacters(in: .whitespaces).isEmpty,
-                  !lastName.trimmingCharacters(in: .whitespaces).isEmpty,
                   Self.isValidEmail(trimmedEmail) else { return false }
         }
         for question in questions where question.required ?? false {
@@ -404,9 +403,10 @@ final class InviteeIntakeFormViewModel {
         var draft = InviteeBookingDraft(
             firstName: firstName.trimmingCharacters(in: .whitespaces),
             lastName: lastName.trimmingCharacters(in: .whitespaces),
-            email: (isPrefilled ? (prefill?.email ?? email) : email).trimmingCharacters(in: .whitespaces),
+            email: (isPrefilled || usesAccountEmail ? (prefill?.email ?? email) : email).trimmingCharacters(in: .whitespaces),
             answers: answers,
-            guests: guests.map(\.email)
+            guests: guests.map(\.email),
+            address: needsAddress ? trimmedAddress : ""
         )
         if isPrefilled, let prefill {
             let parts = prefill.name.split(separator: " ", maxSplits: 1).map(String.init)

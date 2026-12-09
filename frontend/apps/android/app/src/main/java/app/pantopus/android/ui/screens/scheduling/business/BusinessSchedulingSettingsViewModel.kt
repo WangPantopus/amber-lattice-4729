@@ -4,7 +4,6 @@ package app.pantopus.android.ui.screens.scheduling.business
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.data.api.models.scheduling.CancellationPolicyValue
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
 import app.pantopus.android.data.api.models.scheduling.UpdateBookingPageRequest
 import app.pantopus.android.data.api.models.scheduling.UpdateNotificationPrefsRequest
@@ -16,7 +15,6 @@ import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
-import app.pantopus.android.ui.screens.scheduling.payments.CancellationRefundPolicyViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,7 +56,6 @@ class BusinessSchedulingSettingsViewModel
             val minNoticeValue: String,
             val horizonValue: String,
             val buffersValue: String,
-            val cancellationValue: String,
             val notifyOwner: Boolean,
             val notifyAssigned: Boolean,
             val paymentsConnected: Boolean,
@@ -85,7 +82,6 @@ class BusinessSchedulingSettingsViewModel
 
         private var prefs: Map<String, Any?> = emptyMap()
         private var eventTypes: List<EventTypeDto> = emptyList()
-        private var cancellationPolicy: CancellationPolicyValue? = null
 
         fun load() {
             _state.value = UiState.Loading
@@ -100,7 +96,6 @@ class BusinessSchedulingSettingsViewModel
                         _state.value = UiState.Error(errors.decode(pageResult.error).displayMessage("Couldn't load booking settings."))
                     is NetworkResult.Success -> {
                         val page = pageResult.data.page
-                        cancellationPolicy = page.cancellationPolicy
                         val paymentsD = async { repo.getPaymentsStatus(owner).dataOrNull() }
                         val typesD = async { repo.getEventTypes(owner).dataOrNull()?.eventTypes.orEmpty() }
                         val prefsD = async { repo.getNotificationPreferences().dataOrNull()?.prefs.orEmpty() }
@@ -122,7 +117,6 @@ class BusinessSchedulingSettingsViewModel
                                     minNoticeValue = minNoticeValue(),
                                     horizonValue = horizonValue(),
                                     buffersValue = buffersValue(),
-                                    cancellationValue = cancellationValue(),
                                     notifyOwner = boolPref(KEY_NOTIFY_OWNER, true),
                                     notifyAssigned = boolPref(KEY_NOTIFY_ASSIGNED, false),
                                     paymentsConnected = connected,
@@ -220,12 +214,6 @@ class BusinessSchedulingSettingsViewModel
                 .eventTypeList(owner?.routeKind, owner?.ownerRouteId)
         }
 
-        fun cancellationPolicyRoute(): String {
-            val owner = businessOwner()
-            return app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
-                .cancellationRefundPolicy(owner?.routeKind, owner?.ownerRouteId)
-        }
-
         fun paymentsRoute(): String = app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes.PAYMENTS_SETUP
 
         // ─── Helpers ────────────────────────────────────────────────────────────
@@ -266,13 +254,6 @@ class BusinessSchedulingSettingsViewModel
             val after = mostCommon(eventTypes.mapNotNull { it.bufferAfterMin }) ?: 0
             if (before == 0 && after == 0) return if (eventTypes.isEmpty()) "Set per service" else "None"
             return "$before min before · $after after"
-        }
-
-        private fun cancellationValue(): String {
-            cancellationPolicy?.let { return CancellationRefundPolicyViewModel.policyLabel(it) }
-            val window = mostCommon(eventTypes.mapNotNull { it.cancellationWindowMin })
-            if (window != null && window > 0) return "Flexible · ${durationLabel(window)}"
-            return if (eventTypes.isEmpty()) "Set per service" else "Flexible"
         }
 
         private fun mostCommon(values: List<Int>): Int? {

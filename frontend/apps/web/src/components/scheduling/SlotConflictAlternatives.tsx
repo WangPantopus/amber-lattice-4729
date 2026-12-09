@@ -3,9 +3,7 @@
 // The 409-conflict presenter — the most important scheduling error, designed
 // to never dead-end. Leads with a calm amber A18 double-ring halo + CalendarX
 // icon + body text, then nearest-open slot rows for one-tap re-pick, plus a
-// "Pick another time" ghost. When fully booked (no alternatives), offers a
-// waitlist CTA and an unconditional "See another day" ghost. A re-fetching
-// state shows shimmer rows.
+// "Pick another time" ghost. A re-fetching state shows shimmer rows.
 //
 // Layout mirrors slot-taken-frames.jsx (design source of truth):
 //   ErrorBlock — centered double-ring halo (64pt outer + 50pt inner),
@@ -14,11 +12,11 @@
 //   badge on the first row (primary-100/700 chip), time+duration right, chevron.
 //   Ghost button — plain surface border button, label varies by mode.
 
-import { BellPlus, CalendarSearch, CalendarX, ChevronRight, Clock } from "lucide-react";
+import { CalendarSearch, CalendarX, ChevronRight, Clock } from "lucide-react";
 import clsx from "clsx";
 import type { BookingSlot, SlotConflict } from "@pantopus/types";
 import { ShimmerLine } from "@/components/ui/Shimmer";
-import { pillarTokens, type Pillar } from "./pillarTokens";
+import type { Pillar } from "./pillarTokens";
 
 const WARN = "#D97706";
 const WARN_BG = "#FFFBEB";
@@ -221,9 +219,10 @@ interface SlotConflictAlternativesProps {
   conflict: SlotConflict;
   onPick: (slot: BookingSlot) => void;
   onPickAnother?: () => void;
-  onJoinWaitlist?: () => void;
   /** True while the nearest-open times are being re-fetched. */
   loading?: boolean;
+  /** What they typed is still there for the next time they pick. */
+  detailsSaved?: boolean;
   pillar?: Pillar;
   className?: string;
 }
@@ -232,25 +231,19 @@ export default function SlotConflictAlternatives({
   conflict,
   onPick,
   onPickAnother,
-  onJoinWaitlist,
   loading = false,
+  detailsSaved = true,
   pillar = "personal",
   className,
 }: SlotConflictAlternativesProps) {
-  const tk = pillarTokens(pillar);
   const alternatives = conflict.alternatives ?? [];
 
   return (
     <div className={clsx("flex flex-col gap-3.5", className)}>
       {/* A18 centered error halo block */}
       <ErrorBlock
-        title="That time was just taken"
-        body={
-          alternatives.length === 0 && !loading
-            ? "And the rest of this day just filled up too."
-            : conflict.message ||
-              "Someone grabbed it first. Here are the closest open times — your details are saved."
-        }
+        title="That time isn't free"
+        body={conflict.message || "Pick another time."}
       />
 
       {loading ? (
@@ -269,7 +262,7 @@ export default function SlotConflictAlternatives({
             Checking live availability
           </p>
         </div>
-      ) : alternatives.length > 0 ? (
+      ) : alternatives.length > 0 && (
         /* Alternative slot rows with "Soonest" badge on index 0 */
         <div className="flex flex-col gap-2">
           {alternatives.map((slot, idx) => (
@@ -282,59 +275,17 @@ export default function SlotConflictAlternatives({
             />
           ))}
         </div>
-      ) : (
-        /* Fully booked — dashed card + waitlist */
-        <div className="flex flex-col items-center rounded-2xl border border-dashed border-app-border-strong bg-app-surface px-4 py-6 text-center gap-2.5">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-app-surface-muted text-app-text-muted">
-            <CalendarX className="h-[22px] w-[22px]" strokeWidth={1.9} aria-hidden />
-          </div>
-          <p className="text-[14px] font-bold text-app-text">
-            This day is fully booked
-          </p>
-          <p className="max-w-[208px] text-[11.5px] leading-4 text-app-text-secondary">
-            Join the waitlist and we&rsquo;ll text you the moment a time opens up.
-          </p>
-        </div>
       )}
 
-      {/* Primary + ghost CTAs */}
-      <div className="flex flex-col gap-2.5">
-        {alternatives.length === 0 && !loading && (
-          <button
-            type="button"
-            onClick={onJoinWaitlist}
-            disabled={!onJoinWaitlist}
-            className={clsx(
-              "flex h-11 w-full items-center justify-center gap-2 rounded-xl text-[14px] font-bold transition disabled:opacity-50",
-              tk.bg,
-              tk.textOn,
-            )}
-          >
-            <BellPlus className="h-4 w-4" aria-hidden />
-            Join the waitlist
-          </button>
-        )}
-        {/* "See another day" in fully-booked state; "Pick another time" with alternatives */}
-        {alternatives.length === 0 && !loading ? (
-          // Fully booked: unconditional "See another day" ghost
-          <GhostButton
-            icon={CalendarSearch}
-            label="See another day"
-            onClick={onPickAnother}
-          />
-        ) : (
-          // Has alternatives: "Pick another time" if callback provided
-          onPickAnother && (
-            <GhostButton
-              icon={CalendarSearch}
-              label="Pick another time"
-              onClick={onPickAnother}
-            />
-          )
-        )}
-      </div>
+      {onPickAnother && (
+        <GhostButton
+          icon={CalendarSearch}
+          label="Pick another time"
+          onClick={onPickAnother}
+        />
+      )}
 
-      <SavedNote />
+      {detailsSaved && <SavedNote />}
     </div>
   );
 }

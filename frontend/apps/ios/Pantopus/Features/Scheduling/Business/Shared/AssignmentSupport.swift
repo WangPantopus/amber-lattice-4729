@@ -39,21 +39,25 @@ enum AssignmentLoader {
         let detail: EventTypeDetailResponse = try await client.request(
             SchedulingEndpoints.getEventType(owner: owner, id: eventTypeId)
         )
-        var members: [AssignmentMember] = []
-        if let businessId = owner.businessIdValue {
-            let roster: BusinessTeamMembersResponse? = try? await client.request(
-                BusinessTeamEndpoints.members(businessId: businessId)
+        var team: [AssignmentMember] = []
+        if let businessId = owner.businessIdValue { team = await members(businessId: businessId, client: client) }
+        return AssignmentPool(eventType: detail.eventType, assignees: detail.assignees ?? [], members: team)
+    }
+
+    /// The business's team; nobody when this person can't read it.
+    @MainActor
+    static func members(businessId: String, client: SchedulingClient) async -> [AssignmentMember] {
+        let roster: BusinessTeamMembersResponse? = try? await client.request(
+            BusinessTeamEndpoints.members(businessId: businessId)
+        )
+        return (roster?.members ?? []).compactMap { member in
+            guard let user = member.user else { return nil }
+            return AssignmentMember(
+                id: user.id,
+                name: user.name ?? user.username ?? "Member",
+                avatarURL: user.profilePictureUrl,
+                role: member.title ?? member.roleBase?.capitalized
             )
-            members = (roster?.members ?? []).compactMap { member in
-                guard let user = member.user else { return nil }
-                return AssignmentMember(
-                    id: user.id,
-                    name: user.name ?? user.username ?? "Member",
-                    avatarURL: user.profilePictureUrl,
-                    role: member.title ?? member.roleBase?.capitalized
-                )
-            }
         }
-        return AssignmentPool(eventType: detail.eventType, assignees: detail.assignees ?? [], members: members)
     }
 }

@@ -13,7 +13,7 @@
  */
 
 const config = require('../../../config/publicRecordSources');
-const { socrataQueryToFile } = require('../download');
+const { downloadToFile, socrataQueryToFile } = require('../download');
 
 const SOURCE = 'fmcsa';
 const census = config.SOURCES[SOURCE].files.census;
@@ -36,7 +36,15 @@ module.exports = {
     return [{
       role: 'census',
       name: `census-${scope.states.join('-')}.csv`,
-      fetch: (dest) => socrataQueryToFile({ endpoint: census.api.replace(/\.json$/, '.csv'), select: COLUMNS, where, dest, label: 'FMCSA census' }),
+      fetch: async (dest) => {
+        try {
+          return await socrataQueryToFile({ endpoint: census.api.replace(/\.json$/, '.csv'), select: COLUMNS, where, dest, label: 'FMCSA census' });
+        } catch (error) {
+          if (error.status !== 403 && error.status !== 429) throw error;
+          // data.transportation.gov throttles unauthenticated SODA2 queries; SODA3 export.csv serves the full file without a token.
+          return downloadToFile(census.url, dest, { label: 'FMCSA census', timeoutMs: 30 * 60 * 1000 });
+        }
+      },
     }];
   },
 

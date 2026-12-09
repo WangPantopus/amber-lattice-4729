@@ -1,6 +1,7 @@
 // ============================================================
 // REVIEW ROUTES
-// Create and read reviews tied to completed gigs
+// Create and read reviews: of a person or business after a completed gig, and of a business after a paid invoice, a
+// completed booking or a finished quote (services/businessReviews.js)
 // ============================================================
 
 const express = require('express');
@@ -10,30 +11,44 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
-const notificationService = require('../services/notificationService');
+const optionalAuth = require('../middleware/optionalAuth');
+const businessReviews = require('../services/businessReviews');
+const blockService = require('../services/blockService');
 const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
+const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
 const {
   hydrateListingCreatorIdentities,
-  loadTaskPersonName,
   serializeTaskPerson,
 } = require('../utils/listingCreatorIdentity');
 
 // ============ VALIDATION ============
 
 const createReviewSchema = Joi.object({
-  gig_id: Joi.string().uuid().required(),
-  reviewee_id: Joi.string().uuid().required(),
+  gig_id: Joi.string().uuid(),
+  invoice_id: Joi.string().uuid(),
+  booking_id: Joi.string().uuid(),
+  quote_id: Joi.string().uuid(),
+  // Who a task's review is about; a business's is whoever sent the invoice or quote, or holds the booking.
+  reviewee_id: Joi.string().uuid().when('gig_id', { is: Joi.exist(), then: Joi.required() }),
   rating: Joi.number().integer().min(1).max(5).required(),
   comment: Joi.string().max(2000).allow('', null),
+}).xor('gig_id', ...Object.keys(businessReviews.SOURCES));
+
+const reportReviewSchema = Joi.object({
+  reason: Joi.string().valid('spam', 'harassment', 'inappropriate', 'misinformation', 'safety', 'other').required(),
+  details: Joi.string().trim().max(1000).allow('', null),
 });
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ============ ROUTES ============
 
 /**
  * POST /api/reviews
- * Leave a review for someone after a completed gig.
- * Rules:
+ * Leave a review: with `gig_id`, for someone after a completed gig (below); with `invoice_id`, `booking_id` or
+ * `quote_id`, for the business that was paid, visited or did the job (services/businessReviews.js).
+ * Rules for a gig:
  *   - The gig must be in 'completed' status
  *   - Reviewer must be gig owner OR accepted worker
  *   - Reviewer cannot review themselves
@@ -43,6 +58,20 @@ router.post('/', verifyToken, validate(createReviewSchema), async (req, res) => 
   try {
     const reviewerId = req.user.id;
     const { gig_id, reviewee_id, rating, comment } = req.body;
+
+    const field = Object.keys(businessReviews.SOURCES).find((name) => req.body[name]);
+    if (field) {
+      const saved = await businessReviews.create({
+        userId: reviewerId, field, sourceId: req.body[field], stars: rating, comment: comment?.trim() || null,
+      });
+      // Told after the answer: a review stands whether or not its notice went out.
+      res.status(saved.status).json(saved.body);
+      if (saved.review) {
+        logger.info('Review created', { reviewId: saved.review.id, source: saved.review.source, reviewerId });
+        businessReviews.notifyReceived({ review: saved.review, reviewerId });
+      }
+      return undefined;
+    }
 
     // Can't review yourself
     if (reviewerId === reviewee_id) {
@@ -111,29 +140,8 @@ router.post('/', verifyToken, validate(createReviewSchema), async (req, res) => 
       return res.status(500).json({ error: 'Failed to create review' });
     }
 
-    // Send notification to reviewee (non-blocking).
-    // Use the shared service so the row matches the current Notification schema
-    // and the recipient gets the standard badge/socket/push updates.
-    (async () => {
-      try {
-        const reviewerName = await loadTaskPersonName(reviewerId, 'Someone');
-
-        await notificationService.createNotification({
-          userId: reviewee_id,
-          type: 'review_received',
-          title: 'New Review',
-          body: `${reviewerName} left you a ${rating}-star review`,
-          link: `/gigs/${gig_id}`,
-          metadata: { gig_id, review_id: review.id },
-        });
-      } catch (e) {
-        logger.warn('Review notification failed', {
-          error: e.message,
-          reviewId: review.id,
-          revieweeId: reviewee_id,
-        });
-      }
-    })();
+    // Tell the reviewee (non-blocking).
+    businessReviews.notifyReceived({ review, gigId: gig_id, reviewerId });
 
     logger.info('Review created', { reviewId: review.id, gigId: gig_id, reviewerId });
 
@@ -146,14 +154,54 @@ router.post('/', verifyToken, validate(createReviewSchema), async (req, res) => 
 
 
 /**
- * GET /api/reviews/user/:userId
- * Get all reviews received by a user (for their profile page)
+ * GET /api/reviews/eligible?business_id=
+ * What the signed-in person can review at a business now, so its page can offer "Write a review".
  */
-router.get('/user/:userId', async (req, res) => {
+router.get('/eligible', verifyToken, async (req, res) => {
+  try {
+    const businessUserId = String(req.query.business_id || '');
+    if (!UUID.test(businessUserId)) return res.status(400).json({ error: 'A business is required.', code: 'VALIDATION' });
+    const answer = await businessReviews.eligible({ userId: req.user.id, businessUserId });
+    res.set('Cache-Control', 'private, no-store');
+    return res.status(answer.status).json(answer.body);
+  } catch (err) {
+    logger.error('Eligible reviews error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't do that right now. Please try again.", code: 'REVIEWS_UNAVAILABLE' });
+  }
+});
+
+
+/**
+ * POST /api/reviews/:reviewId/report
+ * Report a review: it joins the Reports queue as a report of its writer.
+ */
+router.post('/:reviewId/report', verifyToken, validate(reportReviewSchema), async (req, res) => {
+  try {
+    const { reviewId } = req.params;
+    if (!UUID.test(reviewId)) return res.status(404).json({ error: "This review isn't here any more.", code: 'REVIEW_NOT_FOUND' });
+    const answer = await businessReviews.report({
+      reviewId, reporterId: req.user.id, reason: req.body.reason, details: req.body.details || null,
+    });
+    return res.status(answer.status).json(answer.body);
+  } catch (err) {
+    logger.error('Review report error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't do that right now. Please try again.", code: 'REVIEWS_UNAVAILABLE' });
+  }
+});
+
+
+/**
+ * GET /api/reviews/user/:userId
+ * Get all reviews received by a user (for their profile page) or a business. The average, counts and stars are over all
+ * of them. A signed-in viewer doesn't see the reviews of people they blocked, or who blocked them.
+ */
+router.get('/user/:userId', optionalAuth, async (req, res) => {
   try {
     const { userId } = req.params;
-    const page = parseInt(req.query.page) || 1;
-    const limit = Math.min(parseInt(req.query.limit) || 20, 50);
+    // An id that is no id is a bad request, not a failed read.
+    if (!UUID.test(String(userId))) return res.status(400).json({ error: 'Invalid user id', code: 'VALIDATION' });
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const offset = (page - 1) * limit;
 
     const resolveReceivedAs = (review, targetUserId) => {
@@ -165,11 +213,16 @@ router.get('/user/:userId', async (req, res) => {
       return 'unknown';
     };
 
-    const { data: reviews, error, count } = await supabaseAdmin
+    const numbersRead = businessReviews.listNumbers(userId);
+    const blockedRead = blockService.blockedUserIds(req.user?.id);
+    // Awaited below; a failure there answers for it.
+    blockedRead.catch(() => {});
+    const { data: reviewRows, error, count } = await supabaseAdmin
       .from('Review')
       .select(`
         id,
         gig_id,
+        source,
         reviewer_id,
         reviewee_id,
         rating,
@@ -177,6 +230,7 @@ router.get('/user/:userId', async (req, res) => {
         owner_response,
         owner_responded_at,
         media_urls,
+        paid_customer,
         created_at,
         reviewer:User!Review_reviewer_id_fkey(id, username, name, first_name, last_name, profile_picture_url),
         gig:Gig!Review_gig_id_fkey(id, user_id, accepted_by, title)
@@ -187,13 +241,25 @@ router.get('/user/:userId', async (req, res) => {
       .order('id', { ascending: false })
       .range(offset, offset + limit - 1);
 
-    if (error) {
+    const [numbers, blocked] = await Promise.all([numbersRead, blockedRead]);
+    const shown = (rows) => (rows || []).filter((r) => !blocked.has(r.reviewer_id));
+    const reviews = shown(reviewRows);
+    const totals = {
+      total: count ?? numbers.review_count ?? reviews.length,
+      average_rating: numbers.average_rating,
+      paid_customer_count: numbers.paid_customer_count,
+      distribution: numbers.distribution,
+      has_more: offset + limit < (count ?? numbers.review_count ?? 0),
+    };
+
+    // PGRST103: a page past the last one, which is an empty page.
+    if (error && error.code !== 'PGRST103') {
       logger.error('Review fetch error', { error: error.message, userId });
 
       // Fallback: simpler query without join
-      const { data: fallbackReviews, error: fallbackErr } = await supabaseAdmin
+      const { data: fallbackRows, error: fallbackErr } = await supabaseAdmin
         .from('Review')
-        .select('*')
+        .select(REVIEW_COLUMNS)
         .eq('reviewee_id', userId)
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
@@ -202,6 +268,7 @@ router.get('/user/:userId', async (req, res) => {
       if (fallbackErr) {
         return res.status(500).json({ error: 'Failed to fetch reviews' });
       }
+      const fallbackReviews = shown(fallbackRows);
 
       // Hydrate reviewer info: a writer goes by their Local Profile, as on their posts and comments
       // (services/chatPeople.js).
@@ -249,10 +316,7 @@ router.get('/user/:userId', async (req, res) => {
 
       return res.json({
         reviews: enriched,
-        total: enriched.length,
-        average_rating: enriched.length > 0
-          ? Math.round((enriched.reduce((sum, r) => sum + (r.rating || 0), 0) / enriched.length) * 100) / 100
-          : 0,
+        ...totals,
         counts: roleCounts,
         page,
         limit
@@ -261,8 +325,8 @@ router.get('/user/:userId', async (req, res) => {
 
     // Enrich with reviewer_name: a writer goes by their Local Profile, as on their posts and comments
     // (services/chatPeople.js).
-    const people = await loadChatPeople((reviews || []).map(r => r.reviewer_id));
-    const enriched = (reviews || []).map(r => {
+    const people = await loadChatPeople(reviews.map(r => r.reviewer_id));
+    const enriched = reviews.map(r => {
       const reviewer = reviewerRow(r.reviewer, people);
       return {
         ...r,
@@ -276,9 +340,6 @@ router.get('/user/:userId', async (req, res) => {
       };
     });
 
-    // Compute average
-    const totalRating = enriched.reduce((sum, r) => sum + r.rating, 0);
-    const avgRating = enriched.length > 0 ? (totalRating / enriched.length) : 0;
     const roleCounts = enriched.reduce((acc, r) => {
       if (r.received_as === 'worker') acc.worker += 1;
       else if (r.received_as === 'poster') acc.poster += 1;
@@ -288,13 +349,16 @@ router.get('/user/:userId', async (req, res) => {
 
     res.json({
       reviews: enriched,
-      total: count || enriched.length,
-      average_rating: Math.round(avgRating * 100) / 100,
+      ...totals,
       counts: roleCounts,
       page,
       limit,
     });
   } catch (err) {
+    // The viewer's blocks couldn't be read: nothing is listed, and the app is told it can ask again.
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') {
+      return res.status(503).json({ error: "We couldn't load reviews right now. Please try again.", code: err.code });
+    }
     logger.error('Reviews fetch error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch reviews' });
   }
@@ -311,7 +375,7 @@ router.get('/gig/:gigId', async (req, res) => {
 
     const { data: reviews, error } = await supabaseAdmin
       .from('Review')
-      .select('*')
+      .select(REVIEW_COLUMNS)
       .eq('gig_id', gigId)
       .order('created_at', { ascending: false });
 

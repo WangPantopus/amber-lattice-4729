@@ -41,6 +41,8 @@ class ConfirmSnapshotTest {
         currency = "USD",
         depositCents = depositCents,
         requiresApproval = requiresApproval,
+        payNowCents = priceCents,
+        payNowText = "$48.00".takeIf { priceCents > 0 },
     )
 
     private fun args(
@@ -157,7 +159,7 @@ class ConfirmSnapshotTest {
                             sentToEmail = "maya.chen@example.com",
                             requiresApproval = false,
                             confirmationMessage = null,
-                            paid = PaidConfirmInfo(mode = PriceMode.Full, amountPaidCents = 4800, balanceCents = 0, currency = "USD"),
+                            paid = PaidConfirmInfo(paidText = "$48.00"),
                         ),
                     args = args(priceCents = 4800),
                     pillar = pillar,
@@ -213,7 +215,7 @@ class ConfirmSnapshotTest {
         paparazzi.snapshot {
             Frame {
                 ManageBookingContent(
-                    data = manageData(ManageStatus.Cancelled, canReschedule = false, canCancel = false, cancelledOn = "Jun 9"),
+                    data = manageData(ManageStatus.Cancelled, canReschedule = false, canCancel = false),
                     onReschedule = {},
                     onCancel = {},
                     onAddToCalendar = {},
@@ -226,7 +228,6 @@ class ConfirmSnapshotTest {
         status: ManageStatus,
         canReschedule: Boolean,
         canCancel: Boolean,
-        cancelledOn: String? = null,
     ) = ManageBookingData(
         token = "mt1",
         status = status,
@@ -240,14 +241,11 @@ class ConfirmSnapshotTest {
         locationLabel = "Pantopus video",
         locationSub = "Join link is in your email and calendar invite.",
         inviteeName = "Maya Chen",
-        cancelledOnLabel = cancelledOn,
         cancellationPolicy = "You can reschedule or cancel up to 24 hours before the start time.",
         pageSlug = "maria",
         canReschedule = canReschedule,
         canCancel = canCancel,
         windowClosed = false,
-        refundEstimateCents = null,
-        currency = "USD",
     )
 
     @Composable

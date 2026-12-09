@@ -306,6 +306,10 @@ export default function ConversationView({
     setLightboxImage({ url, title, roomId, messageId });
   }, []);
 
+  const openMessage = useCallback((messageId: string) => {
+    router.push(`/app/chat/conversation/${otherUserId}?message=${encodeURIComponent(messageId)}`);
+  }, [otherUserId, router]);
+
   // ── Reaction handler ────────────────────────────────
   const handleReact = useCallback(async (messageId: string, emoji: string) => {
     await chat.reactToMessage(messageId, emoji);
@@ -480,6 +484,8 @@ export default function ConversationView({
           onDelete={chat.deleteMessage}
           canChangeMessage={chat.canChangeMessage}
           onReply={chat.directChatError || chat.sendRefusal ? undefined : chat.beginReply}
+          onRefresh={() => { void chat.refresh(); }}
+          onOpenMessage={openMessage}
         />
       </div>
 

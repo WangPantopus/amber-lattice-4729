@@ -3,15 +3,28 @@
 import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, HandCoins } from 'lucide-react';
+import { FileText, HandCoins, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { money } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { apiError, requestId } from '@/components/money/money';
 import { refreshMoney } from '@/components/money/useToPay';
+import { useQuoteDialogs } from '@/components/quotes/QuoteContext';
+import HowWasIt from '@/components/reviews/HowWasIt';
 
 type MoneyCard = money.MoneyCard;
+
+// "List your business": shown until the person says no once, in this browser.
+const OFFER_CLOSED = 'pantopus.listBusinessOffer.closed.';
+
+function offerClosed(personId: string): boolean {
+  try {
+    return localStorage.getItem(OFFER_CLOSED + personId) === '1';
+  } catch {
+    return true; // Storage refused (a private window): never asked again and again.
+  }
+}
 
 export const moneyCardKey = (invoiceId: string) => ['money', 'card', invoiceId] as const;
 
@@ -48,7 +61,9 @@ export default function MoneyRequestCard({ invoiceId, initial, fallbackText, isM
   isMine: boolean;
 }) {
   const queryClient = useQueryClient();
+  const dialogs = useQuoteDialogs();
   const [busy, setBusy] = useState<null | 'decline' | 'cancel' | 'refund'>(null);
+  const [closedOffer, setClosedOffer] = useState(false);
   // One id for this payment's refund: pressing Refund again after an unclear answer finishes the same refund, as on
   // the phones, never starts a second request.
   const refundId = useRef<string | null>(null);
@@ -92,6 +107,13 @@ export default function MoneyRequestCard({ invoiceId, initial, fallbackText, isM
   };
 
   const Icon = card.kind === 'invoice' ? FileText : HandCoins;
+  // The person paid: whoever asked, or whom a Pay went to.
+  const payeeId = card.kind === 'payment' ? card.to?.id : card.from?.id;
+  const offerBusiness = card.offer_business === true && Boolean(payeeId) && !closedOffer && !offerClosed(String(payeeId));
+  const closeOffer = () => {
+    try { localStorage.setItem(OFFER_CLOSED + String(payeeId), '1'); } catch { /* Closed for now. */ }
+    setClosedOffer(true);
+  };
   return (
     <div data-testid={`money-card-${invoiceId}`} data-state={card.state}
       className={`w-72 max-w-full overflow-hidden rounded-2xl border border-app-border bg-app-surface text-left shadow-sm ${isMine ? 'rounded-br-md' : 'rounded-bl-md'}`}>
@@ -101,11 +123,16 @@ export default function MoneyRequestCard({ invoiceId, initial, fallbackText, isM
           <span className="truncate">{headline(card)}</span>
         </div>
         {card.what_for && <p className="mt-1.5 line-clamp-2 text-sm text-app-text">{card.what_for}</p>}
-        <div className="mt-2 flex items-center justify-between gap-2">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <span className="text-xl font-bold text-app-text">{card.amount_text}</span>
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${PILL[card.state] || PILL.to_pay}`}>{card.label}</span>
+          <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${PILL[card.state] || PILL.to_pay}`}>{card.label}</span>
         </div>
       </div>
+      {/* A business's bill, paid: how was it? (Only while the server says this bill can be reviewed.) */}
+      {card.kind === 'invoice' && card.state === 'paid' && card.viewer_role === 'payer' && card.from?.is_business && (
+        <HowWasIt businessId={card.from.id} invoiceId={invoiceId} className="border-t border-app-border px-4 py-2.5"
+          onOpen={(opening, stars) => dialogs.open({ kind: 'review', businessId: card.from.id, opening, stars })} />
+      )}
       {(card.actions.pay || card.actions.decline || card.actions.cancel || card.actions.refund) && (
         <div className="flex gap-2 border-t border-app-border px-3 py-2.5">
           {card.actions.pay && (
@@ -132,6 +159,17 @@ export default function MoneyRequestCard({ invoiceId, initial, fallbackText, isM
               {busy === 'refund' ? 'Refunding…' : 'Refund'}
             </button>
           )}
+        </div>
+      )}
+      {offerBusiness && (
+        <div className="flex items-start gap-2 border-t border-app-border px-4 py-2.5" data-testid="money-card-list-business">
+          <p className="min-w-0 flex-1 text-sm text-app-text-secondary">
+            Do you do this for a living?{' '}
+            <Link href="/list-your-business" className="font-semibold text-violet-700 hover:underline dark:text-violet-300">List your business</Link>
+          </p>
+          <button type="button" onClick={closeOffer} aria-label="Not now" className="-mr-1.5 p-0.5 text-app-text-muted hover:text-app-text">
+            <X className="h-4 w-4" aria-hidden />
+          </button>
         </div>
       )}
     </div>

@@ -2,8 +2,8 @@
 
 // Resolves the three scheduling owner contexts for the owner-polymorphic
 // bookings inbox. Web has no global identity hook, so Home/Business owner refs
-// are resolved read-only from the user's primary home + first business
-// membership. Personal is always available. Mirrors the W1 hub's useHubOwners.
+// are resolved read-only from the user's primary home + business
+// memberships. Personal is always available. Mirrors the W1 hub's useHubOwners.
 
 import { useEffect, useState } from "react";
 import * as api from "@pantopus/api";
@@ -47,16 +47,13 @@ export function useScopeOwners(): { owners: ScopeOwners; loading: boolean } {
       }
       try {
         const { businesses } = await api.businesses.getMyBusinesses();
-        const first = businesses?.[0];
-        if (first?.business_user_id) {
-          next.business = {
-            owner: { ownerType: "business", ownerId: first.business_user_id },
-            name:
-              shortName(first.business?.name) ||
-              shortName(first.title) ||
-              "Business",
-          };
-        }
+        const [first, ...others] = (businesses ?? [])
+          .filter((b) => b.business_user_id)
+          .map((b) => ({
+            owner: { ownerType: "business" as const, ownerId: b.business_user_id },
+            name: shortName(b.business?.name) || shortName(b.title) || "Business",
+          }));
+        if (first) next.business = { ...first, others };
       } catch {
         /* no business — Business scope stays unavailable */
       }

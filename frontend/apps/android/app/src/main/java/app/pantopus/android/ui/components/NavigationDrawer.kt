@@ -75,6 +75,9 @@ enum class NavigationDrawerPillar { Personal, Home, Business }
 enum class NavigationDrawerDestination {
     // Personal. ToPay: what the person owes, invoices from businesses and requests from people (money loop, Dec 3).
     ToPay,
+
+    /** What the person booked (founder, 2026-12-08), while online booking is on. */
+    MyBookings,
     MyHomes,
     MyBusinesses,
     Connections,
@@ -132,6 +135,9 @@ enum class NavigationDrawerDestination {
 
     /** The business's inbox: its conversations and the posts that mention it. */
     BusinessInbox,
+
+    /** The bookings of the business the menu is on (founder, 2026-12-08), while online booking is on. */
+    BusinessBookings,
     BusinessPostTask,
     BusinessTeam,
 
@@ -167,6 +173,8 @@ enum class NavigationDrawerDestination {
                 DiscoverNeighbors -> LaunchFeatures.businessDirectory && LaunchFeatures.openGigs && LaunchFeatures.marketplace
                 // Launch cut #7 (Household extras): bills, package tracking, pets and polls.
                 HomeBills, HomePackages, HomePets, HomePolls -> LaunchFeatures.householdExtras
+                // Launch cut #5 (Public scheduling).
+                MyBookings, BusinessBookings -> LaunchFeatures.publicScheduling
                 // Launch cuts #7 + #5: the home calendar carries scheduling tools (its route needs both).
                 HomeCalendar -> LaunchFeatures.householdExtras && LaunchFeatures.publicScheduling
                 // Launch cut #10 (Mailbox): the personal and home mailbox rows.
@@ -230,8 +238,9 @@ private val homePermissions: Map<NavigationDrawerDestination, List<String>> =
 /** The Business rows shown for any one of these (the owner holds all). */
 private val businessPermissions: Map<NavigationDrawerDestination, List<String>> =
     mapOf(
-        // The inbox's rooms answer only roles that may act for the business (services/chatBusinessAccess).
-        NavigationDrawerDestination.BusinessInbox to listOf("gigs.manage", "gigs.post"),
+        // The inbox's rooms answer only people who may answer for the business. The server lists `inbox.reply` for
+        // exactly those (`GET /api/businesses/:id/me`), so the row never opens on a refusal.
+        NavigationDrawerDestination.BusinessInbox to listOf("inbox.reply"),
         NavigationDrawerDestination.BusinessPostTask to listOf("gigs.post"),
         NavigationDrawerDestination.BusinessTeam to listOf("team.view"),
         NavigationDrawerDestination.BusinessLegal to listOf("sensitive.view"),
@@ -376,7 +385,11 @@ private val personalSections: List<NavigationDrawerSection> =
         NavigationDrawerSection(
             id = "to-pay",
             overline = null,
-            items = listOf(item(PantopusIcon.ReceiptText, "To pay", NavigationDrawerDestination.ToPay)),
+            items =
+                listOf(
+                    item(PantopusIcon.ReceiptText, "To pay", NavigationDrawerDestination.ToPay),
+                    item(PantopusIcon.CalendarCheck, "My bookings", NavigationDrawerDestination.MyBookings),
+                ),
         ),
         NavigationDrawerSection(
             id = "manage",
@@ -485,6 +498,7 @@ private val businessSections: List<NavigationDrawerSection> =
                     item(PantopusIcon.Tag, "Catalog", NavigationDrawerDestination.BusinessCatalog),
                     item(PantopusIcon.File, "Pages", NavigationDrawerDestination.BusinessPages),
                     item(PantopusIcon.Inbox, "Inbox", NavigationDrawerDestination.BusinessInbox),
+                    item(PantopusIcon.CalendarCheck, "Bookings", NavigationDrawerDestination.BusinessBookings),
                     item(PantopusIcon.PlusCircle, "Post Task", NavigationDrawerDestination.BusinessPostTask),
                 ),
         ),

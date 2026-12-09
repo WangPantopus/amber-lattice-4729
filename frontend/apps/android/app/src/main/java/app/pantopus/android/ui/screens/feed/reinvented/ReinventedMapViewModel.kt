@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.feed.reinvented
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentGuessSpotDto
 import app.pantopus.android.data.api.models.moments.MomentRingDto
 import app.pantopus.android.data.api.models.plans.PlanPinDto
@@ -10,9 +11,15 @@ import app.pantopus.android.data.api.models.reinvented.ReinventedKeptDto
 import app.pantopus.android.data.api.models.reinvented.ReinventedMarkDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.location.LocationProvider
 import app.pantopus.android.data.location.UserCoordinate
+import app.pantopus.android.data.moments.MomentPosting
+import app.pantopus.android.data.moments.MomentPostingOutcome
+import app.pantopus.android.data.moments.MomentsPosting
+import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.plans.PlanLocationResolver
+import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.data.pulse.ReinventedPoint
@@ -139,9 +146,36 @@ class ReinventedMapViewModel
         private val repository: ReinventedRepository,
         private val location: LocationProvider,
         private val places: PlanLocationResolver,
+        internal val posting: MomentsPosting,
+        private val moments: MomentsRepository,
+        private val postsRefresh: PulsePostsRefreshNotifier,
+        private val auth: AuthRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow(ReinventedMapState())
         val state: StateFlow<ReinventedMapState> = _state.asStateFlow()
+
+        /** Moments currently uploading, checking or failed, drawn on the map right away. */
+        val postings: StateFlow<List<MomentPosting>> = posting.posts
+
+        private val _postingMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+        /** Short notices when a Moment finishes uploading ("Your Moment is live...", or held for review). */
+        val postingMessages: SharedFlow<String> = _postingMessages.asSharedFlow()
+
+        private val _spotlightId = MutableStateFlow<String?>(null)
+
+        /** Newly published Moment or Post id kept standalone and emphasized briefly so it never hides in a cluster. */
+        val spotlightId: StateFlow<String?> = _spotlightId.asStateFlow()
+        private var spotlightClear: Job? = null
+        private val framedPostingIds = HashSet<String>()
+
+        private val _publishFocus = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+
+        /** Emitted when the viewer publishes a placed Moment or Post so the screen reveals the map (exits Atlas or full List). */
+        val publishFocus: SharedFlow<Unit> = _publishFocus.asSharedFlow()
+
+        val viewerId: String? get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
+        val viewerAvatarUrl: String? get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.avatarUrl
 
         private val _flight = MutableStateFlow<ReinventedFlight?>(null)
 
@@ -151,6 +185,7 @@ class ReinventedMapViewModel
 
         private var allowed = false
         private var box: ReinventedBox? = null
+        private var pendingBox: ReinventedBox? = null
         private var reading: Job? = null
 
         /** Location was not allowed when the map was made, and the map has not been taken to the person since. */
@@ -192,6 +227,83 @@ class ReinventedMapViewModel
                 _state.update { it.copy(center = ReinventedPoint(fix.latitude, fix.longitude)) }
             } else {
                 findStart()
+            }
+            observePublishing()
+        }
+
+        private fun observePublishing() {
+            val coalesceRefresh: (ReinventedBox?) -> Unit = { dest ->
+                if (dest != null) pendingBox = dest
+                readSoon(waitMs = PUBLISH_COALESCE_MS)
+            }
+            val ensureNow: () -> Unit = {
+                if (_state.value.time == "tonight" || _state.value.time == "weekend") {
+                    _state.update { it.copy(time = ReinventedMapState.DEFAULT_TIME, persistTime = false) }
+                    coalesceRefresh(null)
+                }
+            }
+            val spotlight: (String) -> Unit = { id ->
+                ensureNow()
+                _spotlightId.value = id
+                spotlightClear?.cancel()
+                spotlightClear =
+                    viewModelScope.launch {
+                        delay(SPOTLIGHT_MS)
+                        if (_spotlightId.value == id) _spotlightId.value = null
+                    }
+            }
+            val frame: (Double?, Double?) -> ReinventedBox? = { lat, lng ->
+                ensureNow()
+                if (lat != null && lng != null) {
+                    _publishFocus.tryEmit(Unit)
+                    val point = ReinventedPoint(lat, lng)
+                    firstLook.moved()
+                    val mode = box.frameMode(point)
+                    if (mode != FrameMode.NONE) {
+                        if (_flight.value?.point?.near(point) != true) flyTo(point, zoomIn = mode == FrameMode.ZOOM_IN)
+                        box.destinationBox(point, mode)
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }
+            viewModelScope.launch {
+                posting.posts.collect { list ->
+                    val activeIds = list.mapTo(HashSet(list.size)) { it.momentId }
+                    framedPostingIds.retainAll(activeIds)
+                    val fresh = list.lastOrNull { it.latitude != null && it.longitude != null && it.momentId !in framedPostingIds }
+                    if (fresh != null) {
+                        framedPostingIds.addAll(activeIds)
+                        frame(fresh.latitude, fresh.longitude)
+                    }
+                }
+            }
+            viewModelScope.launch {
+                posting.outcomes.collect { outcome ->
+                    val dest =
+                        when (outcome) {
+                            is MomentPostingOutcome.Held -> {
+                                _postingMessages.tryEmit(HELD_NOTICE)
+                                null
+                            }
+                            is MomentPostingOutcome.Live -> {
+                                outcome.moment.liveNotice()?.let(_postingMessages::tryEmit)
+                                spotlight(outcome.moment.id)
+                                frame(outcome.moment.latitude, outcome.moment.longitude)
+                            }
+                        }
+                    coalesceRefresh(dest)
+                }
+            }
+            viewModelScope.launch { moments.changes.collect { coalesceRefresh(null) } }
+            viewModelScope.launch {
+                postsRefresh.created.collect { created ->
+                    spotlight(created.postId)
+                    val dest = frame(created.latitude, created.longitude)
+                    coalesceRefresh(dest)
+                }
             }
         }
 
@@ -239,6 +351,7 @@ class ReinventedMapViewModel
             if (next == box) return
             val first = box == null
             box = next
+            pendingBox = null
             readSoon(waitMs = if (first) 0L else SETTLE_MS)
         }
 
@@ -370,11 +483,12 @@ class ReinventedMapViewModel
 
         private fun readSoon(waitMs: Long) {
             if (!allowed) return
-            val area = box ?: return
+            val fallbackArea = pendingBox ?: box ?: return
             reading?.cancel()
             reading =
                 viewModelScope.launch {
                     if (waitMs > 0) delay(waitMs)
+                    val area = pendingBox.also { pendingBox = null } ?: box ?: fallbackArea
                     val time = _state.value.time
                     // One more try (a new box cancels this read): a failed read left the map without pins until it moved.
                     val answer = readTwice { repository.map(area, time, filters) } as? NetworkResult.Success ?: return@launch
@@ -403,11 +517,19 @@ class ReinventedMapViewModel
                             it
                         }
                     }
+                    posting.posts.value
+                        .filter { it.stage == MomentPosting.Stage.DONE }
+                        .forEach { done ->
+                            if (items.any { it.containsMoment(done.momentId) }) posting.markShown(done.momentId)
+                        }
                 }
         }
 
         private companion object {
             const val SETTLE_MS = 350L
+            const val PUBLISH_COALESCE_MS = 40L
+            const val SPOTLIGHT_MS = 20_000L
+            const val HELD_NOTICE = "Your Moment is waiting for a quick review before it shows."
 
             /** How long the map waits for the phone's fix when it has no Home to open on (the iPhone's 3 seconds). */
             const val START_FIX_MS = 3_000L
@@ -427,6 +549,57 @@ private fun ReinventedPoint.near(other: ReinventedPoint): Boolean =
     abs(latitude - other.latitude) + abs(longitude - other.longitude) < NEAR_DEGREES
 
 private const val NEAR_DEGREES = 0.001
+private const val WIDE_FRAME_SPAN_DEGREES = 0.35
+private const val DEST_ZOOM_SPAN_DEGREES = 0.08
+private const val MAX_LATITUDE = 89.9
+private const val MAX_LONGITUDE = 179.9
+
+private enum class FrameMode { NONE, PAN, ZOOM_IN }
+
+/** Whether bringing [point] into view needs no move, a smooth pan at the current zoom, or a zoom-in from a wide view. */
+private fun ReinventedBox?.frameMode(point: ReinventedPoint): FrameMode {
+    val area = this ?: return FrameMode.NONE
+    val tooWide = (area.north - area.south) > WIDE_FRAME_SPAN_DEGREES || (area.east - area.west) > WIDE_FRAME_SPAN_DEGREES
+    val outside = point.latitude !in area.south..area.north || point.longitude !in area.west..area.east
+    return when {
+        tooWide -> FrameMode.ZOOM_IN
+        outside -> FrameMode.PAN
+        else -> FrameMode.NONE
+    }
+}
+
+/** Approximate destination box around [point] so `/api/reinvented/map` prefetches in parallel with the camera glide. */
+private fun ReinventedBox?.destinationBox(
+    point: ReinventedPoint,
+    mode: FrameMode,
+): ReinventedBox? {
+    val area = this ?: return null
+    val latSpan = if (mode == FrameMode.ZOOM_IN) DEST_ZOOM_SPAN_DEGREES else (area.north - area.south)
+    val lngSpan = if (mode == FrameMode.ZOOM_IN) DEST_ZOOM_SPAN_DEGREES else (area.east - area.west)
+    return ReinventedBox(
+        south = (point.latitude - latSpan / 2).coerceIn(-MAX_LATITUDE, MAX_LATITUDE),
+        west = (point.longitude - lngSpan / 2).coerceIn(-MAX_LONGITUDE, MAX_LONGITUDE),
+        north = (point.latitude + latSpan / 2).coerceIn(-MAX_LATITUDE, MAX_LATITUDE),
+        east = (point.longitude + lngSpan / 2).coerceIn(-MAX_LONGITUDE, MAX_LONGITUDE),
+    )
+}
+
+private fun MomentDto.liveNotice(): String? {
+    val shows = "It shows for ${if (hours == 1) "1 hour" else "$hours hours"}."
+    val part = series
+    return when {
+        part == null -> "Your Moment is live. $shows"
+        part.index == part.count -> "Your video is live. $shows"
+        else -> null
+    }
+}
+
+internal fun ReinventedMapItem.containsMoment(momentId: String): Boolean =
+    when (this) {
+        is ReinventedMapItem.Ring -> ring.moments.any { it.id == momentId }
+        is ReinventedMapItem.Kept -> kept.moment.id == momentId
+        is ReinventedMapItem.Mark, is ReinventedMapItem.Ticket -> false
+    }
 
 /**
  * A read that failed for want of the server (no connection, a timeout, a 5xx) is asked once more after a short wait; a

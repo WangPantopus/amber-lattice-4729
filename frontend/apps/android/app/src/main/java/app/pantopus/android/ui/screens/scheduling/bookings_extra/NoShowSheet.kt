@@ -78,6 +78,9 @@ internal fun NoShowSheet(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     accent: Color = PantopusColors.primary600,
+    /** What it says to someone marking one booking, and its way out. */
+    body: String = "This closes the booking. You can still message the invitee or send a rebook link afterward.",
+    keepLabel: String = "Keep open",
 ) {
     Dialog(onDismissRequest = { if (!state.submitting) onDismiss() }) {
         Column(
@@ -104,7 +107,7 @@ internal fun NoShowSheet(
                     if (state.isGroup) {
                         "Select the attendees who didn't attend."
                     } else {
-                        "This closes the booking. You can still message the invitee or send a rebook link afterward."
+                        body
                     },
                 style = if (state.isGroup) ExtrasType.body125 else ExtrasType.body13,
                 color = PantopusColors.appTextSecondary,
@@ -133,7 +136,7 @@ internal fun NoShowSheet(
             state.error?.let { ExtrasInlineError(message = it, centered = true) }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                GhostButton(title = "Keep open", onClick = onDismiss, modifier = Modifier.weight(1f), isEnabled = !state.submitting)
+                GhostButton(title = keepLabel, onClick = onDismiss, modifier = Modifier.weight(1f), isEnabled = !state.submitting)
                 DestructiveButton(
                     title = if (state.isGroup) "Mark ${state.selectedIds.size} as no-show" else "Mark no-show",
                     onClick = onConfirm,

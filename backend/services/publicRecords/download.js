@@ -17,7 +17,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const logger = require('../../utils/logger');
+const getLogger = () => {
+  try { return require('../../utils/logger'); } catch { return { info: () => {}, warn: () => {} }; }
+};
 
 const USER_AGENT = 'PantopusBot/1.0 (public records loader)';
 const ATTEMPTS = 3;
@@ -144,7 +146,7 @@ function rawBucket() {
   const bucket = String(process.env.BUSINESS_CATALOG_BUCKET || '').trim();
   if (!bucket && !bucketWarned) {
     bucketWarned = true;
-    logger.info('publicRecords: BUSINESS_CATALOG_BUCKET is not set; raw copies are not kept');
+    getLogger().info('publicRecords: BUSINESS_CATALOG_BUCKET is not set; raw copies are not kept');
   }
   return bucket || null;
 }
@@ -171,7 +173,7 @@ async function keepRawCopy({ source, day, name, file, sha256 }) {
     }));
     return key;
   } catch (error) {
-    logger.warn('publicRecords: raw copy not kept', { source, key, error: error.message });
+    getLogger().warn('publicRecords: raw copy not kept', { source, key, error: error.message });
     return null;
   }
 }
@@ -193,7 +195,7 @@ async function keepNote({ source, day, name, body }) {
     }));
     return key;
   } catch (error) {
-    logger.warn('publicRecords: quarantine note not kept', { source, key, error: error.message });
+    getLogger().warn('publicRecords: quarantine note not kept', { source, key, error: error.message });
     return null;
   }
 }

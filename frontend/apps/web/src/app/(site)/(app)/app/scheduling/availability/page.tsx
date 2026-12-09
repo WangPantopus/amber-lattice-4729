@@ -190,10 +190,7 @@ export default function AvailabilityListPage() {
     <div className="max-w-2xl">
       <header className="mb-5 flex items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-app-personal">
-            Calendarly
-          </p>
-          <h1 className="mt-0.5 text-2xl font-bold text-app-text">
+          <h1 className="text-2xl font-bold text-app-text">
             Availability
           </h1>
           <p className="mt-1 max-w-md text-sm text-app-text-secondary">

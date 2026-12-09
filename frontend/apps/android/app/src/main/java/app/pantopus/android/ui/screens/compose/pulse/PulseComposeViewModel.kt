@@ -1637,7 +1637,11 @@ class PulseComposeViewModel
                     val successText = if (request.visibility == "connections") "Posted to your connections" else toastText
                     _toast.value = PulseComposeToast(successText, isError = toastError)
                     _shouldDismiss.value = true
-                    postsRefresh.notifyPostsDidChange()
+                    postsRefresh.notifyPostCreated(
+                        postId = postId,
+                        latitude = request.latitude ?: request.gpsLatitude,
+                        longitude = request.longitude ?: request.gpsLongitude,
+                    )
                     Analytics.track(
                         AnalyticsEvent.FormPulseComposeSubmit(
                             intent = _activeIntent.value.key,

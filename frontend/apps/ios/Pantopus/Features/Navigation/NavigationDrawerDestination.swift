@@ -15,9 +15,11 @@ import Foundation
 /// (`HubTabRoot`) maps each onto its existing route; every row opens a built
 /// screen.
 enum NavigationDrawerDestination: Hashable {
-    // Personal
+    /// Personal
     /// "To pay": the invoices and requests the person was sent (the received list).
     case toPay
+    /// What the person has booked, while online booking is on (founder, 2026-12-08).
+    case myBookings
     case myHomes
     case myBusinesses
     case connections
@@ -72,6 +74,8 @@ enum NavigationDrawerDestination: Hashable {
     case businessPages
     /// The business's inbox: its conversations and the posts that mention it.
     case businessInbox
+    /// The business's bookings, while online booking is on (founder, 2026-12-08).
+    case businessBookings
     case businessPostTask
     case businessTeam
     /// The Money hub, while one of its switches is on (it gathers invoices, the statement and payouts).
@@ -104,6 +108,8 @@ enum NavigationDrawerDestination: Hashable {
         // Launch cut #7 (Household extras): bills, package tracking, pets,
         // polls and the home calendar.
         case .homeBills, .homePackages, .homePets, .homePolls, .homeCalendar: LaunchFeatures.householdExtras
+        // Launch cut #5 (Public scheduling).
+        case .myBookings, .businessBookings: LaunchFeatures.publicScheduling
         // Launch cut #10 (Mailbox).
         case .mailbox, .homeMailbox: LaunchFeatures.mailbox
         default: true
@@ -118,6 +124,9 @@ enum NavigationDrawerDestination: Hashable {
         if let anyOf = Self.businessPermissions[self] { return anyOf.contains { access?.business($0) == true } }
         switch self {
         case .homeRecord:
+            return access?.hasAccess == true
+        // Anyone on the team reads its bookings, as the server answers.
+        case .businessBookings:
             return access?.hasAccess == true
         case .businessFile:
             return access?.business("profile.edit") == true && access?.businessFileOn == true
@@ -158,8 +167,9 @@ enum NavigationDrawerDestination: Hashable {
 
     /// The Business rows shown for any one of these (the owner holds all).
     private static let businessPermissions: [NavigationDrawerDestination: [String]] = [
-        // The inbox's rooms answer only roles that may act for the business (services/chatBusinessAccess).
-        .businessInbox: ["gigs.manage", "gigs.post"],
+        // The inbox's rooms answer only people who may answer for the business. The server lists `inbox.reply` for
+        // exactly those (`GET /api/businesses/:id/me`), so the row never opens on a refusal.
+        .businessInbox: ["inbox.reply"],
         .businessPostTask: ["gigs.post"],
         .businessTeam: ["team.view"],
         .businessLegal: ["sensitive.view"],

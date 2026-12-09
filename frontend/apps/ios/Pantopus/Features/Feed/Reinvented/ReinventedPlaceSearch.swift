@@ -43,6 +43,8 @@ final class ReinventedSearchedPlace {
     /// The part of the map the list follows, at its last rest with the map in view (whatever the reach): a place picked
     /// is flown into it, not under the sheet.
     @ObservationIgnored var lastOpen: ReinventedMapBox?
+    /// The same with the sheet at half, whatever its rest: where a sheet stepped down from full leaves the map open.
+    @ObservationIgnored var halfOpen: ReinventedMapBox?
     /// The part of the map the list followed at its last rest with the map in view, while the person's own place was not
     /// in it (founder, 2026-12-04): at full height the list keeps listing it, under "Back to where I am". Nil at their place.
     private(set) var away: ReinventedMapBox?
@@ -344,6 +346,7 @@ extension ReinventedPulseView {
         let searched = ReinventedSearchedPlace.shared
         let open = openArea(in: geo, sideBySide: sideBySide)
         if let open { searched.lastOpen = open }
+        searched.halfOpen = openArea(in: geo, sideBySide: sideBySide, rest: .half)
         guard !inAtlas, model.reach == "around", map.shownRegion != nil else {
             model.follow(nil)
             return

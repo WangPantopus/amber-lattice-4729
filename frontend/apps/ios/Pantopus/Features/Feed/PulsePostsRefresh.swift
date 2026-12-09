@@ -40,10 +40,14 @@ public struct PulsePostChange: Sendable {
 public struct PulsePostCreated: Sendable {
     public let postId: String
     public let toConnections: Bool
+    public let latitude: Double?
+    public let longitude: Double?
 
-    public init(postId: String, toConnections: Bool) {
+    public init(postId: String, toConnections: Bool, latitude: Double? = nil, longitude: Double? = nil) {
         self.postId = postId
         self.toConnections = toConnections
+        self.latitude = latitude
+        self.longitude = longitude
     }
 }
 
