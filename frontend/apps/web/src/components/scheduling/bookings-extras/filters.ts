@@ -108,6 +108,9 @@ export function dateRange(
 export function instantOf(day: string | undefined, end = false): string | undefined {
   const [y, m, d] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? "")?.slice(1).map(Number) ?? [];
   if (!y) return undefined;
+  // February 31 isn't a day: it would be read as a day in March.
+  const at = new Date(y, m - 1, d);
+  if (at.getMonth() !== m - 1 || at.getDate() !== d) return undefined;
   return new Date(end ? new Date(y, m - 1, d + 1).getTime() - 1 : new Date(y, m - 1, d).getTime()).toISOString();
 }
 
