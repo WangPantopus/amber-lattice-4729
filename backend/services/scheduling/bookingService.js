@@ -89,19 +89,25 @@ async function getBookingContext(bookingId, { strict = false } = {}) {
 
 /**
  * Who may legitimately host this booking. Personal and home: the owner themselves, plus the event type's active
- * assignees. A business: anyone on its team, never the business itself (a booking's host is whose time it takes).
+ * assignees. A business: the people on its team who do the service, never a viewer and never the business itself (a
+ * booking's host is whose time it takes): those picked for its event type (a pick naming the business is its first
+ * owner), or, with nobody picked, everyone on the team but viewers. In the order they were picked, else joined.
  * @returns {Promise<Set<string>>}
  */
 async function eligibleHostIds(booking, eventType) {
   const ids = new Set();
   if (booking.owner_type === 'business') {
-    const { data: team, error } = await supabaseAdmin
-      .from('BusinessTeam')
-      .select('user_id')
-      .eq('business_user_id', booking.owner_id)
-      .eq('is_active', true);
-    if (error) throw error;
-    for (const m of team || []) ids.add(m.user_id);
+    const [team, picks] = await Promise.all([
+      supabaseAdmin.from('BusinessTeam').select('user_id, role_base').eq('business_user_id', booking.owner_id).eq('is_active', true)
+        .order('created_at', { ascending: true }),
+      eventType?.id ? supabaseAdmin.from('EventTypeAssignee').select('subject_id').eq('event_type_id', eventType.id).eq('is_active', true)
+        .order('priority', { ascending: true }).order('subject_id', { ascending: true }) : { data: [] },
+    ]);
+    if (team.error || picks.error) throw (team.error || picks.error);
+    const doers = (team.data || []).filter((m) => m.role_base !== 'viewer').map((m) => m.user_id);
+    const firstOwner = (team.data || []).find((m) => m.role_base === 'owner')?.user_id;
+    const picked = (picks.data || []).map((a) => (a.subject_id === booking.owner_id ? firstOwner : a.subject_id)).filter((id) => doers.includes(id));
+    for (const id of picked.length ? picked : doers) ids.add(id);
     return ids;
   }
   if (booking.owner_user_id) ids.add(booking.owner_user_id);
@@ -118,21 +124,22 @@ async function eligibleHostIds(booking, eventType) {
 }
 
 /**
- * True when a business's booking can be given to someone else: several people share the service, and another of them
- * still does it; or whoever it is with is no longer on the team (they left, or it is an older one hosted by the business
- * itself), and someone is.
+ * Who a business's booking can be given to: those eligibleHostIds allows, but the person it is with now. The reassign
+ * route allows exactly these, and the booking's picker shows them. Empty when that can't be read.
+ * @returns {Promise<string[]>}
  */
-async function canReassign(booking, eventType) {
+async function reassignCandidates(booking, eventType) {
   try {
-    if (eventType?.assignment_mode === 'round_robin') {
-      return (await availabilityService.businessHosts(booking.owner_id, eventType)).some((id) => id !== booking.host_user_id);
-    }
-    const team = await eligibleHostIds(booking, eventType);
-    return team.size > 0 && !team.has(booking.host_user_id);
+    return [...await eligibleHostIds(booking, eventType)].filter((id) => id !== booking.host_user_id);
   } catch (err) {
     logger.warn('[bookingService] unread who else could take a booking', { bookingId: booking.id, error: err.message });
-    return false;
+    return [];
   }
+}
+
+/** True when a business's booking can be given to someone else (reassignCandidates). */
+async function canReassign(booking, eventType) {
+  return (await reassignCandidates(booking, eventType)).length > 0;
 }
 
 /** Fair round-robin pick among eligible hosts: lowest assigned_count, then highest priority, then oldest last_assigned_at. */
@@ -1420,6 +1427,7 @@ module.exports = {
   declineProposedReschedule,
   markNoShow,
   canReassign,
+  reassignCandidates,
   completeBooking,
   onCompleted,
   reassignBooking,
