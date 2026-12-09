@@ -68,12 +68,23 @@ internal fun EmailFallbackDialog(
     )
 }
 
-/** The words in a server's sentence that open support's mail, where it gives a link for them. */
+/** What the link reads when the server's sentence doesn't name support itself. */
 private const val SUPPORT_WORDS = "Contact Pantopus support"
+private const val SUPPORT_NAME = "Pantopus support"
+private const val CONTACT = "contact "
+
+/** Where [text] names support ("contact Pantopus support", or just "Pantopus support", in any case); null when it doesn't. */
+private fun supportSpan(text: String): IntRange? {
+    val at = text.indexOf(SUPPORT_NAME, ignoreCase = true)
+    if (at < 0) return null
+    val withContact = at >= CONTACT.length && text.regionMatches(at - CONTACT.length, CONTACT, 0, CONTACT.length, ignoreCase = true)
+    return (if (withContact) at - CONTACT.length else at) until at + SUPPORT_NAME.length
+}
 
 /**
- * [text] as the server wrote it. Where it says "Contact Pantopus support" and [supportUrl] (a `mailto:` link) is given,
- * those words open it in a mail app, or show the address to copy when there is none.
+ * [text] as the server wrote it, with [supportUrl] (a `mailto:` link) when it gives one: where the sentence names Pantopus
+ * support, those words open it; where it doesn't, "Contact Pantopus support" follows it as the link. A mail app opens it, or
+ * the address is shown to copy when there is none.
  */
 @Composable
 internal fun SupportLinkedText(
@@ -84,16 +95,15 @@ internal fun SupportLinkedText(
     modifier: Modifier = Modifier,
     textAlign: TextAlign? = null,
 ) {
-    val at = if (supportUrl.isNullOrBlank()) -1 else text.indexOf(SUPPORT_WORDS)
-    if (supportUrl.isNullOrBlank() || at < 0) {
+    if (supportUrl.isNullOrBlank()) {
         Text(text = text, style = style, color = color, textAlign = textAlign, modifier = modifier)
         return
     }
     val context = LocalContext.current
     var noMailApp by remember { mutableStateOf<String?>(null) }
+    val span = supportSpan(text)
     val linked =
         buildAnnotatedString {
-            append(text.substring(0, at))
             val link =
                 LinkAnnotation.Clickable(
                     tag = "support",
@@ -101,8 +111,15 @@ internal fun SupportLinkedText(
                 ) {
                     if (!context.openMailto(supportUrl)) noMailApp = supportUrl.substringAfter("mailto:").substringBefore("?")
                 }
-            withLink(link) { append(SUPPORT_WORDS) }
-            append(text.substring(at + SUPPORT_WORDS.length))
+            if (span != null) {
+                append(text.substring(0, span.first))
+                withLink(link) { append(text.substring(span.first, span.last + 1)) }
+                append(text.substring(span.last + 1))
+            } else {
+                append(text.trimEnd())
+                append(" ")
+                withLink(link) { append(SUPPORT_WORDS) }
+            }
         }
     Text(text = linked, style = style, color = color, textAlign = textAlign, modifier = modifier)
     noMailApp?.let { address -> EmailFallbackDialog(address) { noMailApp = null } }
