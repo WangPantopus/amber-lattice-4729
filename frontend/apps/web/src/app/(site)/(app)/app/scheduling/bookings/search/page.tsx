@@ -77,10 +77,17 @@ export default function BookingsSearchPage() {
   );
   const pillar = pillarForOwner(owner.ownerType);
 
-  // A note, a follow-up and a no-show change a business's booking: for whoever runs its bookings. The others read them.
+  // A note, a follow-up, a no-show and booking someone in change a business's bookings: for whoever runs its bookings.
+  // The others read them.
   const businessId = owner.ownerType === "business" ? owner.ownerId ?? null : null;
-  const access = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: businessId !== null }).data;
+  const accessRead = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: businessId !== null });
+  const access = accessRead.data;
   const mayChange = businessId === null || Boolean(access?.hasAccess && (access.isOwner || access.permissions?.includes("bookings.manage")));
+  // "Book someone in" goes only once the server has said this person can't. A read that failed says so, and can be
+  // tried again; a refusal is an answer.
+  const accessRefused = (accessRead.error as { statusCode?: number } | null)?.statusCode === 403;
+  const mayBookIn = mayChange || (access === undefined && !accessRefused);
+  const accessUnread = businessId !== null && access === undefined && accessRead.isError && !accessRefused;
 
   const [filters, setFilters] = useState<BookingFilters>(() =>
     parseFilters(searchParams?.toString()),
@@ -170,15 +177,26 @@ export default function BookingsSearchPage() {
               Search, filter, and act on your bookings.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => router.push(`${MANUAL_PATH}${ownerQueryString(owner)}`)}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700"
-          >
-            <UserPlus className="h-4 w-4" strokeWidth={2.2} aria-hidden />
-            Book someone in
-          </button>
+          {mayBookIn && (
+            <button
+              type="button"
+              onClick={() => router.push(`${MANUAL_PATH}${ownerQueryString(owner)}`)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700"
+            >
+              <UserPlus className="h-4 w-4" strokeWidth={2.2} aria-hidden />
+              Book someone in
+            </button>
+          )}
         </div>
+        {accessUnread && (
+          <p role="alert" className="mt-3 text-sm text-app-text-secondary" data-testid="bookings-access-unread">
+            We couldn&rsquo;t load everything you can do here.{" "}
+            <button type="button" onClick={() => void accessRead.refetch()} disabled={accessRead.isFetching}
+              className="font-semibold text-app-text underline disabled:opacity-60">
+              Try again
+            </button>
+          </p>
+        )}
 
         {/* Search + filters */}
         <div className="mt-4 flex gap-2">
@@ -247,7 +265,7 @@ export default function BookingsSearchPage() {
               to: null,
             }))
           }
-          onBook={() => router.push(`${MANUAL_PATH}${ownerQueryString(owner)}`)}
+          onBook={mayBookIn ? () => router.push(`${MANUAL_PATH}${ownerQueryString(owner)}`) : undefined}
         />
       )}
 
@@ -457,7 +475,8 @@ function EmptyResults({
 }: {
   hasFilters: boolean;
   onClear: () => void;
-  onBook: () => void;
+  /** Absent for a team member who can't book someone in. */
+  onBook?: () => void;
 }) {
   if (hasFilters) {
     return (
@@ -490,17 +509,18 @@ function EmptyResults({
         No bookings yet
       </h2>
       <p className="mb-5 max-w-xs text-sm text-app-text-secondary">
-        When people book you they’ll show up here. You can also add one
-        yourself.
+        When people book you they’ll show up here.{onBook && " You can also add one yourself."}
       </p>
-      <button
-        type="button"
-        onClick={onBook}
-        className="inline-flex items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700"
-      >
-        <UserPlus className="h-4 w-4" aria-hidden />
-        Book someone in
-      </button>
+      {onBook && (
+        <button
+          type="button"
+          onClick={onBook}
+          className="inline-flex items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700"
+        >
+          <UserPlus className="h-4 w-4" aria-hidden />
+          Book someone in
+        </button>
+      )}
     </div>
   );
 }
