@@ -212,6 +212,8 @@ data class ManageBookingData(
     val payNowText: String? = null,
     /** A quote's visit that was dropped: what the job's card says, and its Cancel job while it's there. */
     val quoteJob: ManageQuoteJob? = null,
+    /** Read only: its link's time is up, and it's only there to read (Wave C follow-up 6). */
+    val closed: Boolean = false,
 )
 
 /** The job a quote's visit belongs to, on the customer's booking page (Wave C follow-up 1). */

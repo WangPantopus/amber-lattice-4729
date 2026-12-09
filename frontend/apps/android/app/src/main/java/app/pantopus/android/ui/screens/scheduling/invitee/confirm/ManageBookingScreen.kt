@@ -208,6 +208,7 @@ fun ManageBookingContent(
         ManageSummaryCard(data = data, pillar = pillar, dimmed = dimmed, struck = data.status == ManageStatus.Cancelled)
 
         data.moneyText?.let { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.appText) }
+        if (data.closed) Text(text = "This booking is closed.", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
         data.payNowText?.let { finishPaying(it) }
         data.bill?.let { bill ->
             PrimaryButton(

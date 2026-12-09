@@ -276,6 +276,7 @@ class ManageBookingViewModel
                 billText = response.money?.balanceText,
                 payNowText = response.money?.payNowText?.takeIf { it.isNotBlank() },
                 quoteJob = response.quoteJob?.shown(),
+                closed = response.readOnly == true,
             )
         }
 

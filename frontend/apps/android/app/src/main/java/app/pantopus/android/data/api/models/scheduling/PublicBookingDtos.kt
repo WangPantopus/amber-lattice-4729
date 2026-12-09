@@ -195,6 +195,8 @@ data class ManageBookingResponse(
     val business: BookedBusinessDto? = null,
     /** A quote's visit, for its customer: the job it belongs to (Wave C follow-up 1). Null on any other booking. */
     @Json(name = "quote_job") val quoteJob: QuoteJobDto? = null,
+    /** Past its link's 90 days, opened by its customer from My bookings to read: nothing on it can be changed. */
+    @Json(name = "read_only") val readOnly: Boolean? = null,
 )
 
 /** The job a quote's visit belongs to: what its card says of the visit, and the customer's Cancel job while it's there. */
