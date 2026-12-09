@@ -146,11 +146,23 @@ final class ChatQuoteBook {
         guard ask >= shownAsk[card.id] ?? 0 else { return }
         shownAsk[card.id] = ask
         misses.remove(card.id)
-        // A job that is no longer on has no refund left to try.
-        let solved = card.state != "accepted" && problems.removeValue(forKey: card.id) != nil
+        // A job that is no longer on, or a card that changed since (a new visit booked) or no longer offers what Try
+        // again would send, has no refund left to try here: Try again never resends without asking.
+        let changed = cards[card.id] != nil && cards[card.id] != card
+        let stale = card.state != "accepted" || changed || !Self.offers(problems[card.id]?.retry, on: card)
+        let solved = stale && problems.removeValue(forKey: card.id) != nil
         guard cards[card.id] != card || solved else { return }
         cards[card.id] = card
         onChange?()
+    }
+
+    /// Whether the card still offers what a Try again would send (nothing to send: true).
+    private static func offers(_ action: BusinessQuoteAction?, on card: BusinessQuoteCardDTO) -> Bool {
+        switch action {
+        case .withdraw: card.actions.withdraw
+        case .cancelJob: card.actions.cancelJob
+        default: true
+        }
     }
 
     /// The server touched this quote's message (`message:edited`): reads its
