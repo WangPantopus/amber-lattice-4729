@@ -118,8 +118,10 @@ struct BookingHostMoney: View {
 
     @State private var isWorking = false
     @State private var error: String?
-    /// One id for this booking's bill, so a second tap or a lost answer is the same bill.
+    /// One id for this booking's bill, so a second tap or a lost answer is the same bill; a new one once it is sent.
     @State private var requestId = UUID().uuidString.lowercased()
+    /// "Collect $160.00?": a bill goes to the customer only once the business says so, as on the web.
+    @State private var asksCollect = false
     @State private var linkForm: BusinessSendViewModel?
     /// The form that was open last: the booking is read again if it did anything.
     @State private var lastForm: BusinessSendViewModel?
@@ -151,15 +153,8 @@ struct BookingHostMoney: View {
                 .accessibilityIdentifier("bookingMoney.complete")
             }
             if actions?.collectBalance == true {
-                PrimaryButton(title: collectTitle, isLoading: isWorking) {
-                    await run {
-                        _ = try await APIClient.shared.request(
-                            ServiceBookingEndpoints.collectBalance(bookingId: bookingId, clientRequestId: requestId),
-                            as: CollectBalanceResponse.self
-                        )
-                    }
-                }
-                .accessibilityIdentifier("bookingMoney.collect")
+                PrimaryButton(title: collectTitle, isLoading: isWorking) { asksCollect = true }
+                    .accessibilityIdentifier("bookingMoney.collect")
             } else if actions?.payLink == true, let link = detail.payLink, let businessId {
                 PrimaryButton(title: "Send a payment link") {
                     let form = BusinessSendViewModel.forBooking(link, guest: detail.booking, businessId: businessId)
@@ -175,6 +170,12 @@ struct BookingHostMoney: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("bookingMoney.error")
             }
+        }
+        .alert("\(collectTitle)?", isPresented: $asksCollect) {
+            Button("Send the bill") { Task { await collect() } }
+            Button("Not yet", role: .cancel) {}
+        } message: {
+            Text("\(detail.booking.inviteeName ?? "The customer") gets a bill to pay by card.")
         }
         .sheet(item: $linkForm, onDismiss: linkFormClosed) { form in
             CreateBusinessInvoiceSheet(
@@ -195,17 +196,32 @@ struct BookingHostMoney: View {
         money?.balanceText.map { "Collect \($0)" } ?? "Collect what's left"
     }
 
-    private func run(_ work: () async throws -> Void) async {
-        guard !isWorking else { return }
+    /// The bill for what's left. Once it is sent, the next one (a later balance) is a new bill.
+    private func collect() async {
+        let sent = await run {
+            _ = try await APIClient.shared.request(
+                ServiceBookingEndpoints.collectBalance(bookingId: bookingId, clientRequestId: requestId),
+                as: CollectBalanceResponse.self
+            )
+        }
+        if sent { requestId = UUID().uuidString.lowercased() }
+    }
+
+    /// True once the work went through.
+    @discardableResult
+    private func run(_ work: () async throws -> Void) async -> Bool {
+        guard !isWorking else { return false }
         isWorking = true
         error = nil
         defer { isWorking = false }
         do {
             try await work()
-            await onChanged()
         } catch {
             self.error = SchedulingErrorWords.message(for: error)
+            return false
         }
+        await onChanged()
+        return true
     }
 }
 
