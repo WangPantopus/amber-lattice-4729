@@ -31,6 +31,12 @@ final class ChatQuotePresenter {
         access?.canQuote == true
     }
 
+    /// "Send invoice" goes once the server has said this person can't send one (`can_manage`, finance). While that
+    /// isn't known (the read hasn't answered, or failed) it stays, as on Android, and the server decides.
+    var offersInvoice: Bool {
+        access?.canManage != false
+    }
+
     func loadAccess(businessId: String, api: APIClient = .shared) async {
         guard access == nil else { return }
         access = try? await api.request(BusinessMoneyEndpoints.money(businessId: businessId))
