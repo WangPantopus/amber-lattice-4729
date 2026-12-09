@@ -1,9 +1,12 @@
+@file:Suppress("TooManyFunctions")
+
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.businessquotes.AcceptBusinessQuoteRequest
 import app.pantopus.android.data.api.models.businessquotes.AcceptedBusinessQuoteDto
 import app.pantopus.android.data.api.models.businessquotes.AskForBusinessQuoteDto
 import app.pantopus.android.data.api.models.businessquotes.AskForBusinessQuoteRequest
+import app.pantopus.android.data.api.models.businessquotes.BookQuoteVisitRequest
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteBillDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteBillPreviewDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteBillRequest
@@ -67,6 +70,20 @@ interface BusinessQuotesApi {
         @Path("businessId") businessId: String,
         @Path("quoteId") quoteId: String,
         @Body request: WithdrawBusinessQuoteRequest,
+    ): BusinessQuoteCardResponse
+
+    /** `POST …/quotes/{quoteId}/visit` (backend/routes/quotes.js): books the job's visit at the time the business picks. */
+    @POST("api/businesses/{businessId}/quotes/{quoteId}/visit")
+    suspend fun bookVisit(
+        @Path("businessId") businessId: String,
+        @Path("quoteId") quoteId: String,
+        @Body request: BookQuoteVisitRequest,
+    ): BusinessQuoteCardResponse
+
+    /** `POST api/quotes/{quoteId}/cancel` (backend/routes/quotes.js): the customer calls off a job whose visit was unscheduled. */
+    @POST("api/quotes/{quoteId}/cancel")
+    suspend fun cancelJob(
+        @Path("quoteId") quoteId: String,
     ): BusinessQuoteCardResponse
 
     /** `POST …/quotes/{quoteId}/done`: the work is finished and nothing is left to pay. `quotes.manage`. */

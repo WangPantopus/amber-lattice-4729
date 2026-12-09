@@ -31,6 +31,10 @@ data class BusinessQuoteActionsDto(
     val done: Boolean? = null,
     @Json(name = "add_to_calendar") val addToCalendar: Boolean? = null,
     val review: Boolean? = null,
+    /** The business books the job's visit at a time it picks: never booked, or unscheduled (Wave C follow-up 1). */
+    @Json(name = "book_visit") val bookVisit: Boolean? = null,
+    /** The customer calls off a job whose visit was unscheduled. */
+    @Json(name = "cancel_job") val cancelJob: Boolean? = null,
 )
 
 /**
@@ -70,6 +74,10 @@ data class BusinessQuoteCardDto(
     @Json(name = "accept_text") val acceptText: String? = null,
     /** The business's quiet button: "Withdraw" while it's sent, "Cancel job" once accepted and unpaid. */
     @Json(name = "withdraw_text") val withdrawText: String? = null,
+    /** What calling the job off gives back, for its confirmation ("Priya gets $96.00 back."); null when nothing. */
+    @Json(name = "cancel_text") val cancelText: String? = null,
+    /** One line about the visit under [detailText]: an unscheduled one ("Your visit was unscheduled. The job is still on."). */
+    @Json(name = "visit_text") val visitText: String? = null,
     /** The replaced quote's price, when it was different. */
     @Json(name = "previous_total_text") val previousTotalText: String? = null,
     /** `none` · `to_pay` · `paid` · `refunded`. */
@@ -285,6 +293,14 @@ data class AcceptedBusinessQuoteDto(
 @JsonClass(generateAdapter = true)
 data class WithdrawBusinessQuoteRequest(
     @Json(name = "expected_state") val expectedState: String? = null,
+)
+
+/** Body for `POST …/quotes/{id}/visit`: the time the business picked; left out, the length is the quote's own. */
+@JsonClass(generateAdapter = true)
+data class BookQuoteVisitRequest(
+    @Json(name = "start_at") val startAt: String,
+    @Json(name = "client_request_id") val clientRequestId: String,
+    @Json(name = "duration_min") val durationMin: Int? = null,
 )
 
 /** Body for `POST /api/quotes/{id}/decline`. */
