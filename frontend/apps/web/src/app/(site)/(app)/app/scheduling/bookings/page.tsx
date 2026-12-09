@@ -124,6 +124,11 @@ export default function BookingsInboxPage() {
     return a?.hasAccess && (a.isOwner || a.permissions?.includes("bookings.manage"));
   }));
   const maySayYes = (row: Row) => row.ownerRef.ownerType !== "business" || runs.has(row.ownerRef.ownerId ?? "");
+  // Not read yet, or the read failed: neither is "may not". A refusal is an answer, and asking again wouldn't change it.
+  const unread = new Set(businessIds.filter((_, i) => access[i].data === undefined
+    && (access[i].error as { statusCode?: number } | null)?.statusCode !== 403));
+  const failed = new Set(businessIds.filter((id, i) => unread.has(id) && access[i].isError));
+  const of = (ids: Set<string>) => (row: Row) => row.ownerRef.ownerType === "business" && ids.has(row.ownerRef.ownerId ?? "");
 
   const pillars = availablePillars(owners);
   const multiOwner = pillars.length > 1;
@@ -270,7 +275,7 @@ export default function BookingsInboxPage() {
   const groups =
     tab === "pending"
       ? displayRows.length
-        ? [{ key: "pending", label: displayRows.some(maySayYes) ? "Needs your approval" : "Waiting for approval", items: displayRows }]
+        ? [{ key: "pending", label: displayRows.some(maySayYes) ? "Needs your approval" : displayRows.some(of(unread)) ? "Pending" : "Waiting for approval", items: displayRows }]
         : []
       : groupBookings(displayRows, (r) => r.booking.start_at, tz, past);
 
@@ -403,6 +408,17 @@ export default function BookingsInboxPage() {
             </section>
           ))}
         </div>
+      )}
+
+      {/* Approve and Decline wait on what this person may do for the business: unread, the page says so. */}
+      {phase === "ready" && tab === "pending" && displayRows.some(of(failed)) && (
+        <p role="alert" className="mt-6 text-center text-sm text-app-text-secondary" data-testid="bookings-access-unread">
+          We couldn&rsquo;t load everything you can do here.{" "}
+          <button type="button" onClick={() => access.forEach((a, i) => failed.has(businessIds[i]) && void a.refetch())} disabled={access.some((a) => a.isFetching)}
+            className="font-semibold text-app-text underline disabled:opacity-60">
+            Try again
+          </button>
+        </p>
       )}
 
       {/* Share-link FAB — fixed PRIMARY blue regardless of active scope */}
