@@ -13,6 +13,7 @@ import { toast } from '@/components/ui/toast-store';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { apiError } from '@/components/money/money';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import PaidCustomerPill from '@/components/reviews/PaidCustomerPill';
 import { businessReviewsKey } from '@/components/reviews/useReviewOpening';
 import WriteReview from './WriteReview';
@@ -20,11 +21,13 @@ import WriteReview from './WriteReview';
 const PAGE = 20;
 
 /** The Reviews of a business's public page: the rating, a way to write one for someone who paid, and the reviews (P2). */
-export default function BusinessReviews({ business, viewerId, openWrite = false, onRated }: {
+export default function BusinessReviews({ business, viewerId, openWrite = false, onWriteShown, onRated }: {
   business: { id: string; name: string; average_rating?: number | null; review_count?: number | null };
   viewerId?: string | null;
   /** Came here to write one (?review=1). */
   openWrite?: boolean;
+  /** The review sheet has opened. */
+  onWriteShown?: () => void;
   /** The business's rating after a review was posted, for the page's header. */
   onRated?: (rating: { average_rating: number; review_count: number }) => void;
 }) {
@@ -56,7 +59,7 @@ export default function BusinessReviews({ business, viewerId, openWrite = false,
             </p>
           ) : <p className="text-sm text-app-text-secondary">No reviews yet.</p>}
         </div>
-        <WriteReview businessId={business.id} viewerId={viewerId} openNow={openWrite} onRated={onRated} />
+        <WriteReview businessId={business.id} viewerId={viewerId} openNow={openWrite} onShown={onWriteShown} onRated={onRated} />
       </div>
 
       {query.isPending ? (
@@ -131,11 +134,7 @@ function ReviewCard({ review, businessName, onReport }: { review: businessReview
       {review.comment && <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-app-text [overflow-wrap:anywhere]">{review.comment}</p>}
       {review.media_urls && review.media_urls.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
-          {review.media_urls.map((url, index) => (
-            <a key={url} href={url} target="_blank" rel="noopener noreferrer">
-              <Image src={url} alt={`Photo ${index + 1} with ${name}'s review`} width={80} height={80} sizes="80px" quality={75} className="h-20 w-20 rounded-lg object-cover" />
-            </a>
-          ))}
+          {review.media_urls.map((url, index) => <ReviewPhoto key={url} url={url} alt={`Photo ${index + 1} with ${name}'s review`} />)}
         </div>
       )}
       {review.owner_response && (
@@ -145,6 +144,19 @@ function ReviewCard({ review, businessName, onReport }: { review: businessReview
         </div>
       )}
     </article>
+  );
+}
+
+/** One of a review's files. Only what loads as a picture is drawn: a file there can be something else (a PDF). */
+function ReviewPhoto({ url, alt }: { url: string; alt: string }) {
+  const [unshown, setUnshown] = useState(false);
+  // Like every stored link the page opens: a web address, or nothing.
+  const href = safeHttpUrl(url, { sitePath: true });
+  if (unshown || !href) return null;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      <Image src={url} alt={alt} width={80} height={80} sizes="80px" quality={75} className="h-20 w-20 rounded-lg object-cover" onError={() => setUnshown(true)} />
+    </a>
   );
 }
 
