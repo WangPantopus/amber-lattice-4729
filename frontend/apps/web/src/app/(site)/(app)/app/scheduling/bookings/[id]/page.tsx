@@ -91,6 +91,8 @@ export default function BookingDetailPage() {
   const [loadError, setLoadError] = useState("We couldn't load this booking.");
   const generation = useRef(0);
   const actorId = useRef<string | null>(null);
+  // The quiet re-reads, counted: one that answers after a later one has been shown is not shown over it.
+  const rereads = useRef({ asked: 0, shown: 0 });
   const cancelReads = useCallback(() => {
     ++generation.current;
     actorId.current = null;
@@ -151,7 +153,10 @@ export default function BookingDetailPage() {
     const requestGeneration = generation.current;
     const actor = actorId.current;
     if (!actor) return;
+    const turn = ++rereads.current.asked;
     api.scheduling.getBooking(id, addressOwner).then((d) => {
+      if (turn < rereads.current.shown) return;
+      rereads.current.shown = turn;
       if (generation.current !== requestGeneration || actorId.current !== actor) return;
       setDetail(d);
       setPhase("ready");
