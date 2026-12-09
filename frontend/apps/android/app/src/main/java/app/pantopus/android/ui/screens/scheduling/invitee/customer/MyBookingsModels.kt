@@ -16,6 +16,8 @@ enum class BookingPillKind {
     Pending,
     Past,
     Cancelled,
+    Declined,
+    NoShow,
     Balance,
     Approve,
 }
