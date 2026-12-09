@@ -14,7 +14,9 @@ import app.pantopus.android.data.api.models.scheduling.QuoteJobDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.businesses.supportUrl
 import app.pantopus.android.ui.components.PrimaryButton
+import app.pantopus.android.ui.components.SupportLinkedText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +52,8 @@ data class JobCancelUi(
     val asking: Boolean = false,
     val busy: Boolean = false,
     val error: String? = null,
+    /** What the refusal's "Pantopus support" opens, where it names it (a disputed or paid-out deposit). */
+    val errorSupportUrl: String? = null,
 )
 
 /**
@@ -77,8 +81,9 @@ class QuoteJobCancel(
         if (_ui.value.busy) return
         _ui.value = JobCancelUi(busy = true)
         scope.launch {
-            val result = repository.cancelJob(job.quoteId)
-            _ui.value = JobCancelUi(error = (result as? NetworkResult.Failure)?.error?.moneyMessage("That didn't go through. Try again."))
+            val refused = (repository.cancelJob(job.quoteId) as? NetworkResult.Failure)?.error
+            _ui.value =
+                JobCancelUi(error = refused?.moneyMessage("That didn't go through. Try again."), errorSupportUrl = refused?.supportUrl())
             onDone()
         }
     }
@@ -105,7 +110,9 @@ internal fun QuoteJobBlock(
     job.cancelWords?.let { words ->
         PrimaryButton(title = words, onClick = cancel::ask, isLoading = ui.busy, modifier = Modifier.testTag("manageBooking.cancelJob"))
     }
-    ui.error?.let { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.error) }
+    ui.error?.let {
+        SupportLinkedText(text = it, supportUrl = ui.errorSupportUrl, style = PantopusTextStyle.small, color = PantopusColors.error)
+    }
     if (ui.asking) {
         AlertDialog(
             onDismissRequest = cancel::dismiss,

@@ -44,8 +44,8 @@ internal fun NotificationDto.cancelJob(): NoticeCancelJob? {
     return NoticeCancelJob(notificationId = id, quoteId = quoteId, words = words, gives = meta("cancel_text"))
 }
 
-/** What "Contact Pantopus support" in the notice opens, where it says so (a refund that couldn't be made by itself). */
-internal fun NotificationDto.supportUrl(): String? = meta("support_url")?.takeIf { body?.contains(SUPPORT_WORDS) == true }
+/** Support's mail link on a notice about a refund that couldn't be made by itself, whatever words the body uses. */
+internal fun NotificationDto.supportUrl(): String? = meta("support_url")
 
 /**
  * The buttons a notice carries in its card: the customer's Cancel job, or support for a refund that couldn't be made. A
