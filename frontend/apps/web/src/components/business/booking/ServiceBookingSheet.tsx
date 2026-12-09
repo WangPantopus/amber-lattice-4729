@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { serviceBooking } from '@pantopus/api';
+import { copyToClipboard } from '@pantopus/utils';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, parseDollars } from '@/components/money/money';
@@ -101,13 +102,14 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   const [problem, setProblem] = useState<{ message: string; fix?: string | null } | null>(null);
   const patch = (change: Partial<Draft>) => { setProblem(null); setDraft((now) => (now ? { ...now, ...change } : now)); };
 
-  const members = useQuery({
+  const team = useQuery({
     queryKey: ['business-members', businessId],
     queryFn: async () => (await api.businessIam.getTeamMembers(businessId)).members,
     enabled: more,
     staleTime: 60_000,
     retry: false,
-  }).data;
+  });
+  const members = team.data;
 
   // Paying to book has its own switch on the web: until it is on, customers here book only what costs nothing to book.
   const paidHere = webFeatureFlags.schedulingPaid;
@@ -279,6 +281,19 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
                       <p className="mt-1.5 text-xs text-app-text-secondary">{draft.staff.length === 0 ? 'No one picked: whoever runs the business.' : draft.staff.length === 1 ? 'Customers see their free times.' : 'Whoever is free, in turn. Customers see only the business.'}</p>
                     </fieldset>
                   )}
+                  {/* The team couldn't be read, or isn't this person's to read: what is saved keeps the people already picked. */}
+                  {team.isError && (
+                    <p className="text-xs text-app-text-secondary" data-testid="service-team-unread">
+                      {(team.error as { statusCode?: number } | null)?.statusCode === 403 ? (
+                        "Your role can't see the team, so who does it stays as it is."
+                      ) : (
+                        <>
+                          We couldn&apos;t load your team, so who does it stays as it is.{' '}
+                          <button type="button" onClick={() => void team.refetch()} className="font-semibold text-violet-700 hover:underline">Try again</button>
+                        </>
+                      )}
+                    </p>
+                  )}
                 </div>
               )}
             </>
@@ -289,7 +304,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
         {booking.on && booking.book_url && (
           <div className="mt-4 flex items-center gap-2 rounded-lg border border-app-border px-3 py-2">
             <span className="min-w-0 flex-1 truncate text-sm text-app-text-secondary">{booking.book_url.replace(/^https?:\/\//, '')}</span>
-            <button type="button" onClick={() => void navigator.clipboard?.writeText(booking.book_url!).then(() => toast.success('Link copied'))}
+            <button type="button" onClick={() => void copyToClipboard(booking.book_url!).then((ok) => (ok ? toast.success('Link copied') : toast.error('Could not copy the link')))}
               className="flex shrink-0 items-center gap-1 text-sm font-semibold text-violet-700 hover:underline"><Copy className="h-3.5 w-3.5" aria-hidden /> Copy</button>
           </div>
         )}

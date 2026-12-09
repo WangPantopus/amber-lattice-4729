@@ -28,6 +28,15 @@ export function keptPayment(manageToken: string): string | null {
   }
 }
 
+/** Paid for, or closed: this tab stops keeping the payment. */
+export function dropPayment(manageToken: string): void {
+  try {
+    window.sessionStorage.removeItem(key(manageToken));
+  } catch {
+    /* It goes with the tab. */
+  }
+}
+
 /**
  * Whether sending the same booking again is the thing to do: the answer was lost on the way, or the server is still making
  * it. Sent again, it answers the booking that was made, never a second one.

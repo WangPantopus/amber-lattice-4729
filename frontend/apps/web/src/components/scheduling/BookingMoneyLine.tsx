@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Receipt } from "lucide-react";
 import type { BookingMoney } from "@pantopus/types";
+import { safeHttpUrl } from "@/lib/safeHttpUrl";
 
 const PAY = "mt-2.5 flex h-10 items-center justify-center rounded-lg bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700";
 
@@ -12,14 +13,16 @@ const PAY = "mt-2.5 flex h-10 items-center justify-center rounded-lg bg-emerald-
  */
 export default function BookingMoneyLine({ money, canPay = false }: { money: BookingMoney; canPay?: boolean }) {
   const billed = canPay && money.balance_state === "billed";
+  // A payment link is opened only as a web address.
+  const payUrl = billed ? safeHttpUrl(money.pay_url) : null;
   return (
     <div className="rounded-xl border border-app-border bg-app-surface px-3.5 py-3" data-testid="booking-money">
       <div className="flex items-start gap-2">
         <Receipt className="mt-0.5 h-4 w-4 shrink-0 text-app-text-secondary" aria-hidden />
         <p className="min-w-0 flex-1 text-sm font-medium text-app-text">{money.text}</p>
       </div>
-      {billed && money.pay_url ? (
-        <a href={money.pay_url} data-testid="booking-pay" className={PAY}>
+      {payUrl ? (
+        <a href={payUrl} data-testid="booking-pay" className={PAY}>
           Pay {money.balance_text}
         </a>
       ) : billed && money.balance_invoice_id ? (

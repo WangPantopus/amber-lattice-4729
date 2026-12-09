@@ -5,10 +5,12 @@
 // when the booking was paid (else cancel-only). Surfaces the response's
 // refund_issued, and the guarded states: ALREADY_CANCELLED (read-only terminal),
 // PAST_DEADLINE (policy-blocked), REFUND_FAILED (banner + retry).
+// A paid booking is cancelled with a 200 even when what was paid for it hasn't gone
+// back yet: the answer's cancellation_payment says so, and the sheet stays to say it.
 // Credit-redeemed path: CreditSwitch replaces the RefundSection when the
 // booking was paid with a package credit.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CircleSlash,
@@ -17,9 +19,10 @@ import {
   XCircle,
 } from "lucide-react";
 import * as api from "@pantopus/api";
-import type { Booking, SchedulingOwnerRef } from "@pantopus/types";
+import type { Booking, BookingManageView, SchedulingOwnerRef } from "@pantopus/types";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { decodeError } from "@/components/scheduling/decodeError";
+import { formatCents } from "@/components/money/money";
 import type { Pillar } from "@/components/scheduling/pillarTokens";
 import { Banner, ReasonChips } from "./primitives";
 import { formatWhen, inviteeDisplay, viewerTz } from "./format";
@@ -30,6 +33,22 @@ const CANCEL_REASONS = [
   "Found someone else",
   "Other",
 ];
+
+type CancelOutcome = NonNullable<BookingManageView["cancellation_payment"]>;
+
+/** True while what the customer paid is still on its way back, or couldn't be checked. */
+const isUnsettled = (outcome: CancelOutcome) => !["succeeded", "not_required"].includes(outcome.status);
+
+// The server's own words are for the customer ("your refund"). These are for whoever cancelled on them.
+function unsettledText(outcome: CancelOutcome): string {
+  if (outcome.status === "pending") {
+    if (outcome.operation === "release") return "The hold on their card hasn't come off yet. We'll keep trying, and you can try again here.";
+    const refund = outcome.amount_cents ? `${formatCents(outcome.amount_cents)} refund` : "refund";
+    return `Their ${refund} hasn't gone through yet. We'll keep trying, and you can try again here.`;
+  }
+  if (outcome.status === "unavailable") return "We couldn't check what they paid just now.";
+  return "There's a problem with what they paid. Contact Pantopus support.";
+}
 
 // Design-spec refund presets
 type RefundPreset = "Full" | "Partial" | "Per policy";
@@ -64,6 +83,10 @@ export default function CancelRefundSheet({
   const [alreadyCancelled, setAlreadyCancelled] = useState(false);
   const [succeeded, setSucceeded] = useState(false);
   const [refundIssued, setRefundIssued] = useState(false);
+  // Cancelled, and what they paid isn't back: what the server says of it.
+  const [unsettled, setUnsettled] = useState<CancelOutcome | null>(null);
+  // The page hasn't read the booking since it was cancelled: it does when this closes.
+  const doneOwed = useRef(false);
   // Refund section state
   const [refundPreset, setRefundPreset] = useState<RefundPreset>("Full");
 
@@ -79,6 +102,8 @@ export default function CancelRefundSheet({
       setAlreadyCancelled(false);
       setSucceeded(false);
       setRefundIssued(false);
+      setUnsettled(null);
+      doneOwed.current = false;
       setSubmitting(false);
       setRefundPreset("Full");
     }
@@ -103,10 +128,15 @@ export default function CancelRefundSheet({
         owner,
       );
       const issued = !!res.booking?.refund_issued;
+      const outcome = res.booking?.cancellation_payment;
+      const waits = outcome && isUnsettled(outcome) ? outcome : null;
       setRefundIssued(issued);
+      setUnsettled(waits);
       setSucceeded(true);
       setSubmitting(false);
-      onDone();
+      // onDone reads the booking again, which takes this sheet away: not before it has said what isn't back.
+      doneOwed.current = Boolean(waits);
+      if (!waits) onDone();
     } catch (err) {
       const d = decodeError(err);
       if (d.kind === "error" && d.code === "ALREADY_CANCELLED") {
@@ -127,6 +157,15 @@ export default function CancelRefundSheet({
     }
   };
 
+  const close = () => {
+    if (submitting) return;
+    onClose();
+    if (doneOwed.current) {
+      doneOwed.current = false;
+      onDone();
+    }
+  };
+
   // ── Terminal: already-cancelled or succeeded ──────────────────────────────
   const terminalState = alreadyCancelled
     ? "already"
@@ -137,7 +176,7 @@ export default function CancelRefundSheet({
   return (
     <BottomSheet
       open={open}
-      onClose={() => !submitting && onClose()}
+      onClose={close}
       title="Cancel booking"
     >
       {terminalState ? (
@@ -154,11 +193,32 @@ export default function CancelRefundSheet({
             <p className="mt-1.5 max-w-xs text-sm text-app-text-secondary">
               {terminalState === "already"
                 ? "This booking has already been cancelled."
-                : refundIssued
-                  ? "The booking has been cancelled and a refund has been issued to the card on file."
-                  : "The booking has been cancelled."}
+                : unsettled
+                  ? `The booking has been cancelled. ${unsettledText(unsettled)}`
+                  : refundIssued
+                    ? "The booking has been cancelled and a refund has been issued to the card on file."
+                    : "The booking has been cancelled."}
             </p>
           </div>
+
+          {terminalState === "done" && unsettled && error && (
+            <Banner tone="error" icon={AlertCircle}>
+              {error}
+            </Banner>
+          )}
+          {/* Cancelling a cancelled booking again is how the server is asked to send it once more. */}
+          {terminalState === "done" && unsettled && unsettled.status !== "needs_review" && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={submit}
+              data-testid="booking-cancel-retry"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-app-border text-sm font-bold text-app-text transition hover:bg-app-hover disabled:opacity-70"
+            >
+              <RotateCw className="h-4 w-4" aria-hidden />
+              {submitting ? "Trying" : unsettled.status === "pending" ? "Try again" : "Check again"}
+            </button>
+          )}
 
           {/* Refund row in terminal (for success with refund) */}
           {terminalState === "done" && refundIssued && (
@@ -176,8 +236,9 @@ export default function CancelRefundSheet({
 
           <button
             type="button"
-            onClick={() => onClose()}
-            className="h-11 w-full rounded-xl border border-app-border text-sm font-bold text-app-text transition hover:bg-app-hover"
+            onClick={close}
+            disabled={submitting}
+            className="h-11 w-full rounded-xl border border-app-border text-sm font-bold text-app-text transition hover:bg-app-hover disabled:opacity-70"
           >
             Done
           </button>

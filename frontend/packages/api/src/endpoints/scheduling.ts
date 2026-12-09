@@ -35,6 +35,7 @@ import type {
   NotificationPreferences,
   Booking,
   BookingDetail,
+  BookingManageView,
   BookingMoney,
   BookingsSummary,
   BookingCreateInput,
@@ -532,7 +533,8 @@ export function cancelBooking(
   reason?: string,
   owner?: SchedulingOwnerRef,
 ) {
-  return post<{ booking: Booking }>(
+  // cancellation_payment: where what was paid to book it is now (sent back, still being sent, or in need of a look).
+  return post<{ booking: Booking & { cancellation_payment?: BookingManageView["cancellation_payment"] } }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/cancel`,
     {
       ...ownerParams(owner),

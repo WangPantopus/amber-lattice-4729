@@ -38,7 +38,7 @@ import { authPageHref } from "@/lib/auth-utils";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import BookingSummaryCard from "./BookingSummaryCard";
-import { bankReturnUrl, checkPayment, keptPayment, type PaymentCheck } from "./bookingPayment";
+import { bankReturnUrl, checkPayment, dropPayment, keptPayment, type PaymentCheck } from "./bookingPayment";
 import { renewSignIn } from "./renewSignIn";
 import CheckoutPanel from "./CheckoutPanel";
 import { formatCents, formatSlotRange, payNowText, reviewCtaLabel } from "./confirmUtils";
@@ -235,7 +235,7 @@ export default function ConfirmedView({ token }: { token: string }) {
           res = await publicBooking.getBookingByToken(token);
         }
         // Theirs to finish paying: the payment is the one the server answers now, since the one this tab kept can be an old one.
-        let payment = keptPayment(token);
+        let payment: string | null = null;
         let problem: string | null = null;
         if (found?.state === "unpaid" && webFeatureFlags.schedulingPaid) {
           if (await renewSignIn().catch(() => false)) res = await publicBooking.getBookingByToken(token);
@@ -249,8 +249,14 @@ export default function ConfirmedView({ token }: { token: string }) {
               problem = decodeError(err).message;
             }
             if (!payment) res = await publicBooking.getBookingByToken(token);
+          } else if (!res.money) {
+            // The server doesn't speak of this booking's money (a person's, a home's): the payment this tab kept is the way
+            // to pay. Where it does and has nothing to pay now, the time to pay ran out or it isn't this person's to pay.
+            payment = keptPayment(token);
           }
         }
+        // Paid, closed, or no longer waiting: the payment this tab kept has nothing left to do.
+        if (found?.state === "paid" || found?.state === "closed" || res.booking.status !== "pending") dropPayment(token);
         if (active) {
           justPaid.current = false;
           setCheck(found);
