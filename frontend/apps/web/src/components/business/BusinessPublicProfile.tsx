@@ -31,7 +31,7 @@ import { streetLine } from './shared/streetLine';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ShieldCheck } from 'lucide-react';
 import TrustLinesList from './claim/TrustLines';
-import { AskForQuoteButton, ServiceAction } from './public/AskForQuote';
+import { AskForQuoteButton, ServiceAction, businessBookPath } from './public/AskForQuote';
 import BusinessReviews from './reviews/BusinessReviews';
 import type { TrustLine } from './claim/claimApi';
 
@@ -258,6 +258,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   }
 
   const primaryLocation = locations.find((l) => l.is_primary) || locations[0];
+  const bookPage = businessBookPath(catalog);
   const displayRating = business.average_rating || 0;
   const displayReviewCount = business.review_count || 0;
   const handleOpenInquiry = async () => {
@@ -422,7 +423,13 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
             {/* CTAs */}
             <div className="flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0">
-              {canAskQuote && (
+              {/* The main button: Book where a service books online, otherwise Ask for a quote (as on Android). */}
+              {bookPage ? (
+                <Link href={bookPage} data-testid="business-book"
+                  className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition text-center">
+                  Book
+                </Link>
+              ) : canAskQuote && (
                 <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk}
                   className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-60" />
               )}
@@ -450,8 +457,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               <button
                 onClick={handleOpenInquiry}
                 disabled={openingChat}
-                // One filled button: Ask for a quote where there is one, otherwise Message.
-                className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${canAskQuote ? 'border border-app-border text-app-text-strong hover:bg-app-hover' : 'bg-violet-600 text-white hover:bg-violet-700'}`}
+                // One filled button: Book or Ask for a quote where there is one, otherwise Message.
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${bookPage || canAskQuote ? 'border border-app-border text-app-text-strong hover:bg-app-hover' : 'bg-violet-600 text-white hover:bg-violet-700'}`}
               >
                 {openingChat ? 'Opening…' : 'Message'}
               </button>
