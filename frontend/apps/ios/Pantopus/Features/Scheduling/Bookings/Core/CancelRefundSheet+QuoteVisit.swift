@@ -40,6 +40,17 @@ extension CancelRefundViewModel {
         }
     }
 
+    /// A plain cancel on a quote's visit is answered with its choices (409 `QUOTE_VISIT_CHOICE`): they show, after the
+    /// server's sentence. False for any other refusal.
+    func takeQuoteChoices(_ refusal: SchedulingRefusal) -> Bool {
+        guard let body = refusal.body,
+              let answer = try? JSONDecoder().decode(QuoteVisitRefusalBody.self, from: Data(body.utf8)),
+              answer.error == "QUOTE_VISIT_CHOICE", let choices = answer.cancelChoices, !choices.isEmpty else { return false }
+        quoteVisit = QuoteVisitDTO(quoteId: quoteVisit?.quoteId ?? "", roomId: quoteVisit?.roomId, cancelChoices: choices)
+        quoteChoiceMessage = answer.message
+        return true
+    }
+
     private func refuse(_ error: any Error, choice: QuoteVisitChoiceDTO) {
         let body: String? = switch error as? APIError {
         case let .clientError(_, message): message
@@ -80,6 +91,13 @@ struct QuoteVisitCancelView: View {
                     Text(viewModel.subtitle)
                         .font(.system(size: 12.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                if let message = viewModel.quoteChoiceMessage {
+                    Text(message)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("scheduling.cancel.quoteVisit.message")
                 }
                 ForEach(viewModel.quoteChoices) { quoteChoice($0) }
                 if let refusal = viewModel.quoteRefusal { quoteRefusalView(refusal) }

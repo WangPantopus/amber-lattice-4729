@@ -61,6 +61,8 @@ final class CancelRefundViewModel {
     var quoteRetryKey: String?
     /// The choice being sent.
     var quoteBusyKey: String?
+    /// Why the choices show (a 409 `QUOTE_VISIT_CHOICE`'s sentence).
+    var quoteChoiceMessage: String?
 
     init(
         owner: SchedulingOwner,
@@ -257,10 +259,13 @@ final class CancelRefundViewModel {
         error = nil
         refundFailed = false
         do {
-            let updated = try await actions.cancel(id: booking.id, reason: composedReason())
+            let updated = try await actions.cancelKeepingRefusal(id: booking.id, reason: composedReason())
             refundIssued = updated.refundIssued
             outcome = updated.cancellation
             succeeded = true
+        } catch let refusal as SchedulingRefusal {
+            // A quote's visit this sheet didn't know of: its sentence, then its two choices.
+            if !takeQuoteChoices(refusal) { handle(refusal.error) }
         } catch let scheduling as SchedulingError {
             handle(scheduling)
         } catch {
@@ -686,10 +691,12 @@ enum RefundSupport {
         return mail.url
     }
 
-    /// The sentence as the server wrote it, with "Contact Pantopus support" made a link.
+    /// The sentence as the server wrote it, with "Contact Pantopus support" (any case; else "Pantopus support", as in
+    /// "…goes through Pantopus support.") made a link.
     static func linking(_ text: String, url: URL?) -> AttributedString {
         var words = AttributedString(text)
-        guard let range = words.range(of: "Contact Pantopus support"), let url else { return words }
+        guard let url, let range = words.range(of: "Contact Pantopus support", options: .caseInsensitive)
+            ?? words.range(of: "Pantopus support", options: .caseInsensitive) else { return words }
         words[range].link = url
         words[range].foregroundColor = Theme.Color.business
         words[range].font = .system(size: 12.5, weight: .semibold)

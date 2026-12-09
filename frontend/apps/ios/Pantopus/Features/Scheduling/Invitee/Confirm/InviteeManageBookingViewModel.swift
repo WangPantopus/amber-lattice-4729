@@ -302,6 +302,7 @@ final class InviteeManageBookingViewModel {
             )
             self.response = response
             readAt = Date()
+            forgetPayingIfPaid()
             state = .loaded
         } catch let error as SchedulingError {
             guard !quietly else { return }
