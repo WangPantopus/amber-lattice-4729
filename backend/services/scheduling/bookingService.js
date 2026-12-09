@@ -15,6 +15,7 @@ const notify = require('./bookingNotifyService');
 const payments = require('./schedulingPaymentsService');
 const packages = require('./packageService');
 const bookingMoney = require('./bookingMoney');
+const { whereOf } = require('./bookingPlace');
 const { ownerColumns, generateToken, hashToken, normalizeEmail, schedulingOn } = require('./schedulingShared');
 
 const MIN_MS = 60 * 1000;
@@ -317,11 +318,22 @@ const manageTokenRow = (bookingId, hash, startMs) => ({
 async function isTheirs(booking, user) {
   if (booking.invitee_user_id) return booking.invitee_user_id === user.id;
   if (!user.email || normalizeEmail(booking.invitee_email) !== normalizeEmail(user.email)) return false;
-  if (user.emailConfirmed != null) return user.emailConfirmed;
+  return Boolean(await confirmedEmailOf(user));
+}
+
+/**
+ * The email this signed-in person has confirmed is theirs, lowercased; null when they have none, or haven't confirmed
+ * it. A booking made with no account is its guest's by this alone. Throws when the sign-in service can't be asked.
+ * @param {{ id: string, email?: string, emailConfirmed?: boolean|null }} user  the signed-in person (req.user)
+ */
+async function confirmedEmailOf(user) {
+  const email = normalizeEmail(user.email);
+  if (!email || user.emailConfirmed === false) return null;
+  if (user.emailConfirmed === true) return email;
   // This sign-in doesn't say whether the email is confirmed.
   const { data, error } = await supabaseAdmin.auth.admin.getUserById(user.id);
   if (error) throw error;
-  return Boolean(data?.user?.email_confirmed_at) && normalizeEmail(data.user.email) === normalizeEmail(user.email);
+  return data?.user?.email_confirmed_at && normalizeEmail(data.user.email) === email ? email : null;
 }
 
 /**
@@ -429,7 +441,8 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     end_at: endIso,
     status,
     location_mode: eventType.location_mode,
-    location_detail: address || eventType.location_detail || null, // address: the customer's, for a service done there
+    // Done at the customer's: their address, and never the place its owner wrote for the event type, which would read as theirs.
+    location_detail: (whereOf(eventType) === 'customer' ? address : address || eventType.location_detail) || null,
     intake_answers: intakeAnswers || {},
     policy_snapshot: buildPolicySnapshot(eventType),
     buffer_before_min: eventType.buffer_before_min || 0,
@@ -519,11 +532,11 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     booking.payment_id = pay.paymentId;
   }
 
-  // A business now knows its guest as a customer (Wave A: feature 'booking'); never fails the booking.
-  void recordBookingContact(booking);
-
-  // A business hears of a paid booking once it is paid for (settlePaidBooking), not when its checkout opens.
+  // A business hears of a paid booking once it is paid for (settlePaidBooking), not when its checkout opens: until then
+  // its guest isn't its customer either (chargeAndConfirm records them), or a checkout nobody finished would leave one.
   if (!(priced && eventType.owner_type === 'business')) {
+    // A business now knows its guest as a customer (Wave A: feature 'booking'); never fails the booking.
+    void recordBookingContact(booking);
     await notify.notifyBookingEvent({
       booking,
       eventType,
@@ -895,7 +908,7 @@ async function chargeAndConfirm(ctx, actorUserId = null) {
     const now = await readNow();
     // Turned down while its money was being taken: the guest gets it back. A cancelled one is never refunded here: the
     // cancel decided, in one step with the payment, what goes back.
-    if (now.status === 'declined') await payments.refundForBooking({ booking: now, initiatedBy: actorUserId, reason: 'booking_declined', inFull: true });
+    if (now.status === 'declined') await refundDeclined(now, actorUserId);
     return { paid: true, booking: now };
   }
   // Only the caller that confirmed it does what follows.
@@ -946,22 +959,56 @@ async function letGoUnpaid(bookingId) {
 }
 
 /**
+ * Of these pending bookings, the ones rightly waiting for their business to approve, which Stripe need not be asked
+ * about again: the card is held, the hold has time left, the visit hasn't come, and the business was told (so the first
+ * look, which tells it, is never skipped). A hold that runs out is asked about again. A read that fails skips none.
+ * @returns {Promise<Set<string>>} their ids
+ */
+async function heldForApproval(rows) {
+  const now = Date.now();
+  const held = rows.filter((row) => row.policy_snapshot?.requires_approval === true && Date.parse(row.start_at) > now
+    && row.payment?.payment_status === 'authorized' && Date.parse(row.payment.authorization_expires_at || '') > now);
+  if (!held.length) return new Set();
+  try {
+    const told = await require('../businessMoney/shared').readByIds(held.map((row) => row.id), (ids) => supabaseAdmin
+      .from('BookingReminderLog').select('booking_id').eq('kind', 'request_notice').in('booking_id', ids));
+    return new Set(told.map((log) => log.booking_id));
+  } catch (err) {
+    logger.warn('[bookingService] unpaid sweep: notices unread', { error: err.message });
+    return new Set();
+  }
+}
+
+/**
  * A business's bookings whose checkout nobody finished, run every few minutes: Stripe is asked first (an app that
  * closed, a webhook that never came), and one still unpaid after half an hour gives its time back, quietly: the
  * business never heard of it. One whose time has come (booked minutes before) is let go too, unless a card is held for
  * it. The bills of cancelled bookings that weren't settled with them are settled too. Answers how many were let go.
  */
-async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100 } = {}) {
+async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100, maxPages = 10 } = {}) {
   if (schedulingOn()) await bookingMoney.sweepCancelledBills();
-  const { data, error } = await supabaseAdmin.from('Booking').select('id, created_at, start_at, payment_id').eq('owner_type', 'business').eq('status', 'pending')
-    .not('payment_id', 'is', null).gte('start_at', new Date(Date.now() - DAY_MS).toISOString())
-    .lte('created_at', new Date(Date.now() - olderThanMs).toISOString()).order('start_at').limit(limit);
-  if (error) {
-    logger.warn('[bookingService] unpaid sweep unread', { error: error.message });
-    return 0;
+  // All of them, a page at a time and before any is changed: the first page alone could be bookings that are rightly
+  // waiting for the business, with the unpaid ones behind them never looked at.
+  const since = new Date(Date.now() - DAY_MS).toISOString();
+  const until = new Date(Date.now() - olderThanMs).toISOString();
+  const rows = [];
+  for (let page = 0; page < maxPages; page += 1) {
+    const { data, error } = await supabaseAdmin.from('Booking')
+      .select('id, created_at, start_at, payment_id, policy_snapshot, payment:payment_id(payment_status, authorization_expires_at)')
+      .eq('owner_type', 'business').eq('status', 'pending').not('payment_id', 'is', null).gte('start_at', since).lte('created_at', until)
+      .order('start_at').order('id').range(page * limit, (page + 1) * limit - 1);
+    if (error) {
+      logger.warn('[bookingService] unpaid sweep unread', { error: error.message });
+      if (!rows.length) return 0;
+      break;
+    }
+    rows.push(...(data || []));
+    if ((data || []).length < limit) break;
   }
+  const waiting = await heldForApproval(rows);
   let released = 0;
-  for (const row of data || []) {
+  for (const row of rows) {
+    if (waiting.has(row.id)) continue;
     try {
       if (Date.parse(row.start_at) <= Date.now()) {
         if (await payments.isHeldOrPaid(row.payment_id, { ask: true })) continue;
@@ -979,6 +1026,16 @@ async function sweepUnpaidBookings({ olderThanMs = 5 * 60 * 1000, limit = 100 } 
   return released;
 }
 
+/**
+ * A request turned down gives back all of what was taken to book it. refundForBooking never throws; when a business's
+ * couldn't be made, whoever handles its money hears (bookingMoney.refundNotMade).
+ */
+async function refundDeclined(booking, actorUserId) {
+  const refund = await payments.refundForBooking({ booking, initiatedBy: actorUserId, reason: 'booking_declined', inFull: true });
+  if (refund.error && booking.owner_type === 'business' && schedulingOn()) await bookingMoney.refundNotMade(booking);
+  return refund;
+}
+
 async function declineBooking(bookingId, actorUserId, reason) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
@@ -992,7 +1049,7 @@ async function declineBooking(bookingId, actorUserId, reason) {
   // Side effects only for the transition winner; refundForBooking never throws (logs and
   // returns {refunded:false} on gateway failure), so ordering after the flip loses nothing.
   // A request turned down gives back all of its payment, whatever the policy: they paid for something nobody agreed to.
-  const refund = ctx.booking.payment_id ? await payments.refundForBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason: 'booking_declined', inFull: true }) : null;
+  const refund = ctx.booking.payment_id ? await refundDeclined(ctx.booking, actorUserId) : null;
   if (ctx.booking.package_credit_id) await packages.restoreForBooking(ctx.booking);
   await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'declined', by: 'business',
     back: payments.backText(refund?.refunded || refund?.pending ? refund.refundRequest : null) });
@@ -1247,6 +1304,8 @@ async function markNoShow(bookingId, actorUserId) {
   await syncCohostSiblings(bookingId, { status: 'no_show' });
   // Winner-only, so a double-tap can't issue the no-show fee/refund adjustment twice.
   if (ctx.booking.payment_id) await payments.refundForBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason: 'no_show', noShow: true });
+  // Nobody owes the rest of a visit that didn't happen: a bill for it that isn't paid yet is cancelled.
+  if (updated.owner_type === 'business' && schedulingOn()) await bookingMoney.dropUnpaidBill(updated);
   return updated;
 }
 
@@ -1365,6 +1424,7 @@ module.exports = {
   onCompleted,
   reassignBooking,
   manageTokenFor,
+  confirmedEmailOf,
   bookOnce,
   alreadyBooked,
   finishPaying,

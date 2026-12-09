@@ -45,6 +45,9 @@ async function logSent(bookingId, kind) {
   return !error;
 }
 
+// How many of a business's bookings one run closes; the rest wait for the next.
+const COMPLETE_AT_ONCE = 500;
+
 /**
  * Terminal sweep: confirmed bookings whose end time passed become 'completed'.
  *
@@ -54,19 +57,54 @@ async function logSent(bookingId, kind) {
  * (markNoShow allows it) when someone truly didn't turn up.
  */
 async function completePastBookings(nowMs) {
+  const nowIso = new Date(nowMs).toISOString();
+  // A business's own bookings are closed one at a time, each followed at once by what a finished visit sets off
+  // (bookingService.onCompleted). The update answers a booking to the one run that closed it, so that happens once; and
+  // a run that stops halfway leaves the rest still to close, for the next run, never closed with nothing said.
+  const { data: own, error: readError } = await supabaseAdmin
+    .from('Booking')
+    .select('id')
+    .eq('status', 'confirmed')
+    .eq('owner_type', 'business')
+    .is('cohost_of_booking_id', null)
+    .lt('end_at', nowIso)
+    .order('end_at', { ascending: true })
+    .limit(COMPLETE_AT_ONCE);
+  if (readError) {
+    logger.error('[bookingReminders] complete sweep failed', { error: readError.message });
+    return;
+  }
+  let completed = 0;
+  for (const { id } of own || []) {
+    const { data: booking, error } = await supabaseAdmin
+      .from('Booking')
+      .update({ status: 'completed', updated_at: nowIso })
+      .eq('id', id)
+      .eq('status', 'confirmed') // cancelled, or marked done by hand, meanwhile
+      .select('*')
+      .maybeSingle();
+    if (error) {
+      logger.error('[bookingReminders] booking not completed', { bookingId: id, error: error.message });
+      continue;
+    }
+    if (!booking) continue;
+    completed += 1;
+    await bookingService.onCompleted(booking);
+  }
+  // Everything else that has ended has nothing to follow it: a person's, a home's, and the copies that hold a co-host's time.
   const { data, error } = await supabaseAdmin
     .from('Booking')
-    .update({ status: 'completed', updated_at: new Date(nowMs).toISOString() })
+    .update({ status: 'completed', updated_at: nowIso })
     .eq('status', 'confirmed')
-    .lt('end_at', new Date(nowMs).toISOString())
-    .select('*');
+    .lt('end_at', nowIso)
+    .or('owner_type.neq.business,cohost_of_booking_id.not.is.null')
+    .select('id');
   if (error) {
     logger.error('[bookingReminders] complete sweep failed', { error: error.message });
     return;
   }
-  if (data && data.length) logger.info('[bookingReminders] bookings completed', { count: data.length });
-  // The update answers each booking it closed to this run alone, so what follows happens once.
-  for (const booking of data || []) await bookingService.onCompleted(booking);
+  completed += (data || []).length;
+  if (completed) logger.info('[bookingReminders] bookings completed', { count: completed });
 }
 
 async function runBookingReminders() {

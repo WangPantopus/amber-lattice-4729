@@ -88,6 +88,25 @@ async function tellTeamItIsTaken(quote) {
 }
 
 /**
+ * A service its people do together: the others' time is held too, each with a copy of the visit as a booking made in
+ * Scheduling has (bookingService.createBooking), so nothing else is booked over it. The business agreed the time, so one
+ * of them who is busy then doesn't undo the visit: theirs isn't held, and that is logged. Never throws.
+ */
+async function holdOthers(bookingId, row, others) {
+  for (const hostId of others) {
+    try {
+      const { error } = await supabaseAdmin.from('Booking').insert({ ...row, host_user_id: hostId, cohost_of_booking_id: bookingId });
+      if (error) throw error;
+      const { error: attendeeError } = await supabaseAdmin.from('BookingAttendee')
+        .insert({ booking_id: bookingId, user_id: hostId, is_required: true, rsvp_status: 'pending' });
+      if (attendeeError) throw attendeeError;
+    } catch (err) {
+      logger.warn('quoteVisits.cohost_not_held', { bookingId, hostId, error: err.message });
+    }
+  }
+}
+
+/**
  * Books the visit an accepted quote names. Never throws, and the same quote always gives the same booking.
  * @param {object} quote  a BusinessQuote row: id, business_user_id, customer_user_id, start_at, and where it has them
  *   duration_min, catalog_item_id, title, room_id, created_by_user_id
@@ -116,13 +135,10 @@ async function bookQuoteVisit(quote) {
     const [hosts, place] = await Promise.all([availability.businessHosts(quote.business_user_id, types[0]), visitPlace(quote, types)]);
     for (const hostId of hosts) {
       for (const eventType of types) {
-        const { data: booking, error } = await supabaseAdmin.from('Booking').insert({
-          id,
+        const row = {
           ...ownerColumns('business', quote.business_user_id),
           event_type_id: eventType.id,
           page_id: eventType.page_id,
-          host_user_id: hostId,
-          invitee_user_id: quote.customer_user_id,
           invitee_name: people.get(String(quote.customer_user_id))?.displayName || null,
           invitee_timezone: zone,
           start_at: new Date(startMs).toISOString(),
@@ -132,8 +148,11 @@ async function bookQuoteVisit(quote) {
           policy_snapshot: { quote_id: quote.id, ...(title ? { title } : {}) }, // its money is the quote's, and so is what it's called
           created_via: 'manual',
           created_by: quote.created_by_user_id || null,
-        }).select('*').single();
+        };
+        const { data: booking, error } = await supabaseAdmin.from('Booking')
+          .insert({ id, ...row, host_user_id: hostId, invitee_user_id: quote.customer_user_id }).select('*').single();
         if (!error) {
+          if (eventType.assignment_mode === 'collective') await holdOthers(id, row, hosts.filter((other) => other !== hostId));
           await notify.notifyBookingEvent({ booking, eventType, kind: 'confirmed' });
           return { booked: true, booking_id: id };
         }

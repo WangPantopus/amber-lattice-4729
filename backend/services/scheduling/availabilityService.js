@@ -32,6 +32,8 @@ const { loadBusinessHours, openWindows } = require('./businessHours');
 
 const MIN_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// The most a clock change moves a wall time that doesn't exist that day.
+const DST_SHIFT_MAX_MS = 3 * 60 * MIN_MS;
 const MAX_RECURRENCE_INSTANCES = 1000; // safety bound on RRULE expansion per series
 
 // ------------------------------------------------------------
@@ -273,19 +275,22 @@ function gridStartsInInterval(iv, intervalMin, durationMin, refTz, out) {
   // midnight lands on 10:00, and the day lost its first hour.)
   const startDt = DateTime.fromMillis(iv.start, { zone: refTz });
   const midnight = startDt.startOf('day');
+  // A time the clock shows twice (the hour that repeats when the clocks go back) is two instants, the earlier first.
   const onTheClock = (minutes) => midnight.plus({ days: Math.floor(minutes / 1440) })
-    .set({ hour: Math.floor((minutes % 1440) / 60), minute: minutes % 60 }).toMillis();
+    .set({ hour: Math.floor((minutes % 1440) / 60), minute: minutes % 60 }).getPossibleOffsets().map((dt) => dt.toMillis());
   const minutesIn = startDt.hour * 60 + startDt.minute + (startDt.second > 0 || startDt.millisecond > 0 ? 1 : 0);
   let minutes = Math.ceil(minutesIn / intervalMin) * intervalMin;
-  let cursor = onTheClock(minutes);
+  let instants = onTheClock(minutes);
   let guard = 0;
-  while (cursor + durMs <= iv.end && guard < 5000) {
+  // A nonexistent wall time (inside the spring-forward gap) shifts later, so the starts after it can be earlier than it:
+  // 2:30 is 3:30 that day, and 3:00 follows it. A start that no longer fits ends the walk only once it is past the end
+  // by more than any such shift.
+  while (instants[0] + durMs <= iv.end + DST_SHIFT_MAX_MS && guard < 5000) {
     guard += 1;
-    // A nonexistent wall time (inside the spring-forward gap) shifts; only emit real instants
-    // that still sit inside the free interval.
-    if (cursor >= iv.start) out.push(cursor);
+    // Only real instants that sit inside the free interval are emitted.
+    for (const cursor of instants) if (cursor >= iv.start && cursor + durMs <= iv.end) out.push(cursor);
     minutes += intervalMin;
-    cursor = onTheClock(minutes);
+    instants = onTheClock(minutes);
   }
 }
 
@@ -313,6 +318,8 @@ function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eve
   const D = minutesOf(eventType, durationMin);
   const I = eventType.slot_interval_min;
   const durMs = D * MIN_MS;
+  const bufBeforeMs = (eventType.buffer_before_min || 0) * MIN_MS;
+  const bufAfterMs = (eventType.buffer_after_min || 0) * MIN_MS;
   const minNoticeMs = (eventType.min_notice_min || 0) * MIN_MS;
   const maxHorizonMs = nowMs + (eventType.max_horizon_days || 60) * DAY_MS;
   const effectiveFrom = Math.max(fromMs, nowMs + minNoticeMs);
@@ -351,8 +358,9 @@ function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eve
       const taken = groupSeatCounts.get(s) || 0;
       if (taken >= Math.max(1, eventType.seat_cap || 1)) continue;
     }
-    // A business's class already booked at another start holds its person's time: no second one begins during it.
-    if (groupTimes && groupTimes.some((t) => t.startAt !== s && t.start < e && t.end > s)) continue;
+    // A business's class already booked at another start holds its person's time: no second one begins during it, or
+    // closer to it than the class's own time before and after (booking_guard_class_time compares both with theirs).
+    if (groupTimes && groupTimes.some((t) => t.startAt !== s && t.start < e + bufAfterMs && t.end > s - bufBeforeMs)) continue;
 
     // Days already at the event type's daily_cap never render bookable slots — booking one
     // would only 409 DAILY_CAP_REACHED (assertBookingLimits + booking_daily_cap_trg).
@@ -420,8 +428,9 @@ async function loadScheduleForUser(userId, scheduleId) {
  */
 async function readBusinessHosts(businessId, eventType, hostUserId) {
   const [assignees, team] = await Promise.all([
-    supabaseAdmin.from('EventTypeAssignee').select('subject_id').eq('event_type_id', eventType.id).eq('is_active', true)
-      .order('priority', { ascending: true }).order('subject_id', { ascending: true }),
+    // A service not booked online yet has no event type, and nobody picked for it.
+    eventType.id ? supabaseAdmin.from('EventTypeAssignee').select('subject_id').eq('event_type_id', eventType.id).eq('is_active', true)
+      .order('priority', { ascending: true }).order('subject_id', { ascending: true }) : { data: [] },
     supabaseAdmin.from('BusinessTeam').select('user_id, role_base').eq('business_user_id', businessId).eq('is_active', true)
       .order('created_at', { ascending: true }),
   ]);
