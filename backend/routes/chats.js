@@ -338,11 +338,9 @@ async function getBusinessMessagingMemberIds(businessUserId) {
     memberUserIds = (members || []).map(m => m.user_id);
   }
 
-  for (const uid of memberUserIds) {
-    const memberId = String(uid);
-    const allowed = await canReplyAsBusiness(businessUserId, memberId);
-    if (allowed) ids.add(memberId);
-  }
+  // Those of them who may answer for it, read together (businessStaff), not one person at a time.
+  const members = new Set(memberUserIds.map(String));
+  for (const staff of await businessStaff([businessUserId], { include: (id) => members.has(id) })) ids.add(staff.userId);
 
   return Array.from(ids);
 }
@@ -2408,6 +2406,16 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
       if (businessParticipantError) throw chatAccessUnavailable();
       if (!businessParticipant) {
         return res.status(400).json({ error: 'This business is not a participant in the chat room' });
+      }
+      // A block between the business and anyone else in a direct conversation stops what is written as the business,
+      // whoever on its team writes it. (Above, only the writer's own blocks were read.) The database checks the same
+      // inside the insert (direct_message_block_admission).
+      if (room.type === 'direct') {
+        for (const memberId of directMemberIds) {
+          if (String(memberId) !== String(asBusinessUserId) && await isBlocked(asBusinessUserId, memberId)) {
+            return res.status(403).json({ error: 'Unable to message this user' });
+          }
+        }
       }
       senderUserId = asBusinessUserId;
     }

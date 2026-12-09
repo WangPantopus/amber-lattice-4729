@@ -191,14 +191,19 @@ BEGIN
   EXCEPTION WHEN SQLSTATE 'PT403' THEN IF SQLERRM <> 'DIRECT_MESSAGE_BLOCKED' THEN RAISE; END IF;
   END;
 
-  -- Business identity blocked while the human actor is clear still sends. This
-  -- documents that policy was deliberately NOT widened past the route's check.
+  -- Business identity blocked while the human actor is clear: refused since
+  -- 20261209123000. The message is the business's, so the business's blocks
+  -- decide too, as the route's check does (POST /api/chat/messages).
   DELETE FROM public."UserBlock";
   INSERT INTO public."UserBlock"(blocker_user_id,blocked_user_id)
    VALUES ('dbb00000-0000-4000-8000-000000000002','dbb00000-0000-4000-8000-000000000004');
-  INSERT INTO public."ChatMessage"(room_id,user_id,actor_user_id,message)
-   VALUES ('dbb00000-0000-4000-8000-000000000015','dbb00000-0000-4000-8000-000000000004',
-           'dbb00000-0000-4000-8000-000000000001','business blocked, human clear');
+  BEGIN
+    INSERT INTO public."ChatMessage"(room_id,user_id,actor_user_id,message)
+     VALUES ('dbb00000-0000-4000-8000-000000000015','dbb00000-0000-4000-8000-000000000004',
+             'dbb00000-0000-4000-8000-000000000001','business blocked, human clear');
+    RAISE EXCEPTION 'A blocked business identity sent through a clear human';
+  EXCEPTION WHEN SQLSTATE 'PT403' THEN IF SQLERRM <> 'DIRECT_MESSAGE_BLOCKED' THEN RAISE; END IF;
+  END;
 
   -- With no actor recorded the business identity itself is the actor, which is
   -- the documented boundary rather than a widening.
