@@ -396,7 +396,8 @@ class InviteeConfirmViewModel
             when {
                 status in LET_GO_STATUSES -> letGo(openBooking = _state.value.manageToken.takeIf { answer.paid })
                 answer.paid && status in setOf(STATUS_PENDING, STATUS_CONFIRMED) -> paymentConfirmed(pending = status == STATUS_PENDING)
-                else -> _state.update { it.copy(submitting = false, errorMessage = CANNOT_CHECK) }
+                // Not heard of yet: the line under "Check again" says so.
+                else -> _state.update { it.copy(submitting = false, errorMessage = null) }
             }
         }
 
@@ -406,7 +407,8 @@ class InviteeConfirmViewModel
                 return
             }
             val notPaid = error.code == HTTP_CONFLICT
-            _state.update { it.copy(submitting = false, paymentTaken = !notPaid, errorMessage = if (notPaid) NOT_PAID else CANNOT_CHECK) }
+            // Unless it didn't go through, it hasn't been heard of yet: the line under "Check again" says so.
+            _state.update { it.copy(submitting = false, paymentTaken = !notPaid, errorMessage = NOT_PAID.takeIf { notPaid }) }
         }
 
         /** They took too long and the time was let go: another one is picked. */
@@ -483,6 +485,5 @@ class InviteeConfirmViewModel
             const val BOOKING_CLOSED = "BOOKING_CLOSED"
             val ADDRESS_CODES = setOf("ADDRESS_REQUIRED", "ADDRESS_TOO_LONG")
             const val TOO_LATE = "That time is no longer held, and you weren't booked. Pick a time again."
-            const val CANNOT_CHECK = "We couldn't check your payment yet. Try again in a moment."
         }
     }

@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -45,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSheet
+import app.pantopus.android.ui.screens.scheduling._shared.PAYMENT_UNHEARD
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.TimezoneOption
 import app.pantopus.android.ui.screens.scheduling._shared.TimezonePickerSheet
@@ -197,6 +199,16 @@ fun InviteeConfirmFlow(
                         // The card sheet took it: only the server's word is missing.
                         if (state.paymentTaken) "Check again" else ConfirmUtils.reviewCtaLabel(args.eventType.chargedNowText, paidEnabled)
                 },
+            note =
+                when {
+                    state.timeLetGo || state.submitting -> null
+                    // The card sheet took it and the server hasn't said yet: the button above reads "Check again".
+                    state.step == ConfirmStep.Payment && state.paymentTaken -> PAYMENT_UNHEARD
+                    !paidEnabled || state.step != ConfirmStep.Review -> null
+                    // A card held for a request isn't charged before the business says yes.
+                    args.eventType.requiresApproval == true -> "Your card isn't charged until ${args.hostName} says yes."
+                    else -> "We'll confirm once payment clears."
+                },
             onPrimary = { if (state.timeLetGo) onClose() else viewModel.onPrimary() },
             onAddToCalendar = { addToCalendar(context, args, state) },
             onDone = onDone,
@@ -291,6 +303,8 @@ private fun ConfirmFooter(
     pillar: SchedulingPillar,
     paidEnabled: Boolean,
     ctaLabel: String,
+    /** The line under the button: what paying does, or that the payment hasn't been heard of yet. */
+    note: String?,
     onPrimary: () -> Unit,
     onAddToCalendar: () -> Unit,
     onDone: () -> Unit,
@@ -384,12 +398,13 @@ private fun ConfirmFooter(
                     // Always there to tap: what's missing is then said where it's missing.
                     FilledCta(label = ctaLabel, icon = icon, accent = pillar.accent, enabled = true, onClick = onPrimary)
                 }
-                if (paidEnabled && state.step == ConfirmStep.Review) {
+                note?.let {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                         Text(
-                            text = "We'll confirm once payment clears.",
+                            text = it,
                             style = PantopusTextStyle.caption,
                             color = PantopusColors.appTextMuted,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
