@@ -87,8 +87,10 @@ fun InviteeConfirmFlow(
     val pillar = pillarForOwner(args.ownerType)
     val context = LocalContext.current
     val paymentSheet = rememberPaymentSheet { result -> viewModel.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
-    LaunchedEffect(viewModel) {
-        viewModel.checkout.collect { clientSecret ->
+    val checkout by viewModel.checkout.collectAsStateWithLifecycle()
+    LaunchedEffect(checkout) {
+        checkout?.let { clientSecret ->
+            viewModel.checkoutShown()
             paymentSheet.presentWithPaymentIntent(
                 paymentIntentClientSecret = clientSecret,
                 configuration = StripePaymentSheets.paymentConfiguration(context = context, customerId = null, ephemeralKey = null),

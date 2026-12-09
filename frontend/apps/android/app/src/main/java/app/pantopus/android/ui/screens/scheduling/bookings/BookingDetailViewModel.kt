@@ -184,14 +184,15 @@ class BookingDetailViewModel
 
         /**
          * Whether Message is for this person. A business's team member writes as the business, which the server allows
-         * the roles its inbox is for (services/chatBusinessAccess.js), as the side menu reads them for Inbox. Read once;
-         * while it can't be read the button stays, and the server answers.
+         * whoever may answer in its inbox (utils/businessPermissions.js, canReplyInInbox). The access answer lists
+         * `inbox.reply` for the roles that may, and not for someone the owner took it from, so that one name is read.
+         * Read once; while it can't be read the button stays, and the server answers.
          */
         private suspend fun writesToCustomers(): Boolean {
             if (businessId.isEmpty()) return true
             writesAsBusiness?.let { return it }
             val access = (team?.access(businessId) as? NetworkResult.Success)?.data ?: return true
-            return INBOX_PERMISSIONS.any(access::allows).also { writesAsBusiness = it }
+            return access.allows(BusinessPermission.INBOX_REPLY).also { writesAsBusiness = it }
         }
 
         /** Puts a name to who goes to a business's booking; someone who can't read the team isn't shown one. */
@@ -411,8 +412,5 @@ class BookingDetailViewModel
 
         private companion object {
             const val OWNER_TOKEN_KEY = "bookingDetailOwnerToken"
-
-            /** Any one of these lets a team member write as the business (NavigationDrawer's Inbox row reads the same). */
-            val INBOX_PERMISSIONS = listOf(BusinessPermission.INBOX_REPLY, "gigs.manage", "gigs.post")
         }
     }

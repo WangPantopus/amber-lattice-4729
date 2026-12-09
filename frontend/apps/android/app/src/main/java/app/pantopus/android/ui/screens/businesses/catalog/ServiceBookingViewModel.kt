@@ -109,11 +109,13 @@ class ServiceBookingViewModel
             loadJob =
                 viewModelScope.launch {
                     when (val result = bookings.booking(businessId, itemId)) {
-                        is NetworkResult.Success -> show(result.data)
+                        is NetworkResult.Success -> {
+                            show(result.data)
+                            if (_ui.value.team.isEmpty()) loadTeam()
+                        }
                         is NetworkResult.Failure ->
                             _ui.update { it.copy(loadError = result.error.moneyMessage("Couldn't load online booking.")) }
                     }
-                    if (_ui.value.team.isEmpty()) loadTeam()
                 }
         }
 

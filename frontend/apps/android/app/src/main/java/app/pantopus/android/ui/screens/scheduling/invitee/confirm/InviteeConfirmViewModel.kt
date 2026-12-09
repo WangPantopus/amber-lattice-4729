@@ -18,11 +18,8 @@ import app.pantopus.android.ui.screens.scheduling._shared.ManageTokenStore
 import app.pantopus.android.ui.screens.scheduling._shared.toBookedBusiness
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -55,10 +52,17 @@ class InviteeConfirmViewModel
         private val _state = MutableStateFlow(ConfirmFlowState())
         val state: StateFlow<ConfirmFlowState> = _state.asStateFlow()
 
-        private val _checkout = MutableSharedFlow<String>(extraBufferCapacity = 1)
+        private val _checkout = MutableStateFlow<String?>(null)
 
-        /** Asks the screen for the card sheet, with the payment's client secret. */
-        val checkout: SharedFlow<String> = _checkout.asSharedFlow()
+        /**
+         * Asks the screen for the card sheet, with the payment's client secret. It stays until a screen has opened the
+         * sheet ([checkoutShown]), so one asked for while the screen is being made again isn't lost.
+         */
+        val checkout: StateFlow<String?> = _checkout.asStateFlow()
+
+        fun checkoutShown() {
+            _checkout.value = null
+        }
 
         private var args: InviteeConfirmArgs? = null
 
@@ -85,6 +89,7 @@ class InviteeConfirmViewModel
             if (args == newArgs && !_state.value.timeLetGo) return
             val typed = _state.value.values.takeIf { args != null }
             args = newArgs
+            _checkout.value = null
             _state.value =
                 ConfirmFlowState(
                     step = ConfirmStep.Details,
@@ -102,7 +107,8 @@ class InviteeConfirmViewModel
             viewModelScope.launch {
                 val mine = repo.myHomesStored().data?.homes.orEmpty()
                 val home = mine.firstOrNull { it.isPrimaryOwner == true } ?: mine.firstOrNull() ?: return@launch
-                val address = listOfNotNull(home.address, home.city).filter { it.isNotBlank() }.joinToString(", ")
+                val region = listOfNotNull(home.state, home.zipcode).filter { it.isNotBlank() }.joinToString(" ")
+                val address = listOfNotNull(home.address, home.city, region).filter { it.isNotBlank() }.joinToString(", ")
                 _state.update { if (it.values.address.isBlank()) it.copy(values = it.values.copy(address = address)) else it }
             }
         }
@@ -183,6 +189,7 @@ class InviteeConfirmViewModel
 
         /** To what was typed, to put it right. While it isn't paid for, booking it again keeps the time and takes the new details. */
         fun back() {
+            _checkout.value = null
             _state.update { current ->
                 when (current.step) {
                     ConfirmStep.Review, ConfirmStep.Payment ->
@@ -357,7 +364,7 @@ class InviteeConfirmViewModel
         private fun presentCheckout() {
             val secret = _state.value.clientSecret ?: return
             _state.update { it.copy(errorMessage = null) }
-            _checkout.tryEmit(secret)
+            _checkout.value = secret
         }
 
         /** How the card sheet ended. Closing it without paying leaves Pay where it was: the time is held for a while. */
@@ -403,7 +410,8 @@ class InviteeConfirmViewModel
         }
 
         /** They took too long and the time was let go: another one is picked. */
-        private fun letGo(openBooking: String? = null) =
+        private fun letGo(openBooking: String? = null) {
+            _checkout.value = null
             _state.update {
                 it.copy(
                     step = ConfirmStep.Review,
@@ -416,6 +424,7 @@ class InviteeConfirmViewModel
                     openBooking = openBooking,
                 )
             }
+        }
 
         fun bookingOpened() = _state.update { it.copy(openBooking = null) }
 
