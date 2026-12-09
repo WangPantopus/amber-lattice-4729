@@ -236,6 +236,9 @@ fun ManageContent(
                 tzLabel = view.tzLabel,
             )
             view.facts.forEach { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.appText) }
+            if (view.closed) {
+                Text(text = "This booking is closed.", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+            }
             view.quoteJob?.let { quoteJob(it) }
             view.payNowText?.let { finishPaying(it) }
             view.bill?.let { bill ->

@@ -306,6 +306,7 @@ class RescheduleCancelPolicyViewModel
                 billText = money?.balanceText?.takeIf { it.isNotBlank() },
                 payNowText = money?.payNowText?.takeIf { it.isNotBlank() },
                 quoteJob = quoteJob?.toManageQuoteJob(),
+                closed = readOnly == true,
             )
         }
 
@@ -380,6 +381,8 @@ data class ManageView(
     val payNowText: String? = null,
     /** A quote's visit: the job it belongs to, and the customer's Cancel job once the visit was dropped. */
     val quoteJob: ManageQuoteJob? = null,
+    /** Read only: its link's time is up, and it's only there to read (Wave C follow-up 6). */
+    val closed: Boolean = false,
 )
 
 sealed interface ManageUiState {
