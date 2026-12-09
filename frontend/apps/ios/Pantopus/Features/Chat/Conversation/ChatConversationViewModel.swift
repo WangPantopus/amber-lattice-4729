@@ -1128,6 +1128,9 @@ public final class ChatConversationViewModel {
         if recalled { ChatPerformance.mark("ThreadCached", rows: messages.count) }
         await loadTopicsIfNeeded()
         await fetch(recalled ? .merge : .reload)
+        // A kept thread's quotes come with the cards they had then, and a quote runs out (or its day comes) without
+        // its message changing, so the read above brings nothing for it: the ones that can still change are read.
+        if recalled { quotes.refresh(in: messages) }
         // Listening once the first read is in. What changed since it was sent
         // is caught up then, only if a change signal named the thread
         // (`handleConnectionState`).

@@ -205,8 +205,9 @@ public final class BusinessProfileViewModel {
             reviewAsk = nil
             return
         }
-        let eligible = await BusinessReviewAsk.eligible(businessId: detail.business.id, api: client)
-        guard !Task.isCancelled else { return }
+        // A read that failed keeps what the page had.
+        let eligible = await BusinessReviewAsk.read(businessId: detail.business.id, api: client)
+        guard let eligible, !Task.isCancelled else { return }
         reviewAsk = eligible.first
     }
 

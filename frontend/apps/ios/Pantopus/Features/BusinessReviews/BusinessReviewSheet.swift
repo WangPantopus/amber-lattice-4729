@@ -67,7 +67,7 @@ struct BusinessReviewSheet: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 QuoteSendBar(
-                    title: model.posted == nil ? "Post review" : "Send the photos again",
+                    title: model.posted == nil ? "Post review" : model.photos.isEmpty ? "Done" : "Send the photos again",
                     error: model.error,
                     isSending: model.isPosting,
                     isEnabled: model.rating > 0 && !model.isReadingPhotos,
