@@ -740,8 +740,11 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   }
   const business = booking.owner_type === 'business' && schedulingOn();
   // A cancelled one's refund as it stands, read only (Stripe isn't asked), so "Try again" is there after a reload too.
-  const outcome = business && ['cancelled', 'declined'].includes(booking.status) ? cancelOutcome(booking).then((o) => o.answer) : null;
-  outcome?.catch(() => {}); // awaited below
+  // One that can't be read now leaves it out (null) and the booking still opens.
+  const outcome = business && ['cancelled', 'declined'].includes(booking.status) ? cancelOutcome(booking).then((o) => o.answer, (err) => {
+    logger.warn('[scheduling] cancelled booking refund unread', { bookingId: booking.id, error: err.message });
+    return null;
+  }) : null;
   const changing = booking.owner_type === 'business' ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : Promise.resolve(false);
   const seen = changing.then((canChange) => forTeam([booking], req.user.id, canChange));
   const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode' : 'id, name, location_mode')
