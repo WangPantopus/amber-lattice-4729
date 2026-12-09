@@ -748,6 +748,8 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
       money: owed,
       ...described.get(booking.id),
       actions: { ...bookingActions(booking, { canChange, waiting: waiting.has(booking.id), others }), collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
+      // What a pending one waits for, for a reader with no buttons too: its customer's payment, or the business's yes.
+      waiting_for: booking.status === 'pending' ? (waiting.has(booking.id) ? 'payment' : 'approval') : null,
       pay_link: payLink,
       cancel_text: canChange ? cancelling : null,
     } : {}),
@@ -864,7 +866,13 @@ async function lifecycleHandler(req, res, fn) {
 
 router.post('/bookings/:id/approve', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id))));
 router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason))));
-router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host'))));
+router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, async (b) => {
+  const cancelled = await bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host');
+  // What came of its payment is worded to its customer (`message`): a business reads `business_message`.
+  const said = cancelled.owner_type === 'business' && schedulingOn()
+    ? require('../services/scheduling/schedulingPaymentsService').backTextForBusiness(cancelled, cancelled.cancellation_payment) : null;
+  return said ? { ...cancelled, cancellation_payment: { ...cancelled.cancellation_payment, business_message: said } } : cancelled;
+})));
 router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id))));
 // What is left to pay for a business's booking, as an invoice to its guest (bookingMoney.collectBalance).
 const collectSchema = Joi.object({
