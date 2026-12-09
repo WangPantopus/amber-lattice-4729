@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   Bell,
@@ -26,6 +27,7 @@ import type { Booking, EventType } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
 import {
   ownerFromQuery,
   ownerQueryString,
@@ -74,6 +76,11 @@ export default function BookingsSearchPage() {
     [ownerType, ownerId],
   );
   const pillar = pillarForOwner(owner.ownerType);
+
+  // A note, a follow-up and a no-show change a business's booking: for whoever runs its bookings. The others read them.
+  const businessId = owner.ownerType === "business" ? owner.ownerId ?? null : null;
+  const access = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: businessId !== null }).data;
+  const mayChange = businessId === null || Boolean(access?.hasAccess && (access.isOwner || access.permissions?.includes("bookings.manage")));
 
   const [filters, setFilters] = useState<BookingFilters>(() =>
     parseFilters(searchParams?.toString()),
@@ -257,6 +264,7 @@ export default function BookingsSearchPage() {
                 title={nameOf(b)}
                 href={`/app/scheduling/bookings/${b.id}${ownerQueryString(owner)}`}
                 pillar={pillar}
+                mayChange={mayChange}
                 onNudge={() =>
                   setNudge({
                     id: b.id,
@@ -354,6 +362,7 @@ function BookingRow({
   title,
   href,
   pillar,
+  mayChange,
   onNudge,
   onFollowUp,
   onNoShow,
@@ -363,6 +372,7 @@ function BookingRow({
   title: string;
   href: string;
   pillar: ReturnType<typeof pillarForOwner>;
+  mayChange: boolean;
   onNudge: () => void;
   onFollowUp: () => void;
   onNoShow: () => void;
@@ -391,15 +401,15 @@ function BookingRow({
         className="hidden sm:inline-flex"
       />
       <div className="flex shrink-0 items-center gap-0.5">
-        <RowAction label="Send a nudge" onClick={onNudge} icon={Bell} />
-        {ended && (
+        {mayChange && <RowAction label="Send a nudge" onClick={onNudge} icon={Bell} />}
+        {mayChange && ended && (
           <RowAction
             label="Post-meeting follow-up"
             onClick={onFollowUp}
             icon={MessageSquare}
           />
         )}
-        {canNoShow && (
+        {mayChange && canNoShow && (
           <RowAction
             label="Mark no-show"
             onClick={onNoShow}

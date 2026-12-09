@@ -149,6 +149,12 @@ export default function BookingDetailPage() {
   }, [load]);
 
   // The other side changed it: the same page with what's new. Never under an open sheet, which would start over.
+  const occupied = sheet !== null || busy;
+  const occupiedNow = useRef(occupied);
+  useEffect(() => {
+    occupiedNow.current = occupied;
+  });
+  const missed = useRef(false);
   const refresh = useCallback(() => {
     const requestGeneration = generation.current;
     const actor = actorId.current;
@@ -158,12 +164,15 @@ export default function BookingDetailPage() {
       if (turn < rereads.current.shown) return;
       rereads.current.shown = turn;
       if (generation.current !== requestGeneration || actorId.current !== actor) return;
+      // A sheet opened while this was read: it is read again once the sheet closes.
+      if (occupiedNow.current) {
+        missed.current = true;
+        return;
+      }
       setDetail(d);
       setPhase("ready");
     }).catch(() => {});
   }, [id, addressOwner]);
-  const occupied = sheet !== null || busy;
-  const missed = useRef(false);
   useBookingNews(() => {
     if (occupied) missed.current = true;
     else refresh();
