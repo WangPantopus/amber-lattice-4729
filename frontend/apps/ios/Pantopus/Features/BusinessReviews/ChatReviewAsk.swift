@@ -40,7 +40,7 @@ struct ChatReviewTarget: Hashable {
                 guard card.isPayer, card.state == "paid", let from = card.from, from.isBusiness, let id = from.id else { continue }
                 return ChatReviewTarget(businessId: id, businessName: from.displayName, cardId: card.invoiceId)
             case let .quoteCard(quote) where quote.card.actions.review:
-                guard let business = quote.card.business, let id = business.id else { return nil }
+                guard let business = quote.card.business, let id = business.id else { continue }
                 return ChatReviewTarget(businessId: id, businessName: business.displayName ?? "it", cardId: quote.card.id)
             default:
                 continue

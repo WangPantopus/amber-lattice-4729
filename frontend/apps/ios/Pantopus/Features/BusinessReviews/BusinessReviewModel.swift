@@ -74,6 +74,7 @@ final class BusinessReviewModel: Identifiable {
     private let api: APIClient
     /// Written and not posted yet, by what it is about: closing the sheet loses nothing.
     private static var kept: [String: Draft] = [:]
+    private static var keptAccount: String?
 
     private struct Draft {
         let rating: Int
@@ -95,6 +96,13 @@ final class BusinessReviewModel: Identifiable {
     private func keep() {
         guard posted == nil else { return }
         Self.kept[ask.id] = Draft(rating: rating, comment: comment, photos: photos)
+    }
+
+    /// What was written and not posted is one account's: signing out, or in as someone else, drops it.
+    static func signedIn(account: String?) {
+        guard account != keptAccount else { return }
+        keptAccount = account
+        kept = [:]
     }
 
     // MARK: - Photos
@@ -122,6 +130,8 @@ final class BusinessReviewModel: Identifiable {
 
     func removePhoto(_ id: UUID) {
         photos.removeAll { $0.id == id }
+        // Posted, and no photo is left to send: nothing is wrong any more.
+        if posted != nil, photos.isEmpty { error = nil }
     }
 
     // MARK: - Posting
@@ -153,11 +163,18 @@ final class BusinessReviewModel: Identifiable {
                 self.error = MoneyErrorBody.message(for: error, fallback: "Couldn't post your review. Try again.")
                 return .stay
             }
+            // It will never post: nothing of it is kept.
+            Self.kept[ask.id] = nil
             // Already there, with other words (an answer that was lost, then a change): the photos go on that review.
-            if MoneyErrorBody.from(error)?.code == "ALREADY_REVIEWED", !photos.isEmpty {
-                let went = await sendPhotos(toSaved: error)
-                return .closed(message: went ? message : "\(message) Your photos weren't added.")
+            guard MoneyErrorBody.from(error)?.code == "ALREADY_REVIEWED", !photos.isEmpty else {
+                return .closed(message: message)
             }
+            guard let saved = Self.savedReview(in: error) else {
+                return .closed(message: "\(message) Your photos weren't added.")
+            }
+            // Photos that didn't go keep the sheet open for another try, as after any post.
+            posted = saved
+            if case .stay = await sendPhotos(of: saved) { return .stay }
             return .closed(message: message)
         }
     }
@@ -178,12 +195,12 @@ final class BusinessReviewModel: Identifiable {
         }
     }
 
-    /// The saved review a 409 names takes the photos picked for it. False when they didn't go.
-    private func sendPhotos(toSaved error: any Error) async -> Bool {
+    /// The saved review a 409 names; nil when it names none.
+    private static func savedReview(in error: any Error) -> BusinessReviewPostedResponse? {
         guard let data = MoneyErrorBody.rawBody(of: error)?.data(using: .utf8),
               let saved = try? JSONDecoder().decode(BusinessReviewPostedResponse.self, from: data),
-              let reviewId = saved.reviewId else { return false }
-        return await upload(to: reviewId) == nil
+              saved.reviewId != nil else { return nil }
+        return saved
     }
 
     /// The review is there either way; photos that didn't go can be sent again, the same ones.
@@ -203,7 +220,7 @@ final class BusinessReviewModel: Identifiable {
     private func upload(to reviewId: String) async -> (any Error)? {
         let jpegs = photos.map(\.jpeg)
         if case let .signedIn(user) = AuthManager.shared.state {
-            ReviewPhotoOutbox.keep(reviewId: reviewId, account: user.id, jpegs: jpegs)
+            await ReviewPhotoOutbox.keep(reviewId: reviewId, account: user.id, jpegs: jpegs)
         }
         defer { ReviewPhotoOutbox.clear(reviewId: reviewId) }
         do {

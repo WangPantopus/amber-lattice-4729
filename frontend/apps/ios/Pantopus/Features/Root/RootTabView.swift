@@ -386,6 +386,7 @@ public struct RootTabView: View {
             // The side menu's switcher: this account's Homes and Businesses, and the one it was on.
             .task(id: signedInUserID) {
                 drawerModel.signedIn(account: signedInUserID)
+                BusinessReviewModel.signedIn(account: signedInUserID)
                 await drawerModel.loadSwitchTargets()
                 // A review's photos whose upload the app's closing cut short.
                 await ReviewPhotoOutbox.sendWaiting(account: signedInUserID)
