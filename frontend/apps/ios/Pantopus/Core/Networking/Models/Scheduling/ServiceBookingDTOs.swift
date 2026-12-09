@@ -328,11 +328,14 @@ public struct BookingCancellationDTO: Decodable, Sendable, Hashable {
     /// The same, written for the business that cancelled it ("Priya's $60.00 refund hasn't gone through yet. We'll keep
     /// trying, and you can try again here."): only in the answer to a business's cancel.
     public let businessMessage: String?
+    /// What "Contact Pantopus support" in either sentence opens (a `mailto:`); nil when neither says it.
+    public let supportUrl: URL?
 
     private enum CodingKeys: String, CodingKey {
         case status, message
         case canRetry = "can_retry"
         case businessMessage = "business_message"
+        case supportUrl = "support_url"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -341,6 +344,7 @@ public struct BookingCancellationDTO: Decodable, Sendable, Hashable {
         message = c?.lenient(String.self, forKey: .message)
         canRetry = c?.lenient(Bool.self, forKey: .canRetry) ?? false
         businessMessage = c?.lenient(String.self, forKey: .businessMessage)
+        supportUrl = c?.lenient(String.self, forKey: .supportUrl).flatMap(URL.init(string:))
     }
 }
 

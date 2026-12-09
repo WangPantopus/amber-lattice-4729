@@ -108,6 +108,11 @@ final class CancelRefundViewModel {
         return refundProblem
     }
 
+    /// What "Contact Pantopus support" in the server's sentence opens.
+    var supportUrl: URL? {
+        outcome?.supportUrl
+    }
+
     /// Where the money hasn't simply gone back, from the state alone (`message` is written for the customer).
     private var refundProblem: String? {
         guard isBusiness else { return nil }
@@ -266,8 +271,6 @@ final class CancelRefundViewModel {
 struct CancelRefundSheet: View {
     @State private var viewModel: CancelRefundViewModel
     let onCompleted: () async -> Void
-    /// No mail app took the email to support: the address is shown to copy.
-    @State private var showsEmailFallback = false
 
     init(viewModel: CancelRefundViewModel, onCompleted: @escaping () async -> Void) {
         _viewModel = State(wrappedValue: viewModel)
@@ -288,31 +291,8 @@ struct CancelRefundSheet: View {
         .presentationDragIndicator(.visible)
         .background(Theme.Color.appSurface)
         .task { await viewModel.readCancelText() }
-        // "Contact Pantopus support" in the server's sentence is a link: an email to support.
-        .environment(\.openURL, OpenURLAction { url in
-            guard url.scheme == "mailto" else { return .systemAction }
-            Task { if await !UIApplication.shared.open(url) { showsEmailFallback = true } }
-            return .handled
-        })
-        .emailFallbackAlert(address: Self.supportAddress, isPresented: $showsEmailFallback)
+        .opensSupportMail()
         .accessibilityIdentifier("scheduling.cancelSheet")
-    }
-
-    static let supportAddress = "support@pantopus.com"
-
-    /// The sentence as the server wrote it, with "Contact Pantopus support" made a link to an email to support about
-    /// this booking.
-    static func linkingSupport(_ text: String, bookingId: String) -> AttributedString {
-        var words = AttributedString(text)
-        var mail = URLComponents()
-        mail.scheme = "mailto"
-        mail.path = supportAddress
-        mail.queryItems = [URLQueryItem(name: "subject", value: "Refund for booking \(bookingId)")]
-        guard let range = words.range(of: "Contact Pantopus support"), let url = mail.url else { return words }
-        words[range].link = url
-        words[range].foregroundColor = Theme.Color.business
-        words[range].font = .system(size: 12.5, weight: .semibold)
-        return words
     }
 
     // MARK: - Form
@@ -580,7 +560,7 @@ private extension CancelRefundSheet {
                 Text(title)
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text(Self.linkingSupport(body, bookingId: viewModel.booking.id))
+                Text(RefundSupport.linking(body, url: RefundSupport.url(viewModel.supportUrl, bookingId: viewModel.booking.id)))
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .multilineTextAlignment(.center)
@@ -662,3 +642,51 @@ private extension CancelRefundViewModel {
     }
 }
 #endif
+
+/// "Contact Pantopus support" in a sentence about a business's refund (decision 10): a link that opens an email to
+/// support.
+enum RefundSupport {
+    static let address = "support@pantopus.com"
+
+    /// The server's `support_url`, else (from a server that doesn't send one) the same email it would give.
+    static func url(_ given: URL?, bookingId: String) -> URL? {
+        if let given { return given }
+        var mail = URLComponents()
+        mail.scheme = "mailto"
+        mail.path = address
+        mail.queryItems = [URLQueryItem(name: "subject", value: "Refund for booking \(bookingId.prefix(8))")]
+        return mail.url
+    }
+
+    /// The sentence as the server wrote it, with "Contact Pantopus support" made a link.
+    static func linking(_ text: String, url: URL?) -> AttributedString {
+        var words = AttributedString(text)
+        guard let range = words.range(of: "Contact Pantopus support"), let url else { return words }
+        words[range].link = url
+        words[range].foregroundColor = Theme.Color.business
+        words[range].font = .system(size: 12.5, weight: .semibold)
+        return words
+    }
+}
+
+/// Opens a support email from a link in the text inside it; with no mail app, the address is shown to copy.
+private struct SupportMailLinks: ViewModifier {
+    @State private var showsEmailFallback = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.openURL, OpenURLAction { url in
+                guard url.scheme == "mailto" else { return .systemAction }
+                Task { if await !UIApplication.shared.open(url) { showsEmailFallback = true } }
+                return .handled
+            })
+            .emailFallbackAlert(address: RefundSupport.address, isPresented: $showsEmailFallback)
+    }
+}
+
+extension View {
+    /// "Contact Pantopus support" links inside this view open an email to support.
+    func opensSupportMail() -> some View {
+        modifier(SupportMailLinks())
+    }
+}
