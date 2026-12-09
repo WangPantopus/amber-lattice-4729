@@ -306,8 +306,8 @@ private fun QuoteConfirmDialog(
                 }
             is QuoteConfirm.CancelJob -> Triple("Cancel this job?", "Cancel the job", "Keep it")
         }
-        // What calling the job off gives back, in the server's words ("Priya gets $96.00 back.").
-        val gives = confirm.card.cancelText?.takeIf { it.isNotBlank() && (confirm is QuoteConfirm.CancelJob || confirm.card.cancelsTheJob) }
+    // What calling the job off gives back, in the server's words ("Priya gets $96.00 back.").
+    val gives = confirm.card.cancelText?.takeIf { it.isNotBlank() && (confirm is QuoteConfirm.CancelJob || confirm.card.cancelsTheJob) }
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.closesKeyboardOnTapOrScroll().testTag("chatQuoteCard.confirm"),
