@@ -148,7 +148,7 @@ async function notifyReceived({ review, gigId = null, reviewerId }) {
  * createNotification answers nothing for one that exists). Answers how many were released. A failure here leaves the
  * claim standing.
  */
-async function releaseUnasked(asks) {
+async function releaseUnasked(asks, since) {
   if (!asks.length) return 0;
   const made = new Set();
   for (let from = 0; from < asks.length; from += 25) {
@@ -160,8 +160,8 @@ async function releaseUnasked(asks) {
     }
     for (const row of there || []) made.add(row.idempotency_key);
   }
-  // Only this run's own claim: never one a later run has made since.
-  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  // Only this run's own claim (`since`: just before it claimed): never an earlier run's, whose notice may have been
+  // made and deleted by the person since.
   let released = 0;
   for (const ask of asks.filter((one) => !made.has(one.idempotencyKey))) {
     const { data: rows, error: releaseError } = await supabaseAdmin.from('BusinessCustomer').update({ review_asked_at: null })
@@ -180,6 +180,8 @@ async function releaseUnasked(asks) {
 async function sendNudges({ limit = 100 } = {}) {
   let sent = 0;
   try {
+    // When this run claimed, less five minutes for a clock that differs from the database's.
+    const claimedFrom = new Date(Date.now() - 5 * 60 * 1000).toISOString();
     const { data, error } = await supabaseAdmin.rpc('claim_review_nudges', { p_limit: limit });
     if (error) throw new Error(error.message);
     const { createNotification } = require('./notificationService');
@@ -200,7 +202,7 @@ async function sendNudges({ limit = 100 } = {}) {
       if (made) sent += 1;
       else unmade.push({ ...ask, idempotencyKey });
     }
-    const released = await releaseUnasked(unmade);
+    const released = await releaseUnasked(unmade, claimedFrom);
     if (data?.length) logger.info('businessReviews.nudges', { claimed: data.length, sent, released });
   } catch (err) {
     logger.warn('businessReviews.nudges_failed', { error: err.message });
