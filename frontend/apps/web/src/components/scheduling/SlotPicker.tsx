@@ -406,7 +406,7 @@ export default function SlotPicker({
     setLoading(true);
     setError(null);
     loadSlots({ ...instantsFor(from, last), tz })
-      .then((slots) => {
+      .then(async (slots) => {
         if (cancelled) return;
         const byDay: Record<string, BookingSlot[]> = {};
         let later = "";
@@ -414,6 +414,18 @@ export default function SlotPicker({
           const k = slotDayKey(s);
           if (k > last) later = later && later < k ? later : k;
           else if (k >= from) (byDay[k] ||= []).push(s);
+        }
+        // A month's own read ends a day or two past it. The first time, an empty month looks through the two after it.
+        if (opening.current && !later && Object.keys(byDay).length === 0) {
+          const next = new Date(cursor.year, cursor.month + 1, 1);
+          const end = new Date(cursor.year, cursor.month + 2, 1);
+          const range = instantsFor(monthRange(next.getFullYear(), next.getMonth()).first, monthRange(end.getFullYear(), end.getMonth()).last);
+          const more = await loadSlots({ ...range, tz }).catch(() => []);
+          if (cancelled) return;
+          for (const s of more) {
+            const k = slotDayKey(s);
+            if (k > last) later = later && later < k ? later : k;
+          }
         }
         const jump = opening.current && later && Object.keys(byDay).length === 0;
         opening.current = false;
