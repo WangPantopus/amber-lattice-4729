@@ -238,8 +238,9 @@ private val homePermissions: Map<NavigationDrawerDestination, List<String>> =
 /** The Business rows shown for any one of these (the owner holds all). */
 private val businessPermissions: Map<NavigationDrawerDestination, List<String>> =
     mapOf(
-        // The inbox's rooms answer only roles that may act for the business (services/chatBusinessAccess).
-        NavigationDrawerDestination.BusinessInbox to listOf("gigs.manage", "gigs.post"),
+        // The inbox's rooms answer only people who may answer for the business. The server lists `inbox.reply` for
+        // exactly those (`GET /api/businesses/:id/me`), so the row never opens on a refusal.
+        NavigationDrawerDestination.BusinessInbox to listOf("inbox.reply"),
         NavigationDrawerDestination.BusinessPostTask to listOf("gigs.post"),
         NavigationDrawerDestination.BusinessTeam to listOf("team.view"),
         NavigationDrawerDestination.BusinessLegal to listOf("sensitive.view"),

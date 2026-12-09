@@ -166,12 +166,18 @@ class NavigationDrawerProjectionTest {
         val staff =
             NavigationDrawerAccess(
                 hasAccess = true,
-                permissions = setOf("team.view", "gigs.manage", "profile.view"),
+                permissions = setOf("team.view", "gigs.manage", "inbox.reply", "profile.view"),
                 businessFileOn = true,
             )
         assertEquals(
             listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "team"),
             slugs(context.sections(access = staff)),
+        )
+        // The inbox follows `inbox.reply` alone: an owner can take it from someone who still runs the business's tasks.
+        val noInbox = staff.copy(permissions = setOf("team.view", "gigs.manage", "profile.view"))
+        assertEquals(
+            listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "team"),
+            slugs(context.sections(access = noInbox)),
         )
     }
 
