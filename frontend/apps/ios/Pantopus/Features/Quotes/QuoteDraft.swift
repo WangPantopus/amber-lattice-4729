@@ -17,6 +17,8 @@ struct QuoteDraftLine: Identifiable, Hashable {
     var price = ""
     /// Kept from a quote that had one; the sheet itself starts every line at one.
     var quantity = 1
+    /// On a quote: the service this line was filled from, or the service of the quote it came with.
+    var serviceId: String?
 
     var isBlank: Bool {
         what.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && price.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

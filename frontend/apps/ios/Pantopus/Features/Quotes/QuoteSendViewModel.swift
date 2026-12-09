@@ -67,7 +67,12 @@ final class QuoteSendViewModel: Identifiable {
 
     // MARK: Draft
 
-    var lines = [QuoteDraftLine()]
+    /// A line filled from one of the business's services remembers which, and the lines of a quote being changed all
+    /// remember its service. A line emptied out is a new line: what is typed into it next isn't the service it held.
+    var lines = [QuoteDraftLine()] {
+        didSet { dropServices { $0.isBlank } }
+    }
+
     private(set) var extras: Set<Extra> = []
     var depositText = ""
     var taxText = ""
@@ -76,10 +81,6 @@ final class QuoteSendViewModel: Identifiable {
     /// Minutes; nil for no set length.
     var duration: Int?
     var goodUntil: Date
-    private(set) var serviceId: String?
-    /// The words the picked service put in the first line (for a quote being changed, the line as it was sent): the
-    /// quote is for that service while they are still there.
-    @ObservationIgnored private var serviceWords: String?
     private var title: String?
 
     /// The business's services, to fill the line with one tap.
@@ -176,16 +177,20 @@ final class QuoteSendViewModel: Identifiable {
     }
 
     private func fill(from change: BusinessQuoteChangeDTO) {
+        // The quote doesn't say which line its service was for: each line it came with keeps it.
         lines = change.lineItems.map {
-            QuoteDraftLine(what: $0.description, price: QuoteDraft.typed($0.amountCents), quantity: $0.quantity)
+            QuoteDraftLine(
+                what: $0.description,
+                price: QuoteDraft.typed($0.amountCents),
+                quantity: $0.quantity,
+                serviceId: change.catalogItemId
+            )
         }
         // A title of its own stays; one that is only the first line's words (the server keeps 120 of them) follows
         // that line.
         let first = lines[0].what
         let isFirstLine = change.title == first || change.title.map { $0.utf16.count >= 120 && first.hasPrefix($0) } == true
         title = isFirstLine ? nil : change.title
-        serviceId = change.catalogItemId
-        serviceWords = serviceId == nil || first.isEmpty ? nil : first
         if let cents = change.depositCents, cents > 0 {
             depositText = QuoteDraft.typed(cents)
             extras.insert(.deposit)
@@ -219,10 +224,11 @@ final class QuoteSendViewModel: Identifiable {
     func use(_ service: BusinessCatalogItemDTO) {
         // A price range leaves the price to type.
         let hasOnePrice = (service.priceMaxCents ?? 0) <= (service.priceCents ?? 0)
-        lines[0].what = service.name
-        lines[0].price = hasOnePrice ? service.priceCents.map(QuoteDraft.typed) ?? "" : ""
-        serviceId = service.id
-        serviceWords = service.name
+        var line = lines[0]
+        line.what = service.name
+        line.price = hasOnePrice ? service.priceCents.map(QuoteDraft.typed) ?? "" : ""
+        line.serviceId = service.id
+        lines[0] = line
     }
 
     func addLine() {
@@ -351,6 +357,8 @@ final class QuoteSendViewModel: Identifiable {
             return sent
         } catch {
             sendError = MoneyErrorBody.message(for: error, fallback: "Couldn't send this quote. Try again.")
+            // A service since deleted has no field to take it out of: the next send goes without it.
+            if MoneyErrorBody.from(error)?.field == "catalog_item_id" { dropServices { _ in true } }
             return nil
         }
     }
@@ -438,9 +446,20 @@ private extension QuoteSendViewModel {
         return calendar.date(from: clock) ?? date
     }
 
-    /// The service the quote is for: the one picked, unless the first line was rewritten for something else.
+    /// The service the quote is for: the first line's that still has one. Words typed over a line keep its service;
+    /// removing the line or emptying it drops it.
     var quotedServiceId: String? {
-        guard let words = serviceWords else { return serviceId }
-        return lines.first?.what.localizedCaseInsensitiveContains(words) == true ? serviceId : nil
+        lines.first { !$0.isBlank && $0.serviceId != nil }?.serviceId
+    }
+
+    /// Takes the service off the lines that match.
+    func dropServices(where matches: (QuoteDraftLine) -> Bool) {
+        guard lines.contains(where: { $0.serviceId != nil && matches($0) }) else { return }
+        lines = lines.map { line in
+            guard line.serviceId != nil, matches(line) else { return line }
+            var cleared = line
+            cleared.serviceId = nil
+            return cleared
+        }
     }
 }
