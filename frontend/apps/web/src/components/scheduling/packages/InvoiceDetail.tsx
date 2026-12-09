@@ -145,8 +145,11 @@ export default function InvoiceDetail({
   };
 
   const status = invoice ? invoiceStatus(invoice) : null;
+  // Only what the server sends again (POST /invoices/:id/send): an invoice sent by name that is still owed. One paid
+  // from a link or at the counter is shared by its link, and nothing is ever a draft there.
+  const way = invoice ? str(invoice.way_in) : null;
   const canSend =
-    maySend && (status === "draft" || status === "sent" || status === "overdue");
+    maySend && (!way || way === "invoice") && (status === "sent" || status === "overdue");
   // Design: paid → Share + Download PDF; void → Share; refunded → Share + Download PDF.
   // There is no PDF route yet, so Download PDF is omitted, like mark-paid and refund.
   const canShare = status === "paid" || status === "void" || status === "refunded";
@@ -223,11 +226,7 @@ export default function InvoiceDetail({
                   className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary-600 text-[13.5px] font-bold text-white shadow-sm transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <Send className="h-4 w-4" aria-hidden />
-                  {sending
-                    ? "Sending…"
-                    : status === "draft"
-                      ? "Send"
-                      : "Resend"}
+                  {sending ? "Sending…" : "Resend"}
                 </button>
               )}
               {canShare && (

@@ -68,18 +68,19 @@ export default function InvoiceList({ owner }: { owner: SchedulingOwnerRef }) {
         if (!alive) return;
         setInvoices(res.invoices ?? []);
         setPhase("ready");
+        // Asked only once the invoices were given: someone refused them isn't shown the business's payout setup.
+        api.scheduling
+          .getPaymentsStatus(owner)
+          .then((status) => {
+            if (alive) setPayments(status);
+          })
+          .catch(() => {
+            /* gate hidden if status unknown */
+          });
       })
       .catch((err) => {
         if (!alive) return;
         setPhase((err as { statusCode?: number })?.statusCode === 403 ? "denied" : "error");
-      });
-    api.scheduling
-      .getPaymentsStatus(owner)
-      .then((res) => {
-        if (alive) setPayments(res);
-      })
-      .catch(() => {
-        /* gate hidden if status unknown */
       });
     return () => {
       alive = false;
