@@ -11,7 +11,7 @@ const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const { businessTimeZone, money, payerShortName, readByIds } = require('../businessMoney/shared');
-const { MIN_CARD_CENTS, backText, cancelRefundCents, cancellationPayment, payoutAfter } = require('./schedulingPaymentsService');
+const { MIN_CARD_CENTS, backText, cancelRefundCents, cancellationPayment, payoutAfter, supportUrl } = require('./schedulingPaymentsService');
 const { schedulingOn } = require('./schedulingShared');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
@@ -430,6 +430,12 @@ async function billAfterCancel(booking) {
  *   for a notice, "$220.00 comes back to your card."
  */
 async function cancelOutcome(booking, { retry = false } = {}) {
+  const { answer, back } = await outcomeOfCancel(booking, retry);
+  // A sentence that says "Contact Pantopus support" comes with what that opens.
+  return { answer: answer && { ...answer, support_url: supportUrl('booking', booking.id, answer.message) }, back };
+}
+
+async function outcomeOfCancel(booking, retry) {
   const taken = await cancellationPayment(booking, retry);
   const bill = await billAfterCancel(booking);
   if (!bill) return { answer: taken, back: backText(taken) };
