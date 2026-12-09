@@ -61,7 +61,7 @@ async function jobCancelled(quote, businessName) {
   }
 }
 
-async function tellTeam(quote, { type, title, body, permissions = TEAM }) {
+async function tellTeam(quote, { type, title, body, permissions = TEAM, key = null, metadata = {} }) {
   try {
     if (await acrossBlock(quote)) return;
     await require('../businessNotifications').notifyBusinessTeam(quote.business_user_id, {
@@ -71,8 +71,8 @@ async function tellTeam(quote, { type, title, body, permissions = TEAM }) {
       body,
       icon: '🧾',
       link: teamLink(quote),
-      metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.customer_user_id, amount_cents: quote.total_cents },
-      idempotencyKeyPrefix: `${type.replaceAll('_', '-')}:${quote.id}`,
+      metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.customer_user_id, amount_cents: quote.total_cents, ...metadata },
+      idempotencyKeyPrefix: `${type.replaceAll('_', '-')}:${quote.id}${key ? `:${key}` : ''}`,
     });
   } catch (err) {
     logger.warn('quoteNotices.team_skipped', { quoteId: quote.id, type, error: err.message });
@@ -128,23 +128,89 @@ async function visitNotBooked(quote, reason) {
   });
 }
 
-/** The business unscheduled the job's visit: the customer hears the job is still on. Once for each visit. */
-async function visitUnscheduled(quote, businessName) {
+/** A notice to the customer, once for its key; nothing across a block. Never throws. */
+async function tellCustomer(quote, { type, title, body, key, metadata = {} }) {
   try {
     if (await acrossBlock(quote)) return;
     await require('../notificationService').createNotification({
       userId: quote.customer_user_id,
-      type: 'quote_visit_unscheduled',
-      title: `${businessName} unscheduled your visit`,
-      body: `${quote.title} is still on. They'll book a new time with you.`,
+      type,
+      title,
+      body,
       link: customerLink(quote),
-      metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.business_user_id, booking_id: quote.booking_id || null },
+      metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.business_user_id, ...metadata },
       context: 'personal',
-      idempotencyKey: `quote-visit-unscheduled:${quote.id}:${quote.booking_id || 'visit'}`,
+      idempotencyKey: `${type.replaceAll('_', '-')}:${quote.id}:${key}`,
     });
   } catch (err) {
-    logger.warn('quoteNotices.unscheduled_skipped', { quoteId: quote.id, error: err.message });
+    logger.warn('quoteNotices.customer_notice_skipped', { quoteId: quote.id, type, error: err.message });
   }
+}
+
+/**
+ * The business unscheduled the job's visit (day 0). The customer hears the job is still on, and, with a deposit held,
+ * when it comes back by itself and that they can cancel now; the team, that a new visit is needed by then. Once each for
+ * a visit dropped (`clock`: when, as a key).
+ * @param {{ heldCents?: number, clock?: string|null }} [deadline]  heldCents > 0 with a clock: the 14 days run
+ */
+async function visitUnscheduled(quote, businessName, { heldCents = 0, clock = null } = {}) {
+  const held = heldCents > 0 && clock;
+  await tellCustomer(quote, {
+    type: 'quote_visit_unscheduled',
+    title: `${businessName} unscheduled your visit`,
+    body: held
+      ? `${quote.title} is still on, but no new time is booked yet. If none is booked within 14 days, your ${money(heldCents)} deposit will automatically be refunded. You can also cancel the job now and get it back.`
+      : `${quote.title} is still on. They'll book a new time with you.`,
+    key: clock ? `${Date.parse(clock)}` : quote.booking_id || 'visit',
+    metadata: { booking_id: quote.booking_id || null, day: 0, ...(held ? { action: 'cancel_job' } : {}) },
+  });
+  if (held) await visitNeeded(quote, { day: 0, heldCents, clock });
+}
+
+/** The team: book a new visit before the deposit goes back (days 0, 7 and 12). */
+async function visitNeeded(quote, { day, heldCents, clock, deadlineText = null }) {
+  const name = await customerName(quote).catch(() => 'your customer');
+  await tellTeam(quote, {
+    type: 'quote_visit_needed',
+    title: `Book a new visit with ${name}`,
+    body: day === 0 ? `No new time is booked yet. Pick a new visit within 14 days, or ${name}'s ${money(heldCents)} deposit will automatically be refunded.`
+      : `${quote.title} has no visit. Pick a new one by ${deadlineText}, or ${name}'s ${money(heldCents)} deposit will automatically be refunded.`,
+    permissions: [...TEAM, BOOKINGS],
+    key: `${Date.parse(clock)}:${day}`,
+    metadata: { day },
+  });
+}
+
+/** Days 7 and 12: the customer can wait, or cancel the job now and get the deposit back. */
+async function visitReminder(quote, businessName, { day, heldCents, clock, deadlineText }) {
+  await tellCustomer(quote, {
+    type: 'quote_visit_reminder',
+    title: `No new time for ${quote.title} yet`,
+    body: `${businessName} hasn't booked a new visit. You can wait, or cancel the job now and get your ${money(heldCents)} back. If nothing is booked by ${deadlineText}, it's refunded automatically.`,
+    key: `${Date.parse(clock)}:${day}`,
+    metadata: { day, action: 'cancel_job' },
+  });
+  await visitNeeded(quote, { day, heldCents, clock, deadlineText });
+}
+
+/** Day 14: Pantopus cancelled the job and refunded the deposit. Both sides hear. */
+async function refundedAutomatically(quote, { refundedCents, clock }) {
+  await tellCustomer(quote, {
+    type: 'quote_refunded_automatically',
+    title: `Your ${money(refundedCents)} deposit was refunded`,
+    body: `No new visit for ${quote.title} was booked within 14 days, so Pantopus cancelled the job and refunded your deposit in full.`,
+    key: `${Date.parse(clock)}`,
+    metadata: { day: 14, amount_cents: refundedCents },
+  });
+  const name = await customerName(quote).catch(() => 'Your customer');
+  await tellTeam(quote, {
+    type: 'quote_cancelled_automatically',
+    title: `${name}'s ${quote.title} was cancelled`,
+    body: `No new visit was booked within 14 days, so Pantopus refunded their ${money(refundedCents)} deposit.`,
+    permissions: [...TEAM, 'finance.view'],
+    key: `${Date.parse(clock)}`,
+    metadata: { day: 14 },
+  });
 }
 
 /** The customer called off the job (its visit was unscheduled): the team hears, and what of the deposit came back. */
@@ -157,4 +223,4 @@ async function cancelledByCustomer(quote, { refundedCents = 0 } = {}) {
   });
 }
 
-module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked, visitUnscheduled, cancelledByCustomer };
+module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked, visitUnscheduled, visitReminder, refundedAutomatically, cancelledByCustomer };

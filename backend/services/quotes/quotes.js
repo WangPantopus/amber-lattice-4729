@@ -523,8 +523,9 @@ async function refundDeposit(row, { actorId, side }) {
   try {
     const { refund, payment } = await require('../businessMoney/refunds').refundBusinessPayment({
       businessId: row.quote.business_user_id, paymentId: invoice.payment_id, amountCents: null,
-      reason: side === 'customer' ? 'requested_by_customer' : 'other', note: 'The job was cancelled',
-      clientRequestId: `quote-job-cancel:${row.quote.id}`, actorId: side === 'customer' ? null : actorId,
+      reason: side === 'customer' ? 'requested_by_customer' : 'other',
+      note: side === 'system' ? 'No new visit was booked within 14 days' : 'The job was cancelled',
+      clientRequestId: `quote-job-cancel:${row.quote.id}`, actorId: side === 'business' ? actorId : null,
     });
     // Its invoice is void once all of it is back (the refund does that; done again here, harmlessly, before the close).
     await require('../paymentRefundService').settleInvoiceAfterRefund(payment);
@@ -744,12 +745,15 @@ async function unscheduleVisit({ row, booking, actorId, reason }) {
   const cancelled = await bookings().cancelBooking(booking.id, actorId, reason, 'host', { quiet: true });
   if (cancelled.status !== 'cancelled' || !same(cancelled.cancelled_by, actorId)) return cancelled; // someone else's cancel, told by them
   await holdPayouts(row.quote.id);
+  // With a deposit held, the 14 days start now: a new visit by then, or it goes back by itself (sweepDroppedVisits).
+  const held = quoteCards.heldCents(row);
+  const clock = held > 0 ? await startClock(row.quote.id) : null;
   const businessName = await invoicePayments.businessNameOf(row.quote.business_user_id);
   await Promise.all([
     require('../scheduling/bookingNotifyService').notifyBookingEvent({
       booking: { ...cancelled, invitee_user_id: null, invitee_email: null }, eventType: { name: row.quote.title }, kind: 'cancelled',
     }).catch((err) => logger.warn('quotes.unscheduled_host_not_told', { quoteId: row.quote.id, error: err.message })),
-    quoteNotices.visitUnscheduled(row.quote, businessName),
+    quoteNotices.visitUnscheduled(row.quote, businessName, { heldCents: held, clock }),
   ]);
   void audit({ businessUserId: row.quote.business_user_id, actorUserId: actorId, action: 'quotes.unschedule', targetType: 'BusinessQuote', targetId: row.quote.id, metadata: { booking_id: booking.id } });
   return cancelled;
@@ -858,7 +862,7 @@ async function bookVisitFor({ businessId, quoteId, actorId, body }) {
     throw fail(503, 'UNAVAILABLE', "We couldn't book this visit. Please try again.");
   }
   // The job's visit from now: over one that was unscheduled, never over one booked meanwhile.
-  const { data: kept, error } = await supabaseAdmin.from('BusinessQuote').update({ booking_id: id, updated_at: new Date().toISOString() })
+  const { data: kept, error } = await supabaseAdmin.from('BusinessQuote').update({ booking_id: id, visit_dropped_at: null, updated_at: new Date().toISOString() })
     .eq('id', quote.id).eq('status', 'accepted').or(`booking_id.is.null,booking_id.eq.${id}${visit ? `,booking_id.eq.${visit.id}` : ''}`).select('id');
   if (error || !kept?.length) {
     await bookings().cancelBooking(id, actorId, null, 'host').catch((err) => logger.warn('quotes.extra_visit_not_cancelled', { quoteId, error: err.message }));
@@ -871,6 +875,118 @@ async function bookVisitFor({ businessId, quoteId, actorId, body }) {
   quoteCards.wakeCard(quote.id);
   void audit({ businessUserId: businessId, actorUserId: actorId, action: 'quotes.book_visit', targetType: 'BusinessQuote', targetId: quote.id, metadata: { booking_id: id } });
   return { bookingId: id, made: true };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Starts an unscheduled job's 14 days: answers when they started, or null when it couldn't be saved (logged). */
+async function startClock(quoteId) {
+  const { data, error } = await supabaseAdmin.from('BusinessQuote').update({ visit_dropped_at: new Date().toISOString() })
+    .eq('id', quoteId).eq('status', 'accepted').select('visit_dropped_at');
+  if (error || !data?.length) {
+    logger.error('quotes.refund_clock_not_started', { quoteId, error: error?.message });
+    return null;
+  }
+  return data[0].visit_dropped_at;
+}
+
+/** Stops a job's clock: it has a visit again, nothing is held, or its refund needs a person. Never throws. */
+async function stopClock(quoteId) {
+  const { error } = await supabaseAdmin.from('BusinessQuote').update({ visit_dropped_at: null }).eq('id', quoteId);
+  if (error) logger.warn('quotes.refund_clock_not_stopped', { quoteId, error: error.message });
+}
+
+// A refund the deadline can try again next time; any other refusal needs a person (support), so the clock stops.
+const TRY_AGAIN = new Set(['refund_pending', 'refund_in_progress', 'payment_changed', 'PAYMENT_IN_PROGRESS', 'PAYMENT_CHECK_FAILED', 'UNAVAILABLE', 'REFUND_CHECK_UNAVAILABLE']);
+
+/** Day 14: Pantopus cancels the job and refunds its deposit in full; both sides hear. Answers whether it was cancelled. */
+async function cancelAtDeadline(row, clock) {
+  const quoteId = row.quote.id;
+  let back;
+  try {
+    await settlePayments(row.quote, 'business');
+    back = await refundDeposit(row, { side: 'system' });
+  } catch (err) {
+    if (TRY_AGAIN.has(err.code) || !(err.statusCode < 500)) {
+      logger.warn('quotes.deadline_refund_later', { quoteId, code: err.code, error: err.message });
+    } else {
+      logger.error('quotes.deadline_refund_refused', { quoteId, code: err.code, error: err.message });
+      await stopClock(quoteId);
+    }
+    return false;
+  }
+  const done = await close(row.quote, 'withdrawn', { side: 'business', from: 'accepted' });
+  if (done.closed !== 'accepted') return false;
+  await quoteNotices.refundedAutomatically(done.quote, { refundedCents: back || Number(row.deposit?.total_cents || 0), clock });
+  void audit({ businessUserId: row.quote.business_user_id, actorUserId: null, action: 'quotes.deadline_cancel', targetType: 'BusinessQuote', targetId: quoteId, metadata: { refunded_cents: back } });
+  return true;
+}
+
+/** One unscheduled job's clock, looked at now: the notice of its day (0, 7, 12), or on day 14 the job cancelled. */
+async function followDroppedVisit(quoteId, now) {
+  const row = await readRow(quoteId, null);
+  if (!row || row.quote.status !== 'accepted' || !row.quote.visit_dropped_at) return false;
+  if (!isUnscheduled(row.quote, await visitOf(row.quote))) {
+    await stopClock(quoteId);
+    return false;
+  }
+  const clock = row.quote.visit_dropped_at;
+  const days = Math.floor((now - Date.parse(clock)) / DAY_MS);
+  // Day 14 calls the job off even when its deposit came back another way meanwhile (or a refund made last time stood).
+  if (days >= quoteCards.DEADLINE_DAYS) return cancelAtDeadline(row, clock);
+  const held = quoteCards.heldCents(row);
+  if (held <= 0) {
+    await stopClock(quoteId);
+    return false;
+  }
+  const businessName = await invoicePayments.businessNameOf(row.quote.business_user_id);
+  // Each notice is sent once, by its key: a day missed is followed by the next one due, and day 0 for a job whose clock
+  // was started by the migration.
+  if (days < 7) {
+    await quoteNotices.visitUnscheduled(row.quote, businessName, { heldCents: held, clock });
+  } else {
+    const deadlineText = shared.dayText(quoteCards.refundDeadlineOf(row), quoteCards.zoneOf(row));
+    await quoteNotices.visitReminder(row.quote, businessName, { day: days >= 12 ? 12 : 7, heldCents: held, clock, deadlineText });
+  }
+  return false;
+}
+
+/**
+ * Every unscheduled job with a deposit held, looked at (jobs/bookingReminders, every 15 minutes): days 0, 7 and 12 tell
+ * both sides, day 14 cancels the job and refunds the deposit. Answers how many were cancelled. Never throws.
+ */
+async function sweepDroppedVisits({ now = Date.now(), limit = 200 } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessQuote').select('id').eq('status', 'accepted')
+    .not('visit_dropped_at', 'is', null).order('visit_dropped_at', { ascending: true }).limit(limit);
+  if (error) {
+    logger.warn('quotes.dropped_visits_unread', { error: error.message });
+    return 0;
+  }
+  let cancelled = 0;
+  for (const { id } of data || []) {
+    try {
+      if (await followDroppedVisit(id, now)) cancelled += 1;
+    } catch (err) {
+      logger.warn('quotes.dropped_visit_unswept', { quoteId: id, error: err.message });
+    }
+  }
+  return cancelled;
+}
+
+/**
+ * The job a quote's visit belongs to, for its customer on the visit's own page (GET /public/booking/:token): what the
+ * card says of the visit, and its Cancel job & get refund. Null for anyone else, or when it can't be read.
+ */
+async function jobForCustomer(booking, viewerId) {
+  const quoteId = booking.policy_snapshot?.quote_id;
+  if (!quoteId || !viewerId || !same(booking.invitee_user_id, viewerId)) return null;
+  const row = await readRow(quoteId, viewerId).catch(() => null);
+  if (!row || !same(row.quote.customer_user_id, viewerId)) return null;
+  const card = quoteCards.cardFromRow(row, 'customer');
+  return {
+    quote_id: row.quote.id, room_id: row.quote.room_id || null, visit_text: card.visit_text, refund_deadline: card.refund_deadline,
+    cancel_job: card.actions.cancel_job, cancel_job_text: card.cancel_job_text, cancel_text: card.actions.cancel_job ? card.cancel_text : null,
+  };
 }
 
 /** A job's payments not paid out yet wait for its visit: paid out 48 hours after it. Never throws. */
@@ -1199,6 +1315,6 @@ async function markDone({ businessId, quoteId, actorId }) {
 
 module.exports = {
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
-  customerCancel, bookVisitFor, cancelQuoteVisit, visitChoices,
+  customerCancel, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid,
 };

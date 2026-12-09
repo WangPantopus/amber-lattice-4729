@@ -594,6 +594,8 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       money: await ownMoney(booking, req.user?.id),
       where_text: await whereTextFor(booking, eventType, req.user?.id),
       business: await businessToMessage(booking, req.user?.id),
+      // A quote's visit: its job, for its customer (Cancel job & get refund once the business dropped the visit).
+      quote_job: ctx.booking.policy_snapshot?.quote_id ? await require('../services/quotes/quotes').jobForCustomer(ctx.booking, req.user?.id) : null,
     } : {}),
     // What this booking costs and gives back is its own, from when it was booked: the service's may have changed.
     eventType: eventType ? { ...await publicEventType(eventType), name: serviceNameOf(booking, eventType), price_text: undefined, refund_text: undefined } : null,

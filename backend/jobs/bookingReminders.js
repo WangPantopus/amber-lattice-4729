@@ -112,6 +112,9 @@ async function runBookingReminders() {
   await completePastBookings(now);
   const released = await bookingService.sweepUnpaidBookings();
   if (released) logger.info('[bookingReminders] unpaid business checkouts let go', { count: released });
+  // Quotes whose visit was unscheduled with a deposit held: their 14 days (reminders, then the refund). Never throws.
+  const refunded = await require('../services/quotes/quotes').sweepDroppedVisits();
+  if (refunded) logger.info('[bookingReminders] unscheduled jobs cancelled and refunded', { count: refunded });
   // Launch cut #5 (Public scheduling): booking reminders are off for the first
   // launch; the engine's completion sweep above keeps running.
   if (skipForLaunchCut('public_scheduling', 'bookingReminders')) return;
