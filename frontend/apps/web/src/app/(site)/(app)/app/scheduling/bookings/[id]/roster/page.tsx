@@ -52,10 +52,17 @@ export default function RosterPage() {
   );
   const backToBookings = `${SEARCH_PATH}${ownerQueryString(owner)}`;
   const pillar = pillarForOwner(owner.ownerType);
-  // Adding someone books them in: for whoever runs a business's bookings, as the server says.
+  // The roster's controls are for who the server lets use them: adding, messaging and promoting for whoever runs a
+  // business's bookings, the capacity for whoever edits its catalog. Each goes only once the server has said this
+  // person can't; while that isn't known, the server decides.
   const businessId = owner.ownerType === "business" ? owner.ownerId ?? null : null;
-  const access = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: businessId !== null }).data;
-  const mayBookIn = businessId === null || Boolean(access?.hasAccess && (access.isOwner || access.permissions?.includes("bookings.manage")));
+  const accessRead = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: businessId !== null });
+  const access = accessRead.data;
+  const accessRefused = (accessRead.error as { statusCode?: number } | null)?.statusCode === 403;
+  const may = (permission: string) => businessId === null || (access === undefined
+    ? !accessRefused
+    : Boolean(access.hasAccess && (access.isOwner || access.permissions?.includes(permission))));
+  const runsBookings = may("bookings.manage");
 
   const [phase, setPhase] = useState<"loading" | "error" | "ready">("loading");
   const [detail, setDetail] = useState<Exclude<BookingDetail, { participant: unknown }> | null>(null);
@@ -228,10 +235,10 @@ export default function RosterPage() {
           attendees={attendees}
           waitlist={waiting}
           promotingId={promotingId}
-          onPromote={promote}
-          onMessageAll={() => setNudgeOpen(true)}
-          onAdjustCapacity={adjustCapacity}
-          onAddAttendee={mayBookIn ? () => {
+          onPromote={runsBookings ? promote : undefined}
+          onMessageAll={runsBookings ? () => setNudgeOpen(true) : undefined}
+          onAdjustCapacity={may("catalog.edit") ? adjustCapacity : undefined}
+          onAddAttendee={runsBookings ? () => {
             // The manual booking wizard (E12) handles the full invite flow.
             router.push(`/app/scheduling/bookings/manual${ownerQueryString(owner)}`);
           } : undefined}

@@ -80,8 +80,14 @@ export default function BookingsSearchPage() {
   // A note, a follow-up, a no-show and booking someone in change a business's bookings: for whoever runs its bookings.
   // The others read them.
   const businessId = owner.ownerType === "business" ? owner.ownerId ?? null : null;
-  const access = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: businessId !== null }).data;
+  const accessRead = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: businessId !== null });
+  const access = accessRead.data;
   const mayChange = businessId === null || Boolean(access?.hasAccess && (access.isOwner || access.permissions?.includes("bookings.manage")));
+  // "Book someone in" goes only once the server has said this person can't. A read that failed says so, and can be
+  // tried again; a refusal is an answer.
+  const accessRefused = (accessRead.error as { statusCode?: number } | null)?.statusCode === 403;
+  const mayBookIn = mayChange || (access === undefined && !accessRefused);
+  const accessUnread = businessId !== null && access === undefined && accessRead.isError && !accessRefused;
 
   const [filters, setFilters] = useState<BookingFilters>(() =>
     parseFilters(searchParams?.toString()),
@@ -171,7 +177,7 @@ export default function BookingsSearchPage() {
               Search, filter, and act on your bookings.
             </p>
           </div>
-          {mayChange && (
+          {mayBookIn && (
             <button
               type="button"
               onClick={() => router.push(`${MANUAL_PATH}${ownerQueryString(owner)}`)}
@@ -182,6 +188,15 @@ export default function BookingsSearchPage() {
             </button>
           )}
         </div>
+        {accessUnread && (
+          <p role="alert" className="mt-3 text-sm text-app-text-secondary" data-testid="bookings-access-unread">
+            We couldn&rsquo;t load everything you can do here.{" "}
+            <button type="button" onClick={() => void accessRead.refetch()} disabled={accessRead.isFetching}
+              className="font-semibold text-app-text underline disabled:opacity-60">
+              Try again
+            </button>
+          </p>
+        )}
 
         {/* Search + filters */}
         <div className="mt-4 flex gap-2">
@@ -250,7 +265,7 @@ export default function BookingsSearchPage() {
               to: null,
             }))
           }
-          onBook={mayChange ? () => router.push(`${MANUAL_PATH}${ownerQueryString(owner)}`) : undefined}
+          onBook={mayBookIn ? () => router.push(`${MANUAL_PATH}${ownerQueryString(owner)}`) : undefined}
         />
       )}
 
