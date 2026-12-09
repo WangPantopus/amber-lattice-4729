@@ -46,6 +46,9 @@ enum ReviewPhotoOutbox {
             guard isStill(account) else { return }
             guard !fromSheet.contains(id) else { continue }
             let jpegs = await Task.detached(priority: .utility) { ReviewPhotoFiles.read(id) }.value
+            // The read takes a moment: asked again, so photos never go out under a sign-in that came during it.
+            guard isStill(account) else { return }
+            guard !fromSheet.contains(id) else { continue }
             guard await sent(jpegs, to: id) else { continue }
             // An answer that came after the account changed says nothing about these photos, and the sheet's own
             // upload keeps its copy until it has answered.
