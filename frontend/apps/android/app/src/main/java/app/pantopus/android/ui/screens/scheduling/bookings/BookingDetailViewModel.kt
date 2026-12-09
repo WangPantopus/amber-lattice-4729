@@ -366,8 +366,8 @@ class BookingDetailViewModel
         private val _collecting = MutableStateFlow(false)
         val collecting: StateFlow<Boolean> = _collecting.asStateFlow()
 
-        /** One per booking, so a lost reply and a second tap never send two bills. */
-        private val collectRequestId = UUID.randomUUID().toString()
+        /** One per bill, so a lost reply and a second tap never send two; a new one once it's sent. */
+        private var collectRequestId = UUID.randomUUID().toString()
 
         /** "Collect $160.00": the bill for what's left goes to the customer (Wave C). */
         fun collectBalance() {
@@ -376,6 +376,7 @@ class BookingDetailViewModel
             viewModelScope.launch {
                 when (val result = repo.collectBalance(owner, bookingId, collectRequestId)) {
                     is NetworkResult.Success -> {
+                        collectRequestId = UUID.randomUUID().toString()
                         _toast.value = "Bill sent."
                         refresh()
                     }

@@ -33,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -161,6 +163,27 @@ fun BookingDetailScreen(
 
     val data = (state as? BookingDetailUiState.Loaded)?.data
     var payLink by remember { mutableStateOf<BookingPayLink?>(null) }
+    // A bill goes to the customer at once: asked first, as the web does.
+    var askCollect by rememberSaveable { mutableStateOf(false) }
+    val collect = data?.collectText
+    LaunchedEffect(collect == null) { if (collect == null) askCollect = false }
+    if (askCollect && collect != null) {
+        AlertDialog(
+            onDismissRequest = { askCollect = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        askCollect = false
+                        viewModel.collectBalance()
+                    },
+                    modifier = Modifier.testTag("bookingDetail.collect.confirm"),
+                ) { Text("Send the bill", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { askCollect = false }) { Text("Not yet") } },
+            title = { Text("$collect?") },
+            text = { data.collectAsk?.let { Text(it) } },
+        )
+    }
     LaunchedEffect(data == null, data?.participant != null) {
         if (data == null || data.participant != null) {
             rescheduleViewModel.dismiss()
@@ -235,7 +258,7 @@ fun BookingDetailScreen(
                     is BookingDetailUiState.Loaded -> {
                         val collecting by viewModel.collecting.collectAsStateWithLifecycle()
                         DetailContent(s.data, rsvp, viewModel::respond, viewModel::messageCustomer) {
-                            BookingMoneyCard(s.data, collecting, viewModel::collectBalance, onPayLink = { payLink = it })
+                            BookingMoneyCard(s.data, collecting, onCollect = { askCollect = true }, onPayLink = { payLink = it })
                         }
                     }
                 }

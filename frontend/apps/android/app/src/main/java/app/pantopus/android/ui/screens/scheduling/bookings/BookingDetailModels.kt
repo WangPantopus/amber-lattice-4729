@@ -84,6 +84,8 @@ data class BookingDetailData(
     val cancelText: String? = null,
     /** Set while this person may send the bill for what's left. */
     val collectText: String? = null,
+    /** Asked first, as the web does: "Priya Shah gets a bill to pay by card." */
+    val collectAsk: String? = null,
     /** Set instead while the guest, who has no account, can be sent a payment link. */
     val payLink: BookingPayLink? = null,
 ) {
@@ -218,6 +220,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         moneyText = moneyText(),
         cancelText = cancelText?.takeIf { it.isNotBlank() },
         collectText = collectText(),
+        collectAsk = collectAsk(),
         payLink = payLinkPrefill(),
     )
 }
@@ -253,6 +256,13 @@ private fun BookingDetailResponse.payLinkPrefill(): BookingPayLink? {
         guestName = booking.inviteeName,
         guestEmail = booking.inviteeEmail,
     )
+}
+
+/** Under "Collect $160.00?", as the web asks it. */
+private fun BookingDetailResponse.collectAsk(): String? {
+    if (collectText() == null) return null
+    val who = booking.inviteeName?.trim()?.takeIf { it.isNotEmpty() } ?: "The customer"
+    return "$who gets a bill to pay by card."
 }
 
 private fun BookingDetailResponse.collectText(): String? {
