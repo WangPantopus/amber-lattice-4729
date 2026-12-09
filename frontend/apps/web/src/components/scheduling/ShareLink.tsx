@@ -26,10 +26,14 @@ import { pillarTokens, type Pillar } from "./pillarTokens";
 
 /** A QR code of the link, `width` pixels of it; its size on the page is the canvas's own classes. */
 async function drawQR(canvas: HTMLCanvasElement, url: string, width: number) {
-  const { toCanvas } = await import("qrcode");
-  await toCanvas(canvas, url, { width, margin: 2, errorCorrectionLevel: "M" });
-  canvas.style.width = "";
-  canvas.style.height = "";
+  try {
+    const { toCanvas } = await import("qrcode");
+    await toCanvas(canvas, url, { width, margin: 2, errorCorrectionLevel: "M" });
+    canvas.style.width = "";
+    canvas.style.height = "";
+  } catch {
+    /* The code that draws it didn't load: the link is still there to copy. */
+  }
 }
 
 interface ShareLinkProps {

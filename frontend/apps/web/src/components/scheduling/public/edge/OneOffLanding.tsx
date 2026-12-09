@@ -126,8 +126,13 @@ export default function OneOffLanding({
         keepPayment(res.manageToken, res.clientSecret);
         setCreated({ manageToken: res.manageToken, clientSecret: res.clientSecret });
         setStep("checkout");
-      } else router.push(confirmedPath(res.manageToken));
+        setSubmitting(false);
+      } else {
+        // Booked, and the next page is on its way: the button stays off, or a second press would book again.
+        router.push(confirmedPath(res.manageToken));
+      }
     } catch (err) {
+      setSubmitting(false);
       const d = decodeError(err);
       const c = asSlotConflict(d);
       if (c) {
@@ -153,8 +158,6 @@ export default function OneOffLanding({
       setSubmitError(d.message);
       setEmailFull(d.kind === "error" && d.code === "TOO_MANY_BOOKINGS_FOR_EMAIL");
       setTryAgain(sendsAgain(err));
-    } finally {
-      setSubmitting(false);
     }
   };
 

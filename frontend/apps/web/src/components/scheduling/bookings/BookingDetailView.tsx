@@ -59,6 +59,9 @@ const LOCATION: Record<
   ask: { icon: HelpCircle, label: "Location to be decided" },
 };
 
+/** The number a tap dials: the first one written, without an extension or other words after it. None, and it isn't a link. */
+const dialable = (phone: string) => /\+?\(?\d[\d\s().-]*/.exec(phone)?.[0].replace(/[^\d+]/g, "") ?? null;
+
 export default function BookingDetailView({
   detail,
   pillar,
@@ -111,6 +114,7 @@ export default function BookingDetailView({
   }
   const { booking, eventType } = detail;
   const tk = pillarTokens(pillar);
+  const dial = booking.invitee_phone ? dialable(booking.invitee_phone) : null;
   const past = isPast(booking);
   const title = eventType?.name || "Booking";
   const contact = clsx(
@@ -197,11 +201,13 @@ export default function BookingDetailView({
                 {booking.invitee_email}
               </div>
             )}
-            {booking.invitee_phone && (
-              <a href={`tel:${booking.invitee_phone.replace(/[^\d+]/g, "")}`} data-testid="booking-phone" className={clsx("block w-fit max-w-full truncate py-0.5 text-xs font-semibold hover:underline", tk.text)}>
+            {booking.invitee_phone && (dial ? (
+              <a href={`tel:${dial}`} data-testid="booking-phone" className={clsx("block w-fit max-w-full truncate py-0.5 text-xs font-semibold hover:underline", tk.text)}>
                 {booking.invitee_phone}
               </a>
-            )}
+            ) : (
+              <div data-testid="booking-phone" className="truncate py-0.5 text-xs text-app-text-muted">{booking.invitee_phone}</div>
+            ))}
           </div>
           {onMessage ? (
             <button type="button" onClick={onMessage} aria-label={`Message ${inviteeDisplay(booking.invitee_name)}`} className={contact}>

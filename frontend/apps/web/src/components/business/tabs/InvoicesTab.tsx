@@ -188,9 +188,11 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
   useEffect(() => {
     if (!linkForBooking || !canManage || !linksAvailable || bookingApplied.current === linkForBooking) return;
     let live = true;
+    let read = false;
     api.scheduling.getBooking(linkForBooking, { ownerType: 'business', ownerId: businessId })
       .then((detail) => {
         if (!live) return;
+        read = true;
         const ask = detail.participant ? null : detail.pay_link;
         if (detail.participant || !ask) { toast.info("There's nothing to ask for on this booking now."); return; }
         chatReturn.current = bookingHref(businessId, linkForBooking);
@@ -201,7 +203,8 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
       })
       .catch((err: unknown) => { if (live) toast.error(apiError(err).message); })
       .finally(() => {
-        if (!live) return;
+        // A booking that couldn't be read stays in the address: loading the page again asks again.
+        if (!live || !read) return;
         bookingApplied.current = linkForBooking;
         // As from a conversation: Back from the booking later shows the list, not this form again.
         const here = new URL(window.location.href);

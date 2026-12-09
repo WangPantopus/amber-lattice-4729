@@ -7,7 +7,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CalendarClock,
@@ -38,7 +38,7 @@ import { authPageHref } from "@/lib/auth-utils";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import BookingSummaryCard from "./BookingSummaryCard";
-import { bankReturnUrl, checkPayment, keptPayment, type PaymentCheck } from "./bookingPayment";
+import { bankReturnUrl, checkPayment, dropPayment, keptPayment, type PaymentCheck } from "./bookingPayment";
 import { renewSignIn } from "./renewSignIn";
 import CheckoutPanel from "./CheckoutPanel";
 import { formatCents, formatSlotRange, payNowText, reviewCtaLabel } from "./confirmUtils";
@@ -215,6 +215,8 @@ export default function ConfirmedView({ token }: { token: string }) {
   const [secret, setSecret] = useState<string | null>(null);
   // Why the payment couldn't be had just now.
   const [payProblem, setPayProblem] = useState<string | null>(null);
+  // The card form on this page took a payment, and the booking hasn't been read since.
+  const justPaid = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -233,7 +235,7 @@ export default function ConfirmedView({ token }: { token: string }) {
           res = await publicBooking.getBookingByToken(token);
         }
         // Theirs to finish paying: the payment is the one the server answers now, since the one this tab kept can be an old one.
-        let payment = keptPayment(token);
+        let payment: string | null = null;
         let problem: string | null = null;
         if (found?.state === "unpaid" && webFeatureFlags.schedulingPaid) {
           if (await renewSignIn().catch(() => false)) res = await publicBooking.getBookingByToken(token);
@@ -247,16 +249,27 @@ export default function ConfirmedView({ token }: { token: string }) {
               problem = decodeError(err).message;
             }
             if (!payment) res = await publicBooking.getBookingByToken(token);
+          } else if (!res.money) {
+            // The server doesn't speak of this booking's money (a person's, a home's): the payment this tab kept is the way
+            // to pay. Where it does and has nothing to pay now, the time to pay ran out or it isn't this person's to pay.
+            payment = keptPayment(token);
           }
         }
+        // Paid, closed, or no longer waiting: the payment this tab kept has nothing left to do.
+        if (found?.state === "paid" || found?.state === "closed" || res.booking.status !== "pending") dropPayment(token);
         if (active) {
+          justPaid.current = false;
           setCheck(found);
           setSecret(payment);
           setPayProblem(problem);
           setView(res);
         }
       } catch (err) {
-        if (active) setError(decodeError(err).message);
+        if (active) {
+          setError(decodeError(err).message);
+          // Paid a moment ago and the booking couldn't be read: it isn't to be paid again, only looked at again.
+          if (justPaid.current) setCheck({ state: "unknown", message: "" });
+        }
       } finally {
         if (active) {
           setLoading(false);
@@ -334,6 +347,8 @@ export default function ConfirmedView({ token }: { token: string }) {
   const isPending = outcome === "requested";
   const isBooked = outcome === "booked";
   const canPay = outcome === "unpaid" && Boolean(secret && eventType) && webFeatureFlags.schedulingPaid;
+  // What this booking takes now is its own, from when it was made; the service's is read only where the server doesn't say.
+  const payNow = view.money?.pay_now_text || (eventType ? payNowText(eventType) : "");
   const pickAgain = page ? (eventType?.slug ? buildBookingEventPath(page.slug, eventType.slug) : buildBookingPagePath(page.slug)) : null;
   const title = {
     booked: "You're booked",
@@ -345,7 +360,7 @@ export default function ConfirmedView({ token }: { token: string }) {
   const words = {
     booked: confirmationMessage || "Your booking is confirmed.",
     requested: confirmationMessage || `${hostName} reviews each request before it's confirmed. We'll let you know the moment it's set.`,
-    unpaid: canPay && eventType ? `Pay ${payNowText(eventType)} to book this time.` : payProblem || "It wasn't paid for, so this time isn't yours yet.",
+    unpaid: canPay && eventType ? `Pay ${payNow} to book this time.` : payProblem || "It wasn't paid for, so this time isn't yours yet.",
     checking: check?.message || "This can take a moment.",
     closed: view.cancellation_payment?.message || "This time is no longer reserved.",
   }[outcome];
@@ -389,12 +404,13 @@ export default function ConfirmedView({ token }: { token: string }) {
         {canPay && secret && eventType && (
           <CheckoutPanel
             clientSecret={secret}
-            payLabel={reviewCtaLabel(eventType, true)}
+            payLabel={view.money?.pay_now_text ? `Pay ${payNow} & book` : reviewCtaLabel(eventType, true)}
             pillar={pillar}
             returnUrl={bankReturnUrl(token)}
             onPaid={async () => {
               const now = await checkPayment(token);
               if (now.state === "unpaid" || now.state === "unknown") throw new Error(now.message);
+              justPaid.current = true;
               setTries((n) => n + 1);
             }}
           />
@@ -405,7 +421,8 @@ export default function ConfirmedView({ token }: { token: string }) {
             {asking ? "Trying…" : "Try again"}
           </button>
         )}
-        {pickAgain && !payProblem && (outcome === "closed" || (outcome === "unpaid" && !canPay)) && (
+        {/* A booking let go while its payment was asked for is closed with a problem said: it still leads to another time. */}
+        {pickAgain && (outcome === "closed" || (outcome === "unpaid" && !canPay && !payProblem)) && (
           <Link href={pickAgain} className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14.5px] font-bold shadow-sm hover:opacity-95", tk.bg, tk.textOn)}>
             Pick a time again
           </Link>

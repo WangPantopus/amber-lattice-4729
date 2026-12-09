@@ -29,6 +29,7 @@ import {
 } from "@/components/scheduling";
 import { confirmedPath } from "@/components/scheduling/public/confirm/bookingPayment";
 import { webFeatureFlags } from "@/lib/featureFlags";
+import { safeHttpUrl } from "@/lib/safeHttpUrl";
 import { useBookingNews } from "@/components/scheduling/useBookingNews";
 import EmptyState from "@/components/ui/EmptyState";
 import ErrorState from "@/components/ui/ErrorState";
@@ -128,19 +129,26 @@ function BookAgainFooter({ slug }: { slug: string }) {
 
 // ─── Pay footer (balance-due attention rows) ───────────────────────────────────
 
-// The bill for what is left was sent: Pay opens it.
+// The bill for what is left was sent: Pay opens it. A bill sent as a payment link has no invoice to open: Pay opens the
+// link's own page.
 const billOf = (booking: Booking) =>
-  booking.money?.balance_state === "billed" ? booking.money.balance_invoice_id : null;
+  booking.money?.balance_state === "billed" ? booking.money.balance_invoice_id || safeHttpUrl(booking.money.pay_url) : null;
 
-function PayFooter({ bill, money }: { bill: string; money: BookingMoney }) {
+const PAY = "inline-flex h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700";
+
+function PayFooter({ money }: { money: BookingMoney }) {
+  const payUrl = money.balance_invoice_id ? null : safeHttpUrl(money.pay_url);
   return (
     <div className="flex items-center justify-end border-t border-app-border pt-2.5">
-      <Link
-        href={`/app/invoice/${encodeURIComponent(bill)}`}
-        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700"
-      >
-        Pay {money.balance_text}
-      </Link>
+      {payUrl ? (
+        <a href={payUrl} className={PAY}>
+          Pay {money.balance_text}
+        </a>
+      ) : (
+        <Link href={`/app/invoice/${encodeURIComponent(money.balance_invoice_id ?? "")}`} className={PAY}>
+          Pay {money.balance_text}
+        </Link>
+      )}
     </div>
   );
 }
@@ -235,7 +243,7 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
 
       {/* Pay footer for balance-due bookings (Needs attention group) */}
       {bill && booking.money && (
-        <PayFooter bill={bill} money={booking.money} />
+        <PayFooter money={booking.money} />
       )}
       {payNow && (
         <div className="flex items-center justify-end border-t border-app-border pt-2.5">
@@ -333,17 +341,21 @@ export default function MyBookingsList() {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  // The business changed one: the list stays while it is read again.
+  // The business changed one: the list stays while it is read again. With no list on screen it loads as usual.
   const quietly = useRef(false);
+  // Whose list was last read: a quiet read is only ever of the same one.
+  const lastRead = useRef("");
   useBookingNews(() => {
-    quietly.current = true;
+    quietly.current = bookings !== null;
     setReloadKey((k) => k + 1);
   });
 
   useEffect(() => {
     let cancelled = false;
-    const quiet = quietly.current;
+    const list = `${owner.ownerType}:${owner.ownerId ?? ""}:${owner.homeId ?? ""}`;
+    const quiet = quietly.current && lastRead.current === list;
     quietly.current = false;
+    lastRead.current = list;
     if (!quiet) {
       setBookings(null);
       setError(null);
