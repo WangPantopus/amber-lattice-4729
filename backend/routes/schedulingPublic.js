@@ -430,6 +430,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       return refuse({ statusCode: 409, code: 'LINK_USED', message: 'This single-use link has already been used.' });
     }
   }
+  let booked = false;
   try {
     const result = await bookingService.bookOnce({
       eventType,
@@ -442,11 +443,14 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       actorUserId: inviteeUserId,
       address,
     }, req.user);
+    booked = !result.again;
     // They had this booking before they opened the link: it is still good for another.
     if (result.again && tok.single_use) await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id);
     await answer(result);
   } catch (err) {
-    if (tok.single_use) await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id); // release on failure
+    // Released when nothing was booked with it. Once something was, it stays used, whatever failed in answering.
+    if (tok.single_use && !booked) await supabaseAdmin.from('BookingToken').update({ consumed_at: null }).eq('id', tok.id);
+    if (booked) throw err; // it was made: never "Could not create the booking."
     if (err.statusCode) return refuse(err);
     logger.error('[schedulingPublic] one-off booking failed', { error: err.message });
     return res.status(500).json({ error: 'INTERNAL', message: 'Could not create the booking.' });

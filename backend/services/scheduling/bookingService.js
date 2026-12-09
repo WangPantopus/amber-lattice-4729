@@ -289,17 +289,20 @@ async function assertMayBookFor(eventType, email, actorId) {
 
 /**
  * Whose account a booking the business makes by hand is for: that of an earlier booking of its own which it is booking
- * again, and only while the email is the one that had. An email by itself never finds an account, which would tell a
- * business who is on Pantopus.
+ * again, and only while the email is the one that had. One that had no email (a visit from a quote) goes by its name:
+ * with another name, or none, it is booked for somebody else. An email by itself never finds an account, which would
+ * tell a business who is on Pantopus.
  * @returns {Promise<string|null>} null for someone with no account, or not known to have one
  */
-async function accountToRebook(eventType, { fromBookingId, email, actorId }) {
+async function accountToRebook(eventType, { fromBookingId, email, name, actorId }) {
   if (!fromBookingId || eventType.owner_type !== 'business' || !schedulingOn()) return null;
-  const { data: earlier, error } = await supabaseAdmin.from('Booking').select('invitee_user_id, invitee_email')
+  const { data: earlier, error } = await supabaseAdmin.from('Booking').select('invitee_user_id, invitee_email, invitee_name')
     .eq('id', fromBookingId).eq('owner_type', 'business').eq('owner_id', eventType.owner_id).maybeSingle();
   if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
   if (!earlier) throw new BookingError("The booking you're booking again isn't this business's.", 404, 'BOOKING_NOT_FOUND');
   if (normalizeEmail(earlier.invitee_email) !== normalizeEmail(email)) return null;
+  const words = (text) => String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!normalizeEmail(email) && (!words(name) || words(name) !== words(earlier.invitee_name))) return null;
   await assertNoBlock(eventType, earlier.invitee_user_id, "You can't book this person.", actorId);
   return earlier.invitee_user_id;
 }
@@ -700,6 +703,11 @@ async function alreadyBooked(eventType, startMs, user, details = null) {
       const pay = await payingFor(booking);
       if (pay.closed) return null; // booked afresh
       ({ booking, clientSecret = null } = pay);
+      // Its time to pay is over, as finishPaying has it: it is let go, and they book afresh if the time is still open.
+      if (clientSecret && Date.now() >= bookingMoney.payUntilMs(booking)) {
+        await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; }); // paid, or let go, this moment
+        return null;
+      }
       if (clientSecret && details) booking = await withDetails(booking, eventType, details());
     } catch (err) {
       if (err instanceof BookingError || err.statusCode === 422) throw err;

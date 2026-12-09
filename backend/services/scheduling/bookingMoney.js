@@ -328,6 +328,9 @@ async function payLinkBill({ businessId, bookingId }) {
 
 // ── Cancelling ───────────────────────────────────────────────
 
+// A cancelled booking whose paid bill stands, and whose business was told so (a BookingReminderLog kind).
+const BILL_STANDS = 'bill_stands';
+
 /** The business cancelled it; otherwise its customer did. */
 const businessCancelled = (booking) => Boolean(booking.cancelled_by) && booking.cancelled_by !== booking.invitee_user_id;
 
@@ -488,6 +491,8 @@ async function settleBillOnCancel(booking, { patient = true } = {}) {
         body: `It was too late to cancel free. Whether the ${money(left)} bill goes back is up to you: refund it from Money, or keep it.`,
         link,
       });
+      // Nothing more is done about it here: sweepCancelledBills doesn't read it again.
+      await supabaseAdmin.from('BookingReminderLog').insert({ booking_id: booking.id, kind: BILL_STANDS });
       return;
     }
     try {
@@ -529,7 +534,12 @@ async function sweepCancelledBills({ olderThanMs = 5 * 60 * 1000, sinceMs = 24 *
     logger.warn('[bookingMoney] cancelled bills unread', { error: error.message });
     return;
   }
-  for (const booking of data || []) await settleBillOnCancel(booking, { patient: false });
+  // A paid bill that stands was put to the business once (settleBillOnCancel); unread, they are all settled again.
+  const paid = (data || []).filter((booking) => booking.bill?.status === 'paid').map((booking) => booking.id);
+  const { data: told } = paid.length
+    ? await supabaseAdmin.from('BookingReminderLog').select('booking_id').eq('kind', BILL_STANDS).in('booking_id', paid) : { data: [] };
+  const stands = new Set((told || []).map((log) => log.booking_id));
+  for (const booking of data || []) if (!stands.has(booking.id)) await settleBillOnCancel(booking, { patient: false });
 }
 
 /** A notice to whoever handles the business's money (finance.manage), once for each booking and kind. */
