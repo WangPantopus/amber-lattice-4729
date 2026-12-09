@@ -30,9 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.components.SupportLinkedText
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -61,6 +63,7 @@ fun CancelRefundSheet(
     onConfirm: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetryRefund: () -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -82,6 +85,10 @@ fun CancelRefundSheet(
                     body = state.moneyNote ?: cancelledOutcomeBody(state),
                     showRefundRow = state.refundOutcomeIssued,
                     onDone = onDone,
+                    supportUrl = state.supportUrl,
+                    retry =
+                        RefundRetry(busy = state.submitting, error = state.errorMessage, onRetry = onRetryRefund)
+                            .takeIf { state.canRetryRefund },
                 )
             else ->
                 CancelForm(
@@ -473,12 +480,17 @@ private fun ToggleTrack(
  * title + outcome copy, an optional "Refunded to card" row, and a ghost Done.
  * Mirrors iOS terminalScaffold.
  */
+/** "Try again" under a refund still on its way, as the web and iPhone have it (decisions 10 and 11, Dec 8). */
+private class RefundRetry(val busy: Boolean, val error: String?, val onRetry: () -> Unit)
+
 @Composable
 private fun CancelTerminal(
     title: String,
     body: String,
     showRefundRow: Boolean,
     onDone: () -> Unit,
+    supportUrl: String? = null,
+    retry: RefundRetry? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(Spacing.s6),
@@ -510,11 +522,13 @@ private fun CancelTerminal(
                 fontWeight = FontWeight.Bold,
                 color = PantopusColors.appText,
             )
-            Text(
+            SupportLinkedText(
                 text = body,
-                fontSize = 12.5.sp,
+                supportUrl = supportUrl,
+                style = TextStyle(fontSize = 12.5.sp),
                 color = PantopusColors.appTextSecondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.testTag("cancelOutcome"),
             )
         }
         if (showRefundRow) {
@@ -534,6 +548,15 @@ private fun CancelTerminal(
                     valueColor = PantopusColors.success,
                 )
             }
+        }
+        retry?.let {
+            it.error?.let { message -> CancelInlineError(message) }
+            PillarOutlineButton(
+                label = "Try again",
+                leadingIcon = PantopusIcon.RefreshCw,
+                onClick = { if (!it.busy) it.onRetry() },
+                modifier = Modifier.testTag("cancelRetryRefund"),
+            )
         }
         PillarOutlineButton(
             label = "Done",

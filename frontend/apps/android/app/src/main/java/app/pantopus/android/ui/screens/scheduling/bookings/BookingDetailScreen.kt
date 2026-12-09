@@ -365,6 +365,7 @@ fun BookingDetailScreen(
             onToggleRestoreCredit = cancelViewModel::toggleRestoreCredit,
             onConfirm = cancelViewModel::confirm,
             onDone = cancelViewModel::done,
+            onRetryRefund = cancelViewModel::retryRefund,
         )
     }
 }
