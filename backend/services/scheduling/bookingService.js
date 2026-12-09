@@ -308,11 +308,26 @@ async function accountToRebook(eventType, { fromBookingId, email, name, actorId 
   return earlier.invitee_user_id;
 }
 
-/** A manage link's row. It expires a generous window after the booking, so a leaked one can't manage it indefinitely (covers reasonable reschedules). */
+// How long after its visit starts a booking's manage link works: long enough for receipts, a late bill and a dispute.
+const MANAGE_LINK_DAYS = 90;
+
+/** When a booking's manage links stop working: 90 days after its start, wherever it was moved. Opening one never extends it. */
+const manageLinkUntilMs = (booking) => Date.parse(booking.start_at) + MANAGE_LINK_DAYS * DAY_MS;
+
+/** A manage link's row. Its expiry is the visit's, as manageLinkUntilMs says; the check reads the booking's own start. */
 const manageTokenRow = (bookingId, hash, startMs) => ({
   booking_id: bookingId, token_hash: hash, kind: 'manage', single_use: false,
-  expires_at: new Date(Math.max(startMs, Date.now()) + 90 * DAY_MS).toISOString(),
+  expires_at: new Date(startMs + MANAGE_LINK_DAYS * DAY_MS).toISOString(),
 });
+
+/**
+ * The key a signed-in customer's manage link is made with: BOOKING_MANAGE_TOKEN_SECRET once it is set, the service key
+ * until then. A link is checked by its stored hash, never by its key, so a link made under any earlier key keeps working
+ * until its booking's 90 days are up: changing the key never breaks one.
+ */
+function manageLinkKey() {
+  return String(process.env.BOOKING_MANAGE_TOKEN_SECRET || '').trim() || process.env.SUPABASE_SERVICE_ROLE_KEY;
+}
 
 /** Is this booking the signed-in person's own: booked by their account, or by nobody's with their confirmed email. */
 async function isTheirs(booking, user) {
@@ -338,8 +353,9 @@ async function confirmedEmailOf(user) {
 
 /**
  * The manage link of someone's own booking, for opening it on any device they sign in on: a customer with an account is
- * never emailed one. Worked out from the booking, the person and the server's own key (as holidayCards.cardLinkToken is),
- * so asking again answers the same link and keeps one row; only its hash is stored.
+ * never emailed one. Worked out from the booking, the person and the server's own key (manageLinkKey, as
+ * holidayCards.cardLinkToken is), so asking again answers the same link and keeps one row; only its hash is stored. A
+ * booking past its 90 days answers one too: its customer, signed in, can still read it (never change it).
  * @param {{ id: string, email?: string, emailConfirmed?: boolean|null }} user  the signed-in person (req.user)
  * @returns {Promise<string|null>} null when there is no such booking, or it isn't theirs
  */
@@ -347,7 +363,7 @@ async function manageTokenFor(bookingId, user) {
   const { data: booking, error } = await supabaseAdmin.from('Booking').select('id, start_at, invitee_user_id, invitee_email').eq('id', bookingId).maybeSingle();
   if (error && error.code !== '22P02') throw error;
   if (!booking || !(await isTheirs(booking, user))) return null;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = manageLinkKey();
   if (!key) throw new Error('No key to make a manage link with');
   const token = crypto.createHmac('sha256', key).update(`pantopus:booking-manage:v1:${booking.id}:${user.id}`).digest('hex');
   const { error: saveError } = await supabaseAdmin.from('BookingToken')
@@ -1424,6 +1440,8 @@ module.exports = {
   onCompleted,
   reassignBooking,
   manageTokenFor,
+  manageLinkUntilMs,
+  isTheirs,
   confirmedEmailOf,
   bookOnce,
   alreadyBooked,

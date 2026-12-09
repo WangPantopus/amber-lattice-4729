@@ -516,7 +516,12 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
 
 // ---------- token-based manage endpoints ----------
 
-async function loadByManageToken(rawToken) {
+/**
+ * The booking a manage link opens. A link works until 90 days after its booking starts (bookingService.manageLinkUntilMs),
+ * read from the booking itself, so moving a visit moves that day and opening a link never extends it. Past that the
+ * link is `closed`: null unless the caller only reads (`closedOk`), and then only for the booking's own customer.
+ */
+async function loadByManageToken(rawToken, { closedOk = false } = {}) {
   const tokenHash = hashToken(rawToken);
   const { data: tok } = await supabaseAdmin
     .from('BookingToken')
@@ -525,9 +530,20 @@ async function loadByManageToken(rawToken) {
     .eq('kind', 'manage')
     .maybeSingle();
   if (!tok || !tok.booking_id) return null;
-  if (tok.expires_at && new Date(tok.expires_at) < new Date()) return null;
   const ctx = await bookingService.getBookingContext(tok.booking_id);
-  return ctx ? { token: tok, ...ctx } : null;
+  if (!ctx) return null;
+  const closed = Date.now() >= bookingService.manageLinkUntilMs(ctx.booking);
+  if (closed && !closedOk) return null;
+  return { token: tok, ...ctx, closed };
+}
+
+/** Whether a closed link may still be read: by the customer who booked it, signed in. A check that fails says no. */
+async function mayReadClosed(booking, user) {
+  if (!user?.id) return false;
+  return bookingService.isTheirs(booking, user).catch((err) => {
+    logger.warn('[schedulingPublic] closed booking link unchecked', { bookingId: booking.id, error: err.message });
+    return false;
+  });
 }
 
 /**
@@ -552,11 +568,20 @@ async function ownMoney(booking, viewerId) {
   return money;
 }
 
-// Anyone with the link opens this; the customer's own address is only for them, signed in.
+/** A closed link's money: what was paid and given back, with no way to pay from it. */
+const readOnlyMoney = (money) => (money ? { ...money, pay_now_text: null } : money);
+
+/** A closed link's actions: it is read, never changed. */
+const readOnlyActions = ({ refund_estimate_cents: _estimate, cancel_text: _text, ...state }) => ({ ...state, can_cancel: false, can_reschedule: false });
+
+// Anyone with the link opens this; the customer's own address is only for them, signed in. Past its 90 days only that
+// customer opens it, to read (`read_only`).
 router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (req, res) => {
-  const ctx = await loadByManageToken(req.params.token);
-  if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
-  const { eventType, page } = ctx;
+  const ctx = await loadByManageToken(req.params.token, { closedOk: true });
+  if (!ctx || (ctx.closed && !(await mayReadClosed(ctx.booking, req.user)))) {
+    return res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
+  }
+  const { eventType, page, closed } = ctx;
   const booking = withoutAddress(ctx.booking, req.user?.id);
 
   // Payment summary (for the confirmed-paid receipt + refund estimate), if any.
@@ -586,11 +611,12 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       cancel_reason: booking.cancel_reason,
       policy_snapshot: booking.policy_snapshot || null,
     },
-    actions: await bookingActionState(booking, eventType, taken),
+    actions: closed ? readOnlyActions(await bookingActionState(booking, eventType, taken)) : await bookingActionState(booking, eventType, taken),
+    read_only: closed,
     cancellation_payment: (await cancelOutcome(booking)).answer,
     payment,
     ...(booking.owner_type === 'business' && schedulingOn() ? {
-      money: await ownMoney(booking, req.user?.id),
+      money: closed ? readOnlyMoney(await ownMoney(booking, req.user?.id)) : await ownMoney(booking, req.user?.id),
       where_text: await whereTextFor(booking, eventType, req.user?.id),
       business: await businessToMessage(booking, req.user?.id),
     } : {}),
