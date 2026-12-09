@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
+  AlertCircle,
   ChevronDown,
   CircleSlash,
   HelpCircle,
@@ -17,6 +18,7 @@ import {
   MessageCircle,
   Phone,
   Receipt,
+  RotateCw,
   User,
   UserRound,
   UserX,
@@ -47,6 +49,8 @@ import {
 } from "./format";
 import { isPast } from "./bookingActions";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
+import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
+import { isUnsettled } from "./CancelRefundSheet";
 
 const LOCATION: Record<
   EventTypeLocationMode,
@@ -71,6 +75,8 @@ export default function BookingDetailView({
   savingResponse = false,
   responseError,
   onMessage,
+  onRetryRefund,
+  retryingRefund = false,
 }: {
   detail: BookingDetail;
   pillar: Pillar;
@@ -81,6 +87,9 @@ export default function BookingDetailView({
   responseError?: string | null;
   /** A business's chat with its customer; a guest is emailed instead. */
   onMessage?: (() => void) | null;
+  /** Asks again for what a cancelled booking's customer paid to go back (the cancel, sent once more). */
+  onRetryRefund?: (() => void) | null;
+  retryingRefund?: boolean;
 }) {
   if (detail.participant) {
     const { booking, eventType, participant } = detail;
@@ -154,6 +163,30 @@ export default function BookingDetailView({
             ? `Cancelled by ${booking.invitee_name || "the customer"}`
             : "Cancelled"}
           {booking.cancel_reason ? ` · ${booking.cancel_reason}` : ""}
+        </Banner>
+      )}
+      {/* What the customer paid hasn't gone back, or couldn't be checked: the server's sentence for the business, as the
+          cancel sheet said it, with Try again while the refund is still being sent. */}
+      {detail.cancellation_payment && isUnsettled(detail.cancellation_payment) && detail.cancellation_payment.business_message && (
+        <Banner
+          tone={detail.cancellation_payment.status === "needs_review" ? "error" : "warning"}
+          icon={AlertCircle}
+          action={onRetryRefund && detail.cancellation_payment.can_retry ? (
+            <button
+              type="button"
+              onClick={onRetryRefund}
+              disabled={retryingRefund}
+              data-testid="booking-refund-retry"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-current px-2 py-1 text-xs font-bold disabled:opacity-60"
+            >
+              <RotateCw className="h-3.5 w-3.5" aria-hidden />
+              {retryingRefund ? "Trying" : "Try again"}
+            </button>
+          ) : null}
+        >
+          <span data-testid="booking-refund-text">
+            <SupportLinkedText text={detail.cancellation_payment.business_message} url={detail.cancellation_payment.support_url} />
+          </span>
         </Banner>
       )}
       {/* Dedicated Refund card for cancelled bookings (design Frame 4) */}

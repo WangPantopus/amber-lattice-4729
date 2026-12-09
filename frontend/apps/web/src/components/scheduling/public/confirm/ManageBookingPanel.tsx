@@ -50,6 +50,7 @@ import {
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
+import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { confirmedPath } from "./bookingPayment";
@@ -412,8 +413,9 @@ export default function ManageBookingPanel({ token }: { token: string }) {
                 {status === "declined" ? "This booking was declined" : "This booking was cancelled"}
               </p>
               <p className="mt-0.5 text-[11px] leading-[15px] text-app-error">
-                {view.cancellation_payment?.message ||
-                  "This time is no longer reserved."}
+                {view.cancellation_payment?.message
+                  ? <SupportLinkedText text={view.cancellation_payment.message} url={view.cancellation_payment.support_url} />
+                  : "This time is no longer reserved."}
               </p>
               {view.cancellation_payment &&
                 !["succeeded", "not_required"].includes(

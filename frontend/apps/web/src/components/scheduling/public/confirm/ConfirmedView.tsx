@@ -32,6 +32,7 @@ import {
   pillarForOwner,
   pillarTokens,
 } from "@/components/scheduling";
+import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import { getPaymentStatusLabel } from "@/components/payments/PaymentStatusBadge";
 import { authPageHref } from "@/lib/auth-utils";
@@ -362,7 +363,9 @@ export default function ConfirmedView({ token }: { token: string }) {
     requested: confirmationMessage || `${hostName} reviews each request before it's confirmed. We'll let you know the moment it's set.`,
     unpaid: canPay && eventType ? `Pay ${payNow} to book this time.` : payProblem || "It wasn't paid for, so this time isn't yours yet.",
     checking: check?.message || "This can take a moment.",
-    closed: view.cancellation_payment?.message || "This time is no longer reserved.",
+    closed: view.cancellation_payment?.message
+      ? <SupportLinkedText text={view.cancellation_payment.message} url={view.cancellation_payment.support_url} />
+      : "This time is no longer reserved.",
   }[outcome];
   const hasPayment = Boolean(payment && payment.amount_total > 0);
   const managePath = buildBookingManagePath(token);
