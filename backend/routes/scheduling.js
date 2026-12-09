@@ -1350,9 +1350,10 @@ const unpaidDeposit = (invoice) => invoice.quote_part === 'deposit' && !invoice.
 // A counter payment or a person's Pay that the payer started and left is nobody's invoice either, as on the Money
 // screens (NOT_AN_UNPAID_COUNTER_ROW).
 const unpaidCounterRow = (invoice) => ['counter_qr', 'person_pay'].includes(invoice.way_in) && !invoice.paid_at;
-// A read that failed is an error, never "no invoices" or "no such invoice". An id that is no id is no invoice.
+// A read that failed is an error, never "no invoices" or "no such invoice". An id that is no id (the database's 22P02)
+// is no invoice.
 const invoiceReadFailed = (error) => Object.assign(new Error(error.message || 'Invoice read failed'), { statusCode: 503, status: 503 });
-const INVOICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const notAnId = (error) => error?.code === '22P02';
 router.get('/invoices', withOwner('finance.view'), asyncHandler(async (req, res) => {
   if (req.scheduling.ownerType !== 'business') return res.json({ invoices: [] });
   // A check at a plan (Plans for the holidays B5) is on the plan's guest list, never an invoice here. It and the
@@ -1363,9 +1364,8 @@ router.get('/invoices', withOwner('finance.view'), asyncHandler(async (req, res)
   res.json({ invoices: (data || []).filter((invoice) => !invoice.plan_post_id && !unpaidDeposit(invoice)).map(invoiceRow) });
 }));
 router.get('/invoices/:id', withOwner('finance.view'), asyncHandler(async (req, res) => {
-  if (!INVOICE_ID.test(req.params.id)) return res.status(404).json({ error: 'NOT_FOUND' });
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
-  if (error) throw invoiceReadFailed(error);
+  if (error && !notAnId(error)) throw invoiceReadFailed(error);
   if (!data || data.business_user_id !== req.scheduling.ownerId || data.plan_post_id || unpaidDeposit(data) || unpaidCounterRow(data)) {
     return res.status(404).json({ error: 'NOT_FOUND' });
   }
@@ -1384,9 +1384,8 @@ function whyNotSendable(invoice) {
   return ['sent', 'viewed', 'overdue'].includes(invoice.status) ? null : "This invoice can't be sent.";
 }
 router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('finance.manage'), asyncHandler(async (req, res) => {
-  if (!INVOICE_ID.test(req.params.id)) return res.status(404).json({ error: 'NOT_FOUND' });
   const { data: inv, error: readError } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
-  if (readError) throw invoiceReadFailed(readError);
+  if (readError && !notAnId(readError)) throw invoiceReadFailed(readError);
   // A check at a plan (B5) is never sent as an invoice (it would deliver a bill to Mail).
   if (!inv || inv.business_user_id !== req.scheduling.ownerId || inv.plan_post_id || unpaidDeposit(inv)) return res.status(404).json({ error: 'NOT_FOUND' });
   const why = whyNotSendable(inv);
