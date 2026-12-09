@@ -221,18 +221,23 @@ export default function BookingDetailView({
         </div>
       </SectionCard>
 
-      {/* Assigned member (business/home, when assigned) */}
-      {pillar !== "personal" && booking.host_user_id && (
+      {/* Assigned member (business/home, when assigned). The booking names them itself for someone who can change it
+          (null: it's with nobody on the team); anyone else reads the team as before. */}
+      {pillar !== "personal" && booking.host_user_id && (detail.assigned_member === undefined || detail.assigned_member) && (
         <SectionCard
           overline="Assigned member"
           icon={UserRound}
           accentClass={tk.text}
         >
-          <AssignedMember
-            businessId={booking.owner_type === "business" ? booking.owner_id : null}
-            userId={booking.host_user_id}
-            accentClass={tk.text}
-          />
+          {detail.assigned_member ? (
+            <InfoRow icon={UserRound} value={detail.assigned_member.name || "Team member"} label="Assigned" accentClass={tk.text} />
+          ) : (
+            <AssignedMember
+              businessId={booking.owner_type === "business" ? booking.owner_id : null}
+              userId={booking.host_user_id}
+              accentClass={tk.text}
+            />
+          )}
         </SectionCard>
       )}
 

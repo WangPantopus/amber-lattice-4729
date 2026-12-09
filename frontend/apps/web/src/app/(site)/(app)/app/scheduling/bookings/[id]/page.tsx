@@ -620,6 +620,8 @@ export default function BookingDetailPage() {
             owner={owner}
             pillar={pillar}
             onDone={refetch}
+            assigned={detail.assigned_member}
+            candidates={detail.reassign_candidates}
           />
           <CancelRefundSheet
             open={sheet === "cancel"}
