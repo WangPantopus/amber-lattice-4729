@@ -11,7 +11,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { hasPermission, canReplyInInbox } = require('../utils/businessPermissions');
+const { hasPermission, canReplyInInbox, inboxRepliers } = require('../utils/businessPermissions');
 const { unpublishedBusinessIds } = require('../utils/visibilityPolicy');
 
 // A draft or closed business isn't public, so no chat names or reaches it (POST /direct). Nor does it start a
@@ -78,14 +78,14 @@ async function onBusinessSide(businessUserId, actorUserId) {
   if (!businessUserId || !actorUserId) return false;
   if (String(businessUserId) === String(actorUserId)) return true;
   if (!(await isBusinessAccount(businessUserId))) return false;
-  if (await hasPermission(businessUserId, actorUserId, 'gigs.manage', { throwOnError: true })) return true;
-  if (await hasPermission(businessUserId, actorUserId, 'gigs.post', { throwOnError: true })) return true;
-  return canReplyInInbox(businessUserId, actorUserId);
+  // One round of reads for both rules.
+  return canReplyInInbox(businessUserId, actorUserId, { orRunsTasks: true });
 }
 
-// The owner and staff who may answer for each of these businesses (active team members passing canReplyAsBusiness), as
-// [{ businessUserId, userId }]. `include` skips team members before their permission check. Throws when the team
-// can't be read.
+// The owner and staff who may answer for each of these businesses (active team members passing the rule
+// canReplyAsBusiness asks), as [{ businessUserId, userId }]. `include` skips team members before their permission
+// check. Every message to or from a business asks this, so it is a fixed number of reads however large the team:
+// the team, which of the ids are businesses, and the permissions (inboxRepliers). Throws when one can't be read.
 async function businessStaff(businessUserIds, { include = () => true } = {}) {
   if (!Array.isArray(businessUserIds) || businessUserIds.length === 0) return [];
   const team = [];
@@ -94,7 +94,7 @@ async function businessStaff(businessUserIds, { include = () => true } = {}) {
     let after;
     for (;;) {
       let query = supabaseAdmin.from('BusinessTeam')
-        .select('business_user_id, user_id').in('business_user_id', ids.slice(offset, offset + 100))
+        .select('business_user_id, user_id, role_base').in('business_user_id', ids.slice(offset, offset + 100))
         .eq('is_active', true).order('business_user_id').order('user_id').limit(500);
       if (after) query = query.or(`business_user_id.gt.${after.business_user_id},and(business_user_id.eq.${after.business_user_id},user_id.gt.${after.user_id})`);
       const { data, error } = await query;
@@ -104,15 +104,18 @@ async function businessStaff(businessUserIds, { include = () => true } = {}) {
       after = data.at(-1);
     }
   }
-  const staff = [];
-  for (const row of team) {
-    const userId = String(row.user_id);
-    if (!include(userId)) continue;
-    if (await canReplyAsBusiness(row.business_user_id, userId)) {
-      staff.push({ businessUserId: String(row.business_user_id), userId });
-    }
+  const asked = team.filter((row) => include(String(row.user_id)));
+  if (asked.length === 0) return [];
+  // Only a business has people who answer for it.
+  const businesses = new Set();
+  const teamIds = [...new Set(asked.map((row) => String(row.business_user_id)))];
+  for (let offset = 0; offset < teamIds.length; offset += 100) {
+    const { data, error } = await supabaseAdmin.from('User').select('id, account_type').in('id', teamIds.slice(offset, offset + 100));
+    if (error || !Array.isArray(data)) throw chatAccessUnavailable();
+    for (const user of data) if (user.account_type === 'business') businesses.add(String(user.id));
   }
-  return staff;
+  const repliers = await inboxRepliers(asked.filter((row) => businesses.has(String(row.business_user_id))));
+  return repliers.map((row) => ({ businessUserId: String(row.business_user_id), userId: String(row.user_id) }));
 }
 
 // The business's own active membership of the room, when the actor may act for that business; otherwise null.

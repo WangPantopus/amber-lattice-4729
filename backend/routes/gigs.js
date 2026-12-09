@@ -7962,6 +7962,12 @@ router.get('/:gigId/chat-room', verifyToken, async (req, res) => {
     const viaBusiness = ownerAccess.viaBusiness || (answersForOwner && String(gig.user_id) !== String(userId));
     const isAcceptedWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
 
+    // Someone who runs the business's tasks but whose inbox the owner took away: the chat is the business's, and every
+    // chat route refuses them, so it isn't opened for them here either (not as the business, and never as themselves).
+    if (ownerAccess.viaBusiness && !answersForOwner && !isAcceptedWorker) {
+      return res.status(403).json({ error: "You don't have access to this business's conversations.", code: 'INBOX_ACCESS_REQUIRED' });
+    }
+
     // Check if user has a bid on this gig
     const { data: userBid } = await supabaseAdmin
       .from('GigBid')
