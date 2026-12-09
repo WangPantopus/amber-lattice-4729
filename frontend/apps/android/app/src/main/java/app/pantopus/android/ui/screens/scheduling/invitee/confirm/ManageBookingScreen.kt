@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -128,6 +130,7 @@ fun ManageBookingScreen(
                         onBookAgain = { s.data.pageSlug?.let(onBookAgain) },
                         onPay = rememberOpenBill(onNavigate),
                         finishPaying = { FinishPaying(manageToken, payNowText = it, onChanged = viewModel::refresh) },
+                        quoteJob = { job -> QuoteJobBlock(job, viewModel) },
                     )
             }
         }
@@ -192,6 +195,8 @@ fun ManageBookingContent(
     onPay: (bill: String) -> Unit = {},
     /** The button that pays for a booking left unpaid. */
     finishPaying: @Composable (payNowText: String) -> Unit = {},
+    /** A dropped quote visit's job: its line, and Cancel job while it's there. */
+    quoteJob: @Composable (ManageQuoteJob) -> Unit = {},
 ) {
     val pillar = pillarForOwner(data.ownerType)
     val dimmed = data.status == ManageStatus.Past || data.status == ManageStatus.Cancelled
@@ -222,6 +227,7 @@ fun ManageBookingContent(
                     onBookAgain = onBookAgain,
                 )
                 data.cancelReason?.let { Text(text = "Reason: $it", style = PantopusTextStyle.small, color = PantopusColors.appText) }
+                data.quoteJob?.let { quoteJob(it) }
             }
             ManageStatus.Past ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
@@ -301,6 +307,48 @@ fun ManageBookingContent(
                 onContactHost = onBookAgain,
             )
         }
+    }
+}
+
+/**
+ * A quote's visit that was dropped (Wave C follow-up 1): what the job's card says of it, and, while it's there, the founder's
+ * "Cancel job & get refund", asking first with what comes back.
+ */
+@Composable
+private fun QuoteJobBlock(
+    job: ManageQuoteJob,
+    viewModel: ManageBookingViewModel,
+) {
+    val cancel by viewModel.jobCancel.collectAsStateWithLifecycle()
+    job.visitText?.let {
+        Text(
+            text = it,
+            style = PantopusTextStyle.body,
+            color = PantopusColors.appText,
+            modifier = Modifier.testTag("manageBooking.quoteJob"),
+        )
+    }
+    job.cancelWords?.let { words ->
+        PrimaryButton(
+            title = words,
+            onClick = viewModel::askCancelJob,
+            isLoading = cancel.busy,
+            modifier = Modifier.testTag("manageBooking.cancelJob"),
+        )
+    }
+    cancel.error?.let { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.error) }
+    if (cancel.asking) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissCancelJob,
+            title = { Text("Cancel this job?") },
+            text = job.gives?.let { gives -> { Text(gives) } },
+            confirmButton = {
+                TextButton(onClick = viewModel::cancelJob, modifier = Modifier.testTag("manageBooking.cancelJobConfirm")) {
+                    Text(job.cancelWords ?: "Cancel the job")
+                }
+            },
+            dismissButton = { TextButton(onClick = viewModel::dismissCancelJob) { Text("Keep it") } },
+        )
     }
 }
 

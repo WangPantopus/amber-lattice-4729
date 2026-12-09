@@ -193,6 +193,22 @@ data class ManageBookingResponse(
     @Json(name = "cancellation_payment") val cancellationPayment: CancellationPaymentDto? = null,
     /** Only for the account that booked. */
     val business: BookedBusinessDto? = null,
+    /** A quote's visit, for its customer: the job it belongs to (Wave C follow-up 1). Null on any other booking. */
+    @Json(name = "quote_job") val quoteJob: QuoteJobDto? = null,
+)
+
+/** The job a quote's visit belongs to: what its card says of the visit, and the customer's Cancel job while it's there. */
+@JsonClass(generateAdapter = true)
+data class QuoteJobDto(
+    @Json(name = "quote_id") val quoteId: String? = null,
+    @Json(name = "room_id") val roomId: String? = null,
+    @Json(name = "visit_text") val visitText: String? = null,
+    @Json(name = "refund_deadline") val refundDeadline: String? = null,
+    @Json(name = "cancel_job") val cancelJob: Boolean? = null,
+    /** "Cancel job & get refund" with a deposit held. */
+    @Json(name = "cancel_job_text") val cancelJobText: String? = null,
+    /** "You get $96.00 back." */
+    @Json(name = "cancel_text") val cancelText: String? = null,
 )
 
 /** `POST /api/public/booking/:token/{reschedule,cancel,accept,decline}` — `{ booking: … }`. */
