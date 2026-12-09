@@ -91,6 +91,9 @@ final class InviteeConfirmedViewModel {
     var stage: Stage {
         if isOff { return .off }
         guard isPending else { return .booked }
+        // One the host says yes to is asked for only once its card is held: while the server still offers to pay it,
+        // nobody has been asked.
+        if response?.money?.payNowText != nil { return .paying }
         return response?.asksApproval != true && response?.money != nil ? .paying : .requested
     }
 

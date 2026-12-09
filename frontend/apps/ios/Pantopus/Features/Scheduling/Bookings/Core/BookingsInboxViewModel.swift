@@ -57,8 +57,9 @@ final class BookingsInboxViewModel {
         owner.businessIdValue == nil || mayManage
     }
 
-    func readAccess() async {
-        guard !accessIsKnown, let id = owner.businessIdValue else { return }
+    /// `again`: asked even when it is known, for someone whose role changed while the list was open.
+    func readAccess(again: Bool = false) async {
+        guard again || !accessIsKnown, let id = owner.businessIdValue else { return }
         let access = await NavigationDrawerAccess.read(for: .business(id: id, title: "", subtitle: ""))
         guard let access else { return }
         mayManage = access.business("bookings.manage")
@@ -129,7 +130,7 @@ final class BookingsInboxViewModel {
     }
 
     func refresh() async {
-        await readAccess()
+        await readAccess(again: true)
         await loadSummary()
         await fetch()
     }

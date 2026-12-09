@@ -43,6 +43,10 @@ final class CancelRefundViewModel {
     private(set) var succeeded = false
     private(set) var refundIssued: Bool?
     private(set) var refundFailed = false
+    /// How giving the money back stands, in the server's answer to the cancel.
+    private(set) var outcome: BookingCancellationDTO?
+    /// What cancelling gives back is still being read: Cancel waits for it, so it is said before it is done.
+    private(set) var isReadingCancelText = false
     var error: String?
 
     init(owner: SchedulingOwner, booking: BookingDTO, eventName: String?, cancelText: String? = nil, actions: BookingActions) {
@@ -51,6 +55,7 @@ final class CancelRefundViewModel {
         self.eventName = eventName
         self.cancelText = cancelText
         self.actions = actions
+        isReadingCancelText = needsCancelText
     }
 
     /// Paid surfaces stay behind the flag + Stripe TEST mode.
@@ -80,11 +85,51 @@ final class CancelRefundViewModel {
         customer.map { "We've told \($0)." } ?? "The invitee has been notified."
     }
 
+    private var needsCancelText: Bool {
+        isBusiness && cancelText == nil && !alreadyCancelled
+    }
+
     /// From a list, what cancelling gives back isn't known yet.
     func readCancelText() async {
-        guard isBusiness, cancelText == nil, !alreadyCancelled else { return }
+        defer { isReadingCancelText = false }
+        guard needsCancelText else { return }
         let detail = try? await actions.detail(id: booking.id)
         cancelText = detail?.cancelText
+    }
+
+    /// After a business cancels: where the money hasn't simply gone back, what the server's answer says of it. The
+    /// server's own sentence is written for the customer, so only its state is read. Nil: as it was said before.
+    var refundProblem: String? {
+        guard isBusiness else { return nil }
+        let who = customer ?? "the customer"
+        switch outcome?.status {
+        case "pending":
+            return "The money hasn't gone back to \(who) yet. We'll keep trying, and you can try again here."
+        case "needs_review":
+            return "There's a problem with this booking's payment. Check what went back to \(who)."
+        case "unavailable":
+            return "We couldn't check this booking's payment just now. Open the booking again to see what went back."
+        default:
+            return nil
+        }
+    }
+
+    /// The money is still on its way back: asking again tries again.
+    var canRetryRefund: Bool {
+        isBusiness && outcome?.canRetry == true
+    }
+
+    /// Cancelling what is cancelled only tries its refund again.
+    func retryRefund() async {
+        guard !submitting else { return }
+        submitting = true
+        error = nil
+        defer { submitting = false }
+        do {
+            outcome = try await actions.cancel(id: booking.id, reason: nil).cancellation
+        } catch {
+            self.error = "Couldn't try again. Check your connection and try again."
+        }
     }
 
     /// Package-credit bookings (E5 frame 5) show the "Restore credit" switch in
@@ -173,6 +218,7 @@ final class CancelRefundViewModel {
         do {
             let updated = try await actions.cancel(id: booking.id, reason: composedReason())
             refundIssued = updated.refundIssued
+            outcome = updated.cancellation
             succeeded = true
         } catch let scheduling as SchedulingError {
             handle(scheduling)
@@ -425,7 +471,7 @@ struct CancelRefundSheet: View {
             icon: viewModel.confirmIcon,
             tone: .destructive,
             isLoading: viewModel.submitting,
-            isEnabled: !viewModel.submitting
+            isEnabled: !viewModel.submitting && !viewModel.isReadingCancelText
         ) {
             // On success the body re-renders to the cancelled confirmation
             // (which surfaces refund_issued); Done there calls onCompleted.
@@ -448,7 +494,8 @@ struct CancelRefundSheet: View {
             iconBg: Theme.Color.appSurfaceSunken,
             title: "Booking cancelled",
             body: refundOutcomeCopy,
-            showsRefundRow: viewModel.terminalRefundIssued
+            showsRefundRow: viewModel.terminalRefundIssued,
+            retries: viewModel.canRetryRefund
         )
     }
 
@@ -459,6 +506,8 @@ struct CancelRefundSheet: View {
             }
             return "No refund was due per your cancellation policy. The invitee has been notified."
         }
+        // A refund that didn't go through isn't promised a second time.
+        if let problem = viewModel.refundProblem { return "\(problem) \(viewModel.toldText)" }
         return [viewModel.cancelText, viewModel.toldText].compactMap { $0 }.joined(separator: " ")
     }
 }
@@ -483,7 +532,8 @@ private extension CancelRefundSheet {
         iconBg: Color,
         title: String,
         body: String,
-        showsRefundRow: Bool = false
+        showsRefundRow: Bool = false,
+        retries: Bool = false
     ) -> some View {
         VStack(spacing: Spacing.s4) {
             ZStack {
@@ -518,6 +568,11 @@ private extension CancelRefundSheet {
                                 .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                         )
                 )
+            }
+            if retries {
+                if let error = viewModel.error { inlineError(error) }
+                GhostButton(title: "Try again", isEnabled: !viewModel.submitting) { await viewModel.retryRefund() }
+                    .accessibilityIdentifier("scheduling.cancel.retryRefund")
             }
             // Frame 8 · the terminal "Done" is an outlined/ghost button, not filled.
             GhostButton(title: "Done") { await onCompleted() }

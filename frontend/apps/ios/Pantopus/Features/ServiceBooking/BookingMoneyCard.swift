@@ -62,6 +62,8 @@ struct BookingPayFooter: View {
     let identifier: String
     /// Pays to keep the time; nil for a bill.
     var payNow: (@MainActor () -> Void)?
+    /// Opens the bill, an invoice, over the list it is in.
+    var onBill: (@MainActor (String) -> Void)?
 
     @Environment(\.openURL) private var openURL
 
@@ -96,6 +98,7 @@ struct BookingPayFooter: View {
     /// The invoice opens in the app; a payment link in the browser.
     private func pay() {
         if let payNow { return payNow() }
+        if let bill = money.billToPay, let onBill { return onBill(bill) }
         guard let place = money.payPlace else { return }
         if place.scheme == "pantopus" {
             DeepLinkRouter.shared.handle(url: place)

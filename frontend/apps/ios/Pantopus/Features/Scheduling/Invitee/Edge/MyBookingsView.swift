@@ -13,6 +13,8 @@ import SwiftUI
 
 struct MyBookingsView: View {
     @State private var viewModel: MyBookingsViewModel
+    /// A bill opened from its row: over the list, in whichever tab the list is.
+    @State private var bill: InvoiceSheetItem?
 
     init(viewModel: MyBookingsViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -36,6 +38,7 @@ struct MyBookingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .onBookingsChanged { await viewModel.reread() }
+        .invoiceSheet($bill)
         // Its own task: a redraw cancels the pull's, and with it the read.
         .refreshable { await Task { await viewModel.refresh() }.value }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -225,10 +228,14 @@ struct MyBookingsView: View {
     private func payFooter(_ money: BookingMoneyDTO, of booking: BookingDTO) -> some View {
         let identifier = "scheduling.myBookings.pay.\(booking.id)"
         if money.payNow == nil {
-            BookingPayFooter(money: money, identifier: identifier)
+            BookingPayFooter(money: money, identifier: identifier, onBill: openBill)
         } else {
             BookingPayFooter(money: money, identifier: identifier) { startPaying(booking) }
         }
+    }
+
+    private func openBill(_ invoiceId: String) {
+        bill = InvoiceSheetItem(id: invoiceId)
     }
 
     private func startPaying(_ booking: BookingDTO) {

@@ -140,9 +140,9 @@ final class InviteeManageBookingViewModel {
         lifecycle == .confirmed || lifecycle == .pending
     }
 
-    /// The business or the person has to say yes first.
+    /// The business or the person has to say yes first. One that still waits to be paid for hasn't been asked for yet.
     var isRequest: Bool {
-        lifecycle == .pending && response?.asksApproval == true
+        lifecycle == .pending && response?.asksApproval == true && response?.money?.payNowText == nil
     }
 
     /// What a booking that isn't confirmed waits for; its Pay says it for one that isn't paid.
