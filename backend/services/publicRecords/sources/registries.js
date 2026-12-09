@@ -17,13 +17,16 @@
  *   ct_sos   data.ct.gov n7gp-d28j, business master; active only unless the scope keeps all rows; demographic and email
  *            columns are never read
  *   fl_sunbiz Florida's quarterly corporate data file (fixed width, 1440 characters a record, layout as published on
- *            dos.fl.gov "Corporate Data File"), read from an operator's download (--file quarterly=<zip or txt>)
+ *            dos.fl.gov "Corporate Data File"). Fetched over the Division's public SFTP login when FL_SUNBIZ_SFTP_USER and
+ *            FL_SUNBIZ_SFTP_PASSWORD hold it (dos.fl.gov publishes both); without them, read from an operator's download
+ *            (--file quarterly=<zip or txt>)
  */
 
 const fs = require('node:fs');
 const readline = require('node:readline');
 const config = require('../../../config/publicRecordSources');
 const { entries, entryStream } = require('../zip');
+const { sftpToFile } = require('../sftp');
 
 const titleCase = (text) => String(text || '').toLowerCase().replace(/\b([a-z])/g, (letter) => letter.toUpperCase()).replace(/\bLlc\b/g, 'LLC');
 
@@ -353,14 +356,30 @@ async function* flLines(file) {
   }
 }
 
+const FL_SFTP = {
+  host: 'sftp.floridados.gov',
+  // The server's own keys, as it showed them on 2026-12-08.
+  hostKeys: [
+    'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEoTyT4Kp6MNXcKhRwwN5Je/j7HAwtWvhXKT41h0x8l0SWEuPnh0QfhMHXMMhxvAItK5y/CoUZBTeO8aVmGJ/TE=',
+    'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIFRdq4ekBu4hkT7QRm+frcyLZFQZplBp63gRcEm0Kwq',
+  ],
+  remote: 'doc/quarterly/cor/cordata.zip',
+};
+const flLogin = () => ({ user: String(process.env.FL_SUNBIZ_SFTP_USER || '').trim(), password: String(process.env.FL_SUNBIZ_SFTP_PASSWORD || '').trim() });
+
 const flSunbiz = {
   key: 'fl_sunbiz',
-  // Served only through the Division's public SFTP login: the CLI's --file quarterly=<cordata zip or txt>.
-  files: () => [{ role: 'quarterly', name: 'fl-cordata' }],
+  /** Whether this machine holds the Division's public login, so the file needs no operator. */
+  canFetch: () => Boolean(flLogin().user && flLogin().password),
+  files: () => [{
+    role: 'quarterly',
+    name: 'fl-cordata.zip',
+    ...(flSunbiz.canFetch() ? { fetch: (dest) => sftpToFile({ ...FL_SFTP, ...flLogin(), dest, label: 'Florida corporate file' }) } : {}),
+  }],
   async stage(ctx) {
     const { normalize: n } = ctx;
     const file = ctx.file('quarterly');
-    if (!file) throw new Error('Florida\'s file is fetched by an operator: pass --file quarterly=<path>');
+    if (!file) throw new Error('Florida\'s file needs FL_SUNBIZ_SFTP_USER and FL_SUNBIZ_SFTP_PASSWORD, or --file quarterly=<path>');
     let kept = 0;
     for await (const line of flLines(file)) {
       if (line.length < 600) throw new Error('The Florida file no longer has 1440-character records');

@@ -305,6 +305,12 @@ struct MomentsComposeGate: View {
                 Text("Finding where you are…")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.8))
+            case .openingBusiness:
+                Text("Getting your storefront ready…")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.8))
+            case .businessUnavailable:
+                businessCard
             case .needsAdult, .open:
                 EmptyView()
             }
@@ -316,6 +322,35 @@ struct MomentsComposeGate: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.gate")
+    }
+
+    /// Opened for a business that can't post now: never a person's own Moment instead.
+    private var businessCard: some View {
+        VStack(spacing: Spacing.s3) {
+            Icon(.building2, size: 34, color: Color.white.opacity(0.85))
+            Text(model.businessError ?? "")
+                .font(.system(size: 15))
+                .foregroundStyle(Color.white.opacity(0.85))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                Task { await model.loadBusinessOptions() }
+            } label: {
+                Text("Try again")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(Capsule().fill(Theme.Color.primarySolid))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, Spacing.s2)
+            .accessibilityIdentifier("moments.gate.businessRetry")
+        }
+        .padding(.horizontal, Spacing.s8)
+        .readableWidth()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("moments.gate.business")
     }
 
     private var locationCard: some View {

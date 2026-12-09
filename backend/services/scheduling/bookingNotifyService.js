@@ -13,6 +13,7 @@ const emailService = require('../emailService');
 const { buildIcs } = require('./icsService');
 const { isEmailSuppressed, schedulingOn } = require('./schedulingShared');
 const notifyPrefs = require('./schedulingNotifyPrefs');
+const { placeForGuest, placeForHost } = require('./bookingPlace');
 const { getBusinessMemberIdsByRole } = require('../../utils/businessPermissions');
 const { loadChatPeople } = require('../chatPeople');
 const { isInternalBusinessEmail } = require('../businessClaim/internalEmail');
@@ -131,14 +132,14 @@ function bookingEmailHtml({ heading, intro, whenLabel, locationLabel, manageUrl,
 /**
  * Build an .ics attachment for a booking.
  */
-async function buildBookingIcs({ booking, eventType, method, organizer }) {
+async function buildBookingIcs({ booking, eventType, method, organizer, location }) {
   const ics = buildIcs({
     uid: booking.id,
     start: booking.start_at,
     end: booking.end_at,
     summary: eventType ? eventType.name : 'Appointment',
     description: eventType ? eventType.description || '' : '',
-    location: booking.location_detail || '',
+    location: location || '',
     organizerEmail: organizer ? organizer.email : undefined,
     organizerName: organizer ? organizer.name : undefined,
     attendeeEmail: booking.invitee_email || undefined,
@@ -178,7 +179,6 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken 
     const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
     const eventName = (eventType && eventType.name) || 'Appointment';
     const manageUrl = manageToken ? `${APP_URL}/booking/${manageToken}` : null;
-    const locationLabel = booking.location_detail || null;
 
     // Copy keyed by transition.
     const copy = {
@@ -275,15 +275,16 @@ async function notifyBookingEvent({ booking, eventType, page, kind, manageToken 
       // Non-user invitee -> transactional email (sent for these lifecycle events while public scheduling is on; with
       // it off nobody outside Pantopus is written to about a booking).
       let attachments;
+      const place = await placeForGuest(booking, eventType);
       if (copy.attachIcs) {
         const organizer = await inviteOrganizer(booking);
-        attachments = [await buildBookingIcs({ booking, eventType, method: copy.icsMethod, organizer })];
+        attachments = [await buildBookingIcs({ booking, eventType, method: copy.icsMethod, organizer, location: place.calendar })];
       }
       const html = bookingEmailHtml({
         heading: copy.invHeading,
         intro: copy.invIntro,
         whenLabel: whenInvitee,
-        locationLabel,
+        locationLabel: place.text,
         manageUrl,
         footerNote: "If you didn't make this booking, you can ignore this email.",
       });
@@ -396,7 +397,7 @@ async function sendBookingReminder({ booking, eventType, page, kind, offsetMinut
       heading: `Reminder: ${eventName}`,
       intro: `You are hosting <strong>${escapeHtml(eventName)}</strong>, ${label}.`,
       whenLabel: whenInvitee,
-      locationLabel: booking.location_detail || null,
+      locationLabel: placeForHost(booking),
       manageUrl: `${APP_URL}${link}`,
       footerNote: 'You enabled email reminders for your hosted bookings.',
     });
@@ -416,13 +417,13 @@ async function sendBookingReminder({ booking, eventType, page, kind, offsetMinut
     });
   } else if (booking.invitee_email && schedulingOn()) {
     if (await isEmailSuppressed(booking.invitee_email, booking.owner_type, booking.owner_id)) return;
-    const organizer = await inviteOrganizer(booking);
-    const attachments = [await buildBookingIcs({ booking, eventType, method: 'REQUEST', organizer })];
+    const [organizer, place] = await Promise.all([inviteOrganizer(booking), placeForGuest(booking, eventType)]);
+    const attachments = [await buildBookingIcs({ booking, eventType, method: 'REQUEST', organizer, location: place.calendar })];
     const html = bookingEmailHtml({
       heading: `Reminder: ${eventName}`,
       intro: `This is a reminder for your upcoming <strong>${escapeHtml(eventName)}</strong>, ${label}.`,
       whenLabel: whenInvitee,
-      locationLabel: booking.location_detail || null,
+      locationLabel: place.text,
       manageUrl: null,
       footerNote: 'You are receiving this because you have an upcoming booking.',
     });

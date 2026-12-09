@@ -41,6 +41,8 @@ const ALL_PERMS = [
   'finance.view', 'finance.manage',
   'insights.view', 'sensitive.view',
   'plans.post', 'plans.manage',
+  'pulse.reply', 'moments.post', 'inbox.reply',
+  'quotes.manage', 'bookings.manage',
 ];
 
 // A failed read can't show that someone is off the team, holds a lower role or has no explicit deny, so a check
@@ -104,6 +106,36 @@ async function hasPermission(businessUserId, userId, permission, { throwOnError 
 
   if (roleError && throwOnError) throw authorizationUnavailable();
   return rolePerm?.allowed === true;
+}
+
+/**
+ * May this person answer in the business's conversations? `inbox.reply` set for them by the owner decides, either way;
+ * otherwise whoever may run or post the business's tasks, as before there was an inbox permission. The database asks
+ * the same of a message's writer and of who gets its push (public.business_can_reply).
+ *
+ * One round of reads: every chat request made for a business waits for this.
+ *
+ * @param {string} businessUserId - The business's user ID
+ * @param {string} userId - The acting user's personal ID
+ * @returns {Promise<boolean>} Throws a 503 error when a read fails: it can't show that a deny is absent.
+ */
+async function canReplyInInbox(businessUserId, userId) {
+  const permissions = ['inbox.reply', 'gigs.manage', 'gigs.post'];
+  const [membership, overrides, roles] = await Promise.all([
+    getActiveMembership(businessUserId, userId, { throwOnError: true }),
+    supabaseAdmin.from('BusinessPermissionOverride').select('permission, allowed')
+      .eq('business_user_id', businessUserId).eq('user_id', userId).in('permission', permissions),
+    supabaseAdmin.from('BusinessRolePermission').select('role_base, permission, allowed')
+      .in('permission', permissions),
+  ]);
+  if (overrides.error || roles.error) throw authorizationUnavailable();
+  if (!membership) return false;
+  if (membership.role_base === 'owner') return true;
+  const set = new Map((overrides.data || []).filter((row) => typeof row.allowed === 'boolean').map((row) => [row.permission, row.allowed]));
+  if (set.has('inbox.reply')) return set.get('inbox.reply');
+  const byRole = new Set((roles.data || []).filter((row) => row.role_base === membership.role_base && row.allowed === true)
+    .map((row) => row.permission));
+  return ['gigs.manage', 'gigs.post'].some((permission) => set.get(permission) ?? byRole.has(permission));
 }
 
 /**
@@ -549,6 +581,7 @@ async function writeAuditLog(businessUserId, actorUserId, action, targetType, ta
 }
 
 module.exports = {
+  canReplyInInbox,
   getBusinessMemberIdsByRole,
   getBusinessPrimaryOwnerId,
   getBusinessPayoutAccount,

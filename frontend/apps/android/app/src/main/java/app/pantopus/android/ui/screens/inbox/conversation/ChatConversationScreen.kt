@@ -752,6 +752,7 @@ fun ChatConversationScreen(
                                         onDecline = { id -> moneyConfirm = MoneyConfirm.Decline(id) },
                                         onCancel = { id -> moneyConfirm = MoneyConfirm.Cancel(id) },
                                         onRefund = { id -> moneyConfirm = MoneyConfirm.Refund(id) },
+                                        onListBusiness = { DeepLinkRouter.handle("/businesses/new") },
                                     ),
                             )
                         }

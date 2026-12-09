@@ -145,6 +145,8 @@ export const queryKeys = {
     ['place', 'access', homeId] as const,
 
   // ── Businesses ────────────────────────────────────────────
+  /** The businesses whose team you are on (GET /api/businesses/my-businesses). */
+  myBusinesses: () => ['businesses', 'mine'] as const,
   businessDetail: (id: string) =>
     ['businesses', 'detail', id] as const,
 

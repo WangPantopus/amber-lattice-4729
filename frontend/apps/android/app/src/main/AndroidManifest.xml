@@ -76,12 +76,16 @@
              stacking a second MainActivity and rebuilding the Compose tree.
              It also re-fronts the app over Custom Tabs once the redirect
              lands, which is what dismisses the browser after sign-in. -->
+        <!-- adjustPan is what Android picks for this window when nothing is said. It is said because an unsaid mode is worked
+             out again each time the app comes back on screen, which undid a screen's own choice (KeyboardResizeEffect):
+             the keyboard then pushed a chat's header off the top. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.Pantopus">
+            android:theme="@style/Theme.Pantopus"
+            android:windowSoftInputMode="adjustPan">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

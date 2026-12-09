@@ -243,6 +243,7 @@ export default function Studio({
   eyesOnFor = null,
   pinboardOf = null,
   onPost,
+  onAsBusiness,
   startWith = null,
 }: {
   account: string;
@@ -252,6 +253,11 @@ export default function Studio({
    * place and who it is for) goes to the Pulse composer, where a post stays and takes up to 9 photos and videos.
    */
   onPost?(draft: FeedComposerDraft): void;
+  /**
+   * The person chose a business of theirs: a Business Moment is pinned at its storefront and has none of the Studio's own
+   * parts, so what is being made here (its pictures and words) goes to the composer that makes one.
+   */
+  onAsBusiness?(businessId: string, words: MomentChatDraft, files: File[]): void;
   /**
    * Came here from that composer ("Moment · 24h"): the pictures and words it held, and who it was for. A place picked
    * there stays behind: a Moment is placed where it was taken, by the Studio's own place rules.
@@ -622,6 +628,15 @@ export default function Studio({
     staleTime: 60000,
   });
   const p = preview.data;
+  // The verified storefronts this person may post for (none for most people).
+  const businessOptions = useQuery({
+    queryKey: ['moments', 'business-options', account],
+    queryFn: () => moments.businessOptions(),
+    enabled: !!onAsBusiness,
+    staleTime: 60000,
+    retry: false,
+  });
+  const businesses = onAsBusiness && businessOptions.data?.enabled ? businessOptions.data.businesses : [];
   // "The switch is off for you": back to today's composer with the words (the card's, or the caption).
   const handedBack = useRef(false);
   const handBack = () => {
@@ -2093,6 +2108,25 @@ export default function Studio({
                 Made-up name
               </Chip>
             )}
+            {!postKind &&
+              businesses.map((business) => (
+                <Chip
+                  key={business.id}
+                  on={false}
+                  disabled={!!busy}
+                  onClick={() =>
+                    onAsBusiness?.(
+                      business.id,
+                      mode === 'text'
+                        ? { kind: 'text', text, background: bg, hours, audience }
+                        : { kind: 'photo', caption: caption.trim() || null, hours, audience },
+                      mode === 'media' ? files : [],
+                    )
+                  }
+                >
+                  As {business.name}
+                </Chip>
+              ))}
           </div>
         </div>
         {postKind && (

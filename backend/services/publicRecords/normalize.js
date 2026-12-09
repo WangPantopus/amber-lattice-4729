@@ -122,6 +122,23 @@ function homeLike({ address, address2, isIndividual, kind, serviceArea = false }
   return false;
 }
 
+// Words a business's name has and a person's hardly ever does.
+const BUSINESS_WORDS = /\b(llc|l\.l\.c|inc|corp|corporation|co\.|company|ltd|limited|lp|llp|pllc|pc|p\.c|pa|p\.a|assoc|association|foundation|trust|partners|partnership|group|enterprises|services|service|solutions|consulting|studio|studios|shop|store|market|mart|cafe|coffee|bakery|grill|bar|pub|tavern|kitchen|pizza|sushi|taco|bbq|deli|bistro|restaurant|diner|catering|salon|spa|barber|beauty|nails|dental|clinic|medical|health|care|therapy|chiro|pharmacy|auto|motors|automotive|garage|repair|towing|construction|builders|contracting|roofing|plumbing|electric|electrical|hvac|heating|cooling|landscap|lawn|tree|cleaning|janitorial|painting|flooring|moving|storage|transport|trucking|logistics|realty|properties|property|insurance|accounting|tax|law|legal|design|media|tech|systems|labs|supply|supplies|wholesale|imports|exports|farms|ranch|nursery|hotel|motel|inn|lodge|apartments|church|school|academy|center|centre|club|gym|fitness|yoga|pet|vet|veterinary|printing|graphics|photo|photography|floral|flowers|jewelry|watches|optical|vision|hearing|travel|tours|events|music|records|books|games|toys|sports|golf|bikes|marine|boats|aviation|energy|solar|oil|gas|water|waste|security|pest|pool|glass|lock|key|signs|apparel|clothing|shoes|furniture|hardware|lumber|metal|steel|concrete|paving|drilling|welding|machine|tool|craft|art|gallery|vintage|thrift|antiques|liquor|wine|brewery|distillery|dispensary|smoke|vape|wireless|mobile|phone|computer|software|web|digital|marketing|agency|ventures|holdings|capital|financial|credit|bank|investments|management|productions|entertainment|studios|incorporated|brothers|sons|family|express|direct|plus|pro|pros|depot|house|world|zone|hub|lab|works|spot|corner|place|stop|way|line|point|view|park|plaza|square|village|heights|valley|creek|lake|river|bay|harbor|coast|pacific|northwest|cascade|puget|sound|emerald|rainier|olympic|metro|city|national|american|united|global|premier|elite|prime|quality|precision|custom|modern|classic|golden|silver|blue|green|red|star|sun|moon|eagle|lion|tiger|wolf|bear|oak|pine|cedar|maple)\b/i;
+
+/**
+ * Does this read as a person's own name (two to four words, no business word, no digit; "Ann & Bo Lee" too)? A sole
+ * proprietor listed under their own name is an individual: found by number or phone, never by name. It errs toward
+ * yes, which hides only a registry-only row from name search; a storefront listing stays.
+ */
+function looksLikePersonName(name) {
+  const text = clean(name);
+  if (!text || /[\d/@#]/.test(text) || BUSINESS_WORDS.test(text)) return false;
+  const parts = text.split(/\s*&\s*/).map((part) => part.replace(/,/g, ' ').split(/\s+/).filter(Boolean));
+  const tokens = parts.flat();
+  if (!tokens.every((t) => /^\p{L}[\p{L}'.-]{0,18}$/u.test(t))) return false;
+  return parts.every((part) => part.length >= 1 && part.length <= 4) && parts.some((part) => part.length >= 2);
+}
+
 /** A street line with its second line, as one line. */
 function streetLine(address, address2) {
   return clean([address, address2].map(clean).filter(Boolean).join(' '));
@@ -166,6 +183,7 @@ module.exports = {
   isPoBox,
   addressHash,
   homeLike,
+  looksLikePersonName,
   streetLine,
   people,
   compact,

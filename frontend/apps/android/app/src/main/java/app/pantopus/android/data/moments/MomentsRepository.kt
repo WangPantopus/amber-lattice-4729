@@ -2,6 +2,9 @@
 
 package app.pantopus.android.data.moments
 
+import app.pantopus.android.data.api.models.moments.BusinessMomentPlacePreviewBody
+import app.pantopus.android.data.api.models.moments.BusinessMomentPlacePreviewDto
+import app.pantopus.android.data.api.models.moments.BusinessMomentsOptionsResponse
 import app.pantopus.android.data.api.models.moments.CreateMomentBody
 import app.pantopus.android.data.api.models.moments.MomentAdultConfirmResponse
 import app.pantopus.android.data.api.models.moments.MomentBriefDto
@@ -242,8 +245,9 @@ class MomentsRepository
             zoom: Int,
         ): List<MomentRingDto>? = (safeApiCall { api.map(south, west, north, east, zoom) } as? NetworkResult.Success)?.data?.rings
 
-        suspend fun mine(): NetworkResult<List<MomentDto>> =
-            when (val result = safeApiCall { api.mine() }) {
+        /** The caller's own Moments that haven't ended, or a business's they may post as ([businessId], Wave B). */
+        suspend fun mine(businessId: String? = null): NetworkResult<List<MomentDto>> =
+            when (val result = safeApiCall { api.mine(businessId) }) {
                 is NetworkResult.Success -> NetworkResult.Success(result.data.moments)
                 is NetworkResult.Failure -> result
             }
@@ -316,6 +320,26 @@ class MomentsRepository
 
         /** With location off: only the 18+ state and whether you have a connection (contract v3.4). */
         suspend fun postingPreview(): NetworkResult<MomentPlacePreviewDto> = safeApiCall { api.placePreview(MomentPointBody()) }
+
+        /** Wave B: eligible verified businesses & storefront locations for Business Moments. */
+        suspend fun businessOptions(): NetworkResult<BusinessMomentsOptionsResponse> = safeApiCall { api.businessOptions() }
+
+        /** Wave B: locked storefront preview, rolling 24h cap, and selectable action choices. */
+        suspend fun businessPlacePreview(
+            businessUserId: String,
+            locationId: String,
+        ): NetworkResult<BusinessMomentPlacePreviewDto> =
+            safeApiCall {
+                api.businessPlacePreview(
+                    BusinessMomentPlacePreviewBody(
+                        businessUserId = businessUserId,
+                        businessLocationId = locationId,
+                    ),
+                )
+            }
+
+        /** Wave B: privacy-safe aggregate tap telemetry on a Business Moment action chip. */
+        suspend fun recordActionTap(id: String): NetworkResult<Unit> = safeApiCall { api.actionTap(id) }.toUnit()
 
         suspend fun adultConfirm(): NetworkResult<MomentAdultConfirmResponse> = safeApiCall { api.adultConfirm() }
 

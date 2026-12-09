@@ -45,6 +45,8 @@ const ALL_PERMS = [
   'finance.view', 'finance.manage',
   'insights.view', 'sensitive.view',
   'plans.post', 'plans.manage',
+  'pulse.reply', 'moments.post', 'inbox.reply',
+  'quotes.manage', 'bookings.manage',
 ];
 
 // ============================================================

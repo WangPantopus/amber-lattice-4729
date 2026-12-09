@@ -313,8 +313,9 @@ const SOURCES = {
     files: {
       quarterly_corporate: {
         page: 'https://dos.fl.gov/sunbiz/other-services/data-downloads/',
-        holds: 'The quarterly corporate data file (fixed-width, every active entity). Served only over the '
-          + 'Division\'s public SFTP login, so an operator downloads it and the CLI reads it with --file',
+        holds: 'The quarterly corporate data file (fixed-width). Served only over the Division\'s public SFTP login: the '
+          + 'monthly catalog fetches it when it holds that login (FL_SUNBIZ_SFTP_USER, FL_SUNBIZ_SFTP_PASSWORD); otherwise an '
+          + 'operator downloads it and the CLI reads it with --file',
         terms: {
           licence: NO_LABEL,
           read_on: '2026-12-02',

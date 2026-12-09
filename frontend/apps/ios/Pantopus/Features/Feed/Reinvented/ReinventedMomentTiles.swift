@@ -50,11 +50,17 @@ enum ReinventedMomentWords {
         return author.kind == .business ? .business(author.id) : .person(userId: author.id)
     }
 
+    /// Where it was; nothing for a business's at its own storefront, which reads as its name a second time.
+    static func place(_ moment: MomentDTO) -> String {
+        moment.author.kind == .business && moment.placeLabel == moment.author.name ? "" : moment.placeLabel
+    }
+
     /// What VoiceOver reads for a Moment's row. A kept Moment says no time left: it stays.
     static func spoken(_ moment: MomentDTO, kept: Bool, stackCount: Int = 1, distance: String? = nil) -> String {
         var parts = [stackCount > 1 ? "\(moment.author.shortName)'s \(stackCount) Moments" : "\(moment.author.shortName)'s Moment"]
         if !kept { parts.append(timeLeft(moment).words) }
-        if !moment.placeLabel.isEmpty { parts.append(moment.placeLabel) }
+        if moment.author.kind == .business, moment.author.verified { parts.append("Verified business") }
+        parts.append(place(moment))
         if let distance { parts.append(distance) }
         if let caption = distinctCaption(moment) { parts.append(caption) }
         if let cue = ReinventedTileCue.primary(for: moment) { parts.append(cue.label) }
@@ -296,8 +302,8 @@ struct ReinventedMomentTile: View {
                 }
             }
             .layoutPriority(1)
-            if !moment.placeLabel.isEmpty {
-                Text("· \(moment.placeLabel)")
+            if case let place = ReinventedMomentWords.place(moment), !place.isEmpty {
+                Text("· \(place)")
                     .pulseFont(sized: 11.5, weight: .medium)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .lineLimit(1)
@@ -364,8 +370,13 @@ struct ReinventedMomentLead: View {
                 }
             }
             Group {
-                if !moment.placeLabel.isEmpty {
-                    Text(moment.placeLabel)
+                if moment.author.kind == .business, moment.author.verified {
+                    Text("Verified business")
+                        .pulseFont(sized: 12, weight: .semibold)
+                        .foregroundStyle(Theme.Color.business)
+                }
+                if case let place = ReinventedMomentWords.place(moment), !place.isEmpty {
+                    Text(place)
                         .pulseFont(sized: 14, weight: .medium)
                         .foregroundStyle(Theme.Color.appText)
                         .lineLimit(3)
