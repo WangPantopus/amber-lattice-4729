@@ -38,6 +38,7 @@ public struct NotificationsView: View {
             await viewModel.load()
         })
         .refreshFailureToast($viewModel.actionFailure)
+        .noticeActions(viewModel.noticeActions)
         .confirmationDialog(
             "Delete notification?",
             isPresented: Binding(
