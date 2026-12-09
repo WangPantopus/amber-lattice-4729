@@ -42,6 +42,10 @@ final class InviteeManageBookingViewModel {
     var isPaying = false
     var payError: String?
     var paysAgain = false
+    /// A quote's visit's Cancel job (`InviteeManageBookingViewModel+QuoteJob.swift`).
+    var asksCancelJob = false
+    var cancellingJob = false
+    var quoteJobRefusal: QuoteJobRefusal?
     /// The card went through and the server hasn't heard yet: Pay is "Check again", which only asks.
     var checksAgain = false
 

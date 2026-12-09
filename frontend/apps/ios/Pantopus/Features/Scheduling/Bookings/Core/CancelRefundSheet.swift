@@ -50,14 +50,39 @@ final class CancelRefundViewModel {
     private(set) var isReadingCancelText = false
     var error: String?
 
-    init(owner: SchedulingOwner, booking: BookingDTO, eventName: String?, cancelText: String? = nil, actions: BookingActions) {
+    /// A quote's visit (decision 1): Cancel offers the server's two choices instead of the form.
+    var quoteVisit: QuoteVisitDTO?
+    /// Unscheduled, or its job cancelled: the title and sentence to end on.
+    var quoteDone: (title: String, body: String)?
+    /// A refusal's sentence, and what "Contact Pantopus support" in it opens.
+    var quoteRefusal: String?
+    var quoteSupportUrl: URL?
+    /// The refund hasn't gone through yet: Try again sends this choice again.
+    var quoteRetryKey: String?
+    /// The choice being sent.
+    var quoteBusyKey: String?
+
+    init(
+        owner: SchedulingOwner,
+        booking: BookingDTO,
+        eventName: String?,
+        cancelText: String? = nil,
+        quoteVisit: QuoteVisitDTO? = nil,
+        knowsQuoteVisit: Bool = false,
+        actions: BookingActions
+    ) {
         self.owner = owner
         self.booking = booking
         self.eventName = eventName
         self.cancelText = cancelText
+        self.quoteVisit = quoteVisit
         self.actions = actions
+        knowsDetail = knowsQuoteVisit
         isReadingCancelText = needsCancelText
     }
+
+    /// Opened from the booking itself, which was read with its `quote_visit`.
+    private let knowsDetail: Bool
 
     /// Paid surfaces stay behind the flag + Stripe TEST mode.
     var isPaid: Bool {
@@ -87,15 +112,16 @@ final class CancelRefundViewModel {
     }
 
     private var needsCancelText: Bool {
-        isBusiness && cancelText == nil && !alreadyCancelled
+        isBusiness && (cancelText == nil || !knowsDetail) && !alreadyCancelled
     }
 
-    /// From a list, what cancelling gives back isn't known yet.
+    /// From a list, what cancelling gives back, and whether it is a quote's visit, aren't known yet.
     func readCancelText() async {
         defer { isReadingCancelText = false }
         guard needsCancelText else { return }
         let detail = try? await actions.detail(id: booking.id)
-        cancelText = detail?.cancelText
+        if cancelText == nil { cancelText = detail?.cancelText }
+        if quoteVisit == nil { quoteVisit = detail?.quoteVisit }
     }
 
     /// After a business cancels: what came of the money, in the server's words for the business (`business_message`),
@@ -283,6 +309,8 @@ struct CancelRefundSheet: View {
                 terminalView
             } else if viewModel.succeeded {
                 cancelledView
+            } else if viewModel.quoteDone != nil || !viewModel.quoteChoices.isEmpty {
+                QuoteVisitCancelView(viewModel: viewModel, onCompleted: onCompleted)
             } else {
                 formView
             }

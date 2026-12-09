@@ -104,6 +104,7 @@ struct InviteeManageBookingView: View {
                     policyCard(nil)
                 case .cancelled:
                     cancelledBanner
+                    QuoteJobCard(viewModel: viewModel)
                 }
             }
             .padding(.horizontal, 14)

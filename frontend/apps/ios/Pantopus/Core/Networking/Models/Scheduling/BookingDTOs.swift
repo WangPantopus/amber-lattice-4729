@@ -135,6 +135,8 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
     /// A business's cancelled or declined booking that took a payment: how giving it back stands now, with the
     /// business's sentence (`business_message`) and whether Try again is offered.
     public var cancellationPayment: BookingCancellationDTO?
+    /// A quote's visit (decision 1): its quote, and what Cancel offers (unschedule it, or cancel the job).
+    public var quoteVisit: QuoteVisitDTO?
 
     private enum CodingKeys: String, CodingKey {
         case booking, attendees, eventType, participant, money, actions
@@ -142,6 +144,7 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
         case whereText = "where_text"
         case cancelText = "cancel_text"
         case cancellationPayment = "cancellation_payment"
+        case quoteVisit = "quote_visit"
     }
 }
 
@@ -272,9 +275,96 @@ public struct RecurringBookingRequest: Encodable, Sendable {
 /// Body for `POST /bookings/:id/decline` and `…/cancel`.
 public struct BookingReasonRequest: Encodable, Sendable {
     public var reason: String?
+    /// Cancel on a quote's visit: `unschedule` (the job stays on) or `cancel_job`. Left out everywhere else.
+    public var intent: String?
 
-    public init(reason: String? = nil) {
+    public init(reason: String? = nil, intent: String? = nil) {
         self.reason = reason
+        self.intent = intent
+    }
+}
+
+/// `quote_visit` on a business's booking that is a quote's visit (decision 1).
+public struct QuoteVisitDTO: Decodable, Sendable, Hashable {
+    public let quoteId: String
+    public let roomId: String?
+    /// What Cancel offers, while it is offered; empty otherwise.
+    public let cancelChoices: [QuoteVisitChoiceDTO]
+
+    private enum CodingKeys: String, CodingKey {
+        case quoteId = "quote_id"
+        case roomId = "room_id"
+        case cancelChoices = "cancel_choices"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        quoteId = try c.decode(String.self, forKey: .quoteId)
+        roomId = c.lenient(String.self, forKey: .roomId)
+        cancelChoices = c.lenient([QuoteVisitChoiceDTO].self, forKey: .cancelChoices) ?? []
+    }
+}
+
+/// One of Cancel's two choices on a quote's visit, in the server's words.
+public struct QuoteVisitChoiceDTO: Decodable, Sendable, Hashable, Identifiable {
+    /// `unschedule` · `cancel_job`; sent back as `intent`.
+    public let key: String
+    public let label: String
+    public let detail: String?
+    public let available: Bool
+    /// Why it is off, when it is.
+    public let whyNot: String?
+
+    public var id: String {
+        key
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case key, label, detail, available
+        case whyNot = "why_not"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        label = try c.decode(String.self, forKey: .label)
+        detail = c.lenient(String.self, forKey: .detail)
+        available = c.lenient(Bool.self, forKey: .available) ?? false
+        whyNot = c.lenient(String.self, forKey: .whyNot)
+    }
+}
+
+/// `POST /bookings/:id/cancel` on a quote's visit → `{ booking, quote_card }`: only the card's words are read here.
+public struct QuoteVisitCancelResponse: Decodable, Sendable {
+    public let quoteCard: QuoteVisitCardWords?
+
+    private enum CodingKeys: String, CodingKey {
+        case quoteCard = "quote_card"
+    }
+}
+
+/// What the business's quote card says after its visit was unscheduled or its job cancelled.
+public struct QuoteVisitCardWords: Decodable, Sendable, Hashable {
+    public let label: String?
+    public let visitText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case label
+        case visitText = "visit_text"
+    }
+}
+
+/// A refusal's body on a quote's visit: the sentence, and what the choices are now or where support is.
+public struct QuoteVisitRefusalBody: Decodable, Sendable {
+    public let error: String?
+    public let message: String?
+    public let cancelChoices: [QuoteVisitChoiceDTO]?
+    public let supportUrl: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case error, message
+        case cancelChoices = "cancel_choices"
+        case supportUrl = "support_url"
     }
 }
 
