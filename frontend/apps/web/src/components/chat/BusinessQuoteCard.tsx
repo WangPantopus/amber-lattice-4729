@@ -88,7 +88,7 @@ export default function BusinessQuoteCard({ quoteId, embedded, version, fallback
       </button>
       {seeNew}
       {card.actions.review && (
-        <HowWasIt businessId={card.business.id} quoteId={quoteId} className="border-t border-app-border px-4 py-2.5"
+        <HowWasIt businessId={card.business.id} quoteId={quoteId} expected className="border-t border-app-border px-4 py-2.5"
           onOpen={(opening, stars) => dialogs.open({ kind: 'review', businessId: card.business.id, opening, stars })} />
       )}
       {hasQuoteActions(card) && <div className="border-t border-app-border px-3 py-2.5"><QuoteActions card={card} /></div>}

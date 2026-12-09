@@ -21,9 +21,10 @@ interface Labels {
   quantity: string;
 }
 
-export default function LineItemRows({ lines, onChange, idPrefix, inputClassName = INPUT, labels, placeholder = 'Description', quantity = 'always', canRemoveAll = false, badField }: {
-  lines: LineDraft[];
-  onChange: (lines: LineDraft[]) => void;
+/** A row may carry more than its three fields (a quote's line knows the service it came from): edits keep it. */
+export default function LineItemRows<Line extends LineDraft = LineDraft>({ lines, onChange, idPrefix, inputClassName = INPUT, labels, placeholder = 'Description', quantity = 'always', canRemoveAll = false, badField }: {
+  lines: Line[];
+  onChange: (lines: Line[]) => void;
   idPrefix: string;
   inputClassName?: string;
   /** Written over the first row; the rows are otherwise named for screen readers only. */

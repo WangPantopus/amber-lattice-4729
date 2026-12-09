@@ -282,8 +282,8 @@ function InvoiceContent() {
       )}
 
       {card?.kind === 'invoice' && card.state === 'paid' && card.viewer_role === 'payer' && card.from?.is_business && (
-        // A quote's bill is reviewed as the quote, once it is done.
-        <HowWasIt businessId={card.from.id} invoiceId={invoiceId} quoteId={invoice.quote_id || undefined} className="bg-app-surface border border-app-border rounded-xl p-4 mb-4" />
+        // A quote's final bill is reviewed as the quote, once it is done. Its deposit isn't: the job is still to come.
+        <HowWasIt businessId={card.from.id} invoiceId={invoiceId} quoteId={invoice.quote_part === 'balance' ? invoice.quote_id || undefined : undefined} className="bg-app-surface border border-app-border rounded-xl p-4 mb-4" />
       )}
 
       {/* Voided banner */}

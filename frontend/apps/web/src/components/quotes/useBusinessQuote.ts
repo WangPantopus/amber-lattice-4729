@@ -50,7 +50,10 @@ export function useBusinessQuoteCard(quoteId: string, embedded: Card | null, ver
     if (before && before.version === version && before.embedded === embedded) return;
     seen.set(quoteId, { version, embedded });
     if (!before) return;
-    if (embedded && embedded !== before.embedded) queryClient.setQueryData(quoteCardKey(quoteId), embedded);
+    // A page of messages read again hands over a new copy of the card it already brought: that says nothing new, and
+    // must not undo what an Accept or a Withdraw answered while the page was on its way.
+    const news = Boolean(embedded) && embedded !== before.embedded && JSON.stringify(embedded) !== JSON.stringify(before.embedded);
+    if (news) queryClient.setQueryData(quoteCardKey(quoteId), embedded);
     else if (version !== before.version) void queryClient.invalidateQueries({ queryKey: quoteCardKey(quoteId) });
   }, [quoteId, embedded, version, queryClient]);
 
@@ -65,11 +68,20 @@ export function useBusinessQuoteCard(quoteId: string, embedded: Card | null, ver
     if (bill) void queryClient.invalidateQueries({ queryKey: ['money', 'card', bill.split(' ')[0]] });
   }, [bill, queryClient]);
 
-  // A date passing touches no message: an open quote past its day is read once more, and says Expired.
-  const overdue = Boolean(card && card.state === 'sent' && Date.parse(card.expires_at) < Date.now());
+  // A date passing touches no message: an open quote is read once more when its last day ends (now, if it already
+  // has), and says Expired. One read for each last day: a server whose clock is behind answers "sent" again, and the
+  // tap on Accept is then told.
+  const lastsUntil = card && card.state === 'sent' ? Date.parse(card.expires_at) : NaN;
   useEffect(() => {
-    if (overdue) void queryClient.invalidateQueries({ queryKey: quoteCardKey(quoteId) });
-  }, [overdue, quoteId, queryClient]);
+    if (!Number.isFinite(lastsUntil)) return undefined;
+    const readAgain = () => { void queryClient.invalidateQueries({ queryKey: quoteCardKey(quoteId) }); };
+    const wait = lastsUntil - Date.now();
+    if (wait <= 0) { readAgain(); return undefined; }
+    // A timer can't wait longer than about 24 days; a conversation left open that long is read again before then.
+    if (wait > 2_000_000_000) return undefined;
+    const timer = window.setTimeout(readAgain, wait + 1000);
+    return () => window.clearTimeout(timer);
+  }, [lastsUntil, quoteId, queryClient]);
 
   return query;
 }
