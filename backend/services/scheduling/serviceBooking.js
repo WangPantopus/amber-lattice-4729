@@ -13,13 +13,15 @@ const { audit } = require('../businessActing');
 const { businessHosts, schedulesSetBy } = require('./availabilityService');
 const { loadBusinessHours } = require('./businessHours');
 const { MODE_OF_WHERE, whereChoices, whereOf } = require('./bookingPlace');
-const { ensurePage, uniqueViolation } = require('./bookingPages');
+const { findPage, ensurePage, uniqueViolation } = require('./bookingPages');
 const { canManageOwner, ownerColumns, schedulingOn } = require('./schedulingShared');
 const payments = require('./schedulingPaymentsService');
 
 const { MIN_CARD_CENTS } = payments;
 
 const KINDS = new Set(['service', 'class', 'rental']);
+/** True while a catalog item can be booked online at all: published, and a kind that is booked. */
+const isBookedOnline = (item) => Boolean(item) && item.status === 'active' && KINDS.has(item.kind);
 const DEFAULT_DURATION_MIN = 60;
 // A price is one amount only when its unit doesn't multiply it ("per hour" does).
 const ONE_AMOUNT_UNIT = /^(flat( rate| fee)?|fixed|each|total|((per )?(visit|session|service|class|job|appointment|rental)))?$/i;
@@ -232,11 +234,14 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
  */
 async function livePage({ businessId, actorUserId, timezone }) {
   const owner = { ownerType: 'business', ownerId: businessId, oc: ownerColumns('business', businessId) };
-  const page = await ensurePage(owner, actorUserId);
-  if (page.is_live) return { page, closed: [] };
+  // Only someone who runs the business's bookings puts its page online, or makes one: asked before a page is made.
+  const there = await findPage('business', businessId);
+  if (there?.is_live) return { page: there, closed: [] };
   if (!(await canManageOwner('business', businessId, actorUserId, 'edit'))) {
     throw fail(403, 'not_allowed', "Your role on this business's team doesn't allow that.");
   }
+  const page = there || await ensurePage(owner, actorUserId);
+  if (page.is_live) return { page, closed: [] };
   const { data: others, error: closeError } = await supabaseAdmin.from('EventType').update({ is_active: false, updated_at: new Date().toISOString() })
     .eq('page_id', page.id).eq('is_active', true).is('catalog_item_id', null).select('name');
   if (closeError) throw closeError;
@@ -414,8 +419,9 @@ function serviceFields(item, { pay, deposit = 0, duration, link }) {
 }
 
 /**
- * A service was edited: what customers book follows. A draft or archived service stops being bookable, and is switched
- * on again by its owner. Throws, so an edit whose price customers wouldn't see is never answered as saved.
+ * A service was edited: what customers book follows. A draft or archived service, or one made a kind that isn't booked
+ * (a product), stops being bookable, and is switched on again by its owner. Throws, so an edit whose price customers
+ * wouldn't see is never answered as saved.
  */
 async function syncServiceBooking(item) {
   const { data: links, error } = await supabaseAdmin.from('EventType')
@@ -428,7 +434,7 @@ async function syncServiceBooking(item) {
     const deposit = pay === 'deposit' && price - link.deposit_cents >= MIN_CARD_CENTS ? link.deposit_cents : 0;
     const { error: saveError } = await supabaseAdmin.from('EventType').update({
       ...serviceFields(item, { pay, deposit, duration: bookableMinutes(item.duration_minutes) || link.default_duration, link }),
-      ...(item.status === 'active' ? {} : { is_active: false }),
+      ...(isBookedOnline(item) ? {} : { is_active: false }),
       updated_at: new Date().toISOString(),
     }).eq('id', link.id);
     if (saveError) throw saveError;
@@ -498,4 +504,4 @@ async function attachOwnerBooking(items) {
   });
 }
 
-module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, attachBooking, attachOwnerBooking };
+module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, attachBooking, attachOwnerBooking, isBookedOnline };

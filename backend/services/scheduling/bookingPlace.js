@@ -92,13 +92,16 @@ async function forgetAddresses(userId, email) {
   await Promise.all([clear('id'), clear('cohost_of_booking_id')]);
   const had = rows.filter((b) => b.location_detail);
   const restore = async () => {
+    // Each booking by itself: one that can't be written doesn't leave the ones after it without their address.
+    const failed = [];
     for (const b of had) {
       for (const column of ['id', 'cohost_of_booking_id']) {
         const { error } = await supabaseAdmin.from('Booking').update({ location_detail: b.location_detail, updated_at: new Date().toISOString() })
           .eq(column, b.id).eq('location_mode', MODE_OF_WHERE.customer).is('location_detail', null);
-        if (error) throw new Error(error.message);
+        if (error) failed.push(b.id);
       }
     }
+    if (failed.length) throw new Error(`${new Set(failed).size} of ${had.length} bookings didn't get their address back`);
   };
   return { count: ids.length, restore };
 }

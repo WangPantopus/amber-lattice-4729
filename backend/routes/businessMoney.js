@@ -645,8 +645,11 @@ router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema)
       memo: req.body.memo || null, dueDate: req.body.due_date || null, customerLabel: req.body.customer_label || null,
       recipientEmail: req.body.recipient_email || null, clientRequestId: req.body.client_request_id || null, bill,
     });
-    void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.pay_link_create', targetType: 'BusinessInvoice',
-      targetId: made.invoice.id, metadata: { total_cents: made.invoice.total_cents, emailed: Boolean(made.email?.sent) } });
+    // One line for a link, however often the same request is sent: an answer that repeats one made nothing.
+    if (!made.email?.repeated) {
+      void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.pay_link_create', targetType: 'BusinessInvoice',
+        targetId: made.invoice.id, metadata: { total_cents: made.invoice.total_cents, emailed: Boolean(made.email?.sent) } });
+    }
     const [row] = await businessRows([made.invoice]);
     res.status(bill && made.email.repeated ? 200 : 201).json({ invoice: row, email: made.email });
   } catch (err) {

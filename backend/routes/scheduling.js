@@ -25,6 +25,7 @@ const { customerAddress, describeBookings, forTeam, serviceNameOf, withoutAddres
 const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
+const { isBookedOnline } = require('../services/scheduling/serviceBooking');
 const { businessNameOf, hostBookingLink } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
@@ -352,13 +353,19 @@ router.put('/event-types/:id', validate(eventTypePatchSchema), asyncHandler(asyn
   const body = { ...req.body };
   delete body.owner_type;
   delete body.owner_id;
-  // What books a service takes its name, words and price from the service, edited in the catalog (serviceBooking.js).
-  if (et.catalog_item_id) for (const field of ['name', 'description', 'price_cents', 'currency']) delete body[field];
-  // A service that isn't published isn't booked: what books it was closed with it, and opens again from the service.
+  // The visit an accepted quote books (quoteVisits.js) has its own kind, which nobody books or lists: it stays as made.
+  if (et.owner_type === 'business' && isVisitType(et)) return res.status(409).json({ error: 'NOT_EDITABLE', message: "This one can't be changed." });
+  // What books a service takes its name, words and price from the service, edited in the catalog, and its deposit from
+  // the service's own booking sheet, which checks it against the price (serviceBooking.js).
+  if (et.catalog_item_id) for (const field of ['name', 'description', 'price_cents', 'currency', 'deposit_cents']) delete body[field];
+  // A service that isn't published, or is no longer a kind that is booked, isn't booked: what books it was closed with
+  // it, and opens again from the service.
   if (et.catalog_item_id && body.is_active === true && !et.is_active) {
-    const { data: item, error: itemError } = await supabaseAdmin.from('BusinessCatalogItem').select('status').eq('id', et.catalog_item_id).maybeSingle();
+    const { data: item, error: itemError } = await supabaseAdmin.from('BusinessCatalogItem').select('status, kind').eq('id', et.catalog_item_id).maybeSingle();
     if (itemError) throw itemError;
-    if (item && item.status !== 'active') return res.status(409).json({ error: 'SERVICE_NOT_ACTIVE', message: 'Publish this service first.' });
+    if (!isBookedOnline(item)) {
+      return res.status(409).json({ error: 'SERVICE_NOT_ACTIVE', message: item && item.status === 'active' ? 'Only a service, class or rental can be booked online.' : 'Publish this service first.' });
+    }
   }
   if (body.durations && body.default_duration && !body.durations.includes(body.default_duration)) {
     body.durations.unshift(body.default_duration);
@@ -702,11 +709,13 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     const row = current.data;
     // The existing business owner helper treats a failed membership read as
     // denied. Never turn that unavailable permission check into participant access.
+    // A business's booking is hosted by its own people: someone who has left its team reads none of it.
     if (row.owner_type === 'business') {
       const membership = await supabaseAdmin.from('BusinessTeam').select('id')
         .eq('business_user_id', row.owner_id).eq('user_id', req.user.id)
         .eq('is_active', true).maybeSingle();
       if (membership.error) throw membership.error;
+      if (!membership.data) throw error;
     }
     const own = await supabaseAdmin.from('BookingAttendee')
       .select('rsvp_status, is_required').eq('booking_id', row.id)
@@ -748,14 +757,16 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   ]);
   const owed = money?.get(booking.id) || null;
   const payLink = canBill ? await payLinkFor(booking, owed, et?.name) : null;
+  const actions = business ? bookingActions(booking, { canChange, waiting: waiting.has(booking.id), others }) : null;
   res.json({
     booking: shown, attendees: attendees || [], eventType: et ? { ...et, name: serviceNameOf(booking, et) } : null,
     ...(business ? {
       money: owed,
       ...described.get(booking.id),
-      actions: { ...bookingActions(booking, { canChange, waiting: waiting.has(booking.id), others }), collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
+      actions: { ...actions, collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
       pay_link: payLink,
-      cancel_text: canChange ? cancelling : null,
+      // What cancelling gives back is said only where cancelling or turning it down is offered: not for a visit that has started.
+      cancel_text: actions.cancel || actions.decline ? cancelling : null,
     } : {}),
   });
 }));
@@ -908,6 +919,12 @@ router.post('/bookings/:id/rsvp', validate(rsvpSchema), asyncHandler(async (req,
     .eq('user_id', req.user.id)
     .maybeSingle();
   if (!attendee) return res.status(403).json({ error: 'NOT_AN_ATTENDEE', message: 'You are not an attendee of this booking.' });
+  // A business's booking is attended by its own people: someone who has left its team no longer answers for one.
+  const { data: owned, error: readError } = await supabaseAdmin.from('Booking').select('owner_type, owner_id').eq('id', req.params.id).maybeSingle();
+  if (readError) throw readError;
+  if (owned?.owner_type === 'business' && !(await canManageOwner('business', owned.owner_id, req.user.id, 'view'))) {
+    return res.status(403).json({ error: 'NOT_AN_ATTENDEE', message: 'You are not an attendee of this booking.' });
+  }
   const { data, error } = await supabaseAdmin
     .from('BookingAttendee')
     .update({ rsvp_status: req.body.status })
@@ -1610,8 +1627,13 @@ router.get('/my-bookings', asyncHandler(async (req, res) => {
     : Promise.resolve({ data: [] });
   const [r1, r2] = await Promise.all([byUser, byEmail]);
   if (r1.error) throw r1.error;
+  // Bookings found only by their email are theirs once that email is confirmed: until then they, and the way to pay
+  // one, stay off the list. Asked only when there is one; unanswered, they stay off.
+  const byMail = (r2.data || []).some((b) => b.invitee_user_id !== req.user.id)
+    && !(await bookingService.confirmedEmailOf(req.user).catch(() => null))
+    ? (r2.data || []).filter((b) => b.invitee_user_id === req.user.id) : r2.data || [];
   const seen = new Set();
-  const merged = [...(r1.data || []), ...(r2.data || [])]
+  const merged = [...(r1.data || []), ...byMail]
     .filter((b) => (seen.has(b.id) ? false : seen.add(b.id)))
     .sort((a, b) => new Date(b.start_at) - new Date(a.start_at))
     .slice(0, 200);
