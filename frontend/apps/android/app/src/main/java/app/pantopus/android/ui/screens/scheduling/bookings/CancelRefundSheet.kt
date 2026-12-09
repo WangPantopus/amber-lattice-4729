@@ -531,14 +531,14 @@ private fun ToggleTrack(
     }
 }
 
+/** "Try again" under a refund still on its way, as the web and iPhone have it (decisions 10 and 11, Dec 8). */
+private class RefundRetry(val busy: Boolean, val error: String?, val onRetry: () -> Unit)
+
 /**
  * E5 frames 5/8 · the read-only terminal scaffold: a 64dp circle-slash disc,
  * title + outcome copy, an optional "Refunded to card" row, and a ghost Done.
  * Mirrors iOS terminalScaffold.
  */
-/** "Try again" under a refund still on its way, as the web and iPhone have it (decisions 10 and 11, Dec 8). */
-private class RefundRetry(val busy: Boolean, val error: String?, val onRetry: () -> Unit)
-
 @Composable
 private fun CancelTerminal(
     title: String,
