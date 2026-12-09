@@ -90,6 +90,7 @@ class ChatQuotesViewModel
         val canOpenPayouts: StateFlow<Boolean> = _canOpenPayouts.asStateFlow()
 
         private var boundBusiness: String? = null
+        private var hubJob: Job? = null
         private var detailJob: Job? = null
 
         init {
@@ -104,14 +105,19 @@ class ChatQuotesViewModel
             }
         }
 
-        /** A business's chat with a customer: reads what this person may send from it. */
+        /**
+         * A business's chat with a customer: reads what this person may send from it. Asked again (the + menu opening),
+         * it reads only while it still doesn't know, so one failed read doesn't hide "Send quote" for the whole visit.
+         */
         fun bindBusiness(businessId: String) {
-            if (boundBusiness == businessId && _hub.value != null) return
+            if (boundBusiness == businessId && (_hub.value != null || hubJob?.isActive == true)) return
             boundBusiness = businessId
-            viewModelScope.launch {
-                val result = money.hub(businessId)
-                if (boundBusiness == businessId && result is NetworkResult.Success) _hub.value = result.data
-            }
+            hubJob?.cancel()
+            hubJob =
+                viewModelScope.launch {
+                    val result = money.hub(businessId)
+                    if (boundBusiness == businessId && result is NetworkResult.Success) _hub.value = result.data
+                }
             viewModelScope.launch {
                 val access = (team.access(businessId) as? NetworkResult.Success)?.data
                 if (boundBusiness == businessId) _canOpenPayouts.value = access?.let { it.hasAccess && it.isOwner } == true
@@ -206,21 +212,26 @@ class ChatQuotesViewModel
 
         /**
          * The card was accepted: the server is told, and the quote read until it says so too. A refusal means nothing
-         * was taken. Any other failure isn't the payment's: Stripe tells the server as well, so the card catches up.
+         * was taken. Any other failure isn't the payment's: the server is told again with each read (telling it twice
+         * is safe), and Stripe tells it as well, so the card catches up.
          */
         private suspend fun confirmDeposit(
             quoteId: String,
             invoiceId: String,
         ) {
-            val confirmed = invoices.confirmInvoicePayment(invoiceId)
-            val refusal = (confirmed as? NetworkResult.Failure)?.error?.confirmRefusal()
-            if (refusal != null) {
-                notice(refusal)
-                quotes.quote(quoteId)
-                return
-            }
+            var told = false
             repeat(CONFIRM_READS) { attempt ->
                 if (attempt > 0) delay(CONFIRM_PAUSE_MILLIS)
+                if (!told) {
+                    val confirmed = invoices.confirmInvoicePayment(invoiceId)
+                    val refusal = (confirmed as? NetworkResult.Failure)?.error?.confirmRefusal()
+                    if (refusal != null) {
+                        notice(refusal)
+                        quotes.quote(quoteId)
+                        return
+                    }
+                    told = confirmed is NetworkResult.Success
+                }
                 val state = quotes.quote(quoteId).cardState()
                 if (state == "accepted" || state == "done") {
                     notice(ACCEPTED)

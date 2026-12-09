@@ -899,6 +899,8 @@ fun ChatConversationScreen(
 
         if (showAttachSheet) {
             val billable = invoiceCustomer != null && invoiceBusinessId != null
+            // What this person may send was read when the chat opened; a read that failed then is made again now.
+            LaunchedEffect(invoiceBusinessId) { invoiceBusinessId?.let(quotes.viewModel::bindBusiness) }
             ChatAttachSheet(
                 onDismiss = { showAttachSheet = false },
                 onCamera = {

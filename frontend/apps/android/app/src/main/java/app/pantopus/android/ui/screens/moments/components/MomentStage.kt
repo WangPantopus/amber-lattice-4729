@@ -11,11 +11,15 @@ import app.pantopus.android.ui.components.KeyboardResizeEffect
 /**
  * Keeps the window resizing for the keyboard on the Moments viewer and posting screens.
  *
- * [KeyboardResizeEffect] alone doesn't hold there. The app's window is made with no keyboard mode of its own, so each
- * time an Android view in it shows or hides (the video player's surface, the camera preview, the Post sheet's small
- * map) Android picks one again, and with nothing scrollable in the window it picks "pan": the whole screen slides up
- * under the keyboard while the reply box is also lifted over it, and the box lands in the middle of the screen. Marking
- * the window's root as scrollable while the stage is up makes that pick "resize", which is what the effect asked for.
+ * [KeyboardResizeEffect] alone didn't hold there while the app's window was made with no keyboard mode of its own: each
+ * time an Android view in it showed or hid (the video player's surface, the camera preview, the Post sheet's small
+ * map) Android picked one again, and with nothing scrollable in the window it picked "pan": the whole screen slid up
+ * under the keyboard while the reply box was also lifted over it, and the box landed in the middle of the screen.
+ * Marking the window's root as scrollable while the stage is up made that pick "resize".
+ *
+ * Since December 8 the activity names its mode in the manifest (`adjustPan`, PR 5813), and Android picks again only for
+ * a window made without one, so the effect's own "resize" holds and the mark changes nothing. It is still set: these
+ * screens haven't been run on a phone without it.
  */
 @Composable
 fun StageKeyboardResize() {

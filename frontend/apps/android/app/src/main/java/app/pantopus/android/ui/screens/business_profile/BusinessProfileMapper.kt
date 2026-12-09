@@ -553,9 +553,14 @@ object BusinessProfileMapper {
             photos = review.mediaUrls.orEmpty().filter(::isPhoto),
         )
 
-    /** A review can carry a video or a document as well; only its pictures are shown. */
-    private fun isPhoto(url: String): Boolean =
-        url.isNotBlank() && url.substringBefore('?').substringAfterLast('.').lowercase() !in NOT_PHOTOS
+    /**
+     * A review can carry a video or a document as well (a PDF, a Word, Excel or text file); only its pictures are shown.
+     * The server keeps each file's own ending in its address.
+     */
+    private fun isPhoto(url: String): Boolean {
+        val ending = url.substringBefore('?').substringBefore('#').substringAfterLast('.')
+        return ending.lowercase() in PHOTOS
+    }
 
     /** The summary with each star's share and the paid customers, once their own read has them (Wave C). */
     fun withNumbers(
@@ -571,7 +576,8 @@ object BusinessProfileMapper {
         )
     }
 
-    private val NOT_PHOTOS = setOf("pdf", "mp4", "mov", "webm", "m4v")
+    /** The endings of the pictures the server takes (`ALLOWED_IMAGE_TYPES`, `backend/services/s3Service.js`). */
+    private val PHOTOS = setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif")
     private val STARS_DOWN = 5 downTo 1
 
     private fun relativeTimestamp(iso: String?): String {

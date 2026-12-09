@@ -8,9 +8,12 @@ import app.pantopus.android.data.api.models.reviews.MyPendingReviewsResponse
 import app.pantopus.android.data.api.models.reviews.ReportReviewRequest
 import app.pantopus.android.data.api.models.reviews.ReportReviewResponse
 import app.pantopus.android.data.api.models.reviews.ReviewEligibilityDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.ReviewsApi
+import app.pantopus.android.data.businesses.bodyObject
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,7 +41,8 @@ class ReviewsRepository
             rating: Int,
             comment: String?,
         ): NetworkResult<BusinessReviewSavedDto> =
-            safeApiCall {
+            // A 404 here has words and a code of its own (`REVIEW_NOT_FOUND`): the sheet reads both.
+            safeApiCall(surfaceNotFoundBody = true) {
                 val about = post.mapNotNull { (key, value) -> value?.let { key to it } }
                 api.reviewBusiness(about.toMap() + listOfNotNull("rating" to rating, comment?.let { "comment" to it }))
             }
@@ -52,3 +56,9 @@ class ReviewsRepository
             details: String?,
         ): NetworkResult<ReportReviewResponse> = safeApiCall { api.report(reviewId, ReportReviewRequest(reason, details)) }
     }
+
+/** The review a refusal carries (409 `ALREADY_REVIEWED`: the one already saved), by its id; null without one. */
+fun NetworkError.savedReviewId(): String? =
+    bodyObject("review")
+        ?.let { review -> runCatching { JSONObject(review).optString("id") }.getOrNull() }
+        ?.takeIf { it.isNotBlank() }

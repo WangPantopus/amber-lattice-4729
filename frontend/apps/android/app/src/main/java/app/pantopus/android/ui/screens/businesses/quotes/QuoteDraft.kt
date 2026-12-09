@@ -17,8 +17,16 @@ data class QuoteLineDraft(
     val amount: String = "",
     /** Kept when changing a quote whose line counts more than one; the sheet doesn't ask for it. */
     val quantity: Int = 1,
+    /**
+     * The business's service this line came with. Every line of a quote being changed remembers the quote's (they don't
+     * say which of them it was). Words typed over the line keep it; a line emptied or removed takes it away.
+     */
+    val serviceId: String? = null,
 ) {
     val isBlank: Boolean get() = description.isBlank() && amount.isBlank()
+
+    /** A line emptied out is a new line: what is typed into it next isn't the service it held. */
+    fun withoutServiceWhenBlank(): QuoteLineDraft = if (serviceId != null && isBlank) copy(serviceId = null) else this
 }
 
 /** What the quote sheet shows only once asked for. */
@@ -33,11 +41,20 @@ data class QuoteDraft(
     val startAt: LocalDateTime? = null,
     val durationMin: Int? = null,
     val goodUntil: LocalDate? = null,
-    /** Kept when changing a quote that has a name of its own, or is for one of the business's services. */
+    /** Kept when changing a quote that has a name of its own. */
     val title: String? = null,
-    val catalogItemId: String? = null,
     val shown: Set<QuoteExtra> = emptySet(),
 ) {
+    /**
+     * The service the quote is for: the first line's that still has one (the same rule on the web and iPhone). So a
+     * changed quote keeps its service while one of the lines it came with is still there and not empty, and loses it
+     * once they have all been removed or emptied.
+     */
+    val catalogItemId: String? get() = lines.firstOrNull { !it.isBlank && it.serviceId != null }?.serviceId
+
+    /** The same quote for no service: the server said the one it had isn't the business's any more. */
+    fun withoutService(): QuoteDraft = copy(lines = lines.map { it.copy(serviceId = null) })
+
     companion object {
         /** The quote being changed, as it was sent, less a time that has passed. */
         fun from(detail: BusinessQuoteDetailDto): QuoteDraft {
@@ -58,6 +75,7 @@ data class QuoteDraft(
                         description = line.description.orEmpty(),
                         amount = line.amountCents?.let(MoneyText::dollarsField).orEmpty(),
                         quantity = line.quantity?.coerceAtLeast(1) ?: 1,
+                        serviceId = change.catalogItemId,
                     )
                 }
             return QuoteDraft(
@@ -70,7 +88,6 @@ data class QuoteDraft(
                 goodUntil = goodUntil,
                 // Named after its first line: the new one takes its own first line's words.
                 title = change.title?.takeIf { it.isNotBlank() && it != lines.firstOrNull()?.description },
-                catalogItemId = change.catalogItemId,
                 shown =
                     setOfNotNull(
                         QuoteExtra.Deposit.takeIf { deposit != null },

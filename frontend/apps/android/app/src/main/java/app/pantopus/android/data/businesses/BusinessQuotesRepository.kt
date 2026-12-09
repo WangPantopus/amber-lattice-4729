@@ -16,12 +16,14 @@ import app.pantopus.android.data.api.models.businessquotes.DeclineBusinessQuoteR
 import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequest
 import app.pantopus.android.data.api.models.businessquotes.SentBusinessQuoteDto
 import app.pantopus.android.data.api.models.businessquotes.WithdrawBusinessQuoteRequest
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.BusinessQuotesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -113,3 +115,9 @@ open class BusinessQuotesRepository
             const val CARD_BUFFER = 32
         }
     }
+
+/** The field a quote's refusal names (422 `VALIDATION` with `field`, e.g. `catalog_item_id`); null without one. */
+fun NetworkError.refusedField(): String? {
+    val body = (this as? NetworkError.ClientError)?.body ?: return null
+    return runCatching { JSONObject(body).optString("field") }.getOrNull()?.takeIf { it.isNotBlank() }
+}

@@ -124,7 +124,11 @@ class ReportUserSheetViewModel
                 _state.value =
                     when (result) {
                         is NetworkResult.Success -> ReportSheetUiState.Succeeded
-                        is NetworkResult.Failure -> ReportSheetUiState.Failed(friendlyMessage(result.error))
+                        // Gone meanwhile (taken down, or deleted): it's the review that isn't there, not a person.
+                        is NetworkResult.Failure ->
+                            ReportSheetUiState.Failed(
+                                if (result.error == NetworkError.NotFound) REVIEW_GONE else friendlyMessage(result.error),
+                            )
                     }
             }
         }
@@ -149,4 +153,8 @@ class ReportUserSheetViewModel
                 is NetworkError.Transport -> "Check your connection and try again."
                 else -> "Couldn't submit your report."
             }
+
+        private companion object {
+            const val REVIEW_GONE = "This review isn't here any more."
+        }
     }

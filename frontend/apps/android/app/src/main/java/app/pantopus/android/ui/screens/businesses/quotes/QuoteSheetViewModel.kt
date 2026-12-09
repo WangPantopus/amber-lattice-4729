@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequ
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.businesses.refusedField
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.businesses.money.SendQuoteUi
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -93,6 +94,8 @@ class QuoteSheetViewModel
             replaces = change
             pendingRequest = null
             previewJob?.cancel()
+            // A quote still being read for "Change quote" belongs to the sheet that asked for it, not to this one.
+            loadJob?.cancel()
             _ui.value = QuoteSheetUi(customerName = customerName, changing = change != null)
             if (change != null) retryLoad()
         }
@@ -136,11 +139,13 @@ class QuoteSheetViewModel
         private fun editLine(
             key: Long,
             change: (QuoteLineDraft) -> QuoteLineDraft,
-        ) = edit { draft -> draft.copy(lines = draft.lines.map { if (it.key == key) change(it) else it }) }
+        ) = edit { draft -> draft.copy(lines = draft.lines.map { if (it.key == key) change(it).withoutServiceWhenBlank() else it }) }
 
         fun show(extra: QuoteExtra) =
             edit { draft ->
-                val until = if (extra == QuoteExtra.GoodUntil) LocalDate.now().plusDays(GOOD_FOR_DAYS) else draft.goodUntil
+                // The day is one where the business is, as the server reads it.
+                val today = LocalDate.now(zoneOf(_ui.value.timeZone))
+                val until = if (extra == QuoteExtra.GoodUntil) today.plusDays(GOOD_FOR_DAYS) else draft.goodUntil
                 draft.copy(shown = draft.shown + extra, goodUntil = until)
             }
 
@@ -176,7 +181,10 @@ class QuoteSheetViewModel
             _ui.update { it.copy(draft = change(it.draft), error = null) }
             val after = _ui.value.draft
             val priceMoved = before.lines != after.lines || before.deposit != after.deposit || before.tax != after.tax
-            if (priceMoved) preview(wait = true)
+            if (!priceMoved) return
+            // What the last price said about the deposit was about the old numbers; the next one says it again.
+            _ui.update { it.copy(depositError = null) }
+            preview(wait = true)
         }
 
         // ─── The price ────────────────────────────────────────────────
@@ -237,8 +245,17 @@ class QuoteSheetViewModel
                         _ui.value = QuoteSheetUi()
                         onSent()
                     }
-                    is NetworkResult.Failure ->
-                        _ui.update { it.copy(sending = false, error = result.error.moneyMessage("Couldn't send the quote. Try again.")) }
+                    is NetworkResult.Failure -> {
+                        // A service since deleted has no field to take it out of: the next send goes without it.
+                        val serviceGone = result.error.refusedField() == "catalog_item_id"
+                        _ui.update {
+                            it.copy(
+                                sending = false,
+                                error = result.error.moneyMessage("Couldn't send the quote. Try again."),
+                                draft = if (serviceGone) it.draft.withoutService() else it.draft,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -248,6 +265,13 @@ class QuoteSheetViewModel
             val problem = problemWith(draft)
             if (problem != null) {
                 _ui.update { it.copy(error = problem) }
+                return null
+            }
+            // The time is the business's own clock time. Where that is comes with the price: until it has, the phone's
+            // own zone would be sent in its place, so the price is asked for again and Send waits for it.
+            if (draft.startAt != null && _ui.value.timeZone == null) {
+                _ui.update { it.copy(error = ZONE_NOT_KNOWN) }
+                preview(wait = false)
                 return null
             }
             val items = (draft.lines.checked() as? CheckedLines.Ready)?.items.orEmpty()
@@ -289,6 +313,7 @@ class QuoteSheetViewModel
         private companion object {
             const val PREVIEW_WAIT_MILLIS = 300L
             const val NO_PRICE = "Couldn't work out the fees. They'll show again in a moment."
+            const val ZONE_NOT_KNOWN = "Couldn't check this quote's time yet. Try again in a moment."
             const val GOOD_FOR_DAYS = 14L
             const val MAX_DESCRIPTION = 255
             const val MAX_NOTE = 1000
