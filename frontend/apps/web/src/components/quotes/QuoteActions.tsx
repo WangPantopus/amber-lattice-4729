@@ -8,10 +8,11 @@ import type { businessQuotes } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import SupportLinkedText from '@/components/scheduling/SupportLinkedText';
+import CancelJobButton from './CancelJobButton';
 import { useQuoteDialogs } from './QuoteContext';
 import { quoteProblem, setQuoteCard } from './useBusinessQuote';
 
-type Busy = 'accept' | 'withdraw' | 'cancel' | 'done' | null;
+type Busy = 'accept' | 'withdraw' | 'done' | null;
 
 
 
@@ -78,18 +79,6 @@ export default function QuoteActions({ card }: { card: businessQuotes.BusinessQu
     await send();
   };
 
-  // The customer's own Cancel job, while the business unscheduled the visit: any deposit comes back in full first.
-  const cancelJob = async () => {
-    if (!(await confirmStore.open({
-      title: 'Cancel the job?', description: card.cancel_text || `${card.business.name} will be told.`,
-      confirmLabel: 'Cancel the job', cancelLabel: 'Keep it', variant: 'destructive',
-    }))) return;
-    const send = async (): Promise<void> => run('cancel', async () => {
-      setQuoteCard(queryClient, (await api.businessQuotes.cancelQuoteJob(card.id)).card);
-      toast.success('Job cancelled.');
-    }, () => void send());
-    await send();
-  };
 
   const done = () => run('done', async () => {
     setQuoteCard(queryClient, (await api.businessQuotes.markQuoteDone(card.business.id, card.id)).card);
@@ -128,9 +117,8 @@ export default function QuoteActions({ card }: { card: businessQuotes.BusinessQu
             </button>
           )}
           {actions.cancel_job && (
-            <button type="button" onClick={() => void cancelJob()} disabled={busy !== null} data-testid="quote-cancel-job" className={`${QUIET} whitespace-nowrap`}>
-              {busy === 'cancel' ? 'One moment…' : 'Cancel job'}
-            </button>
+            <CancelJobButton quoteId={card.id} label={card.cancel_job_text} cancelText={card.cancel_text} otherSide={card.business.name}
+              disabled={busy !== null} onCard={(next) => setQuoteCard(queryClient, next)} className={`${QUIET} whitespace-nowrap`} />
           )}
           {actions.decline && (
             <button type="button" onClick={() => dialogs.open({ kind: 'decline', card })} disabled={busy !== null} data-testid="quote-decline" className={QUIET}>Decline</button>

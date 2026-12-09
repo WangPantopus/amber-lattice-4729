@@ -731,6 +731,16 @@ export interface BookingManageView {
   where_text?: string | null;
   /** The business, for the customer who booked it, signed in, to write to. */
   business?: { id: string; name: string } | null;
+  /** A quote's visit, for its customer signed in: its job, and Cancel job & get refund once the business dropped the visit. */
+  quote_job?: {
+    quote_id: string;
+    room_id: string | null;
+    visit_text: string | null;
+    refund_deadline: string | null;
+    cancel_job: boolean;
+    cancel_job_text: string | null;
+    cancel_text: string | null;
+  } | null;
   cancellation_payment?: {
     status:
       | "pending"
