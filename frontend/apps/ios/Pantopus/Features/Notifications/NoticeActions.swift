@@ -54,7 +54,7 @@ final class NoticeActions {
     @ObservationIgnored private var closedQuotes: Set<String> = []
     /// Why Cancel job was refused, and for which job, by notification id.
     @ObservationIgnored private var refusals: [String: (quoteId: String, refusal: QuoteJobRefusal)] = [:]
-    /// Notices whose Cancel job is on its way.
+    /// Jobs (quote ids) whose Cancel job is on its way: one send a job, whichever of its notices was tapped.
     @ObservationIgnored private var sending: Set<String> = []
     private let api: APIClient
 
@@ -68,7 +68,7 @@ final class NoticeActions {
 
     /// The button's tap: asks first; after a refund that hadn't gone through, Try again sends it again at once.
     func tapCancel(_ request: NoticeCancelJobRequest) {
-        guard !sending.contains(request.id), !closedQuotes.contains(request.quoteId) else { return }
+        guard !sending.contains(request.quoteId), !closedQuotes.contains(request.quoteId) else { return }
         if refusals[request.id]?.refusal.triesAgain == true {
             Task { await cancelJob(request) }
         } else {
@@ -78,18 +78,19 @@ final class NoticeActions {
 
     /// `POST /api/quotes/:quoteId/cancel`, no body. Its deposit comes back in full and the job is called off.
     func cancelJob(_ request: NoticeCancelJobRequest) async {
-        guard !sending.contains(request.id), !closedQuotes.contains(request.quoteId) else { return }
-        sending.insert(request.id)
+        guard !sending.contains(request.quoteId), !closedQuotes.contains(request.quoteId) else { return }
+        sending.insert(request.quoteId)
         do {
             _ = try await api.request(ServiceBookingEndpoints.cancelQuoteJob(quoteId: request.quoteId), as: JSONValue.self)
             closedQuotes.insert(request.quoteId)
             refusals = refusals.filter { $0.value.quoteId != request.quoteId }
             toast = "Job cancelled."
-        } catch {
+        } catch where !closedQuotes.contains(request.quoteId) {
+            // A job already cancelled here has nothing more to say.
             refusals[request.id] = (request.quoteId, Self.refusal(from: error))
             if case .clientError(409, _) = error as? APIError { closedQuotes.insert(request.quoteId) }
-        }
-        sending.remove(request.id)
+        } catch {}
+        sending.remove(request.quoteId)
         onChange()
     }
 
