@@ -1822,18 +1822,51 @@ router.post('/review-media/:reviewId', uploadLimiter, verifyToken, authorizeRevi
 
     // Saved only onto the list that was read: when another upload to this review gets in first, read it again.
     const stored = new Map();
+    // Each request stores under names of its own (the file's name by its contents, then this mark), so what it stored
+    // is its alone: two uploads of one photo at once never share an object, and removing this request's leaves the
+    // other's where the review points. "Already on the review" is still told by the contents' name.
+    const mark = crypto.randomBytes(6).toString('hex');
+    // What this request stored and the review didn't take is removed again, so nothing public is left that no review
+    // points at. `attached` is what of it the review took: nothing unless this request's own save went through. When
+    // that isn't known (the save failed in a way that doesn't say), the review is read, and nothing is removed if it
+    // can't be.
+    const discardUnattached = async (attached) => {
+      if (stored.size === 0) return;
+      try {
+        let urls = attached;
+        if (!urls) {
+          const { data: now, error: nowErr } = await supabaseAdmin.from('Review').select('media_urls').eq('id', reviewId).maybeSingle();
+          if (nowErr) return;
+          urls = now?.media_urls || [];
+        }
+        for (const { key, url } of stored.values()) {
+          if (!urls.includes(url)) await s3.deleteFromS3(key);
+        }
+      } catch (cleanupErr) {
+        logger.warn('Review media cleanup error', { reviewId, error: cleanupErr.message });
+      }
+    };
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const { data: review, error: readErr } = await supabaseAdmin
         .from('Review').select('media_urls, updated_at').eq('id', reviewId).maybeSingle();
-      if (readErr) throw readErr;
-      if (!review) return res.status(404).json({ error: 'Review not found' });
+      if (readErr) {
+        await discardUnattached([]);
+        throw readErr;
+      }
+      if (!review) {
+        await discardUnattached([]);
+        return res.status(404).json({ error: 'Review not found' });
+      }
 
       const existingUrls = review.media_urls || [];
       const added = [...sent].filter(([name]) => !existingUrls.some((url) => url.includes(`/${name}`)));
       if (added.length === 0) {
+        // Another upload of the same files got in first: this one's copies are not needed.
+        await discardUnattached([]);
         return res.json({ message: 'Files already attached', media_urls: existingUrls });
       }
       if (existingUrls.length + added.length > MAX_REVIEW_FILES) {
+        await discardUnattached([]);
         return res.status(400).json({
           error: `A review can have up to ${MAX_REVIEW_FILES} photos or files. This one has ${existingUrls.length}.`,
           code: 'TOO_MANY_REVIEW_FILES',
@@ -1844,14 +1877,20 @@ router.post('/review-media/:reviewId', uploadLimiter, verifyToken, authorizeRevi
         if (stored.has(name)) continue;
         const extension = path.extname(file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, '');
         const { body, contentLength } = fileUploadBody(file, req._uploadAbortSignal);
-        const { url } = await s3.uploadToS3(body, `reviews/${reviewId}/${name}${extension}`, file.mimetype, undefined, {
-          contentLength,
-          abortSignal: req._uploadAbortSignal,
-        });
-        stored.set(name, url);
+        let put;
+        try {
+          put = await s3.uploadToS3(body, `reviews/${reviewId}/${name}_${mark}${extension}`, file.mimetype, undefined, {
+            contentLength,
+            abortSignal: req._uploadAbortSignal,
+          });
+        } catch (storeErr) {
+          await discardUnattached([]);
+          throw storeErr;
+        }
+        stored.set(name, put);
       }
 
-      const newMediaUrls = [...existingUrls, ...added.map(([name]) => stored.get(name))];
+      const newMediaUrls = [...existingUrls, ...added.map(([name]) => stored.get(name).url)];
       const { data: saved, error: updateErr } = await supabaseAdmin
         .from('Review')
         .update({
@@ -1864,9 +1903,12 @@ router.post('/review-media/:reviewId', uploadLimiter, verifyToken, authorizeRevi
 
       if (updateErr) {
         logger.error('Review media update error', { error: updateErr.message, reviewId });
+        await discardUnattached();
         return res.status(500).json({ error: 'Failed to update review with media' });
       }
       if (saved.length === 0) continue;
+      // Copies stored on an earlier pass for files another upload has since put on the review.
+      await discardUnattached(newMediaUrls);
 
       logger.info('Review media uploaded', {
         reviewId,
@@ -1879,6 +1921,7 @@ router.post('/review-media/:reviewId', uploadLimiter, verifyToken, authorizeRevi
         media_urls: newMediaUrls,
       });
     }
+    await discardUnattached([]);
     return res.status(503).json({ error: "We couldn't add these right now. Please try again." });
   } catch (err) {
     logger.error('Review media upload error', { error: err.message });

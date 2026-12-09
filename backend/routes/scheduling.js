@@ -31,6 +31,7 @@ const bookingMetrics = require('../services/scheduling/bookingMetricsService');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
+const { NOT_AN_UNPAID_COUNTER_ROW } = require('../services/businessMoney/invoices');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
@@ -1394,15 +1395,28 @@ function invoiceRow({ pay_link_token: _token, checkout_payer_id: _payer, checkou
 // A quote's deposit (Wave C) is a step of accepting the quote: until it is paid it is no invoice, here as on the Money
 // screens. Announced like one, it would reach the customer as a bill beside the quote they are deciding on.
 const unpaidDeposit = (invoice) => invoice.quote_part === 'deposit' && !invoice.paid_at;
+// A counter payment or a person's Pay that the payer started and left is nobody's invoice either, as on the Money
+// screens (NOT_AN_UNPAID_COUNTER_ROW).
+const unpaidCounterRow = (invoice) => ['counter_qr', 'person_pay'].includes(invoice.way_in) && !invoice.paid_at;
+// A read that failed is an error, never "no invoices" or "no such invoice". An id that is no id (the database's 22P02)
+// is no invoice.
+const invoiceReadFailed = (error) => Object.assign(new Error(error.message || 'Invoice read failed'), { statusCode: 503, status: 503 });
+const notAnId = (error) => error?.code === '22P02';
 router.get('/invoices', withOwner('finance.view'), asyncHandler(async (req, res) => {
   if (req.scheduling.ownerType !== 'business') return res.json({ invoices: [] });
-  const { data } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('business_user_id', req.scheduling.ownerId).order('created_at', { ascending: false }).limit(200);
-  // A check at a plan (Plans for the holidays B5) is on the plan's guest list, never an invoice here.
+  // A check at a plan (Plans for the holidays B5) is on the plan's guest list, never an invoice here. It and the
+  // counter rows are left out in the read, so they take no place among the 200.
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('business_user_id', req.scheduling.ownerId)
+    .is('plan_post_id', null).or(NOT_AN_UNPAID_COUNTER_ROW).order('created_at', { ascending: false }).limit(200);
+  if (error) throw invoiceReadFailed(error);
   res.json({ invoices: (data || []).filter((invoice) => !invoice.plan_post_id && !unpaidDeposit(invoice)).map(invoiceRow) });
 }));
 router.get('/invoices/:id', withOwner('finance.view'), asyncHandler(async (req, res) => {
-  const { data } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
-  if (!data || data.business_user_id !== req.scheduling.ownerId || unpaidDeposit(data)) return res.status(404).json({ error: 'NOT_FOUND' });
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
+  if (error && !notAnId(error)) throw invoiceReadFailed(error);
+  if (!data || data.business_user_id !== req.scheduling.ownerId || data.plan_post_id || unpaidDeposit(data) || unpaidCounterRow(data)) {
+    return res.status(404).json({ error: 'NOT_FOUND' });
+  }
   res.json({ invoice: invoiceRow(data) });
 }));
 const invoiceSendSchema = Joi.object({
@@ -1418,7 +1432,8 @@ function whyNotSendable(invoice) {
   return ['sent', 'viewed', 'overdue'].includes(invoice.status) ? null : "This invoice can't be sent.";
 }
 router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('finance.manage'), asyncHandler(async (req, res) => {
-  const { data: inv } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
+  const { data: inv, error: readError } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
+  if (readError && !notAnId(readError)) throw invoiceReadFailed(readError);
   // A check at a plan (B5) is never sent as an invoice (it would deliver a bill to Mail).
   if (!inv || inv.business_user_id !== req.scheduling.ownerId || inv.plan_post_id || unpaidDeposit(inv)) return res.status(404).json({ error: 'NOT_FOUND' });
   const why = whyNotSendable(inv);
