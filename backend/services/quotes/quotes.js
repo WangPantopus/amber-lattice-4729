@@ -455,6 +455,8 @@ async function close(quote, status, { side, from = 'sent', reason = null }) {
     throw data.code === 'paid' ? await paidError(quote.id) : closedError(data.code, quote.id, side);
   }
   letGo(data.voided);
+  // An accepted job called off (by either side, or by its deadline) has no clock any more.
+  if (data.closed === 'accepted') await stopClock(quote.id);
   return data;
 }
 
@@ -892,7 +894,7 @@ async function startClock(quoteId) {
 
 /** Stops a job's clock: it has a visit again, nothing is held, or its refund needs a person. Never throws. */
 async function stopClock(quoteId) {
-  const { error } = await supabaseAdmin.from('BusinessQuote').update({ visit_dropped_at: null }).eq('id', quoteId);
+  const { error } = await supabaseAdmin.from('BusinessQuote').update({ visit_dropped_at: null }).eq('id', quoteId).not('visit_dropped_at', 'is', null);
   if (error) logger.warn('quotes.refund_clock_not_stopped', { quoteId, error: error.message });
 }
 
@@ -910,7 +912,12 @@ async function cancelAtDeadline(row, clock) {
     if (TRY_AGAIN.has(err.code) || !(err.statusCode < 500)) {
       logger.warn('quotes.deadline_refund_later', { quoteId, code: err.code, error: err.message });
     } else {
+      // Refused for good: nothing came back, so the money mustn't sit with nobody told. Both sides hear, once, with what
+      // to do (support), and the clock stops: it is a person's to settle now.
       logger.error('quotes.deadline_refund_refused', { quoteId, code: err.code, error: err.message });
+      await quoteNotices.refundNotMade(row.quote, {
+        heldCents: quoteCards.heldCents(row), clock, refusal: err.message, supportUrl: err.support_url || null,
+      });
       await stopClock(quoteId);
     }
     return false;

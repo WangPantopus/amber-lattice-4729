@@ -61,9 +61,9 @@ async function jobCancelled(quote, businessName) {
   }
 }
 
-async function tellTeam(quote, { type, title, body, permissions = TEAM, key = null, metadata = {} }) {
+async function tellTeam(quote, { type, title, body, permissions = TEAM, key = null, metadata = {}, evenAcrossBlock = false }) {
   try {
-    if (await acrossBlock(quote)) return;
+    if (!evenAcrossBlock && await acrossBlock(quote)) return;
     await require('../businessNotifications').notifyBusinessTeam(quote.business_user_id, {
       permissions,
       type,
@@ -128,6 +128,9 @@ async function visitNotBooked(quote, reason) {
   });
 }
 
+/** The customer's Cancel job & get refund on a notice: what it does, its words, and its confirmation (as on the card). */
+const cancelJobButton = (heldCents) => ({ action: 'cancel_job', cancel_job_text: 'Cancel job & get refund', cancel_text: `You get ${money(heldCents)} back.` });
+
 /**
  * A notice to the customer, once for its key; nothing across a block, but a job's cancellation and refund (`evenAcrossBlock`,
  * the founder's decision 7), which then names no sender (`user_id`), as that would leave it out of their list. Never throws.
@@ -165,7 +168,7 @@ async function visitUnscheduled(quote, businessName, { heldCents = 0, clock = nu
       ? `${quote.title} is still on, but no new time is booked yet. If none is booked within 14 days, your ${money(heldCents)} deposit will automatically be refunded. You can also cancel the job now and get it back.`
       : `${quote.title} is still on. They'll book a new time with you.`,
     key: clock ? `${Date.parse(clock)}` : quote.booking_id || 'visit',
-    metadata: { booking_id: quote.booking_id || null, day: 0, ...(held ? { action: 'cancel_job' } : {}) },
+    metadata: { booking_id: quote.booking_id || null, day: 0, ...(held ? cancelJobButton(heldCents) : {}) },
   });
   if (held) await visitNeeded(quote, { day: 0, heldCents, clock });
 }
@@ -191,7 +194,7 @@ async function visitReminder(quote, businessName, { day, heldCents, clock, deadl
     title: `No new time for ${quote.title} yet`,
     body: `${businessName} hasn't booked a new visit. You can wait, or cancel the job now and get your ${money(heldCents)} back. If nothing is booked by ${deadlineText}, it's refunded automatically.`,
     key: `${Date.parse(clock)}:${day}`,
-    metadata: { day, action: 'cancel_job' },
+    metadata: { day, ...cancelJobButton(heldCents) },
   });
   await visitNeeded(quote, { day, heldCents, clock, deadlineText });
 }
@@ -227,4 +230,32 @@ async function cancelledByCustomer(quote, { refundedCents = 0 } = {}) {
   });
 }
 
-module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked, visitUnscheduled, visitReminder, refundedAutomatically, cancelledByCustomer };
+/**
+ * Day 14, the refund refused for good (disputed, paid out, refused by Stripe): the job stays on and nothing came back, so
+ * both sides hear once, with the refusal's own sentence and, where it names support, what that opens. Across a block
+ * too: it is a refund the customer is owed.
+ * @param {{ heldCents: number, clock: string, refusal: string, supportUrl: string|null }} what
+ */
+async function refundNotMade(quote, { heldCents, clock, refusal, supportUrl }) {
+  const metadata = { day: 14, amount_cents: heldCents, ...(supportUrl ? { support_url: supportUrl } : {}) };
+  await tellCustomer(quote, {
+    type: 'quote_refund_not_made',
+    title: `Your ${money(heldCents)} deposit wasn't refunded automatically`,
+    body: `No new visit for ${quote.title} was booked within 14 days, but the refund couldn't be made automatically. ${refusal}`,
+    key: `${Date.parse(clock)}`,
+    metadata,
+    evenAcrossBlock: true,
+  });
+  const name = await customerName(quote).catch(() => 'Your customer');
+  await tellTeam(quote, {
+    type: 'quote_refund_needs_support',
+    title: `${name}'s deposit needs Pantopus support`,
+    body: `No new visit for ${quote.title} was booked within 14 days, but its ${money(heldCents)} deposit couldn't be refunded automatically. ${refusal}`,
+    permissions: ['finance.manage'],
+    key: `${Date.parse(clock)}`,
+    metadata,
+    evenAcrossBlock: true,
+  });
+}
+
+module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked, visitUnscheduled, visitReminder, refundedAutomatically, refundNotMade, cancelledByCustomer };
