@@ -1790,6 +1790,7 @@ const recurringSchema = Joi.object({
   sessions: Joi.array().items(Joi.string().isoDate()).min(1).max(52).required(),
   invitee_name: Joi.string().max(200).allow('', null),
   invitee_email: Joi.string().email().max(320).allow('', null),
+  invitee_phone: Joi.string().max(40).allow('', null), // as for one booking: with no email, it decides whether the account comes along
   invitee_timezone: Joi.string().max(64).allow('', null),
   address: Joi.string().allow('', null), // as for one booking
   from_booking_id: Joi.string().uuid().allow(null),
@@ -1798,11 +1799,16 @@ router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema),
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et || et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
   try {
-    const account = await bookingService.accountToRebook(et, { fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, actorId: req.user.id });
+    const account = await bookingService.accountToRebook(et, {
+      fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, phone: req.body.invitee_phone, actorId: req.user.id,
+    });
     await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
     const result = await bookingService.createRecurringBookings({
       eventType: bookedByHand(et), sessions: req.body.sessions,
-      invitee: { user_id: account, name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null, timezone: req.body.invitee_timezone },
+      invitee: {
+        user_id: account, name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null,
+        phone: req.body.invitee_phone, timezone: req.body.invitee_timezone,
+      },
       createdVia: 'manual', actorUserId: req.user.id, address: customerAddress(et, req.body.address, { required: false }),
     });
     res.status(201).json(result);
