@@ -320,17 +320,20 @@ class ChatQuotesViewModel
         fun bookVisit(
             card: BusinessQuoteCardDto,
             at: LocalDateTime,
-        ) = act(card.id) {
+        ) {
+            // The picker closes whatever happens next, even when another tap on this quote is still going through.
             _pickingVisitTime.value = null
-            val start = at.atZone(zoneOf(card.timeZone)).toInstant().toString()
-            val id = visitRequests[card.id]?.takeIf { it.first == start }?.second ?: UUID.randomUUID().toString()
-            visitRequests[card.id] = start to id
-            when (val result = quotes.bookVisit(businessOf(card), card.id, start, id)) {
-                is NetworkResult.Success -> visitRequests.remove(card.id)
-                is NetworkResult.Failure -> {
-                    // Asked again, a lost answer is the same visit; a refusal with a reason starts the next pick afresh.
-                    if ((result.error.code ?: HTTP_SERVER_ERROR) < HTTP_SERVER_ERROR) visitRequests.remove(card.id)
-                    notice(result.error.moneyMessage("Couldn't book this visit. Try again."), result.error.supportUrl())
+            act(card.id) {
+                val start = at.atZone(zoneOf(card.timeZone)).toInstant().toString()
+                val id = visitRequests[card.id]?.takeIf { it.first == start }?.second ?: UUID.randomUUID().toString()
+                visitRequests[card.id] = start to id
+                when (val result = quotes.bookVisit(businessOf(card), card.id, start, id)) {
+                    is NetworkResult.Success -> visitRequests.remove(card.id)
+                    is NetworkResult.Failure -> {
+                        // Asked again, a lost answer is the same visit; a refusal with a reason starts the next pick afresh.
+                        if ((result.error.code ?: HTTP_SERVER_ERROR) < HTTP_SERVER_ERROR) visitRequests.remove(card.id)
+                        notice(result.error.moneyMessage("Couldn't book this visit. Try again."), result.error.supportUrl())
+                    }
                 }
             }
         }
