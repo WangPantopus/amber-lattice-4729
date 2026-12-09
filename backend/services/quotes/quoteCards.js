@@ -43,12 +43,16 @@ async function readRows(quoteIds, actorUserId) {
 async function followVisits(rows) {
   const booked = rows.filter((row) => row.quote.booking_id);
   if (booked.length === 0) return;
-  const { data, error } = await supabaseAdmin.from('Booking').select('id, start_at, status').in('id', booked.map((row) => row.quote.booking_id));
-  if (error) {
-    logger.warn('quoteCards.visits_unread', { error: error.message });
-    return;
+  const visits = new Map();
+  // A hundred at a time, as their quotes are read: the ids go in the request's address.
+  for (let i = 0; i < booked.length; i += 100) {
+    const { data, error } = await supabaseAdmin.from('Booking').select('id, start_at, status').in('id', booked.slice(i, i + 100).map((row) => row.quote.booking_id));
+    if (error) {
+      logger.warn('quoteCards.visits_unread', { error: error.message });
+      return;
+    }
+    for (const visit of data) visits.set(visit.id, visit);
   }
-  const visits = new Map(data.map((visit) => [visit.id, visit]));
   for (const { quote } of booked) {
     const visit = visits.get(quote.booking_id);
     if (!visit) continue;

@@ -10,6 +10,8 @@ const logger = require('../../utils/logger');
 const { money } = require('../businessMoney/shared');
 
 const TEAM = ['quotes.manage'];
+// Who runs the business's bookings: the permission scheduling asks of them.
+const BOOKINGS = 'bookings.manage';
 // The conversation; or, once it is gone, where conversations are.
 const customerLink = (quote) => (quote.room_id ? `/chat/${quote.room_id}` : '/app/chat');
 const teamLink = (quote) => (quote.room_id ? `/app/businesses/${quote.business_user_id}/chat/${quote.room_id}` : `/app/businesses/${quote.business_user_id}/dashboard`);
@@ -112,7 +114,9 @@ async function quoteDeclined(quote) {
 async function visitNotBooked(quote, reason) {
   const { DateTime } = require('luxon');
   const { businessTimeZone } = require('../businessMoney/shared');
-  const zone = require('./quoteCards').zoneOf({ time_zone: await businessTimeZone(quote.business_user_id) });
+  // The zone the quote's card shows its time in: a business that hasn't said where it is reads 'UTC' here.
+  const known = await businessTimeZone(quote.business_user_id);
+  const zone = require('./quoteCards').zoneOf({ time_zone: known === 'UTC' ? null : known });
   const when = DateTime.fromISO(quote.start_at, { zone }).setLocale('en-US').toFormat("ccc, LLL d 'at' h:mm a").replace(/[  ]/g, ' ');
   const name = await customerName(quote);
   await tellTeam(quote, {
@@ -120,7 +124,7 @@ async function visitNotBooked(quote, reason) {
     title: reason === 'past' ? `Pick another time with ${name}` : `Add ${name}'s visit to your calendar`,
     body: reason === 'past' ? `They accepted your quote, but ${when} had already passed.`
       : `They accepted your quote for ${when}, but it couldn't be put on your calendar.`,
-    permissions: [require('../scheduling/schedulingShared').bookingsPermission()],
+    permissions: [BOOKINGS],
   });
 }
 

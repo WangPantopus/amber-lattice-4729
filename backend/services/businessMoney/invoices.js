@@ -47,7 +47,8 @@ async function knownInvoiceRecipients(businessId, senderId, onlyUserId = null) {
   const connected = supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'accepted');
   const sources = await Promise.all([
     recent(supabaseAdmin.from('BusinessInvoice').select('recipient_user_id')
-      .eq('business_user_id', businessId).not('recipient_user_id', 'is', null).or(NOT_AN_UNPAID_COUNTER_ROW), 'recipient_user_id', 'created_at'),
+      .eq('business_user_id', businessId).not('recipient_user_id', 'is', null).or(NOT_AN_UNPAID_COUNTER_ROW).or(NOT_AN_UNPAID_DEPOSIT),
+    'recipient_user_id', 'created_at'),
     recent(supabaseAdmin.from('Booking').select('invitee_user_id').eq('owner_type', 'business')
       .eq('owner_id', businessId).not('invitee_user_id', 'is', null), 'invitee_user_id', 'created_at'),
     recent(supabaseAdmin.from('Gig').select('user_id').eq('accepted_by', businessId), 'user_id', 'accepted_at'),
@@ -213,6 +214,9 @@ function requestInvoiceId(businessId, userId, clientRequestId) {
     .digest('hex').slice(0, 32);
 }
 
+// How many invoices one request can make, each after the one before was voided (a quote's bill, sendInvoice).
+const REQUEST_INVOICES = 16;
+
 /**
  * Whether this request made `invoiceId`: under its first id, or (a quote's bill, sendInvoice) under the id that follows
  * one whose invoice was voided.
@@ -220,7 +224,7 @@ function requestInvoiceId(businessId, userId, clientRequestId) {
 function isRequestInvoice(invoiceId, businessId, userId, clientRequestId) {
   const wanted = String(invoiceId || '').replaceAll('-', '').toLowerCase();
   let id = requestInvoiceId(businessId, userId, clientRequestId);
-  for (let step = 0; step < 16; step += 1) {
+  for (let step = 0; step < REQUEST_INVOICES; step += 1) {
     if (id === wanted) return true;
     id = requestInvoiceId(businessId, userId, id);
   }
@@ -236,7 +240,8 @@ function isRequestInvoice(invoiceId, businessId, userId, clientRequestId) {
  * @param {object} [opts.columns]  more of the row, e.g. what it is the bill of
  * @param {boolean} [opts.agreed]  the customer accepted the job this bills (see mayBeSentTo)
  * @param {(invoice: object) => Promise<void>} [opts.onMade]  runs once the row is saved, before anyone hears of it; when
- *   it throws the invoice is voided and nobody does
+ *   it throws the invoice is voided and nobody does. A retry that finds the invoice unpaid runs it again first, so it
+ *   must be safe to run twice
  */
 async function sendInvoice({
   businessId, actorId: userId, recipientId: recipient_user_id, gigId: gig_id = null, lineItems: line_items, dueDate: due_date = null,
@@ -262,7 +267,7 @@ async function sendInvoice({
   };
   const sameId = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
   const itemsKey = (items) => JSON.stringify((items || []).map((item) => [item.description, item.amount_cents, item.quantity || 1]));
-  const acknowledgeRetry = (existing) => {
+  const acknowledgeRetry = async (existing) => {
     const sameInvoice = sameId(existing.business_user_id, businessId)
       && sameId(existing.recipient_user_id, recipient_user_id)
       && sameId(existing.gig_id, gig_id)
@@ -272,13 +277,19 @@ async function sendInvoice({
       && (existing.memo || null) === (memo || null)
       && Boolean(existing.tips_on) === tipsOn && (existing.tax_cents || 0) === taxCents;
     if (!sameInvoice) throw fail(409, 'INVOICE_REQUEST_REUSED', 'This invoice request was already used for a different invoice.');
+    // One that was voided since is answered as it is; nobody is sent it again.
+    if (existing.status === 'void') return { invoice: existing, made: false };
+    // The first send may still be at its onMade step, or have stopped before it: done here too, before anyone hears. When
+    // it refuses, nobody does; voiding the invoice is left to the send that made it.
+    if (onMade && ['sent', 'viewed', 'overdue'].includes(existing.status)) await onMade(existing);
     deliverAgain(existing);
     return { invoice: existing, made: false };
   };
   // A quote's bill that was voided wasn't sent (onMade failed), or was taken back since: sending it makes another.
   const unsent = (existing) => Boolean(columns.quote_id) && existing?.status === 'void';
   let earlier = requestId ? await readRequestInvoice() : null;
-  while (unsent(earlier)) {
+  for (let voided = 1; unsent(earlier); voided += 1) {
+    if (voided >= REQUEST_INVOICES) throw fail(409, 'INVOICE_REQUEST_REUSED', 'This bill was sent and taken back too many times. Close it and start again.');
     requestId = requestInvoiceId(businessId, userId, requestId);
     earlier = await readRequestInvoice();
   }
@@ -339,6 +350,8 @@ async function sendInvoice({
     } catch (err) {
       const { error } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);
       if (error) logger.error('Unsent invoice not voided', { invoiceId: invoice.id, error: error.message });
+      // A retry that ran beside this send may have put its bill in the payer's Mail already: it reads Void.
+      if (!error) void invoiceBills.onInvoiceVoid(invoice.id);
       throw err;
     }
   }

@@ -205,7 +205,12 @@ async function readInvoice(invoiceId) {
 async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents = null, paymentMethodId = null } = {}) {
   if (invoice.plan_post_id) throw fail(409, 'PLAN_CHECK', 'Pay this check from its plan.');
   if (invoice.status === 'void') {
-    throw isDeposit(invoice) ? await quotes().depositCalledOff(invoice) : fail(400, 'INVOICE_VOID', 'This payment request has been cancelled.');
+    if (!isDeposit(invoice)) throw fail(400, 'INVOICE_VOID', 'This payment request has been cancelled.');
+    // Its payment is let go now (as confirming does), so the answer can say what became of it.
+    if (invoice.payment_id) {
+      await finalize(invoice.id, { source: 'pay' }).catch((err) => logger.warn('invoicePayments.void_deposit_not_let_go', { invoiceId: invoice.id, error: err.message }));
+    }
+    throw await quotes().depositCalledOff(invoice);
   }
   if (invoice.status === 'paid') throw fail(400, 'ALREADY_PAID', 'This has already been paid.');
   if (!['sent', 'viewed', 'overdue'].includes(invoice.status)) throw fail(400, 'NOT_PAYABLE', 'This is not payable.');
@@ -248,10 +253,11 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
       try {
         status = await captureNow(existing.id, { beforeCapture: captureGate(invoice) });
       } catch (err) {
-        // Over a person's totals: the hold is let go, and the payer is told why.
+        // Over a person's totals: the hold is let go, and the payer is told why. A deposit whose quote closed this
+        // moment: what became of the quote and of their money, as confirming answers.
         if (err.captureRefused) {
           await undoPayment(existing.id, 'refused');
-          throw err;
+          throw isDeposit(invoice) ? await quotes().depositCalledOff(invoice) : err;
         }
         logger.warn('invoicePayments.pay_check_failed', { invoiceId: invoice.id, error: err.message });
         throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
@@ -431,10 +437,17 @@ function captureGate(invoice) {
 /**
  * A payment that must not stand: one for a voided invoice, or one the invoice no longer points at. Not captured: its
  * hold is let go. Captured: it is refunded in full when the invoice was voided; any other captured stray is left for a
- * person (an alert), never moved by guesswork.
+ * person (an alert), never moved by guesswork. A capture that began and never finished: Stripe says which of the two it
+ * is (a hold is let go only once nobody can still be capturing it; until then the next call asks again).
  */
 async function undoPayment(paymentId, why) {
-  const payment = await readPayment(paymentId);
+  let payment = await readPayment(paymentId);
+  if (payment?.payment_status === PAYMENT_STATES.CAPTURE_PENDING) {
+    await stripeService().resumeStalledCapture(paymentId, { release: true }).catch((err) => {
+      logger.warn('invoicePayments.undo_stalled_capture_failed', { paymentId, why, error: err.message });
+    });
+    payment = await readPayment(paymentId);
+  }
   if (!payment) return;
   if (PRE_CAPTURE_STATES.has(payment.payment_status)) {
     await stripeService().cancelAuthorization(paymentId).catch((err) => {

@@ -532,11 +532,13 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) =
     if (req.body?.status !== 'void') return res.status(400).json({ error: 'Only voiding is supported via PATCH', code: 'INVALID_STATUS' });
     if (!UUID.test(String(invoiceId))) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
 
-    const { data: invoice, error: fetchErr } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, plan_post_id')
+    const { data: invoice, error: fetchErr } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, plan_post_id, quote_part')
       .eq('id', invoiceId).eq('business_user_id', businessId).maybeSingle();
     if (fetchErr || !invoice || invoice.plan_post_id) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
     if (invoice.status === 'paid') return res.status(400).json({ error: 'Cannot void a paid invoice', code: 'ALREADY_PAID' });
     if (invoice.status === 'void') return res.status(400).json({ error: 'Invoice is already voided', code: 'ALREADY_VOID' });
+    // A quote's deposit goes with its quote, never alone: an open quote would be left with nothing to accept it by.
+    if (invoicePayments.isDeposit(invoice)) return res.status(409).json({ error: "This is a quote's deposit. Withdraw the quote instead.", code: 'QUOTE_DEPOSIT' });
     // A payer may have approved the card a moment ago: Stripe says so first, and a payment that went through stands.
     if (invoice.payment_id) {
       const check = await invoicePayments.finalize(invoiceId, { source: 'void_check' });
