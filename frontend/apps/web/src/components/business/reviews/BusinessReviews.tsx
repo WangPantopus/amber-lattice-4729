@@ -13,6 +13,7 @@ import { toast } from '@/components/ui/toast-store';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { apiError } from '@/components/money/money';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import PaidCustomerPill from '@/components/reviews/PaidCustomerPill';
 import { businessReviewsKey } from '@/components/reviews/useReviewOpening';
 import WriteReview from './WriteReview';
@@ -149,9 +150,11 @@ function ReviewCard({ review, businessName, onReport }: { review: businessReview
 /** One of a review's files. Only what loads as a picture is drawn: a file there can be something else (a PDF). */
 function ReviewPhoto({ url, alt }: { url: string; alt: string }) {
   const [unshown, setUnshown] = useState(false);
-  if (unshown) return null;
+  // Like every stored link the page opens: a web address, or nothing.
+  const href = safeHttpUrl(url, { sitePath: true });
+  if (unshown || !href) return null;
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer">
+    <a href={href} target="_blank" rel="noopener noreferrer">
       <Image src={url} alt={alt} width={80} height={80} sizes="80px" quality={75} className="h-20 w-20 rounded-lg object-cover" onError={() => setUnshown(true)} />
     </a>
   );
