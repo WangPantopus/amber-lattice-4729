@@ -287,11 +287,14 @@ public struct ManageBookingResponse: Decodable, Sendable, Hashable {
     public var whereText: String?
     /// The business it is with, for the account that booked to write to.
     public var business: BookingBusinessDTO?
+    /// Its link has closed (90 days after the visit): read only, for the customer who booked it.
+    public var readOnly: Bool?
     /// Once it's cancelled: what comes back.
     public var cancellation: BookingCancellationDTO?
 
     private enum CodingKeys: String, CodingKey {
         case booking, actions, payment, eventType, page, money, business
+        case readOnly = "read_only"
         case whereText = "where_text"
         case cancellation = "cancellation_payment"
     }

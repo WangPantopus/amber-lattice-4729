@@ -79,6 +79,11 @@ struct InviteeManageBookingView: View {
                 if let money = viewModel.response?.money {
                     BookingMoneyCard(money: money, payNow: viewModel.payNow) { bill = InvoiceSheetItem(id: $0) }
                 }
+                // Its link's 90 days are up: the customer who booked it still reads it here (booking links, decision 6).
+                if viewModel.response?.readOnly == true {
+                    note("This booking is closed.", icon: .lock)
+                        .accessibilityIdentifier("scheduling.inviteeManageBooking.readOnly")
+                }
                 if let error = viewModel.payError {
                     Text(error)
                         .scaledFont(13, weight: .semibold)
