@@ -175,9 +175,13 @@ class RescheduleReassignViewModel
                     ) {
                         is NetworkResult.Success -> {
                             val slots = r.data.slots
+                            // Where the server named who could take it, only they (and whoever has it now) are offered
+                            // (decision 11): a viewer picked for the service is free at a time, but can't be given it.
+                            val allowed = named?.map { it.id }?.toSet()
                             val members =
                                 slots.flatMap { it.eligibleHosts.orEmpty() }
                                     .distinct()
+                                    .filter { id -> allowed == null || id in allowed }
                                     .map { id -> memberOption(id, names.await()[id]) }
                             _state.update { sheet -> sheet?.copy(loading = false, slots = slots)?.withMembers(members) }
                         }
