@@ -61,6 +61,8 @@ final class CancelRefundViewModel {
     var quoteRetryKey: String?
     /// The choice being sent.
     var quoteBusyKey: String?
+    /// Why the choices show (a 409 `QUOTE_VISIT_CHOICE`'s sentence).
+    var quoteChoiceMessage: String?
 
     init(
         owner: SchedulingOwner,
@@ -257,10 +259,13 @@ final class CancelRefundViewModel {
         error = nil
         refundFailed = false
         do {
-            let updated = try await actions.cancel(id: booking.id, reason: composedReason())
+            let updated = try await actions.cancelKeepingRefusal(id: booking.id, reason: composedReason())
             refundIssued = updated.refundIssued
             outcome = updated.cancellation
             succeeded = true
+        } catch let refusal as SchedulingRefusal {
+            // A quote's visit this sheet didn't know of: its sentence, then its two choices.
+            if !takeQuoteChoices(refusal) { handle(refusal.error) }
         } catch let scheduling as SchedulingError {
             handle(scheduling)
         } catch {

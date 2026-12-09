@@ -297,6 +297,12 @@ public struct QuoteVisitDTO: Decodable, Sendable, Hashable {
         case cancelChoices = "cancel_choices"
     }
 
+    public init(quoteId: String, roomId: String?, cancelChoices: [QuoteVisitChoiceDTO]) {
+        self.quoteId = quoteId
+        self.roomId = roomId
+        self.cancelChoices = cancelChoices
+    }
+
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         quoteId = try c.decode(String.self, forKey: .quoteId)

@@ -22,6 +22,8 @@ extension InviteeManageBookingViewModel {
         cancellingJob = true
         quoteJobRefusal = nil
         defer { cancellingJob = false }
+        // Said after the page is read again, so that read doesn't take it away.
+        var said: QuoteJobRefusal?
         do {
             _ = try await APIClient.shared.request(ServiceBookingEndpoints.cancelQuoteJob(quoteId: job.quoteId), as: JSONValue.self)
         } catch {
@@ -31,13 +33,14 @@ extension InviteeManageBookingViewModel {
             default: nil
             }
             let refusal = body.flatMap { try? JSONDecoder().decode(QuoteRouteRefusal.self, from: Data($0.utf8)) }
-            quoteJobRefusal = QuoteJobRefusal(
+            said = QuoteJobRefusal(
                 text: refusal?.error ?? (error as? APIError)?.errorDescription ?? "Couldn't cancel this job. Try again.",
                 supportUrl: refusal?.supportUrl.flatMap(URL.init(string:)),
                 triesAgain: refusal?.code == "refund_pending"
             )
         }
         await reread()
+        quoteJobRefusal = said
     }
 }
 
