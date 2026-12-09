@@ -409,17 +409,24 @@ extension BookingDetailViewModel {
         booking?.ownerType == "business" ? booking?.ownerId : nil
     }
 
-    /// Who the booking is assigned to. At a business that is a name from its team; nobody while the team is being
-    /// read, and "Team member" when the team can't be read or doesn't name them.
+    /// Who the booking is assigned to. At a business that is a name from its team: the server's (`assigned_member`)
+    /// for someone who runs its bookings, else the team list's; nobody while the team is being read, and "Team member"
+    /// when neither names them.
     var assignedName: String? {
         guard businessId != nil else { return "Team member" }
+        if namesTeam { return detail?.assignedMember?.name ?? "Team member" }
         // Given to someone else since: the name read before isn't theirs.
         guard teamNameHost == booking?.hostUserId else { return nil }
         return teamName ?? (teamWasRead ? "Team member" : nil)
     }
 
+    /// The server named who it is with and who could take it, for someone who runs the business's bookings.
+    private var namesTeam: Bool {
+        detail?.reassignCandidates != nil
+    }
+
     func readAssigned() async {
-        guard let businessId, let host = booking?.hostUserId else { return }
+        guard !namesTeam, let businessId, let host = booking?.hostUserId else { return }
         let team = await AssignmentLoader.members(businessId: businessId, client: .shared)
         guard booking?.hostUserId == host, !Task.isCancelled else { return }
         teamName = team.first { $0.id == host }?.name

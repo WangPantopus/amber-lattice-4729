@@ -127,6 +127,12 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
     /// What was paid and what is left, and what this person may do (business Wave C).
     public var money: BookingMoneyDTO?
     public var actions: BookingHostActionsDTO?
+    /// For someone who runs the business's bookings (`bookings.manage`): who it is with now, nil when that is nobody
+    /// on the team.
+    public var assignedMember: BookingTeamPersonDTO?
+    /// For the same reader: who it can be given to, in order, never the person it is with. Reassign's picker. Absent
+    /// for anyone else.
+    public var reassignCandidates: [BookingTeamPersonDTO]?
     public var payLink: BookingPayLinkDTO?
     /// What cancelling gives back, in the server's words ("Priya gets $60.00 back.").
     public var cancelText: String?
@@ -135,9 +141,23 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case booking, attendees, eventType, participant, money, actions
+        case assignedMember = "assigned_member"
+        case reassignCandidates = "reassign_candidates"
         case payLink = "pay_link"
         case whereText = "where_text"
         case cancelText = "cancel_text"
+    }
+}
+
+/// Someone on a business's team as the business sees them in its chats.
+public struct BookingTeamPersonDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String?
+    public let avatarUrl: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name
+        case avatarUrl = "avatar_url"
     }
 }
 
