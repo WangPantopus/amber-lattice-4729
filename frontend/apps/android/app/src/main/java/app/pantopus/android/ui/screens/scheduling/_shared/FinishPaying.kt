@@ -138,9 +138,10 @@ class FinishPayingViewModel
                     _ui.value = FinishPayingUi()
                     _changed.value = true
                 }
-                // No answer, or the server couldn't check: it hasn't been heard of yet, and asking again is safe. A refusal says why.
+                // No answer, the server couldn't check, or "hasn't gone through yet": it hasn't been heard of yet, and asking
+                // again is safe. A refusal (the time was let go…) says why.
                 is NetworkResult.Failure ->
-                    if ((result.error.code ?: HTTP_SERVER_ERROR) >= HTTP_SERVER_ERROR) {
+                    if (notHeardYet(result.error)) {
                         _ui.value = FinishPayingUi(unheard = true)
                         _changed.value = true
                     } else {
@@ -148,6 +149,10 @@ class FinishPayingViewModel
                     }
             }
         }
+
+        private fun notHeardYet(error: NetworkError): Boolean =
+            (error.code ?: HTTP_SERVER_ERROR) >= HTTP_SERVER_ERROR ||
+                (errors.decode(error) as? SchedulingError.Generic)?.code == PAYMENT_NOT_COMPLETE
 
         /** Why, in the server's words; the page is read again, since the time may have been let go. */
         private fun refused(error: NetworkError) {
@@ -158,6 +163,7 @@ class FinishPayingViewModel
 
         private companion object {
             const val HTTP_SERVER_ERROR = 500
+            const val PAYMENT_NOT_COMPLETE = "PAYMENT_NOT_COMPLETE"
             const val CANNOT_CHECK = "We couldn't check your payment yet. Try again in a moment."
         }
     }

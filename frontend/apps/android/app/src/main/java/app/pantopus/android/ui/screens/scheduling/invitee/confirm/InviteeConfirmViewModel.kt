@@ -406,9 +406,9 @@ class InviteeConfirmViewModel
                 letGo()
                 return
             }
-            val notPaid = error.code == HTTP_CONFLICT
-            // Unless it didn't go through, it hasn't been heard of yet: the line under "Check again" says so.
-            _state.update { it.copy(submitting = false, paymentTaken = !notPaid, errorMessage = NOT_PAID.takeIf { notPaid }) }
+            // The card sheet took it: no answer, a check that failed, or "hasn't gone through yet" (409 PAYMENT_NOT_COMPLETE)
+            // all mean it hasn't been heard of yet. The line under "Check again" says so; asking again charges nothing.
+            _state.update { it.copy(submitting = false, paymentTaken = true, errorMessage = null) }
         }
 
         /** They took too long and the time was let go: another one is picked. */
@@ -474,13 +474,11 @@ class InviteeConfirmViewModel
             }.toMap()
 
         private companion object {
-            const val HTTP_CONFLICT = 409
             const val STATUS_PENDING = "pending"
             const val STATUS_CONFIRMED = "confirmed"
             val LET_GO_STATUSES = setOf("cancelled", "canceled", "declined")
             val PREFILLED_FIELDS = setOf("firstName", "email")
             const val OWN_EMAIL = "To pay when you book, use the email you signed in with."
-            const val NOT_PAID = "The payment didn't go through. You can try again."
             const val NOT_IN_APP = "This one is paid when you book, which isn't in the app yet."
             const val BOOKING_CLOSED = "BOOKING_CLOSED"
             val ADDRESS_CODES = setOf("ADDRESS_REQUIRED", "ADDRESS_TOO_LONG")
