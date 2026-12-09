@@ -100,6 +100,7 @@ fun BookingsInboxScreen(
     val searching by viewModel.searching.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val mayShare by viewModel.mayShare.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var toastText by remember { mutableStateOf<String?>(null) }
@@ -167,7 +168,7 @@ fun BookingsInboxScreen(
                     is BookingsInboxUiState.Empty ->
                         InboxEmptyView(
                             empty = s.empty,
-                            onCta = { onNavigate(viewModel.shareRoute()) },
+                            onCta = { onNavigate(viewModel.shareRoute()) }.takeIf { mayShare },
                         )
                     is BookingsInboxUiState.Content ->
                         InboxList(
@@ -179,7 +180,7 @@ fun BookingsInboxScreen(
                 }
             }
         }
-        if (state is BookingsInboxUiState.Content) {
+        if (state is BookingsInboxUiState.Content && mayShare) {
             // Design frame 222: FAB background is always PRIMARY (primary600), never
             // the pillar accent — host operational CTA, not identity-tinted.
             ShareFab(
@@ -722,7 +723,8 @@ private fun MemberBanner() {
 @Composable
 private fun InboxEmptyView(
     empty: InboxEmpty,
-    onCta: () -> Unit,
+    /** Null where the person can't open the booking link. */
+    onCta: (() -> Unit)?,
 ) {
     EmptyState(
         icon = empty.icon,

@@ -271,6 +271,8 @@ fun ManageContent(
                             onClick = onCancel,
                         )
                     }
+                    // A business's booking can always be talked about (api/booking.md §7), not only once it's too late.
+                    view.business?.let { MessageButton(it, view.pillar, onMessage) }
                 }
             }
             if (showDock) {
