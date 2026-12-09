@@ -492,6 +492,20 @@ export function getBookingAvailableSlots(
   );
 }
 
+/**
+ * Booking someone again by hand: the account the booking would keep as the form stands now, for "Linked to Priya's
+ * Pantopus account · Unlink". Both null: it would keep none.
+ */
+export function rebookAccount(
+  data: { from_booking_id: string; invitee_name?: string; invitee_email?: string; invitee_phone?: string },
+  owner?: SchedulingOwnerRef,
+) {
+  return post<{ account: { name: string } | null; text: string | null }>(
+    `${ownerBase(owner)}/bookings/rebook-account`,
+    { ...ownerParams(owner), ...data },
+  );
+}
+
 export function createBooking(
   data: BookingCreateInput,
   owner?: SchedulingOwnerRef,
