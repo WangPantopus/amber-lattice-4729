@@ -3,7 +3,7 @@
 /**
  * Who hears of a quote: the customer when one arrives (a notice that opens the conversation, and one email), the
  * business's quote people when it is answered, the customer again if an accepted job is called off. Each once, whoever retries. Never throws: a quote stands whether or not
- * a notice went out. Nothing goes to anyone across a block.
+ * a notice went out. Nothing goes to anyone across a block, but a cancelled job's notice (jobCancelled).
  */
 
 const logger = require('../../utils/logger');
@@ -42,17 +42,20 @@ async function quoteArrived(quote, businessName) {
   }
 }
 
-/** The business called off a job the customer had accepted. (A quote taken back before that says so on its card.) */
+/**
+ * The business called off a job the customer had accepted. (A quote taken back before that says so on its card.) A
+ * cancellation reaches them across a block too (the founder's decision 7), so it names no sender (`user_id`), which
+ * would leave it out of their list there.
+ */
 async function jobCancelled(quote, businessName) {
   try {
-    if (await acrossBlock(quote)) return;
     await require('../notificationService').createNotification({
       userId: quote.customer_user_id,
       type: 'quote_cancelled',
       title: `${businessName} cancelled: ${quote.title}`,
       body: 'Open your messages to ask about it.',
       link: customerLink(quote),
-      metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.business_user_id },
+      metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id },
       context: 'personal',
       idempotencyKey: `quote-cancelled:${quote.id}`,
     });

@@ -136,7 +136,18 @@ async function feeEstimate(businessId, soldType, basis, subtotal, taxCents) {
  * Someone who hid from the business isn't in the picker, but `agreed`: they accepted the job this bills, and hiding
  * doesn't undo that; `asking`: a quote can go to one who has written to the business since.
  */
-async function mayBeSentTo(businessId, senderId, recipient, { agreed = false, asking = false } = {}) {
+async function mayBeSentTo(businessId, senderId, recipient, options = {}) {
+  return (await sendingRule(businessId, senderId, recipient, options)).allowed;
+}
+
+/**
+ * mayBeSentTo's answer, and whether a bill it allows goes across a block (`acrossBlock`). Across a block nothing is
+ * sent, but the bill of a job booked or accepted before the block (`bookedAt`, the founder's decision 7): it reaches the
+ * customer in To pay, their Mail and one email, never as a card in a chat, which stays silent. Throws when it can't be checked.
+ * @param {{ agreed?: boolean, asking?: boolean, bookedAt?: string|null }} [options]
+ * @returns {Promise<{ allowed: boolean, acrossBlock: boolean }>}
+ */
+async function sendingRule(businessId, senderId, recipient, { agreed = false, asking = false, bookedAt = null } = {}) {
   const { isBlocked } = require('../blockService');
   const [known, blockedByCrew, blockedBySender, insider] = await Promise.all([
     agreed || knownInvoiceRecipients(businessId, senderId, recipient.id).then((people) => people.size > 0),
@@ -144,8 +155,23 @@ async function mayBeSentTo(businessId, senderId, recipient, { agreed = false, as
     isBlocked(recipient.id, senderId),
     shared.isBusinessInsider(businessId, recipient.id),
   ]);
-  if (recipient.account_type === 'business' || blockedByCrew || blockedBySender || insider) return false;
-  return known || (asking && wroteSinceHiding(businessId, recipient.id));
+  if (recipient.account_type === 'business' || insider) return { allowed: false, acrossBlock: false };
+  if (blockedByCrew || blockedBySender) {
+    if (!bookedAt) return { allowed: false, acrossBlock: true };
+    const since = await firstBlockAt(recipient.id, [businessId, senderId]);
+    return { allowed: Boolean(since) && Date.parse(since) > Date.parse(bookedAt), acrossBlock: true };
+  }
+  return { allowed: Boolean(known || (asking && await wroteSinceHiding(businessId, recipient.id))), acrossBlock: false };
+}
+
+/** When the first block, either way, between this person and any of these accounts was made; null with none. Throws when unread. */
+async function firstBlockAt(personId, otherIds) {
+  const list = [...new Set(otherIds.filter(Boolean).map(String))].join(',');
+  const { data, error } = await supabaseAdmin.from('UserBlock').select('created_at')
+    .or(`and(blocker_user_id.eq.${personId},blocked_user_id.in.(${list})),and(blocked_user_id.eq.${personId},blocker_user_id.in.(${list}))`)
+    .order('created_at', { ascending: true }).limit(1);
+  if (error) throw error;
+  return data?.[0]?.created_at || null;
 }
 
 /** Whether someone who hid from the business has written to it since. Throws when it can't be checked. */
@@ -201,10 +227,11 @@ async function notifyPayer(invoice, businessName = null) {
  * Mail and its card in the conversation. They get one of each, whatever the first send got to (SRV-7). The email goes
  * with the first send only. Never waits.
  */
-function deliverAgain(invoice) {
-  void notifyPayer(invoice);
+function deliverAgain(invoice, { acrossBlock = false } = {}) {
+  // Across a block: its bill in Mail only (the email went with the first send); no notice, no card in the chat.
+  if (!acrossBlock) void notifyPayer(invoice);
   void invoiceBills.deliverBillSafe(invoice);
-  void moneyCards.writeCard(invoice);
+  if (!acrossBlock) void moneyCards.writeCard(invoice);
 }
 
 /** The id of the invoice a send makes: one for each business, sender and client_request_id (32 hex digits). */
@@ -246,12 +273,14 @@ function isRequestInvoice(invoiceId, businessId, userId, clientRequestId) {
 async function sendInvoice({
   businessId, actorId: userId, recipientId: recipient_user_id, gigId: gig_id = null, lineItems: line_items, dueDate: due_date = null,
   memo = null, clientRequestId: client_request_id = null, tipsOn: wantsTips = false, taxCents: wantsTax = 0,
-  basis: knownBasis = null, columns = {}, agreed = false, onMade = null,
+  basis: knownBasis = null, columns = {}, agreed = false, onMade = null, bookedAt = null,
 }) {
   const recipient = await readRecipient(recipient_user_id);
   if (!recipient) throw fail(404, 'RECIPIENT_NOT_FOUND', 'Recipient not found');
-  // 422 (not 403) so clients show this message, which doesn't say which; a failed check refuses too.
-  if (!(await mayBeSentTo(businessId, userId, recipient, { agreed }))) throw fail(422, undefined, 'Unable to send an invoice to this person.');
+  // 422 (not 403) so clients show this message, which doesn't say which; a failed check refuses too. `bookedAt`: when the
+  // job this bills was booked or accepted, so that one from before a block can still be billed (sendingRule).
+  const { allowed, acrossBlock } = await sendingRule(businessId, userId, recipient, { agreed, bookedAt });
+  if (!allowed) throw fail(422, undefined, 'Unable to send an invoice to this person.');
 
   const subtotal_cents = subtotalOf(line_items);
   const { tipsOn, taxCents } = await checkedTipsAndTax(businessId, { tipsOn: wantsTips, taxCents: wantsTax }, subtotal_cents);
@@ -282,7 +311,7 @@ async function sendInvoice({
     // The first send may still be at its onMade step, or have stopped before it: done here too, before anyone hears. When
     // it refuses, nobody does; voiding the invoice is left to the send that made it.
     if (onMade && ['sent', 'viewed', 'overdue'].includes(existing.status)) await onMade(existing);
-    deliverAgain(existing);
+    deliverAgain(existing, { acrossBlock });
     return { invoice: existing, made: false };
   };
   // A quote's bill that was voided wasn't sent (onMade failed), or was taken back since: sending it makes another.
@@ -359,9 +388,15 @@ async function sendInvoice({
     targetId: invoice.id, metadata: { total_cents: invoice.total_cents, tips_on: tipsOn } });
 
   const name = await senderName(businessId);
-  void notifyPayer(invoice, name);
   // A bill, a window envelope, goes to the payer's Mail and follows the morning delivery rule (Mail tab, SRV-7).
   void invoiceBills.deliverBillSafe(invoice);
+  if (acrossBlock) {
+    // A job's bill across a block (sendingRule): To pay, Mail and one email; no notice and no card in the chat.
+    void moneyEmails.sendArrivalEmail(invoice, { senderName: name, whatFor: moneyCards.whatFor(invoice), acrossBlock: true })
+      .catch((err) => logger.warn('Invoice email skipped', { invoiceId: invoice.id, error: err.message }));
+    return { invoice, made: true };
+  }
+  void notifyPayer(invoice, name);
   // The invoice's card in the conversation between the two, and one email to the payer (money loop). Only this call,
   // the one that made the invoice, does either; a retry finds the first card.
   void moneyCards.writeCard(invoice).then(async () => {
