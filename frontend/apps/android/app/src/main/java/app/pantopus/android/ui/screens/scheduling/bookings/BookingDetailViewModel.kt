@@ -366,8 +366,25 @@ class BookingDetailViewModel
         private val _collecting = MutableStateFlow(false)
         val collecting: StateFlow<Boolean> = _collecting.asStateFlow()
 
-        /** One per booking, so a lost reply and a second tap never send two bills. */
-        private val collectRequestId = UUID.randomUUID().toString()
+        private val _retryingRefund = MutableStateFlow(false)
+        val retryingRefund: StateFlow<Boolean> = _retryingRefund.asStateFlow()
+
+        /** "Try again" under a cancelled booking's refund: cancelling it again only tries what is still owed, never twice. */
+        fun retryRefund() {
+            val data = loaded() ?: return
+            if (_retryingRefund.value || data.refund?.canRetry != true) return
+            _retryingRefund.value = true
+            viewModelScope.launch {
+                when (repo.cancelBooking(owner, bookingId, null)) {
+                    is NetworkResult.Success -> refresh()
+                    is NetworkResult.Failure -> _toast.value = "Couldn't try again. Check your connection and try again."
+                }
+                _retryingRefund.value = false
+            }
+        }
+
+        /** One per bill, so a lost reply and a second tap never send two; a new one once it's sent. */
+        private var collectRequestId = UUID.randomUUID().toString()
 
         /** "Collect $160.00": the bill for what's left goes to the customer (Wave C). */
         fun collectBalance() {
@@ -376,6 +393,7 @@ class BookingDetailViewModel
             viewModelScope.launch {
                 when (val result = repo.collectBalance(owner, bookingId, collectRequestId)) {
                     is NetworkResult.Success -> {
+                        collectRequestId = UUID.randomUUID().toString()
                         _toast.value = "Bill sent."
                         refresh()
                     }

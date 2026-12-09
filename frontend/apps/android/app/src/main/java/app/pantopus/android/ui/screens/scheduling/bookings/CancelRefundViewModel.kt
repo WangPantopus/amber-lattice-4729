@@ -50,6 +50,10 @@ data class CancelSheetUiState(
     val refundOutcomeIssued: Boolean = false,
     /** Said in place of the usual line once it's cancelled: the money isn't back yet, or wasn't taken. */
     val moneyNote: String? = null,
+    /** The refund is still on its way: "Try again" under [moneyNote] asks again (decision 10, Dec 8). */
+    val canRetryRefund: Boolean = false,
+    /** What "Contact Pantopus support" in [moneyNote] opens. */
+    val supportUrl: String? = null,
 ) {
     /** Per-preset policy explainer under the refund money rows (frames 2–4). Mirrors iOS. */
     val refundPolicyCopy: String
@@ -182,15 +186,36 @@ class CancelRefundViewModel
                                 submitting = false,
                                 succeeded = true,
                                 errorMessage = null,
-                                refundOutcomeIssued = it.showRefund && (money == null || money.wentBack()),
-                                moneyNote = money?.saidToWhoCancelled(),
-                            )
+                            )?.withMoney(money)
                         }
                     }
                     is NetworkResult.Failure -> applyError(r.error)
                 }
             }
         }
+
+        /** "Try again" under a refund still on its way: cancelling what is cancelled only tries its refund again. */
+        fun retryRefund() {
+            val current = _state.value ?: return
+            if (current.submitting) return
+            _state.update { it?.copy(submitting = true, errorMessage = null) }
+            viewModelScope.launch {
+                when (val r = repo.cancelBooking(owner, bookingId, null)) {
+                    is NetworkResult.Success ->
+                        _state.update { it?.copy(submitting = false)?.withMoney(r.data.booking.cancellationPayment) }
+                    is NetworkResult.Failure -> _state.update { it?.copy(submitting = false, errorMessage = RETRY_FAILED) }
+                }
+            }
+        }
+
+        /** What came of the money: the business's own sentence from the server where it gives one. */
+        private fun CancelSheetUiState.withMoney(money: CancellationPaymentDto?): CancelSheetUiState =
+            copy(
+                refundOutcomeIssued = showRefund && (money == null || money.wentBack()),
+                moneyNote = money?.businessMessage?.takeIf { it.isNotBlank() } ?: money?.saidToWhoCancelled(),
+                canRetryRefund = money?.canRetry == true,
+                supportUrl = money?.supportUrl?.takeIf { it.isNotBlank() },
+            )
 
         private fun CancellationPaymentDto.wentBack(): Boolean = status == MONEY_DONE && operation != MONEY_RELEASE
 
@@ -273,5 +298,6 @@ class CancelRefundViewModel
             const val HOLD_NOT_OFF_YET = "The hold on the card hasn't come off yet. We'll keep trying."
             const val PAYMENT_PROBLEM = "There's a problem with this booking's payment. Contact Pantopus support."
             const val PAYMENT_UNREAD = "We couldn't check its payment just now. Open the booking again in a moment."
+            const val RETRY_FAILED = "Couldn't try again. Check your connection and try again."
         }
     }

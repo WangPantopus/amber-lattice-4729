@@ -2,9 +2,7 @@
 
 package app.pantopus.android.ui.screens.root
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -19,13 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,11 +39,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -82,6 +75,7 @@ import app.pantopus.android.sharein.ShareInPlaces
 import app.pantopus.android.sharein.ShareInPlansScreen
 import app.pantopus.android.sharein.ShareInRequest
 import app.pantopus.android.ui.components.ClosesKeyboardOnNavigation
+import app.pantopus.android.ui.components.EmailFallbackDialog
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.MessagesEntry
@@ -94,6 +88,7 @@ import app.pantopus.android.ui.components.NavigationDrawerSwitcher
 import app.pantopus.android.ui.components.OfflineBannerHost
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.composeEmail
+import app.pantopus.android.ui.components.openMailto
 import app.pantopus.android.ui.components.shareText
 import app.pantopus.android.ui.guidance.GuidanceAction
 import app.pantopus.android.ui.guidance.GuidanceFlags
@@ -604,7 +599,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import timber.log.Timber
 import app.pantopus.android.ui.screens.scheduling.invoices.InvoiceDetailScreen as SchedulingInvoiceDetailScreen
 import app.pantopus.android.ui.screens.scheduling.packages.PackagesListScreen as SchedulingPackagesListScreen
 
@@ -2418,46 +2412,6 @@ private object ChildRoutes {
     const val CLAIM_STATUS = "homes/claims/{$CLAIM_STATUS_CLAIM_ID_KEY}/status"
 
     fun claimStatus(claimId: String): String = "homes/claims/$claimId/status"
-}
-
-/**
- * Fire a `mailto:` intent. Returns `false` instead of crashing when the device
- * has no mail client ([ActivityNotFoundException]); callers then show
- * [EmailFallbackDialog] with the address, as iOS does.
- */
-private fun Context.openMailto(uri: String): Boolean {
-    val intent = Intent(Intent.ACTION_SENDTO, Uri.parse(uri))
-    return try {
-        startActivity(intent)
-        true
-    } catch (_: ActivityNotFoundException) {
-        Timber.i("mailto: no mail client installed")
-        false
-    }
-}
-
-/**
- * Shown when a `mailto:` link can't open because no mail app is installed:
- * the address with a Copy action, so "Email us" never ends in silence.
- */
-@Composable
-private fun EmailFallbackDialog(
-    address: String,
-    onDismiss: () -> Unit,
-) {
-    val clipboard = LocalClipboardManager.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("No email app found") },
-        text = { Text("Write to us at $address.") },
-        confirmButton = {
-            TextButton(onClick = {
-                clipboard.setText(AnnotatedString(address))
-                onDismiss()
-            }) { Text("Copy address") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("OK") } },
-    )
 }
 
 /** Opens [route] in place of the page it was opened from, which is done with: Done after booking again isn't the cancelled one. */

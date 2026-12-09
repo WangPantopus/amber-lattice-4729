@@ -162,6 +162,12 @@ data class CancellationPaymentDto(
     val status: String? = null,
     /** `refund`, or `release` for a hold that comes off a card never charged. */
     val operation: String? = null,
+    /** The same answer, written to the business that cancelled (`backTextForBusiness`); drawn as it comes. */
+    @Json(name = "business_message") val businessMessage: String? = null,
+    /** The money is still on its way back: cancelling again tries it again, and never twice. */
+    @Json(name = "can_retry") val canRetry: Boolean? = null,
+    /** What "Contact Pantopus support" in these sentences opens (a `mailto:` link); null when they don't say it. */
+    @Json(name = "support_url") val supportUrl: String? = null,
 )
 
 /** Payment block on the manage view (null if free). */
