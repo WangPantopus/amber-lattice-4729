@@ -61,7 +61,8 @@ class BookingsInboxViewModel
 
         /**
          * "Share booking link" opens the page's editor, which the server keeps to who runs the bookings: one business's
-         * list offers it only once that is known. A person's own lists always do.
+         * list offers it once the person's access was asked for, unless the answer was that they don't. A read that
+         * fails leaves it shown, and the page decides. A person's own lists always offer it.
          */
         private val _mayShare = MutableStateFlow(business == null)
         val mayShare: StateFlow<Boolean> = _mayShare.asStateFlow()
@@ -280,7 +281,8 @@ class BookingsInboxViewModel
                 }
             }
 
-            access.await()
+            // Approve and Decline wait for it; the link's button doesn't hold the rows back.
+            if (viewingPending) access.await()
             nameMap = names
             val rows = data
             currentRows = rows
@@ -307,9 +309,11 @@ class BookingsInboxViewModel
             shown: List<OwnerContext>,
             viewingPending: Boolean,
         ) {
-            if (!viewingPending && business == null) return
+            // One business's link needs it once; the Pending tab reads it each time, as before.
+            val linkKnown = business?.let { it.businessUserId in runsBookings } ?: true
+            if (!viewingPending && linkKnown) return
             readRunsBookings(shown)
-            business?.let { _mayShare.value = runsBookings[it.businessUserId] == true }
+            business?.let { _mayShare.value = runsBookings[it.businessUserId] != false }
         }
 
         /**

@@ -334,7 +334,7 @@ fun BookingDetailScreen(
         CancelRefundSheet(
             state = cs,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            onDismiss = cancelViewModel::dismiss,
+            onDismiss = { cancelViewModel.dismiss(byPerson = true) },
             onSelectReason = cancelViewModel::selectReason,
             onSetOther = cancelViewModel::setOther,
             onSetNote = cancelViewModel::setNote,

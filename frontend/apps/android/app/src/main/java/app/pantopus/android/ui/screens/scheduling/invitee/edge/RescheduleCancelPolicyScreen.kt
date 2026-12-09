@@ -318,6 +318,7 @@ private fun ManageDock(
             ManagePolicyMode.ProposedReschedule -> {
                 PrimaryButton(title = "Accept new time", onClick = onAccept)
                 GhostButton(title = "Keep my current time", onClick = onDecline)
+                view.business?.let { MessageButton(it, view.pillar, onMessage) }
             }
             ManagePolicyMode.Over, ManagePolicyMode.TooLate -> view.business?.let { MessageButton(it, view.pillar, onMessage) }
             ManagePolicyMode.NotOnline -> {

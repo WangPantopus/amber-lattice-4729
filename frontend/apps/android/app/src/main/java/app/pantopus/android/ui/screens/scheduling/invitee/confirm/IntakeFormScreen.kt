@@ -175,8 +175,8 @@ fun IntakeFormBody(
                             )
                         }
                     }
-                    // The booking goes through without a phone (`ConfirmUtils` doesn't ask for one), so it isn't
-                    // marked required; the web says "(optional)" the same way.
+                    // The booking goes through without a phone (`ConfirmUtils` asks only that a typed one is a number), so it
+                    // isn't marked required; the web says "(optional)" the same way.
                     LabeledField(label = "Phone number (optional)") {
                         ConfirmTextInput(
                             value = values.phone,
@@ -185,6 +185,7 @@ fun IntakeFormBody(
                             leading = "+1",
                             keyboardType = KeyboardType.Phone,
                             enabled = !disabled,
+                            error = errors["phone"],
                             helper = "So ${args.hostName} can reach you.",
                         )
                     }

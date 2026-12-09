@@ -123,11 +123,14 @@ class CancelRefundViewModel
                 )
         }
 
-        /** Closes the sheet. Closed after the booking was cancelled (Back, a swipe), the page is read again, as with Done. */
-        fun dismiss() {
+        /**
+         * Closes the sheet. Closed by the person (Back, a swipe) after the booking was cancelled, the page is read again,
+         * as with Done; the page's own clean-up closes it during a read it is already making.
+         */
+        fun dismiss(byPerson: Boolean = false) {
             val cancelled = _state.value?.let { it.succeeded || it.alreadyCancelled } == true
             _state.value = null
-            if (cancelled) _committed.value = true
+            if (byPerson && cancelled) _committed.value = true
         }
 
         fun committedConsumed() {
