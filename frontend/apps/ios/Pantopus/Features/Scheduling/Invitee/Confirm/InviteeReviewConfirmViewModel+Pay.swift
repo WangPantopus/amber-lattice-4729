@@ -48,6 +48,8 @@ extension InviteeReviewConfirmViewModel {
             show(title: "That time was let go", message: message)
         case let .refused(message), let .tryAgain(message):
             show(title: "Not paid yet", message: message)
+        case .settling:
+            show(title: "Not paid yet", message: BookingPayment.settlingWords)
         }
     }
 

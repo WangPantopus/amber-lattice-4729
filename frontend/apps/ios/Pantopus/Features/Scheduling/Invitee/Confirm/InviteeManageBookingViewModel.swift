@@ -42,6 +42,8 @@ final class InviteeManageBookingViewModel {
     var isPaying = false
     var payError: String?
     var paysAgain = false
+    /// The card went through and the server hasn't heard yet: Pay is "Check again", which only asks.
+    var checksAgain = false
 
     // Local sheets
     var showCancelSheet = false

@@ -10,11 +10,13 @@
 import Foundation
 
 extension InviteeManageBookingViewModel {
-    /// "Pay $60.00", while their own booking waits to be paid for.
+    /// "Pay $60.00", while their own booking waits to be paid for; "Check again" while its payment settles.
     var payNow: BookingPayNow? {
         guard let amount = response?.money?.payNow else { return nil }
-        return BookingPayNow(title: paysAgain ? "Try again" : "Pay \(amount)", isPaying: isPaying) { [weak self] in
-            await self?.pay()
+        let title = checksAgain ? "Check again" : paysAgain ? "Try again" : "Pay \(amount)"
+        return BookingPayNow(title: title, isPaying: isPaying) { [weak self] in
+            guard let self else { return }
+            if checksAgain { await checkAgain() } else { await pay() }
         }
     }
 
@@ -37,12 +39,31 @@ extension InviteeManageBookingViewModel {
         case let .tryAgain(message):
             payError = message
             paysAgain = true
+        case .settling:
+            settles()
         }
         await reread()
     }
 
+    /// While a payment settles, Pay only asks the server again: the card sheet never opens, so nothing is paid twice.
+    private func checkAgain() async {
+        guard !isPaying else { return }
+        isPaying = true
+        defer { isPaying = false }
+        await BookingPayment(manageToken: token, client: client).askAgain()
+        await reread()
+        guard response?.money?.payNow == nil else { return }
+        payError = nil
+        checksAgain = false
+    }
+
+    private func settles() {
+        payError = BookingPayment.settlingWords
+        checksAgain = true
+    }
+
     /// The card went through and the booking still reads unpaid: the server is asked again 2, 5 and 10 seconds later,
-    /// with Pay still busy. After that it says so; trying again only asks, and charges nothing twice.
+    /// with Pay still busy. After that it says so, and Pay is "Check again", which only asks.
     private func waitUntilHeard(_ payment: BookingPayment) async {
         for pause in [2, 3, 5] {
             guard response?.money?.payNow != nil else { return }
@@ -52,8 +73,7 @@ extension InviteeManageBookingViewModel {
             await reread()
         }
         guard response?.money?.payNow != nil else { return }
-        payError = "We haven't heard that your payment went through yet. Try again in a moment."
-        paysAgain = true
+        settles()
     }
 }
 

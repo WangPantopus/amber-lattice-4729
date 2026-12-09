@@ -325,10 +325,14 @@ public struct BookingCancellationDTO: Decodable, Sendable, Hashable {
     public let message: String?
     /// Still on its way: cancelling again tries again.
     public let canRetry: Bool
+    /// The same, written for the business that cancelled it ("Priya's $60.00 refund hasn't gone through yet. We'll keep
+    /// trying, and you can try again here."): only in the answer to a business's cancel.
+    public let businessMessage: String?
 
     private enum CodingKeys: String, CodingKey {
         case status, message
         case canRetry = "can_retry"
+        case businessMessage = "business_message"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -336,6 +340,7 @@ public struct BookingCancellationDTO: Decodable, Sendable, Hashable {
         status = c?.lenient(String.self, forKey: .status)
         message = c?.lenient(String.self, forKey: .message)
         canRetry = c?.lenient(Bool.self, forKey: .canRetry) ?? false
+        businessMessage = c?.lenient(String.self, forKey: .businessMessage)
     }
 }
 
