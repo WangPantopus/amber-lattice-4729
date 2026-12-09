@@ -3202,6 +3202,15 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestL
     if (await require('../services/blockService').isBlocked(actorUserId, businessId)) {
       return res.status(403).json({ error: 'Unable to message this user' });
     }
+    // The business's own team doesn't request its services: its page offers them no button (can_ask_quote), and the
+    // request would be a message, with a push, to their own inbox.
+    let insider;
+    try {
+      insider = await require('../services/businessMoney/shared').isBusinessInsider(businessId, actorUserId);
+    } catch (_) {
+      return res.status(503).json({ error: "We couldn't send your request right now. Please try again.", code: 'INSIDER_CHECK_UNAVAILABLE' });
+    }
+    if (insider) return res.status(403).json({ error: "You can't request a service from your own business.", code: 'OWN_BUSINESS' });
 
     // Get business name
     const { data: bizUser } = await supabaseAdmin
