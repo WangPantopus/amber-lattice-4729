@@ -257,13 +257,14 @@ class RescheduleReassignViewModel
 
         /**
          * A move takes the person picked only where the team shares the service round; elsewhere it stays with whoever
-         * had it. So when it came back with someone else, the one picked is asked for by name. It has moved either way.
+         * had it. So when it came back with someone else, or with nobody, the one picked is asked for by name. It has
+         * moved either way.
          */
         private suspend fun handOver(
             current: RescheduleSheetUiState,
             movedWith: String?,
         ) {
-            val picked = current.selectedMemberId?.takeIf { movedWith != null && it != movedWith }
+            val picked = current.selectedMemberId?.takeIf { it != movedWith }
             if (picked != null) {
                 val handed = repo.reassignBooking(owner, bookingId, ReassignRequest(hostUserId = picked))
                 if (handed is NetworkResult.Failure) {
