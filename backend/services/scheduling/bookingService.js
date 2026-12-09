@@ -288,22 +288,68 @@ async function assertMayBookFor(eventType, email, actorId) {
   }
 }
 
+/** A phone number as digits to compare: a US number written any common way as one; null when none was given. */
+function phoneKey(phone) {
+  const typed = String(phone || '').trim();
+  if (!typed) return null;
+  return require('../../utils/businessTieRule').normalizePhone(typed) || typed.replace(/\D/g, '');
+}
+
+/**
+ * Whether what the business typed is still the customer of the earlier booking it is booking again. The email must be
+ * the one that booking had. With none (a visit from a quote has none), the name must be its name, and a phone, if one is
+ * typed, its phone: two people can share a name, and the wrong one would get the other's booking and address in My
+ * bookings. A phone typed where the earlier booking had none counts as another person's.
+ */
+function sameCustomer(earlier, { email, name, phone }) {
+  if (normalizeEmail(earlier.invitee_email) !== normalizeEmail(email)) return false;
+  if (normalizeEmail(email)) return true;
+  const words = (text) => String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!words(name) || words(name) !== words(earlier.invitee_name)) return false;
+  return !phoneKey(phone) || phoneKey(phone) === phoneKey(earlier.invitee_phone);
+}
+
+/** The business's earlier booking it is booking again, or null when it isn't the business's. Throws when unread. */
+async function earlierBooking(ownerId, fromBookingId) {
+  const { data, error } = await supabaseAdmin.from('Booking').select('invitee_user_id, invitee_email, invitee_name, invitee_phone')
+    .eq('id', fromBookingId).eq('owner_type', 'business').eq('owner_id', ownerId).maybeSingle();
+  if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+  return data || null;
+}
+
+/**
+ * What the form that books someone again by hand would link now, for its "Linked to [Name]'s Pantopus account · Unlink":
+ * the account's name as the business sees it in its chats, or null (no account, another person now, a block, or not the
+ * business's booking: never said which).
+ * @returns {Promise<{ account: { name: string }|null, text: string|null }>}
+ */
+async function rebookAccount(ownerId, { fromBookingId, email, name, phone, actorId }) {
+  const none = { account: null, text: null };
+  if (!schedulingOn()) return none;
+  const earlier = await earlierBooking(ownerId, fromBookingId);
+  if (!earlier?.invitee_user_id || !sameCustomer(earlier, { email, name, phone })) return none;
+  try {
+    await assertNoBlock({ owner_type: 'business', owner_id: ownerId }, earlier.invitee_user_id, '', actorId);
+  } catch (err) {
+    if (err.code === 'UNABLE_TO_BOOK') return none;
+    throw err;
+  }
+  const person = (await require('../chatPeople').loadChatPeople([earlier.invitee_user_id])).get(String(earlier.invitee_user_id));
+  const shown = person?.displayName || String(earlier.invitee_name || '').trim();
+  return shown ? { account: { name: shown }, text: `Linked to ${shown}'s Pantopus account` } : none;
+}
+
 /**
  * Whose account a booking the business makes by hand is for: that of an earlier booking of its own which it is booking
- * again, and only while the email is the one that had. One that had no email (a visit from a quote) goes by its name:
- * with another name, or none, it is booked for somebody else. An email by itself never finds an account, which would
- * tell a business who is on Pantopus.
+ * again, while what was typed is still that customer (sameCustomer); otherwise somebody else's, with no account. An email
+ * by itself never finds an account, which would tell a business who is on Pantopus.
  * @returns {Promise<string|null>} null for someone with no account, or not known to have one
  */
-async function accountToRebook(eventType, { fromBookingId, email, name, actorId }) {
+async function accountToRebook(eventType, { fromBookingId, email, name, phone = null, actorId }) {
   if (!fromBookingId || eventType.owner_type !== 'business' || !schedulingOn()) return null;
-  const { data: earlier, error } = await supabaseAdmin.from('Booking').select('invitee_user_id, invitee_email, invitee_name')
-    .eq('id', fromBookingId).eq('owner_type', 'business').eq('owner_id', eventType.owner_id).maybeSingle();
-  if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+  const earlier = await earlierBooking(eventType.owner_id, fromBookingId);
   if (!earlier) throw new BookingError("The booking you're booking again isn't this business's.", 404, 'BOOKING_NOT_FOUND');
-  if (normalizeEmail(earlier.invitee_email) !== normalizeEmail(email)) return null;
-  const words = (text) => String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
-  if (!normalizeEmail(email) && (!words(name) || words(name) !== words(earlier.invitee_name))) return null;
+  if (!sameCustomer(earlier, { email, name, phone })) return null;
   await assertNoBlock(eventType, earlier.invitee_user_id, "You can't book this person.", actorId);
   return earlier.invitee_user_id;
 }
@@ -1433,6 +1479,7 @@ module.exports = {
   assertMayBook,
   assertMayBookFor,
   accountToRebook,
+  rebookAccount,
   otherTimes,
   getBookingContext,
   getEventTypeById,

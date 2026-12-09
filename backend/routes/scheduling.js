@@ -833,6 +833,28 @@ const manualBookingSchema = Joi.object({
 const bookedByHand = (eventType) => (eventType.owner_type === 'business' && schedulingOn()
   ? { ...eventType, pay_when: 'visit', deposit_cents: 0, requires_approval: false } : eventType);
 
+// What the form that books someone again would link now, for "Linked to [Name]'s Pantopus account · Unlink" (unlinking is
+// booking without from_booking_id). Asked as the name, email and phone change; never says why there is none.
+const rebookAccountSchema = Joi.object({
+  owner_type: Joi.string().valid('user', 'home', 'business'),
+  owner_id: Joi.string(),
+  from_booking_id: Joi.string().uuid().required(),
+  invitee_name: Joi.string().trim().max(200).allow('', null),
+  invitee_email: Joi.string().max(320).allow('', null), // as typed so far: half an address links nothing
+  invitee_phone: Joi.string().max(40).allow('', null),
+});
+router.post('/bookings/rebook-account', withOwner('edit'), validate(rebookAccountSchema), asyncHandler(async (req, res) => {
+  if (req.scheduling.ownerType !== 'business') return res.json({ account: null, text: null });
+  try {
+    res.json(await bookingService.rebookAccount(req.scheduling.ownerId, {
+      fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, phone: req.body.invitee_phone, actorId: req.user.id,
+    }));
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    throw err;
+  }
+}));
+
 router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
@@ -840,7 +862,9 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
     return res.status(403).json({ error: 'OWNER_MISMATCH' });
   }
   try {
-    const account = await bookingService.accountToRebook(et, { fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, actorId: req.user.id });
+    const account = await bookingService.accountToRebook(et, {
+      fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, phone: req.body.invitee_phone, actorId: req.user.id,
+    });
     await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
     const result = await bookingService.createBooking({
       eventType: bookedByHand(et),
