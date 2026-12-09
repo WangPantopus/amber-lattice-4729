@@ -451,6 +451,8 @@ const PUBLIC_USER_PROFILE_SELECT = [
   'show_phone',
   'created_at',
   'average_rating',
+  // Beside the average it goes with (update_user_rating keeps both): the profile's count when its reviews can't be read.
+  'review_count',
   'followers_count',
   'social_links',
   // Worker history, already public through GET /api/gigs/reliability/:userId.
