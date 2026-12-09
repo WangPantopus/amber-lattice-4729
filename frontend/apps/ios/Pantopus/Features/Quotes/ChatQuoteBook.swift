@@ -145,8 +145,9 @@ final class ChatQuoteBook {
         let wanted = ids.filter { !reads.contains($0) }
         guard !wanted.isEmpty else { return }
         reads.formUnion(wanted)
-        Task { [weak self] in
-            for id in wanted {
+        // Together: each answer is drawn by its own asking order (`show`), so none waits for another.
+        for id in wanted {
+            Task { [weak self] in
                 await self?.readOne(id)
                 self?.readEnded(id)
             }

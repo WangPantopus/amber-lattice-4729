@@ -77,7 +77,8 @@ final class QuoteSendViewModel: Identifiable {
     var duration: Int?
     var goodUntil: Date
     private(set) var serviceId: String?
-    /// The words the picked service put in the first line: the quote is for that service while they are still there.
+    /// The words the picked service put in the first line (for a quote being changed, the line as it was sent): the
+    /// quote is for that service while they are still there.
     @ObservationIgnored private var serviceWords: String?
     private var title: String?
 
@@ -92,6 +93,8 @@ final class QuoteSendViewModel: Identifiable {
     private(set) var previewError: String?
     /// Where the business is: its 9:00 AM is what the sheet's times mean.
     private(set) var timeZone = TimeZone.current
+    /// The server has said where that is; until then the sheet's times are the phone's.
+    @ObservationIgnored private var knowsTimeZone = false
     private(set) var isSending = false
     private(set) var sendError: String?
 
@@ -140,9 +143,10 @@ final class QuoteSendViewModel: Identifiable {
             await loadQuote(replacing.id)
         } else {
             async let zone: Void = loadTimeZone()
-            // Cut short, or it failed: the next opening reads the services again.
+            // Cut short, or it failed: the next opening reads again.
             if await !loadServices() { hasLoaded = false }
             await zone
+            if !knowsTimeZone { hasLoaded = false }
         }
     }
 
@@ -181,6 +185,7 @@ final class QuoteSendViewModel: Identifiable {
         let isFirstLine = change.title == first || change.title.map { $0.utf16.count >= 120 && first.hasPrefix($0) } == true
         title = isFirstLine ? nil : change.title
         serviceId = change.catalogItemId
+        serviceWords = serviceId == nil || first.isEmpty ? nil : first
         if let cents = change.depositCents, cents > 0 {
             depositText = QuoteDraft.typed(cents)
             extras.insert(.deposit)
@@ -408,14 +413,29 @@ private extension QuoteSendViewModel {
     }
 
     /// The sheet's days and times are the business's. Until a time is asked for, the one offered is 9:00 AM tomorrow
-    /// there.
+    /// there. A time or a last day picked on a new quote before the place was known keeps what its clock said.
     func adopt(_ zone: TimeZone) {
+        let phone = timeZone
+        let picksWerePhones = !knowsTimeZone && replacing == nil
         timeZone = zone
-        guard !extras.contains(.when) else { return }
+        knowsTimeZone = true
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date()
-        startAt = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+        if !extras.contains(.when) {
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+            startAt = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+        } else if picksWerePhones {
+            startAt = Self.sameClock(startAt, from: phone, in: calendar)
+        }
+        if picksWerePhones, extras.contains(.goodUntil) { goodUntil = Self.sameClock(goodUntil, from: phone, in: calendar) }
+    }
+
+    /// The same day and time on the clock, where `calendar` is.
+    static func sameClock(_ date: Date, from zone: TimeZone, in calendar: Calendar) -> Date {
+        var before = calendar
+        before.timeZone = zone
+        let clock = before.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        return calendar.date(from: clock) ?? date
     }
 
     /// The service the quote is for: the one picked, unless the first line was rewritten for something else.
