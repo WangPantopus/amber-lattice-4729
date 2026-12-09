@@ -198,6 +198,8 @@ router.post('/:reviewId/report', verifyToken, validate(reportReviewSchema), asyn
 router.get('/user/:userId', optionalAuth, async (req, res) => {
   try {
     const { userId } = req.params;
+    // An id that is no id is a bad request, not a failed read.
+    if (!UUID.test(String(userId))) return res.status(400).json({ error: 'Invalid user id', code: 'VALIDATION' });
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const offset = (page - 1) * limit;
@@ -353,6 +355,10 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
       limit,
     });
   } catch (err) {
+    // The viewer's blocks couldn't be read: nothing is listed, and the app is told it can ask again.
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') {
+      return res.status(503).json({ error: "We couldn't load reviews right now. Please try again.", code: err.code });
+    }
     logger.error('Reviews fetch error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch reviews' });
   }

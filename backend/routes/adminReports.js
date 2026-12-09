@@ -610,9 +610,23 @@ router.post('/user/:reportId/remove-review', async (req, res) => {
     if (!report) return res.status(404).json({ error: 'Report not found' });
     if (!report.review_id) return res.status(409).json({ error: 'That review is already gone' });
 
+    // Its photos and files, read before it goes: they are public objects that only the review pointed at.
+    const { data: gone, error: mediaError } = await supabaseAdmin
+      .from('Review').select('media_urls').eq('id', report.review_id).maybeSingle();
+    if (mediaError) throw new Error(mediaError.message);
+
     const { data: done, error: removeError } = await supabaseAdmin.rpc('remove_review', { p_review_id: report.review_id });
     if (removeError || !done) throw new Error(removeError?.message || 'No answer');
     if (!done.removed) return res.status(409).json({ error: 'That review is already gone' });
+
+    // The review is gone; so is what it showed. Only objects under this review's own folder, and never a failed removal.
+    const s3 = require('../services/s3Service');
+    const ownFolder = `reviews/${report.review_id}/`;
+    const mediaKeys = (gone?.media_urls || []).map((url) => s3.publicFileKey(url)).filter((key) => key && key.startsWith(ownFolder));
+    Promise.all(mediaKeys.map((key) => s3.deleteFromS3(key))).then((results) => {
+      const left = results.filter((ok) => !ok).length;
+      if (left) logger.warn('Removed review: media not deleted', { reviewId: report.review_id, left });
+    }).catch((err) => logger.warn('Removed review: media not deleted', { reviewId: report.review_id, error: err.message }));
 
     notificationService.createNotification({
       userId: done.reviewer_id,

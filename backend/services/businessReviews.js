@@ -157,16 +157,51 @@ async function notifyReceived({ review, gigId = null, reviewerId }) {
 }
 
 /**
- * "How was your visit?" a day after someone paid or came, or their quote was done: one notice in the app, no push, once
- * a business in 30 days (claim_review_nudges claims each customer before anything is sent). Run hourly. Never throws.
+ * Customers who were claimed but whose notice wasn't made are asked again at the next run, not in 30 days: their claim
+ * (BusinessCustomer.review_asked_at) is cleared, unless the notice is there after all (an earlier run made it, and
+ * createNotification answers nothing for one that exists). Answers how many were released. A failure here leaves the
+ * claim standing.
+ */
+async function releaseUnasked(asks, since) {
+  if (!asks.length) return 0;
+  const made = new Set();
+  for (let from = 0; from < asks.length; from += 25) {
+    const { data: there, error } = await supabaseAdmin.from('Notification').select('idempotency_key')
+      .in('idempotency_key', asks.slice(from, from + 25).map((ask) => ask.idempotencyKey));
+    if (error) {
+      logger.warn('businessReviews.nudges_not_released', { error: error.message, count: asks.length });
+      return 0;
+    }
+    for (const row of there || []) made.add(row.idempotency_key);
+  }
+  // Only this run's own claim (`since`: just before it claimed): never an earlier run's, whose notice may have been
+  // made and deleted by the person since.
+  let released = 0;
+  for (const ask of asks.filter((one) => !made.has(one.idempotencyKey))) {
+    const { data: rows, error: releaseError } = await supabaseAdmin.from('BusinessCustomer').update({ review_asked_at: null })
+      .eq('business_user_id', ask.business_user_id).eq('user_id', ask.user_id).gte('review_asked_at', since).select('user_id');
+    if (releaseError) logger.warn('businessReviews.nudge_not_released', { error: releaseError.message });
+    else released += (rows || []).length;
+  }
+  return released;
+}
+
+/**
+ * "How was your visit?" a day after someone paid or came, or their quote was done: one notice in the app, no push, once a business in 30 days
+ * (claim_review_nudges claims each customer before anything is sent; one whose notice then couldn't be made is released
+ * for the next run). Run hourly. Never throws.
  */
 async function sendNudges({ limit = 100 } = {}) {
   let sent = 0;
   try {
+    // When this run claimed, less five minutes for a clock that differs from the database's.
+    const claimedFrom = new Date(Date.now() - 5 * 60 * 1000).toISOString();
     const { data, error } = await supabaseAdmin.rpc('claim_review_nudges', { p_limit: limit });
     if (error) throw new Error(error.message);
     const { createNotification } = require('./notificationService');
+    const unmade = [];
     for (const ask of data || []) {
+      const idempotencyKey = `review-nudge:${ask.source}:${ask.source_id}:${ask.user_id}`;
       const made = await createNotification({
         userId: ask.user_id,
         type: 'review_nudge',
@@ -175,12 +210,14 @@ async function sendNudges({ limit = 100 } = {}) {
         icon: '⭐',
         link: `/b/${ask.business_username}?review=1`,
         metadata: { business_user_id: ask.business_user_id, review: { [FIELD_OF[ask.source]]: ask.source_id } },
-        idempotencyKey: `review-nudge:${ask.source}:${ask.source_id}:${ask.user_id}`,
+        idempotencyKey,
         sendPush: false,
       });
       if (made) sent += 1;
+      else unmade.push({ ...ask, idempotencyKey });
     }
-    if (data?.length) logger.info('businessReviews.nudges', { claimed: data.length, sent });
+    const released = await releaseUnasked(unmade, claimedFrom);
+    if (data?.length) logger.info('businessReviews.nudges', { claimed: data.length, sent, released });
   } catch (err) {
     logger.warn('businessReviews.nudges_failed', { error: err.message });
   }

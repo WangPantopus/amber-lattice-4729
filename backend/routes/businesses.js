@@ -4029,7 +4029,9 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const offset = (page - 1) * limit;
-    const ratingFilter = req.query.rating ? parseInt(req.query.rating, 10) : null;
+    // One to five stars, or no filter: the list and its total then always answer for the same thing.
+    const askedRating = parseInt(req.query.rating, 10);
+    const ratingFilter = askedRating >= 1 && askedRating <= 5 ? askedRating : null;
 
     // The business's own reviews, as its customers see them: the list, the average and the stars agree. (An owner's
     // personal task reviews are on their own profile, never here: they are not the business's to show or answer.)
@@ -4041,7 +4043,7 @@ router.get('/:businessId/reviews', verifyToken, async (req, res) => {
       .order('id', { ascending: false })
       .range(offset, offset + limit - 1);
 
-    if (ratingFilter && ratingFilter >= 1 && ratingFilter <= 5) {
+    if (ratingFilter) {
       query = query.eq('rating', ratingFilter);
     }
 

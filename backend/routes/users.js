@@ -451,6 +451,8 @@ const PUBLIC_USER_PROFILE_SELECT = [
   'show_phone',
   'created_at',
   'average_rating',
+  // Beside the average it goes with (update_user_rating keeps both): the profile's count when its reviews can't be read.
+  'review_count',
   'followers_count',
   'social_links',
   // Worker history, already public through GET /api/gigs/reliability/:userId.
@@ -4139,18 +4141,21 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
 
   try {
     const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
-    const [{ data: reviewRows, count: revCount }, blocked] = await Promise.all([
-      supabaseAdmin
-        .from('Review')
-        .select(REVIEW_COLUMNS, { count: 'exact' })
-        .eq('reviewee_id', userData.id)
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: false })
-        .limit(20),
-      // Nobody reads the reviews of someone they blocked, or who blocked them.
-      audience ? new Set() : require('../services/blockService').blockedUserIds(viewerId),
-    ]);
-    reviewCount = revCount || 0;
+    // Nobody reads the reviews of someone they blocked, or who blocked them. Read beside the reviews; awaited below.
+    const blockedRead = audience ? Promise.resolve(new Set()) : require('../services/blockService').blockedUserIds(viewerId);
+    blockedRead.catch(() => {});
+    const { data: reviewRows, count: revCount, error: reviewsError } = await supabaseAdmin
+      .from('Review')
+      .select(REVIEW_COLUMNS, { count: 'exact' })
+      .eq('reviewee_id', userData.id)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(20);
+    // The count is the account's own, whoever reads: it stands when the blocks can't be read and no review is listed.
+    // When the reviews themselves can't be read it is the count the account carries (update_user_rating keeps it).
+    reviewCount = reviewsError ? (Number(publicUserData.review_count) || 0) : (revCount || 0);
+    if (reviewsError) throw new Error(reviewsError.message);
+    const blocked = await blockedRead;
     const reviewData = (reviewRows || []).filter((r) => !blocked.has(r.reviewer_id));
 
     if (reviewData && reviewData.length > 0) {
