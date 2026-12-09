@@ -60,6 +60,9 @@ export default async function ConfirmPage({
   const [result, asked] = await Promise.all([fetchPublicBooking(slug), fetchPublicEventType(slug, eventType)]);
   const data = result.data as PublicBookingPage | null;
 
+  // The host's questions couldn't be read: a form without them would book without the answers the host asked for.
+  if (data && !asked.data && readFailed(asked.status)) return <PublicErrorState />;
+
   if (!data) {
     if (readFailed(result.status)) return <PublicErrorState />;
     return (
