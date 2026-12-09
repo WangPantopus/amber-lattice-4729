@@ -176,7 +176,7 @@ class NavigationDrawerProjectionTest {
         // The inbox follows `inbox.reply` alone: an owner can take it from someone who still runs the business's tasks.
         val noInbox = staff.copy(permissions = setOf("team.view", "gigs.manage", "profile.view"))
         assertEquals(
-            listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "team"),
+            listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "bookings", "team"),
             slugs(context.sections(access = noInbox)),
         )
     }

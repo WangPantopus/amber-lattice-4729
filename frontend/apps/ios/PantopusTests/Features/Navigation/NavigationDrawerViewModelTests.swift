@@ -165,7 +165,7 @@ final class NavigationDrawerViewModelTests: XCTestCase {
             hasAccess: true, permissions: ["team.view", "gigs.manage", "profile.view"], moneyHubOn: false, businessFileOn: true
         )
         XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
-            "overview", "profile", "locations-and-hours", "catalog", "pages", "team"
+            "overview", "profile", "locations-and-hours", "catalog", "pages", "bookings", "team"
         ])
     }
 }
