@@ -21,6 +21,7 @@ import * as api from "@pantopus/api";
 import type {
   Booking,
   BookingSlot,
+  BookingTeamPerson,
   SchedulingOwnerRef,
   SlotConflict,
 } from "@pantopus/types";
@@ -48,6 +49,8 @@ export default function RescheduleReassignSheet({
   owner,
   pillar = "personal",
   onDone,
+  assigned,
+  candidates,
 }: {
   open: boolean;
   onClose: () => void;
@@ -55,6 +58,10 @@ export default function RescheduleReassignSheet({
   owner: SchedulingOwnerRef;
   pillar?: Pillar;
   onDone: () => void;
+  /** The booking's own answer (a business's, for someone who can change it): who it is with now. */
+  assigned?: BookingTeamPerson | null;
+  /** The booking's own answer: who it can be given to. The picker is this list; undefined from a server that doesn't say. */
+  candidates?: BookingTeamPerson[];
 }) {
   const tk = pillarTokens(pillar);
   const reassignable = canReassign(owner);
@@ -77,6 +84,14 @@ export default function RescheduleReassignSheet({
     setHost(booking.host_user_id ?? null);
     if (!reassignable) {
       setMembers([]);
+      return;
+    }
+    // The server's list: who it is with, then who may take it (never viewers, nor anyone who doesn't do the service).
+    if (candidates) {
+      setMembers([
+        ...(assigned ? [{ id: assigned.id, name: assigned.name || "Current" }] : []),
+        ...candidates.map((c) => ({ id: c.id, name: c.name || "Team member" })),
+      ]);
       return;
     }
     let alive = true;
@@ -103,7 +118,7 @@ export default function RescheduleReassignSheet({
     return () => {
       alive = false;
     };
-  }, [open, owner, reassignable, booking.id, booking.host_user_id]);
+  }, [open, owner, reassignable, booking.id, booking.host_user_id, assigned, candidates]);
 
   const fetchSlots = useCallback(
     async (range: { from: string; to: string; tz: string }) => {
@@ -214,7 +229,7 @@ export default function RescheduleReassignSheet({
           </div>
 
           {/* Reassign member picker (business / home only) */}
-          {reassignable && memberList.length > 0 && (
+          {reassignable && (candidates ? candidates.length > 0 : memberList.length > 0) && (
             <div>
               <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-app-text-muted">
                 Assign to

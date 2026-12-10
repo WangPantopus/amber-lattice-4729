@@ -456,6 +456,13 @@ export interface BookingAttendee {
   updated_at?: string;
 }
 
+/** A business's teammate on a booking, by the name the business sees in its chats. */
+export interface BookingTeamPerson {
+  id: string;
+  name: string | null;
+  avatar_url: string | null;
+}
+
 /** GET /bookings/:id response. */
 export interface OwnerBookingDetail {
   booking: Booking;
@@ -469,6 +476,10 @@ export interface OwnerBookingDetail {
   where_text?: string | null;
   /** What a payment link would ask for; null when `actions.pay_link` is false. */
   pay_link?: { booking_id?: string; amount_cents: number; label: string } | null;
+  /** For someone who can change bookings: who it is with now (null: nobody on the team). Absent for anyone else. */
+  assigned_member?: BookingTeamPerson | null;
+  /** For someone who can change bookings: who it can be given to, in order (the reassign picker). Absent for anyone else. */
+  reassign_candidates?: BookingTeamPerson[];
   participant?: never;
 }
 
