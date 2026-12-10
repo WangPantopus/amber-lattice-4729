@@ -134,6 +134,9 @@ With `listings=1` the answer keeps `markers`, `count` and `nearest_activity_cent
 - `open_now` on a listing is `true`, `false` or `null` (hours not known). An app never guesses it.
 - Each marker in `markers` gains `listing_id` (the catalog id it claimed, or null) and `group`. `groups` and `verified`
   filter the markers too; `on_pantopus=true` and `verified=true` leave `listings` empty (a listing is neither).
+- Signed in, and while Moments and Business Moments (`business_moments`) are on for the caller, each marker also gains
+  `active_moment_count` and `latest_moment` (section 11): how many live Business Moments the caller may see, and the
+  newest, or `0` and null. Off, signed out, or when they can't be read, the two fields aren't there.
 - `cell` is the bubble's geohash cell (its length says its size); `count` already leaves out claimed and hidden
   listings. `listings_total` in `cells` mode is the sum of the bubbles drawn.
 - With `open_now=true` the bubbles are worked out row by row, so a wide view (below zoom 10, or more than about 60,000
@@ -293,6 +296,65 @@ Additive only; a server that doesn't know them reads the file as before, and the
 - No new unit tests. An existing test broken by an intended change is updated or removed in the same pull request.
 - Nothing is switched on in production, nothing is sent to a business, and no store build is submitted: those are the
   founder's.
+
+## 11. A business's card: live Moments, quotes and booking
+
+Waves B and C on the card of a business on Pantopus. Additive only: an app that doesn't know these fields reads every
+answer as before, and the map's pins stay the two kinds of section 1 (no Moments ring and no dot on a pin; a mark on
+the pin for a live Moment waits on the founder).
+
+**On the map's markers** (section 5): `active_moment_count` and `latest_moment`.
+
+```json
+{ "active_moment_count": 1,
+  "latest_moment": { "id": "<moment id>", "kind": "photo", "thumbnail_url": "https://…", "caption": "Fresh sourdough",
+                     "text": null, "background": null, "expires_at": "2026-12-10T22:00:00Z",
+                     "action_label": "Sourdough loaf · $9.00" } }
+```
+
+- Only Moments a business posted as itself (`post_as: business`) that are live: not ended, deleted or removed, past
+  their picture check and their "Share later" time. The Moments store's own rules decide who sees one, as on the
+  Moments map and the rings (`momentStore.shownOfPeople`): blocks either way, a mute of the business (in Moments or
+  everywhere), the Moment's audience, and the caller's own reports. A business the caller muted answers `0` and null.
+- `caption` is one line for the card: the caption, or a text Moment's words (`text`, drawn on its `background`
+  colour, as the Moments viewer draws it). `thumbnail_url` is a signed link to the picture's thumbnail (null for a
+  text Moment). `action_label` is the action chip's words while its target is still open, else null.
+- Read for all the markers at once (a read of the Moments by business, 100 businesses a read), beside the listings.
+  Who on the team posted a Moment is never read or answered.
+
+**On a business's public profile** (`GET /api/businesses/public/:username`, `GET /api/b/:username` and, for someone
+outside the business, `GET /api/businesses/:businessId`):
+
+```json
+{ "can_ask_quote": true,
+  "booking": { "enabled": true, "slug": "corner-oven", "bookable_service_count": 3 },
+  "active_moments": [ { "id": "…", "kind": "photo", "thumbnail_url": "https://…", "caption": "Fresh sourdough",
+                        "text": null, "background": null, "created_at": "…", "expires_at": "…",
+                        "action": { "type": "catalog_item", "id": "…", "label": "Sourdough loaf · $9.00",
+                                    "cta": "View item", "status": "active", "href": "/b/corner-oven?item=…" } } ] }
+```
+
+- `can_ask_quote` is Wave C's, unchanged: a business that does work for people, never for its own team or across a
+  block. Each catalog item keeps its own `can_ask_quote`, and its `book_url` and `booking` (page and event type slugs)
+  when it is booked online.
+- `booking` is null unless public scheduling is on (`public_scheduling`), the business's booking page is live and not
+  paused, and it lists at least one active public event type (what `GET /api/public/book/:slug` lists);
+  `bookable_service_count` counts those. Null too for the business's own team and across a block.
+- `active_moments`: the newest two live Business Moments, by the map's rules above, each with its action chip as the
+  Moments viewer reads it. `[]` signed out, with none, or while Moments are off for the caller.
+
+**What the apps draw**, inside the card that exists (its layout and colours unchanged):
+
+- A live Moment strip when there is one: the thumbnail (or the text Moment's colour), "Live · 4h left", one line of
+  caption, the action chip's words. A tap opens the Moments viewer on that business's ring
+  (`GET /api/moments/people?ids=<business id>`), where the chip, reactions and replies are.
+- At the peek deck and in the list: a small "Live Moment" mark beside "On Pantopus" when `active_moment_count > 0`.
+- At most four buttons, the first filled: **Book** while `booking.enabled`, else **Ask for a quote** while
+  `can_ask_quote`, else **Message**; then Message, Call, Directions and Follow as the facts allow. When that would be
+  five, Follow becomes a small button beside the business's name, so it is always one tap away. Never Book, Ask for a
+  quote or Message to the business's own team (nor Follow, as today).
+- A service row opens booking for its event type when it has `booking`, else Ask for a quote for that service when it
+  has `can_ask_quote`.
 
 ## Running it locally
 

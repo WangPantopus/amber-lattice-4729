@@ -486,7 +486,11 @@ router.get('/map', readCallerForListings, async (req, res) => {
         }))
         .filter(marker => (!mapGroups || mapGroups.includes(marker.group))
           && (req.query.verified !== 'true' || marker.verified));
-      listings = await listingsPart;
+      // Their live Business Moments, as this viewer may see them (one batched read; CONTRACT §5), beside the listings.
+      [markers, listings] = await Promise.all([
+        require('../services/businessMap/live').withLiveMoments(markers, req.user?.id),
+        listingsPart,
+      ]);
     }
 
     // When viewport is empty, find the nearest activity center

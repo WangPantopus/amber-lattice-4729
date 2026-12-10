@@ -485,6 +485,32 @@ async function attachBooking(items, { businessId, viewerId = null }) {
   }
 }
 
+/**
+ * The business's booking page as a customer finds it (`booking` on its card and public page, business-discovery-map
+ * CONTRACT §11): { enabled: true, slug, bookable_service_count } while public scheduling is on, its
+ * page is live and not paused, and the page lists at least one active public event type (what GET /book/:slug lists).
+ * Null otherwise, for its own team (who don't book themselves), and across a block between the business and whoever is
+ * looking (`viewerId`, null when signed out). Never fails the page: a read that fails answers null.
+ */
+async function bookingSummary(businessId, { viewerId = null } = {}) {
+  if (!businessId || !schedulingOn()) return null;
+  try {
+    const [page, blocked, insider] = await Promise.all([
+      findPage('business', businessId),
+      viewerId ? require('../blockService').isBlocked(viewerId, businessId) : false,
+      viewerId ? require('../businessMoney/shared').isBusinessInsider(businessId, viewerId) : false,
+    ]);
+    if (!page?.is_live || page.is_paused || !page.slug || blocked || insider) return null;
+    const { count, error } = await supabaseAdmin.from('EventType').select('id', { count: 'exact', head: true })
+      .eq('page_id', page.id).eq('is_active', true).eq('visibility', 'public');
+    if (error) throw error;
+    return count > 0 ? { enabled: true, slug: page.slug, bookable_service_count: count } : null;
+  } catch (err) {
+    logger.warn('serviceBooking.summary_failed', { error: err.message });
+    return null;
+  }
+}
+
 /** The business's own catalog list, while scheduling is on: whether each service is booked online. Unread, it isn't said. */
 async function attachOwnerBooking(items) {
   if (!schedulingOn()) return items;
@@ -504,4 +530,4 @@ async function attachOwnerBooking(items) {
   });
 }
 
-module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, attachBooking, attachOwnerBooking, isBookedOnline };
+module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, attachBooking, attachOwnerBooking, bookingSummary, isBookedOnline };
