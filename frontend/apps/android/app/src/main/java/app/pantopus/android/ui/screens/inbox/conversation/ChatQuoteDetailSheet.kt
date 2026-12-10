@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +34,7 @@ import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteLineDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteRowDto
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.SupportLinkedText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -69,13 +71,17 @@ internal fun ChatQuoteDetailSheet(
                 QuoteDetailBody(open, onRetry)
             }
             open.notice?.let {
-                Text(
+                SupportLinkedText(
                     text = it,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    supportUrl = open.noticeSupportUrl,
+                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                     color = PantopusColors.appText,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("quoteDetail.notice"),
                 )
+                // A refund still on its way: the same request again, never refunded twice.
+                open.noticeRetry?.let { retry ->
+                    GhostButton(title = "Try again", onClick = retry, modifier = Modifier.testTag("quoteDetail.retry"))
+                }
             }
             QuoteButtons(card = open.card, actions = actions, tagPrefix = "quoteDetail")
         }
@@ -100,6 +106,9 @@ private fun QuoteDetailBody(
         }
     }
     QuoteWhen(card)
+    card.visitText?.takeIf { it.isNotBlank() }?.let {
+        Text(text = it, fontSize = 14.sp, color = PantopusColors.appText, modifier = Modifier.testTag("quoteDetail.visit"))
+    }
     when {
         detail != null -> QuoteLines(detail, card)
         open.error != null -> {

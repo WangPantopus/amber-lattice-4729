@@ -4,6 +4,7 @@ import app.pantopus.android.data.api.models.businessquotes.AcceptBusinessQuoteRe
 import app.pantopus.android.data.api.models.businessquotes.AcceptedBusinessQuoteDto
 import app.pantopus.android.data.api.models.businessquotes.AskForBusinessQuoteDto
 import app.pantopus.android.data.api.models.businessquotes.AskForBusinessQuoteRequest
+import app.pantopus.android.data.api.models.businessquotes.BookQuoteVisitRequest
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteBillDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteBillPreviewDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteBillRequest
@@ -81,6 +82,18 @@ open class BusinessQuotesRepository
             quoteId: String,
         ): NetworkResult<BusinessQuoteCardDto> = safeApiCall { api.done(businessId, quoteId).card }.sharing { it }
 
+        /** The same [clientRequestId] again answers the same visit. */
+        open suspend fun bookVisit(
+            businessId: String,
+            quoteId: String,
+            startAt: String,
+            clientRequestId: String,
+        ): NetworkResult<BusinessQuoteCardDto> =
+            safeApiCall { api.bookVisit(businessId, quoteId, BookQuoteVisitRequest(startAt, clientRequestId)).card }.sharing { it }
+
+        open suspend fun cancelJob(quoteId: String): NetworkResult<BusinessQuoteCardDto> =
+            safeApiCall { api.cancelJob(quoteId).card }.sharing { it }
+
         open suspend fun billPreview(
             businessId: String,
             quoteId: String,
@@ -115,6 +128,28 @@ open class BusinessQuotesRepository
             const val CARD_BUFFER = 32
         }
     }
+
+/** What "Contact Pantopus support" in a refusal opens (`support_url`, a `mailto:` link); null when it doesn't say that. */
+fun NetworkError.supportUrl(): String? {
+    val body =
+        when (this) {
+            is NetworkError.ClientError -> body
+            is NetworkError.Server -> body
+            else -> null
+        } ?: return null
+    return runCatching { JSONObject(body).optString("support_url") }.getOrNull()?.takeIf { it.isNotBlank() }
+}
+
+/** A refusal's machine code (`refund_pending`, `VISIT_TAKEN`…); null without one. */
+fun NetworkError.refusalCode(): String? {
+    val body =
+        when (this) {
+            is NetworkError.ClientError -> body
+            is NetworkError.Server -> body
+            else -> null
+        } ?: return null
+    return runCatching { JSONObject(body).optString("code") }.getOrNull()?.takeIf { it.isNotBlank() }
+}
 
 /** The field a quote's refusal names (422 `VALIDATION` with `field`, e.g. `catalog_item_id`); null without one. */
 fun NetworkError.refusedField(): String? {
