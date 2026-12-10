@@ -1375,6 +1375,64 @@ async function shownOfPeople(viewerId, userIds) {
     .map((row) => ({ row, point: displayedPoint(row) }));
 }
 
+/**
+ * The live Moments these businesses posted as themselves (Business Moments, Wave B) that `viewerId` may see, for the
+ * business map's markers and a business's card (business-discovery-map CONTRACT §5 and §11). The
+ * rules are shownOfPeople's (blocks, mutes in Moments or everywhere, audience, reports): a business the viewer muted
+ * has none. Answers Map(businessId -> { count, moments }), `moments` newest first and at most `max`, each as
+ * { id, kind, thumbnail_url, caption, text, background, created_at, expires_at, action } with the action chip hydrated
+ * as the viewer reads it (businessMoments.hydrateBusinessMoments). A business with none isn't in the map. Null when
+ * signed out or while Moments or Business Moments are off for the viewer (their app couldn't open one). Never says who
+ * on the team posted it: that column isn't read.
+ */
+async function liveBusinessMoments(viewerId, businessIds, { max = 1 } = {}) {
+  if (!viewerId) return null;
+  const [momentsOn, businessOn] = await Promise.all([flagOnFor('moments', viewerId), flagOnFor('business_moments', viewerId)]);
+  if (!momentsOn || !businessOn) return null;
+  const out = new Map();
+  const ids = [...new Set((businessIds || []).filter(Boolean).map(String))];
+  if (!ids.length) return out;
+  const byBusiness = new Map();
+  for (const { row } of await shownOfPeople(viewerId, ids)) {
+    if (row.post_as !== 'business' || !isPublished(row)) continue;
+    const businessId = businessMoments.businessAuthorIdOf(row);
+    if (!businessId || !ids.includes(businessId)) continue;
+    if (!byBusiness.has(businessId)) byBusiness.set(businessId, []);
+    byBusiness.get(businessId).push(row);
+  }
+  if (!byBusiness.size) return out;
+  const newestFirst = (a, b) => (Date.parse(shownAt(b)) || 0) - (Date.parse(shownAt(a)) || 0);
+  const kept = [...byBusiness.values()].flatMap((rows) => rows.sort(newestFirst).slice(0, max));
+  const [chips, thumbs] = await Promise.all([
+    businessMoments.hydrateBusinessMoments(kept).catch((err) => {
+      logger.warn('moments.business_live_hydrate_failed', { error: err.message });
+      return new Map();
+    }),
+    media.signedLinks(undefined, kept.map((row) => meta(row).media?.thumb_key).filter(Boolean)).catch(() => new Map()),
+  ]);
+  for (const [businessId, rows] of byBusiness) {
+    out.set(businessId, {
+      count: rows.length,
+      moments: rows.slice(0, max).map((row) => {
+        const m = meta(row);
+        const text = m.kind === 'text';
+        return {
+          id: row.id,
+          kind: m.kind,
+          thumbnail_url: text ? null : (m.media?.thumb_key && thumbs.get(m.media.thumb_key)) || null,
+          caption: text ? null : row.content || null,
+          text: text ? row.content || null : null,
+          background: text ? m.background || 'teal' : null,
+          created_at: shownAt(row),
+          expires_at: answeredEnd(row),
+          action: chips.get(row.id)?.action || null,
+        };
+      }),
+    });
+  }
+  return out;
+}
+
 /** When a Moment went live: its end time less its hours (a photo's or video's time starts when its upload finishes). */
 function wentLiveAt(row) {
   return Date.parse(row.story_expires_at) - storedHours(row) * HOUR_MS;
@@ -1942,6 +2000,8 @@ module.exports = {
   authorKey, isOwn, markOwn, authorsFor, ownMoment, listedFor,
   // Pulse, reinvented's list (services/pulse/list.js).
   shownInBox, shownOfPeople, MAX_MAP_SPAN_DEGREES,
+  // The business map's markers and a business's card (business-discovery-map CONTRACT).
+  liveBusinessMoments,
   // "Keep this?" (services/pulse/keep.js, list.js).
   shownKept, keepOfferable, repliedMoments,
   // The cabinet's highest point (services/pulse/cabinet.js): only a height the Moment shows.

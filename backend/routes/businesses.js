@@ -106,6 +106,7 @@ const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
 const businessActing = require('../services/businessActing');
 const serviceBooking = require('../services/scheduling/serviceBooking');
+const { businessCardExtras } = require('../services/businessMap/live');
 const { schedulingOn } = require('../services/scheduling/schedulingShared');
 
 
@@ -1372,13 +1373,20 @@ router.get('/:businessId', verifyToken, async (req, res) => {
         if (publicProfile.attributes) publicProfile.attributes = withoutServerKeys(publicProfile.attributes);
         publicProfile.primary_location = publicLocations.find((l) => l.is_primary) || publicLocations[0] || null;
       }
+      // "Ask for a quote", for this signed-in person (the apps read the page's services signed out); its booking page
+      // and live Business Moments, as on the public profile (business-discovery-map CONTRACT §11).
+      const [canAsk, booking, live] = await Promise.all([
+        askForQuote.canAskQuote({ businessId, businessType: profile.business_type, viewerId: userId }),
+        ...businessCardExtras(businessId, userId),
+      ]);
       return res.json({
         business: publicBusinessUser(bizUser),
         profile: publicProfile,
         locations: publicLocations,
         access: { hasAccess: false, isOwner: false, role_base: null },
-        // "Ask for a quote", for this signed-in person (the apps read the page's services signed out).
-        can_ask_quote: await askForQuote.canAskQuote({ businessId, businessType: profile.business_type, viewerId: userId }),
+        can_ask_quote: canAsk,
+        booking,
+        active_moments: live,
       });
     }
 
@@ -4006,8 +4014,10 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     // No home field (county, verification tier) goes on this public page. A sole-proprietor residency badge, if
     // one is built, should be a server-computed boolean only (Stream 1, 2026-09-30).
 
-    // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer).
-    const [trust, canAsk] = await Promise.all([trustFor(bizUser.id, req.user || null), asking]);
+    // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer); its booking
+    // page and live Business Moments (business-discovery-map CONTRACT §11).
+    const [trust, canAsk, booking, live] = await Promise.all([
+      trustFor(bizUser.id, req.user || null), asking, ...businessCardExtras(bizUser.id, req.user?.id)]);
 
     res.json({
       business: bizUser,
@@ -4021,6 +4031,8 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       } : null,
       catalog: askForQuote.withAskQuote(await catalog, canAsk),
       can_ask_quote: canAsk,
+      booking,
+      active_moments: live,
       founding_slot: foundingSlot,
       ...(trust || {}),
     });

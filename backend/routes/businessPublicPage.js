@@ -25,6 +25,7 @@ const { withoutServerKeys } = require('../services/businessClaim/attributes');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../services/businessAddressService');
 const { canAskQuote, withAskQuote } = require('../services/quotes/askForQuote');
 const { attachBooking } = require('../services/scheduling/serviceBooking');
+const { businessCardExtras } = require('../services/businessMap/live');
 
 const SITEMAP_LIMIT = 5000;
 
@@ -455,8 +456,10 @@ router.get('/:username', optionalAuth, async (req, res) => {
         .catch(() => {});
     }
 
-    // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer).
-    const [officialTrust, canAsk] = await Promise.all([trustFor(bizUser.id, req.user || null), asking]);
+    // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer); its booking
+    // page and live Business Moments (business-discovery-map CONTRACT §11; no Moments signed out).
+    const [officialTrust, canAsk, booking, live] = await Promise.all([
+      trustFor(bizUser.id, req.user || null), asking, ...businessCardExtras(bizUser.id, req.user?.id)]);
     if (req.user) {
       res.set('Cache-Control', 'private, no-store');
     } else {
@@ -484,6 +487,8 @@ router.get('/:username', optionalAuth, async (req, res) => {
       hours: allHours,
       catalog: withAskQuote(await catalog, canAsk),
       can_ask_quote: canAsk,
+      booking,
+      active_moments: live,
       review_summary: reviewSummary,
       trust: {
         is_new_business: isNewBusiness,
