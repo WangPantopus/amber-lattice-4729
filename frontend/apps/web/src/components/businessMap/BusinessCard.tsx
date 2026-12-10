@@ -281,7 +281,7 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
   const location = page.data?.locations?.find((l) => l.is_primary) ?? page.data?.locations?.[0] ?? null;
   const name = b?.name || marker.name;
   // Pantopus verified the business: the marker's tick, or the page's own word once it has loaded.
-  const verified = profile ? PANTOPUS_VERIFIED.has(profile.verification_status) : marker.verified;
+  const verified = profile ? PANTOPUS_VERIFIED.has(profile.verification_status ?? '') : marker.verified;
   const kind = profile?.categories?.[0] || marker.categories?.[0] || groupOf(marker.group).label || null;
   const distance = distanceLine(here, marker.latitude, marker.longitude);
   const phone = profile?.public_phone || location?.phone || null;
