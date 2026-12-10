@@ -440,10 +440,36 @@ function resultOf(group, businessId, chainDomains) {
 }
 
 /**
- * @param {{ q?, lat?, lng?, state?, city?, phone?, licence?, business_id? }} params
+ * Exactly one catalog candidate by its id (`cat:<pantopus_id>`, the business map's "Claim it"), in Find's own answer:
+ * that one result, or none. An individual's record is found only by its number or phone, never by id.
+ */
+async function findCandidate(candidate, { businessId = null } = {}) {
+  const id = String(candidate || '').trim();
+  const empty = (catalogOk) => ({ results: [], sources: { records: 'ok', catalog: catalogOk ? 'ok' : 'unavailable', map: 'ok' } });
+  if (!/^cat:biz_[a-z0-9]{1,40}$/.test(id)) return empty(true);
+  const { ok, value: place } = await sources.call('catalog', 'byId', [id], null);
+  if (!ok) return empty(false);
+  if (!place || !place.pantopus_id || place.is_individual) return empty(true);
+  const entry = fromCatalog(place, true);
+  try {
+    const linked = await linkedPlaces([entry]);
+    if (linked.has(entry.candidate_id)) entry.claimed_by = linked.get(entry.candidate_id);
+  } catch (err) {
+    logger.warn('businessClaim.find_linked_failed', { error: err.message });
+  }
+  const chainDomains = await chainDomainsOf([entry.website_domain]);
+  return { ...empty(true), results: [resultOf({ members: [entry], maybe: [] }, businessId, chainDomains)] };
+}
+
+/**
+ * @param {{ q?, lat?, lng?, state?, city?, phone?, licence?, business_id?, candidate? }} params
  * @returns {Promise<{ results: object[], sources: { records, catalog, map } }>}
  */
 async function find(params) {
+  if (params.candidate != null && params.candidate !== '') {
+    const businessId = UUID.test(String(params.business_id || '')) ? String(params.business_id) : null;
+    return findCandidate(params.candidate, { businessId });
+  }
   const query = readQuery(params.q);
   const lat = Number(params.lat);
   const lng = Number(params.lng);
@@ -538,4 +564,4 @@ async function find(params) {
   };
 }
 
-module.exports = { find, readQuery, recordSearches, tieOf, groupEntries };
+module.exports = { find, findCandidate, readQuery, recordSearches, tieOf, groupEntries };

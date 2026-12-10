@@ -227,8 +227,9 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
 - Pantopus businesses stay in `results`, as today, and are shown above listings. Order among listings is the server's:
   distance and how sure the listing is. Money never changes an order.
 - A `serves_area` row has no `lat`, `lng`, street or `distance_m` (its stored point is its ZIP's middle).
-- In a box too dense to read whole (about 20,000 listings), the nearest part is read and `listings_total` is the
-  box's rough size, so `listings_has_more` stays true.
+- In a box too dense to read whole (about 20,000 listings), the nearest part is read, growing from the centre until
+  the page is full; `listings_total` is then what was found so far (a lower bound) and `listings_has_more` is true.
+  Measured on the regional file: 1–77 ms for the listings part (Midtown with no word, 5 miles: 69 ms).
 
 ## 8. Claim, invite, report
 
