@@ -31,10 +31,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -103,6 +105,8 @@ internal fun WhoSeesWhatScreen(
     onPick: (key: String, setting: String) -> Unit,
     onPreview: ((PreviewAudience) -> Unit)?,
     onClose: () -> Unit,
+    /** A failed save, in the server's words: a red line over the tracks (WhoSeesWhat.tsx). */
+    error: String? = null,
     /** The city note's "Change it": Edit profile's "Who sees your city". */
     onOpenCitySetting: (() -> Unit)? = null,
 ) {
@@ -132,6 +136,7 @@ internal fun WhoSeesWhatScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            error?.let { ShareSaveError(it) }
             if (rows.isNotEmpty()) {
                 Column(Modifier.sourcesCard()) {
                     rows.forEachIndexed { index, (part, words) ->
@@ -203,6 +208,20 @@ internal fun WhoSeesWhatScreen(
             )
         }
     }
+}
+
+/** A save that failed, as the web's `role="alert"` line: red, and read out at once. */
+@Composable
+internal fun ShareSaveError(text: String) {
+    Text(
+        text,
+        style = SourcesType.secondary.copy(color = PantopusColors.error),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .semantics { liveRegion = LiveRegionMode.Assertive }
+                .testTag("profileSources.share.error"),
+    )
 }
 
 /** "See your profile as" (board 15): the owner's preview at a distance. */

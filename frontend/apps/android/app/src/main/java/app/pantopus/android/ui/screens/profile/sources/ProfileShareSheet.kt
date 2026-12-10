@@ -142,6 +142,7 @@ internal fun ProfileShareSheet(
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val notice by model.notice.collectAsStateWithLifecycle()
+    val saveError by model.saveError.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
@@ -196,6 +197,7 @@ internal fun ProfileShareSheet(
                 WhoSeesWhatScreen(
                     share = loaded.share,
                     saving = "reach" in loaded.saving,
+                    error = saveError,
                     onPick = model::setReach,
                     onPreview = onPreview,
                     onOpenCitySetting = onOpenCitySetting,
@@ -274,6 +276,8 @@ internal fun ProfileShareSheet(
                                 if (share.parts.any { it.choices != null }) {
                                     WhoSeesWhatRow(onOpen = { showWho = true })
                                 }
+                                // A failed save says so here, in place, as the web's share sheet does.
+                                saveError?.let { ShareSaveError(it) }
                                 PartsCard(
                                     title = "About you",
                                     words = ABOUT_YOU,

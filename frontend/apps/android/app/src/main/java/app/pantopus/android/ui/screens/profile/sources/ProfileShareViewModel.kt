@@ -110,8 +110,8 @@ sealed interface ProfileShareUiState {
 
 /**
  * The owner's share sheet (board 21, contract §6): reads `GET /api/profile-page/me/share`, saves each switch as it is
- * flipped (`PUT`, only that part), and keeps the page a visitor would see from the answer. A failed save puts the
- * switch back and says so.
+ * flipped (`PUT`, only that part), and keeps the page a visitor would see from the answer. A failed save puts back
+ * what the server last said and says so in [saveError], as the web's `ShareSheet.tsx` `save()` does.
  */
 @HiltViewModel
 @Suppress("TooManyFunctions") // Each switch, part, distance and link of the sheet saves on its own.
@@ -138,15 +138,28 @@ class ProfileShareViewModel
 
         private val _notice = MutableStateFlow<String?>(null)
 
-        /** A short line for the toast ("Link copied.", "Your change wasn't saved. Try again."). */
+        /** A short line for the toast ("Link copied."). */
         val notice: StateFlow<String?> = _notice.asStateFlow()
+
+        private val _saveError = MutableStateFlow<String?>(null)
+
+        /**
+         * The last save that failed, in the server's words or "Your change wasn't saved. Try again.": a red line in
+         * place (the share sheet, and over Who sees what's tracks), cleared when the next save starts.
+         */
+        val saveError: StateFlow<String?> = _saveError.asStateFlow()
+
+        /** What the server last said the sheet is: a failed save goes back to it, as on the web. */
+        private var confirmed: ProfileShareState? = null
 
         fun load() {
             if (_state.value !is ProfileShareUiState.Loaded) _state.value = ProfileShareUiState.Loading
+            _saveError.value = null
             viewModelScope.launch {
                 when (val result = pages.share()) {
                     is NetworkResult.Success -> {
                         val share = map(result.data)
+                        confirmed = share
                         openedWith = share.parts.associate { it.key to it.setting }
                         _state.value = ProfileShareUiState.Loaded(share)
                     }
@@ -181,7 +194,7 @@ class ProfileShareViewModel
 
         /**
          * Who sees what (board 15): [key] goes to [setting] (connections, a distance, or anyone). Picks save together
-         * half a second after the last; a failed save reads the sheet again and says so.
+         * 450 ms after the last; a failed save goes back to what the server last said and says so.
          */
         fun setReach(
             key: String,
@@ -199,15 +212,19 @@ class ProfileShareViewModel
                     val parts = pendingReach.toMap()
                     pendingReach.clear()
                     (_state.value as? ProfileShareUiState.Loaded)?.let { _state.value = it.copy(saving = it.saving + REACH) }
+                    _saveError.value = null
                     val result = pages.saveShare(ProfileShareUpdateBody(parts = parts))
                     val current = _state.value as? ProfileShareUiState.Loaded ?: return@launch
                     when (result) {
-                        is NetworkResult.Success ->
-                            _state.value = current.copy(share = map(result.data).withWaiting(), saving = current.saving - REACH)
+                        is NetworkResult.Success -> {
+                            val saved = map(result.data)
+                            confirmed = saved
+                            _state.value = current.copy(share = saved.withWaiting(), saving = current.saving - REACH)
+                        }
                         is NetworkResult.Failure -> {
-                            _notice.value = notSaved(result.error)
-                            _state.value = current.copy(saving = current.saving - REACH)
-                            load()
+                            _saveError.value = notSaved(result.error)
+                            val back = confirmed ?: current.share
+                            _state.value = current.copy(share = back.withWaiting(), saving = current.saving - REACH)
                         }
                     }
                 }
@@ -230,15 +247,20 @@ class ProfileShareViewModel
             key: String,
             before: ProfileShareState,
         ) {
+            _saveError.value = null
             viewModelScope.launch {
                 val result = pages.saveShare(body)
                 val current = _state.value as? ProfileShareUiState.Loaded ?: return@launch
                 _state.value =
                     when (result) {
-                        is NetworkResult.Success -> current.copy(share = map(result.data), saving = current.saving - key)
+                        is NetworkResult.Success -> {
+                            val saved = map(result.data)
+                            confirmed = saved
+                            current.copy(share = saved.withWaiting(), saving = current.saving - key)
+                        }
                         is NetworkResult.Failure -> {
-                            _notice.value = notSaved(result.error)
-                            current.copy(share = before, saving = current.saving - key)
+                            _saveError.value = notSaved(result.error)
+                            current.copy(share = (confirmed ?: before).withWaiting(), saving = current.saving - key)
                         }
                     }
             }
