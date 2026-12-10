@@ -999,7 +999,7 @@ public final class PublicProfileViewModel {
         do {
             let profile: PublicProfile = if let previewAudience {
                 // Not through the store: a preview's answers never stand in for the real profile.
-                try await client.request(PublicProfileEndpoints.profile(id: resolvedUserId, previewAs: previewAudience.rawValue))
+                try await client.request(PublicProfileEndpoints.profile(id: resolvedUserId, previewAs: previewAudience.oldAudience))
             } else {
                 try await store.load(profileEndpoint, as: PublicProfile.self, kind: .otherPeople, force: force).value
             }
@@ -1260,7 +1260,7 @@ public final class PublicProfileViewModel {
         }
         do {
             let response = try await client.request(
-                PostsEndpoints.userPosts(userId: id, previewAs: audience.rawValue, includeReposts: true),
+                PostsEndpoints.userPosts(userId: id, previewAs: audience.oldAudience, includeReposts: true),
                 as: FeedResponse.self
             )
             postsLoadFailed = false
@@ -1342,7 +1342,7 @@ public final class PublicProfileViewModel {
         }
         do {
             let response = try await client.request(
-                PostsEndpoints.userPinnedPosts(userId: id, previewAs: previewAudience?.rawValue),
+                PostsEndpoints.userPinnedPosts(userId: id, previewAs: previewAudience?.oldAudience),
                 as: FeedResponse.self
             )
             pinnedPosts = Array(response.posts.prefix(ProfilePins.maxPins))

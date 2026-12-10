@@ -76,6 +76,14 @@ struct SourcesSheets: ViewModifier {
                             try? await Task.sleep(for: .milliseconds(600))
                             view.shownPreview = .anyone
                         }
+                    },
+                    // Who sees what's "See your profile as" (board 15): the sheet goes, then that preview opens.
+                    onPreviewAs: { audience in
+                        view.showProfileShare = false
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(600))
+                            view.shownPreview = audience
+                        }
                     }
                 )
                 .presentationDragIndicator(.visible)
