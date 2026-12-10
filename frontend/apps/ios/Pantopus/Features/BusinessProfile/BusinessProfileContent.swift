@@ -425,6 +425,12 @@ public struct BusinessProfileContent: Sendable, Hashable {
     public let trustLines: [BusinessTrustLine]
     public let trustSource: String?
     public let trustCheckedOn: String?
+    /// On the business's team (the owner included): no customer's buttons (Book, Ask for a quote, Message, Follow).
+    public let viewerOnTeam: Bool
+    /// Its newest live Business Moments this person may see (the business map's card, contract §11).
+    public let liveMoments: [BusinessLiveMoment]
+    /// Its booking page while customers can book it (contract §11); nil for its own team.
+    public let bookingPage: BusinessBookingPage?
 
     public init(
         businessId: String,
@@ -450,7 +456,10 @@ public struct BusinessProfileContent: Sendable, Hashable {
         hasPublicPage: Bool = false,
         trustLines: [BusinessTrustLine] = [],
         trustSource: String? = nil,
-        trustCheckedOn: String? = nil
+        trustCheckedOn: String? = nil,
+        viewerOnTeam: Bool = false,
+        liveMoments: [BusinessLiveMoment] = [],
+        bookingPage: BusinessBookingPage? = nil
     ) {
         self.businessId = businessId
         self.header = header
@@ -476,6 +485,9 @@ public struct BusinessProfileContent: Sendable, Hashable {
         self.trustLines = trustLines
         self.trustSource = trustSource
         self.trustCheckedOn = trustCheckedOn
+        self.viewerOnTeam = viewerOnTeam || viewerIsOwner
+        self.liveMoments = liveMoments
+        self.bookingPage = bookingPage
     }
 }
 

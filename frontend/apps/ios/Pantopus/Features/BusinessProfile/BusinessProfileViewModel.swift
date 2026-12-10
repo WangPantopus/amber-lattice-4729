@@ -484,12 +484,7 @@ extension BusinessProfileViewModel {
         let status = computeOpenState(scopedHours, now: now, calendar: calendar)
         let hours = buildHours(from: scopedHours, weekday: weekday)
 
-        let about: String? = {
-            if let description = profile?.description, !description.isEmpty { return description }
-            if let bio = business.bio, !bio.isEmpty { return bio }
-            if let tagline = business.tagline, !tagline.isEmpty { return tagline }
-            return nil
-        }()
+        let about = aboutText(profile: profile, business: business)
         let serviceArea = buildServiceArea(location: primaryLocation, profile: profile)
         let phoneNumber = profile?.publicPhone ?? primaryLocation?.phone
         // The server says which businesses and services a quote can be asked of. The business's answer is the signed-in
@@ -529,7 +524,10 @@ extension BusinessProfileViewModel {
             hasPublicPage: publicResponse != nil,
             trustLines: publicResponse?.trustLines ?? [],
             trustSource: publicResponse?.trustSource,
-            trustCheckedOn: publicResponse?.trustCheckedOn
+            trustCheckedOn: publicResponse?.trustCheckedOn,
+            viewerOnTeam: !isCustomer,
+            liveMoments: publicResponse?.activeMoments ?? [],
+            bookingPage: isCustomer ? publicResponse?.booking.flatMap { $0.enabled ? $0 : nil } : nil
         )
     }
 
@@ -847,6 +845,14 @@ extension BusinessProfileViewModel {
             state: location?.state ?? business.state,
             sourceId: business.id
         )
+    }
+
+    /// What the business says about itself: its description, else its bio, else its tagline.
+    private func aboutText(profile: BusinessProfileDetailDTO?, business: BusinessUserDetailDTO) -> String? {
+        if let description = profile?.description, !description.isEmpty { return description }
+        if let bio = business.bio, !bio.isEmpty { return bio }
+        if let tagline = business.tagline, !tagline.isEmpty { return tagline }
+        return nil
     }
 
     // MARK: Services

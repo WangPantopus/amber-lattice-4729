@@ -217,6 +217,8 @@ struct BusinessMapRow: View {
     private let name: String
     private let group: BusinessMapGroup
     private let onPantopus: Bool
+    /// A live Moment the person may see (contract §11).
+    private var live = false
     private let line: String
     private let action: () -> Void
 
@@ -227,6 +229,7 @@ struct BusinessMapRow: View {
             name = marker.name
             group = item.group
             onPantopus = true
+            live = item.hasLiveMoment
             line = Self.line(kind: item.kind, distance: map.distanceLine(to: item.coordinate), open: marker.isOpenNow, area: nil)
         case let .listing(ref):
             name = ref.name
@@ -284,9 +287,19 @@ struct BusinessMapRow: View {
                         .foregroundStyle(Theme.Color.appText)
                         .lineLimit(2)
                     if onPantopus {
-                        Text("On Pantopus")
-                            .pulseFont(sized: 12, weight: .semibold)
-                            .foregroundStyle(Theme.Color.primaryInk)
+                        HStack(spacing: Spacing.s2) {
+                            Text("On Pantopus")
+                                .pulseFont(sized: 12, weight: .semibold)
+                                .foregroundStyle(Theme.Color.primaryInk)
+                            if live {
+                                Text("Live Moment")
+                                    .pulseFont(sized: 12, weight: .semibold)
+                                    .foregroundStyle(Theme.Color.primaryInk)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Theme.Color.primary50))
+                            }
+                        }
                     }
                     Text(line)
                         .pulseFont(sized: 13)
