@@ -45,12 +45,15 @@ public enum BusinessesEndpoints {
     /// this response in for the Overview hours and Services tabs. The
     /// endpoint 404s for unpublished businesses; the VM absorbs that
     /// silently and renders the empty state for the affected tabs.
+    /// Signed in, the answer also knows who is looking (business map contract §11: the live Moments the reader may
+    /// see, `booking` and `can_ask_quote` say nothing to the business's own team); the owner's preview reads it signed
+    /// out, as a customer would.
     /// Route `backend/routes/businesses.js:3277`.
-    public static func publicBusiness(username: String) -> Endpoint {
+    public static func publicBusiness(username: String, signedIn: Bool = false) -> Endpoint {
         Endpoint(
             method: .get,
             path: "/api/businesses/public/\(username)",
-            authenticated: false
+            authenticated: signedIn
         )
     }
 

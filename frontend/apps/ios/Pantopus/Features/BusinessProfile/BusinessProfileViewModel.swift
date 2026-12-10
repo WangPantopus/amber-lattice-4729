@@ -282,7 +282,7 @@ public final class BusinessProfileViewModel {
         guard let username, !username.isEmpty else { return nil }
         do {
             return try await client.request(
-                BusinessesEndpoints.publicBusiness(username: username),
+                BusinessesEndpoints.publicBusiness(username: username, signedIn: !isPreview),
                 as: BusinessPublicResponse.self
             )
         } catch APIError.notFound {
