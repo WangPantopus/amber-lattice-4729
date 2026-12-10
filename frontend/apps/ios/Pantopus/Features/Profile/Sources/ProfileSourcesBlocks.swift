@@ -326,12 +326,18 @@ struct ProfileWrittenLineView: View {
     let line: ProfilePageLineDTO
     let position: Int
     let context: ProfileBlockContext
+    /// Known for on the first tab: the writer as the web's WhoRow draws them (face, "Signed · name · did · when").
+    var knownFor: ProfileKnownForLineDTO?
 
     var body: some View {
         let source = line.sourceLine(at: position)
         VStack(alignment: .leading, spacing: 6) {
             words(source)
-            writer(source)
+            if let knownFor {
+                ProfileKnownForWho(line: knownFor, size: 22)
+            } else {
+                writer(source)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
