@@ -557,6 +557,8 @@ private fun StatusPill(kind: BookingPillKind) {
             )
         BookingPillKind.Past -> SchedulingStatusPill(status = SchedulingPillStatus.Past)
         BookingPillKind.Cancelled -> SchedulingStatusPill(status = SchedulingPillStatus.Cancelled)
+        BookingPillKind.Declined -> SchedulingStatusPill(status = SchedulingPillStatus.Declined)
+        BookingPillKind.NoShow -> SchedulingStatusPill(status = SchedulingPillStatus.NoShow)
         // "Balance due" / "Approve pending" are my-bookings-specific labels not in the
         // shared enum's grammar, so they use a local pill that mirrors the shared pill's
         // geometry (10sp/700, 8×3 padding, tinted fill + hairline border, capsule).
