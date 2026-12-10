@@ -20,6 +20,8 @@ export interface MapState {
   /** Leaflet's scale. */
   zoom: number;
   center: Point;
+  /** The middle of the part left open: what is kept for the next visit (the map opens with it there). */
+  openCenter: Point;
 }
 
 export interface FlyTarget extends Point {
@@ -31,7 +33,7 @@ export interface FlyTarget extends Point {
 }
 
 interface Props {
-  /** Where the map opens (the view kept from the last visit, the home, or the country). */
+  /** Where the map opens (the view kept from the last visit, the home, or the country), in the middle of the part left open. */
   start: { center: Point; zoom: number };
   markers: MapBusinessMarker[];
   layer: LayerData;
@@ -141,9 +143,10 @@ function pinElement(m: MapBusinessMarker, chosen: boolean): HTMLElement {
   return el;
 }
 
-function gatherElement(count: number): HTMLElement {
+function gatherElement(count: number, below: boolean): HTMLElement {
   const el = document.createElement('span');
-  el.className = 'bm-pin bm-pin-gather';
+  // In the wide views it hangs just under its point, so the count bubble there stays readable.
+  el.className = 'bm-pin bm-pin-gather' + (below ? ' bm-pin-below' : '');
   el.textContent = `${count} on Pantopus`;
   return el;
 }
@@ -186,6 +189,9 @@ export default function BusinessMapView({
     const ready = (e: MapEngine) => {
       const s = startRef.current;
       e.show(s.center, s.zoom);
+      // The start is the middle of the part the list and the top line leave open, not of the whole map.
+      const c0 = covered(host.current);
+      if (c0.left || c0.right || c0.top || c0.bottom) e.panBy(-(c0.left - c0.right) / 2, -(c0.top - c0.bottom) / 2);
       layers.current = businessLayers(
         e.native(),
         (id) => live.current.onPickListing(id),
@@ -206,7 +212,11 @@ export default function BusinessMapView({
         timer = window.setTimeout(() => {
           if (gone) return;
           const c = covered(host.current);
-          live.current.onState({ box: e.box(), open: e.openBox(c), zoom: e.zoom(), center: e.center() });
+          const el = host.current;
+          const openCenter = el
+            ? e.pointAt(c.left + (el.clientWidth - c.left - c.right) / 2, c.top + (el.clientHeight - c.top - c.bottom) / 2)
+            : e.center();
+          live.current.onState({ box: e.box(), open: e.openBox(c), zoom: e.zoom(), center: e.center(), openCenter });
           setRedraw((n) => n + 1);
         }, STATE_WAIT_MS);
       });
@@ -278,7 +288,7 @@ export default function BusinessMapView({
         const points = p.members.map((m) => ({ latitude: m.latitude, longitude: m.longitude }));
         marks.push({
           point: { latitude: lat, longitude: lng },
-          el: gatherElement(p.members.length),
+          el: gatherElement(p.members.length, gather),
           size: null,
           className: 'bm-leaflet-icon bm-mark',
           z: 600,

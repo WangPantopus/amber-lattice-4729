@@ -187,7 +187,7 @@ function BusinessMap({ account }: { account: string }) {
   // Kept on the device, so a reload opens the same view, chips, words and card.
   useEffect(() => {
     if (!map) return;
-    keep(account, { center: map.center, zoom: map.zoom, groups, filters, find: searched?.q ?? '', chosen });
+    keep(account, { center: map.openCenter, zoom: map.zoom, groups, filters, find: searched?.q ?? '', chosen });
   }, [account, map, groups, filters, searched, chosen]);
 
   // ── The map's read: listings (pins, or count bubbles) and the businesses on Pantopus in the whole view ──
@@ -377,7 +377,8 @@ function BusinessMap({ account }: { account: string }) {
   // ── Chips ──
   const toggleGroup = (key: BusinessMapGroup) => {
     setChosen(null);
-    setGroups((gs) => (gs.includes(key) ? gs.filter((g) => g !== key) : [...gs, key]));
+    // One group at a time, as on the phones; a second tap clears it.
+    setGroups((gs) => (gs.includes(key) ? [] : [key]));
   };
   const toggleFilter = (key: FilterChip) => {
     setChosen(null);
@@ -657,7 +658,12 @@ function BusinessMap({ account }: { account: string }) {
         </ErrorBoundary>
       </div>
 
-      {chatWith && <InquiryChatDrawer businessUserId={chatWith.id} businessName={chatWith.name} onClose={() => setChatWith(null)} />}
+      {/* Over the app's top bar too (data-covers-shell lifts the page's layer), so its own header and close button show. */}
+      {chatWith && (
+        <div data-covers-shell="">
+          <InquiryChatDrawer businessUserId={chatWith.id} businessName={chatWith.name} onClose={() => setChatWith(null)} />
+        </div>
+      )}
     </div>
   );
 }

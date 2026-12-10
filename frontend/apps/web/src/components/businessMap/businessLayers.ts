@@ -111,9 +111,9 @@ interface PinImages {
 }
 
 let pictures: Promise<PinImages> | null = null;
-/** Every group's three pictures, made once for the page. */
+/** Every group's three pictures, made once for the page (after the render that asked for them: React draws the icons). */
 function pinImages(): Promise<PinImages> {
-  pictures ??= Promise.all(
+  pictures ??= new Promise<void>((resolve) => window.setTimeout(resolve, 0)).then(() => Promise.all(
     GROUPS.map(async (g) => {
       const icon = await loadSvg(iconMarkup(g.key));
       return [
@@ -122,7 +122,7 @@ function pinImages(): Promise<PinImages> {
         [`chosen-${g.key}`, drawPin(g.color, icon, true)],
       ] as const;
     }),
-  ).then((rows) => Object.fromEntries(rows.flat()));
+  )).then((rows) => Object.fromEntries(rows.flat()));
   return pictures;
 }
 
@@ -334,6 +334,17 @@ function flatLayers(map: L.Map, onListing: (id: string) => void, onCell: (cell: 
     icons.clearLayers();
     bubbles.clearLayers();
     const z = map.getZoom();
+    // Names are drawn only where they don't run into one another (the globe's own labels do the same), the chosen first.
+    const taken: Array<[number, number, number, number]> = [];
+    const room = (l: MapListing, chosen: boolean) => {
+      const at = map.latLngToContainerPoint([l.lat, l.lng]);
+      const half = (chosen ? CHOSEN + 16 : PIN + 6) / 2;
+      const box: [number, number, number, number] = [at.x + half - 2, at.y - 9, at.x + half + Math.min(160, l.name.length * 7) + 4, at.y + 9];
+      if (taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return false;
+      taken.push(box);
+      return true;
+    };
+    const ordered = [...latest.listings].sort((a, b) => Number(b.id === latest.chosen) - Number(a.id === latest.chosen));
     for (const c of latest.cells) {
       const size = bubbleSize(c.count);
       const el = document.createElement('span');
@@ -348,7 +359,7 @@ function flatLayers(map: L.Map, onListing: (id: string) => void, onCell: (cell: 
         .on('click', () => onCell(c))
         .addTo(bubbles);
     }
-    for (const l of latest.listings) {
+    for (const l of ordered) {
       const g = groupOf(l.group);
       const chosen = l.id === latest.chosen;
       const picture = chosen ? url(`chosen-${g.key}`) : z >= ICON_ZOOM ? url(`icon-${g.key}`) : null;
@@ -364,7 +375,7 @@ function flatLayers(map: L.Map, onListing: (id: string) => void, onCell: (cell: 
           img.width = img.height = d;
           el.appendChild(img);
         }
-        if (chosen || z >= NAME_ZOOM) {
+        if ((chosen || z >= NAME_ZOOM) && room(l, chosen)) {
           const name = document.createElement('span');
           name.className = 'bm-flat-name';
           name.textContent = l.name;
@@ -395,7 +406,8 @@ function flatLayers(map: L.Map, onListing: (id: string) => void, onCell: (cell: 
   let lastZoomBand = -1;
   const onZoom = () => {
     const band = map.getZoom() >= NAME_ZOOM ? 2 : map.getZoom() >= ICON_ZOOM ? 1 : 0;
-    if (band !== lastZoomBand) {
+    // Each zoom with names on works out again which names have room.
+    if (band !== lastZoomBand || band === 2) {
       lastZoomBand = band;
       draw();
     }

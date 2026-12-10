@@ -729,6 +729,9 @@
   font-weight: 700;
   box-shadow: 0 0 0 5px rgba(3, 105, 161, 0.25), 0 3px 12px rgba(3, 105, 161, 0.45);
 }
+.bm-pin-below {
+  transform: translate(-50%, 30px);
+}
 .bm-pin-gather {
   height: 34px;
   padding: 0 12px;
