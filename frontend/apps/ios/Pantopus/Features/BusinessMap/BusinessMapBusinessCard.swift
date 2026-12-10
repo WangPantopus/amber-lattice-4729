@@ -24,6 +24,8 @@ struct BusinessMapBusinessCard: View {
     /// Where the live Moment plays when the tabs' stage can't show it (as a profile picture's ring does).
     @State private var ownStage = MomentsRingStage()
     @State private var openingMoment = false
+    /// The last tap on the live Moment couldn't read its ring.
+    @State private var liveFailed = false
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
@@ -231,11 +233,12 @@ struct BusinessMapBusinessCard: View {
 
 extension BusinessMapBusinessCard {
     /// Where Book opens (contract §11): the first service booked here, as the business page's own Book does, else the
-    /// booking page while bookings that take money are on in this build.
+    /// booking page while it has a service that takes no money to book, or bookings that take money are on in this build.
     private func bookStart(_ content: BusinessProfileContent) -> ServiceBookingStart? {
         guard !content.viewerOnTeam, let booking = content.bookingPage else { return nil }
         if let slug = content.dock.bookingPageSlug { return .page(slug: slug) }
-        return LaunchFeatures.publicScheduling && SchedulingFeatureFlags.paidEnabled ? .page(slug: booking.slug) : nil
+        let takesBookings = SchedulingFeatureFlags.paidEnabled || (booking.freeServiceCount ?? 0) > 0
+        return LaunchFeatures.publicScheduling && takesBookings ? .page(slug: booking.slug) : nil
     }
 
     /// The first, filled button: Book, else Ask for a quote, else nil (Message is then first).
@@ -367,6 +370,9 @@ extension BusinessMapBusinessCard {
             .accessibilityLabel("Live Moment, \(left). \(moment.line ?? "")")
             .accessibilityHint("Opens their Moments")
             .accessibilityIdentifier("businessMap.card.liveMoment")
+            if liveFailed {
+                BusinessMapSmallLine(text: "Couldn\u{2019}t open this Moment. Try again.")
+            }
         }
     }
 
@@ -390,20 +396,23 @@ extension BusinessMapBusinessCard {
 
     /// Plays the business's ring in the Moments viewer, as a tap on a profile picture's ring does.
     private func watchLive() {
-        let businessId = marker.businessUserId
         openingMoment = true
+        liveFailed = false
         Task {
             defer { openingMoment = false }
-            let answer = try? await MomentsAPI.send(MomentsEndpoints.people(ids: [businessId]), as: MomentsMapResponse.self)
-            guard let ring = answer?.rings.first(where: { $0.author.id == businessId && !$0.moments.isEmpty }) else {
-                // Nothing left to watch (it ended, or was muted elsewhere): the card says so by reading again.
-                await page.refresh()
-                return
-            }
-            if let tabsStage, tabsStage.canShow {
-                tabsStage.play(ring, scheme: colorScheme)
-            } else {
-                ownStage.play(ring, scheme: colorScheme)
+            do {
+                guard let ring = try await page.liveRing() else {
+                    // Nothing left to watch (it ended, or was muted elsewhere): the card says so by reading again.
+                    await page.refresh()
+                    return
+                }
+                if let tabsStage, tabsStage.canShow {
+                    tabsStage.play(ring, scheme: colorScheme)
+                } else {
+                    ownStage.play(ring, scheme: colorScheme)
+                }
+            } catch {
+                liveFailed = true
             }
         }
     }

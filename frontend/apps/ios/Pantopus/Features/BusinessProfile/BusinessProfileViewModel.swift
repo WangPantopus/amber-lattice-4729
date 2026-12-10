@@ -847,6 +847,13 @@ extension BusinessProfileViewModel {
         )
     }
 
+    /// The business's ring for the Moments viewer (the business map card's live Moment): nil when nothing is left to
+    /// watch (it ended, or was muted elsewhere). Throws when the read fails.
+    public func liveRing() async throws -> MomentRingDTO? {
+        let answer = try await MomentsAPI.send(MomentsEndpoints.people(ids: [businessId]), as: MomentsMapResponse.self, api: client)
+        return answer.rings.first { $0.author.id == businessId && !$0.moments.isEmpty }
+    }
+
     /// What the business says about itself: its description, else its bio, else its tagline.
     private func aboutText(profile: BusinessProfileDetailDTO?, business: BusinessUserDetailDTO) -> String? {
         if let description = profile?.description, !description.isEmpty { return description }
