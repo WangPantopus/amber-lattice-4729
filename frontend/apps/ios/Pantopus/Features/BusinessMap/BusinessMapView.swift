@@ -46,9 +46,12 @@ struct BusinessMapView: View {
                         content: listContent,
                         header: header
                     )
-                    rail.padding(.top, topHeight).padding(.trailing, Spacing.s2)
+                    rail
+                        .padding(.top, topHeight)
+                        .padding(.trailing, Spacing.s2)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    sources.padding(Spacing.s3)
+                    sources
+                        .padding(Spacing.s3)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 } else {
                     overMap(in: geo)
