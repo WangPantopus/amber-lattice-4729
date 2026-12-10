@@ -350,13 +350,15 @@ struct ProfileActionButton: View {
     var style: Style = .primary
     /// The ▾ of a button that opens a menu.
     var showsChevron = false
+    /// The icon's own colour where the design gives it one ("Ask the record"'s violet sparkles); the text's otherwise.
+    var iconColor: Color?
 
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 19
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
             if let icon {
-                Icon(icon, size: min(iconSize, 36), strokeWidth: 2.25, color: foreground)
+                Icon(icon, size: min(iconSize, 36), strokeWidth: 2.25, color: iconColor ?? foreground)
             }
             Text(title)
                 .scaledFont(17, weight: .semibold)

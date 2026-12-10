@@ -131,6 +131,8 @@ final class ProfilePageModel {
     /// The handshake (board 18), open over a page; your own handshakes, from "Met in person".
     private(set) var handshake: ProfileHandshakeModel?
     var handshakesOpen = false
+    /// Ask the record (board 16), open over someone else's page. Closing it forgets the questions.
+    private(set) var ask: ProfileAskModel?
     @ObservationIgnored private var piecesObserver: ProfileObserverToken?
     @ObservationIgnored private var pageObserver: ProfileObserverToken?
 
@@ -391,6 +393,18 @@ final class ProfilePageModel {
 
     func closeHandshake() {
         handshake = nil
+    }
+
+    // MARK: - Ask the record (P5.3)
+
+    /// "Ask the record": someone else's page, never a preview.
+    func openAsk() {
+        guard let content, !content.isOwner, previewAs == nil else { return }
+        ask = ProfileAskModel(identifier: content.header.username ?? content.header.userId, firstName: content.header.firstName)
+    }
+
+    func closeAsk() {
+        ask = nil
     }
 
     /// Your own handshakes (`GET /me/handshakes`), from "Met in person" on your page.

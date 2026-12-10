@@ -52,6 +52,7 @@ struct SourcesSheets: ViewModifier {
             .sheet(isPresented: Binding(get: { page.leaveCard != nil }, set: { if !$0 { page.closeLeaveCard() } })) { leaveCard }
             .sheet(isPresented: Binding(get: { page.handshake != nil }, set: { if !$0 { page.closeHandshake() } })) { handshake }
             .sheet(isPresented: Binding(get: { page.handshakesOpen }, set: { page.handshakesOpen = $0 })) { handshakes }
+            .sheet(isPresented: Binding(get: { page.ask != nil }, set: { if !$0 { page.closeAsk() } })) { ask }
             .sheet(isPresented: view.$showSourcesPosts) {
                 view.sourcesPostsSheet(payload)
             }
@@ -146,6 +147,15 @@ struct SourcesSheets: ViewModifier {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .interactiveDismissDisabled(model.offer?.state == .waitingForThem || model.offer?.state == .waitingForYou)
+        }
+    }
+
+    /// Ask the record (board 16): a screen of its own over the page, in the reading column on an iPad.
+    @ViewBuilder private var ask: some View {
+        if let model = page.ask {
+            ProfileAskRecordScreen(model: model) { page.closeAsk() }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
     }
 

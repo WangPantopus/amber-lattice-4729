@@ -286,6 +286,11 @@ extension PublicProfileView {
                     }
                     if state == "connected" { connectedMenu }
                 }
+                if let ask = offered.ask {
+                    ProfileActionButton(title: ask, icon: .sparkles, style: .secondary, iconColor: Theme.Color.magic)
+                        .button(spoken: "Ask about \(content.header.firstName)'s record") { page.openAsk() }
+                        .accessibilityIdentifier("profileAskTheRecord")
+                }
                 contactRow(offered, firstName: content.header.firstName)
                 if let shake = offered.handshake {
                     ProfileActionButton(title: shake, icon: .users, style: .secondary)
@@ -459,6 +464,8 @@ struct ProfileOfferedActions {
     var email: String?
     /// "Shake hands" (P4.1), when both people may.
     var handshake: String?
+    /// "Ask the record" (P5.3), when the person lets this viewer ask.
+    var ask: String?
 
     init(_ actions: [ProfilePageActionDTO]) {
         for action in actions {
@@ -468,6 +475,7 @@ struct ProfileOfferedActions {
             case let .call(phone): self.phone = phone
             case let .email(email): self.email = email
             case let .handshake(text): handshake = text
+            case let .ask(text): ask = text
             default: break
             }
         }
