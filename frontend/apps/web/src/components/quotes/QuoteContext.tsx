@@ -11,6 +11,7 @@ export type QuoteDialog =
   | { kind: 'pay'; card: businessQuotes.BusinessQuoteCard; invoiceId: string; amountCents: number; amountText: string }
   | { kind: 'change'; card: businessQuotes.BusinessQuoteCard }
   | { kind: 'bill'; card: businessQuotes.BusinessQuoteCard }
+  | { kind: 'visit'; card: businessQuotes.BusinessQuoteCard }
   | { kind: 'review'; businessId: string; opening: businessReviews.ReviewOpening; stars: number };
 
 interface QuoteContextValue {
@@ -44,7 +45,7 @@ export function QuoteDialogsProvider({ children, onSent, showMessage }: {
       {children}
       {dialog && (dialog.kind === 'review'
         ? <ReviewSheet businessId={dialog.businessId} opening={dialog.opening} stars={dialog.stars} onClose={close} />
-        : dialog.kind === 'change' || dialog.kind === 'bill'
+        : dialog.kind === 'change' || dialog.kind === 'bill' || dialog.kind === 'visit'
         ? <QuoteForms dialog={dialog} onClose={close} onSent={onSent} />
         : <QuoteDialogs dialog={dialog} onClose={close} />)}
     </QuoteContext.Provider>

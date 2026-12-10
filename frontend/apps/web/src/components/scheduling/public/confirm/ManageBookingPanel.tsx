@@ -51,6 +51,7 @@ import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
+import CancelJobButton from "@/components/quotes/CancelJobButton";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { confirmedPath } from "./bookingPayment";
@@ -415,8 +416,15 @@ export default function ManageBookingPanel({ token }: { token: string }) {
               <p className="mt-0.5 text-[11px] leading-[15px] text-app-error">
                 {view.cancellation_payment?.message
                   ? <SupportLinkedText text={view.cancellation_payment.message} url={view.cancellation_payment.support_url} />
-                  : "This time is no longer reserved."}
+                  : view.quote_job?.visit_text || "This time is no longer reserved."}
               </p>
+              {/* A quote's visit the business dropped: the job is still on, and its customer can call it off and get the
+                  deposit back at once (the server's words). */}
+              {view.quote_job?.cancel_job && (
+                <CancelJobButton quoteId={view.quote_job.quote_id} label={view.quote_job.cancel_job_text} cancelText={view.quote_job.cancel_text}
+                  otherSide={view.business?.name} onCard={() => setAttempt((n) => n + 1)}
+                  className="mt-2 inline-flex h-9 items-center rounded-lg border border-app-error px-3 text-[12px] font-bold text-app-error hover:bg-app-surface disabled:opacity-60" />
+              )}
               {view.cancellation_payment &&
                 !["succeeded", "not_required"].includes(
                   view.cancellation_payment.status,
@@ -428,7 +436,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
                     Check again
                   </Link>
                 )}
-              {page?.slug && (
+              {page?.slug && !view.quote_job && (
                 <Link
                   href={buildBookingPagePath(page.slug)}
                   className={clsx(

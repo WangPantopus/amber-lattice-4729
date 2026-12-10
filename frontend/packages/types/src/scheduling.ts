@@ -446,6 +446,17 @@ export interface BookingActions {
   pay_link?: boolean;
 }
 
+export type QuoteVisitCancelIntent = "unschedule" | "cancel_job";
+
+/** One of the two things Cancel on a quote's visit can mean, in the server's words. */
+export interface QuoteVisitCancelChoice {
+  key: QuoteVisitCancelIntent;
+  label: string;
+  detail: string | null;
+  available: boolean;
+  why_not: string | null;
+}
+
 export interface BookingAttendee {
   id: string;
   booking_id: string;
@@ -468,6 +479,8 @@ export interface OwnerBookingDetail {
   booking: Booking;
   attendees: BookingAttendee[];
   eventType: Pick<EventType, "id" | "name" | "location_mode"> | null;
+  /** A quote's visit: its job, and what Cancel on it can mean (empty while it can't be cancelled). Null otherwise. */
+  quote_visit?: { quote_id: string; room_id: string | null; cancel_choices: QuoteVisitCancelChoice[] } | null;
   /** The next three are absent from older servers. */
   money?: BookingMoney | null;
   actions?: BookingActions;
@@ -729,6 +742,16 @@ export interface BookingManageView {
   where_text?: string | null;
   /** The business, for the customer who booked it, signed in, to write to. */
   business?: { id: string; name: string } | null;
+  /** A quote's visit, for its customer signed in: its job, and Cancel job & get refund once the business dropped the visit. */
+  quote_job?: {
+    quote_id: string;
+    room_id: string | null;
+    visit_text: string | null;
+    refund_deadline: string | null;
+    cancel_job: boolean;
+    cancel_job_text: string | null;
+    cancel_text: string | null;
+  } | null;
   cancellation_payment?: {
     status:
       | "pending"

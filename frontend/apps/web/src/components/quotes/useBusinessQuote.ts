@@ -25,9 +25,9 @@ export function setQuoteCard(queryClient: QueryClient, card: Card | null | undef
 /** A refused call's sentence and code; a 409 also carries the quote as it is now, which is drawn at once. */
 export function quoteProblem(queryClient: QueryClient, error: unknown) {
   const problem = apiError(error);
-  const data = (error as { data?: { card?: Card; field?: string } } | null)?.data;
+  const data = (error as { data?: { card?: Card; field?: string; support_url?: string | null } } | null)?.data;
   setQuoteCard(queryClient, data?.card);
-  return { ...problem, field: data?.field, card: data?.card };
+  return { ...problem, field: data?.field, card: data?.card, supportUrl: data?.support_url ?? null };
 }
 
 // The newest message seen for each quote, by this session's query client (a sign-out throws both away). A chat list

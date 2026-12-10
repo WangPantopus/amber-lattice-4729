@@ -650,6 +650,7 @@ export default function BookingDetailPage() {
             pillar={pillar}
             paid={paid}
             cancelText={detail.cancel_text}
+            quoteChoices={detail.quote_visit?.cancel_choices}
             onDone={refetch}
           />
         </>

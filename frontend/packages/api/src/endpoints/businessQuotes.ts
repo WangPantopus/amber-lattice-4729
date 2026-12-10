@@ -25,6 +25,10 @@ export interface BusinessQuoteActions {
   done: boolean;
   add_to_calendar: boolean;
   review: boolean;
+  /** Business: book a time for this accepted job (it has none on the calendar). Absent from older servers. */
+  book_visit?: boolean;
+  /** Customer: cancel this job, while its visit was unscheduled and has no new one. Absent from older servers. */
+  cancel_job?: boolean;
 }
 
 /** The live card for a quote, for the viewer (a chat message's `quote`; its id is the message's id). */
@@ -59,6 +63,14 @@ export interface BusinessQuoteCard {
   withdraw_text?: string | null;
   /** The replaced quote's price, when it was different. */
   previous_total_text: string | null;
+  /** One line about the visit, under detail_text ("Your visit was unscheduled. The job is still on."). */
+  visit_text?: string | null;
+  /** What cancelling the job gives back, for its Cancel job confirmation ("Priya gets $96.00 back."). */
+  cancel_text?: string | null;
+  /** The customer's Cancel job button: "Cancel job & get refund" while a deposit is held, else "Cancel job". */
+  cancel_job_text?: string | null;
+  /** When Pantopus refunds the deposit and cancels the job if no new visit is booked; only while that clock runs. */
+  refund_deadline?: string | null;
   deposit_state: 'none' | 'to_pay' | 'paid' | 'refunded';
   balance_state: 'none' | 'not_billed' | 'billed' | 'paid';
   balance_invoice_id: string | null;
@@ -146,6 +158,14 @@ export const withdrawQuote = (businessId: string, quoteId: string, expectedState
 
 export const markQuoteDone = (businessId: string, quoteId: string) =>
   post<{ card: BusinessQuoteCard }>(`${businessPath(businessId, quoteId)}/done`, {});
+
+/** Books the accepted job's visit at a time the business picks. The same `client_request_id` again is the same visit. */
+export const bookQuoteVisit = (businessId: string, quoteId: string, data: { start_at: string; duration_min?: number; client_request_id: string }) =>
+  post<{ card: BusinessQuoteCard; booking_id: string }>(`${businessPath(businessId, quoteId)}/visit`, data);
+
+/** The customer cancels a job whose visit was unscheduled: any deposit goes back in full first. */
+export const cancelQuoteJob = (quoteId: string) =>
+  post<{ card: BusinessQuoteCard }>(`${quotePath(quoteId)}/cancel`, {});
 
 export interface BusinessQuoteBillInput {
   extra_lines?: LineItem[];
