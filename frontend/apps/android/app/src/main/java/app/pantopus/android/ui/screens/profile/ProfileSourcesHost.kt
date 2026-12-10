@@ -56,6 +56,8 @@ import app.pantopus.android.ui.screens.profile.sources.ProfileBlock
 import app.pantopus.android.ui.screens.profile.sources.ProfileCircleScreen
 import app.pantopus.android.ui.screens.profile.sources.ProfileCircleState
 import app.pantopus.android.ui.screens.profile.sources.ProfileDoorsEditor
+import app.pantopus.android.ui.screens.profile.sources.ProfileHandshakeSheet
+import app.pantopus.android.ui.screens.profile.sources.ProfileHandshakesList
 import app.pantopus.android.ui.screens.profile.sources.ProfileKnownForViewModel
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonthSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonthState
@@ -209,6 +211,14 @@ internal fun ProfileSourcesPage(
     var doorsEditor by rememberSaveable { mutableStateOf<String?>(null) }
     // Leave your card (P3.3, board 20) on someone else's page.
     var leaveCard by rememberSaveable { mutableStateOf<String?>(null) }
+    // The handshake (P4.2): its sheet over the page, and your own handshakes (Met in person).
+    var handshake by rememberSaveable { mutableStateOf<String?>(null) }
+    var handshakesList by rememberSaveable { mutableStateOf<String?>(null) }
+    val shakeHands =
+        page.actions
+            .filterIsInstance<ProfilePageAction.Handshake>()
+            .firstOrNull()
+            ?.takeIf { preview == null && viewerId != null }
     val ownPage = owner != null && preview == null
     // A signed-in visitor on a page with a username to leave the card at.
     val canLeaveCard = viewerId != null && header.username != null
@@ -247,6 +257,7 @@ internal fun ProfileSourcesPage(
             ProfilePageLink.Circle -> host.onOpenCircle()
             ProfilePageLink.KnownFor -> knownFor?.openList(header.userId, owner = owner != null, audience = null)
             ProfilePageLink.KnownForWrite -> header.username?.let { knownFor?.openSheet(it) }
+            ProfilePageLink.Handshakes -> if (owner != null && preview == null) handshakesList = UUID.randomUUID().toString()
         }
     }
     val blockActions =
@@ -316,6 +327,17 @@ internal fun ProfileSourcesPage(
                         callbacks = callbacks,
                         hasNoPins = pinned?.isEmpty() == true,
                     )
+                    shakeHands?.let { action ->
+                        ProfileActionButton(
+                            title = action.text,
+                            icon = PantopusIcon.Users,
+                            primary = false,
+                            onClick = { handshake = UUID.randomUUID().toString() },
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "profileSources.shakeHands",
+                            clickLabel = if (owner == null) "Shake hands with ${header.firstName}" else null,
+                        )
+                    }
                     if (mode == ProfileFrameMode.Visitor) {
                         ReachButtons(
                             page = page,
@@ -389,7 +411,9 @@ internal fun ProfileSourcesPage(
     // An opened piece covers the page, which stays where it was underneath (its scroll, its tab) for Back.
     Box(Modifier.fillMaxSize()) {
         // Whatever is open over the page hides the page from TalkBack.
-        val covered = listOfNotNull(piece, editor, circle, roleEditor, knownForList, shelfEditor, doorsEditor).isNotEmpty()
+        val covered =
+            listOfNotNull(piece, editor, circle, roleEditor, knownForList, shelfEditor, doorsEditor, handshake, handshakesList)
+                .isNotEmpty()
         Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) {
             ProfileSourcesFrame(
                 page = drawnPage,
@@ -485,6 +509,26 @@ internal fun ProfileSourcesPage(
                     doorsEditor = null
                     if (saved) host.onPiecesChanged()
                 },
+            )
+        }
+        handshakesList?.let { session ->
+            Box(if (handshake != null) Modifier.clearAndSetSemantics { } else Modifier) {
+                ProfileHandshakesList(
+                    session = session,
+                    onShakeHands = { handshake = UUID.randomUUID().toString() },
+                    onOpenPerson = host.onOpenProfile,
+                    onChanged = host.onPiecesChanged,
+                    onClose = { handshakesList = null },
+                )
+            }
+        }
+        handshake?.let { session ->
+            ProfileHandshakeSheet(
+                session = session,
+                // From someone's page, only that person can read the code.
+                withUserId = header.userId.takeIf { owner == null },
+                onChanged = host.onPiecesChanged,
+                onClose = { handshake = null },
             )
         }
         roleEditor?.let { request ->

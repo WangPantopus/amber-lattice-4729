@@ -146,6 +146,7 @@ internal fun mapLink(map: Map<String, Any?>?): ProfilePageLink? {
         "circle" -> ProfilePageLink.Circle
         "known_for" -> ProfilePageLink.KnownFor
         "known_for_write" -> ProfilePageLink.KnownForWrite
+        "handshakes" -> ProfilePageLink.Handshakes
         "month" -> map.str("month")?.let { ProfilePageLink.Month(it) }
         "piece" -> map.str("id")?.let { ProfilePageLink.Piece(it, map.str("user_id")) }
         "business" -> map.str("username")?.let { ProfilePageLink.Business(it) }
@@ -295,6 +296,7 @@ private fun mapAction(map: Map<String, Any?>): ProfilePageAction? =
         "call" -> map.str("phone")?.let { ProfilePageAction.Call(it) }
         "email" -> map.str("email")?.let { ProfilePageAction.Email(it) }
         "leave_card" -> ProfilePageAction.LeaveCard(map.str("note"))
+        "handshake" -> ProfilePageAction.Handshake(map.str("text") ?: "Shake hands")
         else -> null
     }
 
