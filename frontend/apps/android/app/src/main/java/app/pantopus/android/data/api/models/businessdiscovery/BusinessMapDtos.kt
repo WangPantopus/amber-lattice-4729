@@ -39,6 +39,50 @@ data class BusinessMapMarker(
     @Json(name = "verified") val verified: Boolean = false,
     @Json(name = "listing_id") val listingId: String? = null,
     @Json(name = "group") val group: String? = null,
+    /** How many live Business Moments the caller may see (CONTRACT 11); 0 while Moments are off for them. */
+    @Json(name = "active_moment_count") val activeMomentCount: Int = 0,
+    /** The newest of them, or null. */
+    @Json(name = "latest_moment") val latestMoment: BusinessLiveMomentDto? = null,
+)
+
+/**
+ * A live Business Moment (Wave B) as the business map shows it (CONTRACT 11): on a marker (`latest_moment`, with
+ * [actionLabel]) and on a business's public profile (`active_moments`, with the hydrated [action]).
+ */
+@JsonClass(generateAdapter = true)
+data class BusinessLiveMomentDto(
+    @Json(name = "id") val id: String,
+    /** photo, video or text. */
+    @Json(name = "kind") val kind: String = "photo",
+    @Json(name = "thumbnail_url") val thumbnailUrl: String? = null,
+    @Json(name = "caption") val caption: String? = null,
+    @Json(name = "text") val text: String? = null,
+    /** A text Moment's colour (teal, sky, green, amber, rose, slate). */
+    @Json(name = "background") val background: String? = null,
+    @Json(name = "expires_at") val expiresAt: String,
+    @Json(name = "action_label") val actionLabel: String? = null,
+    @Json(name = "action") val action: BusinessLiveMomentActionDto? = null,
+) {
+    /** One line for the card: the caption, or a text Moment's words. */
+    val line: String? get() = caption?.takeIf { it.isNotBlank() } ?: text?.takeIf { it.isNotBlank() }
+
+    /** The action chip's words while its target is open. */
+    val chip: String? get() = actionLabel ?: action?.takeIf { it.status == "active" }?.label
+}
+
+/** A live Business Moment's action chip, as the Moments viewer reads it (only its words and state are drawn here). */
+@JsonClass(generateAdapter = true)
+data class BusinessLiveMomentActionDto(
+    @Json(name = "label") val label: String? = null,
+    @Json(name = "status") val status: String? = null,
+)
+
+/** A business's booking page while customers can book it (CONTRACT 11). */
+@JsonClass(generateAdapter = true)
+data class BusinessBookingPageDto(
+    @Json(name = "enabled") val enabled: Boolean = false,
+    @Json(name = "slug") val slug: String,
+    @Json(name = "bookable_service_count") val bookableServiceCount: Int = 0,
 )
 
 /** A catalog listing not claimed yet: a pin (CONTRACT 5). */

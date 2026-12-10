@@ -291,6 +291,8 @@ private fun BusinessRow(
             val tags =
                 listOfNotNull(
                     if (pin is BusinessPin.OnPantopus) (if (pin.business.verified) "On Pantopus · Verified" else "On Pantopus") else null,
+                    // A live Moment the person may see (CONTRACT 11).
+                    if (pin is BusinessPin.OnPantopus && pin.business.liveMomentCount > 0) "Live Moment" else null,
                     when (open) {
                         true -> "Open now"
                         false -> "Closed now"
@@ -418,6 +420,7 @@ private fun DeckCard(
             val second =
                 listOfNotNull(
                     if (pin is BusinessPin.OnPantopus) "On Pantopus" else null,
+                    if (pin is BusinessPin.OnPantopus && pin.business.liveMomentCount > 0) "Live Moment" else null,
                     pinSubtitle(pin, origin),
                 ).joinToString(" · ")
             if (second.isNotEmpty()) {

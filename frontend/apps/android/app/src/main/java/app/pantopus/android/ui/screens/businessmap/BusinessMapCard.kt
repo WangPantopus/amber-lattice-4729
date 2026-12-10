@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,12 +40,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingDetail
 import app.pantopus.android.data.pulse.ReinventedPoint
+import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileContent
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileMapper
+import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
 import app.pantopus.android.ui.theme.BusinessMapPalette
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import coil.compose.AsyncImage
 import java.time.LocalDate
@@ -65,6 +70,14 @@ data class BusinessCardActions(
     val openPage: (businessId: String) -> Unit,
     val close: () -> Unit,
     val retry: () -> Unit,
+    /** "Ask for a quote" (Wave C), about one service (its id) or the business (null). */
+    val askQuote: (serviceId: String?) -> Unit = {},
+    /** A service's times (Wave C). */
+    val bookService: (BusinessServiceBooking) -> Unit = {},
+    /** The business's booking page, by its slug (Wave C). */
+    val bookPage: (pageSlug: String) -> Unit = {},
+    /** The live Moment's ring is about to play (Wave B): the card is read again when the person comes back. */
+    val watching: () -> Unit = {},
 )
 
 /**
@@ -221,11 +234,39 @@ private fun PantopusCard(
     actions: BusinessCardActions,
 ) {
     val business = card.pin.business
-    val content: BusinessProfileContent? = card.detail?.let { runCatching { BusinessProfileMapper.build(it, card.page, null) }.getOrNull() }
+    // Booking as the business page offers it, so the card and the page never say two things (Wave C).
+    val paidBooking = remember { SchedulingFeatureFlags().paidSchedulingEnabled }
+    val content: BusinessProfileContent? =
+        card.detail?.let {
+            runCatching {
+                BusinessProfileMapper.build(it, card.page, null, booksHere = { b -> BusinessProfileMapper.booksHere(b, paidBooking) })
+            }.getOrNull()
+        }
+    val team = content?.viewerOnTeam == true
     val location = card.detail?.locations?.firstOrNull { it.isPrimary == true } ?: card.detail?.locations?.firstOrNull()
     val street = location?.takeUnless { it.isApproximateHome }?.streetLine
     val point = business.point
     val verified = content?.header?.isVerified ?: business.verified
+    // At most four buttons, the first filled: Book, else Ask for a quote, else Message (CONTRACT 11).
+    val primary = primaryAction(content, team, paidBooking, actions)
+    val phone = content?.phoneNumber?.takeIf { it.isNotBlank() }
+    val others =
+        buildList {
+            if (!team) {
+                add(
+                    CardAction(
+                        "Message",
+                        primary = primary == null,
+                        weight = if (primary == null) 2f else 1f,
+                    ) { actions.message(business) },
+                )
+            }
+            phone?.let { add(CardAction("Call") { actions.call(it) }) }
+            if (point != null || street != null) add(CardAction("Directions") { actions.directions(business.name, point, street) })
+        }
+    val followLabel = if (card.following == true) "Following" else "Follow"
+    // With five, Follow goes beside the name, one tap away.
+    val followBesideName = !team && primary != null && others.size >= 3
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         BusinessLogo(business.copy(pictureUrl = content?.header?.logoUrl ?: business.pictureUrl), size = 56.dp, square = true)
         Column(Modifier.weight(1f)) {
@@ -267,6 +308,7 @@ private fun PantopusCard(
                 )
             }
         }
+        if (followBesideName) FollowMini(followLabel, following = card.following == true, onClick = actions.follow)
     }
     content?.reviewSummary?.takeIf { it.count > 0 }?.let { r ->
         Text(
@@ -290,14 +332,14 @@ private fun PantopusCard(
             modifier = Modifier.padding(top = 10.dp),
         )
     }
+    val live = content?.liveMoments?.firstOrNull() ?: business.liveMoment.takeIf { content == null }
+    live?.let { LiveMoment(it, business, actions) }
     Spacer(Modifier.height(14.dp))
-    val phone = content?.phoneNumber?.takeIf { it.isNotBlank() }
     CardButtons(
         buildList {
-            add(CardAction("Message", primary = true, weight = 2f) { actions.message(business) })
-            phone?.let { add(CardAction("Call") { actions.call(it) }) }
-            if (point != null || street != null) add(CardAction("Directions") { actions.directions(business.name, point, street) })
-            add(CardAction(if (card.following == true) "Following" else "Follow", onClick = actions.follow))
+            primary?.let { add(it) }
+            addAll(others)
+            if (!team && !followBesideName) add(CardAction(followLabel, onClick = actions.follow, tag = "follow"))
         },
     )
     val photos = content?.gallery?.mapNotNull { it.imageUrl }.orEmpty().ifEmpty { listOfNotNull(content?.header?.bannerUrl) }.take(3)
@@ -317,7 +359,22 @@ private fun PantopusCard(
     val services = content?.services.orEmpty().filter { it.priceLabel.isNotBlank() }.take(3)
     val lines =
         buildList<@Composable () -> Unit> {
-            services.forEach { s -> add { PriceLine(s.name, listOfNotNull(s.priceLabel, s.unit).joinToString(" ")) } }
+            services.forEach { s ->
+                // A service books its own times here, else asks for a quote about itself (Wave C).
+                val booking = s.booking
+                val tap: (() -> Unit)? =
+                    when {
+                        team -> null
+                        booking != null -> {
+                            { actions.bookService(booking) }
+                        }
+                        s.quotable -> {
+                            { actions.askQuote(s.id) }
+                        }
+                        else -> null
+                    }
+                add { PriceLine(s.name, listOfNotNull(s.priceLabel, s.unit).joinToString(" "), tap, tag = s.id) }
+            }
             content?.trust?.lines?.forEach { t ->
                 val text = t.text.takeIf { it.isNotBlank() } ?: return@forEach
                 add { FactLine(text) }
@@ -386,6 +443,8 @@ private data class CardAction(
     val label: String,
     val primary: Boolean = false,
     val weight: Float = 1f,
+    /** Its test tag's last part (as iOS's identifier); the label's words when none is given. */
+    val tag: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -405,6 +464,7 @@ private fun CardButtons(actions: List<CardAction>) {
                         action.label,
                         primary = action.primary,
                         modifier = Modifier.weight(if (large) 1f else action.weight),
+                        tag = action.tag,
                         onClick = action.onClick,
                     )
                 }
@@ -424,6 +484,7 @@ internal fun CardButton(
     label: String,
     primary: Boolean,
     modifier: Modifier = Modifier,
+    tag: String? = null,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
@@ -436,7 +497,7 @@ internal fun CardButton(
                 .then(if (primary) Modifier else Modifier.border(1.dp, PantopusColors.appBorderStrong, shape))
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 6.dp, vertical = 8.dp)
-                .testTag("businessMap.card.${label.lowercase(Locale.US)}"),
+                .testTag("businessMap.card.${tag ?: label.lowercase(Locale.US)}"),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -516,8 +577,22 @@ private fun FactLine(
 private fun PriceLine(
     name: String,
     price: String,
+    onClick: (() -> Unit)? = null,
+    tag: String? = null,
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(role = Role.Button, onClick = onClick).testTag("businessMap.card.service.$tag")
+                } else {
+                    Modifier
+                },
+            ).padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             name,
             fontSize = 15.sp,
@@ -533,7 +608,32 @@ private fun PriceLine(
             color = PantopusColors.appText,
             modifier = Modifier.padding(start = 12.dp),
         )
+        if (onClick != null) {
+            PantopusIconImage(
+                icon = PantopusIcon.ChevronRight,
+                contentDescription = null,
+                size = 16.dp,
+                tint = PantopusColors.appTextSecondary,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
     }
+}
+
+/** The first, filled button (CONTRACT 11): Book where the business takes bookings here, else Ask for a quote; else none. */
+private fun primaryAction(
+    content: BusinessProfileContent?,
+    team: Boolean,
+    paidBooking: Boolean,
+    actions: BusinessCardActions,
+): CardAction? {
+    if (content == null || team) return null
+    val page = content.bookingPage
+    // The first service booked here (the business page's own Book), else the page while paid bookings are on here.
+    val slug = if (page == null) null else content.bookingPageSlug ?: page.slug.takeIf { LaunchFeatures.publicScheduling && paidBooking }
+    if (slug != null) return CardAction("Book", primary = true, weight = 2f, tag = "book") { actions.bookPage(slug) }
+    if (content.canAskForQuote) return CardAction("Ask for a quote", primary = true, weight = 2f, tag = "quote") { actions.askQuote(null) }
+    return null
 }
 
 /** "Bakery · 0.4 mi from home" while the card is read; also the list's and the deck's second line. */

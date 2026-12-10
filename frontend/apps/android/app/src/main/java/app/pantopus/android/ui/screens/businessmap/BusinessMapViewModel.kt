@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoveryItem
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingDetail
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessLiveMomentDto
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapCell
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapListing
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapMarker
@@ -15,11 +16,13 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businessdiscovery.BusinessDiscoveryRepository
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.businessdiscovery.BusinessMapFilters
+import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.location.LocationProvider
 import app.pantopus.android.data.plans.PlanLocationResolver
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedPoint
+import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -67,6 +70,10 @@ data class PantopusBusiness(
     val group: String?,
     val point: ReinventedPoint?,
     val distanceMiles: Double? = null,
+    /** How many live Business Moments the person may see (CONTRACT 11): "Live Moment" beside "On Pantopus". */
+    val liveMomentCount: Int = 0,
+    /** The newest of them, drawn on the card until the business's page answers. */
+    val liveMoment: BusinessLiveMomentDto? = null,
 )
 
 /** One business on the map, in the list and in the peek deck. */
@@ -237,6 +244,8 @@ internal fun BusinessMapMarker.asPantopus(): PantopusBusiness =
         kind = categories.firstOrNull(),
         group = group,
         point = if (latitude != null && longitude != null) ReinventedPoint(latitude, longitude) else null,
+        liveMomentCount = activeMomentCount,
+        liveMoment = latestMoment,
     )
 
 private fun BusinessMapMarker.asPin(): BusinessPin? = asPantopus().takeIf { it.point != null }?.let { BusinessPin.OnPantopus(it) }
@@ -271,6 +280,8 @@ class BusinessMapViewModel
         private val feature: BusinessMapFeature,
         private val location: LocationProvider,
         private val places: PlanLocationResolver,
+        /** "Ask for a quote" from a card (Wave C), as the business page asks. */
+        private val quotes: BusinessQuotesRepository? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow(BusinessMapState())
         val state: StateFlow<BusinessMapState> = _state.asStateFlow()
@@ -284,6 +295,12 @@ class BusinessMapViewModel
 
         /** One-line notes: a report sent, a follow, a refusal. */
         val notes: SharedFlow<String> = _notes.asSharedFlow()
+
+        private val _quoteChats = MutableSharedFlow<GigOpenChatEvent>(extraBufferCapacity = 1)
+
+        /** "Ask for a quote" from a card: the chat with the business, the server's words waiting unsent in its box. */
+        val quoteChats: SharedFlow<GigOpenChatEvent> = _quoteChats.asSharedFlow()
+        private var askingQuote = false
 
         private var mapJob: Job? = null
         private var listJob: Job? = null
@@ -519,6 +536,52 @@ class BusinessMapViewModel
             }
         }
 
+        /** "Ask for a quote" (Wave C) from the open card, about one service when its row was tapped. */
+        fun askForQuote(serviceId: String?) {
+            val card = _state.value.card as? BusinessCard.OnPantopus ?: return
+            val repo = quotes ?: return
+            if (askingQuote) return
+            askingQuote = true
+            val name = card.pin.business.name
+            val initials = name.split(" ").mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString("").uppercase()
+            viewModelScope.launch {
+                when (val result = repo.ask(card.pin.business.id, subject = "Quote from $name", catalogItemId = serviceId)) {
+                    is NetworkResult.Success ->
+                        _quoteChats.tryEmit(
+                            GigOpenChatEvent(
+                                roomId = result.data.roomId,
+                                displayName = name,
+                                initials = initials,
+                                verified = card.pin.business.verified,
+                                draftText = result.data.draftText?.takeIf { it.isNotBlank() },
+                            ),
+                        )
+                    is NetworkResult.Failure ->
+                        _notes.tryEmit(
+                            when (val error = result.error) {
+                                is NetworkError.Forbidden, is NetworkError.ClientError -> error.message
+                                else -> "Couldn't open the chat. Try again."
+                            },
+                        )
+                }
+                askingQuote = false
+            }
+        }
+
+        /** Reads the open business's card again (back from its Moments: one that ended or was muted leaves it). */
+        fun refreshCard() {
+            val card = _state.value.card as? BusinessCard.OnPantopus ?: return
+            cardJob?.cancel()
+            cardJob =
+                viewModelScope.launch {
+                    val fresh = pantopusCard(card.pin)
+                    _state.update { s ->
+                        val now = s.card as? BusinessCard.OnPantopus
+                        if (now?.pin?.key == card.pin.key) s.copy(card = fresh.copy(following = now.following)) else s
+                    }
+                }
+        }
+
         /** A report on a listing (CONTRACT 8). */
         fun report(
             listingId: String,
@@ -571,7 +634,7 @@ class BusinessMapViewModel
                 is NetworkResult.Failure -> BusinessCard.Failed(pin)
             }
 
-        private suspend fun pantopusCard(pin: BusinessPin.OnPantopus): BusinessCard {
+        private suspend fun pantopusCard(pin: BusinessPin.OnPantopus): BusinessCard.OnPantopus {
             val detail = viewModelScope.async { (businesses.business(pin.business.id) as? NetworkResult.Success)?.data }
             val page =
                 viewModelScope.async {

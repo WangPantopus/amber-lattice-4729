@@ -2,6 +2,8 @@
 
 package app.pantopus.android.ui.screens.business_profile
 
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessBookingPageDto
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessLiveMomentDto
 import app.pantopus.android.data.api.models.businesses.BusinessTrustLineDto
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -210,6 +212,12 @@ data class BusinessProfileContent(
     val hasPublicPage: Boolean = false,
     /** P1: licence, bond and insurance from the linked official record; null draws nothing. */
     val trust: BusinessTrustCard? = null,
+    /** On the business's team (the owner included): no customer's buttons (Book, Ask for a quote, Message, Follow). */
+    val viewerOnTeam: Boolean = false,
+    /** Its newest live Business Moments this person may see (the business map's card, CONTRACT 11). */
+    val liveMoments: List<BusinessLiveMomentDto> = emptyList(),
+    /** Its booking page while customers can book it (CONTRACT 11); null for its own team. */
+    val bookingPage: BusinessBookingPageDto? = null,
 )
 
 /** P1's card: each official line with its state, and the record's source and date. */
