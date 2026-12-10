@@ -131,18 +131,17 @@ struct ProfilePiecesBlock: View {
         VStack(alignment: .leading, spacing: 10) {
             header.padding(.horizontal, 4)
             if let first = pieces.first {
-                ProfilePieceCover(piece: first, height: 238, large: true, context: context)
+                ProfilePieceCover(piece: first, large: true, context: context)
             }
             let rest = Array(pieces.dropFirst())
             if !rest.isEmpty {
-                LazyVGrid(
-                    columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)],
-                    spacing: 12
-                ) {
+                // The web's auto-fit grid under the first card: a lone piece takes the row, two share it.
+                ProfileAutoFitGrid {
                     ForEach(rest) { piece in
-                        ProfilePieceCover(piece: piece, height: 130, large: false, context: context)
+                        ProfilePieceCover(piece: piece, large: false, context: context)
                     }
                 }
+                .padding(.top, Spacing.s1)
             }
         }
     }
@@ -194,7 +193,6 @@ struct ProfilePiecesBlock: View {
 /// title, ink line.
 struct ProfilePieceCover: View {
     let piece: ProfilePieceDTO
-    let height: CGFloat
     let large: Bool
     let context: ProfileBlockContext
 
@@ -220,9 +218,11 @@ struct ProfilePieceCover: View {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 if let url = coverFailed ? nil : piece.coverURL {
                     ZStack(alignment: .bottomLeading) {
-                        picture(url)
-                            .frame(height: height)
+                        // The web's 3:2 (first) and 4:3 boxes; the picture fills its box and never widens it.
+                        Theme.Color.appSurfaceSunken
+                            .aspectRatio(large ? 3 / 2 : 4 / 3, contentMode: .fit)
                             .frame(maxWidth: .infinity)
+                            .overlay { picture(url) }
                             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
                         HStack(alignment: .bottom) {
                             if let tag { ProfileCoverTag(text: tag) }

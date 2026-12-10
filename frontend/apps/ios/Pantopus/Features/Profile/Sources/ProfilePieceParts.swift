@@ -259,17 +259,19 @@ struct ProfilePieceWritten: View {
     }
 }
 
-/// The web's tag on a picture: white words on a dark chip, the same in light and dark mode.
+/// The web's tag on a picture: white words on its gray-900 chip, the same in light and dark mode (this app's
+/// light-mode text colour is that gray).
 struct ProfileCoverTag: View {
     let text: String
 
     var body: some View {
         Text(text)
             .scaledFont(11, weight: .semibold)
-            .foregroundStyle(Color.white)
+            .foregroundStyle(Theme.Color.appTextInverse)
             .padding(.horizontal, Spacing.s2)
             .padding(.vertical, Spacing.s1)
-            .background(Color.black.opacity(0.85), in: Capsule())
+            .background(Theme.Color.appText, in: Capsule())
+            .environment(\.colorScheme, .light)
             // Over a cover: the words grow up to what the cover can hold.
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
@@ -299,5 +301,45 @@ struct ProfilePiecePicture: View {
         }
         .clipped()
         .accessibilityHidden(true)
+    }
+}
+
+/// The web's `grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3`: as many columns of at least 144 pt as fit, never
+/// more than there are pieces, so a lone piece takes the whole row and two share it.
+struct ProfileAutoFitGrid: Layout {
+    var minWidth: CGFloat = 144
+    var spacing: CGFloat = Spacing.s3
+
+    private func columns(_ width: CGFloat, count: Int) -> Int {
+        max(1, min(count, Int((width + spacing) / (minWidth + spacing))))
+    }
+
+    private func rows(_ subviews: Subviews, width: CGFloat) -> (cell: CGFloat, rows: [(LayoutSubviews, CGFloat)]) {
+        let count = columns(width, count: subviews.count)
+        let cell = (width - spacing * CGFloat(count - 1)) / CGFloat(count)
+        let rows = stride(from: 0, to: subviews.count, by: count).map { start in
+            let row = subviews[start..<min(start + count, subviews.count)]
+            return (row, row.map { $0.sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0)
+        }
+        return (cell, rows)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let width = proposal.width ?? minWidth * CGFloat(max(1, subviews.count))
+        let laid = rows(subviews, width: width)
+        let height = laid.rows.map(\.1).reduce(0, +) + spacing * CGFloat(max(0, laid.rows.count - 1))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let laid = rows(subviews, width: bounds.width)
+        var y = bounds.minY
+        for (row, height) in laid.rows {
+            for (index, view) in row.enumerated() {
+                let x = bounds.minX + CGFloat(index) * (laid.cell + spacing)
+                view.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: laid.cell, height: nil))
+            }
+            y += height + spacing
+        }
     }
 }
