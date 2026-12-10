@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.profile.ProfileShareDto
 import app.pantopus.android.data.api.models.profile.ProfileShareLinkCreateBody
 import app.pantopus.android.data.api.models.profile.ProfileShareLinkDto
 import app.pantopus.android.data.api.models.profile.ProfileShareUpdateBody
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.profile.ProfilePageRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -137,7 +138,7 @@ class ProfileShareViewModel
 
         private val _notice = MutableStateFlow<String?>(null)
 
-        /** A short line for the toast ("Copied.", "Not saved. Try again."). */
+        /** A short line for the toast ("Link copied.", "Your change wasn't saved. Try again."). */
         val notice: StateFlow<String?> = _notice.asStateFlow()
 
         fun load() {
@@ -204,7 +205,7 @@ class ProfileShareViewModel
                         is NetworkResult.Success ->
                             _state.value = current.copy(share = map(result.data).withWaiting(), saving = current.saving - REACH)
                         is NetworkResult.Failure -> {
-                            _notice.value = "Not saved. Try again."
+                            _notice.value = notSaved(result.error)
                             _state.value = current.copy(saving = current.saving - REACH)
                             load()
                         }
@@ -236,7 +237,7 @@ class ProfileShareViewModel
                     when (result) {
                         is NetworkResult.Success -> current.copy(share = map(result.data), saving = current.saving - key)
                         is NetworkResult.Failure -> {
-                            _notice.value = "Not saved. Try again."
+                            _notice.value = notSaved(result.error)
                             current.copy(share = before, saving = current.saving - key)
                         }
                     }
@@ -455,7 +456,15 @@ class ProfileShareViewModel
 
             /** Who sees what's picks, saved together. */
             const val REACH = "reach"
-            const val REACH_PAUSE_MS = 500L
+            const val REACH_PAUSE_MS = 450L
             const val DAY_CHARS = 10
         }
     }
+
+/** The web's words for a save that failed: the server's own reason when it gave one a person can read. */
+private fun notSaved(error: NetworkError): String =
+    when (error) {
+        is NetworkError.ClientError -> NetworkError.ClientError.friendlyClientMessage(error.body)
+        is NetworkError.Forbidden -> error.reason
+        else -> null
+    } ?: "Your change wasn't saved. Try again."

@@ -1259,6 +1259,9 @@ private object ChildRoutes {
      *  from the You tab's "Edit profile" section row. */
     const val EDIT_PROFILE = "profile/edit"
 
+    /** Edit profile with "Who sees your city" open: Who sees what's city note, "Change it". */
+    const val EDIT_PROFILE_CITY = "profile/edit/city"
+
     /** Notification preferences (T3.1). */
     const val SETTINGS_NOTIFICATIONS = "settings/notifications"
 
@@ -2535,7 +2538,7 @@ private fun OwnProfile(
             navController.navigate(ChildRoutes.EDIT_PROFILE)
         },
         onOpenSettings = { navController.navigate(ChildRoutes.MENU) },
-        onOpenPrivacy = { navController.navigate(ChildRoutes.SETTINGS_PRIVACY) },
+        onOpenCitySetting = { navController.navigate(ChildRoutes.EDIT_PROFILE_CITY) },
         onOpenHelp = { navController.navigate(ChildRoutes.SETTINGS_HELP) },
         onOpenMyPosts = { navController.navigate(ChildRoutes.MY_POSTS) },
         onOpenConnections = { navController.navigate(ChildRoutes.CONNECTIONS) },
@@ -6374,7 +6377,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 onOpenSupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
                                 onOpenSavedPlaces = { navController.navigate(ChildRoutes.SAVED_PLACES) },
                                 onOpenSettings = { navController.navigate(ChildRoutes.MENU) },
-                                onOpenPrivacy = { navController.navigate(ChildRoutes.SETTINGS_PRIVACY) },
+                                onOpenCitySetting = { navController.navigate(ChildRoutes.EDIT_PROFILE_CITY) },
                                 onOpenHelp = { navController.navigate(ChildRoutes.SETTINGS_HELP) },
                                 onLogOut = { youViewModel.signOut() },
                             ),
@@ -7524,6 +7527,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     EditProfileScreen(
                         onBack = { navController.popBackStack() },
                         onOpenMyHomes = { navController.navigate(ChildRoutes.MY_HOMES) },
+                    )
+                }
+                composable(ChildRoutes.EDIT_PROFILE_CITY) {
+                    EditProfileScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenMyHomes = { navController.navigate(ChildRoutes.MY_HOMES) },
+                        openCity = true,
                     )
                 }
                 composable(ChildRoutes.SETTINGS_NOTIFICATIONS) {

@@ -82,8 +82,8 @@ fun YouScreen(
     onOpenCeremonialMailOpen: (String) -> Unit = {},
     onOpenEditProfile: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    /** Settings → Privacy, from Who sees what's city note. */
-    onOpenPrivacy: () -> Unit = {},
+    /** Edit profile's "Who sees your city", from Who sees what's city note. */
+    onOpenCitySetting: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
     onOpenMyPosts: () -> Unit = {},
     onOpenConnections: () -> Unit = {},
@@ -133,7 +133,7 @@ fun YouScreen(
                 onOpenSupportTrains = onOpenSupportTrains,
                 onOpenSavedPlaces = onOpenSavedPlaces,
                 onOpenSettings = onOpenSettings,
-                onOpenPrivacy = onOpenPrivacy,
+                onOpenCitySetting = onOpenCitySetting,
                 onOpenHelp = onOpenHelp,
                 onLogOut = { viewModel.signOut() },
                 debugRows = if (BuildConfig.DEBUG) debugRows() else emptyList(),

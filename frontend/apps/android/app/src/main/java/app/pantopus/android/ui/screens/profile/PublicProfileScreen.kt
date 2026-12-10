@@ -615,10 +615,10 @@ fun PublicProfileScreen(
                         showSourcesShare = false
                         startSourcesPreview(audience)
                     },
-                    // Who sees what's "Change it" on the city note: Settings → Privacy, as on the web.
-                    onOpenPrivacy = {
+                    // Who sees what's "Change it" on the city note: "Who sees your city", which Android keeps in Edit profile.
+                    onOpenCitySetting = {
                         showSourcesShare = false
-                        ownerNavigation.onOpenPrivacy()
+                        ownerNavigation.onOpenCitySetting()
                     },
                 )
             }

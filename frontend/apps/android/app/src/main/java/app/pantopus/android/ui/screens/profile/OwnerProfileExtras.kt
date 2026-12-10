@@ -331,8 +331,8 @@ data class OwnerNavigation(
     val onOpenSupportTrains: () -> Unit = {},
     val onOpenSavedPlaces: () -> Unit = {},
     val onOpenSettings: () -> Unit = {},
-    /** Settings → Privacy ("Who sees your city"), from Who sees what's city note. */
-    val onOpenPrivacy: () -> Unit = {},
+    /** Edit profile's "Who sees your city", from Who sees what's city note ("Change it"). */
+    val onOpenCitySetting: () -> Unit = {},
     val onOpenHelp: () -> Unit = {},
     /** Signs out; the page asks first. */
     val onLogOut: () -> Unit = {},

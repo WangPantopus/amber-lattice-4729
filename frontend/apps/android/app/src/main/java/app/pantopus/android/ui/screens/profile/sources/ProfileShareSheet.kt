@@ -80,7 +80,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** The words for each part's switch (board 21); a key the app doesn't know is left out. */
+/** The words for each part's switch (board 21), as the web's `parts.ts` GROUPS; a key the app doesn't know is left out. */
 internal data class PartWords(
     val title: String,
     val note: String?,
@@ -101,21 +101,21 @@ private val ABOUT_YOU =
 
 private val WHAT_YOU_DID =
     linkedMapOf(
-        "work" to PartWords("Work", "What you can do, your pieces and what you own"),
+        "work" to PartWords("Work", "Your pieces and what you can do"),
         "known_for" to PartWords("Known for", "Writers show by name only if they allow it."),
+        "reviews" to PartWords("Reviews", "What people wrote after a paid job"),
         "record_work" to PartWords("Record: work and learning", null),
         "record_home" to PartWords("Record: home", "That your home is verified. Never the address."),
         "record_others" to PartWords("Record: with others", null),
         "met" to PartWords("Met in person", "A count. Names are never on a shared page."),
-        "reviews" to PartWords("Reviews", "Job reviews, all of them or none"),
     )
 
 private val REACHING_YOU =
     linkedMapOf(
-        "doors" to PartWords("Doors", "A visitor signs in to use one."),
+        "doors" to PartWords("Doors", "Hire, ask, send a card, leave a card. A visitor signs in to use one."),
     )
 
-/** Every part's words, in board 21's order (a link for one purpose lists them the same way). */
+/** Every part's words, in the web's order (Who sees what and a link for one purpose list them the same way). */
 internal val PART_WORDS: Map<String, PartWords> = ABOUT_YOU + WHAT_YOU_DID + REACHING_YOU
 
 /**
@@ -136,8 +136,8 @@ internal fun ProfileShareSheet(
     reloadKey: Int = 0,
     /** Who sees what's "See your profile as" (phase 5): the owner's Preview as at that distance; null leaves it out. */
     onPreview: ((PreviewAudience) -> Unit)? = null,
-    /** Settings → Privacy, for the city note's "Change it" in Who sees what (phase 5). */
-    onOpenPrivacy: (() -> Unit)? = null,
+    /** "Who sees your city" (Edit profile), for the city note's "Change it" in Who sees what (phase 5). */
+    onOpenCitySetting: (() -> Unit)? = null,
     model: ProfileShareViewModel = hiltViewModel(),
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -198,7 +198,7 @@ internal fun ProfileShareSheet(
                     saving = "reach" in loaded.saving,
                     onPick = model::setReach,
                     onPreview = onPreview,
-                    onOpenPrivacy = onOpenPrivacy,
+                    onOpenCitySetting = onOpenCitySetting,
                     onClose = { showWho = false },
                 )
             } else if (showVisitor && visitor != null) {

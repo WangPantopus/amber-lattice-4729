@@ -88,6 +88,8 @@ fun EditProfileScreen(
     onBack: () -> Unit,
     /** "Home address": your homes live in My Homes (the address itself is never shown). */
     onOpenMyHomes: () -> Unit = {},
+    /** Opens with "Who sees your city" up (Who sees what's "Change it"), once the setting has loaded. */
+    openCity: Boolean = false,
     viewModel: EditProfileViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -122,7 +124,7 @@ fun EditProfileScreen(
     val prompts = viewModel.prompts.collectAsStateWithLifecycle().value
     val pinnedPosts = viewModel.pins.state.collectAsStateWithLifecycle().value
     val unpinning = viewModel.unpinning.collectAsStateWithLifecycle().value
-    var showCitySheet by rememberSaveable { mutableStateOf(false) }
+    var showCitySheet by rememberSaveable { mutableStateOf(openCity) }
     var showPromptPicker by rememberSaveable { mutableStateOf(false) }
     var answeringPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -295,7 +297,7 @@ fun EditProfileScreen(
                 onDismiss = { answeringPrompt = null },
             )
         }
-        if (showCitySheet) {
+        if (showCitySheet && (cityAudience != null || !openCity)) {
             CityAudienceSheet(
                 selected = cityAudience ?: CityAudience.Connections,
                 onPick = { choice ->
