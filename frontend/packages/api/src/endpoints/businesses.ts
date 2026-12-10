@@ -827,7 +827,7 @@ export interface MapBusinessMarker {
   is_open_now: boolean | null;
   is_new_business: boolean;
   pin_tier: 'small' | 'medium' | 'large';
-  /** Whether the business has a verified address (decision_status: 'ok') */
+  /** Whether Pantopus verified the business (`document_verified` or `government_verified`). */
   verified: boolean;
   /** Whether this is a home-based business showing approximate location */
   is_home_based?: boolean;

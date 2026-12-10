@@ -18,6 +18,9 @@ import { toast } from '@/components/ui/toast-store';
 import { groupOf } from './groups';
 import { clock, distanceLine, monthYear, phoneDisplay, priceLine, routeHref, websiteDisplay, websiteHref, weekdayIn, type Here } from './format';
 
+/** The statuses only Pantopus sets (the server's PANTOPUS_VERIFIED_STATUSES); self_attested is the owner's own word. */
+const PANTOPUS_VERIFIED = new Set(['document_verified', 'government_verified']);
+
 /** The link that opens Create business at "Is this you?" with this listing chosen; through sign-up for someone signed out. */
 export function claimHref(listing: Pick<BusinessListing, 'claim_candidate_id' | 'name'>): string | null {
   if (!listing.claim_candidate_id) return null;
@@ -277,7 +280,8 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
   const profile = page.data?.profile;
   const location = page.data?.locations?.find((l) => l.is_primary) ?? page.data?.locations?.[0] ?? null;
   const name = b?.name || marker.name;
-  const verified = marker.verified || profile?.verification_status === 'verified';
+  // Pantopus verified the business: the marker's tick, or the page's own word once it has loaded.
+  const verified = profile ? PANTOPUS_VERIFIED.has(profile.verification_status) : marker.verified;
   const kind = profile?.categories?.[0] || marker.categories?.[0] || groupOf(marker.group).label || null;
   const distance = distanceLine(here, marker.latitude, marker.longitude);
   const phone = profile?.public_phone || location?.phone || null;
