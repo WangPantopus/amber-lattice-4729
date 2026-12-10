@@ -15,7 +15,9 @@
  *                     street (null when home-like or individual), city, state, zipcode, lat/lng & geohash6 (null for
  *                     registry-only or individual rows; ZIP middle for home-like places), phone_e164, website,
  *                     website_domain, socials_json, hours_json, store_url, open_status, confidence, source,
- *                     source_date, is_home_like, has_place_listing, is_individual, phone_is_registry, name_fold
+ *                     source_date, is_home_like, has_place_listing, is_individual, phone_is_registry, name_fold,
+ *                     category_group (the business map's group, ./groups.js; null for a row never on the map; files
+ *                     from December 2026 on, still schema 2)
  *   registry_meta     one row per business with an official registry record (NPPES, FMCSA, IRS EO-BMF, state SOS,
  *                     state trade licences): reg_source, reg_source_id, kind, status, since, licence,
  *                     identifiers_json, facts_json, reg_phone_e164 (server-only when distinct from place phone)
@@ -23,6 +25,9 @@
  *   places_fts        FTS5 over folded name, city, brand and category (non-individual rows only; prefix='2')
  *   other_ids         extra source keys folded into a business beyond its primary place and registry ids
  *   aliases           Pantopus ids that were folded into another business, and the id they live on as
+ *   cell_counts       the business map's count bubbles: (precision, cell, category_group, n, lat, lng) for live,
+ *                     pinnable listings at geohash precisions 3 to 6 (files from December 2026 on; a reader that
+ *                     doesn't know it reads the file as before)
  *   meta              key/value: release, built_at, rows, scope, sources, schema
  * No emails, no owner names, no OpenStreetMap data.
  */
