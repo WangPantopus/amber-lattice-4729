@@ -183,6 +183,8 @@ data class ProfileSharePartDto(
     /** anyone | members | connections */
     val setting: String? = null,
     @Json(name = "has_content") val hasContent: Boolean? = null,
+    /** Phase 5, for an app that names `distances`: the settings this part may take, closest first (board 15). */
+    val choices: List<String>? = null,
 )
 
 /** `PUT /api/profile-page/me/share`: parts not sent keep their setting. */

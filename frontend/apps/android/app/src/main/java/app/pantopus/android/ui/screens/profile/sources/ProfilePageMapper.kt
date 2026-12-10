@@ -85,6 +85,7 @@ fun mapProfilePage(
         actions = dto.actions.orEmpty().mapNotNull(::mapAction),
         footer = dto.footer?.text?.trim()?.takeIf { it.isNotEmpty() },
         previewAs = dto.previewAs?.let { ProfileView.fromApi(it) },
+        previewKey = dto.previewAs?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
     )
 }
 
@@ -287,9 +288,13 @@ private fun mapAction(map: Map<String, Any?>): ProfilePageAction? =
     when (map.str("kind")) {
         "edit" -> ProfilePageAction.Edit
         "preview_as" ->
-            ProfilePageAction
-                .PreviewAs(map.strs("views").mapNotNull { v -> ProfileView.entries.firstOrNull { it.key == v } })
-                .takeIf { it.views.isNotEmpty() }
+            map.strs("views").let { views ->
+                ProfilePageAction
+                    .PreviewAs(
+                        views = views.mapNotNull { v -> ProfileView.entries.firstOrNull { it.key == v } },
+                        distances = views.any { it in DISTANCE_KEYS },
+                    ).takeIf { it.views.isNotEmpty() }
+            }
         "share" -> ProfilePageAction.Share(map.str("url"))
         "connect" -> ProfilePageAction.Connect(map.str("state") ?: "none")
         "message" -> ProfilePageAction.Message
@@ -676,6 +681,9 @@ private fun mapWorkRings(
 }
 
 private const val YEAR_CHARS = 4
+
+/** How far a part may travel (CONTRACT P5.1), closest first. */
+internal val DISTANCE_KEYS = listOf("nearby", "town", "city", "region", "country", "world")
 private val PIECE_FILTERS = setOf("all", "did", "built", "owns")
 
 private fun mapRecordChart(

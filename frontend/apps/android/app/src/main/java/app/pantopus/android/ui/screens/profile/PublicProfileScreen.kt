@@ -65,6 +65,7 @@ import app.pantopus.android.ui.screens.feed.pulse.PulseToastAction
 import app.pantopus.android.ui.screens.feed.pulse.toastButton
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasCardDoorsViewModel
 import app.pantopus.android.ui.screens.moments.MomentRingsHolder
+import app.pantopus.android.ui.screens.profile.sources.ProfilePageAction
 import app.pantopus.android.ui.screens.profile.sources.ProfileShareSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileSourcesState
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderLayout
@@ -187,6 +188,16 @@ fun PublicProfileScreen(
         mutableStateOf(viewModel.initialTab?.takeIf { it in KNOWN_SOURCES_TABS })
     }
     var sourcesPreviewAudience by remember { mutableStateOf<PreviewAudience?>(null) }
+
+    // Preview as on the new page: the server's `?as=` answer, exactly what that viewer gets.
+    fun startSourcesPreview(audience: PreviewAudience) {
+        sourcesPreviewAudience = audience
+        sourcesTab = null
+        viewModel.sources.startPreview(audience) {
+            sourcesPreviewAudience = null
+            viewModel.showToast("That preview can't be loaded right now.")
+        }
+    }
     var showSourcesShare by rememberSaveable { mutableStateOf(false) }
     var showPersonPosts by rememberSaveable { mutableStateOf(false) }
     var shareReload by remember { mutableIntStateOf(0) }
@@ -600,6 +611,16 @@ fun PublicProfileScreen(
                     onPickUsername = { current -> usernameShare.open(page.header.userId, current) },
                     onDismiss = { showSourcesShare = false },
                     reloadKey = shareReload,
+                    // Who sees what's "See your profile as" (board 15): the page as that viewer, from here.
+                    onPreview = { audience ->
+                        showSourcesShare = false
+                        startSourcesPreview(audience)
+                    },
+                    // Who sees what's "Change it" on the city note: "Who sees your city", which Android keeps in Edit profile.
+                    onOpenCitySetting = {
+                        showSourcesShare = false
+                        ownerNavigation.onOpenCitySetting()
+                    },
                 )
             }
         }
@@ -831,22 +852,25 @@ fun PublicProfileScreen(
             )
         }
         if (showPreviewSheet) {
+            // Phase 5: the profile with sources offers a preview at each distance while its `preview_as` names them.
+            val distances =
+                (sourcesState as? ProfileSourcesState.Ready)
+                    ?.page
+                    ?.actions
+                    ?.filterIsInstance<ProfilePageAction.PreviewAs>()
+                    ?.firstOrNull()
+                    ?.distances == true
             PreviewAsSheet(
                 onPick = { audience ->
                     showPreviewSheet = false
                     if (sourcesState is ProfileSourcesState.Ready) {
-                        // Preview as on the new page: the server's `?as=` answer, exactly what that viewer gets.
-                        sourcesPreviewAudience = audience
-                        sourcesTab = null
-                        viewModel.sources.startPreview(audience) {
-                            sourcesPreviewAudience = null
-                            viewModel.showToast("That preview can't be loaded right now.")
-                        }
+                        startSourcesPreview(audience)
                     } else {
                         viewModel.startPreview(audience)
                     }
                 },
                 onDismiss = { showPreviewSheet = false },
+                audiences = if (distances) PreviewAudience.WITH_DISTANCES else PreviewAudience.CLASSIC,
             )
         }
         ownerExtras?.receipt?.takeIf { showReceipt }?.let { receipt ->

@@ -160,6 +160,8 @@ internal fun PreviewBanner(
 internal fun PreviewAsSheet(
     onPick: (PreviewAudience) -> Unit,
     onDismiss: () -> Unit,
+    /** Today's three, or the link, the six distances and connections (the profile with sources, phase 5). */
+    audiences: List<PreviewAudience> = PreviewAudience.CLASSIC,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -191,7 +193,7 @@ internal fun PreviewAsSheet(
                 modifier = Modifier.padding(start = Spacing.s1, end = Spacing.s1, top = Spacing.s1, bottom = Spacing.s4),
             )
             AboutCard(tag = "ownerPreviewChoices") {
-                PreviewAudience.entries.forEachIndexed { index, audience ->
+                audiences.forEachIndexed { index, audience ->
                     if (index > 0) AboutDivider()
                     PreviewChoiceRow(audience = audience, onClick = { onPick(audience) })
                 }
@@ -218,6 +220,7 @@ private fun PreviewChoiceRow(
             PreviewAudience.Anyone -> Triple(PantopusIcon.Globe, PantopusColors.primary600, PantopusColors.primary100)
             PreviewAudience.Neighbors -> Triple(PantopusIcon.Home, PantopusColors.home, PantopusColors.homeBg)
             PreviewAudience.Connections -> Triple(PantopusIcon.Users, PantopusColors.magic, PantopusColors.magicBg)
+            else -> Triple(PantopusIcon.MapPin, PantopusColors.home, PantopusColors.homeBg)
         }
     Row(
         modifier =
@@ -709,7 +712,7 @@ internal fun PreviewHeaderActions(
     firstName: String,
 ) {
     ProfileActionRow(profileLargeText()) {
-        when (audience) {
+        when (audience.classic) {
             PreviewAudience.Anyone ->
                 ProfileActionButton(
                     title = "Join Pantopus to connect with $firstName",
@@ -734,6 +737,7 @@ internal fun PreviewHeaderActions(
                     trailingIcon = PantopusIcon.ChevronDown,
                 )
             }
+            else -> Unit
         }
     }
 }

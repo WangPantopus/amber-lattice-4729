@@ -6,9 +6,12 @@ import app.pantopus.android.data.api.models.profile.ProfileShareDto
 import app.pantopus.android.data.api.models.profile.ProfileShareLinkCreateBody
 import app.pantopus.android.data.api.models.profile.ProfileShareLinkDto
 import app.pantopus.android.data.api.models.profile.ProfileShareUpdateBody
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.profile.ProfilePageRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,12 +24,21 @@ data class SharePart(
     val key: String,
     val setting: String,
     val hasContent: Boolean,
+    /** Phase 5: the settings this part may take, closest first (board 15); null from a server without distances. */
+    val choices: List<String>? = null,
 ) {
     val on: Boolean get() = setting == ANYONE
+
+    /** The stop on board 15's track: `members` is `world`. */
+    val reach: String get() = if (setting == MEMBERS) WORLD else setting
+
+    /** Whether a switch can send it to anyone with the link (with distances, the city can't). */
+    val linkable: Boolean get() = choices == null || ANYONE in choices
 
     companion object {
         const val ANYONE = "anyone"
         const val MEMBERS = "members"
+        const val WORLD = "world"
     }
 }
 
@@ -98,10 +110,11 @@ sealed interface ProfileShareUiState {
 
 /**
  * The owner's share sheet (board 21, contract §6): reads `GET /api/profile-page/me/share`, saves each switch as it is
- * flipped (`PUT`, only that part), and keeps the page a visitor would see from the answer. A failed save puts the
- * switch back and says so.
+ * flipped (`PUT`, only that part), and keeps the page a visitor would see from the answer. A failed save puts back
+ * what the server last said and says so in [saveError], as the web's `ShareSheet.tsx` `save()` does.
  */
 @HiltViewModel
+@Suppress("TooManyFunctions") // Each switch, part, distance and link of the sheet saves on its own.
 class ProfileShareViewModel
     @Inject
     constructor(
@@ -125,15 +138,28 @@ class ProfileShareViewModel
 
         private val _notice = MutableStateFlow<String?>(null)
 
-        /** A short line for the toast ("Copied.", "Not saved. Try again."). */
+        /** A short line for the toast ("Link copied."). */
         val notice: StateFlow<String?> = _notice.asStateFlow()
+
+        private val _saveError = MutableStateFlow<String?>(null)
+
+        /**
+         * The last save that failed, in the server's words or "Your change wasn't saved. Try again.": a red line in
+         * place (the share sheet, and over Who sees what's tracks), cleared when the next save starts.
+         */
+        val saveError: StateFlow<String?> = _saveError.asStateFlow()
+
+        /** What the server last said the sheet is: a failed save goes back to it, as on the web. */
+        private var confirmed: ProfileShareState? = null
 
         fun load() {
             if (_state.value !is ProfileShareUiState.Loaded) _state.value = ProfileShareUiState.Loading
+            _saveError.value = null
             viewModelScope.launch {
                 when (val result = pages.share()) {
                     is NetworkResult.Success -> {
                         val share = map(result.data)
+                        confirmed = share
                         openedWith = share.parts.associate { it.key to it.setting }
                         _state.value = ProfileShareUiState.Loaded(share)
                     }
@@ -162,6 +188,52 @@ class ProfileShareViewModel
             save(ProfileShareUpdateBody(parts = mapOf(key to setting)), key, before)
         }
 
+        /** Picks waiting to be saved together (board 15: a quick run of picks along a track saves once). */
+        private val pendingReach = linkedMapOf<String, String>()
+        private var reachSave: Job? = null
+
+        /**
+         * Who sees what (board 15): [key] goes to [setting] (connections, a distance, or anyone). Picks save together
+         * 450 ms after the last; a failed save goes back to what the server last said and says so.
+         */
+        fun setReach(
+            key: String,
+            setting: String,
+        ) {
+            val loaded = _state.value as? ProfileShareUiState.Loaded ?: return
+            // Switching the part off later goes back to this pick, a distance included.
+            if (setting != SharePart.ANYONE) openedWith = openedWith + (key to setting)
+            pendingReach[key] = setting
+            _state.value = loaded.copy(share = loaded.share.withWaiting())
+            reachSave?.cancel()
+            reachSave =
+                viewModelScope.launch {
+                    delay(REACH_PAUSE_MS)
+                    val parts = pendingReach.toMap()
+                    pendingReach.clear()
+                    (_state.value as? ProfileShareUiState.Loaded)?.let { _state.value = it.copy(saving = it.saving + REACH) }
+                    _saveError.value = null
+                    val result = pages.saveShare(ProfileShareUpdateBody(parts = parts))
+                    val current = _state.value as? ProfileShareUiState.Loaded ?: return@launch
+                    when (result) {
+                        is NetworkResult.Success -> {
+                            val saved = map(result.data)
+                            confirmed = saved
+                            _state.value = current.copy(share = saved.withWaiting(), saving = current.saving - REACH)
+                        }
+                        is NetworkResult.Failure -> {
+                            _saveError.value = notSaved(result.error)
+                            val back = confirmed ?: current.share
+                            _state.value = current.copy(share = back.withWaiting(), saving = current.saving - REACH)
+                        }
+                    }
+                }
+        }
+
+        /** The sheet with the picks still waiting to be saved laid over it, so a pick made meanwhile doesn't jump back. */
+        private fun ProfileShareState.withWaiting(): ProfileShareState =
+            if (pendingReach.isEmpty()) this else copy(parts = parts.map { p -> pendingReach[p.key]?.let { p.copy(setting = it) } ?: p })
+
         fun setSearchEngines(on: Boolean) {
             val loaded = _state.value as? ProfileShareUiState.Loaded ?: return
             if (SEARCH in loaded.saving) return
@@ -175,15 +247,20 @@ class ProfileShareViewModel
             key: String,
             before: ProfileShareState,
         ) {
+            _saveError.value = null
             viewModelScope.launch {
                 val result = pages.saveShare(body)
                 val current = _state.value as? ProfileShareUiState.Loaded ?: return@launch
                 _state.value =
                     when (result) {
-                        is NetworkResult.Success -> current.copy(share = map(result.data), saving = current.saving - key)
+                        is NetworkResult.Success -> {
+                            val saved = map(result.data)
+                            confirmed = saved
+                            current.copy(share = saved.withWaiting(), saving = current.saving - key)
+                        }
                         is NetworkResult.Failure -> {
-                            _notice.value = "Not saved. Try again."
-                            current.copy(share = before, saving = current.saving - key)
+                            _saveError.value = notSaved(result.error)
+                            current.copy(share = (confirmed ?: before).withWaiting(), saving = current.saving - key)
                         }
                     }
             }
@@ -351,7 +428,12 @@ class ProfileShareViewModel
                 parts =
                     dto.parts.orEmpty().mapNotNull { part ->
                         val key = part.key?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                        SharePart(key = key, setting = part.setting ?: SharePart.MEMBERS, hasContent = part.hasContent != false)
+                        SharePart(
+                            key = key,
+                            setting = part.setting ?: SharePart.MEMBERS,
+                            hasContent = part.hasContent != false,
+                            choices = part.choices?.takeIf { it.isNotEmpty() },
+                        )
                     },
                 searchEngines = dto.searchEngines == true,
                 cityLimit = dto.cityLimit ?: "connections",
@@ -393,6 +475,18 @@ class ProfileShareViewModel
             const val KNOWN_FOR = "known_for_enabled"
             const val CARDS = "cards_enabled"
             const val HANDSHAKES = "handshakes_enabled"
+
+            /** Who sees what's picks, saved together. */
+            const val REACH = "reach"
+            const val REACH_PAUSE_MS = 450L
             const val DAY_CHARS = 10
         }
     }
+
+/** The web's words for a save that failed: the server's own reason when it gave one a person can read. */
+private fun notSaved(error: NetworkError): String =
+    when (error) {
+        is NetworkError.ClientError -> NetworkError.ClientError.friendlyClientMessage(error.body)
+        is NetworkError.Forbidden -> error.reason
+        else -> null
+    } ?: "Your change wasn't saved. Try again."
