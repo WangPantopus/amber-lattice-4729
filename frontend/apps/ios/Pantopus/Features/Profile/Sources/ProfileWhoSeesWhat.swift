@@ -47,7 +47,7 @@ enum ProfileReach {
         stop == "anyone" ? "Link" : word(stop)
     }
 
-    /// What a stop reaches, in words, for VoiceOver.
+    /// What a stop reaches, in the web's words, for VoiceOver.
     static func detail(_ stop: String) -> String {
         switch stop {
         case "connections": "Your connections and the people you live with"
@@ -72,8 +72,8 @@ struct ProfileWhoSeesWhat: View {
     let model: ProfileShareModel
     /// "See your profile as": the share sheet closes and Preview as opens at that distance (or as a connection).
     let onPreviewAs: ((ProfileAudience) -> Void)?
-
-    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The city note's "Change it": where this app keeps "Who sees your city" (Edit profile).
+    var onChangeCity: (() -> Void)?
 
     /// The parts in the share sheet's order and words.
     private static let rows: [(key: String, title: String)] = [
@@ -102,6 +102,13 @@ struct ProfileWhoSeesWhat: View {
                 }
                 if let share = model.share {
                     legend
+                    // A save the server refused, in its own words (the web's line above the tracks).
+                    if let error = model.reachError {
+                        Text(error)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.error)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     tracks(share)
                     if let onPreviewAs { seeAs(onPreviewAs) }
                 }
@@ -123,35 +130,26 @@ struct ProfileWhoSeesWhat: View {
         .accessibilityIdentifier("profileWhoSeesWhat")
     }
 
-    private static let legendSentence =
-        "From the closest to the farthest: Connections, Nearby, Town, City, Region, Country, World, and anyone with the link."
-
     private static let addressNote =
         "Your address is never part of your profile, at any distance. Your city shows only to people who are signed in."
 
     // MARK: - Legend
 
-    /// Every stop's word over a row of dots, alternately above and below so they never run together. At the
-    /// accessibility sizes the words are a sentence instead.
+    /// Every stop's word over a row of dots, alternately above and below so they never run together. Like the web's,
+    /// it is hidden from VoiceOver (each stop says its own words); its words stop growing at the larger text sizes so
+    /// eight still fit across a phone.
     private var legend: some View {
         // The tracks' own padding, so the legend's dots sit over theirs.
         ProfileBlockCard(padded: false) {
             VStack(spacing: Spacing.s2) {
-                if typeSize.isAccessibilitySize {
-                    Text(Self.legendSentence)
-                        .scaledFont(13)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    legendGraphic
-                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                        .accessibilityHidden(true)
-                    Text("Closest on the left, farthest on the right")
-                        .scaledFont(12)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                        .frame(maxWidth: .infinity)
-                        .multilineTextAlignment(.center)
-                }
+                legendGraphic
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    .accessibilityHidden(true)
+                Text("Closest on the left, farthest on the right")
+                    .scaledFont(12)
+                    .foregroundStyle(Theme.Color.appTextMuted)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s4)
@@ -203,7 +201,8 @@ struct ProfileWhoSeesWhat: View {
                     title: row.title,
                     stop: ProfileReach.stop(model.setting(row.key)),
                     choices: ProfileReach.choices(parts[row.key]),
-                    note: row.key == "city" ? cityNote(share) : nil
+                    note: row.key == "city" ? cityNote(share) : nil,
+                    onChangeNote: onChangeCity
                 ) { stop in
                     model.setReach(row.key, to: stop)
                 }
@@ -231,11 +230,11 @@ struct ProfileWhoSeesWhat: View {
         }
     }
 
-    /// "Who sees your city" in Settings wins over the City track (as the share sheet says).
+    /// "Who sees your city" wins over the City track (the web's words; "Change it" follows them).
     private func cityNote(_ share: ProfileShareDTO) -> String? {
         switch share.cityLimit {
-        case "connections": "Your privacy settings keep your city to connections, whatever you pick here (Settings, Privacy)."
-        case "none": "Your privacy settings keep your city to you, whatever you pick here (Settings, Privacy)."
+        case "connections": "Your privacy settings keep your city to connections, whatever you pick here."
+        case "none": "Your privacy settings keep your city to you, whatever you pick here."
         default: nil
         }
     }
@@ -264,12 +263,14 @@ struct ProfileWhoSeesWhat: View {
 }
 
 /// One part's track (board 15): the stops it may take, closest on the left; the stops at or inside its setting are
-/// filled. A tap picks a stop. VoiceOver reads it as one control to swipe up (farther) or down (closer).
+/// filled. A tap picks a stop. Like the web's radio group, VoiceOver reads each stop as a button ("Town: People signed
+/// in within 5 miles, and closer"), the picked one selected.
 struct ProfileReachTrack: View {
     let title: String
     let stop: String
     let choices: [String]
     let note: String?
+    var onChangeNote: (() -> Void)?
     let onPick: (String) -> Void
 
     @ScaledMetric(relativeTo: .body) private var dot: CGFloat = 14
@@ -289,27 +290,31 @@ struct ProfileReachTrack: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             track
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(title)
             if let note {
-                Text(note)
+                noteText(note)
                     .scaledFont(12)
                     .foregroundStyle(Theme.Color.appTextMuted)
+                    .tint(Theme.Color.primaryInk)
                     .fixedSize(horizontal: false, vertical: true)
+                    .environment(\.openURL, OpenURLAction { _ in
+                        onChangeNote?()
+                        return .handled
+                    })
             }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, 14)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue("\(ProfileReach.word(stop)). \(ProfileReach.detail(stop))")
-        .accessibilityHint(note ?? "")
-        .accessibilityAdjustableAction { direction in
-            let at = choices.firstIndex(of: stop) ?? -1
-            switch direction {
-            case .increment where at + 1 < choices.count: onPick(choices[at + 1])
-            case .decrement where at > 0: onPick(choices[at - 1])
-            default: break
-            }
-        }
+    }
+
+    /// The note, then the web's "Change it" as a link in the same sentence when there is somewhere to change it.
+    private func noteText(_ note: String) -> Text {
+        guard onChangeNote != nil, let url = URL(string: "pantopus-who-sees-what:change-city") else { return Text(note) }
+        var link = AttributedString("Change it")
+        link.link = url
+        link.inlinePresentationIntent = .stronglyEmphasized
+        return Text(AttributedString(note + " ") + link)
     }
 
     private var filledTo: Int {
@@ -321,8 +326,10 @@ struct ProfileReachTrack: View {
             ForEach(Array(ProfileReach.order.enumerated()), id: \.element) { index, each in
                 Group {
                     if choices.contains(each) {
-                        Button { onPick(each) } label: { mark(index: index, picked: each == stop) }
+                        Button { if each != stop { onPick(each) } } label: { mark(index: index, picked: each == stop) }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("\(ProfileReach.word(each)): \(ProfileReach.detail(each))")
+                            .accessibilityAddTraits(each == stop ? .isSelected : [])
                     } else {
                         Color.clear
                     }
@@ -414,8 +421,7 @@ struct ProfileSharePartRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(title): \(ProfileReach.word(stop))")
-            .accessibilityHint("Choose how far it travels")
+            .accessibilityLabel("\(title): \(ProfileReach.word(stop)). Choose how far it travels")
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("profileSharePart_\(key)")
         }
@@ -434,5 +440,22 @@ struct ProfileSharePartRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// "Who sees what" in Share your profile (board 15): while the server sends each part's `choices` (this app names
+/// `distances`).
+struct ProfileShareWhoSeesWhatRow: View {
+    let onOpen: () -> Void
+
+    var body: some View {
+        ProfileBlockCard(padded: false) {
+            ProfileTileRow(
+                title: "Who sees what",
+                detail: "Choose how far each part travels, from your connections to anyone with the link.",
+                action: onOpen
+            )
+        }
+        .accessibilityIdentifier("profileShareWhoSeesWhat")
     }
 }

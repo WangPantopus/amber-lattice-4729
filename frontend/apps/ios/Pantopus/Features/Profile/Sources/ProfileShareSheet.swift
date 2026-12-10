@@ -30,6 +30,8 @@ final class ProfileShareModel {
 
     /// Picks on Who sees what's tracks (board 15) not saved yet: shown at once, saved together a moment after the last.
     private(set) var waitingReach: [String: String] = [:]
+    /// A pick the server refused, in its words: Who sees what shows it above the tracks, as the web does.
+    private(set) var reachError: String?
 
     /// Each part's setting as first read, so switching one off again goes back to what it was (never wider). A stop
     /// picked on a track becomes what off returns to.
@@ -74,6 +76,7 @@ final class ProfileShareModel {
         guard self.setting(key) != setting else { return }
         if setting != "anyone" { firstSettings[key] = setting }
         waitingReach[key] = setting
+        reachError = nil
         reachSave?.cancel()
         reachSave = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
@@ -98,13 +101,14 @@ final class ProfileShareModel {
             // An older save's answer never replaces a newer one's.
             if round == saveRound { state = .loaded(share) }
             NotificationCenter.default.post(name: .pantopusProfileDidChange, object: nil)
+            AccessibilityNotification.Announcement("Saved.").post()
         } catch {
-            // Back to what the server last said; the server's own sentence when it refused ("Your city shows only to
-            // people who are signed in.").
+            // Back to what the server last said, with its own sentence ("Your city shows only to people who are signed in.").
             for (key, value) in parts where waitingReach[key] == value {
                 waitingReach[key] = nil
             }
-            toast = Self.sentence(error)
+            reachError = Self.sentence(error, fallback: "Your change wasn't saved. Try again.")
+            AccessibilityNotification.Announcement(reachError ?? "").post()
         }
     }
 
@@ -176,10 +180,10 @@ final class ProfileShareModel {
         }
     }
 
-    private static func sentence(_ error: any Error) -> String {
+    private static func sentence(_ error: any Error, fallback: String = "Couldn't save that. Try again.") -> String {
         // The server's own sentence from its `{ error }` body, never the raw JSON.
         if case let APIError.clientError(_, message) = error, let text = APIError.friendlyClientMessage(message) { return text }
-        return "Couldn't save that. Try again."
+        return fallback
     }
 
     func setSearchEngines(_ on: Bool) async {
@@ -215,6 +219,8 @@ struct ProfileShareSheet: View {
     let onSeeAsVisitor: () -> Void
     /// Who sees what's "See your profile as" (board 15): Preview as at a distance or as a connection.
     var onPreviewAs: ((ProfileAudience) -> Void)?
+    /// The City track's "Change it": Edit profile, where this app keeps "Who sees your city".
+    var onChangeCity: (() -> Void)?
 
     @State private var sendItems: [Any]?
     /// Who sees what (board 15), pushed over the sheet.
@@ -251,7 +257,7 @@ struct ProfileShareSheet: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Theme.Color.infoBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         if share.parts.contains(where: { $0.choices != nil }) {
-                            whoSeesWhatRow
+                            ProfileShareWhoSeesWhatRow { whoSeesWhat = true }
                         }
                         parts(share)
                         ProfileShareLinksSection(model: model, share: share) { link in
@@ -269,7 +275,7 @@ struct ProfileShareSheet: View {
             }
             .background(Theme.Color.appBg)
             .navigationDestination(isPresented: $whoSeesWhat) {
-                ProfileWhoSeesWhat(model: model, onPreviewAs: onPreviewAs)
+                ProfileWhoSeesWhat(model: model, onPreviewAs: onPreviewAs, onChangeCity: onChangeCity)
             }
             .navigationTitle("Share your profile")
             .navigationBarTitleDisplayMode(.inline)
@@ -361,18 +367,6 @@ struct ProfileShareSheet: View {
     }
 
     // MARK: - Parts
-
-    /// "Who sees what" (board 15): while the server sends each part's `choices` (this app names `distances`).
-    private var whoSeesWhatRow: some View {
-        ProfileBlockCard(padded: false) {
-            ProfileTileRow(
-                tile: ProfileTile(icon: .mapPin, tint: .plain),
-                title: "Who sees what",
-                detail: "Choose how far each part travels, from your connections to anyone with the link."
-            ) { whoSeesWhat = true }
-        }
-        .accessibilityIdentifier("profileShareWhoSeesWhat")
-    }
 
     private static let partsNote =
         "A part you switch off simply isn't there. Nothing on the page says it exists, and the page closes up around it."

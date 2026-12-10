@@ -84,6 +84,14 @@ struct SourcesSheets: ViewModifier {
                             try? await Task.sleep(for: .milliseconds(600))
                             view.shownPreview = audience
                         }
+                    },
+                    // The City track's "Change it" (the web's link to "Who sees your city"): Edit profile holds it here.
+                    onChangeCity: {
+                        view.showProfileShare = false
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(600))
+                            view.showEditProfile = true
+                        }
                     }
                 )
                 .presentationDragIndicator(.visible)
