@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -31,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +64,7 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.SkyPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -90,7 +91,16 @@ private val PAGE_GAP = 12.dp
 
 /** Block kinds that lead the first tab, above the tab bar (DECISIONS 11-23, boards 1, 2, 4). */
 private fun ProfileBlock.leads(): Boolean =
-    this is ProfileBlock.Says || this is ProfileBlock.KnownFor || this is ProfileBlock.InCommon || this is ProfileBlock.Doors
+    when (this) {
+        // KnownForHidden stands where Known for would be (the owner's row when every line is hidden).
+        is ProfileBlock.Says,
+        is ProfileBlock.KnownFor,
+        is ProfileBlock.KnownForHidden,
+        is ProfileBlock.InCommon,
+        is ProfileBlock.Doors,
+        -> true
+        else -> false
+    }
 
 /** The header card's lines: the first tab's untitled `lines` block that comes first (`key_lines`). */
 private fun ProfilePageTab.keyLines(): ProfileBlock.Lines? =
@@ -106,8 +116,10 @@ private fun ProfileBlock.waitsForOwner(): Boolean =
 internal class SourcesFrameSlots(
     /** The bar over the page on the first tab (today's visitor bar with Share, the owner's ✕ + Share, a preview's banner). */
     val topBar: @Composable () -> Unit,
-    /** Under the name: today's actions for this relationship, the owner's Edit profile + Preview as and tips, or a preview's note. */
+    /** Under the name: today's actions for this relationship, the owner's Edit profile + Preview as, or a preview's note. */
     val headerActions: @Composable () -> Unit,
+    /** Under the header card: what only the owner sees (their tips), as the web's `afterHeader`; nothing for anyone else. */
+    val afterHeader: @Composable () -> Unit = {},
     /** The pinned posts row (today's), where the `pinned_posts` block stands. */
     val pinnedPosts: @Composable () -> Unit,
     /** After the last block of the first tab: the owner's "Your account" and Log out; nothing for anyone else. */
@@ -122,7 +134,7 @@ internal class SourcesFrameSlots(
      * owner always has a Work tab; null for anyone else.
      */
     val workStart: (@Composable () -> Unit)? = null,
-    /** The bar's share button on Work and Record; null leaves it out. */
+    /** Share this page; null leaves it out. (The top bar carries it; Work and Record keep that bar.) */
     val onShare: (() -> Unit)?,
     val onBack: () -> Unit,
 )
@@ -139,7 +151,7 @@ internal fun ProfileSourcesFrame(
     slots: SourcesFrameSlots,
     actions: SourcesBlockActions,
     month: RecordMonth? = null,
-    /** The bar's Profile tab tapped again (your own page): back to the first tab, at its top. */
+    /** The bar's Profile tab tapped again (your own page): back to the top of the page; the open tab stays, as on iPhone. */
     scrollToTop: Flow<Unit>? = null,
 ) {
     val ownerWork = slots.workEnd != null || slots.workStart != null
@@ -147,16 +159,24 @@ internal fun ProfileSourcesFrame(
     val tab = tabs.firstOrNull { it.key == selectedTab } ?: tabs.firstOrNull()
     val first = tab == null || tab == tabs.firstOrNull()
     val scroll = rememberScrollState()
-    LaunchedEffect(tab?.key) { if (!first) scroll.scrollTo(0) }
-    val firstKey = tabs.firstOrNull()?.key
-    LaunchedEffect(scrollToTop, firstKey) {
-        scrollToTop?.collect {
-            if (firstKey != null && tab?.key != firstKey) onSelectTab(firstKey)
-            scroll.animateScrollTo(0)
-        }
-    }
-    // Where the first tab's tab bar sits in the page: once it scrolls under the top bar, a copy stays there (as on iPhone).
+    // Where the tab bar sits in the page: once it scrolls under the top bar, a copy stays there (as on iPhone).
     var tabBarY by remember { mutableIntStateOf(-1) }
+    // A tab picked here (the tab bar, "On record") brings the tab bar to the top, as the web and iPhone do.
+    var picked by remember { mutableStateOf(false) }
+    val select: (String) -> Unit = { key ->
+        picked = true
+        onSelectTab(key)
+    }
+    LaunchedEffect(tab?.key) {
+        if (picked || !first) {
+            val y = snapshotFlow { tabBarY }.first { it >= 0 }
+            scroll.scrollTo(minOf(y, scroll.maxValue))
+        }
+        picked = false
+    }
+    LaunchedEffect(scrollToTop) {
+        scrollToTop?.collect { scroll.animateScrollTo(0) }
+    }
     Column(
         modifier =
             Modifier
@@ -164,12 +184,8 @@ internal fun ProfileSourcesFrame(
                 .background(PantopusColors.appBg)
                 .testTag("profileSources"),
     ) {
-        if (first) {
-            slots.topBar()
-        } else {
-            CompactBar(header = page.header, onBack = slots.onBack, onShare = slots.onShare)
-            SourcesTabBar(tabs = tabs, selected = tab?.key, onSelect = onSelectTab)
-        }
+        // The same bar on every tab: the side menu on your own Profile tab, Back on a page opened from elsewhere.
+        slots.topBar()
         Box(Modifier.fillMaxSize()) {
             Column(
                 modifier =
@@ -177,34 +193,21 @@ internal fun ProfileSourcesFrame(
                         .fillMaxSize()
                         .verticalScroll(scroll),
             ) {
-                if (first) {
-                    FirstTab(
-                        page = page,
-                        tab = tab,
-                        tabs = tabs,
-                        onSelectTab = onSelectTab,
-                        slots = slots,
-                        actions = actions,
-                        onTabBarPlaced = { tabBarY = it },
-                    )
-                } else if (tab != null) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(start = PAGE_SIDE, end = PAGE_SIDE, top = PAGE_GAP, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(PAGE_GAP),
-                    ) {
-                        if (tab.key == WORK_TAB) slots.workStart?.invoke()
-                        SourcesBlocks(blocks = tab.blocks, page = page, actions = actions, slots = slots, month = month)
-                        if (tab.key == WORK_TAB) slots.workEnd?.invoke()
-                        // Board 12 ends the record with how to read its lines.
-                        if (tab.blocks.any { it is ProfileBlock.RecordChart }) HowToReadLines(firstName = page.header.firstName)
-                        page.footer?.let { FooterLine(it) }
-                    }
-                }
+                PageTop(
+                    page = page,
+                    tab = tab,
+                    tabs = tabs,
+                    onSelectTab = select,
+                    slots = slots,
+                    actions = actions,
+                    onTabBarPlaced = { tabBarY = it },
+                )
+                TabBody(page = page, tab = tab, first = first, tabs = tabs, slots = slots, actions = actions, month = month)
                 Spacer(Modifier.height(40.dp))
             }
             val tabBarPassed = tabBarY >= 0 && scroll.value > tabBarY
-            if (first && tabs.size > 1 && tabBarPassed) {
-                SourcesTabBar(tabs = tabs, selected = tab?.key, onSelect = onSelectTab, modifier = Modifier.align(Alignment.TopCenter))
+            if (tabs.size > 1 && tabBarPassed) {
+                SourcesTabBar(tabs = tabs, selected = tab?.key, onSelect = select, modifier = Modifier.align(Alignment.TopCenter))
             }
         }
     }
@@ -221,8 +224,22 @@ private fun tabsWithOwnerWork(
     return listOf(page.tabs.first(), ProfilePageTab(WORK_TAB, "Work", emptyList())) + page.tabs.drop(1)
 }
 
+/** The first tab's lead blocks, split off once: the header card's key lines, the notices, the blocks over the tab bar, the rest. */
+private class FirstTabParts(
+    tab: ProfilePageTab?,
+) {
+    val keyLines = tab?.keyLines()
+
+    // Notices (things waiting for the owner that this app can't show yet) stand right under the header card.
+    val notices = tab?.blocks.orEmpty().filter { it.waitsForOwner() }
+    private val rest = tab?.blocks.orEmpty().filterNot { it.waitsForOwner() }.let { if (keyLines != null) it.drop(1) else it }
+    val leading = rest.takeWhile { it.leads() }
+    val after = rest.drop(leading.size)
+}
+
+/** What stays over every tab: the header card, the owner's tips, the notices and lead blocks, then the tab bar. */
 @Composable
-private fun FirstTab(
+private fun PageTop(
     page: ProfilePage,
     tab: ProfilePageTab?,
     tabs: List<ProfilePageTab>,
@@ -231,12 +248,7 @@ private fun FirstTab(
     actions: SourcesBlockActions,
     onTabBarPlaced: (Int) -> Unit,
 ) {
-    val keyLines = tab?.keyLines()
-    // Notices (things waiting for the owner that this app can't show yet) stand right under the header card.
-    val notices = tab?.blocks.orEmpty().filter { it.waitsForOwner() }
-    val rest = tab?.blocks.orEmpty().filterNot { it.waitsForOwner() }.let { if (keyLines != null) it.drop(1) else it }
-    val leading = rest.takeWhile { it.leads() }
-    val after = rest.drop(leading.size)
+    val parts = remember(tabs.firstOrNull()) { FirstTabParts(tabs.firstOrNull()) }
     val record = tabs.firstOrNull { it.key == "record" }
     Column(
         modifier = Modifier.fillMaxWidth().padding(start = PAGE_SIDE, end = PAGE_SIDE, top = PAGE_GAP),
@@ -244,13 +256,14 @@ private fun FirstTab(
     ) {
         HeaderCard(
             page = page,
-            keyLines = keyLines,
+            keyLines = parts.keyLines,
             onOpenRecord = record?.let { { onSelectTab(it.key) } },
             headerActions = slots.headerActions,
             actions = actions,
         )
-        SourcesBlocks(blocks = notices, page = page, actions = actions, slots = slots)
-        SourcesBlocks(blocks = leading, page = page, actions = actions, slots = slots)
+        slots.afterHeader()
+        SourcesBlocks(blocks = parts.notices, page = page, actions = actions, slots = slots)
+        SourcesBlocks(blocks = parts.leading, page = page, actions = actions, slots = slots)
     }
     if (tabs.size > 1) {
         Spacer(Modifier.height(16.dp))
@@ -261,14 +274,37 @@ private fun FirstTab(
             modifier = Modifier.onGloballyPositioned { onTabBarPlaced(it.positionInParent().y.toInt()) },
         )
     }
+}
+
+/** The picked tab's blocks (the first tab's after its lead blocks), the page's footer, then the owner's account list. */
+@Composable
+private fun TabBody(
+    page: ProfilePage,
+    tab: ProfilePageTab?,
+    first: Boolean,
+    tabs: List<ProfilePageTab>,
+    slots: SourcesFrameSlots,
+    actions: SourcesBlockActions,
+    month: RecordMonth?,
+) {
+    val parts = remember(tabs.firstOrNull()) { FirstTabParts(tabs.firstOrNull()) }
     Column(
         modifier = Modifier.fillMaxWidth().padding(start = PAGE_SIDE, end = PAGE_SIDE, top = PAGE_GAP),
         verticalArrangement = Arrangement.spacedBy(PAGE_GAP),
     ) {
-        SourcesBlocks(blocks = after, page = page, actions = actions, slots = slots)
+        if (first) {
+            SourcesBlocks(blocks = parts.after, page = page, actions = actions, slots = slots)
+        } else if (tab != null) {
+            if (tab.key == WORK_TAB) slots.workStart?.invoke()
+            SourcesBlocks(blocks = tab.blocks, page = page, actions = actions, slots = slots, month = month)
+            if (tab.key == WORK_TAB) slots.workEnd?.invoke()
+            // Board 12 ends the record with how to read its lines.
+            if (tab.blocks.any { it is ProfileBlock.RecordChart }) HowToReadLines(firstName = page.header.firstName)
+        }
         page.footer?.let { FooterLine(it) }
     }
     Spacer(Modifier.height(28.dp))
+    // After the page, whichever tab is open (the web's `afterPage`, iPhone's own-page parts).
     slots.pageEnd()
 }
 
@@ -621,49 +657,6 @@ internal fun SourcesTabBar(
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
-    }
-}
-
-/** The bar over Work and Record (board 12): Back, the person's small portrait and name, Share. */
-@Composable
-private fun CompactBar(
-    header: ProfilePageHeader,
-    onBack: () -> Unit,
-    onShare: (() -> Unit)?,
-) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth().background(
-                PantopusColors.appSurface,
-            ).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ProfileIconButton(
-            icon = PantopusIcon.ChevronLeft,
-            label = "Back",
-            onClick = onBack,
-            iconSize = 26.dp,
-            testTag = "profileSources.back",
-        )
-        Row(
-            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { heading() },
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .border(1.5.dp, PantopusColors.appText, CircleShape)
-                    .padding(1.5.dp),
-            ) {
-                ProfileAvatar(name = header.name, photoUrl = header.portraitUrl, seed = header.userId, size = 26.dp)
-            }
-            Text(text = header.name, style = SourcesType.title.copy(color = PantopusColors.appText), maxLines = 2)
-        }
-        if (onShare != null) {
-            ProfileIconButton(icon = PantopusIcon.Share, label = "Share ${header.firstName}'s page", onClick = onShare, iconSize = 20.dp)
-        } else {
-            Spacer(Modifier.size(48.dp))
-        }
     }
 }
 

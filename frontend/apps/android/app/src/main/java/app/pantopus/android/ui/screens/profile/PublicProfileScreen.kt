@@ -1306,7 +1306,10 @@ private fun ProfileFrameTopBar(
     }
 }
 
-/** Under the name: a preview's note, your Edit profile and Preview as (then your tips), or a visitor's actions. */
+/**
+ * Under the name: a preview's note, your Edit profile and Preview as (then your tips, unless [withTips] is false and
+ * they go under the header card, as the profile with sources draws them), or a visitor's actions.
+ */
 @Composable
 internal fun ProfileFrameHeaderActions(
     mode: ProfileFrameMode,
@@ -1315,21 +1318,37 @@ internal fun ProfileFrameHeaderActions(
     actions: ProfileActionsState,
     callbacks: ProfileActionCallbacks,
     hasNoPins: Boolean,
+    withTips: Boolean = true,
 ) {
     val firstName = profileFirstName(header)
     when (mode) {
         is ProfileFrameMode.Preview -> PreviewHeaderActions(audience = mode.audience, firstName = firstName)
         is ProfileFrameMode.Owner -> {
             OwnerHeaderActions(onEditProfile = callbacks.onEditProfile, onPreviewAs = mode.actions.onPreviewAs)
-            OwnerTips(
-                tips = ownerTips(content, header, mode.extras, hasNoPins),
-                // Pins come from a post's ⋯ menu: "Pin a post" opens My posts; the rest open the editor.
-                onOpen = { tip -> if (tip == OwnerTip.Pin) mode.navigation.onSeeAllPosts() else callbacks.onEditProfile() },
-                onDismiss = mode.actions.onDismissTip,
-            )
+            if (withTips) ProfileFrameOwnerTips(mode, content, header, callbacks, hasNoPins)
         }
         ProfileFrameMode.Visitor -> ProfileHeaderActions(state = actions, callbacks = callbacks, firstName = firstName)
     }
+}
+
+/** Your tips, only you see them (nothing for anyone else). [topPadding] is the gap above them. */
+@Composable
+internal fun ProfileFrameOwnerTips(
+    mode: ProfileFrameMode,
+    content: PublicProfileContent,
+    header: PublicProfileHeader,
+    callbacks: ProfileActionCallbacks,
+    hasNoPins: Boolean,
+    topPadding: androidx.compose.ui.unit.Dp = Spacing.s4,
+) {
+    if (mode !is ProfileFrameMode.Owner) return
+    OwnerTips(
+        tips = ownerTips(content, header, mode.extras, hasNoPins),
+        // Pins come from a post's ⋯ menu: "Pin a post" opens My posts; the rest open the editor.
+        onOpen = { tip -> if (tip == OwnerTip.Pin) mode.navigation.onSeeAllPosts() else callbacks.onEditProfile() },
+        onDismiss = mode.actions.onDismissTip,
+        topPadding = topPadding,
+    )
 }
 
 /** Your own Posts tab: your latest two, then "See all N posts" (My posts). */

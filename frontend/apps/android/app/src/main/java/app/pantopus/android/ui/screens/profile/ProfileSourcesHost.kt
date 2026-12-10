@@ -334,6 +334,8 @@ internal fun ProfileSourcesPage(
                         actions = actions,
                         callbacks = callbacks,
                         hasNoPins = pinned?.isEmpty() == true,
+                        // The web's SourcesProfile draws the owner's tips under the header card, not in it.
+                        withTips = false,
                     )
                     shakeHands?.let { action ->
                         ProfileActionButton(
@@ -357,6 +359,16 @@ internal fun ProfileSourcesPage(
                         )
                     }
                 }
+            },
+            afterHeader = {
+                ProfileFrameOwnerTips(
+                    mode = mode,
+                    content = content,
+                    header = owner?.extras?.let { ownerHeader(content.header, it) } ?: content.header,
+                    callbacks = callbacks,
+                    hasNoPins = pinned?.isEmpty() == true,
+                    topPadding = 0.dp,
+                )
             },
             pinnedPosts = {
                 PinnedRow(
