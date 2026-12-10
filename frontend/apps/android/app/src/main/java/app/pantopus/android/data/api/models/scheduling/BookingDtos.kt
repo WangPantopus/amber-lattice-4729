@@ -101,6 +101,8 @@ data class BookingDetailResponse(
     @Json(name = "where_text") val whereText: String? = null,
     /** What cancelling it does, for the business ("Priya gets $60.00 back."). */
     @Json(name = "cancel_text") val cancelText: String? = null,
+    /** A cancelled or declined business booking that took a payment: what came of it, read only (Stripe isn't asked). */
+    @Json(name = "cancellation_payment") val cancellationPayment: CancellationPaymentDto? = null,
 )
 
 /** Minimal signed-in participant capability; no owner or invitee details. */

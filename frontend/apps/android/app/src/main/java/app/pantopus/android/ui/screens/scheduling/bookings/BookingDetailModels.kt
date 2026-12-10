@@ -86,6 +86,8 @@ data class BookingDetailData(
     val collectText: String? = null,
     /** Asked first, as the web does: "Priya Shah gets a bill to pay by card." */
     val collectAsk: String? = null,
+    /** A cancelled one's refund, in the server's words for the business (decision 10, Dec 8). */
+    val refund: RefundShown? = null,
     /** Set instead while the guest, who has no account, can be sent a payment link. */
     val payLink: BookingPayLink? = null,
 ) {
@@ -221,8 +223,22 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         cancelText = cancelText?.takeIf { it.isNotBlank() },
         collectText = collectText(),
         collectAsk = collectAsk(),
+        refund = refundShown(),
         payLink = payLinkPrefill(),
     )
+}
+
+/** What came of a cancelled business booking's payment, as the business reads it; Try again while it's still owed. */
+data class RefundShown(
+    val text: String,
+    val canRetry: Boolean,
+    val supportUrl: String?,
+)
+
+private fun BookingDetailResponse.refundShown(): RefundShown? {
+    val money = cancellationPayment ?: return null
+    val text = money.businessMessage?.takeIf { it.isNotBlank() } ?: return null
+    return RefundShown(text = text, canRetry = money.canRetry == true, supportUrl = money.supportUrl?.takeIf { it.isNotBlank() })
 }
 
 /** Whether this person may do it: as the server says for a business's booking, and anyone who runs it for the others. */

@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,8 +67,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.SupportLinkedText
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.businesses.money.BookingPayLink
@@ -257,8 +260,16 @@ fun BookingDetailScreen(
                         )
                     is BookingDetailUiState.Loaded -> {
                         val collecting by viewModel.collecting.collectAsStateWithLifecycle()
+                        val retrying by viewModel.retryingRefund.collectAsStateWithLifecycle()
                         DetailContent(s.data, rsvp, viewModel::respond, viewModel::messageCustomer) {
-                            BookingMoneyCard(s.data, collecting, onCollect = { askCollect = true }, onPayLink = { payLink = it })
+                            BookingMoneyCard(
+                                s.data,
+                                collecting,
+                                onCollect = { askCollect = true },
+                                onPayLink = { payLink = it },
+                                retrying = retrying,
+                                onRetryRefund = viewModel::retryRefund,
+                            )
                         }
                     }
                 }
@@ -365,6 +376,7 @@ fun BookingDetailScreen(
             onToggleRestoreCredit = cancelViewModel::toggleRestoreCredit,
             onConfirm = cancelViewModel::confirm,
             onDone = cancelViewModel::done,
+            onRetryRefund = cancelViewModel::retryRefund,
         )
     }
 }
@@ -723,11 +735,32 @@ private fun BookingMoneyCard(
     collecting: Boolean,
     onCollect: () -> Unit,
     onPayLink: (BookingPayLink) -> Unit,
+    retrying: Boolean = false,
+    onRetryRefund: () -> Unit = {},
 ) {
-    if (data.moneyText == null && data.collectText == null && data.payLink == null) return
+    if (listOfNotNull(data.moneyText, data.collectText, data.payLink, data.refund).isEmpty()) return
     DetailCard {
         CardOverline(icon = PantopusIcon.ReceiptText, text = "Payment", accent = data.pillar.accent)
         data.moneyText?.let { Text(text = it, fontSize = 14.sp, color = PantopusColors.appText) }
+        data.refund?.let { refund ->
+            if (data.moneyText != null) Spacer(Modifier.height(Spacing.s2))
+            SupportLinkedText(
+                text = refund.text,
+                supportUrl = refund.supportUrl,
+                style = TextStyle(fontSize = 14.sp),
+                color = PantopusColors.appText,
+                modifier = Modifier.testTag("bookingDetail.refund"),
+            )
+            if (refund.canRetry) {
+                Spacer(Modifier.height(Spacing.s3))
+                GhostButton(
+                    title = "Try again",
+                    onClick = onRetryRefund,
+                    isLoading = retrying,
+                    modifier = Modifier.testTag("bookingDetail.retryRefund"),
+                )
+            }
+        }
         data.collectText?.let {
             Spacer(Modifier.height(Spacing.s3))
             PrimaryButton(title = it, onClick = onCollect, isLoading = collecting, modifier = Modifier.testTag("bookingDetail.collect"))
