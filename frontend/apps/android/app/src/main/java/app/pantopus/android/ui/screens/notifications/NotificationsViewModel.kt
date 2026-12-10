@@ -22,6 +22,7 @@ import app.pantopus.android.data.api.models.notifications.NotificationsListRespo
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
+import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.notifications.NotificationsRepository
 import app.pantopus.android.data.store.StoreKind
 import app.pantopus.android.data.store.asResult
@@ -250,6 +251,7 @@ class NotificationsViewModel
         // Targeted tests may omit navigation arguments; Hilt supplies the real handle.
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
         sessions: HomeClaimSessionScopeFactory,
+        private val quotes: BusinessQuotesRepository? = null,
     ) : ViewModel() {
         private val taskScope = sessions.create(viewModelScope)
         private val pageSize = 20
@@ -330,6 +332,9 @@ class NotificationsViewModel
         fun consumeToast() {
             _toast.value = null
         }
+
+        /** A job's "Cancel job & get refund" and support's mail link, on the notices that carry them (Wave C follow-up 1). */
+        val quoteJobs = NotificationQuoteJobs(quotes, viewModelScope, onChanged = { applyState() }, onToast = { _toast.value = it })
 
         private val _tabs =
             MutableStateFlow(
@@ -870,6 +875,7 @@ class NotificationsViewModel
             }
             val now = Instant.now()
             val timeZone = ZoneId.systemDefault()
+            val byId = rows.associateBy { it.id }
             val sections =
                 makeSections(
                     rows,
@@ -893,7 +899,7 @@ class NotificationsViewModel
                                         destructiveAction = null,
                                     )
                                 } else {
-                                    row
+                                    row.copy(footer = byId[row.id]?.let(quoteJobs::footer))
                                 }
                             },
                     )

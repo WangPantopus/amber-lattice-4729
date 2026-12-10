@@ -128,6 +128,7 @@ fun ManageBookingScreen(
                         onBookAgain = { s.data.pageSlug?.let(onBookAgain) },
                         onPay = rememberOpenBill(onNavigate),
                         finishPaying = { FinishPaying(manageToken, payNowText = it, onChanged = viewModel::refresh) },
+                        quoteJob = { job -> QuoteJobBlock(job, viewModel.jobCancel) },
                     )
             }
         }
@@ -192,6 +193,8 @@ fun ManageBookingContent(
     onPay: (bill: String) -> Unit = {},
     /** The button that pays for a booking left unpaid. */
     finishPaying: @Composable (payNowText: String) -> Unit = {},
+    /** A dropped quote visit's job: its line, and Cancel job while it's there. */
+    quoteJob: @Composable (ManageQuoteJob) -> Unit = {},
 ) {
     val pillar = pillarForOwner(data.ownerType)
     val dimmed = data.status == ManageStatus.Past || data.status == ManageStatus.Cancelled
@@ -203,6 +206,7 @@ fun ManageBookingContent(
         ManageSummaryCard(data = data, pillar = pillar, dimmed = dimmed, struck = data.status == ManageStatus.Cancelled)
 
         data.moneyText?.let { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.appText) }
+        if (data.closed) Text(text = "This booking is closed.", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
         data.payNowText?.let { finishPaying(it) }
         data.bill?.let { bill ->
             PrimaryButton(
@@ -222,6 +226,7 @@ fun ManageBookingContent(
                     onBookAgain = onBookAgain,
                 )
                 data.cancelReason?.let { Text(text = "Reason: $it", style = PantopusTextStyle.small, color = PantopusColors.appText) }
+                data.quoteJob?.let { quoteJob(it) }
             }
             ManageStatus.Past ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
