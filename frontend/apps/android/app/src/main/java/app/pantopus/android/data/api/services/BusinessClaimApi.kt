@@ -47,6 +47,16 @@ interface BusinessClaimApi {
         @Query("business_id") businessId: String? = null,
     ): BusinessFindResponse
 
+    /**
+     * `GET /api/businesses/find?candidate=cat:<pantopus_id>` (the business map's CONTRACT 8): Find's own answer holding
+     * exactly that candidate, or none. Opens "Is this you?" from a listing's card.
+     */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/find")
+    suspend fun findCandidate(
+        @Query("candidate") candidate: String,
+    ): BusinessFindResponse
+
     /** `POST /api/businesses/enrich-preview`: the record, listing and website facts for a picked result. */
     @POST("api/businesses/enrich-preview")
     suspend fun enrichPreview(

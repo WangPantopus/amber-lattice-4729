@@ -86,6 +86,9 @@ enum class NavigationDrawerDestination {
     BeaconUpdates,
     Search,
     DiscoverNeighbors,
+
+    /** The business map (founder, 2026-12-09): shown only while the server switch `business_map` is on for the person. */
+    DiscoverBusinesses,
     MyBeacon,
     MyListings,
     MyPulse,
@@ -364,6 +367,7 @@ private fun item(
 fun NavigationDrawerContext.sections(
     toPayCount: Int = 0,
     access: NavigationDrawerAccess? = null,
+    businessMap: Boolean = false,
 ): List<NavigationDrawerSection> =
     when (this) {
         is NavigationDrawerContext.Personal -> personalSections
@@ -374,6 +378,8 @@ fun NavigationDrawerContext.sections(
         // this Home or Business; a section left without rows goes too.
         section.items
             .filter { it.destination.isAvailableAtLaunch && it.destination.isAllowedBy(access) }
+            // The business map's row follows its server switch, whatever the build key `business_directory` says.
+            .filter { it.destination != NavigationDrawerDestination.DiscoverBusinesses || businessMap }
             .map { if (it.destination == NavigationDrawerDestination.ToPay) it.copy(count = toPayCount.coerceAtLeast(0)) else it }
             .takeIf { it.isNotEmpty() }
             ?.let { items -> section.copy(items = items) }
@@ -410,6 +416,7 @@ private val personalSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.Rss, "Beacon Updates", NavigationDrawerDestination.BeaconUpdates),
                     item(PantopusIcon.Search, "Search", NavigationDrawerDestination.Search),
+                    item(PantopusIcon.Store, "Discover businesses", NavigationDrawerDestination.DiscoverBusinesses),
                     item(PantopusIcon.Compass, "Discover people", NavigationDrawerDestination.DiscoverNeighbors),
                 ),
         ),
@@ -565,6 +572,8 @@ fun NavigationDrawer(
     toPayCount: Int = 0,
     /** What the person may open in the Home or Business the menu is on (null until read). */
     access: NavigationDrawerAccess? = null,
+    /** The server switch `business_map` is on for the person: the Discover businesses row shows. */
+    businessMap: Boolean = false,
 ) {
     Column(
         modifier =
@@ -590,7 +599,7 @@ fun NavigationDrawer(
                     Spacer(Modifier.height(Spacing.s1))
                     personalLeadingRow()
                 }
-                context.sections(toPayCount, access).forEach { section ->
+                context.sections(toPayCount, access, businessMap).forEach { section ->
                     DrawerSection(section = section, onSelect = onSelect)
                 }
                 if (context.showsBackToHub()) {

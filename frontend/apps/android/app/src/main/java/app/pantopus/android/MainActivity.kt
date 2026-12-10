@@ -26,6 +26,7 @@ import app.pantopus.android.data.analytics.PilotEvents
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.data.auth.TokenStorage
+import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.chats.ActiveChatThread
 import app.pantopus.android.data.chats.ChatOutbox
 import app.pantopus.android.data.guidance.GuidanceRepository
@@ -118,6 +119,9 @@ class MainActivity : FragmentActivity() {
     /** "Pulse, reinvented"'s one server switch (founder, 2026-11-26): read at sign-in and on every foreground. */
     @Inject lateinit var pulseReinvented: PulseReinventedFeature
 
+    /** The business map's server switch (founder, 2026-12-09): read at sign-in and on every foreground. */
+    @Inject lateinit var businessMap: BusinessMapFeature
+
     /** "Pulse, reinvented"'s postcard widget (CONTRACT 8j): follows the switch above; reads nothing unless one is placed. */
     @Inject lateinit var postcardWidget: PostcardWidgetSync
 
@@ -154,6 +158,7 @@ class MainActivity : FragmentActivity() {
         plansFeature.start()
         momentsFeature.start()
         pulseReinvented.start()
+        businessMap.start()
         postcardWidget.start()
         guidance.start()
         observeAppLockPrivacyHold()
@@ -237,6 +242,7 @@ class MainActivity : FragmentActivity() {
         plansFeature.foregrounded()
         momentsFeature.foregrounded()
         pulseReinvented.foregrounded()
+        businessMap.foregrounded()
         postcardWidget.foregrounded()
         guidance.foregrounded()
         launchPushTokenSync()
