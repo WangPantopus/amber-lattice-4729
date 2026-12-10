@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { geo, moments, penNames, posts as postsApi, upload } from '@pantopus/api';
 import { post } from '@pantopus/api/client';
-import type { Audience, Background, Hours, Location, NewMoment, Preview } from '@pantopus/api/endpoints/moments';
+import type { Audience, Background, Hours, Location, Moment, NewMoment, Preview } from '@pantopus/api/endpoints/moments';
 import type { FeedComposerDraft } from '@/lib/feedComposerEvents';
 import type { MomentChatDraft } from '@pantopus/types';
 import {
@@ -243,6 +243,7 @@ export default function Studio({
   eyesOnFor = null,
   pinboardOf = null,
   onPost,
+  onAsBusiness,
   startWith = null,
 }: {
   account: string;
@@ -253,12 +254,17 @@ export default function Studio({
    */
   onPost?(draft: FeedComposerDraft): void;
   /**
+   * The person chose a business of theirs: a Business Moment is pinned at its storefront and has none of the Studio's own
+   * parts, so what is being made here (its pictures and words) goes to the composer that makes one.
+   */
+  onAsBusiness?(businessId: string, words: MomentChatDraft, files: File[]): void;
+  /**
    * Came here from that composer ("Moment · 24h"): the pictures and words it held, and who it was for. A place picked
    * there stays behind: a Moment is placed where it was taken, by the Studio's own place rules.
    */
   startWith?: FeedComposerDraft | null;
   onClose(): void;
-  onDone(msg: string): void;
+  onDone(msg: string, posted?: Pick<Moment, 'id' | 'state' | 'latitude' | 'longitude' | 'no_location'> | null): void;
   /** The server said the switch is off for this person (CONTRACT §1): today's composer takes over with these words. */
   onSwitchedOff?(words: MomentChatDraft): void;
   /** Adding a frame to a Retake (CONTRACT 8e): its first picture shows as a ghost to line up with. */
@@ -622,6 +628,15 @@ export default function Studio({
     staleTime: 60000,
   });
   const p = preview.data;
+  // The verified storefronts this person may post for (none for most people).
+  const businessOptions = useQuery({
+    queryKey: ['moments', 'business-options', account],
+    queryFn: () => moments.businessOptions(),
+    enabled: !!onAsBusiness,
+    staleTime: 60000,
+    retry: false,
+  });
+  const businesses = onAsBusiness && businessOptions.data?.enabled ? businessOptions.data.businesses : [];
   // "The switch is off for you": back to today's composer with the words (the card's, or the caption).
   const handedBack = useRef(false);
   const handBack = () => {
@@ -1316,7 +1331,15 @@ export default function Studio({
       setBoardPrompt('');
       setBusy('');
       setError(said + (step ? ` Review step ${step.index + 1}.` : ' Review the next item.'));
-    } else onDone(said);
+    } else {
+      const reversed = [...result].reverse();
+      const picked =
+        reversed.find((m) => m.state === 'checking' && !m.no_location) ??
+        reversed.find((m) => m.state === 'live' && !m.no_location) ??
+        result[result.length - 1] ??
+        null;
+      onDone(said, picked);
+    }
   }
   /**
    * The picture as it goes up, as the author composed it on the first screen (PHASE-5 A, CONTRACT 10c). A photo left as
@@ -1566,6 +1589,7 @@ export default function Studio({
     setBusy('Preparing…');
     setError('');
     let posted = false;
+    let postedTarget: Pick<Moment, 'id' | 'state' | 'latitude' | 'longitude' | 'no_location'> | null = null;
     try {
       if (!postUpId.current && eyesOnOffered && eyesOn && !eyesOnPlaced) throw new Error('Pick the place you’re asking about.');
       let photo: File | null = null;
@@ -1663,6 +1687,8 @@ export default function Studio({
       };
       // Up already, with only its photo to add: the post isn't asked for again, the photo goes to it.
       let id = postUpId.current;
+      let postedLat: number | null = typeof body.latitude === 'number' ? body.latitude : null;
+      let postedLng: number | null = typeof body.longitude === 'number' ? body.longitude : null;
       if (!id) {
         setBusy('Posting…');
         const res = await postsApi.createPost(await withFreshFix(body));
@@ -1671,6 +1697,11 @@ export default function Studio({
         const made = res.post?.id;
         if (typeof made !== 'string' || !made.trim()) throw new Error('Post could not be confirmed. Try again.');
         id = made;
+        const created = res.post as (typeof res.post & { effective_latitude?: number | null; effective_longitude?: number | null }) | undefined;
+        if (typeof created?.effective_latitude === 'number') postedLat = created.effective_latitude;
+        else if (typeof res.post?.latitude === 'number') postedLat = res.post.latitude;
+        if (typeof created?.effective_longitude === 'number') postedLng = created.effective_longitude;
+        else if (typeof res.post?.longitude === 'number') postedLng = res.post.longitude;
       }
       if (photo) {
         setBusy('Adding the photo…');
@@ -1692,6 +1723,7 @@ export default function Studio({
       void client.invalidateQueries({ queryKey: ['posts', 'mine'], refetchType: 'none' });
       void client.invalidateQueries({ queryKey: ['feed'], refetchType: 'none' });
       void client.invalidateQueries({ queryKey: ['reinvented'] });
+      postedTarget = { id, state: 'live', latitude: postedLat, longitude: postedLng, no_location: Boolean(noPlace) };
     } catch (e) {
       if (isSwitchedOff(e)) {
         postRequest.current = null;
@@ -1703,7 +1735,7 @@ export default function Studio({
       submitting.current = false;
       handle.current = null;
     }
-    if (posted) onDone(`${kindName(postType)} posted to Pulse.`);
+    if (posted) onDone(`${kindName(postType)} posted to Pulse.`, postedTarget);
   }
   // "Write it with AI" (today's composer card, in the Studio; StudioWriteWithAI.tsx): the caption, a text card's words,
   // or a post's words and details. The place it may name is never a street address: the venue picked, where it was
@@ -2076,6 +2108,25 @@ export default function Studio({
                 Made-up name
               </Chip>
             )}
+            {!postKind &&
+              businesses.map((business) => (
+                <Chip
+                  key={business.id}
+                  on={false}
+                  disabled={!!busy}
+                  onClick={() =>
+                    onAsBusiness?.(
+                      business.id,
+                      mode === 'text'
+                        ? { kind: 'text', text, background: bg, hours, audience }
+                        : { kind: 'photo', caption: caption.trim() || null, hours, audience },
+                      mode === 'media' ? files : [],
+                    )
+                  }
+                >
+                  As {business.name}
+                </Chip>
+              ))}
           </div>
         </div>
         {postKind && (

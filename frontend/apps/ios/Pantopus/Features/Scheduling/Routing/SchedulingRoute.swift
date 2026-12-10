@@ -145,3 +145,16 @@ public enum SchedulingRoute: Hashable, Sendable {
 
     case notificationPermissionPrompt(owner: SchedulingOwner) // H15 Notifications
 }
+
+extension SchedulingRoute {
+    /// A step on the way to a booking: once it is made there is nothing to go back to.
+    var isBookingStep: Bool {
+        switch self {
+        case .inviteeLanding, .inviteeSlotPicker, .inviteeNoAvailability, .inviteeIntakeForm, .inviteeReviewConfirm,
+             .inviteeSlotTaken:
+            true
+        default:
+            false
+        }
+    }
+}

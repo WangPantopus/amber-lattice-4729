@@ -6,15 +6,19 @@
 // page; this is the read surface.
 
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
+  AlertCircle,
   ChevronDown,
   CircleSlash,
   HelpCircle,
+  Mail,
   MapPin,
   MessageCircle,
   Phone,
   Receipt,
+  RotateCw,
   User,
   UserRound,
   UserX,
@@ -22,6 +26,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import clsx from "clsx";
+import { businessIam } from "@pantopus/api";
 import type { BookingDetail, EventTypeLocationMode } from "@pantopus/types";
 import {
   pillarTokens,
@@ -43,6 +48,9 @@ import {
   inviteeDisplay,
 } from "./format";
 import { isPast } from "./bookingActions";
+import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
+import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
+import { isUnsettled } from "./CancelRefundSheet";
 
 const LOCATION: Record<
   EventTypeLocationMode,
@@ -55,6 +63,9 @@ const LOCATION: Record<
   ask: { icon: HelpCircle, label: "Location to be decided" },
 };
 
+/** The number a tap dials: the first one written, without an extension or other words after it. None, and it isn't a link. */
+const dialable = (phone: string) => /\+?\(?\d[\d\s().-]*/.exec(phone)?.[0].replace(/[^\d+]/g, "") ?? null;
+
 export default function BookingDetailView({
   detail,
   pillar,
@@ -63,6 +74,9 @@ export default function BookingDetailView({
   onRespond,
   savingResponse = false,
   responseError,
+  onMessage,
+  onRetryRefund,
+  retryingRefund = false,
 }: {
   detail: BookingDetail;
   pillar: Pillar;
@@ -71,6 +85,11 @@ export default function BookingDetailView({
   onRespond?: (status: "going" | "maybe" | "declined") => void;
   savingResponse?: boolean;
   responseError?: string | null;
+  /** A business's chat with its customer; a guest is emailed instead. */
+  onMessage?: (() => void) | null;
+  /** Asks again for what a cancelled booking's customer paid to go back (the cancel, sent once more). */
+  onRetryRefund?: (() => void) | null;
+  retryingRefund?: boolean;
 }) {
   if (detail.participant) {
     const { booking, eventType, participant } = detail;
@@ -104,11 +123,20 @@ export default function BookingDetailView({
   }
   const { booking, eventType } = detail;
   const tk = pillarTokens(pillar);
+  const dial = booking.invitee_phone ? dialable(booking.invitee_phone) : null;
   const past = isPast(booking);
   const title = eventType?.name || "Booking";
-  const loc = eventType?.location_mode
-    ? LOCATION[eventType.location_mode]
-    : null;
+  const contact = clsx(
+    "flex h-9 w-9 items-center justify-center rounded-lg border border-app-border bg-app-surface transition hover:bg-app-hover",
+    tk.text,
+  );
+  const mode = eventType?.location_mode;
+  // A business's place is the server's words, or nothing.
+  const loc = detail.where_text
+    ? { icon: MapPin, label: detail.where_text }
+    : mode && !(booking.owner_type === "business" && (mode === "in_person" || mode === "ask"))
+      ? LOCATION[mode]
+      : null;
   const intakeEntries = booking.intake_answers
     ? Object.entries(booking.intake_answers)
     : [];
@@ -131,12 +159,38 @@ export default function BookingDetailView({
       {/* Status banner */}
       {booking.status === "cancelled" && (
         <Banner tone="neutral" icon={CircleSlash}>
-          Cancelled
+          {booking.cancelled_by && booking.cancelled_by === booking.invitee_user_id
+            ? `Cancelled by ${booking.invitee_name || "the customer"}`
+            : "Cancelled"}
           {booking.cancel_reason ? ` · ${booking.cancel_reason}` : ""}
         </Banner>
       )}
+      {/* What the customer paid hasn't gone back, or couldn't be checked: the server's sentence for the business, as the
+          cancel sheet said it, with Try again while the refund is still being sent. */}
+      {detail.cancellation_payment && isUnsettled(detail.cancellation_payment) && detail.cancellation_payment.business_message && (
+        <Banner
+          tone={detail.cancellation_payment.status === "needs_review" ? "error" : "warning"}
+          icon={AlertCircle}
+          action={onRetryRefund && detail.cancellation_payment.can_retry ? (
+            <button
+              type="button"
+              onClick={onRetryRefund}
+              disabled={retryingRefund}
+              data-testid="booking-refund-retry"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-current px-2 py-1 text-xs font-bold disabled:opacity-60"
+            >
+              <RotateCw className="h-3.5 w-3.5" aria-hidden />
+              {retryingRefund ? "Trying" : "Try again"}
+            </button>
+          ) : null}
+        >
+          <span data-testid="booking-refund-text">
+            <SupportLinkedText text={detail.cancellation_payment.business_message} url={detail.cancellation_payment.support_url} />
+          </span>
+        </Banner>
+      )}
       {/* Dedicated Refund card for cancelled bookings (design Frame 4) */}
-      {booking.status === "cancelled" && booking.refund_issued && (
+      {booking.status === "cancelled" && booking.refund_issued && !detail.money && (
         <SectionCard overline="Refund" icon={Receipt} accentClass="text-app-text-muted">
           <div className="flex items-center justify-between">
             <span className="text-sm text-app-text-secondary">
@@ -165,6 +219,8 @@ export default function BookingDetailView({
         </Banner>
       )}
 
+      {detail.money && <BookingMoneyLine money={detail.money} />}
+
       {/* Requester */}
       <SectionCard overline="Requester" icon={User} accentClass={tk.text}>
         <div className="flex items-center gap-3">
@@ -178,35 +234,43 @@ export default function BookingDetailView({
                 {booking.invitee_email}
               </div>
             )}
+            {booking.invitee_phone && (dial ? (
+              <a href={`tel:${dial}`} data-testid="booking-phone" className={clsx("block w-fit max-w-full truncate py-0.5 text-xs font-semibold hover:underline", tk.text)}>
+                {booking.invitee_phone}
+              </a>
+            ) : (
+              <div data-testid="booking-phone" className="truncate py-0.5 text-xs text-app-text-muted">{booking.invitee_phone}</div>
+            ))}
           </div>
-          {booking.invitee_email && (
-            <a
-              href={`mailto:${booking.invitee_email}`}
-              aria-label={`Email ${inviteeDisplay(booking.invitee_name)}`}
-              className={clsx(
-                "flex h-9 w-9 items-center justify-center rounded-lg border border-app-border bg-app-surface transition hover:bg-app-hover",
-                tk.text,
-              )}
-            >
+          {onMessage ? (
+            <button type="button" onClick={onMessage} aria-label={`Message ${inviteeDisplay(booking.invitee_name)}`} className={contact}>
               <MessageCircle className="h-4 w-4" aria-hidden />
+            </button>
+          ) : booking.invitee_email && !(booking.owner_type === "business" && booking.invitee_user_id) && (
+            <a href={`mailto:${booking.invitee_email}`} aria-label={`Email ${inviteeDisplay(booking.invitee_name)}`} className={contact}>
+              <Mail className="h-4 w-4" aria-hidden />
             </a>
           )}
         </div>
       </SectionCard>
 
-      {/* Assigned member (business/home, when assigned) */}
-      {pillar !== "personal" && booking.host_user_id && (
+      {/* Assigned member (business/home, when assigned). The booking names them itself for someone who can change it
+          (null: it's with nobody on the team); anyone else reads the team as before. */}
+      {pillar !== "personal" && booking.host_user_id && (detail.assigned_member === undefined || detail.assigned_member) && (
         <SectionCard
           overline="Assigned member"
           icon={UserRound}
           accentClass={tk.text}
         >
-          <InfoRow
-            icon={UserRound}
-            value="Team member"
-            label="Assigned"
-            accentClass={tk.text}
-          />
+          {detail.assigned_member ? (
+            <InfoRow icon={UserRound} value={detail.assigned_member.name || "Team member"} label="Assigned" accentClass={tk.text} />
+          ) : (
+            <AssignedMember
+              businessId={booking.owner_type === "business" ? booking.owner_id : null}
+              userId={booking.host_user_id}
+              accentClass={tk.text}
+            />
+          )}
         </SectionCard>
       )}
 
@@ -240,6 +304,34 @@ export default function BookingDetailView({
   );
 }
 
+/** Who does it, from the business's own team list; someone whose role can't read that sees "Team member". */
+function AssignedMember({
+  businessId,
+  userId,
+  accentClass,
+}: {
+  businessId: string | null;
+  userId: string;
+  accentClass: string;
+}) {
+  const members = useQuery({
+    queryKey: ["business-members", businessId],
+    queryFn: async () => (await businessIam.getTeamMembers(businessId!)).members,
+    enabled: businessId !== null,
+    staleTime: 60_000,
+    retry: false,
+  }).data;
+  const user = members?.find((m) => m.user?.id === userId)?.user;
+  return (
+    <InfoRow
+      icon={UserRound}
+      value={user?.name || user?.username || "Team member"}
+      label="Assigned"
+      accentClass={accentClass}
+    />
+  );
+}
+
 function IntakeAnswers({ entries }: { entries: Array<[string, unknown]> }) {
   const [open, setOpen] = useState(false);
   return (
@@ -255,7 +347,7 @@ function IntakeAnswers({ entries }: { entries: Array<[string, unknown]> }) {
         </span>
         <span className="flex-1 text-left">
           <span className="block text-sm font-semibold text-app-text">
-            Intake answers
+            Their answers
           </span>
           <span className="block text-xs text-app-text-muted">
             {entries.length} {entries.length === 1 ? "answer" : "answers"}
@@ -309,7 +401,9 @@ function buildTimeline(
   ];
 
   if (booking.status === "pending") {
-    steps.push({ label: "Awaiting approval", done: false });
+    // One that needs no yes is waiting for its customer to pay.
+    const unpaid = detail.actions?.cancel || booking.policy_snapshot?.requires_approval === false;
+    steps.push({ label: unpaid ? "Waiting to be paid for" : "Awaiting approval", done: false });
   } else if (booking.status === "declined") {
     steps.push({ label: "Declined", done: true, tone: "error" });
     return steps;

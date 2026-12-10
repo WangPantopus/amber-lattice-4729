@@ -37,7 +37,8 @@ extension PublicProfileView {
         isOwner: Bool,
         preview: ProfileAudience?
     ) -> some View {
-        let leading: ProfileTopBar.Leading? = preview != nil ? nil : (isOwner && onClose != nil ? .close : .back)
+        let ownLeading: ProfileTopBar.Leading = opensMenu ? .menu : onClose != nil ? .close : .back
+        let leading: ProfileTopBar.Leading? = preview != nil ? nil : (isOwner ? ownLeading : .back)
         let back: @MainActor () -> Void = isOwner ? (onClose ?? onBack) : onBack
         let share: (@MainActor () -> Void)? = preview != nil ? nil : (isOwner ? openOwnShare : shareTheirProfile)
         let more: (@MainActor () -> Void)? = isOwner || preview != nil ? nil : openOverflow

@@ -43,6 +43,18 @@ final class ReinventedSearchedPlace {
     /// The part of the map the list follows, at its last rest with the map in view (whatever the reach): a place picked
     /// is flown into it, not under the sheet.
     @ObservationIgnored var lastOpen: ReinventedMapBox?
+    /// The same with the sheet at half, whatever its rest: where a sheet stepped down from full leaves the map open.
+    @ObservationIgnored var halfOpen: ReinventedMapBox?
+    /// The part of the map the list followed at its last rest with the map in view, while the person's own place was not
+    /// in it (founder, 2026-12-04): at full height the list keeps listing it, under "Back to where I am". Nil at their place.
+    private(set) var away: ReinventedMapBox?
+
+    /// Where the person is, as the map opens on it: the phone's last fix, else the Home this phone already holds.
+    static var ownPlace: CLLocationCoordinate2D? {
+        if let here = DeviceLocationProvider.shared.lastKnown() { return here }
+        let home = HomesStoreReads.peekMyHomes()?.value.homes.lazy.compactMap(\.location).first
+        return home.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+    }
 
     func set(_ label: String, at coordinate: CLLocationCoordinate2D) {
         place = Place(label: label, latitude: coordinate.latitude, longitude: coordinate.longitude)
@@ -59,12 +71,16 @@ final class ReinventedSearchedPlace {
     /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
     func signedOut() {
         clear()
+        away = nil
     }
 
-    /// The map came to rest with `open` showing (the part the list follows): its box is kept for full height, and a
-    /// place out of view goes (the person panned away from it).
-    func rested(open: ReinventedMapBox?) {
-        guard let place, let open else { return }
+    /// The map came to rest with `open` showing and the list following `shown` (`open` grown to its pins): a searched
+    /// place's box is kept for full height, and a place out of view goes (the person panned away from it). Away from
+    /// the person's own place, what the list follows is kept for full height too.
+    func rested(open: ReinventedMapBox, shown: ReinventedMapBox) {
+        let next = Self.ownPlace.map(shown.holds) == false ? shown : nil
+        if next != away { away = next }
+        guard let place else { return }
         let inView = place.latitude >= open.south && place.latitude <= open.north
             && place.longitude >= open.west && place.longitude <= open.east
         if inView {
@@ -92,9 +108,7 @@ extension ReinventedMapModel {
                 + (region.center.longitude - (open.west + open.east) / 2) * span.longitudeDelta / max(region.span.longitudeDelta, 1e-6)
             centre = CLLocationCoordinate2D(latitude: min(max(latitude, -85), 85), longitude: longitude)
         }
-        withAnimation(.easeInOut(duration: 0.6)) {
-            position = .region(MKCoordinateRegion(center: centre, span: span))
-        }
+        fly(MKCoordinateRegion(center: centre, span: span))
     }
 }
 
@@ -324,6 +338,39 @@ extension ReinventedPulseView {
         ReinventedSearchedPlace.shared.clear()
         if !wide, height == .full { setHeight(.half) }
         map.goToPhone()
+    }
+
+    /// The area the list follows: the part of the map not under the top line or the sheet, while the sheet rests at peek
+    /// or half; in My Atlas or away from Around me, nil: the reach's whole list.
+    func follow(in geo: GeometryProxy, sideBySide: Bool) {
+        let searched = ReinventedSearchedPlace.shared
+        let open = openArea(in: geo, sideBySide: sideBySide)
+        if let open { searched.lastOpen = open }
+        searched.halfOpen = openArea(in: geo, sideBySide: sideBySide, rest: .half)
+        guard !inAtlas, model.reach == "around", map.shownRegion != nil else {
+            model.follow(nil)
+            return
+        }
+        // At full the map is covered: the list keeps the part of the map it last followed, while a place is searched
+        // (2026-11-29) or the map was left away from the person's own place (2026-12-04). At their own place, the
+        // reach's whole list.
+        guard let open else { return model.follow(searched.place == nil ? searched.away : searched.box) }
+        // Every pin whose picture shows is in the list, its spot under the sheet's edge too.
+        let shown = openArea(in: geo, sideBySide: sideBySide, pins: true) ?? open
+        model.follow(shown)
+        searched.rested(open: open, shown: shown)
+    }
+
+    /// "Back to where I am", at the top of a full list that kept another part of the map (2026-12-04); nil anywhere
+    /// else. The sheet steps down to half and the map flies back to the person's own place, as Pulse opened.
+    var backToOwnPlace: (() -> Void)? {
+        let searched = ReinventedSearchedPlace.shared
+        guard !wide, height == .full, searched.place == nil, searched.away != nil else { return nil }
+        return {
+            guard let own = ReinventedSearchedPlace.ownPlace else { return }
+            setHeight(.half)
+            map.flyTown(to: own, into: searched.lastOpen)
+        }
     }
 
     /// A pin's first tap with the sheet at its peek: the sheet rises to half, which leaves the list a smaller part of the

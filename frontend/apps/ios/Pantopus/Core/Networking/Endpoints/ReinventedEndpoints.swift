@@ -64,7 +64,10 @@ public enum ReinventedEndpoints {
             "west": String(format: "%.5f", west),
             "north": String(format: "%.5f", north),
             "east": String(format: "%.5f", east),
-            "time": time
+            "time": time,
+            // This build never frames its own pins, so it takes them far out too (the server holds them back from one
+            // that does: `backend/routes/reinvented.js`, `framesItsOwnPins`).
+            "far": "1"
         ]
         if let filters { query.merge(filters) { old, _ in old } }
         return Endpoint(method: .get, path: "/api/reinvented/map", query: query, cachePolicy: .reloadIgnoringLocalCacheData)
@@ -73,8 +76,16 @@ public enum ReinventedEndpoints {
     /// `GET /api/reinvented/nearest` (2026-11-29): where the nearest things this reader's map would show are, within 25
     /// miles of their place, else 100; read once when Around me's first view is empty, with the map's time and filters.
     /// Route `backend/routes/reinvented.js:152` (nearest).
-    static func nearest(at point: (latitude: Double, longitude: Double)?, time: String, filters: [String: String]?) -> Endpoint {
+    static func nearest(
+        at point: (latitude: Double, longitude: Double)?,
+        time: String,
+        filters: [String: String]?,
+        widenTime: Bool = true
+    ) -> Endpoint {
         var query = ["time": time]
+        if widenTime, time == "live", filters == nil {
+            query["widen_time"] = "1"
+        }
         if let point {
             query["latitude"] = String(format: "%.5f", point.latitude)
             query["longitude"] = String(format: "%.5f", point.longitude)

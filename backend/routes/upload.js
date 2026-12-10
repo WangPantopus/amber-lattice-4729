@@ -37,6 +37,8 @@ const {
   fileUploadBody,
   hashUploadedFile,
   readHeaderBytes,
+  hasDocumentSignature,
+  documentContentMatches,
 } = require('../services/diskUploadStorage');
 
 function publishGigMediaChange(req, gigId) {
@@ -97,7 +99,8 @@ const LEGACY_OFFICE_MIMES = new Set(['application/msword', 'application/vnd.ms-e
  * Fails closed on detection errors so unreadable or malformed payloads cannot
  * slip past MIME verification. Images, videos and audio always carry
  * recognizable magic bytes, so a media upload whose content isn't identified at
- * all is rejected; other types (plain text, CSV) may stay unidentified.
+ * all is rejected, and so is a PDF or Word/Excel file without its format's
+ * signature (services/diskUploadStorage); plain text may stay unidentified.
  */
 async function validateFileMime(file) {
   if (!file || (!Buffer.isBuffer(file.buffer) && !file.path)) {
@@ -126,7 +129,17 @@ async function validateFileMime(file) {
 
   if (!detected) {
     // file-type can't identify the file. Fine for plain text; a script or page
-    // claiming to be an image would otherwise be stored in the public bucket.
+    // claiming to be an image or a document would otherwise be stored in the public bucket.
+    if (hasDocumentSignature(file.mimetype)) {
+      let matches = false;
+      try {
+        matches = await documentContentMatches(file);
+      } catch (err) {
+        logger.warn('Document signature check failed — rejecting upload', { declared: file.mimetype, error: err.message });
+      }
+      if (!matches) logger.warn('Document signature missing — rejecting upload', { declared: file.mimetype });
+      return matches ? { valid: true } : { valid: false, detected: null, declared: file.mimetype };
+    }
     logger.warn(`MIME detection returned undefined — ${declaredMedia ? 'rejecting media' : 'allowing'} upload`, {
       declared: file.mimetype,
       originalname: file.originalname,
@@ -175,6 +188,16 @@ async function validateFileMime(file) {
   return { valid: false, detected: detectedMime, declared: declaredMime };
 }
 
+/** What a refused upload is told, from validateFileMime's result. */
+function mimeRefusalMessage(file, result) {
+  if (result.detected) {
+    return `File "${file.originalname}" content does not match its declared type (declared: ${result.declared}, detected: ${result.detected})`;
+  }
+  return hasDocumentSignature(result.declared)
+    ? `File "${file.originalname}" isn't a valid ${result.declared === 'application/pdf' ? 'PDF' : 'Word or Excel'} file.`
+    : `File "${file.originalname}" isn't a valid image, video or audio file.`;
+}
+
 /**
  * Middleware: validate MIME types and remove metadata for all uploaded files: location, camera and time taken from
  * photos, location and camera from videos. One that can't be cleaned is refused, never stored as it was sent; an
@@ -202,11 +225,7 @@ async function validateAndStripUploads(req, res, next) {
           declared: result.declared,
           detected: result.detected,
         });
-        return res.status(400).json({
-          error: result.detected
-            ? `File "${file.originalname}" content does not match its declared type (declared: ${result.declared}, detected: ${result.detected})`
-            : `File "${file.originalname}" isn't a valid image, video or audio file.`,
-        });
+        return res.status(400).json({ error: mimeRefusalMessage(file, result) });
       }
 
       // 2. Photos and videos lose their metadata (services/photoMetadata.js)
@@ -381,7 +400,7 @@ router.post('/profile-picture', uploadLimiter, verifyToken, upload.single('file'
     });
   } catch (err) {
     logger.error('Profile picture upload error', { error: err.message });
-    res.status(500).json({ error: err.message || 'Failed to upload profile picture' });
+    res.status(500).json({ error: 'Failed to upload profile picture' });
   }
 });
 
@@ -557,7 +576,7 @@ router.post('/persona-media/:personaId', requirePersonaEnabled, uploadLimiter, v
     });
   } catch (err) {
     logger.error('Persona media upload error', { error: err.message });
-    return res.status(500).json({ error: err.message || 'Failed to upload Beacon media' });
+    return res.status(500).json({ error: 'Failed to upload Beacon media' });
   }
 });
 
@@ -641,25 +660,33 @@ router.post('/gig-media/:gigId', uploadLimiter, verifyToken, authorizeGigMediaUp
   }
 });
 
+// What a task page shows of each file: never its storage key or who uploaded it (on a business's task, the person
+// behind the business). file_key is read only to resolve an older row's address.
+const GIG_MEDIA_COLUMNS = 'id, gig_id, file_url, file_key, file_name, file_type, mime_type, file_size, thumbnail_url, display_order, created_at';
+
 /**
  * GET /api/upload/gig-media/:gigId
- * Get all media for a gig
+ * Get all media for a gig. Answered as the task itself is (GET /api/gigs/:id): to anyone, for a task that exists.
  */
 router.get('/gig-media/:gigId', async (req, res) => {
   try {
     const { gigId } = req.params;
-    const { data, error } = await supabaseAdmin
-      .from('GigMedia')
-      .select('*')
-      .eq('gig_id', gigId)
-      .order('display_order', { ascending: true });
+    // One read: the task with its media embedded, so a task that doesn't exist answers 404 as its page does.
+    const { data: gig, error } = await supabaseAdmin
+      .from('Gig')
+      .select(`id, media:GigMedia(${GIG_MEDIA_COLUMNS})`)
+      .eq('id', gigId)
+      .order('display_order', { referencedTable: 'media', ascending: true })
+      .maybeSingle();
 
-    if (error) {
+    // An id that isn't a UUID is "not found", as on the task page; a failed read is not.
+    if (error && error.code !== '22P02') {
       return res.status(500).json({ error: 'Failed to fetch gig media' });
     }
-    const media = (data || []).map((row) => ({
+    if (!gig) return res.status(404).json({ error: 'Gig not found' });
+    const media = (gig.media || []).map(({ file_key: fileKey, ...row }) => ({
       ...row,
-      file_url: resolveStoredMediaUrl(row.file_url, row.file_key),
+      file_url: resolveStoredMediaUrl(row.file_url, fileKey),
       thumbnail_url: row.thumbnail_url
         ? resolveStoredMediaUrl(row.thumbnail_url, '')
         : null,
@@ -916,7 +943,7 @@ router.post('/chat-media/:roomId', verifyToken, chatUploadLimiter, authorizeChat
     });
   } catch (err) {
     logger.error('Chat media upload error', { error: err.message });
-    res.status(500).json({ error: err.message || 'Failed to upload chat files' });
+    res.status(500).json({ error: 'Failed to upload chat files' });
   }
 });
 
@@ -1201,7 +1228,7 @@ router.post('/comment-media/:commentId', uploadLimiter, verifyToken, authorizeCo
     });
   } catch (err) {
     logger.error('Comment media upload error', { error: err.message, commentId: req.params.commentId });
-    return res.status(500).json({ error: err.message || 'Failed to upload comment media' });
+    return res.status(500).json({ error: 'Failed to upload comment media' });
   }
 });
 
@@ -1427,7 +1454,7 @@ router.post('/post-media/:postId', uploadLimiter, verifyToken, authorizePostMedi
     });
   } catch (err) {
     logger.error('Post media upload error', { error: err.message });
-    return res.status(500).json({ error: err.message || 'Failed to upload media' });
+    return res.status(500).json({ error: 'Failed to upload media' });
   }
 });
 
@@ -1541,7 +1568,7 @@ router.post('/listing-media/:listingId', uploadLimiter, verifyToken, authorizeLi
     });
   } catch (err) {
     logger.error('Listing media upload error', { error: err.message });
-    res.status(500).json({ error: err.message || 'Failed to upload listing media' });
+    res.status(500).json({ error: 'Failed to upload listing media' });
   }
 });
 
@@ -1741,23 +1768,20 @@ router.delete('/file', verifyToken, async (req, res) => {
 
 // ============ REVIEW MEDIA UPLOAD ============
 
-/**
- * POST /api/upload/review-media/:reviewId
- * Upload photos/files to attach to a review.
- * Only the review author can upload. Max 5 files.
- */
+// On one review in all, however many uploads they came in.
+const MAX_REVIEW_FILES = 5;
+
 async function authorizeReviewMediaUpload(req, res, next) {
   try {
     const { data: review, error: reviewErr } = await supabaseAdmin
       .from('Review')
-      .select('id, reviewer_id, media_urls')
+      .select('id, reviewer_id')
       .eq('id', req.params.reviewId)
       .single();
     if (reviewErr || !review) return res.status(404).json({ error: 'Review not found' });
     if (String(review.reviewer_id) !== String(req.user.id)) {
       return res.status(403).json({ error: 'Only the review author can upload media' });
     }
-    req._uploadTarget = review;
     return next();
   } catch (err) {
     logger.error('Review media authz error', { error: err.message });
@@ -1765,7 +1789,12 @@ async function authorizeReviewMediaUpload(req, res, next) {
   }
 }
 
-router.post('/review-media/:reviewId', uploadLimiter, verifyToken, authorizeReviewMediaUpload, upload.array('files', 5), enforceFileSizeLimits, validateAndStripUploads, async (req, res) => {
+/**
+ * POST /api/upload/review-media/:reviewId
+ * Add photos/files to a review, up to five on it in all. Only its author can. Safe to send again: a file is named by
+ * its contents, so one that is already on the review (its answer was lost) isn't added twice.
+ */
+router.post('/review-media/:reviewId', uploadLimiter, verifyToken, authorizeReviewMediaUpload, upload.array('files', MAX_REVIEW_FILES), enforceFileSizeLimits, validateAndStripUploads, async (req, res) => {
   try {
     const userId = req.user.id;
     const { reviewId } = req.params;
@@ -1775,63 +1804,128 @@ router.post('/review-media/:reviewId', uploadLimiter, verifyToken, authorizeRevi
       return res.status(400).json({ error: 'No files provided' });
     }
 
-    const review = req._uploadTarget;
-
-    const uploadedUrls = [];
-
+    // The files sent, each once. Filenames can change when they are sent again; the cleaned bytes don't.
+    const sent = new Map();
     for (const file of files) {
       const category = s3.categorizeFile(file.mimetype);
       if (category !== 'image' && category !== 'document') {
         continue; // Skip unsupported types silently
       }
-
-      const { body, contentLength } = fileUploadBody(file, req._uploadAbortSignal);
-      const { url } = await s3.uploadGeneral(
-        body,
-        file.originalname,
-        userId,
-        `reviews/${reviewId}`,
-        file.mimetype,
-        { contentLength, abortSignal: req._uploadAbortSignal },
-      );
-
-      uploadedUrls.push(url);
+      const hash = crypto.createHash('sha256').update(JSON.stringify(['review-media-v1', reviewId, file.mimetype]));
+      await hashUploadedFile(file, hash);
+      sent.set(`media_${hash.digest('hex')}`, file);
     }
 
-    if (uploadedUrls.length === 0) {
+    if (sent.size === 0) {
       return res.status(400).json({ error: 'No valid files were uploaded' });
     }
 
-    // Append to existing media_urls
-    const existingUrls = review.media_urls || [];
-    const newMediaUrls = [...existingUrls, ...uploadedUrls];
+    // Saved only onto the list that was read: when another upload to this review gets in first, read it again.
+    const stored = new Map();
+    // Each request stores under names of its own (the file's name by its contents, then this mark), so what it stored
+    // is its alone: two uploads of one photo at once never share an object, and removing this request's leaves the
+    // other's where the review points. "Already on the review" is still told by the contents' name.
+    const mark = crypto.randomBytes(6).toString('hex');
+    // What this request stored and the review didn't take is removed again, so nothing public is left that no review
+    // points at. `attached` is what of it the review took: nothing unless this request's own save went through. When
+    // that isn't known (the save failed in a way that doesn't say), the review is read, and nothing is removed if it
+    // can't be.
+    const discardUnattached = async (attached) => {
+      if (stored.size === 0) return;
+      try {
+        let urls = attached;
+        if (!urls) {
+          const { data: now, error: nowErr } = await supabaseAdmin.from('Review').select('media_urls').eq('id', reviewId).maybeSingle();
+          if (nowErr) return;
+          urls = now?.media_urls || [];
+        }
+        for (const { key, url } of stored.values()) {
+          if (!urls.includes(url)) await s3.deleteFromS3(key);
+        }
+      } catch (cleanupErr) {
+        logger.warn('Review media cleanup error', { reviewId, error: cleanupErr.message });
+      }
+    };
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const { data: review, error: readErr } = await supabaseAdmin
+        .from('Review').select('media_urls, updated_at').eq('id', reviewId).maybeSingle();
+      if (readErr) {
+        await discardUnattached([]);
+        throw readErr;
+      }
+      if (!review) {
+        await discardUnattached([]);
+        return res.status(404).json({ error: 'Review not found' });
+      }
 
-    const { error: updateErr } = await supabaseAdmin
-      .from('Review')
-      .update({
+      const existingUrls = review.media_urls || [];
+      const added = [...sent].filter(([name]) => !existingUrls.some((url) => url.includes(`/${name}`)));
+      if (added.length === 0) {
+        // Another upload of the same files got in first: this one's copies are not needed.
+        await discardUnattached([]);
+        return res.json({ message: 'Files already attached', media_urls: existingUrls });
+      }
+      if (existingUrls.length + added.length > MAX_REVIEW_FILES) {
+        await discardUnattached([]);
+        return res.status(400).json({
+          error: `A review can have up to ${MAX_REVIEW_FILES} photos or files. This one has ${existingUrls.length}.`,
+          code: 'TOO_MANY_REVIEW_FILES',
+        });
+      }
+
+      for (const [name, file] of added) {
+        if (stored.has(name)) continue;
+        const extension = path.extname(file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, '');
+        const { body, contentLength } = fileUploadBody(file, req._uploadAbortSignal);
+        let put;
+        try {
+          put = await s3.uploadToS3(body, `reviews/${reviewId}/${name}_${mark}${extension}`, file.mimetype, undefined, {
+            contentLength,
+            abortSignal: req._uploadAbortSignal,
+          });
+        } catch (storeErr) {
+          await discardUnattached([]);
+          throw storeErr;
+        }
+        stored.set(name, put);
+      }
+
+      const newMediaUrls = [...existingUrls, ...added.map(([name]) => stored.get(name).url)];
+      const { data: saved, error: updateErr } = await supabaseAdmin
+        .from('Review')
+        .update({
+          media_urls: newMediaUrls,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', reviewId)
+        .eq('updated_at', review.updated_at)
+        .select('id');
+
+      if (updateErr) {
+        logger.error('Review media update error', { error: updateErr.message, reviewId });
+        await discardUnattached();
+        return res.status(500).json({ error: 'Failed to update review with media' });
+      }
+      if (saved.length === 0) continue;
+      // Copies stored on an earlier pass for files another upload has since put on the review.
+      await discardUnattached(newMediaUrls);
+
+      logger.info('Review media uploaded', {
+        reviewId,
+        userId,
+        count: added.length,
+      });
+
+      return res.json({
+        message: `${added.length} file(s) uploaded successfully`,
         media_urls: newMediaUrls,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', reviewId);
-
-    if (updateErr) {
-      logger.error('Review media update error', { error: updateErr.message, reviewId });
-      return res.status(500).json({ error: 'Failed to update review with media' });
+      });
     }
-
-    logger.info('Review media uploaded', {
-      reviewId,
-      userId,
-      count: uploadedUrls.length,
-    });
-
-    return res.json({
-      message: `${uploadedUrls.length} file(s) uploaded successfully`,
-      media_urls: newMediaUrls,
-    });
+    await discardUnattached([]);
+    return res.status(503).json({ error: "We couldn't add these right now. Please try again." });
   } catch (err) {
     logger.error('Review media upload error', { error: err.message });
-    res.status(500).json({ error: err.message || 'Failed to upload review media' });
+    res.status(500).json({ error: 'Failed to upload review media' });
   }
 });
 
@@ -1980,7 +2074,7 @@ router.post('/business-media/:businessId', uploadLimiter, verifyToken, authorize
     });
   } catch (err) {
     logger.error('Business media upload error', { error: err.message });
-    res.status(500).json({ error: err.message || 'Failed to upload business media' });
+    res.status(500).json({ error: 'Failed to upload business media' });
   }
 });
 
@@ -2055,7 +2149,7 @@ router.post('/ai-media', uploadLimiter, verifyToken, upload.array('files', 5), e
     });
   } catch (err) {
     logger.error('AI media upload error', { error: err.message });
-    return res.status(500).json({ error: err.message || 'Failed to upload images' });
+    return res.status(500).json({ error: 'Failed to upload images' });
   }
 });
 
@@ -2211,7 +2305,7 @@ router.post(
       });
     } catch (err) {
       logger.error('Live photo upload error', { error: err.message, userId: req.user?.id });
-      res.status(500).json({ error: err.message || 'Failed to upload Live Photo' });
+      res.status(500).json({ error: 'Failed to upload Live Photo' });
     }
   }
 );
@@ -2222,3 +2316,4 @@ module.exports = router;
 // for every multipart upload so the same code path runs in production.
 module.exports.stripImageMetadata = cleanUploadedPhoto;
 module.exports.validateFileMime = validateFileMime;
+module.exports.mimeRefusalMessage = mimeRefusalMessage;

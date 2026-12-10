@@ -67,6 +67,8 @@ data class ReinventedNearestResponse(
     val box: ReinventedNearestBoxDto? = null,
     val miles: Int? = null,
     val within: Int? = null,
+    /** Set when the server widened time (`week` or `all`) from a quiet Live view before flying farther away. */
+    val time: String? = null,
 )
 
 /** The box of [ReinventedNearestResponse], in degrees. */
@@ -125,6 +127,7 @@ data class ReinventedMarkDto(
     val latitude: Double,
     val longitude: Double,
     @Json(name = "heads_up") val headsUp: Boolean = false,
+    val area: Boolean = false,
     val post: FeedPost,
 )
 

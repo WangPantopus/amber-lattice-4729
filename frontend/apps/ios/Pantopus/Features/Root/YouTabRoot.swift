@@ -46,6 +46,8 @@ public enum YouRoute: Hashable {
     case placeholder(label: String)
     case helpCenter
     case privacySettings
+    /// Privacy → "Businesses that know me" (board U1).
+    case knownBusinesses
     /// Privacy → "Download your data": the existing Data export screen.
     case dataExport
     /// Identity Center → "Blocked accounts": the existing Blocked users screen.
@@ -392,9 +394,20 @@ public enum YouRoute: Hashable {
     /// C3 — Business invoicing (list / create / void).
     /// `pantopus://businesses/:id/invoices`.
     case businessInvoicesOwner(businessId: String)
+    /// Wave A — the business Money hub.
+    case businessMoney(businessId: String)
+    /// Wave A — the monthly statement (board M2).
+    case businessStatement(businessId: String)
+    /// Wave A — "People you know" (board M3), opened on one chip.
+    case businessCustomers(businessId: String, filter: String)
     /// C3 — Business legal record + verification.
     /// `pantopus://businesses/:id/legal`.
     case businessLegal(businessId: String)
+    /// Find your business and prove it's yours (K1–K6) for a page that exists: the claim banner on an
+    /// unverified business's dashboard (`business_claim`).
+    case claimBusiness(businessId: String)
+    /// F1 — "Your business file": what the public record says, with Confirm, Fix and Hide (`business_file`).
+    case businessFile(businessId: String)
     /// A18.5 — "View as" identity preview. `pantopus://identity/preview`.
     case viewAs
     /// A18.4 — Persistent "waiting for approval" room.
@@ -488,15 +501,19 @@ public struct YouTabRoot: View {
     private let onClose: (@MainActor () -> Void)?
     /// Pushed once when a notification opens the cover on a screen inside it.
     private let initialRoute: YouRoute?
+    /// The bar's Profile tab (founder, 2026-12-03): ☰ in the top bar where the cover has ✕.
+    private let isTab: Bool
     @State private var didOpenInitialRoute = false
 
     public init(
         expandMonthlyReceipt: Bool = false,
         initialRoute: YouRoute? = nil,
+        isTab: Bool = false,
         onClose: (@MainActor () -> Void)? = nil
     ) {
         self.expandMonthlyReceipt = expandMonthlyReceipt
         self.initialRoute = initialRoute
+        self.isTab = isTab
         self.onClose = onClose
     }
 
@@ -679,7 +696,7 @@ public struct YouTabRoot: View {
         switch route {
         case .homeRecord, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
              .documentDetail, .packageDetail, .helpCenter, .publicProfile, .pulsePost,
-             .legalContent, .privacySettings, .dataExport, .legal, .settings, .paymentsSettings,
+             .legalContent, .privacySettings, .knownBusinesses, .dataExport, .legal, .settings, .paymentsSettings,
              .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .editBusinessPage,
              .gigsFeed, .marketplace, .audienceProfile, .supportTrainDetail, .manageTrain,
              .chatConversation, .explore, .ceremonialMailOpen, .mailboxMap, .vacationHold,
@@ -695,7 +712,7 @@ public struct YouTabRoot: View {
              .addEmergencyInfo, .uploadDocument, .addHouseholdTask, .editPersona,
              .composeBroadcast, .composePost, .editPost, .editSignup, .addGuest, .addBill,
              .claimOwnership, .verifyResidency, .verifyLandlord, .businessWaitlist,
-             .createBusiness, .composeTask, .composeChecklistHire, .composeListing, .editListing,
+             .createBusiness, .claimBusiness, .composeTask, .composeChecklistHire, .composeListing, .editListing,
              .startSupportTrain, .ceremonialMail, .privacyHandshake:
             true
         case let .scheduling(route):
@@ -760,6 +777,7 @@ public struct YouTabRoot: View {
                 onOpenProfile: { userId in path.append(.publicProfile(userId: userId)) },
                 onOpenPost: { postId in path.append(.pulsePost(postId: postId)) },
                 onClose: onClose,
+                opensMenu: isTab,
                 onOwnerDestination: { destination in
                     #if DEBUG
                     if destination == .developerTools {
@@ -1167,8 +1185,11 @@ public struct YouTabRoot: View {
                 switch link {
                 case .dataExport: path.append(.dataExport)
                 case .privacyPolicy: path.append(.legalContent(.privacy))
+                case .knownBusinesses: path.append(.knownBusinesses)
                 }
             }) { Task { @MainActor in pop() } }
+        case .knownBusinesses:
+            KnownBusinessesView { Task { @MainActor in pop() } }
         case .dataExport:
             DataExportView { Task { @MainActor in pop() } }
         case .blockedUsers:
@@ -2460,6 +2481,17 @@ public struct YouTabRoot: View {
                         }
                     }
                     path.append(.businessOwner(businessId: businessId))
+                },
+                onOpenDocumentUpload: { businessId in
+                    // The draft's dashboard, then its document upload (Legal & verification) over it.
+                    path.removeAll { route in
+                        switch route {
+                        case .createBusiness, .businessWaitlist: true
+                        default: false
+                        }
+                    }
+                    path.append(.businessOwner(businessId: businessId))
+                    path.append(.businessLegal(businessId: businessId))
                 }
             )
         case let .homeDashboard(homeId):
@@ -2858,6 +2890,11 @@ public struct YouTabRoot: View {
                 onOpenLegal: {
                     Task { @MainActor in path.append(.businessLegal(businessId: businessId)) }
                 },
+                onOpenMoney: {
+                    Task { @MainActor in path.append(.businessMoney(businessId: businessId)) }
+                },
+                onOpenClaim: { Task { @MainActor in path.append(.claimBusiness(businessId: businessId)) } },
+                onOpenFile: { Task { @MainActor in path.append(.businessFile(businessId: businessId)) } },
                 onOpenChatRoom: { roomId, name, _ in
                     Task { @MainActor in
                         path.append(.chatConversation(InboxConversationDestination(
@@ -2879,9 +2916,39 @@ public struct YouTabRoot: View {
         case let .businessPaymentsOwner(businessId):
             BusinessPaymentsView(businessId: businessId)
         case let .businessInvoicesOwner(businessId):
-            BusinessInvoicesView(businessId: businessId)
+            BusinessInvoicesView(businessId: businessId) {
+                path.append(.businessPaymentsOwner(businessId: businessId))
+            }
+        case let .businessMoney(businessId):
+            BusinessMoneyView(
+                businessId: businessId,
+                onOpenInvoices: { path.append(.businessInvoicesOwner(businessId: businessId)) },
+                onOpenStatement: { path.append(.businessStatement(businessId: businessId)) },
+                onOpenCustomers: { path.append(.businessCustomers(businessId: businessId, filter: "all")) },
+                onOpenPayouts: { path.append(.businessPaymentsOwner(businessId: businessId)) }
+            )
+        case let .businessStatement(businessId):
+            BusinessStatementView(businessId: businessId)
+        case let .businessCustomers(businessId, filter):
+            BusinessCustomersView(businessId: businessId, filter: BusinessCustomerFilter(rawValue: filter) ?? .all) {
+                path.append(.businessPaymentsOwner(businessId: businessId))
+            }
         case let .businessLegal(businessId):
             BusinessLegalView(businessId: businessId)
+        case let .claimBusiness(businessId):
+            CreateBusinessWizardView(
+                claimBusinessId: businessId,
+                onClose: { Task { @MainActor in pop() } },
+                onOpenBusiness: { _ in Task { @MainActor in pop() } },
+                onOpenDocumentUpload: { businessId in
+                    Task { @MainActor in
+                        pop()
+                        path.append(.businessLegal(businessId: businessId))
+                    }
+                }
+            )
+        case let .businessFile(businessId):
+            BusinessFileView(businessId: businessId) { path.append(.editBusinessPage(businessId: businessId)) }
         case .viewAs:
             ViewAsView(
                 onBack: { Task { @MainActor in pop() } },
@@ -2973,7 +3040,13 @@ public struct YouTabRoot: View {
                 onClose: { Task { @MainActor in pop() } }
             )
         case let .scheduling(route):
-            SchedulingRouter.destination(for: route, owner: .personal) { path.append(.scheduling($0)) }
+            SchedulingRouter.destination(for: route, owner: .personal) { next in
+                if case .inviteeConfirmed = next {
+                    // Booked: Done goes back to where it started, never to the form that was just sent.
+                    path.removeTail { if case let .scheduling(step) = $0 { step.isBookingStep } else { false } }
+                }
+                path.append(.scheduling(next))
+            }
         #if DEBUG
         case .statusWaiting:
             StatusWaitingView(

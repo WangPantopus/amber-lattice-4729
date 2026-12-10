@@ -6,6 +6,7 @@
 //  carpentry and repairs", CONTRACT P3.3) opens today's conversation with the person, and the visitor finishes and
 //  sends the message themselves; nothing is sent by opening a door. The words wait here for that person's thread,
 //  which takes them once, and only into an empty composer (a draft of the visitor's own stays as it was).
+//  "Ask for a quote" on a business's page does the same for the business's room (the thread is known by its room id).
 //
 
 import Foundation
@@ -20,7 +21,7 @@ enum ChatComposerStart {
 
     private static var pending: Pending?
 
-    /// Words for the next conversation opened with `userId`.
+    /// Words for the next conversation opened with `userId` (a person's id, or a business thread's room id).
     static func request(_ text: String, for userId: String) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !userId.isEmpty else { return }

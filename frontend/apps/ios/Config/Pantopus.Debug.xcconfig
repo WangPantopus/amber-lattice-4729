@@ -4,9 +4,9 @@
 // below are read straight from Info.plist. Stripe runs in TEST mode.
 #include "Pantopus.base.xcconfig"
 
-PANTOPUS_API_BASE_URL = http:/$()/localhost:8000
+PANTOPUS_API_BASE_URL = http:/$()/127.0.0.1:8000
 PANTOPUS_PUBLIC_WEB_URL = http:/$()/localhost:3000
-PANTOPUS_SOCKET_URL = http:/$()/localhost:8000
+PANTOPUS_SOCKET_URL = http:/$()/127.0.0.1:8000
 STRIPE_PUBLISHABLE_KEY = pk_test_REPLACE_ME
 APS_ENVIRONMENT = development
 

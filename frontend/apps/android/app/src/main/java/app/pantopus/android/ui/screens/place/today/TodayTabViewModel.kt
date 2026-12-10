@@ -11,10 +11,13 @@ import app.pantopus.android.data.ai.PickupFlyerReading
 import app.pantopus.android.data.ai.RadonReportReader
 import app.pantopus.android.data.ai.RadonReportReading
 import app.pantopus.android.data.analytics.PilotEvents
+import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.homes.HomeTaskDto
 import app.pantopus.android.data.api.models.homes.MyHomesResponse
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
 import app.pantopus.android.data.api.models.homes.showsCopyBeforeRecheck
+import app.pantopus.android.data.api.models.hub.BriefInterests
+import app.pantopus.android.data.api.models.hub.MorningBriefDto
 import app.pantopus.android.data.api.models.hub.NotificationPreferencesPatch
 import app.pantopus.android.data.api.models.place.PlaceIntelligence
 import app.pantopus.android.data.api.models.saved_places.AroundYouDto
@@ -53,9 +56,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.net.HttpURLConnection.HTTP_CONFLICT
 import java.time.Instant
@@ -64,6 +71,36 @@ import javax.inject.Inject
 import kotlin.math.abs
 
 private const val SAVED_ANCHOR_TOLERANCE = 0.000001
+
+/** Today's long brief is read again on a visit once its last answer is this old (as Today's own copy). */
+private const val DAY_BRIEF_FRESH_MS = 10 * 60 * 1000L
+
+/** What Today's long brief is about: the home ([homeId]) or saved place ([savedPlaceId]) Today shows. */
+data class BriefPlace(
+    val homeId: String? = null,
+    val savedPlaceId: String? = null,
+)
+
+/** A brief read for [place], with the stories it lists, at [readAt]. */
+private data class DayBriefCopy(
+    val place: BriefPlace,
+    val brief: MorningBriefDto?,
+    val storyIds: Set<String>,
+    val readAt: Long,
+)
+
+/** The place Today's brief is about: none for a city kept on the phone or a claim in review. */
+private fun briefPlaceOf(state: TodayTabUiState): BriefPlace? {
+    val shown = (state as? TodayTabUiState.Loaded)?.takeIf { it.claim == null && it.area == null } ?: return null
+    return shown.calendarHomeId?.let { BriefPlace(homeId = it) } ?: shown.savedPlace?.let { BriefPlace(savedPlaceId = it.id) }
+}
+
+/** The brief's question on screen: [reopened] from the card, [saving] its answer, or the last save [failed]. */
+data class BriefQuestionUi(
+    val reopened: Boolean = false,
+    val saving: Boolean = false,
+    val failed: Boolean = false,
+)
 
 /** The agenda reads its tasks once more when a token refresh mid-read left the first read unanswered. */
 private const val TASK_READ_ATTEMPTS = 2
@@ -82,7 +119,7 @@ internal const val TODAY_ALERTS_MAX_SHOWN_AGE_MS = 30 * 60 * 1000L
  * iOS `TodayTabRoot`.
  */
 // Today owns the existing calendar/preferences actions as well as its copy lifecycle.
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LargeClass")
 @HiltViewModel
 class TodayTabViewModel
     @Inject
@@ -124,6 +161,11 @@ class TodayTabViewModel
             _aroundToast.value = null
         }
 
+        /** A note from the magazine itself ("No calendar app on this phone."). */
+        fun showAroundToast(message: String) {
+            _aroundToast.value = message
+        }
+
         /**
          * Around you's headlines as Pulse cards (each is a post by the Pantopus curator account), with what the viewer's
          * taps did to them: the profile's card controller, so the same taps, endpoints and menus. Null without Hilt.
@@ -139,7 +181,13 @@ class TodayTabViewModel
          */
         internal val aroundLists: AroundYouLists? by lazy {
             if (!::aroundYou.isInitialized || !::postsRepository.isInitialized) return@lazy null
-            AroundYouLists(viewModelScope, aroundYou, postsRepository, { aroundCards }) { _around.value?.posts.orEmpty() }
+            AroundYouLists(
+                scope = viewModelScope,
+                aroundYou = aroundYou,
+                postsRepository = postsRepository,
+                cards = { aroundCards },
+                earlierFrom = { _around.value?.magazine?.let { AroundYouLists.EarlierStart(it.next) } },
+            ) { _around.value?.cardPosts.orEmpty() }
         }
 
         private val _locating = MutableStateFlow(false)
@@ -185,6 +233,8 @@ class TodayTabViewModel
         fun readAround(place: AroundYouPlace?) {
             if (place != aroundPlace) {
                 aroundPlace = place
+                // Another place's edition: the split starts at its own lead, never at the last place's story.
+                _selectedStory.value = null
                 // The answer kept for this place (on the phone, after a relaunch) shows at once, so Today opens with the
                 // switch it had last time instead of growing it a moment later.
                 val kept = keptAround(place)
@@ -192,7 +242,7 @@ class TodayTabViewModel
                 // Another place starts at All, with no list read.
                 aroundLists?.show(place)
                 // A copy never undoes a tap (-1 is no read's revision).
-                kept?.let { aroundLists?.showCards(-1) ?: aroundCards?.show(it.posts, readRevision = -1) }
+                kept?.let { aroundLists?.showCards(-1) ?: aroundCards?.show(it.cardPosts, readRevision = -1) }
             }
             if (place == null || !::aroundYou.isInitialized) return
             // Back from a post's page: its card in the open list takes what was done there.
@@ -203,7 +253,7 @@ class TodayTabViewModel
                 val result = aroundYou.read(place)
                 if (result is NetworkResult.Success && aroundPlace == place) {
                     _around.value = result.data
-                    aroundLists?.showCards(revision) ?: aroundCards?.show(result.data.posts, readRevision = revision)
+                    aroundLists?.showCards(revision) ?: aroundCards?.show(result.data.cardPosts, readRevision = revision)
                 }
             }
         }
@@ -211,7 +261,169 @@ class TodayTabViewModel
         /** An Around you card was tapped: its post page opens at once from the card's copy (as from Pulse). */
         fun seedAroundPost(postId: String) {
             if (!::postsRepository.isInitialized) return
-            (aroundLists?.opened(postId) ?: _around.value?.posts?.firstOrNull { it.id == postId })?.let(postsRepository::seedDetail)
+            (aroundLists?.opened(postId) ?: _around.value?.cardPosts?.firstOrNull { it.id == postId })?.let(postsRepository::seedDetail)
+        }
+
+        private val _selectedStory = MutableStateFlow<String?>(null)
+
+        /**
+         * The story the 2-pane split shows on the right (tablets, unfolded foldables): the row tapped last, kept across
+         * rotation and fold; null shows the lead story.
+         */
+        val selectedStory: StateFlow<String?> = _selectedStory.asStateFlow()
+
+        /**
+         * A magazine story was opened ([story] is its card, when the tap had one): [order] (the list it was opened from)
+         * becomes the order the Story Reader moves through, and in the 2-pane split the story shows on the right.
+         */
+        fun openStory(
+            storyId: String,
+            story: StoryCardDto?,
+            order: List<StoryCardDto>,
+        ) {
+            if (::aroundYou.isInitialized) aroundYou.rememberEdition(order.ifEmpty { listOfNotNull(story) })
+            _selectedStory.value = storyId
+            story?.post?.let { post -> if (::postsRepository.isInitialized) postsRepository.seedDetail(post) }
+        }
+
+        /** The order the Story Reader moves through, without opening a story (the 2-pane reader's first story). */
+        fun useEdition(order: List<StoryCardDto>) {
+            if (::aroundYou.isInitialized) aroundYou.rememberEdition(order)
+        }
+
+        /** The 2-pane reader moved on (Prev / Next): the row it shows is highlighted. */
+        fun selectStory(storyId: String) {
+            _selectedStory.value = storyId
+        }
+
+        private val noAroundRequest: StateFlow<Boolean> = MutableStateFlow(false)
+
+        /**
+         * Today should show its Around you half (a story link opened the reader over Today, or a reader handed its story
+         * to the 2-pane split); the screen clears it with [aroundShown].
+         */
+        val showAround: StateFlow<Boolean>
+            get() = if (::aroundYou.isInitialized) aroundYou.openAround else noAroundRequest
+
+        /**
+         * A pushed Story Reader became wide (a foldable unfolded, a window widened): [storyId] moves to the right of
+         * Today's split, with Around you showing.
+         */
+        fun handOverStory(storyId: String) {
+            _selectedStory.value = storyId
+            if (::aroundYou.isInitialized) aroundYou.requestAroundHalf()
+        }
+
+        fun aroundShown() {
+            if (::aroundYou.isInitialized) aroundYou.aroundHalfShown()
+        }
+
+        private val _pendingMutedTopics = MutableStateFlow<Set<String>?>(null)
+
+        /**
+         * The topics just muted or unmuted in Topics, shown at once while the server saves them and Around you is read
+         * again; null once a read carries them.
+         */
+        val pendingMutedTopics: StateFlow<Set<String>?> = _pendingMutedTopics.asStateFlow()
+
+        /** Topics' On / Muted: mutes exactly [topics] (Around you and the Morning and Evening Briefings), then reads again. */
+        fun setMutedTopics(topics: Set<String>) {
+            if (!::aroundYou.isInitialized) return
+            _pendingMutedTopics.value = topics
+            viewModelScope.launch {
+                when (aroundYou.setMutedTopics(topics.toList())) {
+                    is NetworkResult.Success -> {
+                        val place = aroundPlace
+                        if (place != null) {
+                            val result = aroundYou.read(place)
+                            if (result is NetworkResult.Success && aroundPlace == place) {
+                                _around.value = result.data
+                                aroundLists?.refresh()
+                                aroundLists?.showCards(aroundCards?.actionRevision ?: 0)
+                            }
+                        }
+                        if (_pendingMutedTopics.value == topics) _pendingMutedTopics.value = null
+                    }
+                    is NetworkResult.Failure -> {
+                        if (_pendingMutedTopics.value == topics) _pendingMutedTopics.value = null
+                        _aroundToast.value = "Couldn’t change your topics. Try again."
+                    }
+                }
+            }
+        }
+
+        /** The last brief read, for the place it is about; it shows only while Today shows that place. */
+        private val briefCopy = MutableStateFlow<DayBriefCopy?>(null)
+        private val shownBrief: StateFlow<DayBriefCopy?> =
+            combine(briefCopy, _state) { copy, shown -> copy?.takeIf { it.place == briefPlaceOf(shown) } }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+        /**
+         * Today's long brief (founder, 2026-12-04): `GET /api/hub/today/brief`'s `morning_brief` for the home or saved
+         * place Today shows, on At home in place of the summary. Null (an older server, a city kept on the phone, a claim
+         * in review, a failed first read) leaves At home as it was.
+         */
+        val dayBrief: StateFlow<MorningBriefDto?> =
+            shownBrief.map { it?.brief }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+        /** The Around you stories the brief lists: "Top local briefs around you" under it leaves them out. */
+        val briefStoryIds: StateFlow<Set<String>> =
+            shownBrief.map { it?.storyIds.orEmpty() }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+        private val _briefQuestion = MutableStateFlow(BriefQuestionUi())
+
+        /** The brief's question: reopened from the card, saving, or the last save failed. */
+        val briefQuestion: StateFlow<BriefQuestionUi> = _briefQuestion.asStateFlow()
+        private var dayBriefJob: Job? = null
+
+        /**
+         * Reads the brief about [place], the home or saved place Today has just read and shows (never a kept id from
+         * before); without [force] only once the last answer for it is older than Today's own window.
+         */
+        private fun readDayBrief(
+            place: BriefPlace,
+            force: Boolean,
+        ) {
+            val kept = briefCopy.value?.takeIf { it.place == place }
+            val fresh = kept != null && System.currentTimeMillis() - kept.readAt < DAY_BRIEF_FRESH_MS
+            if (!force && fresh) return
+            dayBriefJob?.cancel()
+            dayBriefJob =
+                viewModelScope.launch {
+                    if (!sessionScope.confirmCurrent()) return@launch
+                    val result = hubRepository.todayBrief(place.homeId, place.savedPlaceId)
+                    if (result !is NetworkResult.Success || !sessionScope.confirmCurrent()) return@launch
+                    briefCopy.value =
+                        DayBriefCopy(place, result.data.morningBrief, result.data.listedStoryIds.toSet(), System.currentTimeMillis())
+                }
+        }
+
+        /** "Choose what your brief watches for": the question opens again with what was saved. */
+        fun reopenBriefQuestion() {
+            _briefQuestion.value = BriefQuestionUi(reopened = true)
+        }
+
+        /**
+         * Save ([chosen]: the chips on) or "Not now" (null): `PUT /api/hub/preferences` with `brief_interests`. The
+         * question closes once saved and the brief is read again; a failure keeps it open and says so.
+         */
+        fun answerBriefQuestion(chosen: Set<String>?) {
+            val asked = _briefQuestion.value
+            if (asked.saving) return
+            _briefQuestion.value = asked.copy(saving = true, failed = false)
+            viewModelScope.launch {
+                val answer = chosen?.let { BriefInterests.of(it) } ?: BriefInterests()
+                val result = preferencesRepository.updatePreferences(NotificationPreferencesPatch(briefInterests = answer))
+                if (result is NetworkResult.Success) {
+                    val copy = briefCopy.value
+                    briefCopy.value = copy?.copy(brief = copy.brief?.answered(chosen))
+                    _briefQuestion.value = BriefQuestionUi()
+                    // Read again about the place Today shows now.
+                    briefPlaceOf(_state.value)?.let { readDayBrief(it, force = true) }
+                } else {
+                    _briefQuestion.value = asked.copy(saving = false, failed = true)
+                }
+            }
         }
 
         /** The home this tab shows, once resolved. */
@@ -382,9 +594,8 @@ class TodayTabViewModel
                         shown.savedPlace != null -> refresh(force = !shown.isSameDay())
                         // Midnight in the home's time zone (contract §4) ends the copy even inside its window.
                         !shown.isSameDay() -> refresh(force = true)
-                        // Today's copy is current; the agenda's tasks keep their own (shorter) window.
-                        shown.calendarHomeId?.let(repo::todayIsCurrent) == true ->
-                            shown.calendarHomeId?.let { readAgendaTasks(it, force = false) }
+                        // Today's copy is current; the agenda's tasks keep their own (shorter) window, as does the brief.
+                        shown.calendarHomeId?.let(repo::todayIsCurrent) == true -> readCurrentHome(shown)
                         else -> refresh(force = false)
                     }
                 TodayTabUiState.Loading -> {
@@ -393,6 +604,12 @@ class TodayTabViewModel
                 }
                 TodayTabUiState.NoPlace, is TodayTabUiState.ClaimInReview, is TodayTabUiState.Error -> refresh(force = false)
             }
+        }
+
+        /** Today's copy of the home is current: only what keeps its own window is read again. */
+        private fun readCurrentHome(shown: TodayTabUiState.Loaded) {
+            shown.calendarHomeId?.let { readAgendaTasks(it, force = false) }
+            briefPlaceOf(shown)?.let { readDayBrief(it, force = false) }
         }
 
         private fun mayKeepHome(id: String): Boolean =
@@ -530,6 +747,7 @@ class TodayTabViewModel
                         )
                     if (keep && failure == null && ::todayWidget.isInitialized) todayWidget.write(data.todayWidgetSnapshot())
                     readAgendaTasks(id, force)
+                    readDayBrief(BriefPlace(homeId = id), force)
                 }
                 // Access ended (contract §3): the store dropped the copy, and the server's answer shows.
                 failure.refusesStoredCopy ->
@@ -726,6 +944,7 @@ class TodayTabViewModel
                         samePlace.afterFailedRead(result.failure.sentence("Couldn't load today."))
                     }
             } else {
+                readDayBrief(BriefPlace(savedPlaceId = place.id), force)
                 loadSavedToday(version, place, result)
             }
         }

@@ -9,13 +9,13 @@ import { ChevronLeft } from "lucide-react";
 import type { PublicBookingPage } from "@pantopus/types";
 import {
   buildBookingEventPath,
-  buildBookingPageAppUrl,
   buildBookingPagePath,
 } from "@pantopus/utils";
 import {
   absoluteMediaUrl,
   buildShareMetadata,
   fetchPublicBooking,
+  readFailed,
   summarizeText,
 } from "@/lib/publicShare";
 import {
@@ -23,6 +23,8 @@ import {
   UnavailableView,
   pillarForOwner,
 } from "@/components/scheduling";
+import { priceMode } from "@/components/scheduling/public/confirm/confirmUtils";
+import { webFeatureFlags } from "@/lib/featureFlags";
 import {
   PublicErrorState,
   PublicSlotPicker,
@@ -58,7 +60,8 @@ export async function generateMetadata({
     ),
     path: buildBookingEventPath(slug, eventType),
     image: absoluteMediaUrl(data.page.avatar_url),
-    appArgument: buildBookingPageAppUrl(slug),
+    // The phone apps don't open booking links.
+    smartBanner: false,
   });
 }
 
@@ -72,7 +75,7 @@ export default async function PublicSlotPickerPage({
   const data = result.data as PublicBookingPage | null;
 
   if (!data) {
-    if (result.status >= 500) return <PublicErrorState />;
+    if (readFailed(result.status)) return <PublicErrorState />;
     return (
       <UnavailableView
         title="This link isn't available"
@@ -111,6 +114,17 @@ export default async function PublicSlotPickerPage({
       <UnavailableView
         title="This time isn't available"
         message="This booking option may have been removed. Try picking another from the host's page."
+        pillar={pillar}
+      />
+    );
+  }
+
+  // Paying to book has its own switch: until it is on, nobody holds a time here that they can't pay for.
+  if (priceMode(et) !== "free" && !webFeatureFlags.schedulingPaid) {
+    return (
+      <UnavailableView
+        title="This can't be booked here yet"
+        message={`Ask ${host} for a time instead.`}
         pillar={pillar}
       />
     );

@@ -38,6 +38,8 @@ struct MomentPosting: Identifiable, Equatable {
     var part = 0
     /// Not the last part: "Your Moment is live" is said once, when the last one is.
     var quiet = false
+    /// Shared later (the Sky): on no map until its time, so the map does not go to it while it posts.
+    var later = false
 }
 
 /// One Moment made by the Post sheet with the files that go up for it.

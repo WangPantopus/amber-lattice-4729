@@ -10,6 +10,8 @@ import React from 'react';
 import Image from 'next/image';
 import { formatTime } from '@/components/scheduling/business/weeklyHours';
 import { streetLine } from './shared/streetLine';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
+import { ServiceAction } from './public/AskForQuote';
 
 interface BlockData {
   id?: string;
@@ -29,6 +31,11 @@ interface BusinessContext {
   /** Sends the contact form's message into the inquiry chat; true once it is sent. */
   onSendMessage?: (text: string) => Promise<boolean>;
   canContact?: boolean;
+  /** On the live page only (the page editor's preview has no buttons that do things). */
+  signedIn?: boolean;
+  canAskQuote?: boolean;
+  /** This viewer's own answer, for a tap that comes before it is in. */
+  confirmCanAsk?: () => Promise<boolean>;
 }
 
 /**
@@ -48,7 +55,7 @@ export function PublicBlock({ block, ctx }: { block: BlockData; ctx: BusinessCon
     case 'text':
       return <PublicText data={d} />;
     case 'catalog_grid':
-      return <PublicCatalogGrid data={d} catalog={ctx.catalog} />;
+      return <PublicCatalogGrid data={d} catalog={ctx.catalog} ctx={ctx} />;
     case 'hours':
       return <PublicHours data={d} locations={ctx.locations} hours={ctx.hours} />;
     case 'locations_map':
@@ -82,16 +89,8 @@ export function PublicBlock({ block, ctx }: { block: BlockData; ctx: BusinessCon
 
 // ─── Button actions ───────────────────────────
 
-/** An owner-entered link, only if it is a plain http(s) web address. */
-export function safeHttpUrl(value: unknown): string | null {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
-  } catch {
-    return null;
-  }
-}
+// An owner-entered link, only if it is a plain http(s) web address (lib/safeHttpUrl.ts).
+export { safeHttpUrl };
 
 /**
  * A YouTube or Vimeo video's player address (their privacy-enhanced players), from an owner-entered link.
@@ -223,7 +222,7 @@ function PublicText({ data }: { data: Record<string, any> }) {
   );
 }
 
-function PublicCatalogGrid({ data, catalog }: { data: Record<string, any>; catalog: Record<string, any>[] }) {
+function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; catalog: Record<string, any>[]; ctx: BusinessContext }) {
   let items = catalog || [];
   if (data.filter_kind) {
     items = items.filter((i) => i.kind === data.filter_kind);
@@ -274,6 +273,9 @@ function PublicCatalogGrid({ data, catalog }: { data: Record<string, any>; catal
                     </span>
                   ))}
                 </div>
+              )}
+              {ctx.signedIn !== undefined && ctx.business?.id && (
+                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} />
               )}
             </div>
           </div>

@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
+import { useMoneyHub } from '@/components/business/money/useMoneyHub';
+import { useMe } from '@/lib/me';
 import * as api from '@pantopus/api';
 import type {
   BusinessUser,
@@ -9,8 +13,10 @@ import type {
   FoundingOfferStatus,
 } from '@pantopus/api';
 import type { LucideIcon } from 'lucide-react';
-import { MapPin, Package, Users, FileText } from 'lucide-react';
+import { MapPin, Package, Users, FileText, Sparkles } from 'lucide-react';
 import { toast } from '@/components/ui/toast-store';
+
+const MomentComposer = dynamic(() => import('./BusinessMomentComposer'), { ssr: false });
 
 interface OverviewTabProps {
   business: BusinessUser;
@@ -38,7 +44,23 @@ export default function OverviewTab({
   onUpdate,
 }: OverviewTabProps) {
   const router = useRouter();
+  const meQuery = useMe();
+  const [momentOpen, setMomentOpen] = useState(false);
   const dashPath = `/app/businesses/${businessId}/dashboard`;
+  // The server lists this business among those this person may post Moments for: verified, with a public storefront,
+  // their role allowing it, and Business Moments on.
+  const momentOptions = useQuery({
+    queryKey: ['moments', 'business-options', String(meQuery.data?.id || '')],
+    queryFn: () => api.moments.businessOptions(),
+    enabled: Boolean(meQuery.data?.id),
+    staleTime: 60000,
+    retry: false,
+  });
+  const canShareMoment = Boolean(
+    momentOptions.data?.enabled && momentOptions.data.businesses.some((option) => option.id === businessId),
+  );
+  // What founding gives, in the server's words (money loop): without them the banner says nothing about money.
+  const foundingText = useMoneyHub(businessId).data?.fee_rule?.founding_text || null;
 
   // Onboarding checklist dismissal
   const [checklistDismissed, setChecklistDismissed] = useState(false);
@@ -145,7 +167,7 @@ export default function OverviewTab({
                 Become a Founding Business — {foundingOffer.slots_remaining} spots remaining!
               </div>
               <div className="text-xs text-amber-700 mt-1">
-                Join the first 50 businesses on Pantopus and get permanent founding status.
+                {foundingText || 'Join the first 50 businesses on Pantopus as a Founding Business.'}
               </div>
             </div>
             <button
@@ -261,6 +283,39 @@ export default function OverviewTab({
           </button>
         ))}
       </div>
+
+      {canShareMoment && (
+        <div className="rounded-xl border border-violet-200 dark:border-violet-800 bg-violet-50/60 dark:bg-violet-950/25 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-semibold text-app flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-violet-600" />
+              Share a Business Moment
+            </div>
+            <p className="text-xs text-app-secondary mt-0.5">
+              Pin a 6h or 24h update to your storefront on the Pulse map with an optional action chip.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMomentOpen(true)}
+            className="rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-700 transition"
+          >
+            Share a Moment
+          </button>
+        </div>
+      )}
+
+      {momentOpen && meQuery.data?.id && (
+        <MomentComposer
+          account={String(meQuery.data.id)}
+          initialBusinessId={businessId}
+          onClose={() => setMomentOpen(false)}
+          onDone={(msg) => {
+            setMomentOpen(false);
+            toast.success(msg);
+          }}
+        />
+      )}
 
       {/* Rating */}
       {business?.review_count != null && business.review_count > 0 && (

@@ -17,6 +17,7 @@
 import { get, post, put, del } from "../client";
 import type {
   SchedulingOwnerRef,
+  QuoteVisitCancelIntent,
   BookingPage,
   BookingPageInput,
   SlugCheckResult,
@@ -35,6 +36,8 @@ import type {
   NotificationPreferences,
   Booking,
   BookingDetail,
+  BookingManageView,
+  BookingMoney,
   BookingsSummary,
   BookingCreateInput,
   BookingSlot,
@@ -490,6 +493,20 @@ export function getBookingAvailableSlots(
   );
 }
 
+/**
+ * Booking someone again by hand: the account the booking would keep as the form stands now, for "Linked to Priya's
+ * Pantopus account · Unlink". Both null: it would keep none.
+ */
+export function rebookAccount(
+  data: { from_booking_id: string; invitee_name?: string; invitee_email?: string; invitee_phone?: string },
+  owner?: SchedulingOwnerRef,
+) {
+  return post<{ account: { name: string } | null; text: string | null }>(
+    `${ownerBase(owner)}/bookings/rebook-account`,
+    { ...ownerParams(owner), ...data },
+  );
+}
+
 export function createBooking(
   data: BookingCreateInput,
   owner?: SchedulingOwnerRef,
@@ -530,12 +547,16 @@ export function cancelBooking(
   id: string,
   reason?: string,
   owner?: SchedulingOwnerRef,
+  /** A quote's visit: unschedule it (the job stays on) or cancel the job. Ignored on any other booking. */
+  intent?: QuoteVisitCancelIntent,
 ) {
-  return post<{ booking: Booking }>(
+  // cancellation_payment: where what was paid to book it is now (sent back, still being sent, or in need of a look).
+  return post<{ booking: Booking & { cancellation_payment?: BookingManageView["cancellation_payment"] }; quote_card?: unknown }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/cancel`,
     {
       ...ownerParams(owner),
       reason,
+      ...(intent ? { intent } : {}),
     },
   );
 }
@@ -557,6 +578,26 @@ export function noShowBooking(id: string, owner?: SchedulingOwnerRef) {
     {
       ...ownerParams(owner),
     },
+  );
+}
+
+/** The visit is done (it happens by itself after the end time). */
+export function completeBooking(id: string, owner?: SchedulingOwnerRef) {
+  return post<{ booking: Booking }>(
+    `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/complete`,
+    { ...ownerParams(owner) },
+  );
+}
+
+/** Bills the customer for what is left, as an ordinary invoice. Reuse the id for a retry. */
+export function collectBookingBalance(
+  id: string,
+  clientRequestId: string,
+  owner?: SchedulingOwnerRef,
+) {
+  return post<{ invoice_id: string; money: BookingMoney | null }>(
+    `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/collect-balance`,
+    { ...ownerParams(owner), client_request_id: clientRequestId },
   );
 }
 
@@ -742,6 +783,11 @@ export function getMyPackages(owner?: SchedulingOwnerRef) {
 
 export function getMyBookings(owner?: SchedulingOwnerRef) {
   return get<{ bookings: Booking[] }>(`${ownerBase(owner)}/my-bookings`);
+}
+
+/** The signed-in customer's own booking: its manage page, on any device. Asked when a row is opened, not for a list. */
+export function openMyBooking(id: string) {
+  return post<{ manageToken: string }>(`${BASE}/my-bookings/${encodeURIComponent(id)}/manage`);
 }
 
 // ─── Home: find-a-time, who's-free ──────────────────────────

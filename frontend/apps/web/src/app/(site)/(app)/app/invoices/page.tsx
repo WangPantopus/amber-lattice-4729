@@ -3,15 +3,15 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowLeft, ChevronRight, FileText } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ChevronRight, FileText, HandCoins } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import type { BusinessInvoice } from '@pantopus/api';
 import { chosenUsername } from '@pantopus/utils';
 
-// Invoices that businesses sent you. The notification is the only other way to an invoice, so this list is where a
-// household comes back to pay one. The server leaves out void invoices and answers at most 50 a page; a household
-// has a handful, so every page is read and the unpaid ones go first.
+// "To pay" (money loop, founder 2026-12-03; the side menu's "To pay" row opens it): invoices businesses sent you and
+// requests people sent you, what is owed first and paid ones under "Paid". The server leaves out void and closed ones
+// and answers at most 50 a page; a household has a handful, so every page is read and the unpaid ones go first.
 const PAGE_SIZE = 50;
 const MAX_PAGES = 10;
 const UNPAID = new Set(['sent', 'viewed', 'overdue']);
@@ -39,14 +39,21 @@ function isOverdue(invoice: BusinessInvoice): boolean {
   return Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate()) < today;
 }
 
-function businessName(invoice: BusinessInvoice): string {
-  return invoice.business?.name?.trim() || chosenUsername(invoice.business?.username) || 'Business';
+/** Owed now: the server's state when it sends one (money loop), else the invoice's status (an older server). */
+function isOwed(invoice: BusinessInvoice): boolean {
+  return invoice.state ? invoice.state === 'to_pay' : UNPAID.has(invoice.status);
 }
 
-async function loadReceivedInvoices(): Promise<BusinessInvoice[]> {
+/** Who asked: a business, or a person by their chat name. */
+function fromName(invoice: BusinessInvoice): string {
+  return invoice.from?.name?.trim() || invoice.business?.name?.trim() || chosenUsername(invoice.business?.username)
+    || (invoice.kind === 'request' ? 'Someone' : 'Business');
+}
+
+async function loadReceived(state: 'owed' | 'paid'): Promise<BusinessInvoice[]> {
   const byId = new Map<string, BusinessInvoice>();
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const result = await api.businesses.getReceivedInvoices({ page, page_size: PAGE_SIZE });
+    const result = await api.businesses.getReceivedInvoices({ page, page_size: PAGE_SIZE, state });
     const invoices = result.invoices || [];
     invoices.forEach((invoice) => byId.set(invoice.id, invoice));
     if (invoices.length < PAGE_SIZE || byId.size >= (result.pagination?.total ?? 0)) break;
@@ -54,20 +61,40 @@ async function loadReceivedInvoices(): Promise<BusinessInvoice[]> {
   return [...byId.values()];
 }
 
+/**
+ * What is owed, then what was paid, each as the server lists it (`state=owed|paid`: owed oldest due first, and a
+ * person's own "Pay" never listed). An older server ignores `state` and answers everything twice; each half keeps only
+ * its own rows.
+ */
+async function loadReceivedInvoices(): Promise<BusinessInvoice[]> {
+  const [owedRows, paidRows] = await Promise.all([loadReceived('owed'), loadReceived('paid')]);
+  // A person's own "Pay" (paid at once) is never something to pay; its card in the chat is its record.
+  const [owed, paid] = [owedRows, paidRows].map((rows) => rows.filter((invoice) => invoice.kind !== 'payment'));
+  const byId = new Map<string, BusinessInvoice>();
+  owed.filter(isOwed).forEach((invoice) => byId.set(invoice.id, invoice));
+  paid.filter((invoice) => !isOwed(invoice)).forEach((invoice) => { if (!byId.has(invoice.id)) byId.set(invoice.id, invoice); });
+  return [...byId.values()];
+}
+
 function InvoiceRow({ invoice }: { invoice: BusinessInvoice }) {
-  const unpaid = UNPAID.has(invoice.status);
+  const unpaid = isOwed(invoice);
+  const request = invoice.kind === 'request';
+  const whatFor = invoice.line_items?.[0]?.description?.trim();
   const overdue = unpaid && isOverdue(invoice);
   const unopened = invoice.status === 'sent';
   let detail: string;
-  if (!unpaid) detail = invoice.paid_at ? `Paid ${shortDay(invoice.paid_at)}` : 'Paid';
+  if (!unpaid) detail = invoice.paid_at ? `Paid ${shortDay(invoice.paid_at)}` : invoice.label || 'Paid';
   else if (overdue) detail = invoice.due_date ? `Overdue · was due ${dueDay(invoice.due_date)}` : 'Overdue';
   else if (invoice.due_date) detail = `Due ${dueDay(invoice.due_date)}`;
-  else detail = `Sent ${shortDay(invoice.created_at)}`;
+  else detail = `${request ? 'Asked' : 'Sent'} ${shortDay(invoice.created_at)}`;
+  if (whatFor) detail = `${whatFor} · ${detail}`;
+  const refunded = invoice.state === 'refunded' || invoice.state === 'partly_refunded';
   const badge = !unpaid
-    ? { label: 'Paid', className: 'bg-green-100 text-green-700' }
+    ? { label: invoice.label || 'Paid', className: refunded ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700' }
     : overdue
       ? { label: 'Overdue', className: 'bg-red-100 text-red-700' }
-      : { label: 'Unpaid', className: 'bg-amber-100 text-amber-700' };
+      : { label: 'To pay', className: 'bg-amber-100 text-amber-700' };
+  const Icon = request ? HandCoins : FileText;
 
   return (
     <Link
@@ -78,15 +105,15 @@ function InvoiceRow({ invoice }: { invoice: BusinessInvoice }) {
       }`}
     >
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-app-business-bg text-app-business" aria-hidden>
-        <FileText className="w-5 h-5" />
+        <Icon className="w-5 h-5" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 text-sm font-semibold text-app-text">
           {unopened && <span className="h-2 w-2 shrink-0 rounded-full bg-primary-600" aria-hidden />}
-          <span className="truncate">{businessName(invoice)}</span>
+          <span className="truncate">{fromName(invoice)}</span>
           {unopened && <span className="sr-only">(new)</span>}
         </p>
-        <p className="text-xs text-app-text-secondary mt-0.5">{detail}</p>
+        <p className="text-xs text-app-text-secondary mt-0.5 truncate">{detail}</p>
       </div>
       <div className="shrink-0 text-right">
         <p className="text-sm font-bold text-app-text">{formatCents(invoice.total_cents)}</p>
@@ -122,15 +149,15 @@ function InvoicesContent() {
     setError(null);
     loadReceivedInvoices()
       .then(setInvoices)
-      .catch((e: unknown) => setError(e instanceof Error && e.message ? e.message : "Couldn't load your invoices."));
+      .catch((e: unknown) => setError(e instanceof Error && e.message ? e.message : "Couldn't load what you have to pay."));
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
-  const unpaid = (invoices || []).filter((invoice) => UNPAID.has(invoice.status));
+  const unpaid = (invoices || []).filter(isOwed);
   // Overdue first, then the newest; paid ones stay newest first.
   unpaid.sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a)));
-  const paid = (invoices || []).filter((invoice) => !UNPAID.has(invoice.status));
+  const paid = (invoices || []).filter((invoice) => !isOwed(invoice));
   const owed = unpaid.reduce((sum, invoice) => sum + (invoice.total_cents || 0), 0);
   const overdueCount = unpaid.filter(isOverdue).length;
 
@@ -147,7 +174,7 @@ function InvoicesContent() {
     );
   } else if (!invoices) {
     body = (
-      <div className="flex items-center justify-center min-h-[40vh]" aria-label="Loading invoices">
+      <div className="flex items-center justify-center min-h-[40vh]" aria-label="Loading">
         <div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" />
       </div>
     );
@@ -155,9 +182,9 @@ function InvoicesContent() {
     body = (
       <div className="text-center py-16">
         <FileText className="w-12 h-12 mx-auto text-app-text-muted mb-3" />
-        <p className="text-sm font-semibold text-app-text">No invoices yet</p>
+        <p className="text-sm font-semibold text-app-text">Nothing to pay</p>
         <p className="text-sm text-app-text-secondary mt-1">
-          When a business you hire on Pantopus sends you an invoice, it shows up here so you can pay it.
+          When a business sends you an invoice or someone asks you for money, it shows up here and in your chat with them.
         </p>
       </div>
     );
@@ -168,8 +195,8 @@ function InvoicesContent() {
           <div className={`rounded-xl border p-4 mb-6 ${overdueCount > 0 ? 'border-amber-200 bg-amber-50' : 'border-primary-200 bg-primary-50'}`}>
             <p className={`text-base font-bold ${overdueCount > 0 ? 'text-amber-800' : 'text-primary-800'}`}>{formatCents(owed)} to pay</p>
             <p className={`text-sm ${overdueCount > 0 ? 'text-amber-700' : 'text-primary-700'}`}>
-              {unpaid.length === 1 ? '1 invoice' : `${unpaid.length} invoices`}
-              {overdueCount > 0 ? ` · ${overdueCount} overdue` : ''} · open one to pay by card
+              {unpaid.length === 1 ? '1 waiting' : `${unpaid.length} waiting`}
+              {overdueCount > 0 ? ` · ${overdueCount} overdue` : ''} · open one to pay by card. No fee is added.
             </p>
           </div>
         )}
@@ -183,7 +210,7 @@ function InvoicesContent() {
     <div className="max-w-2xl mx-auto px-4 py-6">
       <div className="flex items-center gap-3 mb-6">
         <button aria-label="Back" onClick={() => router.back()} className="p-1.5 hover:bg-app-hover rounded-lg transition"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
-        <h1 className="text-xl font-bold text-app-text">Invoices</h1>
+        <h1 className="text-xl font-bold text-app-text">To pay</h1>
       </div>
       {body}
     </div>

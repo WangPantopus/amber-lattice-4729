@@ -10,13 +10,17 @@
 //               → { valid, identity_match: { first_name_match, last_name_match, address_lines_match, city_match,
 //                   state_match, postal_code_match, address_country_match, summary_score, error_code, error_message } }
 //               Levels: exact_match, high_partial_match, partial_match, no_match, no_data_available.
+//               Channel may be 'call' instead: Verify phones the number and reads the code aloud (office landlines).
 // Requests are signed with an API key (HTTP basic, key SID and secret). Without the keys the option is UNAVAILABLE.
 // A hosted server (APP_ENV staging or production) always talks to Twilio itself: the base-URL overrides that point a
 // local rig at its stand-in are ignored there.
 
 const crypto = require('crypto');
 
-const KEYS = ['TWILIO_ACCOUNT_SID', 'TWILIO_API_KEY_SID', 'TWILIO_API_KEY_SECRET', 'TWILIO_VERIFY_SERVICE_SID', 'FAST_CHECK_PHONE_HASH_KEY'];
+// Verify alone (a business claim's code) needs the four Twilio keys; the home phone check also hashes numbers.
+const VERIFY_KEYS = ['TWILIO_ACCOUNT_SID', 'TWILIO_API_KEY_SID', 'TWILIO_API_KEY_SECRET', 'TWILIO_VERIFY_SERVICE_SID'];
+const KEYS = [...VERIFY_KEYS, 'FAST_CHECK_PHONE_HASH_KEY'];
+const CHANNELS = new Set(['sms', 'call']);
 const VERIFY_BASE = 'https://verify.twilio.com';
 const LOOKUP_BASE = 'https://lookups.twilio.com';
 const TIMEOUT_MS = 8000;
@@ -30,6 +34,11 @@ const hosted = () => ['staging', 'production'].includes(env('APP_ENV').toLowerCa
 /** Are the phone check's keys all set on this server? */
 function configured() {
   return KEYS.every((key) => env(key) !== '');
+}
+
+/** Are Verify's four keys set (enough to send and check a code, without the home check's number hash)? */
+function verifyConfigured() {
+  return VERIFY_KEYS.every((key) => env(key) !== '');
 }
 
 function base(kind) {
@@ -84,10 +93,13 @@ function numberRef(e164) {
   return numberHash(e164).slice(0, 20);
 }
 
-/** Text a code to the number. Returns { sid, status }. Throws PhoneProviderError. */
-async function startVerification(e164) {
+/**
+ * Send a code to the number: a text, or with channel 'call' a voice call that reads it out. Returns { sid, status }.
+ * Throws PhoneProviderError.
+ */
+async function startVerification(e164, { channel = 'sms' } = {}) {
   const url = `${base('verify')}/v2/Services/${encodeURIComponent(env('TWILIO_VERIFY_SERVICE_SID'))}/Verifications`;
-  const { status, body } = await call('POST', url, { To: e164, Channel: 'sms' });
+  const { status, body } = await call('POST', url, { To: e164, Channel: CHANNELS.has(channel) ? channel : 'sms' });
   if (status >= 200 && status < 300 && body && body.status) return { sid: body.sid || null, status: body.status };
   throw new PhoneProviderError('verification not started', { status, code: body && body.code });
 }
@@ -146,6 +158,6 @@ function matchResult(identity) {
 }
 
 module.exports = {
-  configured, hosted, KEYS, normalizeUsNumber, numberHash, numberRef,
+  configured, verifyConfigured, hosted, KEYS, VERIFY_KEYS, normalizeUsNumber, numberHash, numberRef,
   startVerification, checkVerification, usedUp, identityMatch, matchResult, PhoneProviderError,
 };

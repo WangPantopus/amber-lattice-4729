@@ -7,7 +7,8 @@
 // group under day buckets; pending rows offer inline approve/decline. Every
 // fetchable surface ships loading / empty / loaded / error+Retry.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueries } from "@tanstack/react-query";
 import {
   CalendarClock,
   History,
@@ -23,6 +24,7 @@ import type { Booking, SchedulingOwnerRef } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
 import { decodeError } from "@/components/scheduling/decodeError";
 import {
   pillarForOwner,
@@ -37,6 +39,7 @@ import ScopePills from "@/components/scheduling/bookings/ScopePills";
 import ShareBookingSheet from "@/components/scheduling/bookings/ShareBookingSheet";
 import { SegmentedTabs } from "@/components/scheduling/bookings/primitives";
 import { useScopeOwners } from "@/components/scheduling/bookings/useScopeOwners";
+import { useBookingNews } from "@/components/scheduling/useBookingNews";
 import {
   availablePillars,
   ownerQueryString,
@@ -75,6 +78,7 @@ function toRow(
     pillar,
     ownerLabel: ownerName,
     eventName:
+      booking.service_name ||
       (booking.event_type_id && eventNames[booking.event_type_id]) ||
       (booking.event_type_id ? "Booking" : "Resource booking"),
     assignedLabel,
@@ -103,6 +107,28 @@ export default function BookingsInboxPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  // Someone else changed a booking: the list stays while it is read again. With no list on screen it loads as usual.
+  const quietly = useRef(false);
+  // The list last read: a quiet read is only ever of the same one.
+  const lastRead = useRef<unknown[]>([]);
+  useBookingNews(() => {
+    quietly.current = phase === "ready";
+    setReloadKey((k) => k + 1);
+  });
+
+  // Saying yes or no to a business's request is for whoever runs its bookings; the others only read them.
+  const businessIds = ownersForScope("business", owners).flatMap((t) => t.owner.ownerId ?? []);
+  const access = useQueries({ queries: businessIds.map((id) => ({ ...businessAccessQuery(id), enabled: tab === "pending" })) });
+  const runs = new Set(businessIds.filter((_, i) => {
+    const a = access[i].data;
+    return a?.hasAccess && (a.isOwner || a.permissions?.includes("bookings.manage"));
+  }));
+  const maySayYes = (row: Row) => row.ownerRef.ownerType !== "business" || runs.has(row.ownerRef.ownerId ?? "");
+  // Not read yet, or the read failed: neither is "may not". A refusal is an answer, and asking again wouldn't change it.
+  const unread = new Set(businessIds.filter((_, i) => access[i].data === undefined
+    && (access[i].error as { statusCode?: number } | null)?.statusCode !== 403));
+  const failed = new Set(businessIds.filter((id, i) => unread.has(id) && access[i].isError));
+  const of = (ids: Set<string>) => (row: Row) => row.ownerRef.ownerType === "business" && ids.has(row.ownerRef.ownerId ?? "");
 
   const pillars = availablePillars(owners);
   const multiOwner = pillars.length > 1;
@@ -155,7 +181,12 @@ export default function BookingsInboxPage() {
   // Bookings for the active scope + tab + search.
   useEffect(() => {
     let alive = true;
-    setPhase("loading");
+    // Another tab, scope or search asked for in the same moment is a different list: it loads as usual.
+    const list = [owners, scope, tab, debouncedQ];
+    const quiet = quietly.current && list.every((v, i) => v === lastRead.current[i]);
+    quietly.current = false;
+    lastRead.current = list;
+    if (!quiet) setPhase("loading");
     const targets = ownersForScope(scope, owners);
     if (targets.length === 0) {
       setRows([]);
@@ -174,7 +205,7 @@ export default function BookingsInboxPage() {
         r.status === "fulfilled" ? [r.value] : [],
       );
       if (ok.length === 0) {
-        setPhase("error");
+        if (!quiet) setPhase("error");
         return;
       }
       const merged: Row[] = [];
@@ -205,6 +236,7 @@ export default function BookingsInboxPage() {
       rows.map((r) => ({
         ...r,
         eventName:
+          r.booking.service_name ||
           (r.booking.event_type_id && eventNames[r.booking.event_type_id]) ||
           r.eventName,
       })),
@@ -227,7 +259,9 @@ export default function BookingsInboxPage() {
           toast.success("Request declined.");
         }
         setRows((rs) => rs.filter((r) => r.booking.id !== row.booking.id));
-        setPendingCount((c) => Math.max(0, c - 1));
+        // The count is the server's: its own notice of this may have counted it already.
+        quietly.current = true;
+        setReloadKey((k) => k + 1);
       } catch (err) {
         toast.error(decodeError(err).message);
       } finally {
@@ -241,7 +275,7 @@ export default function BookingsInboxPage() {
   const groups =
     tab === "pending"
       ? displayRows.length
-        ? [{ key: "pending", label: "Needs your approval", items: displayRows }]
+        ? [{ key: "pending", label: displayRows.some(maySayYes) ? "Needs your approval" : displayRows.some(of(unread)) ? "Pending" : "Waiting for approval", items: displayRows }]
         : []
       : groupBookings(displayRows, (r) => r.booking.start_at, tz, past);
 
@@ -263,14 +297,6 @@ export default function BookingsInboxPage() {
       <header className="mb-4">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p
-              className={clsx(
-                "text-xs font-bold uppercase tracking-wider",
-                accentText,
-              )}
-            >
-              Calendarly
-            </p>
             <h1 className="text-xl font-bold text-app-text">Bookings</h1>
             <p className="mt-0.5 text-sm text-app-text-secondary">
               Every booking across your spaces, organized by lifecycle.
@@ -372,7 +398,7 @@ export default function BookingsInboxPage() {
                     tz={tz}
                     href={`/app/scheduling/bookings/${row.booking.id}${ownerQueryString(row.ownerRef)}`}
                     unread={tab === "pending"}
-                    quickActions={tab === "pending"}
+                    quickActions={tab === "pending" && maySayYes(row)}
                     busy={busyId === row.booking.id}
                     onApprove={() => quickAction(row, "approve")}
                     onDecline={() => quickAction(row, "decline")}
@@ -384,12 +410,23 @@ export default function BookingsInboxPage() {
         </div>
       )}
 
+      {/* Approve and Decline wait on what this person may do for the business: unread, the page says so. */}
+      {phase === "ready" && tab === "pending" && displayRows.some(of(failed)) && (
+        <p role="alert" className="mt-6 text-center text-sm text-app-text-secondary" data-testid="bookings-access-unread">
+          We couldn&rsquo;t load everything you can do here.{" "}
+          <button type="button" onClick={() => access.forEach((a, i) => failed.has(businessIds[i]) && void a.refetch())} disabled={access.some((a) => a.isFetching)}
+            className="font-semibold text-app-text underline disabled:opacity-60">
+            Try again
+          </button>
+        </p>
+      )}
+
       {/* Share-link FAB — fixed PRIMARY blue regardless of active scope */}
       <button
         type="button"
         onClick={() => setShareOpen(true)}
         className={clsx(
-          "fixed bottom-6 right-6 z-30 inline-flex h-12 items-center gap-2 rounded-full px-5 text-sm font-bold shadow-lg transition",
+          "fixed bottom-[calc(1.5rem+var(--fab-lift,0px))] right-6 z-30 inline-flex h-12 items-center gap-2 rounded-full px-5 text-sm font-bold shadow-lg transition",
           PRIMARY_BLUE_CLS.bg,
           PRIMARY_BLUE_CLS.textOn,
         )}

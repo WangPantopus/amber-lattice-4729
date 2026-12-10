@@ -326,6 +326,11 @@ public enum HubRoute: Hashable {
     /// from the Marketplace tab, or via the Discover hub Businesses
     /// section's "See all" target.
     case discoverBusinesses
+    /// The business map (founder, 2026-12-09): every business in the catalog and on Pantopus on one map, opened from
+    /// the side menu's "Discover businesses" while the server switch `business_map` is on (`BusinessMapView`).
+    case businessMap
+    /// Create business at "Is this you?" with a listing of the business map already chosen (`cat:<pantopus_id>`).
+    case claimListing(candidateId: String)
     /// Push the chat conversation for a given counterparty. Used by the
     /// Connections row's message-CTA — payload mirrors the Inbox tab's
     /// `InboxConversationDestination` so the same `ChatConversationView`
@@ -347,6 +352,8 @@ public enum HubRoute: Hashable {
     /// preview's "Manage privacy" link when it lands in the Hub stack
     /// (via the `pantopus://identity/preview` deep link).
     case privacySettings
+    /// Privacy → "Businesses that know me" (board U1).
+    case knownBusinesses
     /// A14.5 — Notification & briefing preferences. Pushed from the Today
     /// detail's "Manage" (Android opens the same settings screen).
     case notificationSettings
@@ -512,11 +519,28 @@ public enum HubRoute: Hashable {
     /// C3 — Business invoicing (list / create / void).
     /// `pantopus://businesses/:id/invoices`.
     case businessInvoicesOwner(businessId: String)
+    /// Wave A — the business Money hub. `pantopus://businesses/:id?tab=money`.
+    case businessMoney(businessId: String)
+    /// Wave A — the monthly statement (board M2).
+    case businessStatement(businessId: String)
+    /// Wave A — "People you know" (board M3), opened on one chip.
+    case businessCustomers(businessId: String, filter: String)
     /// C3 — Business legal record + verification.
     /// `pantopus://businesses/:id/legal`.
     case businessLegal(businessId: String)
+    /// Find your business and prove it's yours (K1–K6) for a page that exists: the claim banner on an
+    /// unverified business's dashboard (`business_claim`).
+    case claimBusiness(businessId: String)
+    /// F1 — "Your business file": what the public record says, with Confirm, Fix and Hide (`business_file`).
+    case businessFile(businessId: String)
     /// Locations & Hours list MVP. `pantopus://businesses/:id/locations`.
     case businessLocations(businessId: String)
+    /// C2 — the catalog manager, from the side menu's Catalog row (the owner
+    /// screen draws the same view in place).
+    case businessCatalog(businessId: String)
+    /// The business's inbox, from the side menu's Inbox row (the owner screen
+    /// draws the same view in place).
+    case businessInbox(businessId: String)
     /// A18.5 — "View as" identity preview. `pantopus://identity/preview`.
     case viewAs
     /// A18.4 — Persistent "waiting for approval" room.
@@ -1147,7 +1171,8 @@ public struct HubTabRoot: View {
         case .homeDashboard, .homeRecord, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
              .documentDetail, .packageDetail, .homePhotos, .trustedNeighbors, .propertyDetails,
              .helpCenter, .publicProfile, .homeSettings, .homeSecurity, .homeOwnershipSecurity,
-             .homeNotifications, .privacySettings, .notificationSettings, .assistantMemory, .assistantRules, .dataExport, .blockedUsers,
+             .homeNotifications, .privacySettings, .knownBusinesses, .notificationSettings, .assistantMemory, .assistantRules,
+             .dataExport, .blockedUsers,
              .editProfile, .menu,
              .paymentsSettings, .securityDevices, .mailItemDetail,
              .gigDetail, .listingDetail, .invoiceDetail, .businessProfile, .businessProfilePage,
@@ -1155,15 +1180,15 @@ public struct HubTabRoot: View {
              .supportTrainDetail, .manageTrain, .discoverHub, .chatConversation, .todayDetail,
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet,
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
-             .packageGig, .earn, .businessOwner, .viewAs, .cancelClaim, .propertyCorrection,
+             .packageGig, .earn, .businessOwner, .businessCatalog, .businessInbox, .viewAs, .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
-             .homeClaimReview, .christmasCards, .mailSentCard:
+             .homeClaimReview, .christmasCards, .mailSentCard, .businessMap:
             true
         // Forms and wizards with their own Close.
         case .logMaintenance, .editMaintenance, .startPoll, .editAccessCode, .addCalendarEvent,
              .addEmergencyInfo, .uploadDocument, .addHouseholdTask, .editHouseholdTask, .editPersona,
              .composeBroadcast, .composePost, .editPost, .editSignup, .addGuest, .addBill,
-             .claimOwnership, .verifyResidency, .verifyLandlord, .createBusiness, .composeGig,
+             .claimOwnership, .verifyResidency, .verifyLandlord, .createBusiness, .claimBusiness, .claimListing, .composeGig,
              .composeListing, .editListing, .startSupportTrain, .ceremonialMail:
             true
         case let .scheduling(route):
@@ -1213,8 +1238,10 @@ public struct HubTabRoot: View {
               let action = rootTabs.pendingMenuAction else { return }
         rootTabs.pendingMenuAction = nil
         switch action {
-        case let .open(destination):
-            if let route = Self.route(forDrawer: destination, context: .personal(name: "")) {
+        case let .open(destination, context):
+            if let route = Self.route(forDrawer: destination, context: context) {
+                // A Home's or Business's overview from the switcher opens on Place's root.
+                if destination == .homeOverview || destination == .businessOverview { path.removeAll { _ in true } }
                 path.append(route)
             }
         case .backToPlace:
@@ -1271,16 +1298,17 @@ public struct HubTabRoot: View {
         path.append(route)
     }
 
-    /// Maps a drawer destination onto an existing `HubRoute`. Destinations with
-    /// no shipped native route fall back to the `NotYetAvailable` placeholder.
-    /// Home / Business destinations read the active id from `context`.
+    /// Maps a drawer destination onto an existing `HubRoute`. Home / Business
+    /// destinations read the active id from `context` (nil without one).
     static func route(
         forDrawer destination: NavigationDrawerDestination,
         context: NavigationDrawerContext
     ) -> HubRoute? {
         var homeId = ""
-        if case let .home(id, _, _) = context {
+        var homeName: String?
+        if case let .home(id, title, _) = context {
             homeId = id
+            homeName = title
         }
         var businessId = ""
         if case let .business(id, _, _) = context {
@@ -1288,6 +1316,8 @@ public struct HubTabRoot: View {
         }
         switch destination {
         // Personal
+        case .toPay: return .receivedInvoices
+        case .myBookings: return .scheduling(.customerMyBookings)
         case .myHomes: return .myHomes
         case .myBusinesses: return .myBusinesses
         case .connections: return .connections(initialTab: nil)
@@ -1296,6 +1326,7 @@ public struct HubTabRoot: View {
         case .beaconUpdates: return .beaconsFeed
         case .search: return .universalSearch
         case .discoverNeighbors: return .discoverHub
+        case .discoverBusinesses: return .businessMap
         case .myBeacon: return .myBeacon
         case .myListings: return .myListings
         case .myPulse: return .myPosts(initialTab: nil)
@@ -1307,35 +1338,66 @@ public struct HubTabRoot: View {
         case .walletAndPayments: return .wallet
         case .settings: return .menu
         case .helpSupport: return .helpCenter
-        // Home
-        case .homeProperty: return .propertyDetails(homeId: homeId)
-        case .homeOverview: return .homeDashboard(homeId: homeId)
-        case .homeTasks: return .homeTasks(homeId: homeId)
-        case .homeIssues: return .homeIssues(homeId: homeId)
-        case .homeBills: return .homeBills(homeId: homeId)
-        case .homeMembers: return .homeMembers(homeId: homeId)
-        case .homeMailbox: return .mailboxRoot
-        case .homePackages: return .homePackages(homeId: homeId)
-        case .homeDocuments: return .homeDocs(homeId: homeId)
-        case .homeVendors: return .placeholder(label: "Vendors")
-        case .homeEmergency: return .homeEmergency(homeId: homeId)
-        case .homeSettings: return .homeSettings(homeId: homeId)
-        // Business
-        case .businessOverview: return .businessOwner(businessId: businessId)
-        case .businessProfileRow: return .businessProfile(businessId: businessId)
-        case .businessLocations: return .businessLocations(businessId: businessId)
-        case .businessCatalog: return .placeholder(label: "Catalog")
-        // C4 — the drawer's "Pages" row now opens the custom-pages CMS, not
-        // the profile-field editor it used to alias.
-        case .businessPages: return .businessPages(businessId: businessId)
-        case .businessPostTask: return .quickPostGig(category: GigsCategory.all.rawValue)
-        case .businessChat: return .placeholder(label: "Business Chat")
-        case .businessTeam: return .businessTeam(businessId: businessId)
-        case .businessReviews: return .placeholder(label: "Reviews")
+        // The switcher's "Add a business".
+        case .createBusiness: return .createBusiness
+        default:
+            return homeId.isEmpty ? businessRoute(forDrawer: destination, businessId: businessId)
+                : homeRoute(forDrawer: destination, homeId: homeId, homeName: homeName)
+        }
+    }
+
+    /// The Home rows: each opens its screen for the Home picked in the switcher.
+    static func homeRoute(forDrawer destination: NavigationDrawerDestination, homeId: String, homeName: String?) -> HubRoute? {
+        switch destination {
+        case .homeProperty: .propertyDetails(homeId: homeId)
+        case .homeOverview: .homeDashboard(homeId: homeId)
+        case .homeRecord: .homeRecord(homeId: homeId)
+        case .homeTasks: .homeTasks(homeId: homeId)
+        case .homeIssues: .homeIssues(homeId: homeId)
+        case .homeMaintenance: .homeMaintenance(homeId: homeId)
+        case .homeBills: .homeBills(homeId: homeId)
+        case .homeMembers: .homeMembers(homeId: homeId)
+        case .homeOwners: .homeOwners(homeId: homeId)
+        case .homeMailbox: .mailboxRoot
+        case .homePackages: .homePackages(homeId: homeId)
+        case .homeDocuments: .homeDocs(homeId: homeId)
+        case .homeEmergency: .homeEmergency(homeId: homeId)
+        case .homeAccessCodes: .accessCodes(homeId: homeId, homeName: homeName)
+        case .homeGuestPasses: .guestPasses(homeId: homeId)
+        case .homePets: .homePets(homeId: homeId)
+        case .homeCalendar: .homeCalendar(homeId: homeId)
+        case .homePolls: .homePolls(homeId: homeId)
+        case .homeSettings: .homeSettings(homeId: homeId)
+        default: nil
+        }
+    }
+
+    /// The Business rows: each opens its screen for the Business picked in the switcher.
+    static func businessRoute(forDrawer destination: NavigationDrawerDestination, businessId: String) -> HubRoute? {
+        guard !businessId.isEmpty else { return nil }
+        return switch destination {
+        case .businessOverview: .businessOwner(businessId: businessId)
+        case .businessProfileRow: .businessProfile(businessId: businessId)
+        case .businessFile: .businessFile(businessId: businessId)
+        case .businessLocations: .businessLocations(businessId: businessId)
+        case .businessCatalog: .businessCatalog(businessId: businessId)
+        // C4 — the drawer's "Pages" row opens the custom-pages CMS, not the
+        // profile-field editor it used to alias.
+        case .businessPages: .businessPages(businessId: businessId)
+        case .businessInbox: .businessInbox(businessId: businessId)
+        case .businessBookings: .scheduling(.bookingsInbox(owner: .business(id: businessId)))
+        case .businessPostTask: .quickPostGig(category: GigsCategory.all.rawValue)
+        case .businessTeam: .businessTeam(businessId: businessId)
+        case .businessMoney: .businessMoney(businessId: businessId)
+        case .businessInvoices: .businessInvoicesOwner(businessId: businessId)
         // C3 — the business drawer's Payments row belongs on the business's
         // own Stripe Connect surface, not on the personal payout settings.
-        case .businessPayments: return .businessPaymentsOwner(businessId: businessId)
-        case .businessSettings: return .placeholder(label: "Business Settings")
+        case .businessPayments: .businessPaymentsOwner(businessId: businessId)
+        case .businessLegal: .businessLegal(businessId: businessId)
+        // Business settings are the page's profile fields, publishing and
+        // closing, which the page editor holds (the owner screen's gear opens it).
+        case .businessSettings: .editBusinessPage(businessId: businessId)
+        default: nil
         }
     }
 
@@ -1605,6 +1667,8 @@ public struct HubTabRoot: View {
             case .payments: path.append(.businessPaymentsOwner(businessId: businessId))
             case .invoices: path.append(.businessInvoicesOwner(businessId: businessId))
             case .legal: path.append(.businessLegal(businessId: businessId))
+            case .money: path.append(.businessMoney(businessId: businessId))
+            case .file: path.append(.businessFile(businessId: businessId))
             }
             _ = router.consume()
         case let .businessConversation(businessId, roomId):
@@ -2841,6 +2905,15 @@ public struct HubTabRoot: View {
                         return false
                     }
                     path.append(.businessOwner(businessId: businessId))
+                },
+                onOpenDocumentUpload: { businessId in
+                    // The draft's dashboard, then its document upload (Legal & verification) over it.
+                    path.removeAll { route in
+                        if case .createBusiness = route { return true }
+                        return false
+                    }
+                    path.append(.businessOwner(businessId: businessId))
+                    path.append(.businessLegal(businessId: businessId))
                 }
             )
         case let .pulsePost(postId):
@@ -4021,6 +4094,9 @@ public struct HubTabRoot: View {
                 onOpenPayments: { Task { @MainActor in push(.businessPaymentsOwner(businessId: businessId)) } },
                 onOpenInvoices: { Task { @MainActor in push(.businessInvoicesOwner(businessId: businessId)) } },
                 onOpenLegal: { Task { @MainActor in push(.businessLegal(businessId: businessId)) } },
+                onOpenMoney: { Task { @MainActor in push(.businessMoney(businessId: businessId)) } },
+                onOpenClaim: { Task { @MainActor in push(.claimBusiness(businessId: businessId)) } },
+                onOpenFile: { Task { @MainActor in push(.businessFile(businessId: businessId)) } },
                 onOpenChatRoom: { roomId, name, _ in
                     Task { @MainActor in
                         push(.chatConversation(InboxConversationDestination(
@@ -4040,11 +4116,85 @@ public struct HubTabRoot: View {
         case let .businessPaymentsOwner(businessId):
             BusinessPaymentsView(businessId: businessId)
         case let .businessInvoicesOwner(businessId):
-            BusinessInvoicesView(businessId: businessId)
+            BusinessInvoicesView(businessId: businessId) {
+                push(.businessPaymentsOwner(businessId: businessId))
+            }
+        case let .businessMoney(businessId):
+            BusinessMoneyView(
+                businessId: businessId,
+                onOpenInvoices: { push(.businessInvoicesOwner(businessId: businessId)) },
+                onOpenStatement: { push(.businessStatement(businessId: businessId)) },
+                onOpenCustomers: { push(.businessCustomers(businessId: businessId, filter: "all")) },
+                onOpenPayouts: { push(.businessPaymentsOwner(businessId: businessId)) }
+            )
+        case let .businessStatement(businessId):
+            BusinessStatementView(businessId: businessId)
+        case let .businessCustomers(businessId, filter):
+            BusinessCustomersView(businessId: businessId, filter: BusinessCustomerFilter(rawValue: filter) ?? .all) {
+                push(.businessPaymentsOwner(businessId: businessId))
+            }
         case let .businessLegal(businessId):
             BusinessLegalView(businessId: businessId)
+        case .businessMap:
+            BusinessMapView(actions: BusinessMapActions(
+                openBusiness: { businessId in push(.businessProfile(businessId: businessId)) },
+                openChat: { destination in push(.chatConversation(destination)) },
+                claim: { candidateId in push(.claimListing(candidateId: candidateId)) }
+            ))
+            .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
+        case let .claimListing(candidateId):
+            CreateBusinessWizardView(
+                claimCandidateId: candidateId,
+                onClose: { Task { @MainActor in pop() } },
+                onOpenBusiness: { businessId in
+                    // The claimed business's dashboard in the wizard's place: Back returns to the map.
+                    Task { @MainActor in
+                        pop()
+                        push(.businessOwner(businessId: businessId))
+                    }
+                },
+                onOpenDocumentUpload: { businessId in
+                    Task { @MainActor in
+                        pop()
+                        push(.businessOwner(businessId: businessId))
+                        push(.businessLegal(businessId: businessId))
+                    }
+                }
+            )
+        case let .claimBusiness(businessId):
+            CreateBusinessWizardView(
+                claimBusinessId: businessId,
+                onClose: { Task { @MainActor in pop() } },
+                onOpenBusiness: { _ in Task { @MainActor in pop() } },
+                onOpenDocumentUpload: { businessId in
+                    Task { @MainActor in
+                        pop()
+                        push(.businessLegal(businessId: businessId))
+                    }
+                }
+            )
+        case let .businessFile(businessId):
+            BusinessFileView(businessId: businessId) { push(.editBusinessPage(businessId: businessId)) }
         case let .businessLocations(businessId):
             BusinessLocationsView(businessId: businessId)
+        case let .businessCatalog(businessId):
+            BusinessCatalogView(businessId: businessId) { pop() }
+        case let .businessInbox(businessId):
+            BusinessInboxView(
+                businessId: businessId,
+                onBack: { pop() },
+                onOpenRoom: { roomId, name, _ in
+                    push(.chatConversation(InboxConversationDestination(
+                        mode: .room(id: roomId),
+                        displayName: name,
+                        initials: Self.initials(from: name),
+                        identityKind: nil,
+                        verified: false,
+                        asBusinessUserId: businessId
+                    )))
+                },
+                onOpenPost: { postId in push(.pulsePost(postId: postId)) }
+            )
         case .viewAs:
             ViewAsView(
                 onBack: { Task { @MainActor in pop() } },
@@ -4056,8 +4206,11 @@ public struct HubTabRoot: View {
                 switch link {
                 case .dataExport: push(.dataExport)
                 case .privacyPolicy: push(.legalContent(.privacy))
+                case .knownBusinesses: push(.knownBusinesses)
                 }
             }) { Task { @MainActor in pop() } }
+        case .knownBusinesses:
+            KnownBusinessesView { Task { @MainActor in pop() } }
         case .notificationSettings:
             NotificationSettingsView { Task { @MainActor in pop() } }
         case .assistantMemory:
@@ -4201,7 +4354,13 @@ public struct HubTabRoot: View {
         case .verifiedHomesNearby:
             VerifiedHomesNearbyView(onBack: { pop() }, onAddHome: { push(.addHome) })
         case let .scheduling(route):
-            SchedulingRouter.destination(for: route, owner: .personal) { push(.scheduling($0)) }
+            SchedulingRouter.destination(for: route, owner: .personal) { next in
+                if case .inviteeConfirmed = next {
+                    // Booked: Done goes back to where it started, never to the form that was just sent.
+                    path.removeTail { if case let .scheduling(step) = $0 { step.isBookingStep } else { false } }
+                }
+                push(.scheduling(next))
+            }
         #if DEBUG
         case .tokenGallery: TokenGalleryView()
         case .iconGallery: IconGalleryView()

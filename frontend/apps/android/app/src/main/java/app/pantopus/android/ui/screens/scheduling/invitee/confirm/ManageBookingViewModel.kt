@@ -9,23 +9,22 @@ import app.pantopus.android.data.api.models.scheduling.ManageActions
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.cancelRefund
 import app.pantopus.android.ui.screens.scheduling.payments.CancellationRefundPolicyViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -42,6 +41,8 @@ class ManageBookingViewModel
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
         savedStateHandle: SavedStateHandle,
+        private val auth: AuthRepository? = null,
+        private val quotes: BusinessQuotesRepository? = null,
     ) : ViewModel() {
         private val token: String = savedStateHandle.get<String>(SchedulingRoutes.ARG_MANAGE_TOKEN).orEmpty()
 
@@ -57,6 +58,10 @@ class ManageBookingViewModel
         val cancel: StateFlow<CancelSheetState?> = _cancel.asStateFlow()
 
         private var started = false
+        private var readJob: Job? = null
+
+        /** A quote's visit that was dropped: the customer's "Cancel job & get refund" (Wave C follow-up 1). */
+        val jobCancel = QuoteJobCancel(quotes, viewModelScope, onDone = ::refresh)
 
         fun start() {
             if (started) {
@@ -72,28 +77,43 @@ class ManageBookingViewModel
             fetch()
         }
 
+        /** Reads it again behind what shows. */
         fun refresh() {
             fetch()
         }
+
+        /** Signed in, it's read as that person: the address they gave is only for them. */
+        private suspend fun readBooking(): NetworkResult<ManageBookingResponse> =
+            if (auth?.state?.value is AuthRepository.State.SignedIn) {
+                repo.getManageBookingSignedIn(token)
+            } else {
+                repo.publicGetManageBooking(token)
+            }
 
         private fun fetch() {
             if (token.isBlank()) {
                 _state.value = ManageBookingUiState.Expired
                 return
             }
-            viewModelScope.launch {
-                when (val result = repo.publicGetManageBooking(token)) {
-                    is NetworkResult.Success -> _state.value = ManageBookingUiState.Loaded(map(result.data))
-                    is NetworkResult.Failure -> {
-                        when (errors.decode(result.error, notFoundAs = SchedulingError.Expired)) {
-                            is SchedulingError.Expired, is SchedulingError.Unavailable -> _state.value = ManageBookingUiState.Expired
-                            is SchedulingError.Generic ->
-                                _state.value = ManageBookingUiState.Error("We couldn't load this booking. Please try again.")
-                            else -> _state.value = ManageBookingUiState.Expired
+            // An earlier read still on its way can't put what it says over this one's: it may be from before a payment.
+            readJob?.cancel()
+            readJob =
+                viewModelScope.launch {
+                    when (val result = readBooking()) {
+                        is NetworkResult.Success -> _state.value = ManageBookingUiState.Loaded(map(result.data))
+                        is NetworkResult.Failure -> {
+                            when (errors.decode(result.error, notFoundAs = SchedulingError.Expired)) {
+                                is SchedulingError.Expired, is SchedulingError.Unavailable -> _state.value = ManageBookingUiState.Expired
+                                // What is on screen stays there when it can't be read again.
+                                is SchedulingError.Generic ->
+                                    if (_state.value !is ManageBookingUiState.Loaded) {
+                                        _state.value = ManageBookingUiState.Error("We couldn't load this booking. Please try again.")
+                                    }
+                                else -> _state.value = ManageBookingUiState.Expired
+                            }
                         }
                     }
                 }
-            }
         }
 
         // ─── Reschedule ───────────────────────────────────────────────────────
@@ -119,7 +139,7 @@ class ManageBookingViewModel
 
         fun confirmReschedule(startUtc: String) {
             val current = _reschedule.value ?: return
-            _reschedule.value = current.copy(submitting = true, conflict = null)
+            _reschedule.value = current.copy(submitting = true, conflict = null, errorMessage = null)
             viewModelScope.launch {
                 when (val r = repo.publicReschedule(token, startUtc)) {
                     is NetworkResult.Success -> {
@@ -128,7 +148,12 @@ class ManageBookingViewModel
                     }
                     is NetworkResult.Failure ->
                         when (val decoded = errors.decode(r.error)) {
-                            is SchedulingError.Conflict -> _reschedule.update { it?.copy(submitting = false, conflict = decoded) }
+                            // The answer names no other times, so the one refused leaves those that were offered.
+                            is SchedulingError.Conflict ->
+                                _reschedule.update {
+                                    val left = it?.slots.orEmpty().filterNot { slot -> slot.start == startUtc }
+                                    it?.copy(submitting = false, conflict = decoded, slots = left)
+                                }
                             is SchedulingError.Generic ->
                                 _reschedule.update {
                                     it?.copy(
@@ -146,10 +171,6 @@ class ManageBookingViewModel
                         }
                 }
             }
-        }
-
-        fun dismissRescheduleConflict() {
-            _reschedule.update { it?.copy(conflict = null) }
         }
 
         // ─── Cancel ─────────────────────────────────────────────────────────--
@@ -173,8 +194,11 @@ class ManageBookingViewModel
                         _cancel.value = null
                         refresh()
                     }
-                    is NetworkResult.Failure ->
-                        _cancel.update { it?.copy(submitting = false, errorMessage = "Couldn't cancel. Please try again.") }
+                    is NetworkResult.Failure -> {
+                        // Why it was refused, in the server's words: the visit may have started.
+                        val why = (errors.decode(r.error) as? SchedulingError.Generic)?.message
+                        _cancel.update { it?.copy(submitting = false, errorMessage = why ?: "Couldn't cancel. Please try again.") }
+                    }
                 }
             }
         }
@@ -195,7 +219,9 @@ class ManageBookingViewModel
             val canReschedule = isActive && (actions.canReschedule == true) && (actions.inviteeRescheduleAllowed != false)
             val canCancel = isActive && (actions.canCancel == true) && (actions.inviteeCancelAllowed != false)
             val location =
-                ConfirmUtils.locationLabel(
+                ConfirmUtils.placeLabel(
+                    page?.ownerType,
+                    response.whereText,
                     booking.locationMode ?: et?.locationMode,
                     booking.locationDetail ?: et?.locationDetail,
                 )
@@ -209,19 +235,30 @@ class ManageBookingViewModel
                 endUtc = booking.endAt,
                 whenLabel = ConfirmUtils.formatSlotRange(booking.startAt.orEmpty(), booking.endAt, tz),
                 tzLabel = ConfirmUtils.tzChipLabel(tz, booking.startAt),
-                locationLabel = location.label,
-                locationSub = location.sub,
+                locationLabel = location?.label,
+                locationSub = location?.sub,
                 inviteeName = booking.inviteeName,
-                cancelledOnLabel = if (status == ManageStatus.Cancelled) cancelledOn(booking.startAt) else null,
+                cancelReason = booking.cancelReason?.takeIf { status == ManageStatus.Cancelled && it.isNotBlank() },
+                cancelledMoneyText = cancelledMoneyText(response, status),
                 cancellationPolicy = CancellationRefundPolicyViewModel.policySentence(page?.cancellationPolicy),
                 pageSlug = page?.slug,
                 canReschedule = canReschedule,
                 canCancel = canCancel,
                 windowClosed = isActive && !canReschedule && !canCancel,
-                refundEstimateCents = actions.refundEstimateCents,
-                currency = response.payment?.currency,
+                refundText = response.cancelRefund()?.text,
+                moneyText = response.money?.text?.takeIf { it.isNotBlank() },
+                bill = response.money?.payableBill,
+                billText = response.money?.balanceText,
+                payNowText = response.money?.payNowText?.takeIf { it.isNotBlank() },
+                quoteJob = response.quoteJob?.toManageQuoteJob(),
+                closed = response.readOnly == true,
             )
         }
+
+        private fun cancelledMoneyText(
+            response: ManageBookingResponse,
+            status: ManageStatus,
+        ): String? = response.cancellationPayment?.message?.takeIf { status == ManageStatus.Cancelled && it.isNotBlank() }
 
         private fun resolveStatus(
             status: String?,
@@ -234,16 +271,8 @@ class ManageBookingViewModel
                 else -> ManageStatus.Confirmed
             }
 
-        private fun cancelledOn(startUtc: String?): String? {
-            val instant =
-                runCatching { Instant.parse(startUtc) }.recoverCatching { OffsetDateTime.parse(startUtc).toInstant() }.getOrNull()
-                    ?: return null
-            return runCatching { ZonedDateTime.ofInstant(instant, ZoneId.systemDefault()).format(CANCELLED_FMT) }.getOrNull()
-        }
-
         private companion object {
             const val SLOT_WINDOW_SECONDS = 60L * 60 * 24 * 30
-            val CANCELLED_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
         }
     }
 

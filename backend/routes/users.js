@@ -111,8 +111,8 @@ function searchableUserNameText(user) {
     .toLowerCase();
 }
 
-function ilikePattern(value) {
-  const escaped = String(value || '').trim().replace(/[\\%_]/g, (match) => `\\${match}`);
+function ilikePattern(value) { // A typed `*` (`%` to PostgREST) matches one character; matchesSearchTokens compares literally.
+  const escaped = String(value || '').trim().replace(/[\\%_]/g, (match) => `\\${match}`).replace(/\*/g, '_');
   return `%${escaped}%`;
 }
 
@@ -451,6 +451,8 @@ const PUBLIC_USER_PROFILE_SELECT = [
   'show_phone',
   'created_at',
   'average_rating',
+  // Beside the average it goes with (update_user_rating keeps both): the profile's count when its reviews can't be read.
+  'review_count',
   'followers_count',
   'social_links',
   // Worker history, already public through GET /api/gigs/reliability/:userId.
@@ -628,23 +630,25 @@ async function revokeSessionByAccessToken(accessToken, context = {}) {
  * DPoP on the credential routes. Native clients prove key possession with a
  * `DPoP` header (verified when present; mandatory once
  * AUTH_DEVICE_BINDING=required). Web uses httpOnly cookies and never sends a
- * proof, so cookie transport without a header is exempt in every mode.
+ * proof, so cookie transport without a header is exempt in every mode, on the
+ * routes the web uses. A native-only route (`{ nativeOnly: true }`) holds every
+ * caller to the native rule.
  * `getOpts(req)` supplies `{ refreshToken }` on /refresh and /logout so the
  * proof's `rth` is required and checked against the presented token.
  */
-async function verifyAuthRouteDpop(req, opts = {}) {
-  if (isCookieTransport(req) && !getHeader(req, 'dpop')) {
+async function verifyAuthRouteDpop(req, opts = {}, { nativeOnly = false } = {}) {
+  if (!nativeOnly && isCookieTransport(req) && !getHeader(req, 'dpop')) {
     req.dpop = null;
     return { ok: true, dpop: null };
   }
   return verifyDpop(req, opts);
 }
 
-function authRouteDpop(getOpts) {
+function authRouteDpop(getOpts, { nativeOnly = false } = {}) {
   return async (req, res, next) => {
     try {
       const opts = typeof getOpts === 'function' ? getOpts(req) : (getOpts || {});
-      const result = await verifyAuthRouteDpop(req, opts);
+      const result = await verifyAuthRouteDpop(req, opts, { nativeOnly });
       if (!result.ok) {
         return res.status(result.status).json({ error: result.error, code: result.code });
       }
@@ -1378,6 +1382,12 @@ function getAuthRedirectBaseUrl(req) {
   return 'http://localhost:3000';
 }
 
+// A web build running on this computer (localhost) signs in through a development server or hosted staging
+// (APP_ENV=staging, which runs with NODE_ENV=production), never through production.
+function loopbackOAuthOriginsAllowed() {
+  return process.env.NODE_ENV !== 'production' || process.env.APP_ENV === 'staging';
+}
+
 function getOAuthRedirectBaseUrl(req) {
   const configuredBase = getAuthRedirectBaseUrl(req);
   const configuredOrigin = normalizeHttpOrigin(configuredBase);
@@ -1389,7 +1399,7 @@ function getOAuthRedirectBaseUrl(req) {
 
   try {
     const requested = new URL(requestOrigin);
-    if (isLoopbackHost(requested.hostname)) {
+    if (isLoopbackHost(requested.hostname) && loopbackOAuthOriginsAllowed()) {
       return requestOrigin;
     }
     if (configuredOrigin) {
@@ -1684,8 +1694,9 @@ const USERNAME_REASON_MESSAGES = {
  * The same person's sign-up arriving again (a phone's silent re-send, or a retry after a lost reply): the address
  * belongs to an account whose email isn't confirmed yet, and this request holds its password. GoTrue checks the
  * password before it refuses an unconfirmed address, and opens no session for one. Returns the account's User row.
+ * A wrong password counts against the address as a failed sign-in does (`res`, signInAccountLimiter on /register).
  */
-const findRepeatSignup = async (email, password) => {
+const findRepeatSignup = async (email, password, res = null) => {
   const { data: row } = await supabaseAdmin
     .from('User')
     .select('id, username, name, first_name, middle_name, last_name, account_type, created_at')
@@ -1705,7 +1716,9 @@ const findRepeatSignup = async (email, password) => {
   if (authSessionService.isAuthServiceBusy(error)) {
     throw Object.assign(new Error(`Repeat sign-up check refused: ${error.message}`), { authBusy: true });
   }
-  return /email not confirmed/i.test(error?.message || '') ? row : null;
+  if (/email not confirmed/i.test(error?.message || '')) return row;
+  if (error && res?.locals) res.locals.signInFailed = true;
+  return null;
 };
 
 /** Sends the sign-up verification email for a generateLink token; true when it went out. */
@@ -1772,6 +1785,9 @@ router.post(
   '/register',
   registerLimiters,
   validate(registerSchema),
+  // A repeat sign-up checks the address's password (findRepeatSignup): its wrong passwords share sign-in's
+  // per-account limit, and an address over that limit gets sign-in's answer here too.
+  signInAccountLimiter,
   async (req, res) => {
     const {
       email,
@@ -1823,7 +1839,7 @@ router.post(
       logger.info('Checking email availability', { email });
       const emailAvailable = await isEmailAvailable(email);
       if (!emailAvailable) {
-        const repeat = await findRepeatSignup(email, password);
+        const repeat = await findRepeatSignup(email, password, res);
         if (repeat) {
           logger.info('Registration repeated - answering as the first', { userId: repeat.id });
           return res.status(201).json(registrationReply(req.body, repeat));
@@ -1885,7 +1901,7 @@ router.post(
         // ("Database error saving new user"), and the winner's User row follows within moments.
         if (authError.message?.includes('already registered') || authError.code === 'unexpected_failure') {
           await wait(REGISTRATION_REPEAT_SETTLE_MS);
-          const repeat = await findRepeatSignup(email, password);
+          const repeat = await findRepeatSignup(email, password, res);
           if (repeat) {
             logger.info('Registration repeated at the same moment - answering as the first', { userId: repeat.id });
             return res.status(201).json(registrationReply(req.body, repeat));
@@ -1992,7 +2008,7 @@ router.post(
           });
         }
         if (owner) {
-          const repeat = await findRepeatSignup(email, password);
+          const repeat = await findRepeatSignup(email, password, res);
           if (!repeat) return res.status(400).json({ error: 'Email already registered' });
           if (!(await sendSignupVerification(req, email, authData.hashedToken, userId))) {
             return res.status(503).json(VERIFICATION_EMAIL_UNAVAILABLE_REPLY);
@@ -4119,17 +4135,28 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
   const profileSkills = skillsRes.status === 'fulfilled' ? (skillsRes.value.data || []) : [];
 
   // Fetch reviews for this user
+  // The average is the account's own, over all its reviews (update_user_rating), not over the few listed here.
   let reviews = [];
-  let averageRating = 0;
   let reviewCount = 0;
 
   try {
-    const { data: reviewData, count: revCount } = await supabaseAdmin
+    const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
+    // Nobody reads the reviews of someone they blocked, or who blocked them. Read beside the reviews; awaited below.
+    const blockedRead = audience ? Promise.resolve(new Set()) : require('../services/blockService').blockedUserIds(viewerId);
+    blockedRead.catch(() => {});
+    const { data: reviewRows, count: revCount, error: reviewsError } = await supabaseAdmin
       .from('Review')
-      .select('*', { count: 'exact' })
+      .select(REVIEW_COLUMNS, { count: 'exact' })
       .eq('reviewee_id', userData.id)
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(20);
+    // The count is the account's own, whoever reads: it stands when the blocks can't be read and no review is listed.
+    // When the reviews themselves can't be read it is the count the account carries (update_user_rating keeps it).
+    reviewCount = reviewsError ? (Number(publicUserData.review_count) || 0) : (revCount || 0);
+    if (reviewsError) throw new Error(reviewsError.message);
+    const blocked = await blockedRead;
+    const reviewData = (reviewRows || []).filter((r) => !blocked.has(r.reviewer_id));
 
     if (reviewData && reviewData.length > 0) {
       const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
@@ -4154,10 +4181,6 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
         reviewer_avatar: reviewerMap[r.reviewer_id]?.profile_picture_url || null,
         reviewer_username: chosenUsernameOrNull(reviewerMap[r.reviewer_id]?.username),
       }));
-
-      const totalRating = reviews.reduce((sum, r) => sum + r.rating, 0);
-      averageRating = Math.round((totalRating / reviews.length) * 100) / 100;
-      reviewCount = revCount || reviews.length;
     }
   } catch (reviewErr) {
     logger.warn('Could not fetch reviews', { error: reviewErr.message });
@@ -4209,7 +4232,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
     no_show_count: publicUserData.no_show_count || 0,
     late_cancel_count: publicUserData.late_cancel_count || 0,
     reliability_score: publicUserData.reliability_score ?? null,
-    average_rating: averageRating || publicUserData.average_rating || 0,
+    average_rating: Number(publicUserData.average_rating) || 0,
     review_count: reviewCount,
     followers_count: publicUserData.followers_count || 0,
     reviews: reviews,
@@ -6025,7 +6048,8 @@ function nativeSignInSetupProblem(error) {
  * → Supabase `signInWithIdToken`, same profile bootstrap + persistent-login
  * binding as /oauth/callback (CONTRACT "Existing routes").
  */
-router.post('/oauth/native', oauthLimiter, validate(oauthNativeSchema), authRouteDpop(), async (req, res) => {
+// Only the iPhone and Android apps sign in here, so no request is exempt from their DPoP rule.
+router.post('/oauth/native', oauthLimiter, validate(oauthNativeSchema), authRouteDpop(null, { nativeOnly: true }), async (req, res) => {
   const { provider, idToken, nonce, accessToken, givenName, familyName } = req.body;
 
   try {
@@ -6653,6 +6677,21 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.warn('Account deletion could not read circles', { userId, error: err.message });
     }
 
+    // ── 3f. Bookings: the address a business was to come to ──────
+    // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so the address
+    // the person gave for one done at theirs is cleared while the booking still names them; nothing would find it after.
+    // One booked with no account is theirs by their email, and only once they have confirmed it: an address typed at
+    // sign-up may be someone else's, whose bookings keep where to go.
+    let restoreBookingAddresses = null;
+    try {
+      const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
+      const forgotten = await require('../services/scheduling/bookingPlace').forgetAddresses(userId, email);
+      restoreBookingAddresses = forgotten.restore;
+      if (forgotten.count) logger.info('Account deletion cleared the address on bookings', { userId, count: forgotten.count });
+    } catch (err) {
+      return stopDeletion('booking_addresses', 'Booking', err);
+    }
+
     // ── 4. Delete User row ───────────────────────────────────────
     // This triggers ON DELETE CASCADE for ~70+ tables (Posts, Gigs,
     // Wallet, Listings, Notifications, Chat participants, etc.)
@@ -6667,6 +6706,10 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     if (deleteError) {
       logger.error('User row deletion failed', { userId, error: deleteError.message, errorCode: deleteError.code || null });
+      // The account stays, so the addresses its bookings had (3f) go back: a business still has to find its way there.
+      if (restoreBookingAddresses) {
+        await restoreBookingAddresses().catch((err) => logger.error('Booking addresses not put back after a failed account deletion', { userId, error: err.message }));
+      }
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 

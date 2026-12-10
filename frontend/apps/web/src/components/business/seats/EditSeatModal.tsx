@@ -2,10 +2,13 @@
 
 import { useState, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
+import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { launchFeatures } from '@/lib/featureFlags';
 import Field from '../shared/Field';
+import { ROLE_DEFAULTS, ROLE_PERMISSION_GROUPS, ROLE_PERMISSIONS, type SeatRole } from './rolePermissions';
 import type { SeatListItem } from '@pantopus/types';
 
 const ROLE_LABELS: Record<string, string> = {
@@ -27,6 +30,7 @@ export default function EditSeatModal({ open, onClose, businessId, seat, onSucce
   const [form, setForm] = useState({ display_name: '', role_base: 'viewer' });
   const [saving, setSaving] = useState(false);
   const titleId = useId();
+  const plansBusiness = useFeatureFlag('plans_business', { enabled: open });
 
   // Escape closes the dialog, as its close button does.
   useEffect(() => {
@@ -116,6 +120,7 @@ export default function EditSeatModal({ open, onClose, businessId, seat, onSucce
               </select>
             </div>
 
+            <RoleIncludes role={form.role_base} plansBusiness={plansBusiness} />
           </div>
 
           {/* Footer */}
@@ -138,5 +143,39 @@ export default function EditSeatModal({ open, onClose, businessId, seat, onSucce
       </div>
     </>,
     document.body,
+  );
+}
+
+/** What the picked role holds, read-only: the web has no per-person editor yet. */
+function RoleIncludes({ role, plansBusiness }: { role: string; plansBusiness: boolean }) {
+  const held = ROLE_DEFAULTS[role as SeatRole];
+  const headingId = useId();
+  if (!held) return null;
+  const shown = ROLE_PERMISSIONS.filter((p) => held.has(p.key)
+    && (p.needs !== 'plans_business' || plansBusiness)
+    && (p.needs !== 'public_scheduling' || launchFeatures.publicScheduling));
+  return (
+    <section aria-labelledby={headingId} data-testid="seat-role-includes">
+      <h4 id={headingId} className="text-sm font-medium text-app-strong mb-2">Included with {ROLE_LABELS[role] ?? role}</h4>
+      <div className="space-y-3">
+        {ROLE_PERMISSION_GROUPS.map((group) => {
+          const rows = shown.filter((p) => p.group === group);
+          if (rows.length === 0) return null;
+          return (
+            <div key={group}>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-app-secondary mb-1">{group}</p>
+              <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
+                {rows.map((p) => (
+                  <li key={p.key} className="flex items-center gap-1.5 text-sm text-app">
+                    <Check className="w-3.5 h-3.5 flex-shrink-0 text-violet-600" aria-hidden="true" />
+                    {p.label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

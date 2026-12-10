@@ -5,19 +5,20 @@
 // Segmented Upcoming/Past, grouped under relative overlines, each row tinted by
 // the host's pillar. Design spec:
 //   - Row avatar: 42px gradient-disc with white initials + 13px pillar dot (right:-1,bottom:-1).
-//   - Primary line: event-type name (DEFERRED — backend /my-bookings payload omits it; falls back to date).
+//   - Primary line: a business's service name; the date for anyone else's (their rows carry no name).
 //   - Past rows: Book again footer (rotate-ccw + 'Book again', info blue), linking the
 //     booking page while it is live (`page_slug`).
-//   - Needs-attention group: balance-due PayFooter + Approve-pending pill.
+//   - Bills to pay first, above the tabs; then Needs attention: waiting for a yes.
 //   - Pending pill: INFO blue (handled by shared BookingStatusPill primitive).
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Calendar, AlertCircle, RotateCcw } from "lucide-react";
 import clsx from "clsx";
-import type { Booking } from "@pantopus/types";
+import type { Booking, BookingMoney } from "@pantopus/types";
 import { scheduling } from "@pantopus/api";
-import { buildBookingPagePath } from "@pantopus/utils";
+import { buildBookingManagePath, buildBookingPagePath } from "@pantopus/utils";
 import { toast } from "@/components/ui/toast-store";
 import {
   BookingStatusPill,
@@ -26,6 +27,10 @@ import {
   pillarForOwner,
   useSchedulingOwner,
 } from "@/components/scheduling";
+import { confirmedPath } from "@/components/scheduling/public/confirm/bookingPayment";
+import { webFeatureFlags } from "@/lib/featureFlags";
+import { safeHttpUrl } from "@/lib/safeHttpUrl";
+import { useBookingNews } from "@/components/scheduling/useBookingNews";
 import EmptyState from "@/components/ui/EmptyState";
 import ErrorState from "@/components/ui/ErrorState";
 import {
@@ -35,7 +40,6 @@ import {
   timeGroup,
   isPastBooking,
   viewerTimezone,
-  money,
   type BookingTimeGroup,
 } from "./edgeUtils";
 
@@ -123,60 +127,64 @@ function BookAgainFooter({ slug }: { slug: string }) {
   );
 }
 
-// The list has no manage token (only the confirmation email carries it), so a
-// row says where to manage the booking, as Android does.
-function showManageHint() {
-  toast.info("Manage this booking from your confirmation email link.");
-}
-
 // ─── Pay footer (balance-due attention rows) ───────────────────────────────────
 
-function PayFooter({
-  balance,
-  currency,
-  onPay,
-}: {
-  balance: number;
-  currency: string;
-  onPay?: () => void;
-}) {
-  const label = money(balance, currency);
+// The bill for what is left was sent: Pay opens it. A bill sent as a payment link has no invoice to open: Pay opens the
+// link's own page.
+const billOf = (booking: Booking) =>
+  booking.money?.balance_state === "billed" ? booking.money.balance_invoice_id || safeHttpUrl(booking.money.pay_url) : null;
+
+const PAY = "inline-flex h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700";
+
+function PayFooter({ money }: { money: BookingMoney }) {
+  const payUrl = money.balance_invoice_id ? null : safeHttpUrl(money.pay_url);
   return (
-    <div className="flex items-center justify-between border-t border-app-border pt-2.5">
-      <span className="text-[11px] font-semibold text-app-warning">
-        {label} due at confirm
-      </span>
-      <button
-        type="button"
-        onClick={onPay}
-        className="inline-flex h-7 items-center gap-1.5 rounded-full bg-app-info-solid px-3.5 text-[11.5px] font-bold text-white"
-      >
-        Pay {label}
-      </button>
+    <div className="flex items-center justify-end border-t border-app-border pt-2.5">
+      {payUrl ? (
+        <a href={payUrl} className={PAY}>
+          Pay {money.balance_text}
+        </a>
+      ) : (
+        <Link href={`/app/invoice/${encodeURIComponent(money.balance_invoice_id ?? "")}`} className={PAY}>
+          Pay {money.balance_text}
+        </Link>
+      )}
     </div>
   );
 }
+
+// One of their own that isn't paid for yet, and still can be.
+const payNowOf = (booking: Booking) => (webFeatureFlags.schedulingPaid && booking.money?.pay_now_text) || null;
 
 // ─── Row ─────────────────────────────────────────────────────────────────────
 
 function Row({ booking, tz }: { booking: Booking; tz: string }) {
   const pillar = pillarForOwner(booking.owner_type);
   const past = isPastBooking(booking);
-  // NOTE: event-type name & host name are not in the lean /my-bookings payload
-  // (deferredBackend — missing join). We fall back to date as primary line.
   const initials = getInitials(
-    (booking as { invitee_name?: string }).invitee_name ?? null,
+    booking.with_name ?? (booking as { invitee_name?: string }).invitee_name ?? null,
   );
-  const hasBalance =
-    (booking as { balance_due_cents?: number }).balance_due_cents != null &&
-    (booking as { balance_due_cents?: number }).balance_due_cents! > 0;
-  const balanceCents =
-    (booking as { balance_due_cents?: number }).balance_due_cents ?? 0;
-  const currency =
-    (booking as { currency?: string }).currency ?? "USD";
+  const bill = billOf(booking);
+  const payNow = payNowOf(booking);
+  const hasBalance = Boolean(bill || payNow);
   const bookAgainSlug = past && !hasBalance ? booking.page_slug : null;
 
   const hasFooter = Boolean(bookAgainSlug) || hasBalance;
+
+  // The list carries no link to a booking's page: the server gives it to the person who booked when they open one.
+  const router = useRouter();
+  const [opening, setOpening] = useState(false);
+  const open = async (path = buildBookingManagePath) => {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const { manageToken } = await scheduling.openMyBooking(booking.id);
+      router.push(path(manageToken));
+    } catch (err) {
+      toast.error(decodeError(err).message);
+      setOpening(false);
+    }
+  };
 
   return (
     <div
@@ -189,28 +197,39 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
       <div
         role="button"
         tabIndex={0}
-        onClick={showManageHint}
+        aria-busy={opening}
+        onClick={() => void open()}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            showManageHint();
+            void open();
           }
         }}
-        className="flex cursor-pointer items-center gap-3"
+        className={clsx("flex cursor-pointer flex-wrap items-center gap-3", opening && "opacity-60")}
       >
         <HostAvatar pillar={pillar} initials={initials} dim={past && !hasBalance} />
-        <div className="min-w-0 flex-1">
-          {/* Primary line: date (fallback — event-type name not in payload) */}
+        <div className="min-w-[min(9rem,100%)] flex-1">
+          {/* A business's says what and with whom; the others' rows don't carry that, so they start with the day. */}
           <p className="truncate text-[13.5px] font-bold text-app-text">
-            {formatDay(booking.start_at, tz)}
+            {booking.service_name || formatDay(booking.start_at, tz)}
           </p>
-          <p className="mt-0.5 truncate text-[11px] text-app-text-muted tabular-nums">
+          {booking.with_name && (
+            <p className="mt-0.5 truncate text-xs text-app-text-secondary">with {booking.with_name}</p>
+          )}
+          <p className="mt-0.5 text-[11px] text-app-text-muted tabular-nums">
+            {booking.service_name ? `${formatDay(booking.start_at, tz)} · ` : ""}
             {formatTime(booking.start_at, tz)}
             {booking.end_at ? ` – ${formatTime(booking.end_at, tz)}` : ""} ·{" "}
             {tzAbbrev(tz)}
           </p>
+          {booking.where_text && (
+            <p className="mt-0.5 break-words text-xs text-app-text-secondary">{booking.where_text}</p>
+          )}
+          {booking.money && (
+            <p className="mt-0.5 text-xs text-app-text-secondary">{booking.money.text}</p>
+          )}
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
+        <div className="ml-auto flex shrink-0 flex-col items-end gap-1.5">
           <BookingStatusPill status={booking.status} />
           {!hasFooter && (
             <span className="text-app-text-muted" aria-hidden>
@@ -223,8 +242,16 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
       </div>
 
       {/* Pay footer for balance-due bookings (Needs attention group) */}
-      {hasBalance && (
-        <PayFooter balance={balanceCents} currency={currency} />
+      {bill && booking.money && (
+        <PayFooter money={booking.money} />
+      )}
+      {payNow && (
+        <div className="flex items-center justify-end border-t border-app-border pt-2.5">
+          <button type="button" onClick={() => void open(confirmedPath)} disabled={opening} data-testid="finish-paying"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60">
+            Pay {payNow}
+          </button>
+        </div>
       )}
 
       {/* Book again for past rows whose booking page is live */}
@@ -246,9 +273,12 @@ function GroupedRows({
   past: boolean;
   tz: string;
 }) {
+  // Those waiting for a yes come first (bills are above the list).
+  const attentionBookings = past ? [] : bookings.filter((b) => b.status === "pending");
   const grouped = useMemo(() => {
     const map = new Map<BookingTimeGroup, Booking[]>();
     for (const b of bookings) {
+      if (!past && b.status === "pending") continue;
       const g = timeGroup(b.start_at, past);
       const arr = map.get(g) ?? [];
       arr.push(b);
@@ -257,14 +287,6 @@ function GroupedRows({
     return map;
   }, [bookings, past]);
 
-  // Separate attention bookings (balance due or pending-approval) from the rest
-  const attentionBookings = !past
-    ? bookings.filter(
-        (b) =>
-          (b as { balance_due_cents?: number }).balance_due_cents! > 0 ||
-          b.status === "pending",
-      )
-    : [];
 
   return (
     <div className="space-y-5">
@@ -289,12 +311,7 @@ function GroupedRows({
               {g}
             </p>
             <div className="space-y-2.5">
-              {(grouped.get(g) ?? [])
-                .filter(
-                  (b) =>
-                    !attentionBookings.some((a) => a.id === b.id),
-                )
-                .map((b) => (
+              {(grouped.get(g) ?? []).map((b) => (
                   <Row key={b.id} booking={b} tz={tz} />
                 ))}
             </div>
@@ -324,19 +341,34 @@ export default function MyBookingsList() {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // The business changed one: the list stays while it is read again. With no list on screen it loads as usual.
+  const quietly = useRef(false);
+  // Whose list was last read: a quiet read is only ever of the same one.
+  const lastRead = useRef("");
+  useBookingNews(() => {
+    quietly.current = bookings !== null;
+    setReloadKey((k) => k + 1);
+  });
 
   useEffect(() => {
     let cancelled = false;
-    setBookings(null);
-    setError(null);
+    const list = `${owner.ownerType}:${owner.ownerId ?? ""}:${owner.homeId ?? ""}`;
+    const quiet = quietly.current && lastRead.current === list;
+    quietly.current = false;
+    lastRead.current = list;
+    if (!quiet) {
+      setBookings(null);
+      setError(null);
+    }
     scheduling
       .getMyBookings(owner)
       .then((res) => {
         if (cancelled) return;
         setBookings(res.bookings ?? []);
+        setError(null);
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (cancelled || quiet) return;
         setError(decodeError(err).message);
       });
     return () => {
@@ -345,21 +377,35 @@ export default function MyBookingsList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner.ownerType, owner.ownerId, owner.homeId, reloadKey]);
 
-  const { upcoming, past } = useMemo(() => {
-    const list = bookings ?? [];
+  // A bill to pay is what someone comes here for: first, whether its visit is to come or long over.
+  const { bills, upcoming, past } = useMemo(() => {
+    const due = (b: Booking) => Boolean(billOf(b) || payNowOf(b));
+    const toPay = (bookings ?? []).filter(due);
+    const list = (bookings ?? []).filter((b) => !due(b));
     const up = list
       .filter((b) => !isPastBooking(b))
       .sort((a, b) => a.start_at.localeCompare(b.start_at));
     const pa = list
       .filter((b) => isPastBooking(b))
       .sort((a, b) => b.start_at.localeCompare(a.start_at));
-    return { upcoming: up, past: pa };
+    return { bills: toPay, upcoming: up, past: pa };
   }, [bookings]);
 
   const active = tab === "upcoming" ? upcoming : past;
 
   return (
     <div>
+      {bills.length > 0 && !error && (
+        <div className="mb-5">
+          <AttentionOverline>To pay</AttentionOverline>
+          <div className="space-y-2.5">
+            {bills.map((b) => (
+              <Row key={b.id} booking={b} tz={tz} />
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Segmented control */}
       <div className="mb-5 flex gap-1 rounded-xl bg-app-surface-sunken p-1">
         {(["upcoming", "past"] as Tab[]).map((t) => (
@@ -396,8 +442,8 @@ export default function MyBookingsList() {
         tab === "upcoming" ? (
           <EmptyState
             icon={Calendar}
-            title="You haven't booked anything yet"
-            description="Bookings you make show up here — everything in one place."
+            title={bookings.length === 0 ? "You haven't booked anything yet" : "Nothing coming up"}
+            description={bookings.length === 0 ? "Bookings you make show up here — everything in one place." : "Earlier bookings are under Past."}
           />
         ) : (
           <EmptyState

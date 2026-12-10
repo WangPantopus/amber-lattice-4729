@@ -37,7 +37,7 @@ object DeepLinkRouter {
     private const val BUSINESS_CONVERSATION_SEGMENTS = 4
 
     /** The owner-view sections a business link's `?tab=` can name ([Destination.BusinessOwner.section]). */
-    private val BUSINESS_OWNER_SECTIONS = setOf("payments", "invoices", "legal")
+    private val BUSINESS_OWNER_SECTIONS = setOf("payments", "invoices", "legal", "file")
 
     /**
      * How a resolved destination should be handled relative to auth.
@@ -60,6 +60,9 @@ object DeepLinkRouter {
      */
     private val PLACE_DETAIL_SLUGS =
         setOf("today", "your-home", "risk", "block", "money", "civic", "identity")
+
+    /** `/news/<state>/<city>/<slug>`: a public story page's path has four parts. */
+    private const val NEWS_STORY_SEGMENTS = 4
 
     /** A mail or message id in a notification link (a UUID). */
     private val MAIL_UUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -100,6 +103,13 @@ object DeepLinkRouter {
         data class SupportTrainManage(val id: String) : Destination
 
         data class Post(val id: String) : Destination
+
+        /**
+         * An Around you story in the Story Reader (`CONTRACT.md` §3.6): `/app/today/around/<story id>` (notifications,
+         * the briefings' "Top local briefs", `pantopus:///app/today/around/<id>`) and a public story page
+         * `https://pantopus.com/news/<state>/<city>/<slug>` tapped in the app ([key]: an id or a slug).
+         */
+        data class AroundStory(val key: String) : Destination
 
         data class Gig(val id: String) : Destination
 
@@ -350,7 +360,11 @@ object DeepLinkRouter {
          * `pantopus://business/:username` — A10.6 public business profile
          * (singular path). Mirrors iOS `businessProfile`.
          */
-        data class BusinessProfile(val businessId: String) : Destination
+        data class BusinessProfile(
+            val businessId: String,
+            /** `?review=1`, from "How was your visit?" (Wave C): the review sheet comes up over the page. */
+            val review: Boolean = false,
+        ) : Destination
 
         /**
          * C4 — `pantopus://b/:username/:slug` (and
@@ -590,12 +604,16 @@ object DeepLinkRouter {
      * A scanned postcard's link (`/app/homes/:id/verify-postcard#c=…`, FASTVERIFY) is the same: signed in, the app opens
      * the code screen with the code filled in; signed out, the web's page asks "Did you ask for this card?" (and offers
      * "This wasn't me"), and the code is never kept on the phone for after sign-in.
+     *
+     * A public Around you story page (`/news/<state>/<city>/<slug>`, `CONTRACT.md` §3.6) too: signed in, the Story Reader;
+     * signed out, the web's public page, which needs no account, instead of the app's sign-in.
      */
     fun opensOnlySignedIn(uri: Uri): Boolean {
         if (!uri.scheme.equals("https", ignoreCase = true)) return false
         return when (val destination = resolve(uri)) {
             is Destination.Plan -> (destination.open ?: destination.spot) != null
             is Destination.PostcardVerification -> destination.code != null
+            is Destination.AroundStory -> uri.pathSegments.firstOrNull() == "news"
             else -> false
         }
     }
@@ -980,7 +998,14 @@ object DeepLinkRouter {
             "home" -> Destination.Home
             "nearby" -> if (segments.size == 1) Destination.Nearby else Destination.Unknown(raw)
             "notifications" -> Destination.Notifications
-            "today" -> if (segments.size == 1) Destination.TodayTab else Destination.Unknown(raw)
+            "today" ->
+                when {
+                    segments.size == 1 -> Destination.TodayTab
+                    segments.size == 3 && segments[1] == "around" -> Destination.AroundStory(segments[2])
+                    else -> Destination.Unknown(raw)
+                }
+            // A public story page, `/news/<state>/<city>/<slug>` (`statewide` is a state's own city slug).
+            "news" -> if (segments.size == NEWS_STORY_SEGMENTS) Destination.AroundStory(segments.last()) else Destination.Unknown(raw)
             "assistant" ->
                 if (segments.size == 1) {
                     Destination.Assistant(
@@ -1207,6 +1232,8 @@ object DeepLinkRouter {
                         Destination.EditBusinessPage(id)
                     trailing == "chat" && segments.size == BUSINESS_CONVERSATION_SEGMENTS && roomId != null && MAIL_UUID.matches(roomId) ->
                         Destination.BusinessConversation(id, roomId.lowercase())
+                    // F2: a licence, bond or insurance notice opens "Your business file" over the owner view.
+                    trailing == "file" -> Destination.BusinessOwner(id, "file")
                     else ->
                         Destination.BusinessOwner(
                             id,
@@ -1252,7 +1279,7 @@ object DeepLinkRouter {
                 when {
                     id.isNullOrBlank() -> Destination.Unknown(raw)
                     !pageSlug.isNullOrBlank() -> Destination.BusinessPage(id, pageSlug)
-                    else -> Destination.BusinessProfile(id)
+                    else -> Destination.BusinessProfile(id, review = Paths.queryParam(queryPart, "review") == "1")
                 }
             }
             "persona" -> {
@@ -1430,11 +1457,15 @@ object DeepLinkRouter {
 
     /** Briefs and nudges: the notification types the assistant sends first (AI assistant phase 2 contract §3.2). */
     private val ASSISTANT_NOTIFICATION_TYPES = setOf("assistant_brief", "assistant_nudge")
+    private const val ASSISTANT_BRIEF_TYPE = "assistant_brief"
+    private const val TODAY_LINK = "pantopus://today"
 
     /**
      * A brief or nudge (a push or a notification row) opens the assistant at its message, whatever its stored link
      * says (AI assistant phase 2 contract §8.3): `pantopus://assistant?nudge=<notificationId>`, with
-     * `&conversation=<id>` when the notification names the conversation it was added to. Null for other types.
+     * `&conversation=<id>` when the notification names the conversation it was added to. Null for other types. The
+     * one exception: a morning brief with no action cards links to Today (`pantopus://today`, 2026-12-04), and opens
+     * the Today tab, where the long brief is.
      */
     fun assistantNotificationPath(
         type: String?,
@@ -1443,7 +1474,9 @@ object DeepLinkRouter {
         conversationId: String? = null,
     ): String? {
         if (type?.lowercase() !in ASSISTANT_NOTIFICATION_TYPES) return null
-        val linked = link?.let { resolveString(Paths.normalizeIncoming(it)) as? Destination.Assistant }
+        val resolved = link?.let { resolveString(Paths.normalizeIncoming(it)) }
+        if (type.equals(ASSISTANT_BRIEF_TYPE, ignoreCase = true) && resolved == Destination.TodayTab) return TODAY_LINK
+        val linked = resolved as? Destination.Assistant
         val nudgeId = notificationId?.takeIf(MAIL_UUID::matches) ?: linked?.nudgeId
         val conversation = conversationId?.takeIf(MAIL_UUID::matches) ?: linked?.conversationId
         val query = listOfNotNull(nudgeId?.let { "nudge=$it" }, conversation?.let { "conversation=$it" }).joinToString("&")

@@ -1,0 +1,129 @@
+//
+//  BusinessMapCardParts.swift
+//  Pantopus
+//
+//  What the business map's two cards share (the drawn phone screens): the row of buttons, a line of facts with a rule
+//  under it, the small grey lines, and what the card's buttons hand back to the screen that holds the map.
+//
+
+import MapKit
+import SwiftUI
+
+/// What a card asks of the screen around the map.
+struct BusinessMapActions {
+    /// A business's own page.
+    var openBusiness: @MainActor (String) -> Void = { _ in }
+    /// A chat with a business (Message).
+    var openChat: @MainActor (InboxConversationDestination) -> Void = { _ in }
+    /// Create business at "Is this you?", with this candidate chosen (`cat:<pantopus_id>`).
+    var claim: @MainActor (String) -> Void = { _ in }
+}
+
+/// One button of a card's row: the first is filled in the brand colour.
+struct BusinessMapCardButton: Identifiable {
+    let id: String
+    let title: String
+    let icon: PantopusIcon
+    let spoken: String
+    let action: () -> Void
+}
+
+/// The card's row of buttons: one line of equal buttons (the first wider when asked), two per line when the text is
+/// large and they would not fit.
+struct BusinessMapButtonRow: View {
+    let buttons: [BusinessMapCardButton]
+    /// The first button takes two shares (Message on a Pantopus business's card).
+    var firstWide = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible())], spacing: Spacing.s2) {
+                ForEach(Array(buttons.enumerated()), id: \.element.id) { index, button in cell(button, filled: index == 0) }
+            }
+        } else {
+            HStack(spacing: Spacing.s2) {
+                ForEach(Array(buttons.enumerated()), id: \.element.id) { index, button in
+                    cell(button, filled: index == 0)
+                        .layoutPriority(index == 0 && firstWide ? 1 : 0)
+                        .frame(maxWidth: index == 0 && firstWide ? .infinity : nil)
+                }
+            }
+        }
+    }
+
+    private func cell(_ button: BusinessMapCardButton, filled: Bool) -> some View {
+        Button(action: button.action) {
+            Text(button.title)
+                .pulseFont(sized: 14, weight: .semibold)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(filled ? Color.white : Theme.Color.appText)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .padding(.horizontal, Spacing.s1)
+                .background(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .fill(filled ? Theme.Color.primarySolid : Theme.Color.appSurface)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .stroke(filled ? Color.clear : Theme.Color.appBorderStrong, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(button.spoken)
+        .accessibilityIdentifier("businessMap.card.\(button.id)")
+    }
+}
+
+/// A line of facts with a rule under it: an address, a phone, a website, an official line.
+struct BusinessMapFactRow<Content: View>: View {
+    var last = false
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: Spacing.s0) {
+            content
+                .pulseFont(sized: 15)
+                .foregroundStyle(Theme.Color.appText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 11)
+            if !last { Divider().overlay(Theme.Color.appBorderSubtle) }
+        }
+    }
+}
+
+/// The small grey line at a card's foot ("Business listing · checked November 2026").
+struct BusinessMapSmallLine: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .pulseFont(sized: 13)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+enum BusinessMapOpen {
+    /// Directions in Apple Maps, to the business's point.
+    @MainActor
+    static func directions(to coordinate: CLLocationCoordinate2D, name: String) {
+        let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
+        item.name = name
+        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDefault])
+    }
+
+    /// "tel:" for a number as the listing or the owner gave it.
+    static func call(_ number: String) -> URL? {
+        let digits = number.filter { $0.isNumber || $0 == "+" }
+        return digits.isEmpty ? nil : URL(string: "tel:\(digits)")
+    }
+
+    /// The December 8 "List your business" link with the name, as a customer texts it from their own phone.
+    static func inviteText(name: String) -> String? {
+        InviteLinks.businessInviteUrl(name: name).map { "\(InviteLinks.businessInviteMessage) \($0.absoluteString)" }
+    }
+}

@@ -433,6 +433,8 @@ struct ProfileTopBar: View {
     enum Leading {
         case back
         case close
+        /// ☰, the side menu: your own profile as the bar's Profile tab (founder, 2026-12-03).
+        case menu
     }
 
     var leading: Leading = .back
@@ -447,14 +449,19 @@ struct ProfileTopBar: View {
 
     var body: some View {
         HStack(spacing: Spacing.s0) {
-            Button(action: onBack) {
-                Icon(leading == .back ? .chevronLeft : .x, size: min(chevron, 30), strokeWidth: 2.25, color: Theme.Color.appText)
+            if leading == .menu {
+                NavigationMenuButton(accessibilityIdentifier: "profile.menu")
                     .frame(width: min(side, 52), height: min(side, 52))
-                    .contentShape(Rectangle())
+            } else {
+                Button(action: onBack) {
+                    Icon(leading == .back ? .chevronLeft : .x, size: min(chevron, 30), strokeWidth: 2.25, color: Theme.Color.appText)
+                        .frame(width: min(side, 52), height: min(side, 52))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(leading == .back ? "Back" : "Close")
+                .accessibilityIdentifier("publicProfileBack")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(leading == .back ? "Back" : "Close")
-            .accessibilityIdentifier("publicProfileBack")
             Spacer(minLength: Spacing.s0)
             if let title {
                 Text(title)

@@ -4,9 +4,9 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { geo, moments } from '@pantopus/api';
-import type { Audience, Background, Hours, Location, NewMoment } from '@pantopus/api/endpoints/moments';
+import type { Audience, Background, BusinessMomentActionType, Hours, Location, Moment, NewMoment } from '@pantopus/api/endpoints/moments';
 import type { MomentChatDraft } from '@pantopus/types';
-import { Camera, Check, Clock3, ImagePlus, LocateFixed, MapPin, Type, Users, X } from 'lucide-react';
+import { BadgeCheck, Building2, Camera, Check, Clock3, ImagePlus, LocateFixed, MapPin, Sparkles, Type, Users, X } from 'lucide-react';
 import { readCaptureMetadata, type CaptureMetadata } from '@/components/feed/composer/mediaLocation';
 import MomentDialog from './MomentDialog';
 import MomentEditor from './MomentEditor';
@@ -31,6 +31,8 @@ type Placement = 'exact' | 'area' | 'place' | 'none';
 export default function MomentComposer({
   account,
   draft = null,
+  initialBusinessId = null,
+  initialFiles = [],
   onClose,
   onDone,
 }: {
@@ -40,12 +42,43 @@ export default function MomentComposer({
    * up and who sees it. For a photo or video, its caption is filled in once the person adds one here.
    */
   draft?: MomentChatDraft | null;
+  /** Optional verified business ID to pre-select Business Moment mode (e.g. from Business Dashboard). */
+  initialBusinessId?: string | null;
+  /** Photos or videos already picked elsewhere (the Studio), opened here as picked ones. */
+  initialFiles?: File[];
   onClose(): void;
-  onDone(msg: string): void;
+  onDone(msg: string, posted?: Moment | null): void;
 }) {
-  const [files, setFiles] = useState<File[]>([]),
+  const [selectedBusinessId, setSelectedBusinessId] = useState<string | null>(initialBusinessId);
+  const [selectedLocationId, setSelectedLocationId] = useState<string>('');
+  const [businessActionKey, setBusinessActionKey] = useState<string>('');
+  const businessOptionsQuery = useQuery({
+    queryKey: ['moments', 'business-options', account],
+    queryFn: () => moments.businessOptions(),
+    staleTime: 60000,
+    retry: false,
+  });
+  const eligibleBusinesses = businessOptionsQuery.data?.enabled ? (businessOptionsQuery.data.businesses || []) : [];
+  const activeBusiness = selectedBusinessId
+    ? eligibleBusinesses.find((b) => b.id === selectedBusinessId) || null
+    : null;
+  const isBusinessMode = Boolean(activeBusiness);
+  // Opened for a business that isn't read yet, or can't post: never the person's own Moment instead.
+  const businessWaiting = Boolean(selectedBusinessId) && !activeBusiness;
+  useEffect(() => {
+    if (!activeBusiness) {
+      setSelectedLocationId('');
+      setBusinessActionKey('');
+      return;
+    }
+    if (!activeBusiness.locations.some((l) => l.id === selectedLocationId)) {
+      setSelectedLocationId(activeBusiness.locations[0]?.id || '');
+    }
+  }, [activeBusiness, selectedLocationId]);
+  const activeBusinessLocation = activeBusiness?.locations.find((l) => l.id === selectedLocationId) || activeBusiness?.locations[0] || null;
+  const [files, setFiles] = useState<File[]>(initialFiles),
     [index, setIndex] = useState(0),
-    [mode, setMode] = useState<'text' | 'media'>('text');
+    [mode, setMode] = useState<'text' | 'media'>(initialFiles.length ? 'media' : 'text');
   const file = mode === 'media' ? files[index] : undefined;
   const [camera, setCamera] = useState(false),
     [capture, setCapture] = useState<CameraCapture | null>(null);
@@ -172,16 +205,38 @@ export default function MomentComposer({
     now - capture.at <= 600000 &&
     distance(point, capture.position.coords) <= 150
   );
+  const businessPreview = useQuery({
+    queryKey: ['moments', 'preview-business', account, activeBusiness?.id, activeBusinessLocation?.id, fix?.coords.latitude, fix?.coords.longitude, marked],
+    enabled: Boolean(isBusinessMode && activeBusiness?.id && activeBusinessLocation?.id),
+    queryFn: ({ signal }) => moments.previewBusiness({
+      post_as: 'business',
+      business_user_id: activeBusiness!.id,
+      business_location_id: activeBusinessLocation!.id,
+      ...(fix ? { latitude: fix.coords.latitude, longitude: fix.coords.longitude } : {}),
+      weather: marked,
+    }, signal),
+    retry: 1,
+    staleTime: 60000,
+  });
+  const bp = businessPreview.data;
+  const businessDailyCap = bp?.business.daily_cap ?? activeBusinessLocation?.daily_cap ?? null;
+  const businessCapped = Boolean(isBusinessMode && businessDailyCap && businessDailyCap.remaining <= 0);
+  useEffect(() => {
+    if (isBusinessMode && hours !== 6 && hours !== 24) {
+      setHours(24);
+    }
+  }, [isBusinessMode, hours]);
   const preview = useQuery({
     queryKey: ['moments', 'preview', account, point?.latitude, point?.longitude, marked],
+    enabled: !isBusinessMode,
     queryFn: ({ signal }) => moments.preview(point, marked, signal),
     retry: 1,
     staleTime: 60000,
   });
   const p = preview.data;
   useEffect(() => {
-    if (p?.adult_confirmed) setAdult(true);
-  }, [p?.adult_confirmed]);
+    if (p?.adult_confirmed || bp?.adult_confirmed) setAdult(true);
+  }, [p?.adult_confirmed, bp?.adult_confirmed]);
   async function confirmAge() {
     if (busy) return;
     setBusy('Confirming…');
@@ -206,8 +261,10 @@ export default function MomentComposer({
   });
   const area = placement === 'area' || !!(p?.sky && p.at_home),
     noPlace = placement === 'none';
-  const attested = !!p?.adult_confirmed || adult;
-  const live = marked && !p?.at_home && !area && !noPlace;
+  const attested = !!(isBusinessMode ? bp?.adult_confirmed : p?.adult_confirmed) || adult;
+  const live = isBusinessMode
+    ? Boolean(marked && bp?.business.within_live_radius)
+    : marked && !p?.at_home && !area && !noPlace;
   const altitude = fromAlbum ? fromAlbum.altitude : fix?.coords.altitude;
   const canHeight = point && p?.can_show_height && altitude != null && (!area || p.sky);
   const homeWarning = point && p?.at_home && !p.sky && !area;
@@ -274,7 +331,15 @@ export default function MomentComposer({
       setIndex((i) => i + 1);
       setBusy('');
       setError(msg + ' Review the next item.');
-    } else onDone(msg);
+    } else {
+      const reversed = [...result].reverse();
+      const picked =
+        reversed.find((m) => m.state === 'checking' && !m.no_location) ??
+        reversed.find((m) => m.state === 'live' && !m.no_location) ??
+        result[result.length - 1] ??
+        null;
+      onDone(msg, picked);
+    }
   }
   async function submit(retry?: Job) {
     if (submitting.current) return;
@@ -286,6 +351,75 @@ export default function MomentComposer({
     try {
       if (retry) {
         await deliver(retry, controller.signal);
+        return;
+      }
+      if (businessWaiting) throw new Error('Your storefront isn’t ready yet.');
+      if (isBusinessMode) {
+        if (!attested) throw new Error('Confirm you are 18 or older to post.');
+        if (!activeBusiness || !activeBusinessLocation) throw new Error('Select a verified storefront location.');
+        if (businessCapped) throw new Error('This storefront has reached its limit of 2 Moments per 24 hours.');
+        const kind =
+          mode === 'text'
+            ? 'text'
+            : file && (file.type.startsWith('video/') || /\.(mp4|mov|webm)$/i.test(file.name))
+              ? 'video'
+              : 'photo';
+        const prepared = file
+          ? await prepareMedia(file, art, limits.data?.video || fallback, controller.signal, (f) =>
+              setBusy('Preparing video · ' + Math.round(f * 100) + '%'),
+            )
+          : [];
+        controller.signal.throwIfAborted();
+        let parsedAction: { type: BusinessMomentActionType; id?: string | null } | null = null;
+        if (businessActionKey === 'message') {
+          parsedAction = { type: 'message' };
+        } else if (businessActionKey.includes(':')) {
+          const [actionType, actionId] = businessActionKey.split(':');
+          if (actionType && actionId) {
+            parsedAction = { type: actionType as BusinessMomentActionType, id: actionId };
+          }
+        }
+        const bizHours: Hours = hours === 6 ? 6 : 24;
+        const count = Math.max(1, prepared.length),
+          series = crypto.randomUUID();
+        const includeLiveGps = Boolean(
+          live &&
+          fix &&
+          capture &&
+          Date.now() - capture.at <= 600000 &&
+          capture.position &&
+          distance(fix.coords, capture.position.coords) <= 150,
+        );
+        const job: Job = {
+          id: crypto.randomUUID(),
+          account,
+          created: Date.now(),
+          parts: Array.from({ length: count }, (_, i) => {
+            const body: NewMoment = {
+              client_request_id: crypto.randomUUID(),
+              post_as: 'business',
+              business_user_id: activeBusiness.id,
+              business_location_id: activeBusinessLocation.id,
+              kind,
+              hours: bizHours,
+              audience: 'nearby',
+              ...(parsedAction ? { action: parsedAction } : {}),
+              ...(kind === 'text'
+                ? { text: text.trim(), background: bg }
+                : caption.trim() && i === 0
+                  ? { caption: caption.trim() }
+                  : {}),
+              ...(includeLiveGps && fix
+                ? { location: gpsLocation(fix), taken_here: true, show_weather: weather }
+                : {}),
+              ...(count > 1 ? { series: { id: series, index: i + 1, count } } : {}),
+            };
+            return { body, media: prepared[i] };
+          }),
+        };
+        await keepJob(job);
+        if (mounted.current) setJobs((old) => [...old, job]);
+        await deliver(job, controller.signal);
         return;
       }
       if (!p || !attested) throw new Error('Confirm you are 18 or older to post.');
@@ -467,7 +601,7 @@ export default function MomentComposer({
                     Try again
                   </button>
                 </>
-              ) : !p ? (
+              ) : !(isBusinessMode ? bp : p) ? (
                 <p role="status">Opening post settings…</p>
               ) : (
                 <>
@@ -562,6 +696,47 @@ export default function MomentComposer({
               <section className="mo-post-settings" aria-label="Post settings">
                 <fieldset disabled={!!busy}>
                   <legend>Post settings</legend>
+                  {eligibleBusinesses.length > 0 && (
+                    <div className="mo-field" data-testid="momentIdentitySwitcher">
+                      <span>
+                        <Building2 />
+                        Post as
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          aria-pressed={!isBusinessMode}
+                          onClick={() => setSelectedBusinessId(null)}
+                          className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                            !isBusinessMode
+                              ? 'border-primary-600 bg-primary-50 text-primary-700'
+                              : 'border-app bg-surface text-app-muted hover:text-app'
+                          }`}
+                        >
+                          Personal
+                        </button>
+                        {eligibleBusinesses.map((biz) => {
+                          const selected = selectedBusinessId === biz.id;
+                          return (
+                            <button
+                              key={biz.id}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setSelectedBusinessId(biz.id)}
+                              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                                selected
+                                  ? 'border-violet-600 bg-violet-50 text-violet-700'
+                                  : 'border-app bg-surface text-app-muted hover:text-app'
+                              }`}
+                            >
+                              <span>{biz.name}</span>
+                              <BadgeCheck size={13} className="text-violet-600" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   {file && (
                     <label>
                       Caption <small>{caption.length}/100</small>
@@ -573,6 +748,97 @@ export default function MomentComposer({
                       />
                     </label>
                   )}
+                  {businessWaiting ? (
+                    businessOptionsQuery.isPending ? (
+                      <p role="status">Getting your storefront ready…</p>
+                    ) : (
+                      <p className="mo-error" role="alert">
+                        {businessOptionsQuery.isError
+                          ? 'Couldn’t load your storefront.'
+                          : 'This business can’t post Moments right now. It needs to be verified, with a public storefront.'}{' '}
+                        <button type="button" className="mo-link" onClick={() => void businessOptionsQuery.refetch()}>
+                          Try again
+                        </button>
+                      </p>
+                    )
+                  ) : isBusinessMode && activeBusiness && activeBusinessLocation ? (
+                    <>
+                      <label>
+                        <span>
+                          <MapPin />
+                          Storefront location
+                        </span>
+                        <select
+                          value={activeBusinessLocation.id}
+                          onChange={(e) => setSelectedLocationId(e.target.value)}
+                        >
+                          {activeBusiness.locations.map((loc) => (
+                            <option key={loc.id} value={loc.id}>
+                              {loc.label} · {loc.address}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <PlacePreview point={{ latitude: activeBusinessLocation.latitude, longitude: activeBusinessLocation.longitude }} />
+                      <div className="mo-location-detail">
+                        <MapPin size={18} />
+                        <div>
+                          <strong>{activeBusiness.name}</strong>
+                          <small>
+                            Pinned to your verified storefront ·{' '}
+                            {businessDailyCap ? `${businessDailyCap.used} of ${businessDailyCap.limit} today` : 'Max 2 per 24h'}
+                          </small>
+                        </div>
+                      </div>
+                      {businessCapped && (
+                        <p className="mo-error" role="alert">
+                          This storefront has used both of its Business Moments for the last 24 hours.
+                        </p>
+                      )}
+                      <label>
+                        <span>
+                          <Sparkles />
+                          Action chip (optional)
+                        </span>
+                        <select
+                          value={businessActionKey}
+                          onChange={(e) => setBusinessActionKey(e.target.value)}
+                        >
+                          <option value="">No action chip</option>
+                          <option value="message">Message {activeBusiness.name}</option>
+                          {(bp?.action_choices.plans || []).map((plan) => (
+                            <option key={plan.id} value={`plan:${plan.id}`}>Plan: {plan.label}</option>
+                          ))}
+                          {(bp?.action_choices.pay_links || []).map((inv) => (
+                            <option key={inv.id} value={`pay_link:${inv.id}`}>Pay-link: {inv.label}</option>
+                          ))}
+                          {(bp?.action_choices.catalog_items || []).map((item) => (
+                            <option key={item.id} value={`catalog_item:${item.id}`}>Item: {item.label}</option>
+                          ))}
+                          {(bp?.action_choices.bookings || []).map((et) => (
+                            <option key={et.id} value={`booking:${et.id}`}>Book: {et.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <p className="mo-detail">
+                        Everyone nearby can see it on the Pulse map and list. Nobody gets a notification.
+                      </p>
+                      <div className="mo-field">
+                        <span>
+                          <Clock3 />
+                          How long
+                        </span>
+                        <div className="mo-duration">
+                          {([6, 24] as const).map((h) => (
+                            <button key={h} onClick={() => setHours(h)} aria-pressed={hours === h}>
+                              {h}h
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
                   <label>
                     <span>
                       <MapPin />
@@ -752,9 +1018,14 @@ export default function MomentComposer({
                       </select>
                     </label>
                   )}
+                    </>
+                  )}
                 </fieldset>
-                {preview.isError && (
-                  <button className="mo-link" onClick={() => void preview.refetch()}>
+                {(isBusinessMode ? businessPreview.isError : preview.isError) && (
+                  <button
+                    className="mo-link"
+                    onClick={() => void (isBusinessMode ? businessPreview.refetch() : preview.refetch())}
+                  >
                     Retry post settings
                   </button>
                 )}
@@ -770,15 +1041,15 @@ export default function MomentComposer({
                     !!busy ||
                     reading ||
                     !attested ||
-                    !p ||
-                    (!point && !noPlace) ||
-                    (noPlace && p.has_connections === false) ||
-                    (!!homeWarning && !homeAck) ||
+                    businessWaiting ||
+                    (isBusinessMode
+                      ? !activeBusinessLocation || businessCapped || businessPreview.isPending
+                      : !p || (!point && !noPlace) || (noPlace && p.has_connections === false) || (!!homeWarning && !homeAck)) ||
                     (mode === 'text' ? !text.trim() : !file)
                   }
                   onClick={() => void submit()}
                 >
-                  {busy || (later ? 'Schedule Moment' : 'Share Moment')}
+                  {busy || (later && !isBusinessMode ? 'Schedule Moment' : 'Share Moment')}
                 </button>
               </section>
             </div>

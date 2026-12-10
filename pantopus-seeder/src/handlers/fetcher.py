@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import random
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -15,7 +16,7 @@ from src.config.constants import (
 from src.config.region_registry import load_active_regions, load_sources_for_region
 from src.config.secrets import get_secrets
 from src.pipeline.dedup import compute_dedup_hash, find_duplicate_hashes
-from src.pipeline.relevance_filter import filter_item
+from src.pipeline.relevance_filter import AROUND_YOU_ONLY, calm_editorial_check, filter_item
 from src.pipeline.topic_dedup import (
     find_duplicate_topic,
     load_recent_topics,
@@ -34,6 +35,19 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("seeder.handlers.fetcher")
 
 INSERT_BATCH_SIZE = 100
+# A run stops starting regions this long before the Lambda's time limit, so it always finishes and reports (a timed-out
+# run reports nothing and is retried twice from the start).
+RUN_RESERVE_MS = 90_000
+# Regions fetched after the local ones: each state's one capitol outlet (Around you tiers, 2026-12-03). Shuffled each
+# run, so if a run ever runs short of time, a different few wait for the next run.
+_LATER_TIERS = frozenset({"state"})
+# News items are kept when a second outlet reports the same event (Around you clusters them into one story with both
+# credited, AYM 2026-12-02); only one outlet re-titling its own story is a topic duplicate. Other categories keep the
+# cross-source topic dedup.
+_SAME_SOURCE_TOPIC_DEDUP_CATEGORIES = frozenset({"local_news", "community_resource", "safety"})
+# Set once a database answers that seeder_content_queue has no published_at column yet (a Lambda deployed before the
+# migration): the rest of the run inserts rows without it.
+_queue_has_published_at = True
 
 
 @report_run
@@ -83,7 +97,21 @@ def _run(event: dict[str, Any], context: Any) -> dict[str, Any]:
         "total_errors": 0,
     }
 
-    for region_cfg in regions:
+    # Each region's state, for the calm editorial policy's state angle (fail-open: no state, no state angle), and its
+    # tier, for the order below.
+    meta = _region_meta(supabase)
+    states = {region: state for region, (state, _tier) in meta.items() if state}
+    regions = _fetch_order(regions, meta)
+
+    for index, region_cfg in enumerate(regions):
+        if _out_of_time(context):
+            grand_totals["regions_left"] = len(regions) - index
+            log.warning(
+                "Time limit near: %d of %d regions not fetched this run",
+                len(regions) - index,
+                len(regions),
+            )
+            break
         # Load sources for this region from the database
         source_configs = load_sources_for_region(supabase, region_cfg.region)
         sources = get_sources_from_db(
@@ -92,7 +120,7 @@ def _run(event: dict[str, Any], context: Any) -> dict[str, Any]:
             region_lng=region_cfg.lng,
         )
 
-        stats = _process_region(region_cfg.region, sources, supabase)
+        stats = _process_region(region_cfg.region, sources, supabase, state=states.get(region_cfg.region))
         grand_totals["regions_processed"] += 1
         grand_totals["total_queued"] += stats["queued"]
         grand_totals["total_filtered"] += stats["filtered"]
@@ -107,7 +135,49 @@ def _run(event: dict[str, Any], context: Any) -> dict[str, Any]:
     return grand_totals
 
 
-def _process_region(region: str, sources, supabase) -> dict[str, int]:
+def _region_meta(supabase) -> dict[str, tuple[str | None, str | None]]:
+    """region id -> (two-letter state, geo tier), from seeder_config. {} when it can't be read.
+
+    A database from before the tiers has no geo_tier column: read the states alone.
+    """
+    for columns in ("region, state, geo_tier", "region, state"):
+        try:
+            result = supabase.table("seeder_config").select(columns).eq("active", True).execute()
+            return {
+                row["region"]: (
+                    str(row["state"]).upper() if isinstance(row.get("state"), str) else None,
+                    row.get("geo_tier") if isinstance(row.get("geo_tier"), str) else None,
+                )
+                for row in (result.data or [])
+                if isinstance(row, dict) and row.get("region")
+            }
+        except Exception:  # noqa: BLE001 — the state angle and the order are niceties; the run goes on without them
+            log.warning("Could not read the regions' %s", columns, exc_info=True)
+    return {}
+
+
+def _fetch_order(regions: list, meta: dict[str, tuple[str | None, str | None]]) -> list:
+    """Local regions first, in their own order; then the state regions, shuffled."""
+    later = [region for region in regions if meta.get(region.region, (None, None))[1] in _LATER_TIERS]
+    if not later:
+        return regions
+    random.shuffle(later)
+    later_ids = {region.region for region in later}
+    return [region for region in regions if region.region not in later_ids] + later
+
+
+def _out_of_time(context: Any) -> bool:
+    """Whether the Lambda has too little time left to start another region."""
+    remaining = getattr(context, "get_remaining_time_in_millis", None)
+    if not callable(remaining):
+        return False
+    try:
+        return remaining() < RUN_RESERVE_MS
+    except Exception:  # noqa: BLE001 — no clock, no limit
+        return False
+
+
+def _process_region(region: str, sources, supabase, state: str | None = None) -> dict[str, int]:
     """Fetch, filter, batch-dedup, and bulk-enqueue content for one region."""
     stats = {"fetched": 0, "queued": 0, "filtered": 0, "deduped": 0, "errors": 0}
 
@@ -166,7 +236,11 @@ def _process_region(region: str, sources, supabase) -> dict[str, int]:
                     continue
 
                 topic_match = find_duplicate_topic(
-                    item.title, recent_topics, candidate_body=item.body
+                    item.title,
+                    recent_topics,
+                    candidate_body=item.body,
+                    candidate_source=item.source_id,
+                    same_source_only=item.category in _SAME_SOURCE_TOPIC_DEDUP_CATEGORIES,
                 )
                 if topic_match is not None:
                     matched_id, score = topic_match
@@ -193,16 +267,25 @@ def _process_region(region: str, sources, supabase) -> dict[str, int]:
                     "media_urls": item.media_urls,
                     "media_types": item.media_types,
                     "source_priority": source.priority,
+                    # The outlet's own publish time (Around you shows it; fetched_at is only when we saw it).
+                    "published_at": _published_at(item),
                 }
 
-                if passed:
-                    row["status"] = "queued"
+                # Local crime and local/state politics the Pulse filter turns down are still news for Around you,
+                # read in a calm tone: kept out of the poster's queue (status 'skipped').
+                around_you_only = None if passed else calm_editorial_check(item, reason, state=state)
+                if passed or around_you_only:
+                    if passed:
+                        row["status"] = "queued"
+                    else:
+                        row["status"] = "skipped"
+                        row["failure_reason"] = f"{AROUND_YOU_ONLY}:{around_you_only}"
                     seen_active_hashes.add(dedup_hash)
                     # Track newly-queued items so later items/sources in the same pass
                     # can't re-queue the same story under a different URL.
                     tokens = normalize_title(item.title, item.body)
                     if tokens:
-                        recent_topics.append((dedup_hash, tokens))
+                        recent_topics.append((dedup_hash, tokens, item.source_id))
                 else:
                     row["status"] = "filtered_out"
                     row["failure_reason"] = reason
@@ -231,22 +314,52 @@ def _process_region(region: str, sources, supabase) -> dict[str, int]:
     return stats
 
 
+def _published_at(item) -> str | None:
+    """The item's publish time as ISO-8601 UTC, or None. A time in the future is a feed's mistake and is dropped."""
+    published = getattr(item, "published_at", None)
+    if not isinstance(published, datetime):
+        return None
+    if published.tzinfo is None:
+        published = published.replace(tzinfo=timezone.utc)
+    if published > datetime.now(timezone.utc) + timedelta(hours=1):
+        return None
+    return published.astimezone(timezone.utc).isoformat()
+
+
+def _missing_published_at(exc: Exception) -> bool:
+    text = str(exc)
+    return "published_at" in text and ("column" in text or "PGRST204" in text or "schema cache" in text)
+
+
 def _bulk_insert_queue_rows(
     supabase,
     rows: list[dict[str, Any]],
     stats: dict[str, int],
 ) -> None:
     """Bulk-insert queue rows in chunks, falling back per-row only if a batch collides/errors."""
+    global _queue_has_published_at
+    if not _queue_has_published_at:
+        rows = [{k: v for k, v in row.items() if k != "published_at"} for row in rows]
     for offset in range(0, len(rows), INSERT_BATCH_SIZE):
         batch = rows[offset:offset + INSERT_BATCH_SIZE]
         try:
-            supabase.table("seeder_content_queue").insert(batch).execute()
+            try:
+                supabase.table("seeder_content_queue").insert(batch).execute()
+            except Exception as exc:
+                # A database from before the published_at migration: the same rows without it.
+                if not _missing_published_at(exc):
+                    raise
+                log.warning("seeder_content_queue has no published_at yet; inserting rows without it")
+                _queue_has_published_at = False
+                rows = [{k: v for k, v in row.items() if k != "published_at"} for row in rows]
+                batch = rows[offset:offset + INSERT_BATCH_SIZE]
+                supabase.table("seeder_content_queue").insert(batch).execute()
             for row in batch:
                 if row["status"] == "queued":
                     stats["queued"] += 1
                 else:
                     stats["filtered"] += 1
-        except Exception:
+        except Exception:  # noqa: BLE001 — the per-row fallback below sorts duplicates from failures
             log.warning(
                 "Bulk insert of %d queue rows failed; falling back to per-row inserts",
                 len(batch),

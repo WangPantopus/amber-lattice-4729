@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.businessfounding.FoundingOfferStatusDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.businessfounding.BusinessFoundingRepository
 import app.pantopus.android.data.profile.ProfileRepository
@@ -65,6 +66,7 @@ class BusinessOwnerViewModel
         private val founding: BusinessFoundingRepository,
         private val prefs: SharedPreferences,
         savedStateHandle: SavedStateHandle,
+        private val money: BusinessMoneyRepository,
     ) : ViewModel() {
         private val businessId: String =
             requireNotNull(savedStateHandle[BUSINESS_OWNER_BUSINESS_ID_KEY]) {
@@ -301,6 +303,11 @@ class BusinessOwnerViewModel
                     }
                 }
             }
+            // The Money hub's switches and this person's money permissions (any team member may ask).
+            launch {
+                val hub = (money.hub(businessId) as? NetworkResult.Success)?.data ?: return@launch
+                updateContent(request) { it.copy(money = hub) }
+            }
             // Only the owner can claim a founding slot (the claim route refuses everyone else), as on iOS and web.
             if (access.isOwner) {
                 launch {
@@ -487,6 +494,7 @@ class BusinessOwnerViewModel
                 rating = dto.rating,
                 body = dto.comment.orEmpty(),
                 reply = dto.ownerResponse?.takeIf { it.isNotEmpty() },
+                paidCustomer = dto.paidCustomer == true,
             )
         }
 

@@ -30,9 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.components.SupportLinkedText
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -61,6 +63,8 @@ fun CancelRefundSheet(
     onConfirm: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetryRefund: () -> Unit = {},
+    onSelectChoice: (String) -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -78,14 +82,24 @@ fun CancelRefundSheet(
                 )
             state.succeeded ->
                 CancelTerminal(
-                    title = "Booking cancelled",
-                    body = cancelledOutcomeBody(state),
+                    title =
+                        when (state.chosen?.key) {
+                            CHOICE_UNSCHEDULE -> "Visit unscheduled"
+                            CHOICE_CANCEL_JOB -> "Job cancelled"
+                            else -> "Booking cancelled"
+                        },
+                    body = state.moneyNote ?: state.chosen?.detail?.takeIf { it.isNotBlank() } ?: cancelledOutcomeBody(state),
                     showRefundRow = state.refundOutcomeIssued,
                     onDone = onDone,
+                    supportUrl = state.supportUrl,
+                    retry =
+                        RefundRetry(busy = state.submitting, error = state.errorMessage, onRetry = onRetryRefund)
+                            .takeIf { state.canRetryRefund },
                 )
             else ->
                 CancelForm(
                     state = state,
+                    onSelectChoice = onSelectChoice,
                     onSelectReason = onSelectReason,
                     onSetOther = onSetOther,
                     onSetNote = onSetNote,
@@ -100,6 +114,7 @@ fun CancelRefundSheet(
 @Composable
 private fun CancelForm(
     state: CancelSheetUiState,
+    onSelectChoice: (String) -> Unit,
     onSelectReason: (String) -> Unit,
     onSetOther: (String) -> Unit,
     onSetNote: (String) -> Unit,
@@ -135,6 +150,10 @@ private fun CancelForm(
             }
         }
 
+        if (state.choices.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.s4))
+            CancelChoices(state = state, onSelect = onSelectChoice)
+        }
         Spacer(Modifier.height(Spacing.s4))
         CancelReasonChips(state = state, onSelect = onSelectReason, onSetOther = onSetOther)
         Spacer(Modifier.height(Spacing.s3))
@@ -161,7 +180,7 @@ private fun CancelForm(
         if (!state.refundFailed) {
             state.errorMessage?.let {
                 Spacer(Modifier.height(Spacing.s3))
-                CancelInlineError(it)
+                CancelInlineError(it, supportUrl = state.errorSupportUrl)
             }
         }
 
@@ -170,6 +189,7 @@ private fun CancelForm(
             when {
                 state.submitting -> "Cancelling"
                 state.refundFailed -> "Retry refund"
+                state.chosen != null -> state.chosen?.label ?: "Cancel booking"
                 state.showRefund -> "Cancel & refund"
                 else -> "Cancel booking"
             }
@@ -181,9 +201,52 @@ private fun CancelForm(
             leadingIcon = icon,
             loading = state.submitting,
             onClick = onConfirm,
+            // A quote's visit waits for one of its two choices.
+            enabled = state.choices.isEmpty() || state.chosen != null,
             modifier = Modifier.testTag("cancelConfirm"),
         )
         Spacer(Modifier.height(Spacing.s4))
+    }
+}
+
+/** The server's two choices for a quote's visit: what each does under it, and why one that's off is off. */
+@Composable
+private fun CancelChoices(
+    state: CancelSheetUiState,
+    onSelect: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        state.choices.forEach { choice ->
+            val on = choice.key == state.selectedChoice
+            val open = choice.available != false
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radii.lg))
+                        .background(if (on) PantopusColors.errorBg else PantopusColors.appSurface)
+                        .border(1.dp, if (on) PantopusColors.errorLight else PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                        .clickable(enabled = open) { onSelect(choice.key) }
+                        .padding(Spacing.s3)
+                        .testTag("cancelChoice.${choice.key}"),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+            ) {
+                Text(
+                    text = choice.label.orEmpty(),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color =
+                        when {
+                            !open -> PantopusColors.appTextMuted
+                            on -> PantopusColors.error
+                            else -> PantopusColors.appText
+                        },
+                )
+                (if (open) choice.detail else choice.whyNot ?: choice.detail)?.takeIf { it.isNotBlank() }?.let {
+                    Text(text = it, fontSize = 12.sp, color = if (open) PantopusColors.appTextSecondary else PantopusColors.appTextMuted)
+                }
+            }
+        }
     }
 }
 
@@ -443,7 +506,7 @@ private fun RestoreCreditCard(
     }
 }
 
-/** The reusable pill toggle track used by the notify + restore-credit rows. */
+/** The pill toggle track of the restore-credit row. */
 @Composable
 private fun ToggleTrack(
     on: Boolean,
@@ -468,6 +531,9 @@ private fun ToggleTrack(
     }
 }
 
+/** "Try again" under a refund still on its way, as the web and iPhone have it (decisions 10 and 11, Dec 8). */
+private class RefundRetry(val busy: Boolean, val error: String?, val onRetry: () -> Unit)
+
 /**
  * E5 frames 5/8 · the read-only terminal scaffold: a 64dp circle-slash disc,
  * title + outcome copy, an optional "Refunded to card" row, and a ghost Done.
@@ -479,6 +545,8 @@ private fun CancelTerminal(
     body: String,
     showRefundRow: Boolean,
     onDone: () -> Unit,
+    supportUrl: String? = null,
+    retry: RefundRetry? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(Spacing.s6),
@@ -510,11 +578,13 @@ private fun CancelTerminal(
                 fontWeight = FontWeight.Bold,
                 color = PantopusColors.appText,
             )
-            Text(
+            SupportLinkedText(
                 text = body,
-                fontSize = 12.5.sp,
+                supportUrl = supportUrl,
+                style = TextStyle(fontSize = 12.5.sp),
                 color = PantopusColors.appTextSecondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.testTag("cancelOutcome"),
             )
         }
         if (showRefundRow) {
@@ -534,6 +604,15 @@ private fun CancelTerminal(
                     valueColor = PantopusColors.success,
                 )
             }
+        }
+        retry?.let {
+            it.error?.let { message -> CancelInlineError(message) }
+            PillarOutlineButton(
+                label = "Try again",
+                leadingIcon = PantopusIcon.RefreshCw,
+                onClick = { if (!it.busy) it.onRetry() },
+                modifier = Modifier.testTag("cancelRetryRefund"),
+            )
         }
         PillarOutlineButton(
             label = "Done",
@@ -564,7 +643,10 @@ private fun alreadyCancelledBody(state: CancelSheetUiState): String =
     }
 
 @Composable
-private fun CancelInlineError(message: String) {
+private fun CancelInlineError(
+    message: String,
+    supportUrl: String? = null,
+) {
     Row(
         modifier =
             Modifier
@@ -582,11 +664,14 @@ private fun CancelInlineError(message: String) {
             size = 16.dp,
             tint = PantopusColors.error,
         )
-        Text(
+        SupportLinkedText(
             text = message,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            supportUrl = supportUrl,
+            style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
             color = PantopusColors.error,
         )
     }
 }
+
+private const val CHOICE_UNSCHEDULE = "unschedule"
+private const val CHOICE_CANCEL_JOB = "cancel_job"

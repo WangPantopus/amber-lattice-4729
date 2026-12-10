@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import app.pantopus.android.data.api.models.scheduling.SlotDto
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
+import app.pantopus.android.ui.screens.scheduling._shared.CancelRefund
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingTerminalState
 import app.pantopus.android.ui.theme.PantopusColors
@@ -47,9 +49,7 @@ class InviteeEdgeSnapshotTest {
     private fun manageView(
         canReschedule: Boolean = true,
         canCancel: Boolean = true,
-        refundLabel: String? = null,
-        refundPartial: Boolean = false,
-        hasPayment: Boolean = false,
+        refund: CancelRefund? = null,
     ) = ManageView(
         eventName = "Intro call",
         hostLabel = "Maria Kessler",
@@ -61,15 +61,14 @@ class InviteeEdgeSnapshotTest {
         canCancel = canCancel,
         rescheduleDeadlineLabel = "Jun 16",
         freeCancelUntilLabel = "Jun 16",
-        refundEstimateLabel = refundLabel,
-        refundIsFull = false,
-        refundIsPartial = refundPartial,
-        hasPayment = hasPayment,
+        refund = refund,
         startUtc = "2026-06-17T16:30:00Z",
         endUtc = "2026-06-17T17:00:00Z",
         location = null,
         timezone = "America/Los_Angeles",
         proposedWhenLabel = null,
+        // Named so that the pictures stay as they are: "Message host".
+        business = BookedBusiness(id = "b1", name = "host"),
     )
 
     @Composable
@@ -163,8 +162,12 @@ class InviteeEdgeSnapshotTest {
         paparazzi.snapshot {
             Frame {
                 ManageContent(
-                    view = manageView(canReschedule = false, refundLabel = "$24.00", refundPartial = true, hasPayment = true),
-                    mode = ManagePolicyMode.PartialRefund,
+                    view =
+                        manageView(
+                            canReschedule = false,
+                            refund = CancelRefund(text = "You get $24.00 of your $48.00 back.", isFree = false, isNone = false),
+                        ),
+                    mode = ManagePolicyMode.RescheduleClosed,
                     onReschedule = {},
                     onCancel = {},
                     onAddToCalendar = {},

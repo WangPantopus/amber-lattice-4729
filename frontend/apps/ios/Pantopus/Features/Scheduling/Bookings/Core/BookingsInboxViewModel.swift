@@ -46,22 +46,28 @@ final class BookingsInboxViewModel {
 
     private var didLoad = false
     private var fetchGeneration = 0
+    /// At a business: this person may change its bookings (its owner, or `bookings.manage`). Nothing is offered before
+    /// that is known.
+    private var mayManage = false
+    /// The server has said what this person may do. Until it has, each read of the list asks again.
+    private var accessIsKnown = false
+
+    /// Approve, Decline, Reschedule and Cancel are offered.
+    var canManage: Bool {
+        owner.businessIdValue == nil || mayManage
+    }
+
+    /// `again`: asked even when it is known, for someone whose role changed while the list was open.
+    func readAccess(again: Bool = false) async {
+        guard again || !accessIsKnown, let id = owner.businessIdValue else { return }
+        let access = await NavigationDrawerAccess.read(for: .business(id: id, title: "", subtitle: ""))
+        guard let access else { return }
+        mayManage = access.business("bookings.manage")
+        accessIsKnown = true
+    }
 
     var accent: Color {
         owner.theme.accent
-    }
-
-    /// The active owner mapped to its scope-pill key, so the cross-owner pill row
-    /// (All / Personal / Home / Business) can mark the right pill filled. The
-    /// inbox is scoped to a single owner per route, so the other pills are
-    /// rendered for parity but cross-owner navigation needs an owner directory
-    /// the route doesn't carry (see `deferredBackend`).
-    var activeScopeKey: BookingScopeFilter {
-        switch owner {
-        case .personal: .personal
-        case .home: .home
-        case .business: .business
-        }
     }
 
     init(
@@ -81,7 +87,11 @@ final class BookingsInboxViewModel {
     var sections: [BookingSection] {
         if selectedTab == .pending {
             return bookings.isEmpty ? [] : [
-                BookingSection(title: "Needs your approval", showsApprovalDot: true, bookings: bookings)
+                BookingSection(
+                    title: canManage ? "Needs your approval" : "Waiting for approval",
+                    showsApprovalDot: canManage,
+                    bookings: bookings
+                )
             ]
         }
         let grouped = Dictionary(grouping: bookings) { booking in
@@ -106,7 +116,7 @@ final class BookingsInboxViewModel {
     }
 
     func eventName(for booking: BookingDTO) -> String? {
-        booking.eventTypeId.flatMap { eventNames[$0] }
+        booking.serviceName ?? booking.eventTypeId.flatMap { eventNames[$0] }
     }
 
     // MARK: - Loading
@@ -120,8 +130,18 @@ final class BookingsInboxViewModel {
     }
 
     func refresh() async {
+        await readAccess(again: true)
         await loadSummary()
         await fetch()
+    }
+
+    /// Back from a booking that may have been changed: what is on screen stays while it reads, and when it can't.
+    func reread() async {
+        guard phase == .ready else { return }
+        await readAccess()
+        await loadSummary()
+        guard phase == .ready else { return }
+        await fetch(quietly: true)
     }
 
     func selectTab(_ tab: BookingStatusFilter) async {
@@ -180,10 +200,10 @@ final class BookingsInboxViewModel {
         await fetch()
     }
 
-    private func fetch() async {
+    private func fetch(quietly: Bool = false) async {
         fetchGeneration &+= 1
         let generation = fetchGeneration
-        phase = .loading
+        if !quietly { phase = .loading }
         let bounds = appliedFilters?.dateBounds() ?? (from: nil, to: nil)
         do {
             var result = try await actions.list(
@@ -202,10 +222,10 @@ final class BookingsInboxViewModel {
             bookings = result
             phase = .ready
         } catch let error as SchedulingError {
-            guard generation == fetchGeneration else { return }
+            guard generation == fetchGeneration, !quietly else { return }
             phase = .error(message: error.userMessage ?? "Couldn't load bookings.")
         } catch {
-            guard generation == fetchGeneration else { return }
+            guard generation == fetchGeneration, !quietly else { return }
             phase = .error(message: "Couldn't load bookings.")
         }
     }
@@ -282,6 +302,7 @@ final class BookingsInboxViewModel {
         var items: [BookingRowAction] = [
             BookingRowAction(title: "View details", icon: .arrowUpRight) { [weak self] in self?.openDetail(booking) }
         ]
+        guard canManage else { return items }
         let status = SchedulingPillStatus(backend: booking.status)
         switch status {
         case .pending:
@@ -292,6 +313,8 @@ final class BookingsInboxViewModel {
                 self?.presentDecline(booking)
             })
         case .confirmed, .active:
+            // A business's visit that has started is neither moved nor cancelled.
+            if owner.businessIdValue != nil, let start = booking.startAt.flatMap(SchedulingTime.parseUTC), start <= Date() { break }
             items.append(BookingRowAction(title: "Reschedule", icon: .calendarClock) { [weak self] in
                 self?.presentReschedule(booking)
             })

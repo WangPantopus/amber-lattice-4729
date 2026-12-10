@@ -2,7 +2,6 @@
 
 package app.pantopus.android.ui.screens.status.waiting_room
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
@@ -47,6 +46,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.ui.components.HaloCircle
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.status.StatusCta
@@ -91,8 +91,9 @@ fun WaitingRoomRoute(
     // Stripe's identity check page opens in a Custom Tab, as the Stripe Connect pages do.
     LaunchedEffect(openUrl) {
         openUrl?.let { url ->
-            runCatching {
-                CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, Uri.parse(url))
+            // Stripe's pages open only over https.
+            ExternalLinks.httpsUri(url)?.let { uri ->
+                runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri) }
             }
             viewModel.consumeOpenUrl()
         }

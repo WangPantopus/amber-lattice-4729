@@ -67,6 +67,49 @@ async function isConnectedToUser(viewerId, authorId) {
   return !!rel;
 }
 
+// The most authors one read names: their ids go in the request line twice, which the database's web front cuts off
+// at about 8 KB.
+const CONNECTED_BATCH = 50;
+
+/** isConnectedToUser for many authors at once: those `viewerId` has an accepted Relationship with, either way round. */
+async function connectedAuthorIds(viewerId, authorIds) {
+  const batches = [];
+  for (let at = 0; at < authorIds.length; at += CONNECTED_BATCH) batches.push(authorIds.slice(at, at + CONNECTED_BATCH));
+  const connected = new Set();
+  await Promise.all(batches.map(async (batch) => {
+    const ids = batch.join(',');
+    const { data } = await supabaseAdmin
+      .from('Relationship')
+      .select('requester_id, addressee_id')
+      .eq('status', 'accepted')
+      .or(`and(requester_id.eq.${viewerId},addressee_id.in.(${ids})),and(addressee_id.eq.${viewerId},requester_id.in.(${ids}))`);
+    for (const rel of data || []) connected.add(rel.requester_id === viewerId ? rel.addressee_id : rel.requester_id);
+  }));
+  return connected;
+}
+
+// Whether canReadPost may ask if the reader is connected to this post's author (its three isConnectedToUser calls).
+function mayAskConnection(post) {
+  const targets = Array.isArray(post.distribution_targets) ? post.distribution_targets : [];
+  return targets.includes('connections') || targets.includes('followers')
+    || ['connections', 'followers'].includes(post.visibility) || ['connections', 'followers'].includes(post.audience);
+}
+
+/**
+ * For a list of posts (readablePosts): the authors canReadPost may ask about are read together, once, not once per
+ * post (a Connections map read asked 150 times). Answers `(authorId) => Promise<boolean>`, or null where one read per
+ * post is no more (fewer than two such authors). A failed read says "not connected", as isConnectedToUser does.
+ */
+function connectionsAskedTogether(posts, userId) {
+  const authors = [...new Set(posts
+    .filter((post) => post.user_id && post.user_id !== userId && mayAskConnection(post))
+    .map((post) => post.user_id))];
+  if (authors.length < 2) return null;
+  const asked = new Set(authors);
+  const read = connectedAuthorIds(userId, authors).catch(() => new Set());
+  return async (authorId) => (asked.has(authorId) ? (await read).has(authorId) : isConnectedToUser(userId, authorId));
+}
+
 async function isPersonaAudienceMember(viewerId, personaId) {
   if (!viewerId || !personaId) return false;
   const membership = await getPersonaMembershipForUser(personaId, viewerId);
@@ -81,13 +124,10 @@ async function canViewPersonaPostAudience(post, viewerId) {
     return isPersonaAudienceMember(viewerId, post.identity_context_id);
   }
 
+  // The membership's tier decides: only a paid tier reads above rank 1, whatever
+  // relationship label the Beacon gives a free follow.
   const rank = await getViewerTierRankForPersona(post.identity_context_id, viewerId);
-  if (rank >= requiredRank) return true;
-
-  const membership = await getPersonaMembershipForUser(post.identity_context_id, viewerId);
-  return ['active', 'past_due'].includes(membership?.status)
-    && membership.relationship_type === 'subscriber'
-    && requiredRank <= 2;
+  return rank >= requiredRank;
 }
 
 // Staff are the admin accounts, as for the report console (requireAdmin). A failed read is not staff.
@@ -175,9 +215,11 @@ function canReadPostModeration(post, userId, staff = false) {
 
 /**
  * Whether `userId` (null: signed out) may read `post`, a row with at least POST_READ_SELECT. `blocked` is the reader's
- * block list (blockService.blockedUserIds, or that read in flight) when the caller reads it anyway.
+ * block list (blockService.blockedUserIds, or that read in flight) when the caller reads it anyway. `connectedTo` is
+ * connectionsAskedTogether's answer when the caller reads many posts.
  */
-async function canReadPost(post, userId, scopeAccess, blocked) {
+async function canReadPost(post, userId, scopeAccess, blocked, connectedTo = null) {
+  const isConnectedTo = (authorId) => (connectedTo ? connectedTo(authorId) : isConnectedToUser(userId, authorId));
   // A Moment is read only through the Moments routes (routes/moments.js), with their flag, end time and audience; no
   // post page, comment, like, share, save or report path opens one, its author's included.
   if (post.is_story === true) return false;
@@ -235,7 +277,7 @@ async function canReadPost(post, userId, scopeAccess, blocked) {
     if (targets.includes('public')) return true;
     // Legacy 'followers' target is treated as 'connections' after the
     // peer-follow removal — see migration 140.
-    if ((targets.includes('connections') || targets.includes('followers')) && await isConnectedToUser(userId, post.user_id)) return true;
+    if ((targets.includes('connections') || targets.includes('followers')) && await isConnectedTo(post.user_id)) return true;
     if (
       targets.includes('country:US')
       && post.audience === 'national'
@@ -253,11 +295,11 @@ async function canReadPost(post, userId, scopeAccess, blocked) {
     if (post.identity_context_type === 'persona') {
       return canViewPersonaPostAudience(post, userId);
     }
-    return isConnectedToUser(userId, post.user_id);
+    return isConnectedTo(post.user_id);
   }
 
   if (post.visibility === 'connections' || post.audience === 'connections') {
-    return isConnectedToUser(userId, post.user_id);
+    return isConnectedTo(post.user_id);
   }
 
   if (post.visibility === 'public') return true;
@@ -309,7 +351,9 @@ async function readablePosts(posts, userId) {
   const needsScope = userId && (posts || []).some(post => post.user_id !== userId
     && ['verified_town', 'verified_area'].includes(post.read_scope));
   const access = needsScope ? await postScopeAccess(userId).catch(() => ({ canRead: async () => false })) : null;
-  const readable = await Promise.all((posts || []).map((post) => canReadPost(post, userId, access).catch(() => false)));
+  const connectedTo = userId ? connectionsAskedTogether(posts || [], userId) : null;
+  const readable = await Promise.all((posts || []).map((post) => canReadPost(post, userId, access, undefined, connectedTo)
+    .catch(() => false)));
   return (posts || []).filter((_, i) => readable[i] === true);
 }
 

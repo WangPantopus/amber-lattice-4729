@@ -1,5 +1,6 @@
 package app.pantopus.android.data.scheduling
 
+import app.pantopus.android.data.api.models.scheduling.CancelChoiceDto
 import app.pantopus.android.data.api.models.scheduling.SchedulingErrorEnvelope
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.models.scheduling.ValidationDetail
@@ -46,7 +47,13 @@ sealed class SchedulingError {
     data object NotAvailable501 : SchedulingError()
 
     /** Anything else — carries the server code/message for display. */
-    data class Generic(val code: String?, val message: String) : SchedulingError()
+    data class Generic(
+        val code: String?,
+        val message: String,
+        val supportUrl: String? = null,
+        /** `QUOTE_VISIT_CHOICE`: what Cancel on a quote's visit offers. */
+        val cancelChoices: List<CancelChoiceDto> = emptyList(),
+    ) : SchedulingError()
 }
 
 /**
@@ -108,7 +115,12 @@ class SchedulingErrorDecoder
                 code == CODE_CONFLICT && (envelope.alternatives != null || errorCode in SLOT_CODES) ->
                     SchedulingError.Conflict(errorCode ?: SLOT_TAKEN, envelope.alternatives.orEmpty())
                 else ->
-                    SchedulingError.Generic(errorCode, envelope.message ?: errorCode ?: "Something went wrong.")
+                    SchedulingError.Generic(
+                        errorCode,
+                        envelope.message ?: errorCode ?: "Something went wrong.",
+                        envelope.supportUrl,
+                        envelope.cancelChoices.orEmpty(),
+                    )
             }
         }
 

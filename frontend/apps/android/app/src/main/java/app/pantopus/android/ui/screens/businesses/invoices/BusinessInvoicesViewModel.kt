@@ -6,19 +6,17 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
-import app.pantopus.android.data.api.models.businesses.CreateBusinessInvoiceLineItem
-import app.pantopus.android.data.api.models.businesses.CreateBusinessInvoiceRequest
-import app.pantopus.android.data.api.models.businesses.InvoiceRecipientDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessFinanceRepository
+import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.businesses.money.invoiceParty
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -26,9 +24,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.UUID
 import javax.inject.Inject
-import kotlin.math.roundToInt
 
 /** Nav arg key for the business id consumed via [SavedStateHandle]. */
 const val BUSINESS_INVOICES_ID_KEY = "businessId"
@@ -61,6 +57,15 @@ data class BusinessInvoiceRow(
     val lineItems: List<LineItem>,
     /** RN only offers Void on `sent / viewed / overdue`. */
     val canVoid: Boolean,
+    /** `invoice` · `pay_link` · `counter_qr` (Wave A). */
+    val kind: String = "invoice",
+    /** An open pay-link's URL, to copy or share. */
+    val payLinkUrl: String? = null,
+    /** The captured payment behind a paid row, which opens its detail and refund sheet. */
+    val paymentId: String? = null,
+    /** The server's sales tax and tip, shown when there are any. */
+    val taxLabel: String? = null,
+    val tipLabel: String? = null,
 ) {
     data class LineItem(
         val id: Int,
@@ -94,18 +99,6 @@ sealed interface BusinessInvoicesAction {
 }
 
 /**
- * One editable line item in the create sheet — strings, because the fields
- * are free text until submit.
- */
-data class InvoiceLineItemDraft(
-    val key: Long,
-    val description: String = "",
-    /** Dollars as typed, e.g. "125.50". */
-    val amount: String = "",
-    val quantity: String = "1",
-)
-
-/**
  * A10.7 owner surface — "Invoices". Paged list of what this business has
  * billed, plus create and void. The server owns every money field; the
  * client submits unit price × quantity and formats what comes back.
@@ -116,6 +109,7 @@ class BusinessInvoicesViewModel
     @Inject
     constructor(
         private val repository: BusinessFinanceRepository,
+        private val money: BusinessMoneyRepository,
         networkMonitor: NetworkMonitor,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
@@ -133,54 +127,24 @@ class BusinessInvoicesViewModel
         private val _hasMore = MutableStateFlow(false)
         val hasMore: StateFlow<Boolean> = _hasMore.asStateFlow()
 
-        // ─── Create-invoice draft (owned here so the sheet stays dumb) ──
-        /** The recipient, picked from the people this crew already knows. */
-        private val _recipient = MutableStateFlow<InvoiceRecipientDto?>(null)
-        val recipient: StateFlow<InvoiceRecipientDto?> = _recipient.asStateFlow()
-
-        private val _recipientQuery = MutableStateFlow("")
-        val recipientQuery: StateFlow<String> = _recipientQuery.asStateFlow()
-
-        private val _recipientOptions = MutableStateFlow<List<InvoiceRecipientDto>>(emptyList())
-        val recipientOptions: StateFlow<List<InvoiceRecipientDto>> = _recipientOptions.asStateFlow()
-
-        private val _isSearchingRecipients = MutableStateFlow(false)
-        val isSearchingRecipients: StateFlow<Boolean> = _isSearchingRecipients.asStateFlow()
-
-        private val _recipientSearchError = MutableStateFlow<String?>(null)
-        val recipientSearchError: StateFlow<String?> = _recipientSearchError.asStateFlow()
-
-        private val _dueDate = MutableStateFlow("")
-        val dueDate: StateFlow<String> = _dueDate.asStateFlow()
-
-        private val _memo = MutableStateFlow("")
-        val memo: StateFlow<String> = _memo.asStateFlow()
-
-        private val _lineItems = MutableStateFlow(listOf(InvoiceLineItemDraft(key = 0)))
-        val lineItems: StateFlow<List<InvoiceLineItemDraft>> = _lineItems.asStateFlow()
-
-        private val _isCreating = MutableStateFlow(false)
-        val isCreating: StateFlow<Boolean> = _isCreating.asStateFlow()
-
-        private val _createError = MutableStateFlow<String?>(null)
-        val createError: StateFlow<String?> = _createError.asStateFlow()
-
         val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
+
+        /**
+         * A paid row opens its payment only while `GET /money` says the payment reads are on (the statement or the
+         * refunds switch), as the Money hub does; until it answers, rows stay as they were.
+         */
+        private val _paymentsOn = MutableStateFlow(false)
+        val paymentsOn: StateFlow<Boolean> = _paymentsOn.asStateFlow()
 
         private var page = 1
         private var rows = mutableListOf<BusinessInvoiceRow>()
         private var listLoad: Job? = null
         private var listGeneration = 0L
-        private var nextLineItemKey = 1L
-        private var recipientSearch: Job? = null
-
-        /**
-         * A retry of the same draft (a lost reply, a second tap) keeps its
-         * request id, so the server answers with the invoice it already sent.
-         */
-        private var pendingCreate: Pair<CreateBusinessInvoiceRequest, String>? = null
 
         fun load() {
+            viewModelScope.launch {
+                (money.hub(businessId) as? NetworkResult.Success)?.let { _paymentsOn.value = it.data.showsPayments }
+            }
             listLoad?.cancel()
             val generation = ++listGeneration
             page = 0
@@ -270,174 +234,9 @@ class BusinessInvoicesViewModel
             }
         }
 
-        // ─── Create ───────────────────────────────────────────────────
-
-        /** Suggestions as the sheet opens, then matches as the owner types (250 ms). */
-        fun searchRecipients(immediately: Boolean = false) {
-            recipientSearch?.cancel()
-            if (_recipient.value != null) return
-            val query = _recipientQuery.value.trim()
-            _recipientSearchError.value = null
-            _recipientOptions.value = emptyList()
-            _isSearchingRecipients.value = true
-            recipientSearch =
-                viewModelScope.launch {
-                    if (!immediately) delay(RECIPIENT_SEARCH_DEBOUNCE_MS)
-                    val result = repository.invoiceRecipients(businessId, query)
-                    // A newer search (or a pick) cancelled this one.
-                    if (!isActive) return@launch
-                    when (result) {
-                        is NetworkResult.Success -> _recipientOptions.value = result.data.people
-                        is NetworkResult.Failure -> _recipientSearchError.value = "Couldn't load recipients. Please try again."
-                    }
-                    _isSearchingRecipients.value = false
-                }
-        }
-
-        fun setRecipientQuery(value: String) {
-            _recipientQuery.value = value
-            searchRecipients()
-        }
-
-        fun selectRecipient(person: InvoiceRecipientDto) {
-            recipientSearch?.cancel()
-            _recipient.value = person
-            _isSearchingRecipients.value = false
-            _recipientSearchError.value = null
-            _createError.value = null
-        }
-
-        fun clearRecipient() {
-            _recipient.value = null
-            searchRecipients(immediately = true)
-        }
-
-        fun setDueDate(value: String) {
-            _dueDate.value = value
-        }
-
-        fun setMemo(value: String) {
-            _memo.value = value
-        }
-
-        fun updateLineItem(
-            key: Long,
-            description: String? = null,
-            amount: String? = null,
-            quantity: String? = null,
-        ) {
-            _lineItems.value =
-                _lineItems.value.map { item ->
-                    if (item.key != key) {
-                        item
-                    } else {
-                        item.copy(
-                            description = description ?: item.description,
-                            amount = amount ?: item.amount,
-                            quantity = quantity ?: item.quantity,
-                        )
-                    }
-                }
-        }
-
-        fun addLineItem() {
-            _lineItems.value = _lineItems.value + InvoiceLineItemDraft(key = nextLineItemKey++)
-        }
-
-        fun removeLineItem(key: Long) {
-            if (_lineItems.value.size <= 1) return
-            _lineItems.value = _lineItems.value.filterNot { it.key == key }
-        }
-
-        fun resetDraft() {
-            recipientSearch?.cancel()
-            _recipient.value = null
-            _recipientQuery.value = ""
-            _recipientOptions.value = emptyList()
-            _recipientSearchError.value = null
-            _isSearchingRecipients.value = false
-            _dueDate.value = ""
-            _memo.value = ""
-            _lineItems.value = listOf(InvoiceLineItemDraft(key = nextLineItemKey++))
-            _createError.value = null
-        }
-
-        /**
-         * Validate + `POST …/invoices`. [onSent] fires only when the invoice
-         * actually went out, so the sheet dismisses on success alone. Copy
-         * mirrors RN's alerts.
-         */
-        fun createInvoice(onSent: () -> Unit) {
-            if (_isCreating.value) return
-            viewModelScope.launch {
-                _createError.value = null
-                val recipient = _recipient.value?.id
-                if (recipient == null) {
-                    _createError.value = "Choose who to invoice"
-                    return@launch
-                }
-                val parsed = validatedLineItems() ?: return@launch
-                val due = _dueDate.value.trim()
-                if (due.isNotEmpty() && (due.length != ISO_DATE_LENGTH || runCatching { LocalDate.parse(due) }.isFailure)) {
-                    _createError.value = "Enter a valid due date as YYYY-MM-DD, or leave it blank."
-                    return@launch
-                }
-
-                _isCreating.value = true
-                val note = _memo.value.trim()
-                val draft =
-                    CreateBusinessInvoiceRequest(
-                        recipientUserId = recipient,
-                        lineItems = parsed,
-                        dueDate = due.ifEmpty { null },
-                        memo = note.ifEmpty { null },
-                    )
-                if (pendingCreate?.first != draft) pendingCreate = draft to UUID.randomUUID().toString()
-                val result =
-                    repository.createInvoice(
-                        businessId,
-                        draft.copy(clientRequestId = pendingCreate?.second),
-                    )
-                _isCreating.value = false
-                when (result) {
-                    is NetworkResult.Success -> {
-                        pendingCreate = null
-                        resetDraft()
-                        _action.value = BusinessInvoicesAction.Succeeded("Invoice sent.")
-                        onSent()
-                        refresh()
-                    }
-                    is NetworkResult.Failure -> _createError.value = result.error.message
-                }
-            }
-        }
-
-        private fun validatedLineItems(): List<CreateBusinessInvoiceLineItem>? {
-            val parsed = mutableListOf<CreateBusinessInvoiceLineItem>()
-            for ((index, item) in _lineItems.value.withIndex()) {
-                val description = item.description.trim()
-                val amount = item.amount.trim()
-                if (description.isEmpty() && amount.isEmpty()) continue
-                if (description.isEmpty() || amount.isEmpty()) {
-                    _createError.value = "Complete the description and amount for line item ${index + 1}."
-                    return null
-                }
-                val cents = centsFromDollars(amount)
-                if (cents == null || cents <= 0) {
-                    _createError.value = "Invalid amount: ${item.amount}"
-                    return null
-                }
-                val quantity = item.quantity.trim().toIntOrNull()
-                if (quantity == null || quantity !in 1..MAX_INVOICE_QUANTITY) {
-                    _createError.value = "Quantity for line item ${index + 1} must be a whole number from 1 to 10,000."
-                    return null
-                }
-                parsed += CreateBusinessInvoiceLineItem(description = description, amountCents = cents, quantity = quantity)
-            }
-            if (parsed.isEmpty()) {
-                _createError.value = "At least one line item is required"
-            }
-            return parsed.takeIf { it.isNotEmpty() }
+        /** A confirmation from the send or payment sheet (an invoice sent, a link copied, a refund). */
+        fun showSucceeded(message: String) {
+            _action.value = BusinessInvoicesAction.Succeeded(message)
         }
 
         fun clearAction() {
@@ -446,23 +245,12 @@ class BusinessInvoicesViewModel
 
         companion object {
             private const val PAGE_SIZE = 20
-            private const val RECIPIENT_SEARCH_DEBOUNCE_MS = 250L
-            private const val CENTS_PER_UNIT = 100.0
             private const val ISO_DATE_LENGTH = 10
-            private const val MAX_INVOICE_QUANTITY = 10_000
 
             private val VOIDABLE_STATUSES = setOf("sent", "viewed", "overdue")
 
-            /** "125.50" → 12550. Null for anything that isn't a positive decimal. */
-            fun centsFromDollars(text: String): Int? {
-                val cleaned = text.replace("$", "").replace(",", "").trim()
-                val value = cleaned.toDoubleOrNull() ?: return null
-                if (!value.isFinite() || value <= 0) return null
-                return (value * CENTS_PER_UNIT).roundToInt()
-            }
-
-            /** `1250` → `"$12.50"`. Matches RN's `formatCents`. */
-            fun money(cents: Int): String = String.format(Locale.US, "$%.2f", cents / CENTS_PER_UNIT)
+            /** `125050` → `"$1,250.50"`. Formatting only; the amount is the server's. */
+            fun money(cents: Int): String = MoneyText.money(cents)
 
             /** Pure projection — the unit-test surface. */
             fun rowFrom(dto: BusinessInvoiceDto): BusinessInvoiceRow {
@@ -478,7 +266,7 @@ class BusinessInvoicesViewModel
                     }
                 return BusinessInvoiceRow(
                     id = dto.id,
-                    recipientName = dto.recipient?.displayName("Unknown") ?: "Unknown",
+                    recipientName = invoiceParty(dto),
                     createdLabel = shortDate(dto.createdAt) ?: "—",
                     dueLabel = shortDate(dto.dueDate, preservingDay = true)?.let { "Due $it" },
                     totalLabel = money(dto.totalCents),
@@ -487,6 +275,11 @@ class BusinessInvoicesViewModel
                     memo = dto.memo?.trim()?.takeIf { it.isNotEmpty() },
                     lineItems = items,
                     canVoid = status in VOIDABLE_STATUSES,
+                    kind = dto.kind ?: "invoice",
+                    payLinkUrl = dto.payLinkUrl,
+                    paymentId = dto.paymentId?.takeIf { status == "paid" },
+                    taxLabel = dto.taxCents.takeIf { it > 0 }?.let(::money),
+                    tipLabel = dto.tipCents.takeIf { it > 0 }?.let(::money),
                 )
             }
 

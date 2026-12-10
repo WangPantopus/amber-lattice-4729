@@ -21,7 +21,9 @@ import Logging
 final class DeepLinkRouter {
     /// A business owner view's section a link can name (`?tab=` on `/app/businesses/:id/dashboard`).
     enum BusinessOwnerSection: String, Equatable {
-        case payments, invoices, legal
+        case payments, invoices, legal, money
+        /// "Your business file" (F1): the F2 expiry notice opens it.
+        case file
     }
 
     /// Full routing table from `docs/07-frontend-mobile-app.md §9`.
@@ -242,6 +244,10 @@ final class DeepLinkRouter {
         case hubToday(briefingDeliveryId: String?, kind: String?)
         /// `/app/today` opens the address Today tab, without a briefing detail.
         case todayTab
+        /// `/app/today/around/:storyId` (a notification, a briefing row) and a public story's
+        /// `https://pantopus.com/news/:state/:city/:slug` tapped inside the app: Today's Around you with the story in
+        /// the Story Reader. `key` is the story's id, its post's id or its slug (`GET /api/around-you/stories/:key`).
+        case todayStory(key: String)
         /// `pantopus://profile?tab=receipt` — the profile tab with the Monthly
         /// Receipt card auto-expanded, the target RN resolves for a
         /// `monthly_receipt` notification
@@ -343,6 +349,11 @@ final class DeepLinkRouter {
         if AuthManager.isOAuthCallback(url) { return }
 
         let destination = resolve(url: url)
+        // `/b/:username?review=1` (a review reminder): the page opens the review once it has loaded.
+        if case let .businessProfile(business) = destination,
+           URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "review", value: "1")) == true {
+            BusinessReviewAsk.want(business: business)
+        }
         // URLs and enum-associated values can contain reset tokens, invite
         // secrets, addresses or account identifiers. Diagnostics receive only
         // a fixed category; the original destination stays in the routing flow.
@@ -560,17 +571,36 @@ final class DeepLinkRouter {
     /// The types a brief or nudge arrives as (phase 2 contract §3.2).
     nonisolated static let assistantNotificationTypes: Set<String> = ["assistant_brief", "assistant_nudge"]
 
-    /// A brief's or nudge's push or row opens the assistant at its message,
-    /// whatever its `link` says: `/assistant?nudge=<id>`, plus the
-    /// conversation its metadata names. Nil for every other type.
-    nonisolated static func assistantPath(type: String?, notificationId: String?, conversationId: String?) -> String? {
-        guard assistantNotificationTypes.contains(type?.lowercased() ?? ""),
-              let notificationId, UUID(uuidString: notificationId) != nil else { return nil }
+    /// A brief's or nudge's push or row opens the assistant at its message:
+    /// `/assistant?nudge=<id>`, plus the conversation its metadata names. A
+    /// brief with no action cards links to Today (`pantopus://today`, Today's
+    /// long brief, 2026-12-04) and opens the Today tab. Nil for every other type.
+    nonisolated static func assistantPath(
+        type: String?,
+        notificationId: String?,
+        conversationId: String?,
+        link: String? = nil
+    ) -> String? {
+        let type = type?.lowercased() ?? ""
+        guard assistantNotificationTypes.contains(type) else { return nil }
+        if type == "assistant_brief", let link, opensToday(link) { return "/today" }
+        guard let notificationId, UUID(uuidString: notificationId) != nil else { return nil }
         var path = "/assistant?nudge=\(notificationId.lowercased())"
         if let conversationId, UUID(uuidString: conversationId) != nil {
             path += "&conversation=\(conversationId.lowercased())"
         }
         return path
+    }
+
+    /// `pantopus://today`, `/today` or `/app/today`: the Today tab itself.
+    private nonisolated static func opensToday(_ link: String) -> Bool {
+        var path = link.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for prefix in ["pantopus://", "/app/", "/"] where path.hasPrefix(prefix) {
+            path = String(path.dropFirst(prefix.count))
+            break
+        }
+        if path.hasSuffix("/") { path.removeLast() }
+        return path == "today"
     }
 
     static func normalizeIncoming(_ path: String) -> String {
@@ -643,8 +673,8 @@ final class DeepLinkRouter {
         case "plan-link":
             // `/plan-link/:id?open=` or `?spot=` (the web's address for the open link and a buyer's link): the plan.
             guard let id = segments.dropFirst().first, !id.isEmpty, segments.count == 2 else { return .unknown(url) }
-            let open = queryValue("open", in: comps).flatMap { $0.isEmpty ? nil : $0 }
-            let spot = queryValue("spot", in: comps).flatMap { $0.isEmpty ? nil : $0 }
+            let open = planToken("open", in: comps)
+            let spot = planToken("spot", in: comps)
             guard open != nil || spot != nil else { return .unknown(url) }
             return .plan(id: id, invite: nil, open: open, spot: open == nil ? spot : nil)
         case "plans", "plan":
@@ -659,9 +689,9 @@ final class DeepLinkRouter {
             // account. Signed out it waits through sign-in like any plan link.
             return .plan(
                 id: id,
-                invite: queryValue("invite", in: comps).flatMap { $0.isEmpty ? nil : $0 },
-                open: queryValue("open", in: comps).flatMap { $0.isEmpty ? nil : $0 },
-                spot: queryValue("spot", in: comps).flatMap { $0.isEmpty ? nil : $0 }
+                invite: planToken("invite", in: comps),
+                open: planToken("open", in: comps),
+                spot: planToken("spot", in: comps)
             )
         case "notifications":
             return .notifications
@@ -751,7 +781,14 @@ final class DeepLinkRouter {
             if let code = segments.dropFirst().first, !code.isEmpty { return .joinInvite(code: code) }
             return .unknown(url)
         case "today":
-            return segments.count == 1 ? .todayTab : .unknown(url)
+            if segments.count == 1 { return .todayTab }
+            // `/app/today/around/:storyId`: the story in Around you's reader.
+            if segments.count == 3, segments[1] == "around", !segments[2].isEmpty { return .todayStory(key: segments[2]) }
+            return .unknown(url)
+        case "news":
+            // A public story, `/news/:state/:city/:slug` (`statewide` for a state's own stories): opened in the reader.
+            guard segments.count == 4, !segments[3].isEmpty else { return .unknown(url) }
+            return .todayStory(key: segments[3])
         case "hub-today", "hub_today":
             // `?deliveryId=` + `?kind=` ride the Morning/Evening Briefing push.
             return .hubToday(
@@ -894,18 +931,35 @@ final class DeepLinkRouter {
             segments.insert(host, at: 0)
         }
         // A link's ids go into API paths, decoded: one carrying `/` (`%2F`),
-        // a `.` or `..` segment, a control character or an overlong id would
-        // send the request to another route, so the link resolves to nothing.
+        // a `.` or `..` segment, a control character, an escape still left
+        // after decoding (`%252F`) or an overlong id would send the request
+        // to another route, so the link resolves to nothing.
         guard segments.allSatisfy(Self.isSafeSegment) else { return [] }
         return segments
     }
 
     /// Whether `value`, once in an API path, stays one segment of its route.
+    /// Ids are read decoded once; one that still holds an escape (`%2F`,
+    /// `%2E`) could become `/`, `.` or `..` when decoded again, so it is
+    /// refused. A lone `%` starts no escape and stays.
     private nonisolated static func isSafeSegment(_ value: String) -> Bool {
         value.count <= 128 && value != "." && value != ".."
             && !value.contains("/") && !value.contains("\\")
+            && value.range(of: "%[0-9A-Fa-f]{2}", options: .regularExpression) == nil
             && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
     }
+
+    /// A Plans token as it rides in `?invite=`, `?open=` or `?spot=`: 43
+    /// base64url characters (32 random bytes, `planInvites.js`), as Android's
+    /// `isInviteToken` reads it. Anything else is no token.
+    private func planToken(_ name: String, in components: URLComponents?) -> String? {
+        guard let value = queryValue(name, in: components), value.utf8.count == 43 else { return nil }
+        return value.unicodeScalars.allSatisfy { Self.base64URLCharacters.contains($0) } ? value : nil
+    }
+
+    private nonisolated static let base64URLCharacters = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    )
 
     /// A query value that names an id (`?id=`, `?post=`, `?pageSlug=`), when it is one.
     private func idValue(_ name: String, in components: URLComponents?) -> String? {
@@ -1018,6 +1072,10 @@ final class DeepLinkRouter {
            UUID(uuidString: roomId) != nil {
             return .businessConversation(businessId: id, roomId: roomId.lowercased())
         }
+        // The business file notice (F2) may name the file as a path: `/app/businesses/:id/file`.
+        if trailing == ["file"] {
+            return .businessOwnerSection(businessId: id, section: .file)
+        }
         // The server's payment, invoice and verification notices name the dashboard tab they're about.
         if trailing.isEmpty || trailing == ["dashboard"],
            let tab = URLComponents(url: url, resolvingAgainstBaseURL: false)?
@@ -1085,7 +1143,7 @@ final class DeepLinkRouter {
         // the Christmas card ads, carried through an install by the page's
         // store button. On with Christmas cards; `card_table` isn't needed.
         case "cards" where LaunchFeatures.mailbox && LaunchFeatures.holidayCards && segments.count == 2:
-            return .mailCards(design: queryValue("design", in: URLComponents(url: url, resolvingAgainstBaseURL: false)))
+            return .mailCards(design: idValue("design", in: URLComponents(url: url, resolvingAgainstBaseURL: false)))
         default:
             guard segments.count == 2, UUID(uuidString: sub) != nil else { return .unknown(url) }
             return .mailItem(mailId: sub)

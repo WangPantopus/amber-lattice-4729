@@ -476,17 +476,21 @@ private fun SaveToPhotosButton(onSave: () -> Unit) {
     }
 }
 
-/** Renders the scannable QR plate to a bitmap and writes it to the device gallery (off-main). */
-private suspend fun saveQrToPhotos(
+/**
+ * Renders the scannable QR plate to a bitmap and writes it to the device gallery (off-main). Also the counter QR's
+ * "Save QR to print" (Money, Wave A), named by [fileNamePrefix].
+ */
+internal suspend fun saveQrToPhotos(
     context: android.content.Context,
     url: String,
+    fileNamePrefix: String = "pantopus-booking-qr",
 ) {
     // NonCancellable: dismissing the dialog mid-save must not abandon a
     // half-written MediaStore row.
     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
         val saved =
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { writeQrPng(context, url) }.getOrDefault(false)
+                runCatching { writeQrPng(context, url, fileNamePrefix) }.getOrDefault(false)
             }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
             val message = if (saved) "Saved to Photos" else "Couldn't save the QR code"
@@ -499,6 +503,7 @@ private suspend fun saveQrToPhotos(
 private fun writeQrPng(
     context: android.content.Context,
     url: String,
+    fileNamePrefix: String,
 ): Boolean {
     val matrix = qrMatrix(url)
     val n = matrix.width
@@ -515,7 +520,7 @@ private fun writeQrPng(
             }
         }
     }
-    val name = "pantopus-booking-qr-${System.currentTimeMillis()}.png"
+    val name = "$fileNamePrefix-${System.currentTimeMillis()}.png"
     val values =
         android.content.ContentValues().apply {
             put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)

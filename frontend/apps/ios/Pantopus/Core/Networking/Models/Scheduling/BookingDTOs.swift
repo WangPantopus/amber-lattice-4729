@@ -20,6 +20,7 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
     public let endAt: String?
     public let inviteeName: String?
     public let inviteeEmail: String?
+    public var inviteePhone: String?
     public let inviteeUserId: String?
     public let inviteeTimezone: String?
     public let hostUserId: String?
@@ -35,9 +36,22 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
     public let updatedAt: String?
     /// `GET /my-bookings` only: the booking page's slug while it is live, for "Book again".
     public let pageSlug: String?
+    /// A business's booking (Wave C): the service, the business and the place, each only when the server says.
+    public var serviceName: String?
+    public var withName: String?
+    public var whereText: String?
+    /// What was paid and what is left, for a business's booking.
+    public var money: BookingMoneyDTO?
+    /// In the answer to a cancel: how giving its money back stands.
+    public var cancellation: BookingCancellationDTO?
 
     enum CodingKeys: String, CodingKey {
         case id
+        case cancellation = "cancellation_payment"
+        case serviceName = "service_name"
+        case withName = "with_name"
+        case whereText = "where_text"
+        case money
         case ownerType = "owner_type"
         case ownerId = "owner_id"
         case eventTypeId = "event_type_id"
@@ -46,6 +60,7 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
         case endAt = "end_at"
         case inviteeName = "invitee_name"
         case inviteeEmail = "invitee_email"
+        case inviteePhone = "invitee_phone"
         case inviteeUserId = "invitee_user_id"
         case inviteeTimezone = "invitee_timezone"
         case hostUserId = "host_user_id"
@@ -109,6 +124,48 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
     public let attendees: [BookingAttendeeDTO]?
     public let eventType: BookingEventTypeMetaDTO?
     public var participant: BookingParticipantDTO?
+    /// What was paid and what is left, and what this person may do (business Wave C).
+    public var money: BookingMoneyDTO?
+    public var actions: BookingHostActionsDTO?
+    /// For someone who runs the business's bookings (`bookings.manage`): who it is with now, nil when that is nobody
+    /// on the team.
+    public var assignedMember: BookingTeamPersonDTO?
+    /// For the same reader: who it can be given to, in order, never the person it is with. Reassign's picker. Absent
+    /// for anyone else.
+    public var reassignCandidates: [BookingTeamPersonDTO]?
+    public var payLink: BookingPayLinkDTO?
+    /// What cancelling gives back, in the server's words ("Priya gets $60.00 back.").
+    public var cancelText: String?
+    /// Where it happens, in the server's words.
+    public var whereText: String?
+    /// A business's cancelled or declined booking that took a payment: how giving it back stands now, with the
+    /// business's sentence (`business_message`) and whether Try again is offered.
+    public var cancellationPayment: BookingCancellationDTO?
+    /// A quote's visit (decision 1): its quote, and what Cancel offers (unschedule it, or cancel the job).
+    public var quoteVisit: QuoteVisitDTO?
+
+    private enum CodingKeys: String, CodingKey {
+        case booking, attendees, eventType, participant, money, actions
+        case assignedMember = "assigned_member"
+        case reassignCandidates = "reassign_candidates"
+        case payLink = "pay_link"
+        case whereText = "where_text"
+        case cancelText = "cancel_text"
+        case cancellationPayment = "cancellation_payment"
+        case quoteVisit = "quote_visit"
+    }
+}
+
+/// Someone on a business's team as the business sees them in its chats.
+public struct BookingTeamPersonDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String?
+    public let avatarUrl: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name
+        case avatarUrl = "avatar_url"
+    }
 }
 
 /// A signed-in participant's own capability, separate from the full owner response.
@@ -165,6 +222,8 @@ public struct CreateBookingRequest: Encodable, Sendable {
     public var inviteePhone: String?
     public var inviteeTimezone: String?
     public var intakeAnswers: JSONValue?
+    /// The customer's, for a service done at theirs.
+    public var address: String?
 
     enum CodingKeys: String, CodingKey {
         case eventTypeId = "event_type_id"
@@ -175,6 +234,7 @@ public struct CreateBookingRequest: Encodable, Sendable {
         case inviteePhone = "invitee_phone"
         case inviteeTimezone = "invitee_timezone"
         case intakeAnswers = "intake_answers"
+        case address
     }
 
     public init(
@@ -185,8 +245,10 @@ public struct CreateBookingRequest: Encodable, Sendable {
         inviteeEmail: String? = nil,
         inviteePhone: String? = nil,
         inviteeTimezone: String? = nil,
-        intakeAnswers: JSONValue? = nil
+        intakeAnswers: JSONValue? = nil,
+        address: String? = nil
     ) {
+        self.address = address
         self.eventTypeId = eventTypeId
         self.startAt = startAt
         self.durationMin = durationMin
@@ -233,9 +295,102 @@ public struct RecurringBookingRequest: Encodable, Sendable {
 /// Body for `POST /bookings/:id/decline` and `…/cancel`.
 public struct BookingReasonRequest: Encodable, Sendable {
     public var reason: String?
+    /// Cancel on a quote's visit: `unschedule` (the job stays on) or `cancel_job`. Left out everywhere else.
+    public var intent: String?
 
-    public init(reason: String? = nil) {
+    public init(reason: String? = nil, intent: String? = nil) {
         self.reason = reason
+        self.intent = intent
+    }
+}
+
+/// `quote_visit` on a business's booking that is a quote's visit (decision 1).
+public struct QuoteVisitDTO: Decodable, Sendable, Hashable {
+    public let quoteId: String
+    public let roomId: String?
+    /// What Cancel offers, while it is offered; empty otherwise.
+    public let cancelChoices: [QuoteVisitChoiceDTO]
+
+    private enum CodingKeys: String, CodingKey {
+        case quoteId = "quote_id"
+        case roomId = "room_id"
+        case cancelChoices = "cancel_choices"
+    }
+
+    public init(quoteId: String, roomId: String?, cancelChoices: [QuoteVisitChoiceDTO]) {
+        self.quoteId = quoteId
+        self.roomId = roomId
+        self.cancelChoices = cancelChoices
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        quoteId = try c.decode(String.self, forKey: .quoteId)
+        roomId = c.lenient(String.self, forKey: .roomId)
+        cancelChoices = c.lenient([QuoteVisitChoiceDTO].self, forKey: .cancelChoices) ?? []
+    }
+}
+
+/// One of Cancel's two choices on a quote's visit, in the server's words.
+public struct QuoteVisitChoiceDTO: Decodable, Sendable, Hashable, Identifiable {
+    /// `unschedule` · `cancel_job`; sent back as `intent`.
+    public let key: String
+    public let label: String
+    public let detail: String?
+    public let available: Bool
+    /// Why it is off, when it is.
+    public let whyNot: String?
+
+    public var id: String {
+        key
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case key, label, detail, available
+        case whyNot = "why_not"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        label = try c.decode(String.self, forKey: .label)
+        detail = c.lenient(String.self, forKey: .detail)
+        available = c.lenient(Bool.self, forKey: .available) ?? false
+        whyNot = c.lenient(String.self, forKey: .whyNot)
+    }
+}
+
+/// `POST /bookings/:id/cancel` on a quote's visit → `{ booking, quote_card }`: only the card's words are read here.
+public struct QuoteVisitCancelResponse: Decodable, Sendable {
+    public let quoteCard: QuoteVisitCardWords?
+
+    private enum CodingKeys: String, CodingKey {
+        case quoteCard = "quote_card"
+    }
+}
+
+/// What the business's quote card says after its visit was unscheduled or its job cancelled.
+public struct QuoteVisitCardWords: Decodable, Sendable, Hashable {
+    public let label: String?
+    public let visitText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case label
+        case visitText = "visit_text"
+    }
+}
+
+/// A refusal's body on a quote's visit: the sentence, and what the choices are now or where support is.
+public struct QuoteVisitRefusalBody: Decodable, Sendable {
+    public let error: String?
+    public let message: String?
+    public let cancelChoices: [QuoteVisitChoiceDTO]?
+    public let supportUrl: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case error, message
+        case cancelChoices = "cancel_choices"
+        case supportUrl = "support_url"
     }
 }
 

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.openWeb
 import app.pantopus.android.data.api.models.place.PlaceAddressRef
 import app.pantopus.android.ui.screens.place.components.PlaceChip
 import app.pantopus.android.ui.screens.place.components.PlaceChipModel
@@ -211,7 +212,7 @@ fun PlaceExternalLink(
         modifier =
             Modifier
                 .padding(top = 2.dp)
-                .clickable(role = Role.Button) { uri.openUri(url) }
+                .clickable(role = Role.Button) { uri.openWeb(url) }
                 .testTag(testTag),
     )
 }

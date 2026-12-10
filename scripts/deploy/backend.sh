@@ -49,6 +49,17 @@ confine_options=(--cap-drop ALL --security-opt no-new-privileges)
 # Both processes send traces to the host's Grafana shipper (scripts/deploy/log-shipper.sh), which
 # receives them on Docker's bridge address only; without the shipper they are dropped.
 trace_options=(-e OTEL_EXPORTER_OTLP_ENDPOINT=http://172.17.0.1:4318)
+# The national business catalog's search file (backend/services/businessCatalog/watcher.js) lives on the host's own
+# volume, which the founder mounts at this directory. The API reads and replaces it there, so it outlives each
+# release. A host without the directory runs exactly as before: the API then keeps nothing between releases.
+catalog_dir=${PANTOPUS_BUSINESS_CATALOG_DIR:-/var/lib/pantopus/business-catalog}
+catalog_options=()
+if [[ -d "$catalog_dir" ]]; then
+  catalog_options=(-v "$catalog_dir:/var/lib/pantopus/business-catalog:rw")
+  # The API runs as the image's node user (uid 1000) with no capabilities, so the directory must be its to write.
+  [[ "$(stat -c %u "$catalog_dir" 2>/dev/null || stat -f %u "$catalog_dir")" == 1000 ]] ||
+    echo "Business catalog: $catalog_dir is not owned by uid 1000; the API can read but not update its file." >&2
+fi
 health_attempts=${PANTOPUS_HEALTH_ATTEMPTS:-40}
 health_interval=${PANTOPUS_HEALTH_INTERVAL:-3}
 lock_dir=${PANTOPUS_LOCK_DIR:-$HOME/pantopus}
@@ -265,6 +276,7 @@ docker rm -f "$next" >/dev/null 2>&1 || true
 # while binding its port. Recovery must remove that partial container too.
 next_created=true
 docker run -d --name "$next" --env-file "$env_file" "${log_options[@]}" "${confine_options[@]}" \
+  ${catalog_options[@]+"${catalog_options[@]}"} \
   -e NODE_ENV=production -e APP_ENV="$target" "${trace_options[@]}" \
   -e PGBOSS_ENABLED=false -e CRON_ENABLED=false \
   -p "127.0.0.1:$new_port:8000" --restart unless-stopped \

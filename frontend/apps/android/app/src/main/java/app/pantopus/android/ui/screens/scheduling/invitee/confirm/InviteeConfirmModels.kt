@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.data.api.models.scheduling.PublicPageView
 import app.pantopus.android.data.scheduling.SchedulingError
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 
 /**
  * Models shared by the A6 invitee commit flow (D1 intake → D2 review → D3
@@ -49,6 +50,8 @@ data class IntakeValues(
     val lastName: String = "",
     val email: String = "",
     val phone: String = "",
+    /** Where a service done at the customer's is (Wave C). */
+    val address: String = "",
     /** Keyed by `ConfirmUtils.questionKey(q, i)`. */
     val answers: Map<String, AnswerValue> = emptyMap(),
     /** Optional guest emails (sent inside `answers.guest_emails`). */
@@ -77,7 +80,6 @@ data class InviteeConfirmArgs(
     val page: PublicPageView? = null,
     val hostName: String,
     val ownerType: String? = null,
-    val cancellationPolicy: String? = null,
     val questions: List<IntakeQuestion> = emptyList(),
     val startAtUtc: String,
     val endAtUtc: String? = null,
@@ -95,18 +97,22 @@ data class ConfirmedData(
     val confirmationMessage: String?,
     /** Non-null for priced bookings (paid flag + Stripe test mode). */
     val paid: PaidConfirmInfo? = null,
+    /** Where it is, in the server's words (Wave C). */
+    val whereText: String? = null,
+    /** Booked by someone signed in: it's in My bookings, and they get a notice. Only a guest is emailed. */
+    val signedIn: Boolean = false,
+    /** Whoever is looking has an account, even when they booked with another email. */
+    val hasAccount: Boolean = false,
 )
 
-/** Receipt summary for the confirmed-paid / deposit-paid variants. */
+/** Receipt summary once the payment is in; both amounts are the server's own text (Wave C). */
 data class PaidConfirmInfo(
-    val mode: PriceMode,
-    val amountPaidCents: Int,
-    val balanceCents: Int,
-    val currency: String?,
-    /** The monospace transaction/timestamp line shown above the divider. */
+    /** What was paid when booking. */
+    val paidText: String,
+    /** What is left to pay after; null: nothing, it was paid in full. */
+    val balanceText: String? = null,
+    /** The monospace transaction/timestamp line under the amounts. */
     val txnLine: String? = null,
-    /** True while the receipt email is still in flight (FrameEmailSending). */
-    val processing: Boolean = false,
 )
 
 /**
@@ -125,8 +131,11 @@ data class ConfirmFlowState(
     val submitting: Boolean = false,
     val conflict: SchedulingError.Conflict? = null,
     val errorMessage: String? = null,
-    val holdSecondsLeft: Int = HOLD_SECONDS,
+    /** The server let the time go before it was paid for, and another is picked. Nothing is held until it's booked. */
+    val timeLetGo: Boolean = false,
     val clientSecret: String? = null,
+    /** The card sheet took the payment; only the server's word is missing. */
+    val paymentTaken: Boolean = false,
     val manageToken: String? = null,
     /**
      * The id of the booking `submit()` created — stashed even when the flow
@@ -135,19 +144,21 @@ data class ConfirmFlowState(
      */
     val createdBookingId: String? = null,
     val confirmed: ConfirmedData? = null,
+    /** Where the booking made is, in the server's words. */
+    val whereText: String? = null,
+    /** The business that was booked, to write to. */
+    val business: BookedBusiness? = null,
+    /** A booking to open on its own page: it was paid for and let go all the same, and the page says what became of the money. */
+    val openBooking: String? = null,
+    /** What the host says to someone who has booked. */
+    val confirmationMessage: String? = null,
     /**
      * True when the entered email resolves to an existing account — surfaces the
      * D1 "You have an account" info banner. No public lookup endpoint exists yet,
      * so this stays false today (deferred backend signal).
      */
     val existingAccount: Boolean = false,
-) {
-    val holdExpired: Boolean get() = holdSecondsLeft <= 0
-
-    companion object {
-        const val HOLD_SECONDS = 5 * 60
-    }
-}
+)
 
 // ─── D4 manage state ─────────────────────────────────────────────────────────
 
@@ -176,16 +187,31 @@ data class ManageBookingData(
     val endUtc: String?,
     val whenLabel: String,
     val tzLabel: String,
-    val locationLabel: String,
+    /** Null: no place to show. */
+    val locationLabel: String?,
     val locationSub: String?,
     val inviteeName: String?,
-    val cancelledOnLabel: String?,
+    /** What was said when it was cancelled. */
+    val cancelReason: String? = null,
+    /** What became of its money once it was cancelled. */
+    val cancelledMoneyText: String? = null,
     val cancellationPolicy: String?,
     val pageSlug: String?,
     val canReschedule: Boolean,
     val canCancel: Boolean,
     /** Active but both actions are gated by the cutoff/policy window. */
     val windowClosed: Boolean,
-    val refundEstimateCents: Int?,
-    val currency: String?,
+    /** What cancelling now gives back of what they paid; null when no money comes into it. */
+    val refundText: String? = null,
+    /** "$60.00 deposit paid · $160.00 to pay after", from the server (Wave C). */
+    val moneyText: String? = null,
+    /** The bill to pay now, and its Pay button's words. */
+    val bill: String? = null,
+    val billText: String? = null,
+    /** It waits to be paid for, and this is what's paid now. */
+    val payNowText: String? = null,
+    /** A quote's visit that was dropped: what the job's card says, and its Cancel job while it's there. */
+    val quoteJob: ManageQuoteJob? = null,
+    /** Read only: its link's time is up, and it's only there to read (Wave C follow-up 6). */
+    val closed: Boolean = false,
 )

@@ -1,0 +1,392 @@
+// ============================================================
+// BUSINESS MONEY ENDPOINTS (Wave A, unified business money)
+// backend/routes/businessMoney.js, backend/routes/payLinks.js, backend/routes/myBusinesses.js.
+// Every amount is the server's, in cents with its text; clients never compute totals, fees or refund limits.
+// ============================================================
+
+import { get, patch, post } from '../client';
+import type { SendQuote } from './money';
+
+export interface MoneyLine {
+  key: string;
+  label: string;
+  cents: number;
+  text: string;
+}
+
+export interface TipChoice {
+  key: string;
+  label: string;
+  tip_cents: number;
+  tip_text: string;
+  total_cents: number;
+  total_text: string;
+}
+
+/** What a payer pays: the server's lines, and its tip choices when the request takes a tip. */
+export interface Quote {
+  lines: MoneyLine[];
+  subtotal_cents: number;
+  tax_cents: number;
+  tip_cents: number;
+  total_cents: number;
+  total_text: string;
+  tips_on: boolean;
+  tip_choices?: TipChoice[];
+  no_tip?: { tip_cents: number; total_cents: number; total_text: string };
+  custom_tip?: { min_cents: number; max_cents: number };
+  tip_note?: string;
+  /** "No fee is added. You pay $160.00." (money loop; absent from older servers). */
+  no_fee_text?: string;
+}
+
+/** The payment sheet for a quote: Stripe's client secret and the server's total. */
+export interface PaymentSheet {
+  client_secret: string;
+  payment_intent_id: string | null;
+  payment_id: string;
+  amount_cents: number;
+  fee_cents?: number;
+  customer_id: string | null;
+  ephemeral_key: string | null;
+  publishable_key: string | null;
+  quote: Quote;
+  invoice_id?: string;
+}
+
+/** C2, the green paid screen. */
+export interface PaidScreen {
+  state: 'paid' | 'refunded';
+  amount_cents: number;
+  amount_text: string;
+  payer: string;
+  paid_text: string;
+  business_name: string;
+  method_text: string;
+  lines: MoneyLine[];
+  show_staff_text: string;
+  receipt: { text: string; link: string | null } | null;
+  refunded_cents?: number;
+  refunded_text?: string;
+  problem: { text: string; business_user_id: string; business_username: string | null; prefill: string };
+  reference: string;
+}
+
+// ---- The Money hub ----
+
+export interface MoneyHub {
+  can_view: boolean;
+  can_manage: boolean;
+  can_see_customers: boolean;
+  /** May send quotes (absent from older servers). */
+  can_quote?: boolean;
+  switches: { pay_links: boolean; invoice_tips: boolean; invoice_refunds: boolean; statement: boolean };
+  payouts_ready: boolean;
+  verified_published: boolean;
+  counter_qr_url: string | null;
+  /** What Pantopus keeps, in words (money loop; absent from older servers). */
+  fee_rule?: { own_pct: number; pantopus_pct: number; founding_year: boolean; text: string; founding_text?: string | null };
+}
+
+export const getMoneyHub = (businessId: string) => get<MoneyHub>(`/api/businesses/${businessId}/money`);
+
+// ---- Invoices, pay-links and the counter QR (the business's side) ----
+
+export interface LineItem {
+  description: string;
+  amount_cents: number;
+  quantity?: number;
+}
+
+export interface MoneyInvoiceRow {
+  id: string;
+  kind: 'invoice' | 'pay_link' | 'counter_qr';
+  status: 'draft' | 'sent' | 'viewed' | 'paid' | 'void' | 'overdue';
+  line_items: LineItem[];
+  subtotal_cents: number;
+  tax_cents: number;
+  tip_cents: number;
+  total_cents: number;
+  refunded_cents: number;
+  fee_cents: number;
+  tips_on: boolean;
+  memo: string | null;
+  due_date: string | null;
+  created_at: string;
+  paid_at: string | null;
+  payment_id: string | null;
+  customer_label: string | null;
+  recipient_email: string | null;
+  recipient: { id: string; name: string; username?: string | null; profile_picture_url?: string | null } | null;
+  pay_link_url: string | null;
+}
+
+export const listInvoices = (businessId: string, params?: { page?: number; page_size?: number; status?: string; way?: 'invoice' | 'pay_link' | 'counter_qr' }) =>
+  get<{ invoices: MoneyInvoiceRow[]; pagination: { page: number; page_size: number; total: number } }>(`/api/businesses/${businessId}/invoices`, params);
+
+export const sendInvoice = (businessId: string, data: {
+  recipient_user_id: string;
+  line_items: LineItem[];
+  due_date?: string | null;
+  memo?: string | null;
+  client_request_id: string;
+  tips_on?: boolean;
+  tax_cents?: number;
+}) => post<{ invoice: MoneyInvoiceRow }>(`/api/businesses/${businessId}/invoices`, data);
+
+/** The fee lines for a draft invoice, before it is sent (money loop, step 2). */
+export const quoteSend = (businessId: string, data: {
+  recipient_user_id: string | null;
+  line_items: LineItem[];
+  tax_cents?: number;
+  gig_id?: string | null;
+}) => post<{ quote: SendQuote }>(`/api/businesses/${businessId}/invoices/quote`, data);
+
+export const createPayLink = (businessId: string, data: {
+  line_items: LineItem[];
+  tax_cents?: number;
+  tips_on?: boolean;
+  memo?: string | null;
+  due_date?: string | null;
+  customer_label?: string | null;
+  recipient_email?: string | null;
+  /** One of the business's bookings: the link becomes its bill. If it has one already, that one is the answer. */
+  booking_id?: string;
+  client_request_id: string;
+}) => post<{ invoice: MoneyInvoiceRow; email: { sent: boolean; reason?: string; text?: string; repeated?: boolean } }>(
+  `/api/businesses/${businessId}/pay-links`, data);
+
+export const voidInvoice = (businessId: string, invoiceId: string) =>
+  patch<{ invoice: MoneyInvoiceRow }>(`/api/businesses/${businessId}/invoices/${invoiceId}`, { status: 'void' });
+
+export interface CounterQr {
+  url: string;
+  tips_on: boolean;
+  tips_available: boolean;
+  ready: boolean;
+  not_ready_text: string | null;
+}
+export const getCounterQr = (businessId: string) => get<CounterQr>(`/api/businesses/${businessId}/counter-qr`);
+export const setCounterQrTips = (businessId: string, tipsOn: boolean) =>
+  patch<{ tips_on: boolean }>(`/api/businesses/${businessId}/counter-qr`, { tips_on: tipsOn });
+
+// ---- Payments and refunds ----
+
+export interface PaymentSummary {
+  id: string;
+  kind: string;
+  kind_text: string;
+  customer: { user_id: string; name: string };
+  brought_by: 'pantopus' | 'own';
+  paid_cents: number;
+  paid_text: string;
+  tip_cents: number;
+  refunded_cents: number;
+  yours_cents: number;
+  yours_text: string;
+  payment_status: string;
+  payout: 'paid_out' | 'on_its_way' | 'disputed' | 'refunded';
+  captured_at: string;
+  invoice_id: string | null;
+  booking_id: string | null;
+}
+
+export interface Refundable {
+  kind: string | null;
+  can_refund: boolean;
+  can_partial: boolean;
+  full_allowed: boolean;
+  left_cents: number;
+  tip_cents: number;
+  max_partial_cents: number;
+  closed_reason?: string;
+  closed_text?: string;
+  package?: { total: number; remaining: number; used: number };
+}
+
+export interface PaymentDetail extends PaymentSummary {
+  lines: MoneyLine[];
+  payout_text: string;
+  method_text: string;
+  receipt_mail_id: string | null;
+  refundable: Refundable;
+  tip_note: string | null;
+}
+
+export const listPayments = (businessId: string, params?: { kind?: string; before?: string; limit?: number }) =>
+  get<{ payments: PaymentSummary[]; next_before: string | null }>(`/api/businesses/${businessId}/payments`, params);
+
+export const getPayment = (businessId: string, paymentId: string) =>
+  get<{ payment: PaymentDetail }>(`/api/businesses/${businessId}/payments/${paymentId}`);
+
+/** amount_cents null refunds all that is left. Reuse one client_request_id for retries of the same refund. */
+export const refundPayment = (businessId: string, paymentId: string, data: {
+  amount_cents: number | null;
+  reason?: 'requested_by_customer' | 'duplicate' | 'other';
+  note?: string | null;
+  client_request_id: string;
+  /** What the screen showed as already refunded; a new refund from a stale screen answers 409 REFUND_STATE_CHANGED. */
+  expected_refunded_cents?: number;
+}) => post<{ refund: unknown; payment: PaymentDetail }>(`/api/businesses/${businessId}/payments/${paymentId}/refund`, data);
+
+// ---- The statement ----
+
+export interface StatementChannel {
+  feature: string;
+  label: string;
+  brought_by: 'pantopus' | 'own';
+  rate_pct: number | null;
+  sales: number;
+  net_paid_cents: number;
+  pantopus_fee_cents: number;
+  card_fee_cents: number;
+  card_fee_included: boolean;
+}
+
+export interface Statement {
+  month: string;
+  adds_up: boolean;
+  headline: {
+    pantopus_customers: number; pantopus_new: number; pantopus_fee_cents: number; own_fee_cents: number;
+    /** What Pantopus kept per customer it brought (absent from older servers). */
+    pantopus_fee_per_customer_cents?: number;
+  };
+  totals: {
+    sales: number; customers: number; paid_cents: number; refunded_cents: number; pantopus_fee_cents: number; card_fee_cents: number;
+    yours_cents: number; paid_out_cents: number; waiting_cents: number; disputed_held_cents: number; tax_cents: number;
+    tips_cents: number; tip_card_fee_cents: number; deal_cents: number;
+  };
+  by_channel: StatementChannel[];
+  new_from_pantopus: { first_name: string; what: string; on: string; way_in: string; paid_cents: number; fee_cents: number }[];
+  payouts: { sent_on: string; cents: number; to: 'payout_account' | 'owner_wallet'; legacy?: boolean }[];
+}
+
+export const getStatement = (businessId: string, month?: string) =>
+  get<Statement>(`/api/businesses/${businessId}/statement`, month ? { month } : undefined);
+
+/** The statement's CSV address (served with the person's session cookie through the web's /api proxy). */
+export const statementCsvPath = (businessId: string, month: string) =>
+  `/api/businesses/${businessId}/statement.csv?month=${encodeURIComponent(month)}`;
+
+// ---- People you know ----
+
+export interface Customer {
+  user_id: string;
+  first_name: string;
+  first_met: string | null;
+  first_feature: string;
+  way_in: string | null;
+  /** How they first came, in words ("the map", "your invoice"); absent from older servers. */
+  way_text?: string | null;
+  brought_by: 'pantopus' | 'own';
+  paid_count: number;
+  paid_cents: number;
+  paid_text: string;
+  last_activity: string | null;
+  last_feature: string;
+  last_text: string;
+  can_invoice: boolean;
+}
+
+export type CustomerFilter = 'all' | 'new' | 'pantopus' | 'own' | 'repeat';
+
+export const listCustomers = (businessId: string, params?: { q?: string; filter?: CustomerFilter; cursor?: string; limit?: number }) =>
+  get<{ customers: Customer[]; next_cursor: string | null; counts: Record<CustomerFilter, number> }>(`/api/businesses/${businessId}/customers`, params);
+
+export interface CustomerHistoryItem {
+  at: string;
+  kind: string;
+  what: string;
+  amount_cents: number;
+  amount_text: string | null;
+  tip_cents?: number;
+  refunded_cents?: number;
+  status: string;
+  payment_id: string | null;
+  invoice_id?: string | null;
+  booking_id?: string | null;
+}
+
+export const getCustomerHistory = (businessId: string, userId: string) =>
+  get<{ customer: Customer; history: CustomerHistoryItem[] }>(`/api/businesses/${businessId}/customers/${userId}/history`);
+
+// ---- Paying (the customer) ----
+
+export const getInvoiceToPay = (invoiceId: string) =>
+  get<{ invoice: Record<string, unknown>; pay: Quote | null }>(`/api/businesses/invoices/${invoiceId}`);
+export const quoteInvoice = (invoiceId: string, tipCents: number) =>
+  post<{ pay: Quote }>(`/api/businesses/invoices/${invoiceId}/quote`, { tip_cents: tipCents });
+export const payInvoice = (invoiceId: string, tipCents: number, expectedTotalCents: number) =>
+  post<PaymentSheet>(`/api/businesses/invoices/${invoiceId}/pay`, { tip_cents: tipCents, expected_total_cents: expectedTotalCents });
+export const confirmInvoice = (invoiceId: string) =>
+  post<{ invoice: Record<string, unknown>; paid_screen?: PaidScreen }>(`/api/businesses/invoices/${invoiceId}/confirm`, {});
+
+export interface PayLinkPreview {
+  business: { name: string; username: string | null; logo_url: string | null; verified: boolean; place: string | null };
+  line_items: { description: string; quantity: number; amount_cents: number; amount_text: string }[];
+  subtotal_cents: number;
+  subtotal_text: string;
+  tax_cents: number;
+  tax_text: string | null;
+  /** Before any tip: the subtotal and its tax. */
+  total_cents: number;
+  total_text: string;
+  tips_on: boolean;
+  memo: string | null;
+  due_date: string | null;
+  status: 'open' | 'paid' | 'void' | 'unavailable';
+  sign_in_required?: boolean;
+  pay?: Quote;
+  checkout?: { state: 'available' | 'held_by_someone_else' | 'own_business'; text?: string };
+  paid_screen?: PaidScreen;
+}
+
+export const getPayLink = (token: string) => get<PayLinkPreview>(`/api/pay-links/${encodeURIComponent(token)}`);
+export const claimPayLink = (token: string) =>
+  post<{ hold_until: string; preview: PayLinkPreview }>(`/api/pay-links/${encodeURIComponent(token)}/claim`, {});
+export const quotePayLink = (token: string, tipCents: number) =>
+  post<{ pay: Quote }>(`/api/pay-links/${encodeURIComponent(token)}/quote`, { tip_cents: tipCents });
+export const payPayLink = (token: string, tipCents: number, expectedTotalCents: number) =>
+  post<PaymentSheet>(`/api/pay-links/${encodeURIComponent(token)}/pay`, { tip_cents: tipCents, expected_total_cents: expectedTotalCents });
+export const confirmPayLink = (token: string) =>
+  post<{ paid_screen: PaidScreen }>(`/api/pay-links/${encodeURIComponent(token)}/confirm`, {});
+export const stopPayLinkEmails = (token: string) =>
+  post<{ ok: boolean; text: string }>(`/api/pay-links/${encodeURIComponent(token)}/stop-emails`, {});
+
+export interface CounterPage {
+  business: { id: string; name: string; username: string | null; logo_url: string | null; verified: boolean; place: string | null };
+  open: boolean;
+  min_cents: number;
+  max_cents: number;
+  tips_on: boolean;
+  sign_in_required: boolean;
+  checkout?: { state: 'own_business'; text: string };
+}
+
+export const getCounterPage = (username: string) => get<CounterPage>(`/api/pay-links/b/${encodeURIComponent(username)}`);
+export const quoteCounter = (businessId: string, amountCents: number, tipCents: number) =>
+  post<{ pay: Quote }>(`/api/businesses/${businessId}/counter-pay/quote`, { amount_cents: amountCents, tip_cents: tipCents });
+export const startCounterPay = (businessId: string, data: {
+  amount_cents: number;
+  tip_cents: number;
+  memo?: string | null;
+  expected_total_cents: number;
+  client_request_id: string;
+}) => post<PaymentSheet>(`/api/businesses/${businessId}/counter-pay`, data);
+
+// ---- Businesses that know me (U1) ----
+
+export interface KnownBusiness {
+  business_user_id: string;
+  business_name: string;
+  username: string | null;
+  logo_url: string | null;
+  first_met: string | null;
+  paid_count: number;
+  hidden_at: string | null;
+  knows_you_as: string | null;
+}
+
+export const getMyBusinesses = () => get<{ businesses: KnownBusiness[]; note: string }>('/api/users/me/businesses');
+export const hideMeFrom = (businessUserId: string) =>
+  post<{ hidden_at: string; text: string }>(`/api/users/me/businesses/${businessUserId}/hide`, {});

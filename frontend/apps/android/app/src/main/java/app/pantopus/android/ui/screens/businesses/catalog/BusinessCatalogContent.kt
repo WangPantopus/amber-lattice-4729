@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.businesses.catalog
 
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
+import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.util.Locale
 
@@ -59,6 +60,8 @@ data class BusinessCatalogCategoryRow(
     val detail: String? = null,
 )
 
+private val BOOKED_KINDS = setOf(BusinessCatalogKind.Service, BusinessCatalogKind.ClassSession, BusinessCatalogKind.Rental)
+
 /**
  * One catalog item row. Carries both the rendered strings and the raw
  * values the editor seeds from, so the sheet never re-parses labels.
@@ -78,13 +81,20 @@ data class BusinessCatalogItemRow(
     val suggestedAmounts: List<Int> = emptyList(),
     val categoryId: String? = null,
     val categoryName: String? = null,
+    /** Customers can book it online (Wave C). */
+    val booksOnline: Boolean = false,
 ) {
+    /** Online booking is for services, classes and rentals that are on the page. */
+    val canBeBooked: Boolean
+        get() = status == BusinessCatalogStatus.Active && kind in BOOKED_KINDS
+
     /** "Service · 60 min" — the RN sub-line. */
     val metaLabel: String
         get() =
             buildList {
                 add(kind.label)
                 durationMinutes?.takeIf { it > 0 }?.let { add("$it min") }
+                if (booksOnline) add("Books online")
             }.joinToString(" · ")
 
     /**
@@ -106,14 +116,17 @@ data class BusinessCatalogItemRow(
 
 /**
  * The editable pose of a catalog item. Strings mirror the text fields so a
- * partially-typed price never has to round-trip through `Int`.
+ * partially-typed price never has to round-trip through `Int`. Prices are
+ * typed in dollars ("15", "15.50") and saved in cents.
  */
 data class BusinessCatalogItemDraft(
     val name: String = "",
     val description: String = "",
     val kind: BusinessCatalogKind = BusinessCatalogKind.Service,
-    val priceCents: String = "",
-    val priceMaxCents: String = "",
+    /** Dollars as typed. */
+    val price: String = "",
+    /** Dollars as typed. */
+    val priceMax: String = "",
     val priceUnit: String = "",
     val durationMinutes: String = "",
     val isFeatured: Boolean = false,
@@ -121,15 +134,15 @@ data class BusinessCatalogItemDraft(
     val categoryId: String? = null,
 ) {
     val priceError: String?
-        get() = if (kind == BusinessCatalogKind.Donation) null else wholeNumberError(priceCents)
+        get() = if (kind == BusinessCatalogKind.Donation) null else dollarsError(price)
 
     val maxPriceError: String?
         get() {
             if (kind == BusinessCatalogKind.Donation) return null
-            wholeNumberError(priceMaxCents)?.let { return it }
-            val price = priceCents.trim().toIntOrNull()
-            val maximum = priceMaxCents.trim().toIntOrNull()
-            return if (price != null && maximum != null && maximum < price) "Max price must be at least the price." else null
+            dollarsError(priceMax)?.let { return it }
+            val low = centsOf(price)
+            val high = centsOf(priceMax)
+            return if (low != null && high != null && high < low) "Max price must be at least the price." else null
         }
 
     val durationError: String?
@@ -149,6 +162,13 @@ data class BusinessCatalogItemDraft(
         }
     }
 
+    private fun dollarsError(value: String): String? =
+        if (value.isBlank() || centsOf(value) != null) {
+            null
+        } else {
+            "Enter the price in dollars, like 15 or 15.50."
+        }
+
     /**
      * Donation items reject a fixed price server-side
      * (`DONATION_NO_FIXED_PRICE`, `backend/routes/businesses.js:2350`), so
@@ -161,8 +181,8 @@ data class BusinessCatalogItemDraft(
             description = description.trim(),
             kind = kind.wire,
             status = (if (isDraft) BusinessCatalogStatus.Draft else BusinessCatalogStatus.Active).wire,
-            priceCents = if (isDonation) null else priceCents.trim().toIntOrNull(),
-            priceMaxCents = if (isDonation) null else priceMaxCents.trim().toIntOrNull(),
+            priceCents = if (isDonation) null else centsOf(price),
+            priceMaxCents = if (isDonation) null else centsOf(priceMax),
             priceUnit = priceUnit.trim(),
             durationMinutes = durationMinutes.trim().toIntOrNull(),
             isFeatured = isFeatured,
@@ -177,14 +197,27 @@ data class BusinessCatalogItemDraft(
                 name = row.name,
                 description = row.description.orEmpty(),
                 kind = row.kind,
-                priceCents = row.priceCents?.toString().orEmpty(),
-                priceMaxCents = row.priceMaxCents?.toString().orEmpty(),
+                price = row.priceCents?.let(MoneyAndFlag::editText).orEmpty(),
+                priceMax = row.priceMaxCents?.let(MoneyAndFlag::editText).orEmpty(),
                 priceUnit = row.priceUnit.orEmpty(),
                 durationMinutes = row.durationMinutes?.toString().orEmpty(),
                 isFeatured = row.isFeatured,
                 isDraft = row.status == BusinessCatalogStatus.Draft,
                 categoryId = row.categoryId,
             )
+
+        /** The amount a price box holds in its own pattern, under `$` / `,` / spaces. */
+        private val DOLLARS = Regex("^\\d{1,8}(\\.\\d{1,2})?$")
+
+        /**
+         * "15" → 1500, "$1,250.5" → 125050; null for blank or anything that
+         * isn't a plain dollar amount with up to two decimals.
+         */
+        fun centsOf(dollars: String): Int? {
+            val cleaned = dollars.trim().removePrefix("$").replace(",", "").trim()
+            if (!DOLLARS.matches(cleaned)) return null
+            return MoneyAndFlag.parseCents(cleaned)
+        }
     }
 }
 

@@ -12,6 +12,7 @@ import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 
 type QueueItem = api.admin.VerificationQueueItem;
+type NameCheck = api.admin.StripeNameCheck;
 
 const EVIDENCE_LABELS: Record<string, string> = {
   business_license: 'Business license',
@@ -21,6 +22,13 @@ const EVIDENCE_LABELS: Record<string, string> = {
   ein_verification: 'EIN verification',
   tax_exempt_letter: 'Tax-exempt letter',
 };
+
+// "Stripe's verified legal name: … · Pantopus: … · Dec 2, 2026" (read-only: nothing here approves anything).
+function stripeNameText(note: api.admin.StripeNameNote) {
+  const day = note.at ? new Date(note.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : null;
+  return [`Stripe's verified legal name: ${note.stripe_legal_name}`, `Pantopus: ${note.legal_name || 'none on file'}`, day]
+    .filter(Boolean).join(' · ');
+}
 
 function businessLabel(item: QueueItem) {
   const b = item.business;
@@ -39,14 +47,19 @@ export default function AdminVerificationPage() {
   const [acting, setActing] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [denied, setDenied] = useState(false);
+  const [nameChecks, setNameChecks] = useState<NameCheck[]>([]);
 
   useEffect(() => { if (!getAuthToken()) router.push('/login'); }, [router]);
 
   const fetchQueue = useCallback(async () => {
     try {
-      const result = await api.admin.getVerificationQueue();
+      const [result, checks] = await Promise.all([
+        api.admin.getVerificationQueue(),
+        api.admin.getStripeNameChecks().catch(() => ({ items: [] as NameCheck[] })),
+      ]);
       setItems(result.items || []);
       setTotal(result.total || 0);
+      setNameChecks(checks.items || []);
     } catch (err: unknown) {
       const e = err as { statusCode?: number; status?: number } | null;
       if (e?.statusCode === 403 || e?.status === 403) {
@@ -102,6 +115,26 @@ export default function AdminVerificationPage() {
       </div>
 
       <div className="max-w-3xl mx-auto p-4">
+        {!denied && !loading && nameChecks.length > 0 && (
+          <section className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4" data-testid="admin-verification-stripe-names">
+            <p className="text-sm font-semibold text-amber-900">Stripe name checks</p>
+            <p className="text-xs text-amber-800 mt-0.5">
+              Stripe verified a different legal name for these businesses. Nothing changes for them; look into it if it seems off.
+            </p>
+            <ul className="mt-2 space-y-2">
+              {nameChecks.map((check) => (
+                <li key={check.business_user_id} className="text-xs text-amber-900">
+                  <span className="font-medium">
+                    {check.business?.username
+                      ? <Link href={`/b/${check.business.username}`} className="underline">{check.business.name || `@${check.business.username}`}</Link>
+                      : check.business?.name || 'Unknown business'}
+                  </span>
+                  {' · '}{stripeNameText(check)}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {denied ? (
           <div className="flex flex-col items-center justify-center py-24 text-center" data-testid="admin-verification-denied">
             <ShieldAlert className="w-14 h-14 text-app-text-muted mb-4" />
@@ -152,6 +185,11 @@ export default function AdminVerificationPage() {
                       </span>
                     ))}
                     . Approving lets this business keep the name there.
+                  </p>
+                )}
+                {item.kyb_note && (
+                  <p className="text-xs text-amber-700 mt-1" data-testid="admin-verification-stripe-name">
+                    {stripeNameText(item.kyb_note)}
                   </p>
                 )}
                 <div className="mt-3 flex flex-wrap items-center gap-2">

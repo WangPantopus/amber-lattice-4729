@@ -14,6 +14,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type Infi
 import { BookOpen, ChevronDown, ChevronRight, LocateFixed, Map as MapGlyph, MapPin, Menu, Plus, Search, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { Post } from '@pantopus/api';
+import type { Moment } from '@pantopus/api/endpoints/moments';
 import { useMe } from '@/lib/me';
 import NotificationBell from '@/components/NotificationBell';
 import MessagesGlyph from '@/components/MessagesGlyph';
@@ -21,9 +22,11 @@ import { useBadges } from '@/contexts/BadgeContext';
 import { myHomesQuery, useMyHomeCenter } from '@/lib/myHomes';
 import { reactedPostPatch, serverReactionPatch } from '@/components/feed/PostReactions';
 import { studioViewer } from '../viewer/studioViewer';
-import { isSwitchedOff, useRereadSwitch } from '../switchOff';
+import { isSwitchedOff, retryOnce, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
-import { MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
+import ErrorBoundary from '@/components/ui/ErrorBoundary';
+import { useAllowedPlace } from './useAllowedPlace';
+import { DEFAULT_TIME, MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
 import MomentRow from './MomentRow';
 import { momentLooks, stackFadingBursts } from './tileLooks';
 import PostRow from './PostRow';
@@ -35,6 +38,7 @@ import ExploreView from './ExploreView';
 import AtlasView, { AtlasItem, dropFromAtlas } from './AtlasView';
 import AliveStrip from './AliveStrip';
 import KeptCard from './KeptCard';
+import SpotStack from './SpotStack';
 import CreateChooser, { type CreateKind } from './CreateChooser';
 import PostWindow from './PostWindow';
 import PostPane, { type PaneRead } from './PostPane';
@@ -55,9 +59,8 @@ import Windows from '../circles/Windows';
 import ReachDial from './ReachDial';
 import { FilterSheet, NO_FILTERS, filterCount, filterParams, filterWords, useKeptFilters, type Kind } from './filters';
 import { DeckNav, deckOf } from '../deck/StepDeck';
-import { retakeOf } from '../retake/RetakeView';
-import { convergenceOf, convergenceTitle } from '../sky/Convergence';
-import { pinboardOf } from '../pinboard/Pinboard';
+// From a file of their own: read from the three views' files, those views (loaded on demand below) were in this script too.
+import { convergenceOf, convergenceTitle, pinboardOf, retakeOf } from '../together';
 import '@/components/moments/moments.css';
 import './pulse.css';
 
@@ -106,9 +109,13 @@ interface Back {
   reach?: Reach;
   circle?: { id: string; name: string } | null;
   miles?: number;
-  /** A place searched in the lens, and the part of the map the list read for it last (2026-11-29). */
+  /** A place searched in the lens (2026-11-29). */
   searched?: FoundPlace | null;
-  searchBox?: Box | null;
+  /** The part of the map the list read last while the map was in view, and whether the person left it away from their own place. */
+  keptBox?: Box | null;
+  away?: boolean;
+  /** A When the wider first look widened for this visit only (never kept): Back finds it, not the kept When. */
+  visitTime?: MapTime | null;
 }
 /**
  * What a map pin opens in the viewer as part of a group's run (openPin): a person's Moments from their first unseen, someone's
@@ -149,6 +156,15 @@ export default function ReinventedPulse() {
   const homesRead = useQuery({ ...myHomesQuery() }).isSuccess;
   // What Back to the new Pulse finds kept (saveBack): read once when it opens.
   const [back] = useState(() => readBack(account));
+  // Where the person is, when their browser already shares it with this site (never asked for here). On a fresh open,
+  // nothing to come Back to, the first view and the first read wait for it, 1.5 s at most (`placing`).
+  const fresh = !back;
+  const allowed = useAllowedPlace(fresh);
+  // Held until the position, once it is here, has been taken as the place (`hereTaken`, set by the effect that hands it to
+  // the map). In the render it arrived in the hold was already over: the map made its first view on home, a moment before
+  // the page gave it the position, and then showed the position at once, with no glide in from the globe.
+  const [hereTaken, setHereTaken] = useState(false);
+  const placing = fresh && (allowed.waiting || (!!allowed.here && !hereTaken));
   const [reach, setReach] = useState<Reach>(back?.reach === 'close' ? 'close' : 'around');
   // Leaving Explore for Around me or Close circle brings the map back to where it was before Explore (home if that is not
   // known), so Around me lists where the person is, not where Explore flew (the last walk: it listed Kyoto). The view is kept
@@ -202,9 +218,21 @@ export default function ReinventedPulse() {
   const [point, setPoint] = useState<Point | null>(null);
   const [locating, setLocating] = useState<'idle' | 'busy' | 'refused'>('idle');
   const [viewing, setViewing] = useState<{ id: string; ids: string[] } | null>(null);
-  const [time, setTime] = useState<MapTime>('live');
+  // Back from a post the first look's widened When comes back with the map (saveBack), and the kept When doesn't replace it.
+  const [time, setTimeRaw] = useState<MapTime>(back?.visitTime ?? DEFAULT_TIME);
+  const [persistTime, setPersistTime] = useState(!back?.visitTime);
+  const setTime = useCallback((next: MapTime) => {
+    setPersistTime(true);
+    setTimeRaw(next);
+  }, []);
+  const keptTime = useCallback(
+    (next: MapTime) => {
+      if (!back?.visitTime) setTime(next);
+    },
+    [back, setTime],
+  );
   // Filters (PHASE-5 B, CONTRACT 10a): kept on this device for this person; the time row is their When.
-  const { filters, setFilters, since, ready: filtersRead, used: kindsUsed, countKind } = useKeptFilters(account, time, setTime);
+  const { filters, setFilters, since, ready: filtersRead, used: kindsUsed, countKind } = useKeptFilters(account, time, keptTime, persistTime);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const filtered = filterCount(filters, time) > 0;
@@ -223,6 +251,14 @@ export default function ReinventedPulse() {
   const [atlasPosts, setAtlasPosts] = useState(false);
   // Someone's kept Moment that has ended, opened from its pin: shown as its list row (KeptCard), never the live viewer.
   const [keptCard, setKeptCard] = useState<ListMoment | null>(null);
+  // Co-located posts/mixed items at one spot (e.g. sharing an approximate-area cell): pick any one from the stack.
+  const [spotPins, setSpotPins] = useState<Pin[] | null>(null);
+  // A Moment or Post just published by the viewer: kept standalone on top of clusters briefly so it never hides.
+  const [spotlight, setSpotlight] = useState<string | null>(null);
+  // Counts each time something is spotlighted, so the same id lit again (a checked Moment going live) gets its full time.
+  const [spotlightTurn, setSpotlightTurn] = useState(0);
+  // A photo/video Moment whose automatic picture check ran past the upload wait: drawn pulsing and polled until live.
+  const [checkingPin, setCheckingPin] = useState<{ id: string; latitude: number; longitude: number } | null>(null);
   const [fly, setFly] = useState<FlyTarget | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
   const closeDial = useCallback(() => setScopeOpen(false), []);
@@ -236,14 +272,123 @@ export default function ReinventedPulse() {
   // A post was just made: the list it is in opens with it at its top. One sent to connections only is in Close circle,
   // one sent to people nearby in Around me; on the other list it was missing, as if it hadn't posted. Moved, the toast
   // says where it went. Kept in a ref so the listener below reads this render's reach.
-  const postedTo = useRef<(lists: FeedPostCreatedDetail['lists']) => void>(() => {});
+  const postedTo = useRef<(detail: FeedPostCreatedDetail | null) => void>(() => {});
+  const boxNow = useRef<{ box: Box | null; openBox: Box | null }>({ box: null, openBox: null });
+  const flySerial = useRef(0);
+  // `reachNow`: the reach the caller has just changed to in this same tick (this render's `reach` is the one before it).
+  const spotlightAndFrame = useRef<
+    (id: string | null | undefined, lat: number | null | undefined, lng: number | null | undefined, reachNow?: Reach) => void
+  >(() => {});
   useEffect(() => {
-    postedTo.current = (lists) => {
-      if (!lists || lists === reach) return;
-      changeReach(lists);
-      setToast(lists === 'close'
-        ? 'Posted to your connections. It’s here in Close circle.'
-        : 'Posted for people near you. It’s here in Around me.');
+    boxNow.current = { box, openBox };
+  });
+  useEffect(() => {
+    spotlightAndFrame.current = (id, latitude, longitude, reachNow) => {
+      if (id) {
+        setSpotlight(id);
+        setSpotlightTurn((n) => n + 1);
+      }
+      if (time === 'tonight' || time === 'weekend') setTimeRaw(DEFAULT_TIME);
+      if (view === 'atlas') setView('pulse');
+      if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+      if ((reachNow ?? reach) === 'explore') changeReach('around');
+      setRest((r) => (r === 'full' ? 'half' : r));
+      const { box: curBox, openBox: curOpen } = boxNow.current;
+      const inside =
+        !!curOpen &&
+        latitude >= curOpen.south &&
+        latitude <= curOpen.north &&
+        longitude >= curOpen.west &&
+        longitude <= curOpen.east;
+      const tooWide = !!curBox && (curBox.north - curBox.south > 0.35 || curBox.east - curBox.west > 0.35);
+      if (!inside || tooWide) {
+        moved.current += 1;
+        flySerial.current += 1;
+        setFly({ latitude, longitude, serial: flySerial.current, keepZoom: !tooWide });
+      }
+    };
+  });
+  useEffect(() => {
+    if (!spotlight) return undefined;
+    const t = window.setTimeout(() => setSpotlight(null), 20_000);
+    return () => window.clearTimeout(t);
+  }, [spotlight, spotlightTurn]);
+  useEffect(() => {
+    if (!checkingPin) return undefined;
+    let active = true;
+    let timer: number | undefined;
+    const controller = new AbortController();
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => {
+        timer = window.setTimeout(resolve, ms);
+      });
+    const poll = async () => {
+      for (let attempt = 0; attempt < 30 && active; attempt += 1) {
+        await wait(2000);
+        if (!active) return;
+        try {
+          const res = await api.moments.read(checkingPin.id, controller.signal);
+          if (!active) return;
+          const m = res.moment;
+          if (m.state === 'checking') continue;
+          if (m.state === 'live') {
+            setToast('Your Moment is live.');
+            spotlightAndFrame.current(m.id, m.latitude ?? checkingPin.latitude, m.longitude ?? checkingPin.longitude);
+            await client.invalidateQueries({ queryKey: ['reinvented'], refetchType: 'active' });
+          } else {
+            void client.invalidateQueries({ queryKey: ['reinvented'] });
+            if (m.state === 'held') {
+              setToast('Your Moment is waiting for a quick review before it shows.');
+            }
+          }
+          if (active) setCheckingPin(null);
+          return;
+        } catch (err) {
+          const status = (err as { status?: number; statusCode?: number; response?: { status?: number } })?.status
+            ?? (err as { statusCode?: number })?.statusCode
+            ?? (err as { response?: { status?: number } })?.response?.status;
+          if (status === 404 || status === 410) {
+            if (active) setCheckingPin(null);
+            return;
+          }
+          // Transient error: keep polling until the 60s cap.
+        }
+      }
+      if (active) setCheckingPin(null);
+    };
+    void poll();
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [checkingPin, client]);
+  const onMomentPosted = useCallback(
+    (msg: string, posted?: Pick<Moment, 'id' | 'state' | 'latitude' | 'longitude' | 'no_location'> | null) => {
+      setToast(msg);
+      void client.invalidateQueries({ queryKey: ['reinvented'] });
+      if (!posted || posted.no_location) return;
+      if (typeof posted.latitude !== 'number' || typeof posted.longitude !== 'number') return;
+      if (posted.state === 'checking') {
+        setCheckingPin({ id: posted.id, latitude: posted.latitude, longitude: posted.longitude });
+        spotlightAndFrame.current(posted.id, posted.latitude, posted.longitude);
+      } else if (posted.state === 'live') {
+        spotlightAndFrame.current(posted.id, posted.latitude, posted.longitude);
+      }
+    },
+    [client],
+  );
+  useEffect(() => {
+    postedTo.current = (detail) => {
+      const lists = detail?.lists ?? null;
+      const movedTo = lists && lists !== reach ? lists : undefined;
+      if (movedTo) {
+        changeReach(movedTo);
+        setToast(movedTo === 'close'
+          ? 'Posted to your connections. It’s here in Close circle.'
+          : 'Posted for people near you. It’s here in Around me.');
+      }
+      spotlightAndFrame.current(detail?.postId, detail?.latitude, detail?.longitude, movedTo);
     };
   });
   const [choosing, setChoosing] = useState(false);
@@ -262,7 +407,7 @@ export default function ReinventedPulse() {
     // A Post made in the composer is in the list and on the map at once, and the list it is in opens (postedTo).
     const posted = (event: Event) => {
       void client.invalidateQueries({ queryKey: ['reinvented'] });
-      postedTo.current((event as CustomEvent<FeedPostCreatedDetail | null>).detail?.lists ?? null);
+      postedTo.current((event as CustomEvent<FeedPostCreatedDetail | null>).detail ?? null);
     };
     window.addEventListener(PULSE_STUDIO_OPEN_EVENT, toStudio);
     window.addEventListener(FEED_POST_CREATED_EVENT, posted);
@@ -346,24 +491,34 @@ export default function ReinventedPulse() {
   // A place searched in the lens ("Seattle, WA"; founder, 2026-11-29): the map went there and the list lists it, at full too
   // (the map covered), from the part of the map the list last read for it. Kept for Back; a fresh open starts around the person.
   const [searched, setSearched] = useState<FoundPlace | null>(back?.reach !== 'close' ? back?.searched ?? null : null);
-  const [searchBox, setSearchBox] = useState<Box | null>(back?.reach !== 'close' && back?.searched ? back?.searchBox ?? null : null);
+  // The part of the map the list read last while the map was in view: what the full list keeps listing.
+  const [keptBox, setKeptBox] = useState<Box | null>(back?.keptBox ?? null);
+  // The person moved the map and left it away from their own place (founder, 2026-12-04): the full list keeps listing
+  // that part of the map, under "Back to where I am", instead of the reach's whole list around them.
+  const [away, setAway] = useState(!!back?.away);
   // The map is in view (not under the sheet at full).
   const mapOpen = wide || rest !== 'full';
   // The list follows the map at peek and half, and beside the wide panel (PHASE-6 B); `following` once the map has its box.
-  // At full it is the reach's whole list as before, unless a place was searched: then it keeps listing that place.
-  const followsMap = view === 'pulse' && reach === 'around' && (mapOpen || !!searched);
-  const followedBox = mapOpen ? openBox : searchBox ?? openBox;
+  // At full it is the reach's whole list as before, unless a place was searched or the map was left away from the person's
+  // own place: then it keeps listing that part of the map.
+  const followsMap = view === 'pulse' && reach === 'around' && (mapOpen || !!searched || away);
+  const followedBox = mapOpen ? openBox : keptBox ?? openBox;
   const following = followsMap && !!followedBox;
   const listBox = following ? followedBox : null;
+  const ownLat = point?.latitude ?? home?.lat ?? null;
+  const ownLng = point?.longitude ?? home?.lng ?? null;
   useEffect(() => {
-    if (searched && mapOpen && openBox && view === 'pulse') setSearchBox(openBox);
-  }, [searched, mapOpen, openBox, view]);
+    if (!mapOpen || !openBox || view !== 'pulse') return;
+    setKeptBox(openBox);
+    const b = openBox;
+    // Only a map the person moved themselves (in this visit, or before the page they came Back from): the first view fits
+    // the list's own items, which need not hold their place.
+    const byHand = moved.current > 0 || !!back?.away;
+    setAway(byHand && ownLat !== null && ownLng !== null && !(ownLat >= b.south && ownLat <= b.north && ownLng >= b.west && ownLng <= b.east));
+  }, [mapOpen, openBox, view, ownLat, ownLng, back]);
   // Close circle or The world: the place searched goes (a search from there comes back to Around me with its own).
   useEffect(() => {
-    if (reach !== 'around') {
-      setSearched(null);
-      setSearchBox(null);
-    }
+    if (reach !== 'around') setSearched(null);
   }, [reach]);
   // Whether the person's hand moved the map since the place was searched, and what the box check below reads.
   const handSince = useRef(false);
@@ -395,7 +550,7 @@ export default function ReinventedPulse() {
       readList({ reach, miles, chip: 'all', cursor: pageParam, point, circle: circleId, filters: listFilters, box: listBox, noPlace }, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
-    enabled: !!account && filtersRead && reach !== 'explore',
+    enabled: !!account && filtersRead && reach !== 'explore' && !placing,
     // The old rows stay, dimmed, until the new area's are there: no spinner and no empty flash between two areas. Each
     // area's answer is kept for the visit (the cache, by the rounded box; well over the last 20 areas): an area seen
     // before shows its kept rows at once and refreshes quietly behind them (PHASE-6 H).
@@ -408,7 +563,7 @@ export default function ReinventedPulse() {
     },
     staleTime: 30_000,
     gcTime: 30 * 60_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   // PHASE-6 H: the list is never blank because a read failed or was slow. The last rows shown stay; after 2 seconds without
   // an answer, or on a failure (offline included), they stop being dimmed and the sheet's header says "Couldn't refresh ·
@@ -453,7 +608,7 @@ export default function ReinventedPulse() {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: !!account && reach === 'explore',
     staleTime: 60_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   useEffect(() => {
     if (explore.error && isSwitchedOff(explore.error)) void reread();
@@ -498,7 +653,7 @@ export default function ReinventedPulse() {
     enabled: !!account && filtersRead && !!box && view === 'pulse' && reach !== 'explore' && opened,
     placeholderData: keepPreviousData,
     staleTime: 30_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   useEffect(() => {
     if (map.error && isSwitchedOff(map.error)) void reread();
@@ -511,12 +666,14 @@ export default function ReinventedPulse() {
     staleTime: 60_000,
     retry: false,
   });
-  // Live beams in the box (CONTRACT 9h), on the live map only. A server without the route draws none.
+  // Live beams in the box (CONTRACT 9h), where the map holds every Moment still live: Live and All time (the default since
+  // 2026-12-03; it was Live, so the beams went dark on the opening map without this). A server without the route draws none.
+  const beamTime = time === 'live' || time === 'all';
   const beams = useQuery({
     queryKey: ['reinvented', 'beams', account, box],
     queryFn: ({ signal }) => readBeams(box!, signal),
     // Only after the list's first page has come, so nothing competes with what opens the tab (LEAD-3 11:05).
-    enabled: !!account && !!box && view === 'pulse' && reach !== 'explore' && time === 'live' && !!list.data,
+    enabled: !!account && !!box && view === 'pulse' && reach !== 'explore' && beamTime && !!list.data,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     refetchInterval: 2 * 60_000,
@@ -528,7 +685,7 @@ export default function ReinventedPulse() {
     enabled: !!account && !!box && view === 'atlas',
     placeholderData: keepPreviousData,
     staleTime: 30_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   const pins = useMemo(
     () => (view === 'atlas' ? keptPins(atlasMap.data?.moments) : reach === 'explore' ? explorePins(exploreAll) : pinsOf(map.data)),
@@ -541,7 +698,7 @@ export default function ReinventedPulse() {
     enabled: !!account && opened,
     staleTime: 60_000,
     refetchInterval: 60_000,
-    retry: (count, error) => !isSwitchedOff(error) && count < 1,
+    retry: retryOnce,
   });
   useEffect(() => {
     if (strip.error && isSwitchedOff(strip.error)) void reread();
@@ -557,14 +714,14 @@ export default function ReinventedPulse() {
   // 400 to it.
   const onBox = useCallback((b: Box, open: Box) => {
     const r = roundBox(b);
-    if (r.north > r.south && r.east > r.west) setBox(r);
+    // The same box again is the same value: a new object each time drew the whole page again for nothing.
+    if (r.north > r.south && r.east > r.west) setBox((was) => (was && was.south === r.south && was.west === r.west && was.north === r.north && was.east === r.east ? was : r));
     const o = roundBox(open);
     if (o.north > o.south && o.east > o.west) setOpenBox((was) => (was && was.south === o.south && was.west === o.west && was.north === o.north && was.east === o.east ? was : o));
     // Panned by hand until the place searched is out of view: its pill goes (the list keeps following the map).
     const { searched: s, mapOpen: seen } = searchedNow.current;
     if (s && seen && handSince.current && o.north > o.south && !(s.latitude >= open.south && s.latitude <= open.north && s.longitude >= open.west && s.longitude <= open.east)) {
       setSearched(null);
-      setSearchBox(null);
     }
   }, []);
 
@@ -804,13 +961,14 @@ export default function ReinventedPulse() {
             rowTop = el.getBoundingClientRect().top - box.top;
           }
         }
-        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, searchBox };
+        const visitTime = persistTime ? null : time;
+        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, keptBox, away, visitTime };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
       }
     },
-    [account, view, reach, rest, circle, miles, searched, searchBox],
+    [account, view, reach, rest, circle, miles, searched, keptBox, away, persistTime, time],
   );
   // From 1,024 px a post opens in a window on the map (PHASE-6 O); narrower, its own page as before.
   const [postWin, setPostWin] = useState<string | null>(null);
@@ -829,10 +987,10 @@ export default function ReinventedPulse() {
     },
     [router, saveBack, floating],
   );
-  // One window at a time: a Moment, a board or a kept card opened closes a post's window.
+  // One window at a time: a Moment, a board, a kept card or a spot stack opened closes a post's window.
   useEffect(() => {
-    if (viewing || boardOpen || keptCard) setPostWin(null);
-  }, [viewing, boardOpen, keptCard]);
+    if (viewing || boardOpen || keptCard || spotPins) setPostWin(null);
+  }, [viewing, boardOpen, keptCard, spotPins]);
   // A window keeps the kind it opened as, with its picture beside it or not. Whether the lists behind it hold the post
   // changes as the map moves or a filter is set: the window was then built again, back at its first place, and the
   // comment being written in it was lost.
@@ -865,7 +1023,7 @@ export default function ReinventedPulse() {
     applyPatch: (id, patch) => patchPost(id, (p) => mergePostPatch(p, patch)),
     showToast: setToast,
   });
-  const card = {
+  const cardNow = {
     currentUserId: account ?? undefined,
     onRepost: (id: string, reposted: boolean) => void toggleRepost(id, reposted),
     surface: reach === 'close' ? 'connections' : 'place',
@@ -944,6 +1102,37 @@ export default function ReinventedPulse() {
         .catch(() => setToast('Couldn’t mute them. Try again.'));
     },
     onSolved: (id: string) => patchPost(id, () => ({ state: 'solved' }) as Partial<Post>),
+  };
+  const card = cardNow;
+  // The card's handlers as a row gets them, made once for each post as it stands (the object the list holds: any change to
+  // a post puts a new object in its place, so its card is still drawn again, as before). Today's card is drawn again only
+  // when its post changed or one of its handlers is another function (PostCard's memo); made anew in every render, the
+  // handlers drew every card again at each map rest, each poll's answer and each minute's tick. Each calls this render's
+  // own, so none reads an old list.
+  const cardLive = useRef(cardNow);
+  cardLive.current = cardNow;
+  const makeHands = () => ({
+    onRepost: (id: string, reposted: boolean) => cardLive.current.onRepost(id, reposted),
+    onComment: (id: string) => cardLive.current.onComment(id),
+    onOpenDetail: (id: string) => cardLive.current.onOpenDetail(id),
+    onLike: (id: string) => cardLive.current.onLike(id),
+    onReact: (id: string, reaction: string | null) => cardLive.current.onReact(id, reaction),
+    onSave: (id: string) => cardLive.current.onSave(id),
+    onDelete: (id: string) => cardLive.current.onDelete(id),
+    onHide: (id: string) => cardLive.current.onHide(id),
+    onReport: (id: string) => cardLive.current.onReport(id),
+    onEdit: (post: Post) => cardLive.current.onEdit(post),
+    onMute: (target: Parameters<typeof api.posts.muteEntity>[0]) => cardLive.current.onMute(target),
+    onSolved: (id: string) => cardLive.current.onSolved(id),
+  });
+  const hands = useRef(new WeakMap<Post, ReturnType<typeof makeHands>>());
+  const handsOf = (post: Post) => {
+    let made = hands.current.get(post);
+    if (!made) {
+      made = makeHands();
+      hands.current.set(post, made);
+    }
+    return made;
   };
 
   // ── Moments ──
@@ -1103,15 +1292,14 @@ export default function ReinventedPulse() {
       leaveExplore.current = there;
     } else setRestoreView(there);
     setSearched({ label: p.label, latitude: p.latitude, longitude: p.longitude });
-    setSearchBox(null);
     handSince.current = false;
     // The map was covered: the sheet steps down to half, so the place is in view.
     setRest((r) => (r === 'full' ? 'half' : r));
   };
-  // ✕ on the place's pill, the locate button or a new search: the place goes. ✕ flies the map back to the person's own place.
+  // ✕ on the place's pill, the locate button or a new search: the place goes. ✕ flies the map back to the person's own
+  // place, and so does "Back to where I am" at the top of a full list left on another part of the map.
   function clearSearched(flyHome = false) {
     setSearched(null);
-    setSearchBox(null);
     if (!flyHome) return;
     const own = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
     if (own) setRestoreView({ center: own, zoom: 12, open: true, glide: true });
@@ -1132,13 +1320,18 @@ export default function ReinventedPulse() {
   // ── The map's pins and the peek deck ──
   const openPin = useCallback(
     (pin: Pin, group?: Pin[]) => {
-      // A group at one spot opens as one run (2026-12-01: its circle said 3, the viewer had 1, and Next only paused): the lead's
-      // Moments, then the rest of the group's in the order it shows them. Pins that open elsewhere (a post, a plan, the
-      // reader's own kept Moment, someone's that has ended) stay out of the run, and a lead of those opens as before.
+      // A group at one spot: if every pin is a playable live Moment, play them as one run; when the stack holds posts
+      // or mixed types (e.g. sharing an approximate-area cell), open the spot stack so every item is reachable.
       if (group && group.length > 1) {
-        const lead = runOf(pin);
-        if (lead) {
-          setViewing({ id: lead.start, ids: [...new Set(group.flatMap((p) => runOf(p)?.ids ?? []))] });
+        const allMoments = group.every((p) => !!runOf(p));
+        if (allMoments) {
+          const lead = runOf(pin);
+          if (lead) {
+            setViewing({ id: lead.start, ids: [...new Set(group.flatMap((p) => runOf(p)?.ids ?? []))] });
+            return;
+          }
+        } else {
+          setSpotPins(group);
           return;
         }
       }
@@ -1300,14 +1493,29 @@ export default function ReinventedPulse() {
   // searched. Sharing it changes what the map fits, and a fit to the list read before it (a newcomer's far-away items) undid
   // the fly. Given again as that change is seen, as pickPlace does; a second answer for the same place changes nothing.
   const heldPlace = useRef<Point | null>(null);
-  const holdPlace = (p: Point) => {
+  // `opening`: where Pulse opens (below), at a town's size as home is shown, not the close view a tap on the button asks for.
+  const holdPlace = (p: Point, opening = false) => {
     const was = heldPlace.current;
     if (was && was.latitude === p.latitude && was.longitude === p.longitude) return;
     heldPlace.current = p;
-    const there: MapView = { center: p, zoom: 15, open: true, glide: true };
+    const there: MapView = opening ? { center: p, zoom: 12, open: true, glide: true, opening: true } : { center: p, zoom: 15, open: true, glide: true };
     leaveExplore.current = there;
     setRestoreView(there);
   };
+  // The browser already shares where the person is (useAllowedPlace; nothing is asked): a fresh open of Around me opens
+  // there instead of on their home. The map glides in from the far view to that place and the list is of it, as after "See
+  // what's near me". Never over a view come Back to (that is no fresh open), a place searched, another reach or My Atlas,
+  // nor once the person has moved the map or shared a place themselves: then only "Eyes on" and "Relics" use it, as before.
+  const openedHere = useRef(false);
+  useEffect(() => {
+    const p = allowed.here;
+    if (!p || openedHere.current) return;
+    openedHere.current = true;
+    setHereTaken(true);
+    if (!fresh || moved.current > 0 || reach !== 'around' || view !== 'pulse' || searched || point) return;
+    setPoint(p);
+    holdPlace(p, true);
+  }, [allowed.here]); // eslint-disable-line react-hooks/exhaustive-deps
   // My place (the rail): back to where the person shared they are, else their home, else ask the browser where.
   const myPlace = () => {
     moved.current += 1;
@@ -1466,10 +1674,20 @@ export default function ReinventedPulse() {
       firstLook.current = 'done';
       return;
     }
-    if (!firstShown || fitFor !== fitBase || !map.data || map.isPlaceholderData || map.isFetching) return;
+    if (!firstShown || fitFor !== fitBase || (followsMap && !listBox) || !map.data || map.isPlaceholderData || map.isFetching) return;
     firstLook.current = 'done';
     const d = map.data;
-    if (localCount || d.rings.length || d.marks.length || d.kept?.length || d.tickets.length) return;
+    // Check only pins inside the visible open part of the map (never pins hidden behind the sheet or panel).
+    const inOpen = (lat: number | null | undefined, lng: number | null | undefined) => {
+      if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+      return !listBox || (lat >= listBox.south && lat <= listBox.north && lng >= listBox.west && lng <= listBox.east);
+    };
+    const hasVisiblePin =
+      d.rings.some((r) => !r.no_location && inOpen(r.latitude, r.longitude)) ||
+      d.marks.some((m) => inOpen(m.latitude, m.longitude)) ||
+      (d.kept || []).some((k) => inOpen(k.latitude, k.longitude)) ||
+      d.tickets.some((t) => inOpen(t.latitude, t.longitude));
+    if (localCount || hasVisiblePin) return;
     const asked = moved.current;
     const askedOf = lookOf.current;
     void readNearest(point, time, mapFilters)
@@ -1477,17 +1695,28 @@ export default function ReinventedPulse() {
         if (moved.current !== asked || lookOf.current !== askedOf) return;
         if (answer.box) {
           const b = answer.box;
+          if (answer.time && answer.time !== time) {
+            setPersistTime(false);
+            setTimeRaw(answer.time);
+          }
           setRestoreView({ center: { latitude: (b.south + b.north) / 2, longitude: (b.west + b.east) / 2 }, zoom: 12, open: true, glide: true, box: b });
           const away = nearestDistance(answer.miles ?? 0);
-          setLookNote({ text: `Nothing nearby yet. Showing the closest posts, ${away}.`, ms: 4000 });
-        } else if (!filtered) {
-          // With filters on, the filters' own empty words stay and say it.
+          const line =
+            answer.time === 'week'
+              ? `Quiet in the last 24h. Showing posts from this week, ${away}.`
+              : answer.time === 'all'
+                ? `Quiet right now. Showing earlier posts, ${away}.`
+                : `Nothing nearby yet. Showing the closest posts, ${away}.`;
+          setLookNote({ text: line, ms: 4000 });
+        } else if (!mapFilters && (time === 'live' || time === 'all')) {
+          // Nothing within 100 miles at all (All time, or Live that widened to All time): true to say. With filters on, or a
+          // narrower When, the filters' own empty words stay and say it.
           setLookNote({ text: 'No posts here yet. Be the first.', ms: 3000 });
         }
       })
       // An older server (404) or a failed read: the map stays where it opened, as before.
       .catch(() => {});
-  }, [account, reach, view, searched, first?.needs_place, firstShown, fitFor, fitBase, map.data, map.isPlaceholderData, map.isFetching, localCount, point, time, mapFilters, filtered]);
+  }, [account, reach, view, searched, first?.needs_place, firstShown, fitFor, fitBase, followsMap, listBox, map.data, map.isPlaceholderData, map.isFetching, localCount, point, time, mapFilters]);
   useEffect(() => {
     if (!lookNote) return undefined;
     const t = window.setTimeout(() => setLookNote(null), lookNote.ms);
@@ -1562,7 +1791,7 @@ export default function ReinventedPulse() {
   const topInset = TOP_LINE_PX + (words ? PILL_PX : 0);
   const clearFilters = () => {
     setFilters(NO_FILTERS);
-    setTime('live');
+    setTime(DEFAULT_TIME);
   };
 
   // The place searched, as a pill with ✕: in the top line by the scope pill, and at the top of the list.
@@ -1901,6 +2130,16 @@ export default function ReinventedPulse() {
         scrollerRef={scroller}
         busy={list.isFetching}
       >
+          {/* "Back to where I am" (2026-12-04): the full list kept a part of the map away from the person's own place. It
+              stays at the top of the list as the rows scroll under it. */}
+          {view === 'pulse' && reach === 'around' && !mapOpen && away && !searched && (
+            <div className="rp-near-me rp-own-place">
+              <button type="button" className="rp-button" data-testid="reinvented-own-place" onClick={() => clearSearched(true)}>
+                <LocateFixed size={16} aria-hidden />
+                Back to where I am
+              </button>
+            </div>
+          )}
           {view === 'atlas' && account ? (
             <AtlasView
               account={account}
@@ -1953,10 +2192,19 @@ export default function ReinventedPulse() {
                 onOpen={openExplored}
                 onPlace={flyTo}
                 renderPost={(post) => (
-                  <PostRow post={post} point={itemPoint({ type: 'post', id: post.id, band: null, post })} onPlace={flyTo} card={{ ...card, isLiking: busyIds.has(post.id), isReposting: repostingIds.has(post.id) }} />
+                  <PostRow post={post} point={itemPoint({ type: 'post', id: post.id, band: null, post })} onPlace={flyTo} card={{ ...card, ...handsOf(post), isLiking: busyIds.has(post.id), isReposting: repostingIds.has(post.id) }} />
                 )}
               />
             )
+          ) : !pages && ((!account && me.isError) || list.isPaused) ? (
+            // The account's own read failed (the list is never asked without it), or the device is offline as Pulse
+            // opens: said, with a way to ask again. Both used to be loading tiles with no end.
+            <div className="rp-empty">
+              <p>Pulse couldn’t load.</p>
+              <button type="button" className="rp-button" onClick={() => void (account ? list.refetch() : me.refetch())}>
+                Try again
+              </button>
+            </div>
           ) : !pages && (list.isPending || waiting) ? (
             <div className="rp-skeleton rp-skeleton-tiles" role="status" aria-label="Loading Pulse">
               <span />
@@ -2006,10 +2254,10 @@ export default function ReinventedPulse() {
                 />
               )}
               {reach === 'around' && account && shows('ask') && (
-                <EyesOnNear account={account} point={point} offer={chip === 'ask'} now={now} onAnswer={setAnswering} />
+                <EyesOnNear account={account} point={point ?? allowed.here} ownRead={false} offer={chip === 'ask'} now={now} onAnswer={setAnswering} />
               )}
               {reach === 'around' && account && shows('spots') && (
-                <RelicsNear account={account} point={point} offer={chip === 'spots'} />
+                <RelicsNear account={account} point={point ?? allowed.here} ownRead={false} offer={chip === 'spots'} />
               )}
               {/* "See what's near me" (2026-11-30): no home and no place shared yet; the browser is asked on a click. */}
               {reach === 'around' && homesRead && !point && !home && !searched && (
@@ -2046,26 +2294,59 @@ export default function ReinventedPulse() {
                         ? 'Nothing from your circle right now. Their Moments and posts show here as they share them.'
                         : 'Nothing around you right now. Post the first Moment, or ask something.'}
                   </p>
-                  {filtered && (
+                  {(filtered || reach === 'around') && (
                     <div className="rp-empty-actions">
-                      <button
-                        type="button"
-                        className="rp-button"
-                        onClick={() => {
-                          setFilters(NO_FILTERS);
-                          setTime('live');
-                        }}
-                      >
-                        Clear filters
-                      </button>
-                      {(reach === 'close' || (reach === 'around' && miles < 25)) && (
+                      {reach === 'around' && following && (
                         <button
                           type="button"
-                          className="rp-button rp-button-quiet"
-                          onClick={() => (reach === 'close' ? (changeReach('around'), setCircle(null)) : setMiles(25))}
+                          className="rp-button"
+                          onClick={() => {
+                            const current = mapView.current?.();
+                            if (!current) return;
+                            moved.current += 1;
+                            setRestoreView({ ...current, zoom: Math.max(2, current.zoom - 1.5), glide: true });
+                          }}
                         >
-                          Look wider
+                          Zoom out
                         </button>
+                      )}
+                      {reach === 'around' && (time === 'live' || time === 'today' || time === 'week') && (
+                        <button
+                          type="button"
+                          className={following ? 'rp-button rp-button-quiet' : 'rp-button'}
+                          onClick={() => setTime(time === 'week' ? 'all' : 'week')}
+                        >
+                          {time === 'week' ? 'All time' : 'This week'}
+                        </button>
+                      )}
+                      {filtered ? (
+                        <>
+                          <button
+                            type="button"
+                            className="rp-button rp-button-quiet"
+                            onClick={() => {
+                              setFilters(NO_FILTERS);
+                              setTime(DEFAULT_TIME);
+                            }}
+                          >
+                            Clear filters
+                          </button>
+                          {(reach === 'close' || (!following && reach === 'around' && miles < 25)) && (
+                            <button
+                              type="button"
+                              className="rp-button rp-button-quiet"
+                              onClick={() => (reach === 'close' ? (changeReach('around'), setCircle(null)) : setMiles(25))}
+                            >
+                              Look wider
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        reach === 'around' && (
+                          <button type="button" className="rp-button rp-button-quiet" onClick={create}>
+                            Post here
+                          </button>
+                        )
                       )}
                     </div>
                   )}
@@ -2144,7 +2425,7 @@ export default function ReinventedPulse() {
                             post={item.post}
                             point={itemPoint(item)}
                             onPlace={flyTo}
-                            card={{ ...card, isLiking: busyIds.has(item.post.id), isReposting: repostingIds.has(item.post.id) }}
+                            card={{ ...card, ...handsOf(item.post), isLiking: busyIds.has(item.post.id), isReposting: repostingIds.has(item.post.id) }}
                             onAnswer={setAnswering}
                           />
                         )}
@@ -2158,10 +2439,10 @@ export default function ReinventedPulse() {
               <div ref={setSentinel} className="rp-sentinel" />
               {isFetchingNextPage && <p className="rp-muted rp-center">Loading more…</p>}
               {/* After the last placed item: the reader's people's posts and Moments without a place, opened in place. */}
-              {items.length > 0 && !hasNextPage && noPlaceRow}
+              {localCount > 0 && !hasNextPage && noPlaceRow}
               {/* The end of the list, the reach's ("… Keep exploring?", CONTRACT 6a) or the map's ("That's everything on the map
-                  here."), offers the way to Explore (round 7, g7). */}
-              {!hasNextPage && last?.end && (
+                  here."), offers the way to Explore (round 7, g7). Hidden when the list is empty so it never repeats the empty state. */}
+              {items.length > 0 && !hasNextPage && last?.end && (
                 <p className="rp-end">
                   {last.end.replace(/\s*Keep exploring\?$/, '')}{' '}
                   <button
@@ -2186,17 +2467,22 @@ export default function ReinventedPulse() {
         </button>
       )}
       <div className="rp-map-layer" aria-hidden={(!wide && rest === 'full') || undefined}>
+        {/* A fault in the map (a pin drawn from an odd answer, its script failing to load) leaves the list, not the app's error page. */}
+        <ErrorBoundary fallback={<div className="rp-map" />}>
         <PulseMap
           pins={pins}
           listItems={reach === 'explore' ? exploreListItems : first?.items ?? []}
           fitKey={fitKey}
-          answered={fitFor === fitBase}
+          answered={fitFor === fitBase || (reach === 'explore' ? explore.isError : failed)}
+          hold={placing}
           movedBefore={fitFor === fitBase && fitMoved}
           fallback={fallback}
           layoutKey={`${wide}|${floating}|${wide ? folded : rest}|${topInset}`}
           coverKey={floating ? String(coverKey) : undefined}
           flyTo={fly}
           selected={selected}
+          spotlight={spotlight}
+          checkingPin={checkingPin}
           onBox={onBox}
           onPick={onPick}
           onMoving={onMoving}
@@ -2206,8 +2492,9 @@ export default function ReinventedPulse() {
           float={view === 'pulse' && reach !== 'explore' && !!map.data?.heights_on && !!map.data?.float_on}
           lit={view === 'pulse' && reach !== 'explore' ? litHere : null}
           sounds={listening && view === 'pulse' && reach !== 'explore' ? sounds.data?.sounds ?? null : null}
-          beams={view === 'pulse' && reach !== 'explore' && time === 'live' ? beams.data?.beams : undefined}
+          beams={view === 'pulse' && reach !== 'explore' && beamTime ? beams.data?.beams : undefined}
         />
+        </ErrorBoundary>
       </div>
       {skyOpen && <ConvergenceView id={skyOpen} onClose={() => setSkyOpen(null)} />}
       {boardOpen && (
@@ -2244,10 +2531,9 @@ export default function ReinventedPulse() {
           account={account}
           pinboardOf={addingPiece}
           onClose={() => setAddingPiece(null)}
-          onDone={(msg) => {
+          onDone={(msg, posted) => {
             setAddingPiece(null);
-            setToast(msg);
-            void client.invalidateQueries({ queryKey: ['reinvented'] });
+            onMomentPosted(msg, posted);
           }}
         />
       )}
@@ -2266,10 +2552,9 @@ export default function ReinventedPulse() {
           account={account}
           eyesOnFor={answering}
           onClose={() => setAnswering(null)}
-          onDone={(msg) => {
+          onDone={(msg, posted) => {
             setAnswering(null);
-            setToast(msg);
-            void client.invalidateQueries({ queryKey: ['reinvented'] });
+            onMomentPosted(msg, posted);
           }}
         />
       )}
@@ -2278,10 +2563,9 @@ export default function ReinventedPulse() {
           account={account}
           retakeOf={addingFrame}
           onClose={() => setAddingFrame(null)}
-          onDone={(msg) => {
+          onDone={(msg, posted) => {
             setAddingFrame(null);
-            setToast(msg);
-            void client.invalidateQueries({ queryKey: ['reinvented'] });
+            onMomentPosted(msg, posted);
           }}
         />
       )}
@@ -2315,11 +2599,10 @@ export default function ReinventedPulse() {
             // "Close without posting" gives the focus back to the "+" (the last walk: it went to the page).
             setTimeout(() => board.current?.querySelector<HTMLElement>('.rp-create')?.focus({ preventScroll: true }), 0);
           }}
-          onDone={(msg) => {
+          onDone={(msg, posted) => {
             setCreating(false);
             setStudioStart(null);
-            setToast(msg);
-            void client.invalidateQueries({ queryKey: ['reinvented'] });
+            onMomentPosted(msg, posted);
           }}
         />
       )}
@@ -2364,6 +2647,27 @@ export default function ReinventedPulse() {
         </div>
       )}
 
+      {spotPins && (
+        <CardFrame floating={floating} topInset={topInset} label={`${spotPins.length} at this spot`} onClose={() => setSpotPins(null)}>
+          <SpotStack
+            pins={spotPins}
+            now={now}
+            framed={floating}
+            momentRunCount={new Set(spotPins.flatMap((p) => runOf(p)?.ids ?? [])).size}
+            onWatchMoments={() => {
+              const ids = [...new Set(spotPins.flatMap((p) => runOf(p)?.ids ?? []))];
+              const firstRun = spotPins.map(runOf).find(Boolean);
+              setSpotPins(null);
+              if (firstRun && ids.length) setViewing({ id: firstRun.start, ids });
+            }}
+            onSelect={(picked) => {
+              setSpotPins(null);
+              openPin(picked);
+            }}
+            onClose={() => setSpotPins(null)}
+          />
+        </CardFrame>
+      )}
       {keptCard && (
         <CardFrame floating={floating} topInset={topInset} label={`${keptCard.author?.name || 'Someone'}’s kept Moment`} onClose={closeKept}>
           <KeptCard

@@ -46,7 +46,8 @@ import CardRack from './CardRack';
 import { CardShelves, CollectionPage, scrollerOf, shelvesBarClass, shelvesOf, type Shelf } from './CardShelves';
 import { askTakeBack } from './takeBack';
 import { chosenPersonFor } from './sendOneBack';
-import { clearCardDraft, readCardDraft, saveCardDraft } from './cardDraft';
+import { clearCardDraft, consumePublicCardDraft, readCardDraft, saveCardDraft } from './cardDraft';
+import { holdForCard } from './cardNoticeHold';
 import TownSheet from './TownSheet';
 import travelStyles from './CardTravel.module.css';
 import wideStyles from './SendFlowWide.module.css';
@@ -433,6 +434,7 @@ export function ToStep({
   onContinue,
   onPaper = false,
   linkName = false,
+  initialEnvelope = '',
   cardName = 'Christmas card',
   wide = false,
 }: {
@@ -442,6 +444,8 @@ export function ToStep({
   wide?: boolean;
   /** By link, ask first for an optional name for its envelope (Wave 3.2, only while `improved`). */
   linkName?: boolean;
+  /** Pre-filled envelope name from a public /cards/<slug> draft. */
+  initialEnvelope?: string;
   onChoose: (to: Recipient) => void;
   /** On the cream paper of a sheet (Pass it on): the same picker, its lines always in the paper's ink. */
   onPaper?: boolean;
@@ -457,7 +461,10 @@ export function ToStep({
   const [byEmail, setByEmail] = useState(false);
   const [email, setEmail] = useState('');
   const [byLink, setByLink] = useState(false);
-  const [envelope, setEnvelope] = useState('');
+  const [envelope, setEnvelope] = useState(initialEnvelope);
+  useEffect(() => {
+    if (initialEnvelope) setEnvelope((prev) => (prev ? prev : initialEnvelope));
+  }, [initialEnvelope]);
   useEffect(() => {
     const t = window.setTimeout(() => setDebounced(query), 250);
     return () => window.clearTimeout(t);
@@ -2521,6 +2528,8 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   // picture, the note and signature, the uploaded photo and greeting, the arrival and the request ID, so a retry after
   // a lost answer finds the card it stored. Once, as it opens; not when it opened for someone or a picture on purpose.
   // A card the assistant put together opens on Look it over (the effect after doLook).
+  const [prefillEnvelope, setPrefillEnvelope] = useState('');
+  const [publicDraftSaved, setPublicDraftSaved] = useState(false);
   const lookOnOpen = useRef(false);
   const draftRead = useRef(false);
   useEffect(() => {
@@ -2540,6 +2549,24 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     if (chosenDesign && data.improved && data.open && data.photo_card && chosenDesign === data.photo_card.design) {
       setDesignId(null);
       setStudioOpen(true);
+      return;
+    }
+    if (chosenDesign && !chosenPerson && canSendDesign(chosenDesign) && !(today && !data.postage_enabled)) {
+      const pub = consumePublicCardDraft(chosenDesign);
+      if (pub) {
+        if (pub.message.trim()) {
+          setMessage(pub.message.slice(0, data.message_limit));
+          setPublicDraftSaved(true);
+        }
+        if (pub.toName) setPrefillEnvelope(pub.toName);
+      } else {
+        // Reloading /app/mailbox/cards?design=... after consuming the public draft restores the saved note for this design.
+        const existing = readCardDraft(me.id);
+        if (existing && existing.designId === chosenDesign && existing.message.trim()) {
+          setMessage(existing.message.slice(0, data.message_limit));
+          setPublicDraftSaved(true);
+        }
+      }
       return;
     }
     if (chosenPerson || chosenDesign) return;
@@ -2603,6 +2630,12 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       front,
     });
   }, [me?.id, step, sent, listSent, to, designId, message, signature, photo, photoAlt, voice, arrival, sending, front]);
+
+  // Hold the "Your daily briefings" popup while someone who arrived from a public /cards/<slug> page finishes sending their card.
+  useEffect(() => {
+    if (!improved || !chosenDesign) return;
+    return holdForCard();
+  }, [improved, chosenDesign]);
 
   // Each step starts at its heading, for keyboards and screen readers.
   useEffect(() => { headingRef.current?.focus(); }, [step]);
@@ -3243,6 +3276,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         setStep(keepPicture && designId ? 'write' : 'pick');
       }}
       linkName={improved}
+      initialEnvelope={prefillEnvelope}
       cardName={isThankYou && thankYou ? thankYou.name : undefined}
       max={max}
       listed={listed}
@@ -3270,6 +3304,11 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       />
       {data.postage_enabled ? (
         <StampSheet open={stampSheet} onClose={() => { setStampSheet(false); setStampShort(null); setStampReason(null); }} stamps={stamps} short={stampShort} reason={stampReason} overTable={Boolean(sealing)} thankYou={thankYou} />
+      ) : null}
+      {step === 'to' && publicDraftSaved && !to && message.trim().length > 0 ? (
+        <p role="status" data-testid="sendCardPublicDraftSaved" className="mx-4 mt-2 rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-2.5 text-[14px] text-[#374151]">
+          Your note is saved — choose who to send it to, then seal and send.
+        </p>
       ) : null}
       {(tookBack || takenBackNote) && step === first ? (
         <p role="status" className="mx-4 mt-2 rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-2.5 text-[14px] text-[#374151]">

@@ -7,7 +7,7 @@
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { hasPermission } = require('../../utils/homePermissions');
-const { getActiveMembership, getUserAccess } = require('../../utils/businessPermissions');
+const { authorizationUnavailable, getActiveMembership, getUserAccess } = require('../../utils/businessPermissions');
 const logger = require('../../utils/logger');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 
@@ -58,19 +58,23 @@ function resolveOwner(req) {
   return { ownerType: 'business', ownerId: src.owner_id };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Who runs a business's bookings.
+const BOOKINGS_PERMISSION = 'bookings.manage';
+
 /**
  * The business permission each scheduling access level needs from a business's team member. Reading is open to every
  * active member (a viewer seat is for reading). A change needs the permission that fits it, and invoices need the
- * finance permissions. Owners hold every permission; the role defaults (20261020210000_business_role_defaults) give
- * admins and editors pages.edit and catalog.edit, and admins finance.view and finance.manage.
+ * finance permissions. Owners hold every permission.
  */
-const BUSINESS_PERMISSION_FOR_LEVEL = {
+const businessPermissionFor = (level) => ({
   view: null,
-  edit: 'pages.edit', // the booking page and what runs from it: bookings, links, workflows, templates, polls
+  edit: BOOKINGS_PERMISSION, // the booking page and what runs from it: bookings, links, workflows, templates, polls
   catalog: 'catalog.edit', // event types and packages: the services and prices on offer
   'finance.view': 'finance.view', // invoices
   'finance.manage': 'finance.manage', // sending an invoice
-};
+}[level]);
 // A home has one read and one change permission (calendar.view / calendar.edit).
 const READ_LEVELS = new Set(['view', 'finance.view']);
 
@@ -80,7 +84,7 @@ const READ_LEVELS = new Set(['view', 'finance.view']);
  * @returns {Promise<boolean>}
  */
 async function canManageOwner(ownerType, ownerId, userId, level = 'edit') {
-  const permission = BUSINESS_PERMISSION_FOR_LEVEL[level];
+  const permission = businessPermissionFor(level);
   if (permission === undefined) throw new Error(`Unknown scheduling access level: ${level}`);
   if (!userId) return false;
   if (ownerType === 'user') return ownerId === userId;
@@ -88,12 +92,20 @@ async function canManageOwner(ownerType, ownerId, userId, level = 'edit') {
     return hasPermission(ownerId, userId, READ_LEVELS.has(level) ? 'calendar.view' : 'calendar.edit');
   }
   if (ownerType === 'business') {
-    if (ownerId === userId) return true; // the business account itself
+    if (!UUID.test(String(ownerId))) return false;
+    // A business account that signs in itself. A person's own account is never a business.
+    if (ownerId === userId) return isBusinessAccount(ownerId);
     if (!permission) return !!(await getActiveMembership(ownerId, userId, { throwOnError: true }));
     const access = await getUserAccess(ownerId, userId);
     return access.hasAccess && (access.isOwner || access.permissions.includes(permission));
   }
   return false;
+}
+
+async function isBusinessAccount(userId) {
+  const { data, error } = await supabaseAdmin.from('User').select('account_type').eq('id', userId).maybeSingle();
+  if (error) throw authorizationUnavailable();
+  return data?.account_type === 'business';
 }
 
 /** Throws a 403 if the user cannot manage the owner. */
@@ -159,6 +171,7 @@ module.exports = {
   OWNER_TYPES,
   ownerColumns,
   resolveOwner,
+  BOOKINGS_PERMISSION,
   canManageOwner,
   assertCanManageOwner,
   generateToken,

@@ -101,6 +101,19 @@ export function dateRange(
   }
 }
 
+/**
+ * The moment a day (YYYY-MM-DD) starts here, or the last one of it: the list reads a bare date as its midnight in UTC,
+ * which loses the last day. Nothing for a day that isn't one (a hand-typed address).
+ */
+export function instantOf(day: string | undefined, end = false): string | undefined {
+  const [y, m, d] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? "")?.slice(1).map(Number) ?? [];
+  if (!y) return undefined;
+  // February 31 isn't a day: it would be read as a day in March.
+  const at = new Date(y, m - 1, d);
+  if (at.getMonth() !== m - 1 || at.getDate() !== d) return undefined;
+  return new Date(end ? new Date(y, m - 1, d + 1).getTime() - 1 : new Date(y, m - 1, d).getTime()).toISOString();
+}
+
 /** Map UI filters to the GET /bookings query the backend understands. */
 export function buildBookingListParams(
   filters: BookingFilters,
@@ -113,7 +126,9 @@ export function buildBookingListParams(
   if (filters.eventTypeId) params.event_type_id = filters.eventTypeId;
   const q = filters.q.trim();
   if (q) params.q = q;
-  const { from, to } = dateRange(filters, now);
+  const range = dateRange(filters, now);
+  const from = instantOf(range.from);
+  const to = instantOf(range.to, true);
   if (from) params.from = from;
   if (to) params.to = to;
   return params;

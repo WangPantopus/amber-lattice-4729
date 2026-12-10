@@ -3,7 +3,7 @@
 //  PantopusTests
 //
 //  Stream I8 — E4 reschedule/reassign view-model. Verifies available-slots always
-//  passes `tz`/`from`/`to`, propose vs reschedule-now hit the right endpoints, a
+//  passes `tz`/`from`/`to`, a
 //  409 SLOT_CONFLICT routes into the SlotTakenSheet (alternatives), and
 //  PAST_DEADLINE surfaces inline (no dead end).
 //
@@ -55,19 +55,6 @@ final class RescheduleReassignViewModelTests: XCTestCase {
         XCTAssertTrue(query.contains("to="), "to — \(query)")
     }
 
-    func testProposeModeHitsProposeEndpoint() async {
-        let viewModel = makeViewModel(routes: [
-            "/api/scheduling/bookings/bk_preview/propose-reschedule": [
-                .status(200, body: #"{"booking":{"id":"bk_preview","status":"pending"}}"#)
-            ]
-        ])
-        viewModel.selectSlot(SlotDTO(start: "2030-07-01T16:00:00Z", end: "2030-07-01T16:30:00Z"))
-        viewModel.mode = .propose
-        await viewModel.submit()
-        XCTAssertTrue(viewModel.proposalSent)
-        XCTAssertNotNil(captured("/propose-reschedule"))
-    }
-
     func testRescheduleNowConflictOpensSlotTaken() async {
         let alt = #"{"start":"2030-07-02T16:00:00Z","end":"2030-07-02T16:30:00Z"}"#
         let body = #"{"error":"SLOT_CONFLICT","alternatives":[\#(alt)]}"#
@@ -75,7 +62,6 @@ final class RescheduleReassignViewModelTests: XCTestCase {
             "/api/scheduling/bookings/bk_preview/reschedule": [.status(409, body: body)]
         ])
         viewModel.selectSlot(SlotDTO(start: "2030-07-01T16:00:00Z", end: "2030-07-01T16:30:00Z"))
-        viewModel.mode = .now
         await viewModel.submit()
         XCTAssertTrue(viewModel.showSlotTaken, "a 409 conflict must surface the SlotTakenSheet, never a dead end")
         XCTAssertEqual(viewModel.conflictAlternatives.count, 1)
@@ -87,7 +73,6 @@ final class RescheduleReassignViewModelTests: XCTestCase {
             "/api/scheduling/bookings/bk_preview/reschedule": [.status(409, body: #"{"error":"PAST_DEADLINE"}"#)]
         ])
         viewModel.selectSlot(SlotDTO(start: "2030-07-01T16:00:00Z", end: "2030-07-01T16:30:00Z"))
-        viewModel.mode = .now
         await viewModel.submit()
         XCTAssertFalse(viewModel.showSlotTaken)
         XCTAssertNotNil(viewModel.error)
@@ -99,7 +84,6 @@ final class RescheduleReassignViewModelTests: XCTestCase {
                 .status(200, body: #"{"booking":{"id":"bk_preview","status":"confirmed"}}"#)
             ]
         ])
-        viewModel.mode = .now
         await viewModel.chooseAlternative(
             SchedulingSlotAlternative(start: "2030-07-02T16:00:00Z", end: "2030-07-02T16:30:00Z", startLocal: nil)
         )

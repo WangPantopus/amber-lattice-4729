@@ -129,7 +129,11 @@ class StudioPostViewModel
                             false
                         }
                         else -> {
-                            postsRefresh.notifyPostsDidChange()
+                            postsRefresh.notifyPostCreated(
+                                postId = postId,
+                                latitude = request.latitude ?: request.gpsLatitude,
+                                longitude = request.longitude ?: request.gpsLongitude,
+                            )
                             true
                         }
                     }

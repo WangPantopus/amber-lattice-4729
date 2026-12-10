@@ -2,9 +2,9 @@
 //  BookingRowView.swift
 //  Pantopus
 //
-//  Stream I8 — the E1 inbox booking row: verified pillar avatar, invitee + event
-//  + tz-aware time, the Foundation status pill, an owner glyph, and a kebab
-//  overflow menu. Pending rows add an inline Decline / Approve footer for the
+//  Stream I8 — the E1 inbox booking row: pillar-tinted avatar, invitee + event
+//  + tz-aware time, the Foundation status pill, an owner glyph (at a business, what
+//  is owed), and a kebab overflow menu. Pending rows add an inline Decline / Approve footer for the
 //  quick-action path. Tokens only.
 //
 
@@ -20,7 +20,7 @@ struct BookingRowAction: Identifiable {
     let handler: @MainActor () -> Void
 }
 
-/// A verified, pillar-tinted avatar circle with up to two initials.
+/// A pillar-tinted avatar circle with up to two initials. It has no mark of its own: whoever books may be a guest.
 struct BookingAvatar: View {
     let ownerType: String?
     let name: String?
@@ -35,20 +35,15 @@ struct BookingAvatar: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                .frame(width: size, height: size)
-                .clipShape(Circle())
-                .overlay(
-                    Text(BookingsAvatar.initials(from: name))
-                        .font(.system(size: size * 0.34, weight: .bold))
-                        .foregroundStyle(Theme.Color.appTextInverse)
-                )
-            Icon(.badgeCheck, size: size * 0.42, color: BookingsPillar.accent(forType: ownerType))
-                .background(Circle().fill(Theme.Color.appSurface).frame(width: size * 0.46, height: size * 0.46))
-                .offset(x: 2, y: 2)
-        }
-        .accessibilityHidden(true)
+        LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            .overlay(
+                Text(BookingsAvatar.initials(from: name))
+                    .font(.system(size: size * 0.34, weight: .bold))
+                    .foregroundStyle(Theme.Color.appTextInverse)
+            )
+            .accessibilityHidden(true)
     }
 }
 
@@ -123,8 +118,7 @@ struct BookingRowView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextMuted)
                     .padding(.top, 1)
-                BookingOwnerGlyph(ownerType: booking.ownerType)
-                    .padding(.top, Spacing.s1)
+                footnote
             }
             Spacer(minLength: Spacing.s2)
             VStack(alignment: .trailing, spacing: Spacing.s2) {
@@ -135,6 +129,22 @@ struct BookingRowView: View {
             }
         }
         .contentShape(Rectangle())
+    }
+
+    /// Whose booking it is; a business's list is all its own, so it says what is owed.
+    @ViewBuilder
+    private var footnote: some View {
+        if booking.ownerType != "business" {
+            BookingOwnerGlyph(ownerType: booking.ownerType)
+                .padding(.top, Spacing.s1)
+        } else if let money = booking.money?.text {
+            Text(money)
+                .scaledFont(12, weight: .semibold)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, Spacing.s1)
+        }
     }
 
     private var overflowMenu: some View {

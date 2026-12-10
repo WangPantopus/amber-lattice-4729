@@ -4,6 +4,8 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
+import PriceField from '@/components/business/shared/PriceField';
+import { centsFromPriceInput, PRICE_INPUT_ERROR } from '@/components/business/shared/catalogPrice';
 
 export default function BusinessCatalogNewPage() {
   const params = useParams();
@@ -14,7 +16,7 @@ export default function BusinessCatalogNewPage() {
   const [form, setForm] = useState({
     name: '',
     kind: 'service',
-    price_cents: '',
+    price: '',
     description: '',
   });
   // One id per intended item, reused when the same item is retried, so a lost reply can't add it twice.
@@ -25,13 +27,18 @@ export default function BusinessCatalogNewPage() {
       setError('Name is required.');
       return;
     }
+    const priceCents = centsFromPriceInput(form.price);
+    if (priceCents === 'invalid') {
+      setError(PRICE_INPUT_ERROR);
+      return;
+    }
     setSaving(true);
     setError('');
     try {
       const payload = {
         name: form.name.trim(),
         kind: form.kind as 'service' | 'product',
-        price_cents: form.price_cents ? Number(form.price_cents) : undefined,
+        price_cents: priceCents ?? undefined,
         description: form.description.trim() || undefined,
       };
       const draft = JSON.stringify(payload);
@@ -68,7 +75,7 @@ export default function BusinessCatalogNewPage() {
             ))}
           </select>
         </label>
-        <Field label="Price (cents)" value={form.price_cents} onChange={(v) => setForm((f) => ({ ...f, price_cents: v }))} />
+        <PriceField value={form.price} onChange={(v) => setForm((f) => ({ ...f, price: v }))} className="border-app-border" />
         <Field label="Description" value={form.description} onChange={(v) => setForm((f) => ({ ...f, description: v }))} />
         {error && <div className="text-sm text-red-600">{error}</div>}
         <button onClick={save} disabled={saving} className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 disabled:opacity-50">

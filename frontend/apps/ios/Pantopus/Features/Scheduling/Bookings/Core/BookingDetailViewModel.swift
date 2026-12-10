@@ -26,7 +26,20 @@ final class BookingDetailViewModel {
     private(set) var detail: BookingDetailResponse?
     var activeSheet: BookingActionSheet?
     var actionError: String?
+    /// Try again on a cancelled booking's refund is going through.
+    private(set) var retryingRefund = false
+    /// "Mark as a no-show?"
+    var asksNoShow = false
     private(set) var savingRsvp = false
+    /// The conversation with whoever booked, once Message opens it.
+    var chat: BookingChat?
+    private var isOpeningChat = false
+    private var teamName: String?
+    /// Whose name `teamName` is.
+    private var teamNameHost: String?
+    /// The team was asked for the name of whoever has this booking, whatever came back.
+    private var teamWasRead = false
+    private var mayWrite = false
     private var generation = 0
 
     private var didLoad = false
@@ -105,12 +118,10 @@ final class BookingDetailViewModel {
     }
 
     /// The cancelled banner line — actor + date + quoted reason when available
-    /// ("Cancelled by host on Jun 11 · '<reason>'"), matching design frame 4.
-    /// Falls back to the bare sentence when the payload omits a reason.
+    /// ("Cancelled on Jun 11 · '<reason>'"), design frame 4 without who did it,
+    /// which the payload doesn't say.
     var cancelledBannerText: String {
-        let isDeclined = status == .declined
-        let verb = isDeclined ? "Declined" : "Cancelled"
-        var line = "\(verb) by host"
+        var line = status == .declined ? "Declined" : "Cancelled"
         if let when = shortStamp(booking?.updatedAt) {
             line += " on \(when)"
         }
@@ -129,19 +140,19 @@ final class BookingDetailViewModel {
         ]
         switch SchedulingPillStatus(backend: booking.status) {
         case .pending:
-            steps.append(BookingTimelineStep(label: "Awaiting approval", time: nil, done: false))
+            // One that still has to be paid for waits for nobody's yes.
+            steps.append(BookingTimelineStep(
+                label: may(\.approve) ? "Awaiting approval" : "Not confirmed yet",
+                time: nil,
+                done: false
+            ))
         case .confirmed, .active, .completed, .past:
             steps.append(BookingTimelineStep(label: "Confirmed", time: shortStamp(booking.updatedAt), done: true))
             steps.append(BookingTimelineStep(
-                label: eventEnded ? "Met" : "Meeting",
+                label: businessId == nil ? (eventEnded ? "Met" : "Meeting") : (eventEnded ? "Done" : "Visit"),
                 time: BookingsTime.shortWhen(startUTC: booking.startAt),
                 done: eventEnded
             ))
-            // Design frame 3: a trailing not-done "Follow-up · Pending" node once
-            // the meeting has passed.
-            if eventEnded {
-                steps.append(BookingTimelineStep(label: "Follow-up", time: "Pending", done: false))
-            }
         case .noShow:
             steps.append(BookingTimelineStep(label: "Confirmed", time: nil, done: true))
             steps.append(BookingTimelineStep(label: "No-show", time: shortStamp(booking.updatedAt), done: true))
@@ -161,27 +172,33 @@ final class BookingDetailViewModel {
     var overflowActions: [BookingRowAction] {
         guard participant == nil, let booking else { return [] }
         var items: [BookingRowAction] = []
-        switch SchedulingPillStatus(backend: booking.status) {
-        case .confirmed, .active:
-            if canReassign {
-                items.append(BookingRowAction(title: "Reassign", icon: .userRound) { [weak self] in
-                    self?.presentReschedule()
-                })
-            }
-            if eventEnded {
-                items.append(BookingRowAction(title: "Mark no-show", icon: .ban, isDestructive: true) { [weak self] in
-                    Task { await self?.markNoShow() }
-                })
-            }
-            // Cancel moves to the overflow now that the confirmed dock surfaces
-            // Message as its primary (design frame 1/8); keep it reachable here.
+        let status = SchedulingPillStatus(backend: booking.status)
+        let isOn = status == .confirmed || status == .active
+        // The server says for a business's booking, a request included; a home's while it is on.
+        if canReassign, detail?.actions.map(\.reassign) ?? isOn {
+            items.append(BookingRowAction(title: "Reassign", icon: .userRound) { [weak self] in
+                self?.presentReassign()
+            })
+        }
+        if canMarkNoShow(isOn: isOn) {
+            items.append(BookingRowAction(title: "Mark no-show", icon: .ban, isDestructive: true) { [weak self] in
+                self?.asksNoShow = true
+            })
+        }
+        // Cancel moves to the overflow now that the confirmed dock surfaces
+        // Message as its primary (design frame 1/8); keep it reachable here.
+        if detail?.actions.map(\.cancel) ?? isOn {
             items.append(BookingRowAction(title: "Cancel booking", icon: .xCircle, isDestructive: true) { [weak self] in
                 self?.presentCancel()
             })
-        default:
-            break
         }
         return items
+    }
+
+    /// A place the app words itself: never an in-person one for a business's booking, where only the server's words
+    /// (`where_text`) say where.
+    var makesOwnPlace: Bool {
+        detail?.booking.ownerType != "business" || ["phone", "video", "custom"].contains((locationMode ?? "").lowercased())
     }
 
     // MARK: - Loading
@@ -267,6 +284,11 @@ final class BookingDetailViewModel {
         if let booking { activeSheet = .reschedule(booking) }
     }
 
+    func presentReassign() {
+        guard participant == nil, let booking else { return }
+        activeSheet = businessId == nil ? .reschedule(booking) : .reassign(booking)
+    }
+
     func presentCancel() {
         guard participant == nil else { return }
         if let booking { activeSheet = .cancel(booking) }
@@ -276,31 +298,6 @@ final class BookingDetailViewModel {
         guard participant == nil else { return }
         activeSheet = .reschedule(booking)
     }
-
-    // MARK: - Dock CTAs awaiting backend wiring
-
-    //
-    // The per-state docks (design frames 3/4/5/8) surface Message, Follow up,
-    // Rebook, Send rebook link and a conflict-banner "View". None of these have
-    // an endpoint, route, or local sheet yet (`BookingActions`/`SchedulingRoute`/
-    // `BookingActionSheet` carry no message/follow-up/rebook/conflict member),
-    // so the buttons render JSX-faithfully and these handlers are intentional
-    // no-ops pending that wiring. (deferredBackend.)
-
-    /// Message the invitee (design confirmed/no-show/member docks + requester row).
-    func message() { /* deferredBackend: messaging route/endpoint */ }
-
-    /// Send a post-meeting follow-up (design past dock primary).
-    func followUp() { /* deferredBackend: follow-up composer sheet/endpoint */ }
-
-    /// Re-create this booking at a fresh time (design past/cancelled docks).
-    func rebook() { /* deferredBackend: rebook flow/endpoint */ }
-
-    /// Send the invitee a link to rebook (design no-show dock primary).
-    func sendRebookLink() { /* deferredBackend: rebook-link endpoint */ }
-
-    /// View the overlapping booking (design conflict banner "View").
-    func viewConflict() { /* deferredBackend: conflict target id */ }
 
     func markNoShow() async {
         guard participant == nil else { return }
@@ -327,6 +324,148 @@ final class BookingDetailViewModel {
     private func shortStamp(_ iso: String?) -> String? {
         guard let iso else { return nil }
         return SchedulingTime.localString(utcISO: iso, tz: BookingsTime.displayTimeZone, dateStyle: .medium, timeStyle: .short)
+    }
+}
+
+extension BookingDetailViewModel {
+    /// For a business's booking the server says what this person may do; for a person's or a home's, its status does.
+    func may(_ action: KeyPath<BookingHostActionsDTO, Bool>) -> Bool {
+        detail?.actions.map { $0[keyPath: action] } ?? true
+    }
+
+    /// The server says for a business's booking, done or not; for a person's or a home's, once it's over.
+    private func canMarkNoShow(isOn: Bool) -> Bool {
+        detail?.actions.map(\.noShow) ?? (isOn && eventEnded)
+    }
+
+    /// "Priya didn't come."
+    var noShowQuestion: String {
+        let first = booking?.inviteeName?.split(separator: " ").first.map(String.init) ?? "They"
+        return "\(first) didn't come. You can still message them."
+    }
+
+    /// Whether the bar at the bottom has a button in it.
+    var hasDock: Bool {
+        guard participant == nil else { return false }
+        return switch status {
+        case .pending: may(\.approve) || may(\.decline)
+        case .confirmed, .active: may(\.reschedule) || canMessage
+        case .noShow: canMessage
+        // Rebook and Follow up have nothing behind them yet, so they aren't drawn.
+        default: false
+        }
+    }
+
+    // MARK: - Message
+
+    /// Whoever booked, when they have an account to write to.
+    private var guestId: String? {
+        guard participant == nil, let id = booking?.inviteeUserId, !id.isEmpty, id != actorId else { return nil }
+        return id
+    }
+
+    /// At a business: for whoever may write as it, the rule its Inbox has.
+    var canMessage: Bool {
+        guestId != nil && (businessId == nil || mayWrite)
+    }
+
+    func readAccess() async {
+        guard let businessId else { return }
+        let access = await NavigationDrawerAccess.read(for: .business(id: businessId, title: "", subtitle: ""))
+        // Not known: offered, and the server says no to whoever may not.
+        mayWrite = access.map { NavigationDrawerDestination.businessInbox.isAllowed(by: $0) } ?? true
+    }
+
+    /// Opens the conversation with whoever booked: as the business for a business's booking, the one its quotes are
+    /// sent in.
+    func message() async {
+        guard let guestId, !isOpeningChat else { return }
+        let name = booking?.inviteeName ?? "Guest"
+        guard let businessId else {
+            chat = BookingChat(personId: guestId, name: name)
+            return
+        }
+        isOpeningChat = true
+        actionError = nil
+        defer { isOpeningChat = false }
+        do {
+            let room: CreateDirectChatResponse = try await APIClient.shared.request(
+                ChatEndpoints.createDirectChat(otherUserId: guestId, asBusinessUserId: businessId)
+            )
+            chat = BookingChat(personId: guestId, name: name, roomId: room.roomId, asBusinessId: businessId)
+        } catch {
+            actionError = MoneyErrorBody.message(for: error, fallback: "Couldn't open the chat. Try again.")
+        }
+    }
+
+    /// Declining's "Pick another time instead", for someone who may move the booking.
+    var rescheduler: ((BookingDTO) -> Void)? {
+        guard may(\.reschedule) else { return nil }
+        return { [weak self] in self?.switchToReschedule($0) }
+    }
+
+    // MARK: - The business
+
+    /// A business's cancelled booking that took a payment: what came of it, in the server's words for the business
+    /// (decision 10). Nil anywhere else.
+    var refundWords: String? {
+        guard participant == nil, let words = detail?.cancellationPayment?.businessMessage?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return nil }
+        return words
+    }
+
+    /// What "Contact Pantopus support" in those words opens.
+    var refundSupportUrl: URL? {
+        RefundSupport.url(detail?.cancellationPayment?.supportUrl, bookingId: bookingId)
+    }
+
+    /// The money is still on its way back: asking again tries again.
+    var canRetryRefund: Bool {
+        refundWords != nil && detail?.cancellationPayment?.canRetry == true
+    }
+
+    /// Cancelling what is cancelled only tries its refund again; the booking is read again for how it stands.
+    func retryRefund() async {
+        guard !retryingRefund else { return }
+        retryingRefund = true
+        defer { retryingRefund = false }
+        do {
+            _ = try await actions.cancel(id: bookingId, reason: nil)
+        } catch {
+            actionError = "Couldn't try again. Check your connection and try again."
+            return
+        }
+        await refresh()
+    }
+
+    /// The business this booking is with; nil for a person's or a home's.
+    var businessId: String? {
+        booking?.ownerType == "business" ? booking?.ownerId : nil
+    }
+
+    /// Who the booking is assigned to. At a business that is a name from its team: the server's (`assigned_member`)
+    /// for someone who runs its bookings, else the team list's; nobody while the team is being read, and "Team member"
+    /// when neither names them.
+    var assignedName: String? {
+        guard businessId != nil else { return "Team member" }
+        if namesTeam { return detail?.assignedMember?.name ?? "Team member" }
+        // Given to someone else since: the name read before isn't theirs.
+        guard teamNameHost == booking?.hostUserId else { return nil }
+        return teamName ?? (teamWasRead ? "Team member" : nil)
+    }
+
+    /// The server named who it is with and who could take it, for someone who runs the business's bookings.
+    private var namesTeam: Bool {
+        detail?.reassignCandidates != nil
+    }
+
+    func readAssigned() async {
+        guard !namesTeam, let businessId, let host = booking?.hostUserId else { return }
+        let team = await AssignmentLoader.members(businessId: businessId, client: .shared)
+        guard booking?.hostUserId == host, !Task.isCancelled else { return }
+        teamName = team.first { $0.id == host }?.name
+        teamNameHost = host
+        teamWasRead = true
     }
 }
 

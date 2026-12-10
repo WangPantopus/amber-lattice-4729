@@ -831,13 +831,104 @@ export interface MapBusinessMarker {
   verified: boolean;
   /** Whether this is a home-based business showing approximate location */
   is_home_based?: boolean;
+  /** The business map (`business_map`, `listings=1`): the catalog id this business claimed, or null. */
+  listing_id?: string | null;
+  /** The business map: its group (BusinessMapGroup), as the listings carry it. */
+  group?: BusinessMapGroup | null;
 }
 
 export interface MapBusinessesResponse {
   markers: MapBusinessMarker[];
   count: number;
   nearest_activity_center?: { latitude: number; longitude: number } | null;
+  // ── The business map (December 9, CONTRACT §5): only with `listings=1` while `business_map` is on for the caller. ──
+  /** What the app draws for the listings: pins, count bubbles, or "Zoom in to see businesses". The server picks it. */
+  listings_mode?: 'pins' | 'cells' | 'zoom_in';
+  listings?: MapListing[];
+  cells?: MapListingCell[];
+  /** Everything in view after the filters; `listings` holds at most 400 of them, the best first. */
+  listings_total?: number;
+  listings_truncated?: boolean;
+  release?: string;
+  attribution?: string;
 }
+
+/** The business map's thirteen groups (CONTRACT §3). */
+export type BusinessMapGroup =
+  | 'food_drink' | 'coffee' | 'shops' | 'groceries' | 'home_services' | 'health' | 'beauty'
+  | 'auto' | 'fitness' | 'pets' | 'kids' | 'professional' | 'other';
+
+/** A catalog listing's pin (not claimed yet). `open_now` is null when its hours aren't known. */
+export interface MapListing {
+  id: string;
+  name: string;
+  group: BusinessMapGroup;
+  category: string | null;
+  lat: number;
+  lng: number;
+  open_now: boolean | null;
+  brand: string | null;
+}
+
+/** A count bubble, drawn at its point. */
+export interface MapListingCell {
+  cell: string;
+  lat: number;
+  lng: number;
+  count: number;
+}
+
+/** One official line on a listing, only on an exact tie to the record. */
+export interface ListingOfficialLine {
+  label: string;
+  value: string;
+  source_label: string;
+  checked_on: string | null;
+}
+
+/** One catalog listing, for its card (CONTRACT §6). A home-like row has `serves_area` and no street or point. */
+export interface BusinessListing {
+  id: string;
+  name: string;
+  brand: string | null;
+  group: BusinessMapGroup;
+  category: string | null;
+  street: string | null;
+  city: string | null;
+  state: string | null;
+  zipcode: string | null;
+  lat: number | null;
+  lng: number | null;
+  serves_area: boolean;
+  phone_e164: string | null;
+  website: string | null;
+  socials: Record<string, string> | null;
+  hours: unknown;
+  hours_source: string | null;
+  open_now: boolean | null;
+  open_line: string | null;
+  official_lines: ListingOfficialLine[];
+  source_label: string | null;
+  source_date: string | null;
+  claim_candidate_id: string | null;
+  claimed_by: { business_user_id: string; username: string } | null;
+}
+
+/** A listing in the search answer's list (CONTRACT §7). */
+export interface SearchListing {
+  id: string;
+  name: string;
+  group: BusinessMapGroup;
+  category: string | null;
+  city: string | null;
+  lat: number | null;
+  lng: number | null;
+  serves_area: boolean;
+  open_now: boolean | null;
+  distance_m: number | null;
+}
+
+export type ListingReportKind = 'closed' | 'wrong_place' | 'not_a_business' | 'duplicate' | 'remove_my_listing' | 'other';
 
 /**
  * Get businesses within a map viewport bounding box.
@@ -851,8 +942,58 @@ export async function getBusinessesForMap(params: {
   categories?: string;
   open_now?: boolean;
   limit?: number;
-}): Promise<MapBusinessesResponse> {
-  return get('/api/businesses/map', params);
+  /** The business map: 1 asks for the catalog's listings beside the markers (ignored while `business_map` is off). */
+  listings?: 1;
+  /** Leaflet's scale, as the Pulse map engine speaks it. */
+  zoom?: number;
+  /** Comma-separated BusinessMapGroup keys. */
+  groups?: string;
+  on_pantopus?: boolean;
+  verified?: boolean;
+}, options?: { signal?: AbortSignal }): Promise<MapBusinessesResponse> {
+  return get('/api/businesses/map', params, options);
+}
+
+/** One catalog listing's card (signed in; 404 while `business_map` is off, and for a row the map never answers). */
+export async function getBusinessListing(id: string): Promise<{ listing: BusinessListing; attribution?: string }> {
+  return get(`/api/businesses/listings/${encodeURIComponent(id)}`);
+}
+
+/** A person's report of a listing: 201 when new, 200 when that person already has it open. */
+export async function reportBusinessListing(id: string, body: { kind: ListingReportKind; note?: string }): Promise<{ report?: { id: string; status: string } }> {
+  return post(`/api/businesses/listings/${encodeURIComponent(id)}/reports`, body);
+}
+
+/** The business map's list: the search answer with `listings=1` (CONTRACT §7). */
+export interface BusinessMapSearchResponse extends DiscoverySearchResponse {
+  listings?: SearchListing[];
+  listings_total?: number;
+  listings_page?: number;
+  listings_has_more?: boolean;
+}
+
+export async function searchBusinessMap(params: {
+  q?: string;
+  /** Without a point the box's middle is where "nearest first" is measured from, and the box is where to look. */
+  lat?: number;
+  lng?: number;
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+  listings: 1;
+  groups?: string;
+  open_now?: boolean;
+  on_pantopus?: boolean;
+  verified_only?: boolean;
+  verified?: boolean;
+  viewer_home_id?: string;
+  page?: number;
+  /** The listings' own page (1 first). */
+  listings_page?: number;
+  page_size?: number;
+}, options?: { signal?: AbortSignal }): Promise<BusinessMapSearchResponse> {
+  return get('/api/businesses/search', params, options);
 }
 
 /**
@@ -956,7 +1097,7 @@ export async function getPublicBusinessPage(username: string): Promise<{
   pages: BusinessPage[];
   defaultPage: (BusinessPage & { blocks: PageBlock[] }) | null;
 }> {
-  return get(`/api/b/${username}`);
+  return get(`/api/b/${encodeURIComponent(username)}`);
 }
 
 /**
@@ -983,7 +1124,7 @@ export async function getPublicBusinessPageBySlug(username: string, slug: string
   defaultPage: BusinessPage | null;
   currentPage: (BusinessPage & { blocks: PageBlock[] }) | null;
 }> {
-  return get(`/api/b/${username}/${slug}`);
+  return get(`/api/b/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`);
 }
 
 // ---- Reviews ----
@@ -1230,8 +1371,26 @@ export const createBusinessPost = (businessId: string, data: {
 export const getBusinessPosts = (businessId: string, params?: { page?: number; page_size?: number }) =>
   get<{ posts: any[]; pagination: any }>(`/api/businesses/${businessId}/posts`, params);
 
+export interface MatchedPostsResponse {
+  weekly_replies?: {
+    used: number;
+    limit: number;
+    remaining: number;
+    resets_at: string | null;
+  };
+  can_reply_as_business?: boolean;
+  verification_required?: boolean;
+  attachment_choices?: {
+    catalog_items: { id: string; name: string; kind: string; price_cents: number | null; label: string }[];
+    plans: { plan_id: string; title: string; event_date: string | null }[];
+    booking_links: { event_type_id: string; name: string; default_duration: number; price_cents: number }[];
+  } | null;
+  posts: any[];
+  pagination: any;
+}
+
 export const getMatchedPosts = (businessId: string, params?: { page?: number; page_size?: number }) =>
-  get<{ posts: any[]; pagination: any }>(`/api/businesses/${businessId}/matched-posts`, params);
+  get<MatchedPostsResponse>(`/api/businesses/${businessId}/matched-posts`, params);
 
 // ---- Business Stripe Connect ----
 
@@ -1273,6 +1432,11 @@ export interface BusinessInvoice {
   payment_id: string | null;
   recipient?: { id: string; name: string; username: string; profile_picture_url?: string };
   business?: { id: string; name: string; username: string; profile_picture_url?: string };
+  /** Money loop (absent from older servers): a business's invoice or a person's request, who asked, and its state. */
+  kind?: 'invoice' | 'request' | 'payment';
+  from?: { id: string; name: string; username?: string | null; profile_picture_url?: string | null; is_business: boolean };
+  state?: 'to_pay' | 'paid' | 'cancelled' | 'declined' | 'refunded' | 'partly_refunded';
+  label?: string;
 }
 
 /** Someone a crew can pick when sending an invoice, and how the crew knows them. */
@@ -1281,7 +1445,7 @@ export interface InvoiceRecipient {
   name: string;
   username: string;
   profile_picture_url: string | null;
-  relation: 'invoiced' | 'booked' | 'hired' | 'messaged' | 'connection';
+  relation: 'invoiced' | 'booked' | 'hired' | 'messaged' | 'connection' | 'customer';
 }
 
 /**
@@ -1316,7 +1480,7 @@ export const payInvoice = (invoiceId: string, data?: { payment_method_id?: strin
     `/api/businesses/invoices/${invoiceId}/pay`, data || {}
   );
 
-export const getReceivedInvoices = (params?: { page?: number; page_size?: number }) =>
+export const getReceivedInvoices = (params?: { page?: number; page_size?: number; state?: 'owed' | 'paid' }) =>
   get<{ invoices: BusinessInvoice[]; pagination: { page: number; page_size: number; total: number } }>('/api/businesses/invoices/received', params);
 
 export const getReceivedInvoice = (invoiceId: string) =>

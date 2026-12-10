@@ -33,6 +33,8 @@
 //   - momentsShareLater          → every minute (Moments shared later: the push to connections at their time)
 //   - cardMediaCleanup           → daily at 04:50 UTC (a card's own photo or voice nobody can read any more)
 //   - aroundYouFeeds             → hourly at :36 (Around you: wildfires, federal notices, road projects, calendars)
+//   - publicRecordsLoad          → daily at 10:40 UTC (fast business onboarding: state and federal registries; off until PUBLIC_RECORDS_LOAD)
+//   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
 // ============================================================
 
 const cron = require('node-cron');
@@ -148,6 +150,10 @@ const fastCheckLocationLapse = require('./fastCheckLocationLapse');
 const momentsShareLater = require('./momentsShareLater');
 const cardMediaCleanup = require('./cardMediaCleanup');
 const aroundYouFeeds = require('./aroundYouFeeds');
+// Fast business onboarding: public registries into PublicBusinessRecord
+const publicRecordsLoad = require('./publicRecordsLoad');
+// Fast business onboarding: the business file's expiry and status alerts (F2)
+const businessFileAlerts = require('./businessFileAlerts');
 // Assistant nudges and briefs: pushes held for quiet hours
 const { releaseHeldNudges } = require('../services/ai/nudges/engine');
 const { runBookingReminders } = require('./bookingReminders');
@@ -931,6 +937,24 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Public records (fast business onboarding) ───
+  // Daily at 10:40 UTC (2:40 AM Pacific, after Washington L&I's last daily refresh): the state and federal registries
+  // PUBLIC_RECORDS_LOAD names, each when its cadence says it is due, into PublicBusinessRecord. Does nothing while
+  // PUBLIC_RECORDS_LOAD is empty, the default; one server at a time.
+  scheduleCron('40 10 * * *', wrapJob('publicRecordsLoad', publicRecordsLoad), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Business file alerts (fast business onboarding, F2) ───
+  // Daily at 15:30 UTC (7:30 AM Pacific, after the night's load): a business's owners hear when a licence, bond or
+  // insurance linked to it by a proof ends within 30 days or changes status; once per fact and date. Does nothing
+  // while the business_file switch is off for everyone; one server at a time.
+  scheduleCron('30 15 * * *', wrapJob('businessFileAlerts', businessFileAlerts), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Faster home verification ───
   // Hourly at :17: tell once each person whose location check missed its second match (FASTVERIFY).
   scheduleCron('17 * * * *', wrapJob('fastCheckLocationLapse', fastCheckLocationLapse), {
@@ -1010,7 +1034,12 @@ function startJobs(options = {}) {
   // ─── Nearby nudges (AI assistant phase 2) ───
   // Hourly at :27: lost-and-found pairs judged by the model (a pair at most once in 7
   // days), and open questions that got answers. They go out through the nudge engine.
-  scheduleCron('27 * * * *', wrapJob('nearbyNudges', () => require('../services/ai/nudges/nearby').runNearbyNudges()), {
+  // First, "How was your visit?" to people who paid a business or came to a booking a day ago
+  // (services/businessReviews.js; never throws).
+  scheduleCron('27 * * * *', wrapJob('nearbyNudges', async () => {
+    await require('../services/businessReviews').sendNudges();
+    return require('../services/ai/nudges/nearby').runNearbyNudges();
+  }), {
     scheduled: true,
     timezone: 'UTC',
   });

@@ -31,7 +31,10 @@ export const metadata: Metadata = {
   },
   alternates: {
     types: {
-      'application/rss+xml': [{ url: 'https://pantopus.com/guides/feed.xml', title: 'Pantopus Guides' }],
+      'application/rss+xml': [
+        { url: 'https://pantopus.com/news/feed.xml', title: 'Pantopus Local News' },
+        { url: 'https://pantopus.com/guides/feed.xml', title: 'Pantopus Guides' },
+      ],
     },
   },
   manifest: '/manifest.webmanifest',
@@ -43,7 +46,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full">
+    // suppressHydrationWarning: a public news page's early script sets the reader's kept text size and paper on <html>
+    // before the page is drawn (app/(site)/news/_components/NewsStoryPage.tsx); React leaves those attributes alone.
+    <html lang="en" className="h-full" suppressHydrationWarning>
       <body className="min-h-full antialiased bg-app text-app selection:bg-primary-200/70 selection:text-app-text dark:selection:text-gray-950">
         <StylesheetsFirst />
         <QueryProvider>{children}</QueryProvider>

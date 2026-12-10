@@ -114,7 +114,7 @@ public struct SlotTakenSheet: View {
             }
             return "Here are the closest open times — no problem, these are still open."
         case .fullyBooked:
-            return "And the rest of this day just filled up too."
+            return onJoinWaitlist == nil ? "Pick another time." : "And the rest of this day just filled up too."
         case .refreshing:
             return "Checking which times are still open right now."
         }
@@ -145,12 +145,17 @@ public struct SlotTakenSheet: View {
             }
         case .fullyBooked:
             VStack(spacing: Spacing.s4) {
-                emptyFullyBooked
+                // The day is called full, and a text promised, only where there is a waitlist to join.
+                if onJoinWaitlist != nil { emptyFullyBooked }
                 VStack(spacing: Spacing.s2 + 1) {
                     if let onJoinWaitlist {
                         primaryButton(icon: .bellPlus, title: "Join the waitlist", action: onJoinWaitlist)
                     }
-                    ghostButton(icon: .search, title: "See another day", action: onSeeAnotherDay ?? onPickAnotherTime)
+                    ghostButton(
+                        icon: .search,
+                        title: onJoinWaitlist == nil ? "Pick another time" : "See another day",
+                        action: onSeeAnotherDay ?? onPickAnotherTime
+                    )
                 }
             }
         case .refreshing:

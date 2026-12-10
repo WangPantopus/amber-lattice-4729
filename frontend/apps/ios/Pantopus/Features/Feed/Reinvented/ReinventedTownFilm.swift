@@ -91,10 +91,12 @@ final class ReinventedTownFilmModel {
             ))
             film = answer.film
         } catch {
-            film = nil
             // A read that failed is asked again the next time the list asks: counted as read, one lost request kept the
             // card away for 15 minutes.
             readAt = nil
+            // Cancelled with the list that asked (it was drawn again): the film stays, and the switch is not re-read.
+            guard !Task.isCancelled else { return }
+            film = nil
             await PulseReinventedFlags.shared.recheck()
         }
     }

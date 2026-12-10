@@ -357,11 +357,12 @@ private fun HoursSection(
 }
 
 @Composable
-private fun HoursEditor(
+internal fun HoursEditor(
     hours: List<BusinessHoursDay>,
     onToggleDayClosed: (Int) -> Unit,
     onDayChange: (BusinessHoursDay) -> Unit,
     onSkipHours: () -> Unit,
+    skipLabel: String = "Skip hours for now",
 ) {
     var editingDay by remember { mutableStateOf<BusinessHoursDay?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -386,7 +387,7 @@ private fun HoursEditor(
             }
         }
         Text(
-            text = "Skip hours for now",
+            text = skipLabel,
             style = PantopusTextStyle.body,
             color = PantopusColors.appTextSecondary,
             textAlign = TextAlign.Center,

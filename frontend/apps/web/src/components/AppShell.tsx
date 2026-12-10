@@ -15,6 +15,7 @@ import { NavIcons, HomeIcons, BusinessIcons } from '@/lib/icons';
 import { useMomentBadge } from './moments/useMomentBadge';
 import { useMomentsAccess } from './moments/useMomentsAccess';
 import { useReinventedOn } from './reinvented/pulse/useReinventedOn';
+import { opensBusinessMap, useBusinessMapOn } from './businessMap/useBusinessMapOn';
 import MobileTabBar, { hidesMobileTabs, isConversation } from '@/components/MobileTabBar';
 import HomePrompt from '@/components/reinvented/HomePrompt';
 import { PantopusMark } from '@/components/brand/PantopusMark';
@@ -28,7 +29,10 @@ import { myHomesQuery } from '@/lib/myHomes';
 import { showsMyHomesCopy, useAfterRecheck } from '@/lib/householdCopy';
 import { HomePermissionsProvider, useHomePermissions } from '@/components/home/useHomePermissions';
 import { businessAccessQuery } from '@/components/business/useBusinessData';
+import { businessTabHref, businessTabsFor, isBusinessDashboard, type BusinessTab, type BusinessTabKey } from '@/components/business/workspaceTabs';
+import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
 import { useConversationEvents } from '@/lib/conversationEvents';
+import { useToPayCount } from '@/components/money/useToPay';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
 import { withFreshFix } from '@/lib/freshPostFix';
 import { identityCopy } from '@/lib/identityLabels';
@@ -66,7 +70,7 @@ import {
 } from '@/lib/feedComposerEvents';
 import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
 import { isSwitchedOff } from '@/components/reinvented/switchOff';
-import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
+import { useFeatureFlag, useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
 import { useCardsOpenInChrome, useChristmasMail, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
@@ -303,8 +307,13 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // Pulse, reinvented (phase 1): while its switch is on for the person, /app/feed is the one Pulse tab, a list over a
   // map that fills the window like the Moments map. The feed page reads the switch itself; this shares its answer.
   const reinventedPulse = useReinventedOn(pathname === '/app/feed') && pathname === '/app/feed';
-  const isMapWorkspace = isMomentsPage || pathname === '/app/plans' || reinventedPulse;
-  const pulseOwnsTop = reinventedPulse && isMobile;
+  // The business map (founder, December 9): while `business_map` is on for the person, /app/discover is a map that fills
+  // the window as the new Pulse's does, with its own top line on a phone. With the switch off, today's Discover.
+  const businessMapOn = useBusinessMapOn();
+  const businessMap = businessMapOn && opensBusinessMap(pathname, searchParams);
+  const mapScreen = reinventedPulse || businessMap;
+  const isMapWorkspace = isMomentsPage || pathname === '/app/plans' || mapScreen;
+  const pulseOwnsTop = mapScreen && isMobile;
   const fillsWindow = isMapWorkspace || (isMobile && isConversation(pathname));
   // The map workspaces use the space left by the actual tab bar, including its safe area.
   const mobileTabPadding =
@@ -319,9 +328,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   useEffect(() => { if (!pulseOwnsTop) return undefined; const open = () => sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: true }); window.addEventListener('pantopus:open-menu', open); return () => window.removeEventListener('pantopus:open-menu', open); }, [pulseOwnsTop]);
   const wasPulse = useRef(false);
   useEffect(() => {
-    if (wasPulse.current && !reinventedPulse) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: Boolean(document.querySelector('aside:hover')) && (isTablet || (isDesktop && collapsed)) });
-    wasPulse.current = reinventedPulse;
-  }, [reinventedPulse, isTablet, isDesktop, collapsed]);
+    if (wasPulse.current && !mapScreen) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: Boolean(document.querySelector('aside:hover')) && (isTablet || (isDesktop && collapsed)) });
+    wasPulse.current = mapScreen;
+  }, [mapScreen, isTablet, isDesktop, collapsed]);
 
   // ── Close mobile drawer on route change ───────────────────
   useEffect(() => {
@@ -397,7 +406,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const avatarUrl = profile?.avatar_url ?? profile?.profilePicture ?? profile?.profile_picture_url ?? null;
 
   // Sidebar is "narrow" on tablet OR desktop-collapsed
-  const showCollapsed = isTablet || (isDesktop && (collapsed || reinventedPulse));
+  const showCollapsed = isTablet || (isDesktop && (collapsed || mapScreen));
   // Sidebar structural width (affects content margin)
   const sidebarWidth = isMobile ? 0 : showCollapsed ? SIDEBAR_COLLAPSED : SIDEBAR_EXPANDED;
   // Visual width (may be wider on hover-expand overlay)
@@ -411,6 +420,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isSettingsRoute = pathname.startsWith('/app/profile/settings') || pathname.startsWith('/app/settings');
   const isMyPostsRoute = pathname.startsWith('/app/my-pulse');
   const isConnectionsRoute = pathname.startsWith('/app/connections');
+  // "To pay" (money loop, founder 2026-12-03): what the person owes, at the top of the menu, with the number owed.
+  const isToPayRoute = pathname === '/app/invoices' || pathname.startsWith('/app/invoice/');
+  const toPayCount = useToPayCount(Boolean(user?.id));
 
   // ── Memoized inline style objects (avoid new identity per render) ──
   const topBarStyle = useMemo(() => ({ left: sidebarWidth }), [sidebarWidth]);
@@ -499,8 +511,21 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       }
 
       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false });
-      // The new Pulse opens the list the post is in and says where it went.
-      notifyFeedPostCreated({ lists: pulseListOf(newPost) });
+      // The new Pulse opens the list the post is in, brings its pin into view and says where it went.
+      const createdWithCoords = newPost as typeof newPost & { effective_latitude?: number | null; effective_longitude?: number | null };
+      const postLat =
+        typeof createdWithCoords.effective_latitude === 'number'
+          ? createdWithCoords.effective_latitude
+          : typeof newPost.latitude === 'number'
+            ? newPost.latitude
+            : null;
+      const postLng =
+        typeof createdWithCoords.effective_longitude === 'number'
+          ? createdWithCoords.effective_longitude
+          : typeof newPost.longitude === 'number'
+            ? newPost.longitude
+            : null;
+      notifyFeedPostCreated({ lists: pulseListOf(newPost), postId: newPost.id, latitude: postLat, longitude: postLng });
       if (withoutLayers) toast.success('Posted. The stamp, poll and dots were left off: the new Pulse isn’t on for you right now.');
       else toast.success('Posted!');
       return true;
@@ -575,7 +600,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
         </form>
 
         {/* Search icon (mobile) */}
-        <button onClick={() => router.push('/app/discover')} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
+        {/* While the business map is on, /app/discover alone is the map: this search keeps opening today's search. */}
+        <button onClick={() => router.push(businessMapOn ? '/app/discover?scope=all' : '/app/discover')} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
           <Search className="w-[20px] h-[20px] text-app-muted" />
         </button>
 
@@ -615,7 +641,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             if (showCollapsed) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: true });
           }}
           onMouseLeave={() => sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: false })}
-          onFocus={() => { if (reinventedPulse && showCollapsed) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: true }); }}
+          onFocus={() => { if (mapScreen && showCollapsed) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: true }); }}
           onBlur={(e) => { if (hoverExpanded && !e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover')) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: false }); }}
         >
           {/* ── Brand ── */}
@@ -644,6 +670,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
           {/* ── Bottom Section ── */}
           <div className="border-t border-app flex-shrink-0">
+            <SidebarItem icon={NavIcons.toPay} label="To pay" active={isToPayRoute} onClick={() => router.push('/app/invoices')} showLabel={showLabels} count={toPayCount} countLabel="to pay" testId="sidebar-to-pay" />
             {showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={isIdentityRoute} onClick={() => router.push('/app/identity')} showLabel={showLabels} />}
 
             {/* Connections: in the menu, as in the apps' side menu (it left the Nearby page, founder decision 2026-10-20) */}
@@ -667,7 +694,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             </button>
 
             {/* Collapse toggle (desktop only, not during hover-expand) */}
-            {isDesktop && !hoverExpanded && !reinventedPulse && (
+            {isDesktop && !hoverExpanded && !mapScreen && (
               <button onClick={() => sidebarDispatch({ type: 'TOGGLE_COLLAPSED' })} className={`w-full flex items-center text-app-muted hover-bg-app transition text-xs border-t border-app ${showLabels ? 'gap-2 px-4 py-2.5' : 'justify-center py-2.5'}`} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
                 {collapsed ? (
                   <ChevronsRight className="w-4 h-4" />
@@ -700,6 +727,19 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
             {/* Bottom */}
             <div className="border-t border-app px-2 py-1">
+              <SidebarItem
+                icon={NavIcons.toPay}
+                label="To pay"
+                active={isToPayRoute}
+                onClick={() => {
+                  router.push('/app/invoices');
+                  sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
+                }}
+                showLabel
+                count={toPayCount}
+                countLabel="to pay"
+                testId="mobile-menu-to-pay"
+              />
               {showIdentityNavigation && (
                 <SidebarItem
                   icon={NavIcons.identity}
@@ -786,7 +826,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       {/* Launch cut #4 (Open Gigs): no "Hire Help" (open-post composer). */}
       {/* A page anyone can open (a person's profile) has nothing to create for someone signed out. */}
       {/* The new Pulse has its own + (Pulse, reinvented: it opens the Studio); today's Pulse keeps this one. */}
-      {(publicPage && !user) || reinventedPulse ? null : (
+      {(publicPage && !user) || mapScreen ? null : (
         <UnifiedFAB showHireHelp={launchFeatures.openGigs} onHireHelp={() => appDispatch({ type: 'SET_COMPOSER_OPEN', value: true })} hideOnPageFABRoutes />
       )}
       {!isMapWorkspace && <FloatingChatWidget />}
@@ -925,6 +965,9 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   const newMoments = useMomentBadge(!!momentsOn);
   // Pulse, reinvented (phase 1): every Moment is in Pulse while its switch is on, so the sidebar drops only Moments.
   const reinventedOn = useReinventedOn(!!momentsOn);
+  // The business map (founder, December 9): Discover is in the sidebar while `business_map` is on for the person, whatever
+  // the build key `business_directory` says. Off, the sidebar is today's.
+  const businessMapOn = useBusinessMapOn();
   const onCards = currentPath === '/app/mailbox/cards';
 
   // ── Prefetch on hover/focus of primary nav items ──────────
@@ -1006,6 +1049,7 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
           right under Mail (TABCARD 2d, founder 2026-11-13). */}
       {cardsOpen ? <SidebarItem icon={NavIcons.christmasMail} label={cardsOpen} active={onCards} onClick={() => go('/app/mailbox/cards')} showLabel={showLabels} testId="navDrawer.item.send-a-christmas-card" /> : null}
       <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat')} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />
+      {businessMapOn ? <SidebarItem icon={NavIcons.discover} label="Discover" active={currentPath === '/app/discover'} onClick={() => go('/app/discover')} onPrefetch={() => router.prefetch('/app/discover')} showLabel={showLabels} testId="sidebar-discover" /> : null}
       {/* Launch cut #5 (Public scheduling): the Scheduling entry is hidden. */}
       {webFeatureFlags.scheduling && launchFeatures.publicScheduling ? <SidebarItem icon={NavIcons.scheduling} label="Scheduling" active={startsWith('/app/scheduling')} onClick={() => go('/app/scheduling')} onPrefetch={prefetchScheduling} showLabel={showLabels} testId="sidebar-scheduling" /> : null}
       {/* Launch cut #1 (Beacon): Audience and My Beacon are hidden (My Beacon is also #2). */}
@@ -1044,6 +1088,13 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
     router.push(tab === 'overview' ? dashPath : `${dashPath}?tab=${tab}`);
     onNavigate();
   };
+  // The Home's own pages (record, owners, access codes, pets, calendar, polls): one row each, lit while open.
+  const pagePath = (page: string) => `/app/homes/${homeId}/${page}`;
+  const goPage = (page: string) => {
+    router.push(pagePath(page));
+    onNavigate();
+  };
+  const onPage = (page: string) => pathname === pagePath(page) || pathname.startsWith(`${pagePath(page)}/`);
 
   const isTabActive = (tab: string) => onDash && currentTab === tab;
 
@@ -1061,6 +1112,8 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
         accent="emerald"
         showLabel={showLabels}
       />}
+      {/* "Your home's record": anyone who can open the Home's dashboard or its verification screen (HomeRecordEntry). */}
+      {(shared || verification) && <SidebarItem icon={HomeIcons.record} label="Home Record" active={onPage('record')} onClick={() => goPage('record')} accent="emerald" showLabel={showLabels} />}
       {((shared && can('tasks.view')) || privateSetup) && <SidebarItem icon={HomeIcons.tasks} label="Tasks" active={isTabActive('tasks') || pathname === `/app/homes/${homeId}/tasks`} onClick={() => {
         if (privateSetup) { router.push(`/app/homes/${homeId}/tasks`); onNavigate(); }
         else goTab('tasks');
@@ -1069,6 +1122,7 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
       {/* Launch cut #7 (Household extras): Bills and Packages are hidden. */}
       {shared && can('finance.view') && launchFeatures.householdExtras ? <SidebarItem icon={HomeIcons.bills} label="Bills" active={isTabActive('bills')} onClick={() => goTab('bills')} accent="emerald" showLabel={showLabels} /> : null}
       {shared && can('members.view') && <SidebarItem icon={HomeIcons.members} label="Members" active={isTabActive('members')} onClick={() => goTab('members')} accent="emerald" showLabel={showLabels} />}
+      {shared && can('ownership.view') && <SidebarItem icon={HomeIcons.owners} label="Owners" active={onPage('owners')} onClick={() => goPage('owners')} accent="emerald" showLabel={showLabels} />}
       {/* Launch cut #10 (Mailbox): the home's mailbox is hidden. */}
       {shared && can('mailbox.view') && launchFeatures.mailbox ? (
         <SidebarItem
@@ -1103,6 +1157,14 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
       {shared && can('docs.view') && <SidebarItem icon={HomeIcons.documents} label="Documents" active={isTabActive('documents')} onClick={() => goTab('documents')} showLabel={showLabels} />}
       {shared && can('vendors.view') && <SidebarItem icon={HomeIcons.vendors} label="Vendors" active={isTabActive('vendors')} onClick={() => goTab('vendors')} showLabel={showLabels} />}
       {shared && can('sensitive.view') && <SidebarItem icon={HomeIcons.emergency} label="Emergency" active={isTabActive('emergency')} onClick={() => goTab('emergency')} showLabel={showLabels} />}
+      {shared && (can('access.view_wifi') || can('access.view_codes')) && <SidebarItem icon={HomeIcons.accessCodes} label="Access Codes" active={onPage('access')} onClick={() => goPage('access')} showLabel={showLabels} />}
+      {/* The dashboard's Share tab: the Home's guest passes. */}
+      {shared && can('members.manage') && <SidebarItem icon={HomeIcons.guestPasses} label="Guest Passes" active={isTabActive('share') || onPage('share')} onClick={() => goTab('share')} showLabel={showLabels} />}
+      {/* Launch cut #7 (Household extras): pets, the home calendar and polls are hidden; the calendar carries the
+          scheduling tools ("Who's free"), so it waits for #5 (Public scheduling) too. */}
+      {shared && can('home.view') && launchFeatures.householdExtras ? <SidebarItem icon={HomeIcons.pets} label="Pets" active={onPage('pets')} onClick={() => goPage('pets')} showLabel={showLabels} /> : null}
+      {shared && can('calendar.view') && launchFeatures.householdExtras && launchFeatures.publicScheduling ? <SidebarItem icon={HomeIcons.calendar} label="Calendar" active={onPage('calendar')} onClick={() => goPage('calendar')} showLabel={showLabels} /> : null}
+      {shared && can('home.view') && launchFeatures.householdExtras ? <SidebarItem icon={HomeIcons.polls} label="Polls" active={onPage('polls')} onClick={() => goPage('polls')} showLabel={showLabels} /> : null}
 
       {shared && <SidebarDivider showLabel={showLabels} />}
 
@@ -1137,11 +1199,14 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
   const { data: access } = useQuery(businessAccessQuery(businessId));
   const can = (permission: string) => access?.hasAccess === true && (access.isOwner || access.permissions.includes(permission));
 
-  const dashPath = `/app/businesses/${businessId}/dashboard`;
-  const onDash = pathname.startsWith(dashPath);
+  const onDash = isBusinessDashboard(pathname, businessId);
+  const businessFile = useFeatureFlag('business_file', { enabled: access?.hasAccess === true });
+  const moneyHub = useMoneyHub(businessId, access?.hasAccess === true);
+  // The dashboard's own tab bar draws the same list (components/business/workspaceTabs).
+  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: moneyHubOn(moneyHub.data) });
 
-  const goTab = (tab: string) => {
-    router.push(tab === 'overview' ? dashPath : `${dashPath}?tab=${tab}`);
+  const goTab = (tab: BusinessTabKey) => {
+    router.push(businessTabHref(businessId, tab));
     onNavigate();
   };
 
@@ -1149,30 +1214,27 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
     router.push(path);
     onNavigate();
   };
-  const isTabActive = (tab: string) => onDash && currentTab === tab;
+  // The inbox's conversations open on the business's chat pages, so the Inbox row stays lit there.
+  const isTabActive = (tab: BusinessTabKey) => (onDash && currentTab === tab)
+    || (tab === 'inbox' && pathname.startsWith(`/app/businesses/${businessId}/chat`));
+  const item = (tab: BusinessTab) => (
+    <SidebarItem key={tab.key} icon={tab.icon} label={tab.label} active={isTabActive(tab.key)} onClick={() => goTab(tab.key)} accent={tab.plain ? undefined : 'violet'} showLabel={showLabels} />
+  );
+  const people = tabs.filter((t) => t.group === 'people');
+  const admin = tabs.filter((t) => t.group === 'admin');
 
   return (
     <div className="space-y-0.5">
-      {access?.hasAccess && <SidebarItem icon={BusinessIcons.overview} label="Overview" active={isTabActive('overview')} onClick={() => goTab('overview')} accent="violet" showLabel={showLabels} />}
-      {access?.hasAccess && <SidebarItem icon={BusinessIcons.profile} label="Profile" active={isTabActive('profile')} onClick={() => goTab('profile')} accent="violet" showLabel={showLabels} />}
-      {access?.hasAccess && <SidebarItem icon={BusinessIcons.locations} label="Locations & Hours" active={isTabActive('locations')} onClick={() => goTab('locations')} accent="violet" showLabel={showLabels} />}
-      {access?.hasAccess && <SidebarItem icon={BusinessIcons.catalog} label="Catalog" active={isTabActive('catalog')} onClick={() => goTab('catalog')} accent="violet" showLabel={showLabels} />}
-      {access?.hasAccess && <SidebarItem icon={BusinessIcons.pages} label="Pages" active={isTabActive('pages')} onClick={() => goTab('pages')} accent="violet" showLabel={showLabels} />}
+      {tabs.filter((t) => t.group === 'work').map(item)}
       {/* Launch cut #4 (Open Gigs): business "Post Task" is hidden. */}
       {launchFeatures.openGigs && can('gigs.post') ? <SidebarItem icon={BusinessIcons.postTask} label="Post Task" active={pathname.startsWith('/app/gigs/new') || pathname.startsWith('/app/gigs-v2/new')} onClick={() => goPath(`/app/gigs/new?beneficiary=${businessId}`)} accent="violet" showLabel={showLabels} /> : null}
-      {/* The inbox answers only roles that may act for the business (gigs.manage or gigs.post, services/chatBusinessAccess). */}
-      {(can('gigs.manage') || can('gigs.post')) && <SidebarItem icon={BusinessIcons.chat} label="Business Chat" active={pathname.startsWith(`/app/businesses/${businessId}/chat`)} onClick={() => goPath(`/app/businesses/${businessId}/chat`)} accent="violet" showLabel={showLabels} />}
+
+      {people.length > 0 && <SidebarDivider showLabel={showLabels} />}
+      {people.map(item)}
 
       <SidebarDivider showLabel={showLabels} />
 
-      {can('team.view') && <SidebarItem icon={BusinessIcons.team} label="Team" active={isTabActive('team')} onClick={() => goTab('team')} accent="violet" showLabel={showLabels} />}
-      {can('reviews.view') && <SidebarItem icon={BusinessIcons.reviews} label="Reviews" active={isTabActive('reviews')} onClick={() => goTab('reviews')} accent="violet" showLabel={showLabels} />}
-      {can('insights.view') && <SidebarItem icon={BusinessIcons.insights} label="Insights" active={isTabActive('insights')} onClick={() => goTab('insights')} accent="violet" showLabel={showLabels} />}
-      {access?.isOwner && <SidebarItem icon={BusinessIcons.payments} label="Payments" active={isTabActive('payments')} onClick={() => goTab('payments')} accent="violet" showLabel={showLabels} />}
-
-      <SidebarDivider showLabel={showLabels} />
-
-      {can('profile.edit') && <SidebarItem icon={BusinessIcons.settings} label="Settings" active={isTabActive('settings')} onClick={() => goTab('settings')} showLabel={showLabels} />}
+      {admin.map(item)}
       <SidebarItem icon={BusinessIcons.back} label="Back to Pantopus" onClick={() => goPath('/app/place')} showLabel={showLabels} />
     </div>
   );

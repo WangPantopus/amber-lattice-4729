@@ -54,6 +54,13 @@ final class MapGlobe {
     /// Counts switches, so one asked for while another is under way takes over from it.
     @ObservationIgnored private var turn = 0
 
+    /// A map that opens far out is the globe from its first frame: no drawn map first, no fade. Before anything else.
+    func startOnGlobe() {
+        guard turn == 0 else { return }
+        wantsGlobe = true
+        showsGlobe = true
+    }
+
     /// Followed while the camera moves, so the globe comes in as the map zooms out, not after it stops.
     func follow(_ region: MKCoordinateRegion) {
         let widest = Self.widest(region.span)

@@ -1,0 +1,274 @@
+'use strict';
+
+/**
+ * "People you know" (Wave A, spec section 6B; business graph boards M3 and U1): the business's customer record
+ * ("BusinessCustomer", written only by record_business_contact) as the business sees it, and as the person sees which
+ * businesses keep one of them.
+ *
+ * Money invariant 8: the business sees a first name (by the person's Local Profile when they have one), how they first
+ * came, what they bought and Pantopus vs its own; never a last name, address, distance, phone or email. Someone who
+ * hid themselves, or a block either way, leaves the list and their history. Hiding keeps a private note that the two
+ * have met (first_basis stays), so the business is never charged a newcomer's fee if they come back (decision S5).
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const shared = require('./shared');
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FEATURE_WORDS = { invoice: 'an invoice', plan: 'a plan', booking: 'a booking', task: 'a task', package: 'a package',
+  marketplace: 'a marketplace order', quote: 'a quote', mail_coupon: 'a mail coupon' };
+
+// How a customer first came to the business, in words (board M3), keyed by BusinessCustomer.first_way_in.
+const WAY_WORDS = {
+  map_list: 'the map', plans_you_like: 'Plans you like', today: 'Today', new_here: 'New here', friend: 'a friend',
+  assistant: 'the assistant', own_invite: 'your invite', own_link: 'your link', follower: 'a follower', come_back: 'came back',
+  business_page: 'your page', invoice: 'your invoice', pay_link: 'your pay link', counter_qr: 'your counter',
+  booking_link: 'your booking link', directory: 'the directory', package_link: 'your package link',
+};
+
+function monthOf(at) {
+  return at ? String(at).slice(0, 7) : null;
+}
+
+function monthStart(now = new Date()) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+}
+
+/** The business's blocks either way (a person blocked, or who blocked it, is never listed). */
+async function blockedWith(businessId) {
+  const { blockedUserIds } = require('../blockService');
+  return blockedUserIds(businessId);
+}
+
+// An invoice-rail sale's words by how it was paid (BusinessInvoice.way_in): the customer record keeps 'invoice' for all.
+const INVOICE_WAY_WORDS = { invoice: 'an invoice', pay_link: 'a payment link', counter_qr: 'a counter payment' };
+
+/** For customers whose last dealing was on the invoice rail: user id → how their latest paid one was paid, in words. */
+async function lastInvoiceWords(businessId, rows) {
+  const ids = rows.filter((c) => c.last_feature === 'invoice').map((c) => c.user_id);
+  if (!ids.length) return new Map();
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('recipient_user_id, way_in, pay_link_token, paid_at')
+    .eq('business_user_id', businessId).eq('status', 'paid').in('recipient_user_id', ids)
+    .order('paid_at', { ascending: false }).limit(1000);
+  if (error) return new Map();
+  const out = new Map();
+  for (const inv of data || []) {
+    if (out.has(inv.recipient_user_id)) continue;
+    const way = inv.way_in || (inv.pay_link_token ? 'pay_link' : 'invoice');
+    out.set(inv.recipient_user_id, INVOICE_WAY_WORDS[way] || INVOICE_WAY_WORDS.invoice);
+  }
+  return out;
+}
+
+function rowView(c, names, lastWords = null) {
+  return {
+    user_id: c.user_id,
+    first_name: names.get(String(c.user_id))?.first || 'Customer',
+    first_met: monthOf(c.first_met_at),
+    first_feature: c.first_feature,
+    way_in: c.first_way_in || null,
+    way_text: WAY_WORDS[c.first_way_in] || null,
+    brought_by: c.first_basis === 'pantopus' ? 'pantopus' : 'own',
+    paid_count: c.paid_count || 0,
+    paid_cents: Number(c.paid_cents || 0),
+    paid_text: shared.money(Number(c.paid_cents || 0)),
+    last_activity: c.last_activity_at ? String(c.last_activity_at).slice(0, 10) : null,
+    last_feature: c.last_feature,
+    last_text: `${c.paid_count > 1 ? 'last ' : ''}${lastWords?.get(c.user_id) || FEATURE_WORDS[c.last_feature] || 'a sale'}, ${c.last_activity_at
+      ? new Date(c.last_activity_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : ''}`.trim(),
+    can_invoice: true,
+  };
+}
+
+/**
+ * A page of the business's customers, most recent first. filter: all | pantopus | own | repeat | new (met this month).
+ * q matches the first name shown. `cursor` is the last row's "<last_activity_at>|<user_id>".
+ */
+async function listCustomers(businessId, { q = '', filter = 'all', cursor = null, limit = 50 } = {}) {
+  const page = Math.min(100, Math.max(1, Number(limit) || 50));
+  const blocked = await blockedWith(businessId);
+  const query = String(q || '').trim().toLowerCase().slice(0, 40);
+  const base = () => {
+    let x = supabaseAdmin.from('BusinessCustomer').select('*').eq('business_user_id', businessId).is('hidden_at', null);
+    if (filter === 'pantopus') x = x.eq('first_basis', 'pantopus');
+    if (filter === 'own') x = x.eq('first_basis', 'own');
+    if (filter === 'repeat') x = x.gte('paid_count', 2);
+    if (filter === 'new') x = x.gte('first_met_at', monthStart());
+    return x;
+  };
+  let after = null;
+  if (cursor) {
+    const [at, id] = String(cursor).split('|');
+    if (!Number.isNaN(Date.parse(at)) && UUID.test(id || '')) after = { at: new Date(at).toISOString(), id };
+  }
+  // Read in chunks until a page of visible rows is filled (blocked people and a name search drop rows).
+  const out = [];
+  let scanFrom = after;
+  let exhausted = false;
+  for (let round = 0; round < 10 && out.length < page && !exhausted; round++) {
+    let x = base().order('last_activity_at', { ascending: false }).order('user_id', { ascending: false }).limit(200);
+    if (scanFrom) x = x.or(`last_activity_at.lt.${scanFrom.at},and(last_activity_at.eq.${scanFrom.at},user_id.lt.${scanFrom.id})`);
+    const { data, error } = await x;
+    if (error) throw new Error(`Failed to read customers: ${error.message}`);
+    const rows = data || [];
+    if (rows.length < 200) exhausted = true;
+    if (!rows.length) break;
+    scanFrom = { at: new Date(rows[rows.length - 1].last_activity_at).toISOString(), id: rows[rows.length - 1].user_id };
+    const visible = rows.filter((r) => !blocked.has(String(r.user_id)));
+    const [names, lastWords] = await Promise.all([shared.personNames(visible.map((r) => r.user_id)), lastInvoiceWords(businessId, visible)]);
+    for (const r of visible) {
+      if (query && !(names.get(String(r.user_id))?.first || '').toLowerCase().startsWith(query)) continue;
+      out.push(rowView(r, names, lastWords));
+      if (out.length >= page) {
+        scanFrom = { at: new Date(r.last_activity_at).toISOString(), id: r.user_id };
+        exhausted = false;
+        break;
+      }
+    }
+  }
+  const counts = await customerCounts(businessId, blocked);
+  return {
+    customers: out,
+    next_cursor: out.length >= page && scanFrom ? `${scanFrom.at}|${scanFrom.id}` : null,
+    counts,
+  };
+}
+
+/** The chips' numbers: everyone, new this month, from Pantopus, yours, repeat (blocked and hidden people left out). */
+async function customerCounts(businessId, blocked) {
+  // Every customer, however many (read in ranges: the database's API answers at most 1,000 rows at a time).
+  let data;
+  try {
+    data = await shared.readAllRows((from, to) => supabaseAdmin.from('BusinessCustomer')
+      .select('user_id, first_basis, paid_count, first_met_at', { count: 'exact' })
+      .eq('business_user_id', businessId).is('hidden_at', null).order('user_id').range(from, to));
+  } catch (err) {
+    throw new Error(`Failed to count customers: ${err.message}`);
+  }
+  const rows = data.filter((r) => !blocked.has(String(r.user_id)));
+  const since = monthStart();
+  return {
+    all: rows.length,
+    new: rows.filter((r) => r.first_met_at >= since).length,
+    pantopus: rows.filter((r) => r.first_basis === 'pantopus').length,
+    own: rows.filter((r) => r.first_basis === 'own').length,
+    repeat: rows.filter((r) => (r.paid_count || 0) >= 2).length,
+  };
+}
+
+/**
+ * One customer's dealings with this business, newest first: its invoices, pay-links and counter payments (paid or
+ * open), bookings, packages, plan spots and checks, and refunds. Nothing when they hid themselves or a block stands
+ * either way (an open payment stays reachable by its own id in the business's ledger).
+ */
+async function history(businessId, userId) {
+  if (!UUID.test(String(userId || ''))) return null;
+  const { data: record, error } = await supabaseAdmin.from('BusinessCustomer').select('*')
+    .eq('business_user_id', businessId).eq('user_id', userId).maybeSingle();
+  if (error) throw new Error(`Failed to read the customer: ${error.message}`);
+  if (!record || record.hidden_at) return null;
+  if ((await blockedWith(businessId)).has(String(userId))) return null;
+
+  const [{ data: toIt }, { data: forIt }, { data: invoices }, { data: bookings }] = await Promise.all([
+    supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, tip_cents, payment_status, sold_type, payment_type, captured_at, metadata, booking_id')
+      .eq('payer_id', userId).eq('payee_id', businessId).not('captured_at', 'is', null).is('gig_id', null).limit(200),
+    supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, tip_cents, payment_status, sold_type, payment_type, captured_at, metadata, booking_id')
+      .eq('payer_id', userId).eq('metadata->>business_user_id', businessId).not('captured_at', 'is', null).limit(200),
+    supabaseAdmin.from('BusinessInvoice').select('id, status, total_cents, way_in, created_at, memo, payment_id, plan_post_id')
+      .eq('business_user_id', businessId).eq('recipient_user_id', userId).in('status', ['sent', 'viewed', 'overdue']).is('plan_post_id', null)
+      // A counter payment the customer started and left is nothing the business asked for: never an open item.
+      .or('way_in.is.null,way_in.neq.counter_qr')
+      // Nor is a quote's deposit, until it is paid.
+      .or('quote_part.is.null,quote_part.neq.deposit').limit(100),
+    supabaseAdmin.from('Booking').select('id, start_at, status, payment_id, created_at').eq('owner_type', 'business')
+      .eq('owner_id', businessId).eq('invitee_user_id', userId).order('start_at', { ascending: false }).limit(100),
+  ]);
+  const payments = new Map([...(toIt || []), ...(forIt || [])].map((p) => [p.id, p]));
+  const items = [];
+  const kindWords = { invoice: 'Invoice', pay_link: 'Pay-link', booking: 'Booking', package: 'Package', plan_spot: 'Plan spot',
+    plan_bill: 'Plan check', plan_tip: 'Tip' };
+  for (const p of payments.values()) {
+    const kind = p.metadata?.way_in === 'counter_qr' ? 'counter_qr'
+      : p.sold_type || (p.payment_type === 'booking_payment' ? 'booking' : p.payment_type === 'package_payment' ? 'package' : 'invoice');
+    items.push({
+      at: p.captured_at, kind, what: kind === 'counter_qr' ? 'At the counter' : (kindWords[kind] || 'Sale'),
+      amount_cents: p.amount_total, amount_text: shared.money(p.amount_total), tip_cents: p.tip_cents || 0,
+      refunded_cents: p.refunded_amount || 0, status: p.payment_status === 'refunded_full' ? 'refunded' : 'paid',
+      payment_id: p.id, invoice_id: p.metadata?.type === 'invoice_payment' ? p.metadata.invoice_id : null,
+    });
+  }
+  for (const inv of invoices || []) {
+    items.push({ at: inv.created_at, kind: inv.way_in || 'invoice', what: inv.way_in === 'pay_link' ? 'Pay-link' : 'Invoice',
+      amount_cents: inv.total_cents, amount_text: shared.money(inv.total_cents), status: 'open', invoice_id: inv.id, payment_id: null });
+  }
+  for (const b of bookings || []) {
+    if (b.payment_id && payments.has(b.payment_id)) continue;
+    items.push({ at: b.start_at || b.created_at, kind: 'booking', what: 'Booking', amount_cents: 0, amount_text: b.payment_id ? null : 'Free',
+      status: b.status, booking_id: b.id, payment_id: b.payment_id || null });
+  }
+  items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const names = await shared.personNames([userId]);
+  return { customer: rowView(record, names, await lastInvoiceWords(businessId, [record])), history: items };
+}
+
+// ── The person's side (U1) ───────────────────────────────────
+
+/** Whether a person sees "Businesses that know me": the switch on for them, or for any business that knows them. */
+async function myBusinessesOn(userId, businessIds) {
+  const { getFlag, _flagAllowsUser } = require('../featureFlagService');
+  const flag = await getFlag('business_statement');
+  if (!flag) return false;
+  if (flag.enabled_globally) return true;
+  const beta = new Set((flag.beta_user_ids || []).map(String));
+  if (beta.has(String(userId)) || businessIds.some((id) => beta.has(String(id)))) return true;
+  const { data: user } = await supabaseAdmin.from('User').select('id, role').eq('id', userId).maybeSingle();
+  return _flagAllowsUser(flag, user);
+}
+
+/** Every business that keeps a record of this person, hidden ones included (marked). */
+async function myBusinesses(userId) {
+  const { data, error } = await supabaseAdmin.from('BusinessCustomer')
+    .select('business_user_id, first_met_at, paid_count, hidden_at, business:business_user_id(id, name, username, profile_picture_url)')
+    .eq('user_id', userId).order('last_activity_at', { ascending: false }).limit(500);
+  if (error) throw new Error(`Failed to read your businesses: ${error.message}`);
+  const rows = data || [];
+  if (!(await myBusinessesOn(userId, rows.map((r) => r.business_user_id)))) return null;
+  const me = (await shared.personNames([userId])).get(String(userId));
+  return {
+    businesses: rows.map((r) => ({
+      business_user_id: r.business_user_id,
+      business_name: r.business?.name || r.business?.username || 'A business',
+      username: r.business?.username || null,
+      logo_url: r.business?.profile_picture_url || null,
+      first_met: monthOf(r.first_met_at),
+      paid_count: r.paid_count || 0,
+      hidden_at: r.hidden_at,
+      knows_you_as: me?.first || null,
+    })),
+    note: 'These businesses keep a record of you because you paid, booked or joined something with them. They see your first name and what you bought. Never your address, phone or email.',
+  };
+}
+
+const HIDE_TEXT = "You're removed from {name}'s customer list. Pantopus keeps a private note that you've met so the business isn't charged a newcomer fee if you return.";
+
+/** "Hide me from this business": idempotent. Answers the row's hidden_at, or null when no such record exists. */
+async function hideMe(userId, businessUserId) {
+  if (!UUID.test(String(businessUserId || ''))) return null;
+  const { data: row, error } = await supabaseAdmin.from('BusinessCustomer').select('hidden_at, business:business_user_id(name, username)')
+    .eq('user_id', userId).eq('business_user_id', businessUserId).maybeSingle();
+  if (error) throw new Error(`Failed to read the record: ${error.message}`);
+  if (!row) return null;
+  let hiddenAt = row.hidden_at;
+  if (!hiddenAt) {
+    const { data: updated, error: updateError } = await supabaseAdmin.from('BusinessCustomer')
+      .update({ hidden_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq('user_id', userId).eq('business_user_id', businessUserId).is('hidden_at', null).select('hidden_at').maybeSingle();
+    if (updateError) throw new Error(`Failed to hide you: ${updateError.message}`);
+    hiddenAt = updated?.hidden_at || (await supabaseAdmin.from('BusinessCustomer').select('hidden_at')
+      .eq('user_id', userId).eq('business_user_id', businessUserId).maybeSingle()).data?.hidden_at;
+  }
+  const name = row.business?.name || row.business?.username || 'this business';
+  return { hidden_at: hiddenAt, text: HIDE_TEXT.replace('{name}', name) };
+}
+
+module.exports = { listCustomers, customerCounts, history, myBusinesses, hideMe, rowView };

@@ -433,7 +433,8 @@ struct EventTypeEditorView: View {
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.Color.appTextStrong)
                         EventTypeSegmented(
-                            options: ["USD", "EUR"],
+                            // US dollars only: the server takes no other currency.
+                            options: ["USD"],
                             selection: $viewModel.currency,
                             label: { $0 },
                             accessibilityID: "scheduling.eventType.currency"

@@ -77,6 +77,10 @@ export type { PenNameMe, OwnPenName, PenNameCard as PenNameCardData, PenNameChec
 export * as posts from './endpoints/posts';                 // Scoped feeds & posts
 export * as plans from './endpoints/plans';
 export * as businesses from './endpoints/businesses';       // Business profiles
+export * as businessMoney from './endpoints/businessMoney'; // Invoices, pay-links, counter QR, refunds, statement, customers (Wave A)
+export * as money from './endpoints/money'; // The request card in a chat, "To pay", money between two people (money loop)
+export * as businessQuotes from './endpoints/businessQuotes'; // A business's quotes in chat (Wave C)
+export * as businessReviews from './endpoints/businessReviews'; // Reviews of a business by people who paid it (Wave C)
 export * as businessIam from './endpoints/businessIam';     // Business IAM
 export * as wallet from './endpoints/wallet';               // Wallet/balance
 export * as relationships from './endpoints/relationships'; // Trust graph (connections)
@@ -87,6 +91,14 @@ export * as hub from './endpoints/hub';                     // Hub (Mission Cont
 export * as location from './endpoints/location';           // Viewing Location
 export * as listings from './endpoints/listings';           // Marketplace Listings
 export * as savedPlaces from './endpoints/savedPlaces';    // Saved Places
+export * as aroundYou from './endpoints/aroundYou';        // Around you Magazine, Story Reader, topic mutes
+export type {
+  StoryTopicId, MagazineTopicId, StoryGeoTier, StoryRightsTier, StoryBriefStatus, StorySourceAccess, StoryHero,
+  StoryMediaVideo, StoryActionItem, StoryReaction, StoryCard, MagazineTopic, MagazineAlert, MagazineUpcoming,
+  AroundYouMagazine, StoryBrief, StoryTimelineEntry, StorySource, StoryDetail, AroundYouPreferences,
+  SourceFeedbackReason, LocalBrief, PublicStoryComment, PublicNewsStory, PublicNewsHub, PublicNewsSitemap,
+  PublicNewsSitemapStory, PublicNewsSitemapHub, StoryThumbnail,
+} from './endpoints/aroundYou';
 export type {
   AreaToday, TodayArea, AroundYou, AroundYouSection, AroundYouItem, AroundYouList, AroundYouListPage, AroundYouListQuery,
 } from './endpoints/savedPlaces';
@@ -128,6 +140,7 @@ export * as linkPreview from './endpoints/linkPreview';            // Link previ
 export * as supportTrains from './endpoints/supportTrains';        // Support Train (activities)
 export * as scheduling from './endpoints/scheduling';              // Calendarly scheduling (host)
 export * as publicBooking from './endpoints/publicBooking';        // Calendarly public booking flow
+export * as serviceBooking from './endpoints/serviceBooking';      // "Book online" on a business's service (Wave C)
 export type { BookingListParams } from './endpoints/scheduling';
 
 // Also export individual endpoint functions for convenience
@@ -209,7 +222,7 @@ export type { PriceBenchmark, RebookableGig } from './endpoints/gigs';
 export type { Listing, ListingLayer, ListingType, ListingCategory, ListingCondition, ListingStatus, ListingCreator, MarketplaceBrowseParams, MarketplaceBrowseResponse, MarketplaceDiscoverResponse, MarketplaceAutocompleteResponse, ListingCategoryCluster, ListingOffer, ListingOfferStatus, ReputationScore, PriceSuggestion, TransactionReview } from './endpoints/listings';
 
 // Types from businesses
-export type { BusinessUser, BusinessProfile, BusinessLocation, BusinessDiscoverItem, MapBusinessMarker, BusinessInsights, DiscoverySearchResult, DiscoverySearchResponse, CatalogCategory, CatalogItem, CatalogPreviewItem, DiscoverySort, EndorsementInfo, OnboardingChecklistItem, OnboardingStatus, VerificationEvidence, VerificationStatus, FoundingOfferStatus, FoundingSlotClaim, BusinessDashboardResponse, BusinessInvoice, InvoiceLineItem, InvoiceRecipient, BusinessPage, BusinessMembership, BusinessReview, BusinessHours, BusinessSpecialHours } from './endpoints/businesses';
+export type { BusinessUser, BusinessProfile, BusinessLocation, BusinessDiscoverItem, MapBusinessMarker, BusinessInsights, DiscoverySearchResult, DiscoverySearchResponse, CatalogCategory, CatalogItem, CatalogPreviewItem, DiscoverySort, EndorsementInfo, OnboardingChecklistItem, OnboardingStatus, VerificationEvidence, VerificationStatus, FoundingOfferStatus, FoundingSlotClaim, BusinessDashboardResponse, BusinessInvoice, InvoiceLineItem, InvoiceRecipient, BusinessPage, BusinessMembership, BusinessReview, BusinessHours, BusinessSpecialHours, MapBusinessesResponse, BusinessMapGroup, MapListing, MapListingCell, ListingOfficialLine, BusinessListing, SearchListing, ListingReportKind, BusinessMapSearchResponse } from './endpoints/businesses';
 
 // Types from homeOwnership
 export type {

@@ -258,6 +258,11 @@ object BusinessPermission {
     const val MAIL_VIEW = "mail.view"
     const val INSIGHTS_VIEW = "insights.view"
     const val SENSITIVE_VIEW = "sensitive.view"
+    const val FINANCE_VIEW = "finance.view"
+    const val FINANCE_MANAGE = "finance.manage"
+    const val PULSE_REPLY = "pulse.reply"
+    const val MOMENTS_POST = "moments.post"
+    const val INBOX_REPLY = "inbox.reply"
 }
 
 /**
@@ -270,6 +275,8 @@ data class BusinessDetailResponse(
     val profile: BusinessProfileDetailDto? = null,
     val locations: List<BusinessLocationDto> = emptyList(),
     val access: BusinessAccessDto? = null,
+    /** Whether the viewer can ask it for a quote (Wave C); absent for its own team. */
+    @Json(name = "can_ask_quote") val canAskQuote: Boolean? = null,
 )
 
 /**
@@ -305,6 +312,22 @@ data class BusinessCatalogItemDto(
     val currency: String? = null,
     @Json(name = "image_url") val imageUrl: String? = null,
     @Json(name = "is_featured") val isFeatured: Boolean? = null,
+    /** Customers can ask for a quote on it (Wave C). */
+    @Json(name = "can_ask_quote") val canAskQuote: Boolean? = null,
+    /** Its times can be booked online; null: they can't (Wave C). */
+    @Json(name = "book_url") val bookUrl: String? = null,
+    val booking: BusinessCatalogBookingDto? = null,
+)
+
+/** Where a service's times are, and what booking one costs then. */
+@JsonClass(generateAdapter = true)
+data class BusinessCatalogBookingDto(
+    @Json(name = "page_slug") val pageSlug: String? = null,
+    @Json(name = "event_type_slug") val eventTypeSlug: String? = null,
+    /** What is paid when booking; null or 0: nothing. */
+    @Json(name = "pay_now_cents") val payNowCents: Int? = null,
+    /** "$60.00 deposit now, $160.00 after". */
+    @Json(name = "pay_text") val payText: String? = null,
 )
 
 /**
@@ -328,6 +351,13 @@ data class BusinessPublicResponse(
     val hours: List<BusinessHoursDto> = emptyList(),
     val catalog: List<BusinessCatalogItemDto> = emptyList(),
     val business: BusinessUserDto? = null,
+    /**
+     * The official licence, bond and insurance lines (P1), present only while `business_claim` is on for the viewer
+     * and a public record is linked to the business by a proof. Absent otherwise: today's answer reads unchanged.
+     */
+    @Json(name = "trust_lines") val trustLines: List<BusinessTrustLineDto>? = null,
+    @Json(name = "trust_source") val trustSource: String? = null,
+    @Json(name = "trust_checked_on") val trustCheckedOn: String? = null,
 )
 
 // ---------------------------------------------------------------------------
@@ -429,6 +459,8 @@ data class BusinessOwnerReviewDto(
     @Json(name = "reviewer_name") val reviewerName: String? = null,
     @Json(name = "reviewer_avatar") val reviewerAvatar: String? = null,
     @Json(name = "gig_title") val gigTitle: String? = null,
+    /** This person paid the business through Pantopus before writing (Wave C). */
+    @Json(name = "paid_customer") val paidCustomer: Boolean? = null,
 )
 
 /** `GET /api/businesses/:businessId/reviews` response (subset). */
@@ -530,6 +562,8 @@ data class CreateBusinessFullRequest(
     @Json(name = "business_type") val businessType: String? = null,
     val categories: List<String>? = null,
     val description: String? = null,
+    @Json(name = "public_phone") val publicPhone: String? = null,
+    val website: String? = null,
     val location: CreateBusinessLocationPayload? = null,
     val hours: List<CreateBusinessHoursPayload>? = null,
 )
@@ -561,6 +595,8 @@ data class UpdateBusinessRequest(
     val tagline: String? = null,
     val description: String? = null,
     val categories: List<String>? = null,
+    /** One of the server's `ENTITY_TYPES` keys. */
+    @Json(name = "business_type") val businessType: String? = null,
     @Json(name = "public_email") val publicEmail: String? = null,
     @Json(name = "public_phone") val publicPhone: String? = null,
     val website: String? = null,
@@ -568,6 +604,23 @@ data class UpdateBusinessRequest(
     /** Untyped so non-string attribute values round-trip unchanged. */
     val attributes: JsonValue? = null,
     @Json(name = "is_published") val isPublished: Boolean? = null,
+    /** `{ city, state, zipcode }` for a business that goes to its customers. */
+    @Json(name = "service_area") val serviceArea: JsonValue? = null,
+)
+
+/** Body for `POST /api/businesses/:businessId/locations` (`createLocationSchema`). */
+@JsonClass(generateAdapter = true)
+data class CreateBusinessLocationRequest(
+    val address: String,
+    val city: String,
+    val state: String? = null,
+    val zipcode: String? = null,
+    val country: String = "US",
+    val label: String? = null,
+    @Json(name = "is_primary") val isPrimary: Boolean = true,
+    /** The listing's own point, when it has one: the route stores it as given instead of geocoding the address. */
+    val latitude: Double? = null,
+    val longitude: Double? = null,
 )
 
 /** Generic `{ message }` envelope from publish / update success paths. */

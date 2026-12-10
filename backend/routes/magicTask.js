@@ -773,15 +773,20 @@ router.post('/:gigId/undo', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Cannot undo a task that has already been accepted' });
     }
 
-    // Delete the gig
-    const { error: deleteError } = await supabaseAdmin
+    // Delete the gig, only while it is still open: a task accepted since the read above stays.
+    const { data: deleted, error: deleteError } = await supabaseAdmin
       .from('Gig')
       .delete()
-      .eq('id', gigId);
+      .eq('id', gigId)
+      .eq('status', 'open')
+      .select('id');
 
     if (deleteError) {
       logger.error('Undo delete error', { error: deleteError.message, gigId, userId });
       return res.status(500).json({ error: 'Failed to undo task' });
+    }
+    if (!Array.isArray(deleted) || deleted.length === 0) {
+      return res.status(400).json({ error: 'Cannot undo a task that has already been accepted' });
     }
 
     logger.info('Magic task undone', { gigId, userId });

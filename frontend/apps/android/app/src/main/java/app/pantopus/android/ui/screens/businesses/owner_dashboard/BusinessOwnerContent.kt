@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.businesses.owner_dashboard
 
 import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
+import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileContent
 import app.pantopus.android.ui.theme.PantopusIcon
 
@@ -50,6 +51,8 @@ data class OwnerReviewItem(
     val body: String,
     /** The owner's reply, if sent. `null` → show the reply composer. */
     val reply: String? = null,
+    /** They paid the business through Pantopus before writing (Wave C). */
+    val paidCustomer: Boolean = false,
 )
 
 /**
@@ -94,6 +97,8 @@ data class BusinessOwnerContent(
      * default allows nothing.
      */
     val access: BusinessAccessDto = BusinessAccessDto(),
+    /** `GET /:businessId/money` (Wave A): the "Money" row shows when it says `can_view`; null until it answers. */
+    val money: BusinessMoneyHubDto? = null,
 ) {
     fun allows(permission: String): Boolean = access.allows(permission)
 

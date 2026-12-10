@@ -29,6 +29,8 @@ public enum InboxRoute: Hashable {
     case post(postId: String)
     /// One of your own posts, edited from its page.
     case editPost(postId: String)
+    /// An invoice or a request, opened from its card in a conversation: the pay screen.
+    case invoice(invoiceId: String)
 }
 
 /// Routing payload for a conversation push — captures the mode the

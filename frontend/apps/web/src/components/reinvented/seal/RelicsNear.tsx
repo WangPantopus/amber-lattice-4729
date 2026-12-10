@@ -90,10 +90,21 @@ function Opened({ moment, onClose }: { moment: Moment; onClose(): void }) {
   );
 }
 
-export default function RelicsNear({ account, point, offer }: { account: string; point: { latitude: number; longitude: number } | null; offer: boolean }) {
+export default function RelicsNear({
+  account,
+  point,
+  ownRead = true,
+  offer,
+}: {
+  account: string;
+  point: { latitude: number; longitude: number } | null;
+  /** False where the page has already made the quiet read of an allowed position (`useHere`). */
+  ownRead?: boolean;
+  offer: boolean;
+}) {
   const reread = useRereadSwitch();
   const client = useQueryClient();
-  const { here: first, finding, find } = useHere(point);
+  const { here: first, finding, find } = useHere(point, ownRead);
   // Where the reader said they are now ("I'm there now"). The first position is read once, so without it a reader who
   // walked up to a relic was never offered "Open it".
   const [now, setNow] = useState<Here | null>(null);

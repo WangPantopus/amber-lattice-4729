@@ -35,7 +35,7 @@ const URGENT = pulse(
       detail: 'AQI 112 right now. Limit time outdoors this afternoon — it should clear by evening.',
       icon: 'wind',
       color: 'amber',
-      actions: [{ type: 'view', label: 'See air quality', route: '/app/place/today' }],
+      actions: [{ type: 'view', label: 'See air quality', route: '/app/today' }],
     },
     {
       signal_type: 'weather',
@@ -44,7 +44,7 @@ const URGENT = pulse(
       detail: 'Southwest gusts up to 45 mph. Secure loose outdoor objects on your property.',
       icon: 'triangle-alert',
       color: 'amber',
-      actions: [{ type: 'view', label: 'See alert details', route: '/app/place/today' }],
+      actions: [{ type: 'view', label: 'See alert details', route: '/app/today' }],
     },
     {
       signal_type: 'seasonal_suggestion',

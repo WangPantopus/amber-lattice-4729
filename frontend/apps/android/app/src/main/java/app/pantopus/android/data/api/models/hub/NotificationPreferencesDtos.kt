@@ -64,6 +64,8 @@ data class NotificationPreferencesDto(
     @Json(name = "suggestions_muted") val suggestionsMuted: Map<String, Any?>? = null,
     /** The push about a connection's new Moment (Moments contract v3): default on; an older server leaves it out. */
     @Json(name = "moments_enabled") val momentsEnabled: Boolean? = null,
+    /** "How was your visit?", a day after paying or visiting a business (Wave C); null from a server without it. */
+    @Json(name = "review_reminders_enabled") val reviewRemindersEnabled: Boolean? = null,
 )
 
 /**
@@ -92,6 +94,9 @@ data class NotificationPreferences(
     val suggestionsMuted: Map<String, String>? = null,
     /** "Moments from your connections"; null on a server without it, which then has no such switch. */
     val momentsEnabled: Boolean? = null,
+    val reviewRemindersEnabled: Boolean? = null,
+    /** What Today's brief watches for (the once-only question on At home); an empty answer is "Not now". */
+    val briefInterests: BriefInterests? = null,
 ) {
     /** Mirrors RN (`notification-preferences.tsx:205`). */
     val quietHoursEnabled: Boolean get() = quietHoursStartLocal != null
@@ -131,6 +136,7 @@ data class NotificationPreferences(
                 suggestionsMuted =
                     dto.suggestionsMuted?.entries?.mapNotNull { (kind, end) -> (end as? String)?.let { kind to it } }?.toMap(),
                 momentsEnabled = dto.momentsEnabled,
+                reviewRemindersEnabled = dto.reviewRemindersEnabled,
             )
 
         /** `2026-11-19T16:00:00.000Z` or with an offset; null when it isn't a time. */
@@ -170,6 +176,9 @@ data class NotificationPreferencesPatch(
     val clearSuggestionMutes: Boolean? = null,
     /** "Moments from your connections" on or off (sent only to a server that showed the switch). */
     val momentsEnabled: Boolean? = null,
+    val reviewRemindersEnabled: Boolean? = null,
+    /** What Today's brief watches for (the once-only question on At home); an empty answer is "Not now". */
+    val briefInterests: BriefInterests? = null,
 ) {
     /** Last write wins per key; untouched keys survive the merge. */
     @Suppress("CyclomaticComplexMethod")
@@ -193,10 +202,39 @@ data class NotificationPreferencesPatch(
             suggestionsEnabled = newer.suggestionsEnabled ?: suggestionsEnabled,
             clearSuggestionMutes = newer.clearSuggestionMutes ?: clearSuggestionMutes,
             momentsEnabled = newer.momentsEnabled ?: momentsEnabled,
+            reviewRemindersEnabled = newer.reviewRemindersEnabled ?: reviewRemindersEnabled,
+            briefInterests = newer.briefInterests ?: briefInterests,
         )
 
     /** Nothing to send — Joi's `.min(1)` would 400 on an empty body. */
     val isEmpty: Boolean get() = this == NotificationPreferencesPatch()
+}
+
+/**
+ * `brief_interests`: [kids] (`under_5`, `school_age`, `teens`), [roads] by name, and the three topics. Only the keys set
+ * are sent, so `BriefInterests()` sends `{}`, "Not now": the question is answered and not asked again.
+ */
+data class BriefInterests(
+    val kids: List<String>? = null,
+    val roads: List<String>? = null,
+    val outdoors: Boolean? = null,
+    val pets: Boolean? = null,
+    val government: Boolean? = null,
+) {
+    companion object {
+        /** The answer for the chips chosen ([chosen] holds the question's choice ids). */
+        fun of(chosen: Set<String>): BriefInterests =
+            BriefInterests(
+                kids = chosen.filter { it.startsWith(KIDS) }.map { it.removePrefix(KIDS) },
+                roads = chosen.filter { it.startsWith(ROADS) }.map { it.removePrefix(ROADS) },
+                outdoors = "outdoors" in chosen,
+                pets = "pets" in chosen,
+                government = "government" in chosen,
+            )
+
+        private const val KIDS = "kids:"
+        private const val ROADS = "roads:"
+    }
 }
 
 /** Both `null` clears quiet hours; both set writes the window. */
@@ -243,7 +281,31 @@ class NotificationPreferencesPatchJsonAdapter {
         value.suggestionsEnabled?.let { writer.name("suggestions_enabled").value(it) }
         if (value.clearSuggestionMutes == true) writer.name("suggestions_muted").beginObject().endObject()
         value.momentsEnabled?.let { writer.name("moments_enabled").value(it) }
+        value.reviewRemindersEnabled?.let { writer.name("review_reminders_enabled").value(it) }
+        value.briefInterests?.let { writeBriefInterests(writer.name("brief_interests"), it) }
         writer.endObject()
+    }
+
+    private fun writeBriefInterests(
+        writer: JsonWriter,
+        value: BriefInterests,
+    ) {
+        writer.beginObject()
+        value.kids?.let { writeStrings(writer.name("kids"), it) }
+        value.roads?.let { writeStrings(writer.name("roads"), it) }
+        value.outdoors?.let { writer.name("outdoors").value(it) }
+        value.pets?.let { writer.name("pets").value(it) }
+        value.government?.let { writer.name("government").value(it) }
+        writer.endObject()
+    }
+
+    private fun writeStrings(
+        writer: JsonWriter,
+        values: List<String>,
+    ) {
+        writer.beginArray()
+        for (item in values) writer.value(item)
+        writer.endArray()
     }
 
     /**

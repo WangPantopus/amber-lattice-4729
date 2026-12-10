@@ -193,7 +193,9 @@ Resources:
       Handler: src.handlers.fetcher.handler
       Description: !Sub 'Fetches content from RSS feeds and local sources [${Environment}]'
       CodeUri: ../build/
-      Timeout: 120
+      # Every active region in one run: the local ones and each state's outlet (~5 s a region). The handler stops
+      # starting regions 90 s before this limit, so a run always finishes and reports.
+      Timeout: 900
       Events:
         FetchSchedule:
           Type: Schedule

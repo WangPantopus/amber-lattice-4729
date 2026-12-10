@@ -131,9 +131,17 @@ extension MomentsComposerModel {
                 error = "Post saved. The photo could not be confirmed. Try again."
                 return false
             }
+            let sentPlace = studioPost.sentPlace
             discardPrepared()
             marking.studio?.post = MomentsStudioPostDraft()
-            PulsePostsRefresh.notifyPostsDidChange(postId: postId)
+            PulsePostsRefresh.notifyPostCreated(
+                PulsePostCreated(
+                    postId: postId,
+                    toConnections: !placed,
+                    latitude: placed ? (sentPlace?.latitude ?? pin?.latitude) : nil,
+                    longitude: placed ? (sentPlace?.longitude ?? pin?.longitude) : nil
+                )
+            )
             return true
         } catch let failure as APIError {
             if case .forbidden = failure {

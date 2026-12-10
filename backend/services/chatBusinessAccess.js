@@ -6,12 +6,12 @@
  * of their own would name their personal account to the customer or the task's worker and list the conversation in
  * their personal Messages, where its composer writes as them (a business seat never exposes the person behind it).
  * They read and write through the business's own membership, after the permission check the shared inbox uses
- * (gigs.manage or gigs.post).
+ * (canReplyAsBusiness: inbox.reply when the owner set it for them, otherwise gigs.manage or gigs.post).
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { hasPermission } = require('../utils/businessPermissions');
+const { hasPermission, canReplyInInbox, inboxRepliers } = require('../utils/businessPermissions');
 const { unpublishedBusinessIds } = require('../utils/visibilityPolicy');
 
 // A draft or closed business isn't public, so no chat names or reaches it (POST /direct). Nor does it start a
@@ -53,6 +53,16 @@ async function isBusinessAccount(userId) {
   return Boolean(user && user.account_type === 'business');
 }
 
+// May the actor read and answer the business's conversations: every chat check asks this.
+async function canReplyAsBusiness(businessUserId, actorUserId) {
+  if (!businessUserId || !actorUserId) return false;
+  if (String(businessUserId) === String(actorUserId)) return true;
+  if (!(await isBusinessAccount(businessUserId))) return false;
+  return canReplyInInbox(businessUserId, actorUserId);
+}
+
+// May the actor act for the business on its tasks (routes/gigs.js): also who counts as the business's own side there,
+// and so may not bid on its tasks. Kept apart from the inbox, so taking someone's inbox away never lets them bid.
 async function canActAsBusiness(businessUserId, actorUserId) {
   if (!businessUserId || !actorUserId) return false;
   if (String(businessUserId) === String(actorUserId)) return true;
@@ -62,9 +72,20 @@ async function canActAsBusiness(businessUserId, actorUserId) {
   return hasPermission(businessUserId, actorUserId, 'gigs.post', { throwOnError: true });
 }
 
-// The owner and staff who may act for each of these businesses (active team members passing canActAsBusiness), as
-// [{ businessUserId, userId }]. `include` skips team members before their permission check. Throws when the team
-// can't be read.
+// Who is on the business's own side of its tasks, and so may not bid on them or be given them: whoever acts for it on
+// its tasks, and whoever answers its conversations (they read what every asker and bidder writes in a task's chat).
+async function onBusinessSide(businessUserId, actorUserId) {
+  if (!businessUserId || !actorUserId) return false;
+  if (String(businessUserId) === String(actorUserId)) return true;
+  if (!(await isBusinessAccount(businessUserId))) return false;
+  // One round of reads for both rules.
+  return canReplyInInbox(businessUserId, actorUserId, { orRunsTasks: true });
+}
+
+// The owner and staff who may answer for each of these businesses (active team members passing the rule
+// canReplyAsBusiness asks), as [{ businessUserId, userId }]. `include` skips team members before their permission
+// check. Every message to or from a business asks this, so it is a fixed number of reads however large the team:
+// the team, which of the ids are businesses, and the permissions (inboxRepliers). Throws when one can't be read.
 async function businessStaff(businessUserIds, { include = () => true } = {}) {
   if (!Array.isArray(businessUserIds) || businessUserIds.length === 0) return [];
   const team = [];
@@ -73,7 +94,7 @@ async function businessStaff(businessUserIds, { include = () => true } = {}) {
     let after;
     for (;;) {
       let query = supabaseAdmin.from('BusinessTeam')
-        .select('business_user_id, user_id').in('business_user_id', ids.slice(offset, offset + 100))
+        .select('business_user_id, user_id, role_base').in('business_user_id', ids.slice(offset, offset + 100))
         .eq('is_active', true).order('business_user_id').order('user_id').limit(500);
       if (after) query = query.or(`business_user_id.gt.${after.business_user_id},and(business_user_id.eq.${after.business_user_id},user_id.gt.${after.user_id})`);
       const { data, error } = await query;
@@ -83,21 +104,24 @@ async function businessStaff(businessUserIds, { include = () => true } = {}) {
       after = data.at(-1);
     }
   }
-  const staff = [];
-  for (const row of team) {
-    const userId = String(row.user_id);
-    if (!include(userId)) continue;
-    if (await canActAsBusiness(row.business_user_id, userId)) {
-      staff.push({ businessUserId: String(row.business_user_id), userId });
-    }
+  const asked = team.filter((row) => include(String(row.user_id)));
+  if (asked.length === 0) return [];
+  // Only a business has people who answer for it.
+  const businesses = new Set();
+  const teamIds = [...new Set(asked.map((row) => String(row.business_user_id)))];
+  for (let offset = 0; offset < teamIds.length; offset += 100) {
+    const { data, error } = await supabaseAdmin.from('User').select('id, account_type').in('id', teamIds.slice(offset, offset + 100));
+    if (error || !Array.isArray(data)) throw chatAccessUnavailable();
+    for (const user of data) if (user.account_type === 'business') businesses.add(String(user.id));
   }
-  return staff;
+  const repliers = await inboxRepliers(asked.filter((row) => businesses.has(String(row.business_user_id))));
+  return repliers.map((row) => ({ businessUserId: String(row.business_user_id), userId: String(row.user_id) }));
 }
 
 // The business's own active membership of the room, when the actor may act for that business; otherwise null.
 async function businessMembership(roomId, actorUserId, businessUserId) {
   if (!roomId || !actorUserId || !businessUserId) return null;
-  if (!(await canActAsBusiness(businessUserId, actorUserId))) return null;
+  if (!(await canReplyAsBusiness(businessUserId, actorUserId))) return null;
   const { data: membership, error } = await supabaseAdmin
     .from('ChatParticipant')
     .select('*')
@@ -121,7 +145,7 @@ async function actingBusinessInRoom(roomId, actorUserId) {
   if (error || !Array.isArray(members)) throw chatAccessUnavailable();
   for (const member of members) {
     if (member.user?.account_type !== 'business' || String(member.user_id) === String(actorUserId)) continue;
-    if (await canActAsBusiness(member.user_id, actorUserId)) return String(member.user_id);
+    if (await canReplyAsBusiness(member.user_id, actorUserId)) return String(member.user_id);
   }
   return null;
 }
@@ -147,7 +171,7 @@ async function taskBusinessInRoom(roomId, actorUserId) {
   if (gigError) throw chatAccessUnavailable();
   if (!gig?.user_id || String(gig.user_id) === String(actorUserId)) return null;
   if (gig.accepted_by && String(gig.accepted_by) === String(actorUserId)) return null;
-  return (await canActAsBusiness(gig.user_id, actorUserId)) ? String(gig.user_id) : null;
+  return (await canReplyAsBusiness(gig.user_id, actorUserId)) ? String(gig.user_id) : null;
 }
 
 // Opening a business's conversation, or its task's chat, used to make the staff member an ordinary member of it
@@ -201,7 +225,9 @@ module.exports = {
   UNPUBLISHED_BUSINESS_RECIPIENT_REFUSAL,
   unpublishedDirectRoomRefusal,
   isBusinessAccount,
+  canReplyAsBusiness,
   canActAsBusiness,
+  onBusinessSide,
   businessStaff,
   businessMembership,
   actingBusinessInRoom,

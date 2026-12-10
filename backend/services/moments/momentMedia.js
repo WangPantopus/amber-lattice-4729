@@ -9,6 +9,19 @@ const db = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 
 const LINK_SECONDS = 15 * 60;
+// A link is handed out again for its first 5 minutes, so one an app is given still works for at least 10. Signed anew
+// for every answer, the same picture had a new address after every map move and every list read, and the apps (which
+// keep pictures by address) downloaded it again each time. Who may be given a link is decided before this, as ever.
+const LINK_REUSE_MS = 5 * 60 * 1000;
+const MAX_KEPT_LINKS = 20000;
+const keptLinks = new Map();
+
+function keepLink(name, key, url, now) {
+  const id = `${name}/${key}`;
+  keptLinks.delete(id);
+  keptLinks.set(id, { url, until: now + LINK_REUSE_MS });
+  if (keptLinks.size > MAX_KEPT_LINKS) keptLinks.delete(keptLinks.keys().next().value);
+}
 const STORAGE_CONTRACT = 'moment_media_v1';
 const PREFIX = 'moments/';
 const MB = 1024 * 1024;
@@ -128,10 +141,22 @@ async function signedLinks(bucket, keys) {
     logger.warn('moments.links_unavailable', { error: error.message });
     return links;
   }
+  const now = Date.now();
+  const unsigned = [];
+  for (const key of wanted) {
+    const kept = keptLinks.get(`${name}/${key}`);
+    if (kept && kept.until > now) links.set(key, kept.url);
+    else unsigned.push(key);
+  }
+  if (!unsigned.length) return links;
   try {
-    const { data, error } = await db.storage.from(name).createSignedUrls(wanted, LINK_SECONDS);
+    const { data, error } = await db.storage.from(name).createSignedUrls(unsigned, LINK_SECONDS);
     if (error) throw error;
-    for (const row of data || []) if (row?.signedUrl && !row.error) links.set(row.path, row.signedUrl);
+    for (const row of data || []) {
+      if (!row?.signedUrl || row.error) continue;
+      links.set(row.path, row.signedUrl);
+      keepLink(name, row.path, row.signedUrl, now);
+    }
   } catch (error) {
     logger.warn('moments.links_failed', { error: error.message });
   }
@@ -143,6 +168,7 @@ async function removeKeys(bucket, keys) {
   const doomed = [...new Set((keys || []).filter(isStoredKey))];
   if (!doomed.length) return true;
   const name = await privateBucket(bucket);
+  for (const key of doomed) keptLinks.delete(`${name}/${key}`);
   const { error } = await db.storage.from(name).remove(doomed);
   if (error) {
     logger.warn('moments.remove_failed', { error: error.message, count: doomed.length });

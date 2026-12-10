@@ -2,8 +2,9 @@
 //  BusinessInvoiceDTOs.swift
 //  Pantopus
 //
-//  Decodable models for the recipient-side business-invoice routes in
-//  `backend/routes/businesses.js` (`/api/businesses/invoices/*`). Columns
+//  Decodable models for the business-invoice routes in
+//  `backend/routes/businessMoney.js` (`/api/businesses/invoices/*` for the
+//  recipient, `/api/businesses/:id/invoices` for the biller). Columns
 //  mirror the `BusinessInvoice` table (`database/schema.sql:5107`):
 //  `line_items` jsonb + `subtotal_cents` / `fee_cents` / `total_cents` /
 //  `currency` / `status` / `due_date` / `memo` / `paid_at`. Money is only
@@ -13,13 +14,32 @@
 import Foundation
 
 /// `GET /api/businesses/invoices/{id}` and
-/// `POST /api/businesses/invoices/{id}/confirm` both return `{ invoice }`.
+/// `POST /api/businesses/invoices/{id}/confirm` both return `{ invoice }`;
+/// the read also carries `pay`, the server's quote for the payer (nil on the
+/// biller-side routes and for a plan's check).
 public struct BusinessInvoiceResponse: Decodable, Sendable, Hashable {
     public let invoice: BusinessInvoiceDTO
+    public let pay: InvoicePayQuoteDTO?
+
+    private enum CodingKeys: String, CodingKey {
+        case invoice
+        case pay
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        invoice = try container.decode(BusinessInvoiceDTO.self, forKey: .invoice)
+        pay = try container.decodeIfPresent(InvoicePayQuoteDTO.self, forKey: .pay)
+    }
+
+    public init(invoice: BusinessInvoiceDTO, pay: InvoicePayQuoteDTO? = nil) {
+        self.invoice = invoice
+        self.pay = pay
+    }
 }
 
 /// `GET /api/businesses/invoices/received` — route
-/// `backend/routes/businesses.js:4562`.
+/// `backend/routes/businessMoney.js:97`.
 public struct BusinessInvoicesResponse: Decodable, Sendable, Hashable {
     public let invoices: [BusinessInvoiceDTO]
 }
@@ -34,7 +54,7 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
     /// Sum of the line items, in cents (server-computed).
     public let subtotalCents: Int
     /// Platform fee, in cents. Deducted from the *business* payout — it is
-    /// NOT added to what the recipient owes (`businesses.js:4796`).
+    /// NOT added to what the recipient owes.
     public let feeCents: Int
     /// What the recipient owes, in cents.
     public let totalCents: Int
@@ -47,10 +67,32 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
     public let createdAt: String?
     public let paidAt: String?
     public let business: BusinessInvoicePartyDTO?
-    /// Joined only on the biller-side list/detail reads
-    /// (`recipient:recipient_user_id(…)`, `businesses.js:4863`). Nil on the
-    /// recipient-side routes, which join `business` instead.
+    /// Joined only on the biller-side list/detail reads. Nil on the
+    /// recipient-side routes, which join `business` instead. A pay-link or
+    /// counter payer shows as a first name and an initial ("Dana L.").
     public let recipient: BusinessInvoicePartyDTO?
+    /// `invoice` · `pay_link` · `counter_qr` (biller-side reads).
+    public let kind: String?
+    /// The open pay-link's address; nil once paid or void, and for invoices.
+    public let payLinkUrl: String?
+    public let tipCents: Int
+    public let taxCents: Int
+    public let refundedCents: Int
+    public let tipsOn: Bool
+    /// The payment behind the invoice; set once a payment was started, so
+    /// only a `paid` row has a payment to open.
+    public let paymentId: String?
+    /// The staff's own note of who a pay-link is for.
+    public let customerLabel: String?
+    public let recipientEmail: String?
+    /// Money loop (recipient reads): who asked (a business, or a person by
+    /// their chat name), the state and the server's words for it.
+    public let from: MoneyPartyDTO?
+    /// `to_pay` · `paid` · `cancelled` · `declined` · `refunded` · `partly_refunded`.
+    public let state: String?
+    public let label: String?
+    /// `person_request` · `person_pay` for money between two people.
+    public let wayIn: String?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -69,6 +111,17 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         case paidAt = "paid_at"
         case business
         case recipient
+        case kind
+        case payLinkUrl = "pay_link_url"
+        case tipCents = "tip_cents"
+        case taxCents = "tax_cents"
+        case refundedCents = "refunded_cents"
+        case tipsOn = "tips_on"
+        case paymentId = "payment_id"
+        case customerLabel = "customer_label"
+        case recipientEmail = "recipient_email"
+        case from, state, label
+        case wayIn = "way_in"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -89,6 +142,19 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         paidAt = try container.decodeIfPresent(String.self, forKey: .paidAt)
         business = try container.decodeIfPresent(BusinessInvoicePartyDTO.self, forKey: .business)
         recipient = try container.decodeIfPresent(BusinessInvoicePartyDTO.self, forKey: .recipient)
+        kind = try? container.decodeIfPresent(String.self, forKey: .kind)
+        payLinkUrl = try? container.decodeIfPresent(String.self, forKey: .payLinkUrl)
+        tipCents = (try? container.decodeIfPresent(Int.self, forKey: .tipCents)) ?? 0
+        taxCents = (try? container.decodeIfPresent(Int.self, forKey: .taxCents)) ?? 0
+        refundedCents = (try? container.decodeIfPresent(Int.self, forKey: .refundedCents)) ?? 0
+        tipsOn = (try? container.decodeIfPresent(Bool.self, forKey: .tipsOn)) ?? false
+        paymentId = try? container.decodeIfPresent(String.self, forKey: .paymentId)
+        customerLabel = try? container.decodeIfPresent(String.self, forKey: .customerLabel)
+        recipientEmail = try? container.decodeIfPresent(String.self, forKey: .recipientEmail)
+        from = try? container.decodeIfPresent(MoneyPartyDTO.self, forKey: .from)
+        state = try? container.decodeIfPresent(String.self, forKey: .state)
+        label = try? container.decodeIfPresent(String.self, forKey: .label)
+        wayIn = try? container.decodeIfPresent(String.self, forKey: .wayIn)
     }
 
     public init(
@@ -107,7 +173,20 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         createdAt: String? = nil,
         paidAt: String? = nil,
         business: BusinessInvoicePartyDTO? = nil,
-        recipient: BusinessInvoicePartyDTO? = nil
+        recipient: BusinessInvoicePartyDTO? = nil,
+        kind: String? = nil,
+        payLinkUrl: String? = nil,
+        tipCents: Int = 0,
+        taxCents: Int = 0,
+        refundedCents: Int = 0,
+        tipsOn: Bool = false,
+        paymentId: String? = nil,
+        customerLabel: String? = nil,
+        recipientEmail: String? = nil,
+        from: MoneyPartyDTO? = nil,
+        state: String? = nil,
+        label: String? = nil,
+        wayIn: String? = nil
     ) {
         self.id = id
         self.businessUserId = businessUserId
@@ -125,11 +204,24 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         self.paidAt = paidAt
         self.business = business
         self.recipient = recipient
+        self.kind = kind
+        self.payLinkUrl = payLinkUrl
+        self.tipCents = tipCents
+        self.taxCents = taxCents
+        self.refundedCents = refundedCents
+        self.tipsOn = tipsOn
+        self.paymentId = paymentId
+        self.customerLabel = customerLabel
+        self.recipientEmail = recipientEmail
+        self.from = from
+        self.state = state
+        self.label = label
+        self.wayIn = wayIn
     }
 }
 
 /// One entry of the invoice's `line_items` jsonb array
-/// (`createInvoiceSchema`, `backend/routes/businesses.js:4549`).
+/// (`lineItemsSchema`, `backend/routes/businessMoney.js:364`).
 public struct BusinessInvoiceLineItemDTO: Decodable, Sendable, Hashable {
     public let description: String
     /// Unit price in cents.
@@ -192,22 +284,135 @@ public struct BusinessInvoicePartyDTO: Decodable, Sendable, Hashable {
     }
 }
 
-/// Body for `POST /api/businesses/invoices/{id}/pay`. `payment_method_id` is
-/// optional — omitted, Stripe's PaymentSheet collects the method.
+/// Body for `POST /api/businesses/invoices/{id}/pay` and `…/quote`.
+/// `payment_method_id` is optional — omitted, Stripe's PaymentSheet collects
+/// the method. `tip_cents` is one of the server's own tip choices (or a
+/// custom tip it priced), and `expected_total_cents` is the total the payer
+/// saw: the server refuses with 409 `QUOTE_CHANGED` when it no longer
+/// matches. Both stay out of the body for an invoice that takes no tip, so it
+/// pays exactly as before.
 public struct PayInvoiceRequest: Encodable, Sendable, Hashable {
     public let paymentMethodId: String?
+    public let tipCents: Int?
+    public let expectedTotalCents: Int?
 
     private enum CodingKeys: String, CodingKey {
         case paymentMethodId = "payment_method_id"
+        case tipCents = "tip_cents"
+        case expectedTotalCents = "expected_total_cents"
     }
 
-    public init(paymentMethodId: String? = nil) {
+    public init(paymentMethodId: String? = nil, tipCents: Int? = nil, expectedTotalCents: Int? = nil) {
         self.paymentMethodId = paymentMethodId
+        self.tipCents = tipCents
+        self.expectedTotalCents = expectedTotalCents
     }
 }
 
+/// The server's quote for the payer — route
+/// `backend/routes/businessMoney.js:132` (read) and `:166` (`/quote`). Every
+/// figure, tip choice and total is the server's.
+public struct InvoicePayQuoteDTO: Decodable, Sendable, Hashable {
+    /// `subtotal` · `tax` · `tip` · `total`, in order.
+    public let lines: [MoneyLineDTO]
+    public let subtotalCents: Int
+    public let taxCents: Int
+    public let tipCents: Int
+    public let totalCents: Int
+    public let totalText: String
+    public let tipsOn: Bool
+    public let tipChoices: [TipChoice]
+    public let noTip: NoTip?
+    public let customTip: CustomTip?
+    /// "100% of your tip goes to …".
+    public let tipNote: String?
+    /// "No fee is added. You pay $160.00." (money loop, step 2): under the total.
+    public let noFeeText: String?
+
+    public struct TipChoice: Decodable, Sendable, Hashable, Identifiable {
+        public let key: String
+        /// "18%".
+        public let label: String
+        public let tipCents: Int
+        public let tipText: String
+        public let totalCents: Int
+        public let totalText: String
+
+        public var id: String {
+            key
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case key
+            case label
+            case tipCents = "tip_cents"
+            case tipText = "tip_text"
+            case totalCents = "total_cents"
+            case totalText = "total_text"
+        }
+    }
+
+    public struct NoTip: Decodable, Sendable, Hashable {
+        public let tipCents: Int
+        public let totalCents: Int
+        public let totalText: String
+
+        private enum CodingKeys: String, CodingKey {
+            case tipCents = "tip_cents"
+            case totalCents = "total_cents"
+            case totalText = "total_text"
+        }
+    }
+
+    public struct CustomTip: Decodable, Sendable, Hashable {
+        public let minCents: Int
+        public let maxCents: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case minCents = "min_cents"
+            case maxCents = "max_cents"
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case lines
+        case subtotalCents = "subtotal_cents"
+        case taxCents = "tax_cents"
+        case tipCents = "tip_cents"
+        case totalCents = "total_cents"
+        case totalText = "total_text"
+        case tipsOn = "tips_on"
+        case tipChoices = "tip_choices"
+        case noTip = "no_tip"
+        case customTip = "custom_tip"
+        case tipNote = "tip_note"
+        case noFeeText = "no_fee_text"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        lines = try container.decodeIfPresent([MoneyLineDTO].self, forKey: .lines) ?? []
+        subtotalCents = try container.decode(Int.self, forKey: .subtotalCents)
+        taxCents = try container.decode(Int.self, forKey: .taxCents)
+        tipCents = try container.decode(Int.self, forKey: .tipCents)
+        totalCents = try container.decode(Int.self, forKey: .totalCents)
+        totalText = try container.decode(String.self, forKey: .totalText)
+        tipsOn = (try? container.decodeIfPresent(Bool.self, forKey: .tipsOn)) ?? false
+        tipChoices = try container.decodeIfPresent([TipChoice].self, forKey: .tipChoices) ?? []
+        noTip = try container.decodeIfPresent(NoTip.self, forKey: .noTip)
+        customTip = try container.decodeIfPresent(CustomTip.self, forKey: .customTip)
+        tipNote = try? container.decodeIfPresent(String.self, forKey: .tipNote)
+        noFeeText = try? container.decodeIfPresent(String.self, forKey: .noFeeText)
+    }
+}
+
+/// `POST /api/businesses/invoices/{id}/quote` → `{ pay }`.
+public struct InvoicePayQuoteResponse: Decodable, Sendable, Hashable {
+    public let pay: InvoicePayQuoteDTO
+}
+
 /// `POST /api/businesses/invoices/{id}/pay` response
-/// (`backend/routes/businesses.js:4697`). Keys are snake_case here — unlike
+/// (`backend/routes/businessMoney.js:182`). Keys are snake_case here — unlike
 /// `/api/payments/intent`, which answers camelCase.
 public struct PayInvoiceResponse: Decodable, Sendable, Hashable {
     public let clientSecret: String?
@@ -254,8 +459,16 @@ public struct InvoiceRecipientDTO: Decodable, Sendable, Hashable, Identifiable {
     public let name: String
     public let username: String
     public let profilePictureUrl: String?
-    /// `invoiced` · `booked` · `hired` · `messaged` · `connection`.
+    /// `invoiced` · `booked` · `hired` · `messaged` · `connection` · `customer`.
     public let relation: String
+
+    public init(id: String, name: String, username: String, profilePictureUrl: String? = nil, relation: String) {
+        self.id = id
+        self.name = name
+        self.username = username
+        self.profilePictureUrl = profilePictureUrl
+        self.relation = relation
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -273,6 +486,7 @@ public struct InvoiceRecipientDTO: Decodable, Sendable, Hashable, Identifiable {
         case "hired": "Hired you"
         case "messaged": "Messaged you"
         case "connection": "Your connection"
+        case "customer": "Your customer"
         default: ""
         }
     }

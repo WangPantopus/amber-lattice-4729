@@ -2,14 +2,7 @@
 //  ReinventedMapPins.swift
 //  Pantopus
 //
-//  "Pulse, reinvented" PHASE-6 L, every pin shows the picture first (the founder, 11-28: "Yes, picture first"). On the new
-//  Pulse map a post that stays and a kept Moment are a round picture, the post's small picture (a video's still), with the
-//  author's face in a small circle at the bottom left; words only are their card's colours, or the face. Pins that overlap at
-//  this zoom are one group: the newest unseen picture with the count, and a tap zooms in until they part. A ring keeps
-//  today's pin, which already draws its newest Moment's picture with the face at the bottom left (`MomentPinPreview`).
-//  Only what the answer carries is drawn (a picture held back from the reader is not sent: the pin is the face), pictures
-//  for the 40 pins nearest the map's middle, loaded lazily and kept in memory; a picture that fails stays the face. Nothing
-//  here changes while a finger moves the map: groups and pictures are worked out when it rests.
+//  PHASE-6 L picture-first pins (the founder, 11-28: "Yes, picture first") and grid clustering (40 nearest load pictures at rest).
 //
 
 import MapKit
@@ -29,11 +22,14 @@ final class ReinventedPinPictures {
         order = []
         failedAt = [:]
         ReinventedTilePictures.shared.signedOut()
+        ReinventedLivingMap.shared.signedOut() // the map's light and beams go with its pictures
     }
 
     private static let limit = 200
     /// A picture that didn't load isn't asked for again this soon.
     private static let retryAfter: TimeInterval = 60
+    /// A pin's picture is 46 pt across: 180 px covers it at 3x (held as they come, 200 were well over 100 MB).
+    private static let maxPixelSize = 180
 
     private let session = URLSession(configuration: .ephemeral)
     private var images: [URL: UIImage] = [:]
@@ -56,29 +52,34 @@ final class ReinventedPinPictures {
     }
 
     func held(_ url: URL) -> UIImage? {
-        images[url]
+        images[ReinventedPictureKey.of(url)]
     }
 
+    /// The picture behind a link, kept by its stored file (`ReinventedPictureKey`): a kept Moment's picture has a new
+    /// link in every answer, and by the whole link its pin went back to the face and loaded again at every rest.
     func picture(_ url: URL) async -> UIImage? {
-        if let image = images[url] { return image }
+        let key = ReinventedPictureKey.of(url)
+        if let image = images[key] { return image }
         if let failed = failedAt[url], Date().timeIntervalSince(failed) < Self.retryAfter { return nil }
-        if let running = loading[url] { return await running.value }
+        if let running = loading[key] { return await running.value }
         // Read and decoded off the main thread (I-H9): made on it, each picture was decoded there as its pin drew.
+        let maxPixels = Self.maxPixelSize
         let task = Task.detached(priority: .utility) { [session] () -> UIImage? in
             guard let (data, response) = try? await session.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode ?? 200 < 400, let image = UIImage(data: data) else { return nil }
-            return image.preparingForDisplay() ?? image
+                  (response as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { return nil }
+            return ReinventedTilePictures.downsample(data: data, maxPixelSize: maxPixels)
         }
-        loading[url] = task
+        loading[key] = task
         let image = await task.value
-        loading[url] = nil
+        loading[key] = nil
         if let image {
-            images[url] = image
-            order.append(url)
+            images[key] = image
+            order.append(key)
             while order.count > Self.limit {
                 images.removeValue(forKey: order.removeFirst())
             }
         } else {
+            if failedAt.count > 200 { failedAt = [:] }
             failedAt[url] = Date()
         }
         return image
@@ -113,11 +114,11 @@ extension ReinventedMapModel.Item {
         }
     }
 
-    /// Not watched yet (a post that stays has no watching: it counts as new).
+    /// Not watched yet (only unwatched Moments count; older static posts never swallow a fresh Moment).
     var unseen: Bool {
         switch self {
         case let .ring(ring): ring.unseenCount > 0
-        case .mark: true
+        case .mark: false
         case let .kept(kept): !kept.moment.seen
         case .ticket: false
         }
@@ -145,7 +146,7 @@ extension ReinventedMapModel.Item {
 }
 
 /// Pins that overlap at this zoom, drawn as one: `lead` is the newest unseen picture among them.
-struct ReinventedPinGroup: Identifiable {
+struct ReinventedPinGroup: Identifiable, Equatable {
     let lead: ReinventedMapModel.Item
     let members: [ReinventedMapModel.Item]
     /// True when the map is zoomed close enough to show local low-elevation tags on single pins.
@@ -185,18 +186,21 @@ struct ReinventedPinGroup: Identifiable {
         _ items: [ReinventedMapModel.Item],
         apart: (latitude: Double, longitude: Double),
         alone: String?,
+        spotlight: String? = nil,
         closeZoom: Bool = false
     ) -> [ReinventedPinGroup] {
         // Each pin's keys once (a date parsed per comparison would be slow with hundreds of pins).
         struct Ranked {
             let item: ReinventedMapModel.Item
             let id: String
+            let own: Int // 2: the spotlighted pin, 1: the viewer's own fresh one, 0: the rest
             let pictured: Bool
             let unseen: Bool
             let newest: Date
             let joins: Bool
             let cell: GridCell
         }
+        let now = Date()
         let stepLat = max(apart.latitude, 1e-6)
         let stepLng = max(apart.longitude, 1e-6)
         let cellOf: (CLLocationCoordinate2D) -> GridCell = { coord in
@@ -208,6 +212,7 @@ struct ReinventedPinGroup: Identifiable {
             Ranked(
                 item: item,
                 id: item.id,
+                own: item.matches(spotlight: spotlight) ? 2 : (item.isFreshOwn(at: now) ? 1 : 0),
                 pictured: item.look != .face,
                 unseen: item.unseen,
                 newest: item.newest,
@@ -216,9 +221,9 @@ struct ReinventedPinGroup: Identifiable {
             )
         }
         let ranked = keyed.sorted { first, second in
+            if first.own != second.own { return first.own > second.own }
             if first.pictured != second.pictured { return first.pictured }
-            if first.unseen != second.unseen { return first.unseen }
-            return first.newest > second.newest
+            return first.unseen != second.unseen ? first.unseen : first.newest > second.newest
         }
         var grid: [GridCell: [Int]] = [:]
         grid.reserveCapacity(ranked.count)
@@ -273,13 +278,10 @@ struct ReinventedPinGroup: Identifiable {
         return (lats.max() ?? 0) - (lats.min() ?? 0) < 0.0003 && (lngs.max() ?? 0) - (lngs.min() ?? 0) < 0.0003
     }
 
-    /// A group tapped where it no longer zooms in (its pins at one spot), its `members` lead first, as one run in the
-    /// viewer (2026-12-01: the circle said 3 and the viewer had 1): each person's Moments from their first new one, the
-    /// lead's first. Pins that open elsewhere stay out (`runRing`); nil when the lead is one of them or nothing else joins
-    /// it, and the lead then opens as before.
+    /// Co-located live Moments played as one run (lead first); nil when fewer than 2 playable Moments join.
     @MainActor static func run(of pins: [ReinventedMapModel.Item], isMine: (MomentDTO) -> Bool) -> [MomentRingDTO]? {
         guard pins.count > 1, let lead = pins.first.flatMap({ runRing($0, isMine: isMine) }) else { return nil }
-        var played = Set<String>() // a kept Moment that is also in a ring plays once
+        var played = Set<String>()
         let rings = ([lead] + pins.dropFirst().compactMap { runRing($0, isMine: isMine) }).compactMap { ring -> MomentRingDTO? in
             var ring = ring
             ring.moments = ring.moments.filter { played.insert($0.id).inserted }
@@ -288,25 +290,20 @@ struct ReinventedPinGroup: Identifiable {
         return rings.count > 1 ? rings : nil
     }
 
-    /// What a pin adds to a group's run: a ring's Moments, or someone's kept Moment while it is live. Nil for a pin that
-    /// opens elsewhere: a post, a plan, a kept Moment that has ended (its kept card) or opens its Retake, sky or board.
     @MainActor private static func runRing(_ pin: ReinventedMapModel.Item, isMine: (MomentDTO) -> Bool) -> MomentRingDTO? {
         switch pin {
-        case let .ring(ring):
-            return ring.moments.isEmpty ? nil : ring
+        case let .ring(ring): return ring.moments.isEmpty ? nil : ring
         case let .kept(kept):
             let moment = kept.moment, together = moment.together
             if let end = moment.expiresAtDate, end <= Date() { return nil }
             guard together.retake == nil, together.convergence == nil, together.pinboard == nil else { return nil }
             return MomentRingDTO(moment: moment, mine: isMine(moment))
-        case .mark, .ticket:
-            return nil
+        case .mark, .ticket: return nil
         }
     }
 }
 
-/// A post that stays or a kept Moment: its picture in a circle with the author's face at the bottom left, the kind's small
-/// mark at the top right; a Heads-up keeps its red, pulsing.
+/// A post that stays or a kept Moment: picture in a circle with author face and kind mark; Heads-up pulses red.
 struct ReinventedPicturePin: View {
     let item: ReinventedMapModel.Item
     /// False beyond the 40 pins nearest the map's middle: the face until the map rests nearer.
@@ -322,6 +319,12 @@ struct ReinventedPicturePin: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if headsUp { halo }
+            if areaMark {
+                Circle()
+                    .fill(Theme.Color.primarySolid.opacity(0.18))
+                    .frame(width: Self.size + 12, height: Self.size + 12)
+                    .offset(x: -6, y: -6)
+            }
             inside
                 .frame(width: Self.size, height: Self.size)
                 .clipShape(Circle())
@@ -343,6 +346,11 @@ struct ReinventedPicturePin: View {
 
     private var headsUp: Bool {
         ReinventedMapModel.isHeadsUp(item)
+    }
+
+    private var areaMark: Bool {
+        if case let .mark(mark) = item { return mark.area && !mark.headsUp && !clustered }
+        return false
     }
 
     private var pictureURL: URL? {

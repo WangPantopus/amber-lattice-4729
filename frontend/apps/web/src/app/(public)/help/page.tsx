@@ -31,8 +31,13 @@ const ACCOUNT = [
 const HOME = linkCards(
   [
     { href: '/start', label: 'Look up an address' },
+    { href: '/news', label: 'Local news' },
+    { href: '/businesses', label: 'Local businesses' },
+    { href: '/home-safety', label: 'Home safety check' },
     { href: '/property-records', label: 'Property records' },
     { href: '/tax-check', label: 'Property tax check' },
+    { href: '/verify-claim', label: 'Verify a residency claim' },
+    { href: '/verify-residency', label: 'Verify a residency letter' },
     { href: '/guides/how-to-prove-where-you-live', label: 'Prove where you live' },
     { href: '/guides/how-to-read-a-property-record', label: 'Read a property record' },
     { href: '/guides/how-to-check-your-homestead-exemption', label: 'Homestead exemption by state' },

@@ -597,6 +597,73 @@ export interface HubToday {
   fetched_at: string;
   expires_at: string;
   meta: HubTodayMeta;
+  /**
+   * The top one or two local Pantopus Briefs for the place (Around you Magazine, 2026-12-02), the person's muted
+   * topics left out; drawn in the At home card as "Top local briefs around you". Absent from servers before them.
+   */
+  local_briefs?: HubTodayLocalBrief[];
+  /**
+   * Today's long brief (founder, 2026-12-04), drawn in At home's top card in place of `summary`: groups of lines, each
+   * one fetched fact with its source. Null or absent (older servers, a slow read): show `summary` as before.
+   */
+  morning_brief?: HubDayBrief | null;
+}
+
+/** One line of the long brief: one fetched fact, with where it came from. */
+export interface HubDayBriefLine {
+  id: string;
+  text: string;
+  /** feed: a provider we read (weather, alerts); around_you: an Around you item (url is its page); home: the household's own. */
+  source: { kind: 'feed' | 'around_you' | 'home'; label: string; url: string | null };
+}
+
+export interface HubDayBrief {
+  title: string;
+  /** The place's local date, YYYY-MM-DD. */
+  date: string;
+  as_of: string;
+  groups: { id: string; title: string; lines: HubDayBriefLine[] }[];
+  /**
+   * What the brief watches for. `ask`: show the question now (asked once per account, in context); `choices` can be
+   * opened again from the card. Choice ids: "kids:under_5" | "kids:school_age" | "kids:teens" | "roads:<road>" |
+   * "outdoors" | "pets" | "government".
+   */
+  question: { ask: boolean; choices: { id: string; label: string; selected: boolean }[] } | null;
+}
+
+/** The answer PUT /api/hub/preferences takes; `{}` is "Not now". */
+export interface BriefInterests {
+  kids?: ('under_5' | 'school_age' | 'teens')[];
+  roads?: string[];
+  outdoors?: boolean;
+  pets?: boolean;
+  government?: boolean;
+  /** Stamped by the server. */
+  asked_at?: string;
+}
+
+/**
+ * A story's picture (Around you Magazine, CONTRACT §7b, 2026-12-03): an outlet's or official site's own photo, shown
+ * from its own https address, never copied, resized or re-hosted, always credited. Servers before it leave it out.
+ */
+export interface StoryThumbnail {
+  /** The outlet's own https address. */
+  url: string;
+  /** "Photo: <Outlet>" */
+  credit: string;
+}
+
+/** One "Top local briefs around you" row: opens the story in Today → Around you's Story Reader. */
+export interface HubTodayLocalBrief {
+  story_id: string;
+  post_id: string;
+  headline: string;
+  topic_label: string;
+  source_count: number;
+  /** "/app/today/around/<story_id>" */
+  link: string;
+  /** The story's picture, for the row's tile (CONTRACT §7b); absent from servers before it. */
+  thumbnail?: StoryThumbnail | null;
 }
 
 // ─── Notification Preferences ───────────────────────────────
@@ -609,6 +676,8 @@ export interface UserNotificationPreferences {
   daily_briefing_timezone: string;
   /** When the ask-once morning-briefing prompt was answered (either way). */
   daily_briefing_prompted_at?: string | null;
+  /** What Today's brief watches for; null until the once-only question is answered. */
+  brief_interests?: BriefInterests | null;
   evening_briefing_enabled: boolean;
   evening_briefing_time_local: string;
   weather_alerts_enabled: boolean;
@@ -618,6 +687,8 @@ export interface UserNotificationPreferences {
   /** Beacon device alerts only; disabling keeps in-app notifications. */
   beacon_push_enabled: boolean;
   moments_enabled?: boolean;
+  /** "How was your visit?" a day after paying a business (absent from older servers). */
+  review_reminders_enabled?: boolean;
   home_reminders_enabled: boolean;
   quiet_hours_start_local: string | null;
   quiet_hours_end_local: string | null;

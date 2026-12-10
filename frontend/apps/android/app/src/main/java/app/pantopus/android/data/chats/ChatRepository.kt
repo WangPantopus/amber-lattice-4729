@@ -359,8 +359,11 @@ class ChatRepository
             }
         }
 
-        suspend fun createDirectChat(otherUserId: String): NetworkResult<CreateDirectChatResponse> =
-            safeApiCall { api.createDirectChat(CreateDirectChatBody(otherUserId)) }.chatsChanged()
+        suspend fun createDirectChat(
+            otherUserId: String,
+            asBusinessUserId: String? = null,
+        ): NetworkResult<CreateDirectChatResponse> =
+            safeApiCall { api.createDirectChat(CreateDirectChatBody(otherUserId, asBusinessUserId)) }.chatsChanged()
 
         suspend fun sendMessage(body: SendChatMessageBody): NetworkResult<SendChatMessageResponse> =
             safeApiCall { api.sendMessage(body) }.chatsChanged()

@@ -1,8 +1,8 @@
 'use client';
 
-// Under the one map (phase 1, board B4): the time row (back: All time, This week, Today; Live; forward: Tonight, This
-// weekend) and, at the Map height, the peek deck: one card per pin, swiped with one thumb while the map glides from pin
-// to pin.
+// Under the one map (phase 1, board B4): the time row (founder, 2026-12-03: All time first, then Live, Today, This week;
+// forward: Tonight, This weekend) and, at the Map height, the peek deck: one card per pin, swiped with one thumb while the
+// map glides from pin to pin.
 
 import { useEffect, useRef } from 'react';
 import { useMouseDragScroll } from './mouseDragScroll';
@@ -28,7 +28,7 @@ export function TimeRow({ time, onTime }: { time: MapTime; onTime(t: MapTime): v
     r.addEventListener('wheel', wheel, { passive: false });
     return () => r.removeEventListener('wheel', wheel);
   }, [row]);
-  // The chosen time stays in sight on a narrow row (Live sits in the middle of it).
+  // The chosen time stays in sight on a narrow row.
   useEffect(() => {
     const r = row.current, on = r?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (!r || !on || r.scrollWidth <= r.clientWidth) return;

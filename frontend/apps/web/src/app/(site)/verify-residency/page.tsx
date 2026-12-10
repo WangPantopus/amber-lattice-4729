@@ -7,7 +7,8 @@
 
 import type { Viewport } from 'next';
 import VerifyResidency from '@/components/place/verify-residency/VerifyResidency';
-import { breadcrumbLd, jsonLd } from '@/lib/site/jsonLd';
+import VerifyExplainer from '@/components/place/VerifyExplainer';
+import SiteFooter from '@/components/site/SiteFooter';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
 
 export const metadata = publicPageMetadata({
@@ -26,11 +27,9 @@ export const viewport: Viewport = {
 export default function VerifyResidencyPage() {
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd([{ name: 'Verify residency letter', path: '/verify-residency' }])) }}
-      />
       <VerifyResidency />
+      <VerifyExplainer mode="residency" />
+      <SiteFooter />
     </>
   );
 }

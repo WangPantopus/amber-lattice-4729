@@ -2,19 +2,23 @@
 
 package app.pantopus.android.ui.screens.scheduling.bookings
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,8 +32,8 @@ import javax.inject.Inject
  * [HomesRepository]/[AuthRepository]; the segment maps 1:1 to the backend
  * `?status=` filter (upcoming|pending|past|cancelled). "All" unions every
  * resolved owner. Event-type names are resolved from `GET /event-types` (the
- * list endpoint omits them). Quick approve/decline on a pending row flips
- * optimistically and refetches on error.
+ * list endpoint omits them). Quick approve/decline takes a pending row off at
+ * once, and the list is read again when the server answers.
  */
 @HiltViewModel
 class BookingsInboxViewModel
@@ -39,8 +43,31 @@ class BookingsInboxViewModel
         private val homes: HomesRepository,
         private val auth: AuthRepository,
         private val ownerRelay: BookingsOwnerRelay,
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
+        private val team: BusinessTeamRepository? = null,
     ) : ViewModel() {
-        private val _scope = MutableStateFlow(ScopeId.All)
+        /** The one business whose bookings these are, from its side menu; null is everyone's the person runs. */
+        private val business: SchedulingOwner.Business? =
+            SchedulingOwner.fromRoute(
+                savedStateHandle[SchedulingRoutes.ARG_OWNER_KIND],
+                savedStateHandle[SchedulingRoutes.ARG_OWNER_ID],
+            ) as? SchedulingOwner.Business
+
+        /** The search with filters looks through everyone's, so one business's bookings don't offer it. */
+        val hasFilters: Boolean get() = business == null
+
+        /** The businesses whose bookings the person may approve and decline, by id: the server refuses anyone else. */
+        private val runsBookings = mutableMapOf<String, Boolean>()
+
+        /**
+         * "Share booking link" opens the page's editor, which the server keeps to who runs the bookings: one business's
+         * list offers it once the person's access was asked for, unless the answer was that they don't. A read that
+         * fails leaves it shown, and the page decides. A person's own lists always offer it.
+         */
+        private val _mayShare = MutableStateFlow(business == null)
+        val mayShare: StateFlow<Boolean> = _mayShare.asStateFlow()
+
+        private val _scope = MutableStateFlow(if (business == null) ScopeId.All else ScopeId.Business)
         val scope: StateFlow<ScopeId> = _scope.asStateFlow()
 
         private val _segment = MutableStateFlow(BookingSegment.Upcoming)
@@ -65,6 +92,10 @@ class BookingsInboxViewModel
         val query: StateFlow<String> = _query.asStateFlow()
 
         private var searchJob: Job? = null
+        private var readJob: Job? = null
+
+        /** Requests being approved or declined: a list read meanwhile may still have them waiting. */
+        private val answering = mutableSetOf<String>()
         private var started = false
         private var owners: List<OwnerContext> = emptyList()
         private var currentRows: List<Pair<BookingDto, OwnerContext>> = emptyList()
@@ -81,31 +112,29 @@ class BookingsInboxViewModel
 
         fun load() {
             _state.value = BookingsInboxUiState.Loading
-            viewModelScope.launch {
-                if (owners.isEmpty()) resolveOwners()
-                fetch()
-            }
+            refresh()
         }
 
+        /** Reads the list; an earlier read still on its way can't put what it says over this one's. */
         fun refresh() {
-            viewModelScope.launch {
-                if (owners.isEmpty()) resolveOwners()
-                fetch()
-            }
+            readJob?.cancel()
+            readJob =
+                viewModelScope.launch {
+                    if (owners.isEmpty()) resolveOwners()
+                    fetch()
+                }
         }
 
         fun selectScope(target: ScopeId) {
             if (target == _scope.value) return
             _scope.value = target
-            _state.value = BookingsInboxUiState.Loading
-            viewModelScope.launch { fetch() }
+            load()
         }
 
         fun selectSegment(target: BookingSegment) {
             if (target == _segment.value) return
             _segment.value = target
-            _state.value = BookingsInboxUiState.Loading
-            viewModelScope.launch { fetch() }
+            load()
         }
 
         fun toastConsumed() {
@@ -117,8 +146,8 @@ class BookingsInboxViewModel
             _searching.value = next
             if (!next && _query.value.isNotBlank()) {
                 _query.value = ""
-                _state.value = BookingsInboxUiState.Loading
-                viewModelScope.launch { fetch() }
+                searchJob?.cancel()
+                load()
             }
         }
 
@@ -128,7 +157,7 @@ class BookingsInboxViewModel
             searchJob =
                 viewModelScope.launch {
                     delay(SEARCH_DEBOUNCE_MS)
-                    fetch()
+                    refresh()
                 }
         }
 
@@ -147,6 +176,10 @@ class BookingsInboxViewModel
         // ─── Owner resolution ────────────────────────────────────────────────
 
         private suspend fun resolveOwners() {
+            if (business != null) {
+                owners = listOf(OwnerContext(ScopeId.Business, business, SchedulingPillar.Business, "Business"))
+                return
+            }
             val resolved = mutableListOf<OwnerContext>()
             resolved +=
                 OwnerContext(
@@ -192,7 +225,10 @@ class BookingsInboxViewModel
 
         // ─── Fetch ───────────────────────────────────────────────────────────
 
-        private suspend fun fetch() {
+        /** Its requests belong to the read: one that is dropped for a newer one takes them with it. */
+        private suspend fun fetch() = coroutineScope { fetch(reads = this) }
+
+        private suspend fun fetch(reads: CoroutineScope) {
             val active = ownersForScope()
             if (active.isEmpty()) {
                 _state.value = BookingsInboxUiState.Empty(emptyFor(_segment.value))
@@ -206,12 +242,14 @@ class BookingsInboxViewModel
             var pendingCount = 0
             var anyFailure = false
             var anySuccess = false
+            // Only what waits for a yes has Approve and Decline on it; one business's list also needs it for its link.
+            val access = reads.async { readAccess(active, viewingPending) }
 
             active.forEach { ctx ->
-                val namesDeferred = viewModelScope.async { repo.getEventTypes(ctx.owner) }
+                val namesDeferred = reads.async { repo.getEventTypes(ctx.owner) }
                 // Pending-badge count is always query-free so the badge stays accurate.
                 val pendingDeferred =
-                    viewModelScope.async {
+                    reads.async {
                         repo.getBookings(ctx.owner, status = BookingSegment.Pending.query)
                     }
                 // Reuse the badge fetch as the shown list only when viewing Pending with no active search.
@@ -219,7 +257,7 @@ class BookingsInboxViewModel
                     if (viewingPending && q == null) {
                         null
                     } else {
-                        viewModelScope.async {
+                        reads.async {
                             repo.getBookings(
                                 ctx.owner,
                                 status = _segment.value.query,
@@ -232,17 +270,19 @@ class BookingsInboxViewModel
                     names[it.id] = it.name
                 }
                 val pendingResult = pendingDeferred.await()
-                if (pendingResult is NetworkResult.Success) pendingCount += pendingResult.data.bookings.size
+                if (pendingResult is NetworkResult.Success) pendingCount += pendingResult.data.bookings.count(::stillWaits)
 
                 when (val shown = dataDeferred?.await() ?: pendingResult) {
                     is NetworkResult.Success -> {
                         anySuccess = true
-                        data += shown.data.bookings.map { it to ctx }
+                        data += shown.data.bookings.filter { !viewingPending || stillWaits(it) }.map { it to ctx }
                     }
                     is NetworkResult.Failure -> anyFailure = true
                 }
             }
 
+            // Approve and Decline wait for it; the link's button doesn't hold the rows back.
+            if (viewingPending) access.await()
             nameMap = names
             val rows = data
             currentRows = rows
@@ -262,20 +302,55 @@ class BookingsInboxViewModel
             _state.value = BookingsInboxUiState.Content(buildSections(rows))
         }
 
+        private fun stillWaits(booking: BookingDto): Boolean = booking.id !in answering
+
+        /** What the person may do for the businesses shown, read when the Pending tab or one business's link needs it. */
+        private suspend fun readAccess(
+            shown: List<OwnerContext>,
+            viewingPending: Boolean,
+        ) {
+            // One business's link needs it once; the Pending tab reads it each time, as before.
+            val linkKnown = business?.let { it.businessUserId in runsBookings } ?: true
+            if (!viewingPending && linkKnown) return
+            readRunsBookings(shown)
+            business?.let { _mayShare.value = runsBookings[it.businessUserId] != false }
+        }
+
+        /**
+         * As the side menu reads a business: its owner holds every permission. Each business whose bookings show is read,
+         * in the list of everyone's too. A failed read keeps what was known. The reads end with whoever asked.
+         */
+        private suspend fun readRunsBookings(shown: List<OwnerContext>) =
+            coroutineScope {
+                val reads =
+                    shown.mapNotNull { (it.owner as? SchedulingOwner.Business)?.businessUserId }.distinct().map { businessId ->
+                        businessId to async { team?.access(businessId) }
+                    }
+                reads.forEach { (businessId, read) ->
+                    (read.await() as? NetworkResult.Success)?.let { runsBookings[businessId] = it.data.allows(BOOKINGS_MANAGE) }
+                }
+            }
+
+        /** A person's or a home's request is theirs to answer; a business's is for who runs its bookings. */
+        private fun mayAnswer(ctx: OwnerContext): Boolean =
+            (ctx.owner as? SchedulingOwner.Business)?.let { runsBookings[it.businessUserId] == true } ?: true
+
         // ─── Section building ────────────────────────────────────────────────
 
         private fun buildSections(rows: List<Pair<BookingDto, OwnerContext>>): List<BookingSection> =
             when (_segment.value) {
                 BookingSegment.Upcoming -> upcomingSections(rows)
-                BookingSegment.Pending ->
+                BookingSegment.Pending -> {
+                    val answers = rows.any { (_, ctx) -> mayAnswer(ctx) }
                     listOf(
                         BookingSection(
                             id = "pending",
-                            header = "Needs your approval",
-                            dot = true,
-                            rows = rows.map { (b, ctx) -> b.toRowUi(ctx, quickApprove = true) },
+                            header = pendingHeader(answers, rows),
+                            dot = answers,
+                            rows = rows.map { (b, ctx) -> b.toRowUi(ctx, quickApprove = mayAnswer(ctx)) },
                         ),
                     )
+                }
                 BookingSegment.Past ->
                     listOf(
                         BookingSection(
@@ -295,6 +370,20 @@ class BookingsInboxViewModel
                         ),
                     )
             }
+
+        /**
+         * As the web says it: requests this person may answer need their approval; one only waits for someone else's (a
+         * viewer's); while what they may do for a business isn't known yet, it's just pending.
+         */
+        private fun pendingHeader(
+            answers: Boolean,
+            rows: List<Pair<BookingDto, OwnerContext>>,
+        ): String {
+            if (answers) return "Needs your approval"
+            val businesses = rows.mapNotNull { (_, ctx) -> (ctx.owner as? SchedulingOwner.Business)?.businessUserId }
+            val unread = businesses.any { it !in runsBookings }
+            return if (unread) "Pending" else "Waiting for approval"
+        }
 
         private fun upcomingSections(rows: List<Pair<BookingDto, OwnerContext>>): List<BookingSection> {
             val sorted = rows.sortedBy { it.first.startAt.orEmpty() }
@@ -325,7 +414,8 @@ class BookingsInboxViewModel
                 ownerLabel = ctx.label,
                 initials = initialsOf(name),
                 inviteeName = name,
-                eventName = eventTypeId?.let { nameMap[it] } ?: "Booking",
+                // A visit made from a quote is of no service: only the server names it.
+                eventName = serviceName?.takeIf { it.isNotBlank() } ?: eventTypeId?.let { nameMap[it] } ?: "Booking",
                 whenLabel = rowWhenLabel(startAt),
                 pillStatus = status.toPillStatus(),
                 showOwnerGlyph = true,
@@ -352,6 +442,7 @@ class BookingsInboxViewModel
             val target = currentRows.firstOrNull { it.first.id == id } ?: return
             val owner = target.second.owner
             // Optimistic: drop it from the pending list + badge.
+            answering += id
             currentRows = currentRows.filterNot { it.first.id == id }
             _pendingBadge.value = (_pendingBadge.value - 1).coerceAtLeast(0)
             rebuildOptimistic()
@@ -365,10 +456,11 @@ class BookingsInboxViewModel
                     } else {
                         repo.declineBooking(owner, id)
                     }
+                answering -= id
                 if (result is NetworkResult.Failure) {
                     _toast.value = if (approve) "Couldn't approve. Pulling the latest." else "Couldn't decline. Pulling the latest."
-                    fetch()
                 }
+                refresh()
             }
         }
 
@@ -382,5 +474,6 @@ class BookingsInboxViewModel
 
         private companion object {
             const val SEARCH_DEBOUNCE_MS = 300L
+            const val BOOKINGS_MANAGE = "bookings.manage"
         }
     }

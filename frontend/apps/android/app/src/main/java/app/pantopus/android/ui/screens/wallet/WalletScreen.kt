@@ -4,7 +4,6 @@ package app.pantopus.android.ui.screens.wallet
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -62,6 +61,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.core.security.AppLockManager
 import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.core.security.SensitiveScreenGuard
@@ -264,7 +264,8 @@ private fun openStripeHostedUrl(
     context: Context,
     url: String,
 ) {
-    val uri = Uri.parse(url)
+    // Stripe's pages open only over https; any other address throws, for the caller's error.
+    val uri = requireNotNull(ExternalLinks.httpsUri(url)) { "Not an https address" }
     runCatching {
         CustomTabsIntent.Builder()
             .setShowTitle(true)
@@ -273,6 +274,7 @@ private fun openStripeHostedUrl(
     }.getOrElse {
         context.startActivity(
             Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             },
         )

@@ -381,14 +381,13 @@ public final class WalletViewModel {
         _ raw: String,
         availableCents: Int
     ) -> WithdrawAmount {
-        let cleaned = raw
-            .replacingOccurrences(of: "$", with: "")
-            .replacingOccurrences(of: ",", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let dollars = Double(cleaned), dollars > 0 else {
+        // Read as text into whole cents, by the rule every money screen uses:
+        // "1,234.50" is thousands, "12,50" (a comma-decimal keypad) is $12.50,
+        // and a third decimal is not an amount. Deleting every comma and
+        // reading a float turned "12,50" into $1,250.00.
+        guard let cents = BusinessMoneyFormat.cents(fromDollars: raw) else {
             return .failure("Please enter a valid amount to withdraw.")
         }
-        let cents = Int((dollars * 100).rounded())
         guard cents >= 100 else {
             return .failure("The minimum withdrawal is $1.00.")
         }

@@ -36,8 +36,13 @@ interface Props {
   listItems: ListItem[];
   /** Changes when the list is read afresh (reach, chip, place): the map fits the list once more. */
   fitKey: string;
-  /** The list has answered for this `fitKey`: with nothing to fit even then, the person's own first move makes the view theirs. */
+  /**
+   * The list has answered for this `fitKey` (or failed): the map's first view is made then. Until then home is shown,
+   * without being the first view yet. With nothing to fit even then, the person's own first move makes the view theirs.
+   */
   answered?: boolean;
+  /** The page is still learning whether the browser shares where the person is (at most 1.5 s): no view is made meanwhile. */
+  hold?: boolean;
   /** The person moved the map before that answer came: the fit for it leaves the map where they put it. */
   movedBefore?: boolean;
   /** Where to look when nothing in the list has a point: the person's home. */
@@ -48,6 +53,10 @@ interface Props {
   coverKey?: string;
   flyTo: FlyTarget | null;
   selected: string | null;
+  /** A Moment or Post just published by the viewer: kept standalone on top of clusters briefly so it never hides. */
+  spotlight?: string | null;
+  /** A newly uploaded Moment still in automatic picture check: drawn as a pulsing pin until it goes live. */
+  checkingPin?: { id: string; latitude: number; longitude: number } | null;
   /** The box in view (the map's own reads) and the box of the part left open by the top line and the list (the list's). */
   onBox(box: Box, open: Box): void;
   /** A pin tapped. A group's tap that opens (one spot, or the closest zoom) also gives the group's pins, its lead first. */
@@ -80,6 +89,8 @@ export interface MapView {
   open?: boolean;
   /** Flown to with the map's fly (a place searched in the lens), not shown at once as a view come Back to is. */
   glide?: boolean;
+  /** With `glide`: where Pulse opens. Flown to slowly when it is this map's first move, from the far-out view it was made on. */
+  opening?: boolean;
   /** Flown to so this box fills the part left open (the wider first look); `center` and `zoom` then are only fallbacks. */
   box?: Box;
 }
@@ -98,6 +109,48 @@ function zoomToFit(box: Box, width: number, height: number): number {
 const CLEAR_PX = 44;
 /** How long after the map rests, or the list window stops moving, the box is reported: one read per stop, not one a frame. */
 const BOX_WAIT_MS = 250;
+/** The map's first move, from the far-out globe it is made on down to its first view: a glide, not a jump. */
+const OPEN_GLIDE_MS = 1400;
+/** A glide still in the air when the list's answer gives it somewhere else to land. */
+const TURN_GLIDE_MS = 900;
+/**
+ * Starts a glide of the map's own with `flag` up. Starting one while another is in the air makes the globe end that one
+ * with a rest of its own first, in the middle of nowhere, and with the flag up that rest reports no box and lands nothing.
+ * A glide that was over as it started (the browser shows it at once where the person asked for less motion) is settled here.
+ */
+function starting(flag: MutableRefObject<boolean>, map: MapEngine, move: () => void) {
+  flag.current = true;
+  try {
+    move();
+  } finally {
+    flag.current = false;
+  }
+  if (!map.moving()) map.settle();
+}
+/** The person asked their device for less motion: the first view is shown at once, as it always was. */
+const stillMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+/**
+ * The glide in from the globe is for the first time Pulse opens in this browser tab. Every later open (each return to the
+ * page makes a new map) shows its first view at once, as it always did: a glide each time kept the pins, and the list
+ * that follows the map, back by its length on every visit.
+ */
+const OPENED_KEY = 'pantopus.pulse.opened';
+const openedBefore = () => {
+  try {
+    return window.sessionStorage.getItem(OPENED_KEY) === '1';
+  } catch {
+    return true;
+  }
+};
+const noteOpened = () => {
+  try {
+    window.sessionStorage.setItem(OPENED_KEY, '1');
+  } catch {
+    // Storage is off: every open shows its view at once.
+  }
+};
+/** The first view is shown at once: less motion asked for, or not this tab's first open. */
+const showsAtOnce = () => stillMotion() || openedBefore();
 /** The band the server puts Explore's items under after a thin Around me (2026-11-30). */
 export const ELSEWHERE_BAND = 'elsewhere';
 // How near, in pixels, the pointer must come to a place sound to hear it; it is louder nearer.
@@ -301,11 +354,15 @@ function pinElement(pin: Pin, now: number, sky: Sky, pictured = false, clustered
   if (pin.type === 'mark') {
     const headsUp = pin.mark.heads_up;
     const post = pin.mark.post;
+    const areaPost =
+      Boolean(pin.mark.area) ||
+      Boolean((post as unknown as Record<string, unknown>).area) ||
+      (!post.locationUnlocked && Boolean(post.location_precision) && post.location_precision !== 'exact_place');
     const src = pictured ? postPicture(post) : null;
     if (src) {
       // A post with a picture the reader may see: the picture, its author's face, and the kind's own small mark (L5).
       const el = document.createElement('span');
-      el.className = 'rp-ring rp-ring-post' + (headsUp ? ' rp-ring-heads-up' : '');
+      el.className = 'rp-ring rp-ring-post' + (headsUp ? ' rp-ring-heads-up' : '') + (areaPost && !clustered ? ' rp-ring-cloud' : '');
       el.dataset.kind = String(post.post_type || 'general');
       const inner = document.createElement('span');
       inner.className = 'rp-ring-face';
@@ -331,7 +388,7 @@ function pinElement(pin: Pin, now: number, sky: Sky, pictured = false, clustered
       return { el, size: [44, 44] };
     }
     const el = document.createElement('span');
-    el.className = 'rp-mark' + (headsUp ? ' rp-mark-heads-up' : '');
+    el.className = 'rp-mark' + (headsUp ? ' rp-mark-heads-up' : '') + (areaPost && !clustered ? ' rp-mark-area' : '');
     el.dataset.kind = String(pin.mark.post.post_type || 'general');
     el.textContent = headsUp ? '!' : '';
     return { el, size: headsUp ? [34, 34] : [18, 18] };
@@ -356,18 +413,57 @@ const timeOf = (p: Pin) =>
   Date.parse(
     p.type === 'ring' ? p.ring.newest_at : p.type === 'mark' ? String(p.mark.post.created_at || '') : p.type === 'ticket' ? '' : p.moment.created_at,
   ) || 0;
+/** A fresh post/Moment by the viewer (last 15 min) stays visible at the front of its cluster. */
+const FRESH_OWN_MS = 15 * 60_000;
+const FRESH_SKEW_MS = 60_000;
+const isSpotlightPin = (p: Pin, spotlight: string | null | undefined): boolean => {
+  if (!spotlight) return false;
+  if (p.key === spotlight) return true;
+  if (p.type === 'ring') return p.ring.moments.some((m) => m.id === spotlight);
+  if (p.type === 'mark') return p.mark.post.id === spotlight;
+  if (p.type === 'kept' || p.type === 'explore') return p.moment.id === spotlight;
+  return false;
+};
+const isOwnPin = (p: Pin): boolean => {
+  if (p.type === 'ring') return Boolean(p.ring.mine);
+  if (p.type === 'mark') return Boolean((p.mark.post as { viewer_is_author?: boolean }).viewer_is_author);
+  return false;
+};
 const unseenPin = (p: Pin) => p.type === 'ring' && p.ring.unseen_count > 0;
-/** A group's pins in the order it shows them: the unseen first, then the newest; the first is the one drawn. */
-const leadFirst = (members: Pin[]) => [...members].sort((a, b) => Number(unseenPin(b)) - Number(unseenPin(a)) || timeOf(b) - timeOf(a));
-/** Rings, kept and Explore Moments and plain posts gather into groups; Heads-ups and plans' tickets always stand alone. */
-const groupable = (p: Pin) => p.type === 'ring' || p.type === 'kept' || p.type === 'explore' || (p.type === 'mark' && !p.mark.heads_up);
+/** A group's pins in the order it shows them: spotlight/fresh-own first, then unseen, then newest; the first is drawn. */
+function leadFirst(members: Pin[], now = Date.now(), spotlight?: string | null): Pin[] {
+  const keyed = members.map((pin) => {
+    const ms = timeOf(pin);
+    const age = now - ms;
+    const freshOwn = isOwnPin(pin) && age >= -FRESH_SKEW_MS && age <= FRESH_OWN_MS;
+    return {
+      pin,
+      spot: isSpotlightPin(pin, spotlight) ? 1 : 0,
+      freshOwn: freshOwn ? 1 : 0,
+      unseen: unseenPin(pin) ? 1 : 0,
+      ms,
+    };
+  });
+  keyed.sort((a, b) => b.spot - a.spot || b.freshOwn - a.freshOwn || b.unseen - a.unseen || b.ms - a.ms);
+  return keyed.map((k) => k.pin);
+}
+/** Rings, kept and Explore Moments and plain posts gather into groups; Heads-ups, tickets and a spotlighted pin stand alone. */
+const groupable = (p: Pin, spotlight?: string | null) =>
+  !isSpotlightPin(p, spotlight) && (p.type === 'ring' || p.type === 'kept' || p.type === 'explore' || (p.type === 'mark' && !p.mark.heads_up));
 
 /**
- * A group (PHASE-6 L2): its newest unseen pin's clean picture and count pill at the top right, with no single-person
+ * A group (PHASE-6 L2): its highest-priority pin's clean picture and count pill at the top right, with no single-person
  * initials or colliding elevation tag.
  */
-function groupElement(members: Pin[], now: number, sky: Sky, pictured: boolean): { el: HTMLElement; lead: Pin } {
-  const lead = leadFirst(members)[0];
+function groupElement(
+  members: Pin[],
+  now: number,
+  sky: Sky,
+  pictured: boolean,
+  spotlight?: string | null,
+): { el: HTMLElement; lead: Pin; ordered: Pin[] } {
+  const ordered = leadFirst(members, now, spotlight);
+  const lead = ordered[0];
   let { el } = pinElement(lead, now, sky, pictured, true);
   if (!el.classList.contains('rp-ring')) {
     // A post with no picture leads: the group is a circle in its kind's colour.
@@ -387,7 +483,7 @@ function groupElement(members: Pin[], now: number, sky: Sky, pictured: boolean):
   count.setAttribute('aria-hidden', 'true');
   count.textContent = members.length > 99 ? '99+' : String(members.length);
   el.appendChild(count);
-  return { el, lead };
+  return { el, lead, ordered };
 }
 
 function pinTitle(pin: Pin): string {
@@ -462,7 +558,7 @@ function coveredInsets(mapEl: HTMLElement | null): Cover {
   return { top, bottom, left, right };
 }
 
-export default function PulseMap({ pins, listItems, fitKey, answered = false, movedBefore = false, fallback, layoutKey, coverKey, flyTo, selected, onBox, onPick, float = false, beams, lit = null, sounds = null, onMoving, restore = null, view, onTouched }: Props) {
+export default function PulseMap({ pins, listItems, fitKey, answered = false, hold = false, movedBefore = false, fallback, layoutKey, coverKey, flyTo, selected, spotlight = null, checkingPin = null, onBox, onPick, float = false, beams, lit = null, sounds = null, onMoving, restore = null, view, onTouched }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   // The globe where it can load, else the flat map (also when the globe's basemap errors or is slow).
   const [flat, setFlat] = useState(() => !globePossible());
@@ -477,6 +573,19 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
   const fitted = useRef<string | null>(null);
   // The map the fit above was made on.
   const fittedOn = useRef<unknown>(null);
+  // The map that has been given a view, or touched: one that hasn't is still on the far-out view it was made on, and its
+  // first move is a glide.
+  const viewedOn = useRef<unknown>(null);
+  // The map home was shown on before its list had answered (not the first view yet), and where, while it is still there.
+  const homeOn = useRef<unknown>(null);
+  const homeNow = useRef<Point | null>(null);
+  // The first view was marked with nothing to show (no home yet, only far-away items): a home that comes later is shown.
+  const blind = useRef(false);
+  // The opening glide is in the air: the covers' re-centre waits for it to land (a pan would stop it part of the way).
+  const flying = useRef(false);
+  const recentre = useRef<() => void>(() => {});
+  // A glide of the map's own is being started (`starting`).
+  const turning = useRef(false);
   const latest = useRef({ onPick, onBox, selected, onMoving, onTouched, fitKey, answered });
   latest.current = { onPick, onBox, selected, onMoving, onTouched, fitKey, answered };
   // The person's hand on the map: a press (a finger or the mouse), the wheel or a key. The map's own moves (a fit, a fly)
@@ -488,11 +597,16 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
       // The list has answered and there was nothing to fit (no home, nothing listed), so the map has no first view and
       // says nothing of what it shows: the person's own move makes the view theirs, and from its rest on the map is read
       // for it. Left unmarked, their pans and zooms found no pins and no list.
+      // The same before the answer once home is shown: their pans from there are read, as they were when showing home
+      // was already the first view.
       const now = mapNow.current;
-      if (now && !fitted.current && latest.current.answered) {
+      if (now && !fitted.current && (latest.current.answered || homeOn.current === now)) {
         fitted.current = latest.current.fitKey;
         fittedOn.current = now;
       }
+      if (now) viewedOn.current = now;
+      homeNow.current = null;
+      blind.current = false;
       latest.current.onTouched?.();
     };
     const kinds = ['pointerdown', 'wheel', 'keydown'] as const;
@@ -590,11 +704,19 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
         setRested((n) => n + 1);
         if (!fitted.current) return;
         window.clearTimeout(timer);
+        if (turning.current) return;
         timer = window.setTimeout(() => latest.current.onBox(m.box(), m.openBox(reachingPins(coveredInsets(el)))), BOX_WAIT_MS);
+      });
+      // The opening glide has landed (or the person's hand stopped it): the covers that moved meanwhile are re-centred for now.
+      m.onSettled(() => {
+        if (!flying.current || turning.current) return;
+        flying.current = false;
+        recentre.current();
       });
       resize.observe(el);
       // A fresh map fits the list again.
       fitted.current = null;
+      flying.current = false;
       setMap(m);
     };
     if (flat) start(openFlat(el, setTilesMissing));
@@ -639,9 +761,14 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
     if (restored.current === restore && restoredOn.current === map) return;
     restored.current = restore;
     restoredOn.current = map;
+    const first = viewedOn.current !== map;
+    viewedOn.current = map;
+    homeNow.current = null;
+    blind.current = false;
     const cover = (insets.current = coveredInsets(ref.current));
-    // A place searched in the lens: the map flies there, its point in the middle of the part left open.
-    if (restore.glide) {
+    // A place searched in the lens: the map flies there, its point in the middle of the part left open. (Where Pulse opens
+    // is shown at once, below, for a person who asked their device for less motion.)
+    if (restore.glide && !(restore.opening && showsAtOnce())) {
       const el = ref.current;
       const fit = restore.box && el ? restore.box : null;
       const center = fit ? { latitude: (fit.south + fit.north) / 2, longitude: (fit.west + fit.east) / 2 } : restore.center;
@@ -650,7 +777,13 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
       const zoom = fit && el
         ? zoomToFit(fit, open(el.clientWidth, cover.left + cover.right), open(el.clientHeight, cover.top + cover.bottom))
         : restore.zoom;
-      map.flyTo(center, zoom, (cover.bottom - cover.top) / 2, false, (cover.left - cover.right) / 2);
+      // Where Pulse opens (the place the browser already shares): this map's first move is the slow glide in from far out.
+      const slow = !!restore.opening && first;
+      if (slow) {
+        flying.current = true;
+        noteOpened();
+      }
+      starting(turning, map, () => map.flyTo(center, zoom, (cover.bottom - cover.top) / 2, false, (cover.left - cover.right) / 2, slow ? OPEN_GLIDE_MS : undefined));
       return;
     }
     // The kept point back in the middle of the part left open now; the re-centre after the sheet settles pans only what changes.
@@ -667,27 +800,68 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
 
   // The first view: the list's points (or home), once per fresh list.
   useEffect(() => {
-    // Fitted once per list on this map: the flat map that takes over from a failed 3D one is fitted again.
-    if (!map || restore || (fitted.current === fitKey && fittedOn.current === map)) return;
+    if (!map || restore || hold) return;
+    // Fitted once per list on this map: the flat map that takes over from a failed 3D one is fitted again. A first view
+    // marked with nothing to show (the home list had not answered, the list held only far-away items) is made after all
+    // once a home is there: the map stayed on the whole country, and the list followed that view, until a reload.
+    const done = fitted.current === fitKey && fittedOn.current === map;
+    if (done && !(blind.current && fallback)) return;
     // Never the far-away items a thin Around me ends with: they fitted a world view, and the list that follows the map was
     // read for it. With none of the reader's own, home is shown (or the view stays), and the map counts as fitted all the same.
     const points = listItems.filter((it) => it.band !== ELSEWHERE_BAND).map(itemPoint).filter((p): p is Point => !!p);
+    // This map's first move, from the far-out globe it was made on, is a glide; every later one is shown at once, as before.
+    const glideMs = viewedOn.current !== map && !showsAtOnce() ? OPEN_GLIDE_MS : 0;
+    const toHome = (home: Point, cover: Cover) => {
+      viewedOn.current = map;
+      if (!glideMs) {
+        map.show(home, 12);
+        map.panBy((cover.right - cover.left) / 2, (cover.bottom - cover.top) / 2);
+        return;
+      }
+      flying.current = true;
+      noteOpened();
+      starting(turning, map, () => map.flyTo(home, 12, (cover.bottom - cover.top) / 2, false, (cover.left - cover.right) / 2, glideMs));
+    };
+    if (!answered) {
+      // Before the list has answered, home is shown without being the first view yet: no box is reported for it. Marked as
+      // the first view, its box changed the list's key, the list's first read was dropped for one of home's box, and that
+      // answer fitted the map a second time (a third list read, a map read thrown away, a second jump). Once per map.
+      if (!points.length && fallback && homeOn.current !== map && fittedOn.current !== map) {
+        homeOn.current = map;
+        homeNow.current = fallback;
+        toHome(fallback, (insets.current = coveredInsets(ref.current)));
+      }
+      return;
+    }
     if (!points.length && !fallback && !listItems.length) return;
-    // The list's first answer fits the map a second time. A person who moved the map meanwhile keeps their view: that fit
+    // The list's first answer makes the first view. A person who moved the map meanwhile keeps their view: that fit
     // threw the map back home when the answer held nothing, or zoomed in on what it held under their hand. Only on a map
-    // that had its first view already (never the flat map taking over, still on the whole country).
-    const keep = movedBefore && !!fitted.current && fittedOn.current === map;
+    // that had a view already (never the flat map taking over, still on the whole country).
+    const keep = movedBefore && ((!!fitted.current && fittedOn.current === map) || homeOn.current === map);
     fitted.current = fitKey;
     fittedOn.current = map;
+    blind.current = !points.length && !fallback;
     const cover = (insets.current = coveredInsets(ref.current));
+    // Home is where the map already is, or is gliding to: nothing more to show.
+    const there = homeNow.current;
+    const atHome = !!fallback && !!there && there.latitude === fallback.latitude && there.longitude === fallback.longitude;
+    homeNow.current = null;
     if (!keep && points.length) {
-      map.fit(points, { top: 40 + Math.round(cover.top), bottom: 40 + Math.round(cover.bottom), side: 40, left: Math.round(cover.left), right: Math.round(cover.right) }, 14);
-    } else if (!keep && fallback) {
-      map.show(fallback, 12);
-      map.panBy((cover.right - cover.left) / 2, (cover.bottom - cover.top) / 2);
+      // A glide to home still in the air turns toward the list's own view instead of being cut short.
+      const ms = glideMs || (flying.current ? TURN_GLIDE_MS : 0);
+      viewedOn.current = map;
+      const pad = { top: 40 + Math.round(cover.top), bottom: 40 + Math.round(cover.bottom), side: 40, left: Math.round(cover.left), right: Math.round(cover.right) };
+      if (ms) {
+        flying.current = true;
+        noteOpened();
+        starting(turning, map, () => map.fit(points, pad, 14, ms));
+      } else map.fit(points, pad, 14);
+    } else if (!keep && fallback && !atHome) {
+      toHome(fallback, cover);
     }
-    map.settle();
-  }, [map, listItems, fitKey, fallback, restore, movedBefore]);
+    // A view shown at once is settled now; a glide's own landing reports it.
+    if (!flying.current) map.settle();
+  }, [map, listItems, fitKey, fallback, restore, movedBefore, answered, hold]);
 
   // The pins: tickets under marks under rings, and Heads-ups over everything.
   useEffect(() => {
@@ -705,7 +879,7 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
     // Groups (PHASE-6 L2): O(N) spatial-grid clustering in screen pixels when the map rests so 300+ pins never stall.
     const spots = new Map<string, Spot>();
     for (const p of pins)
-      if (groupable(p)) {
+      if (groupable(p, spotlight)) {
         const at = map.spot(p.point);
         if (at) spots.set(p.key, at);
       }
@@ -755,11 +929,13 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
     );
     for (const unit of units) {
       const grouped = unit.length > 1;
-      const shown = grouped ? groupElement(unit, now, sky, pictured.has(unit[0].key)) : null;
+      const shown = grouped ? groupElement(unit, now, sky, pictured.has(unit[0].key), spotlight) : null;
       const pin = shown ? shown.lead : unit[0];
       const { el, size } = shown ? { el: shown.el, size: [44, 44] as [number, number] } : pinElement(pin, now, sky, pictured.has(pin.key));
+      const litPost = isSpotlightPin(pin, spotlight);
       el.dataset.pin = pin.key;
-      if (unit.some((u) => u.key === latest.current.selected)) el.classList.add('rp-pin-selected');
+      if (litPost) el.dataset.spotlight = '1';
+      if (unit.some((u) => u.key === latest.current.selected) || litPost) el.classList.add('rp-pin-selected');
       const words = unit.map((u) => lit?.pins.get(u.key)).find(Boolean);
       if (lighting) el.classList.add(words ? 'rp-pin-lit' : 'rp-pin-dim');
       if (words?.length) {
@@ -781,15 +957,17 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
         el,
         size,
         className: 'rp-leaflet-icon' + (size ? '' : ' rp-leaflet-free'),
-        z: unit.some((u) => lit?.pins.has(u.key))
-          ? 4000
-          : headsUp
-            ? 3000
-            : grouped || pin.type === 'ring' || pin.type === 'kept' || pin.type === 'explore'
-              ? 2000
-              : pin.type === 'mark'
-                ? 1000
-                : 0,
+        z: litPost
+          ? 4500
+          : unit.some((u) => lit?.pins.has(u.key))
+            ? 4000
+            : headsUp
+              ? 3000
+              : grouped || pin.type === 'ring' || pin.type === 'kept' || pin.type === 'explore'
+                ? 2000
+                : pin.type === 'mark'
+                  ? 1000
+                  : 0,
         title: grouped ? `${unit.length} here: ${pinTitle(pin)} and more` : pinTitle(pin),
         onClick: () => {
           if (!grouped) return latest.current.onPick(pin.key);
@@ -798,7 +976,7 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
             lngs = unit.map((u) => u.point.longitude);
           const oneSpot = Math.max(...lats) - Math.min(...lats) < ONE_SPOT && Math.max(...lngs) - Math.min(...lngs) < ONE_SPOT;
           // The whole group goes with it, so the viewer can go through all of it (the count it showed), not only the lead.
-          if (oneSpot || map.zoom() >= 17) return latest.current.onPick(pin.key, leadFirst(unit).map((u) => u.key));
+          if (oneSpot || map.zoom() >= 17) return latest.current.onPick(pin.key, (shown?.ordered ?? unit).map((u) => u.key));
           const cover = coveredInsets(ref.current);
           map.fit(
             unit.map((u) => u.point),
@@ -808,8 +986,29 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
         },
       });
     }
+    if (checkingPin && !pins.some((p) => isSpotlightPin(p, checkingPin.id))) {
+      const el = document.createElement('span');
+      el.className = 'rp-ring rp-ring-checking';
+      const inner = document.createElement('span');
+      inner.className = 'rp-ring-face';
+      inner.textContent = '…';
+      const tag = document.createElement('span');
+      tag.className = 'rp-ring-tag';
+      tag.textContent = 'Checking';
+      el.appendChild(inner);
+      el.appendChild(tag);
+      marks.push({
+        point: { latitude: checkingPin.latitude, longitude: checkingPin.longitude },
+        el,
+        size: [44, 44],
+        className: 'rp-leaflet-icon',
+        z: 4600,
+        title: 'Your Moment is being checked',
+        onClick: () => {},
+      });
+    }
     map.draw('pins', marks);
-  }, [map, pins, float, sun, lit, rested]);
+  }, [map, pins, float, sun, lit, rested, spotlight, checkingPin]);
 
   // Listen to the town: a small mark at each place sound; moving across the map plays the nearest one, louder nearer,
   // one at a time, and stops when the pointer leaves it. On a phone, where nothing moves without a finger down, a tap on
@@ -914,28 +1113,31 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
   }, [map, beams, sun]);
 
   useEffect(() => {
-    // A group holds several pins: it is chosen when any of them is.
+    // A group holds several pins: it is chosen when any of them is. Keep spotlight highlight active until it expires.
     const on = new Set<HTMLElement>();
     elements.current.forEach((el, key) => key === selected && on.add(el));
-    elements.current.forEach((el) => el.classList.toggle('rp-pin-selected', on.has(el)));
+    elements.current.forEach((el) => el.classList.toggle('rp-pin-selected', on.has(el) || el.dataset.spotlight === '1'));
   }, [selected]);
 
   // The list moved to another height (or the window to another layout): what was in the middle of the open part of the
   // map stays in the middle of the open part, once the list has finished moving.
   // Read again when the sheet or the panel ends its slide, so a slow frame never leaves the map a step behind (LEAD-8's look,
   // 10:3x: a fold re-centred the wrong way when the panel had not moved yet at 300 ms); each reading pans only what changed.
+  recentre.current = () => {
+    const map = mapNow.current;
+    // While the opening glide is in the air nothing is panned (a pan would end the glide where it had got to): its landing
+    // comes back here.
+    if (!map || !fitted.current || flying.current) return;
+    const before = insets.current, after = coveredInsets(ref.current);
+    insets.current = after;
+    const dy = (after.bottom - after.top - (before.bottom - before.top)) / 2;
+    const dx = -(after.left - after.right - (before.left - before.right)) / 2;
+    if (Math.abs(dy) > 2 || Math.abs(dx) > 2) map.panBy(dx, dy);
+    // A pan ends in a rest that keeps the view; without one, keep it now that the covers have settled.
+    else keepView.current?.();
+  };
   useEffect(() => {
-    const settle = () => {
-      const map = mapNow.current;
-      if (!map || !fitted.current) return;
-      const before = insets.current, after = coveredInsets(ref.current);
-      insets.current = after;
-      const dy = (after.bottom - after.top - (before.bottom - before.top)) / 2;
-      const dx = -(after.left - after.right - (before.left - before.right)) / 2;
-      if (Math.abs(dy) > 2 || Math.abs(dx) > 2) map.panBy(dx, dy);
-      // A pan ends in a rest that keeps the view; without one, keep it now that the covers have settled.
-      else keepView.current?.();
-    };
+    const settle = () => recentre.current();
     const timer = window.setTimeout(settle, 300);
     const sheet = ref.current?.closest('.rp-board')?.querySelector<HTMLElement>('.rp-sheet') ?? null;
     const ended = (e: TransitionEvent) => {
@@ -973,7 +1175,7 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
     // Centre the place in the part of the map left open.
     const fly = () => {
       const cover = coveredInsets(ref.current);
-      map.flyTo(flyTo, Math.max(map.zoom(), 15), (cover.bottom - cover.top) / 2, !!flyTo.keepZoom, (cover.left - cover.right) / 2);
+      starting(turning, map, () => map.flyTo(flyTo, Math.max(map.zoom(), 15), (cover.bottom - cover.top) / 2, !!flyTo.keepZoom, (cover.left - cover.right) / 2));
     };
     if (!flyTo.ifCovered) {
       fly();

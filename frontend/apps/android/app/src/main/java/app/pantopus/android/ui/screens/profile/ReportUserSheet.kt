@@ -64,6 +64,8 @@ fun ReportUserSheet(
     viewModel: ReportUserSheetViewModel = hiltViewModel(),
     /** "Report this card": the card that is shared with Pantopus admins for review, and the plain words saying so. */
     card: ReportedCard? = null,
+    /** "Report this review" (Wave C): the one review being reported. */
+    reviewId: String? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val reason by viewModel.selectedReason.collectAsStateWithLifecycle()
@@ -89,9 +91,10 @@ fun ReportUserSheet(
             details = details,
             onSelectReason = viewModel::selectReason,
             onDetailsChange = viewModel::updateDetails,
-            onSubmit = { viewModel.submit(userId, card?.mailId) },
+            onSubmit = { if (reviewId != null) viewModel.submitReview(reviewId) else viewModel.submit(userId, card?.mailId) },
             onCancel = onDismiss,
             card = card,
+            isReview = reviewId != null,
         )
     }
 }
@@ -112,6 +115,7 @@ fun ReportUserSheetBody(
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
     card: ReportedCard? = null,
+    isReview: Boolean = false,
 ) {
     val isSubmitting = state is ReportSheetUiState.Submitting
     val detailsRequired = selectedReason == ReportReason.Other
@@ -133,6 +137,7 @@ fun ReportUserSheetBody(
             text =
                 when {
                     card != null -> "Report this card"
+                    isReview -> "Report this review"
                     !handle.isNullOrEmpty() -> "Report @$handle"
                     else -> "Report $displayName"
                 },
@@ -147,7 +152,7 @@ fun ReportUserSheetBody(
 
         Text(
             text =
-                if (card != null) {
+                if (card != null || isReview) {
                     "What's wrong with it? Our moderators review every report."
                 } else {
                     "Tell us why you're reporting this account. Our moderators review " +

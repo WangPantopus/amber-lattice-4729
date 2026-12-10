@@ -131,8 +131,9 @@ targets:
         LSRequiresIPhoneOS: true
         # Phase 6b — active-task Live Activity (PantopusWidgets extension).
         NSSupportsLiveActivities: true
-        NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+        # No App Transport Security exception: every build reaches its API over https, and
+        # since iOS 10 ATS doesn't apply to plain http to an IP address (the dev server at
+        # 127.0.0.1 or the Mac's LAN address in Debug builds).
         NSLocalNetworkUsageDescription: "Pantopus connects to the local development server on your Mac while testing."
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -152,6 +153,7 @@ targets:
         NSPhotoLibraryAddUsageDescription: "Pantopus saves images you choose to export, like a QR code or your own Moment, to your photo library."
         NSMicrophoneUsageDescription: "Pantopus uses the microphone for voice messages in chat, a spoken greeting on a Christmas card, and the sound of videos you post."
         NSSpeechRecognitionUsageDescription: "Pantopus turns your voice into words on your iPhone, so others can read along with a voice you post."
+        NSCalendarsWriteOnlyAccessUsageDescription: "Pantopus adds the local events and deadlines you choose to your calendar. It never reads your calendar."
         NSFaceIDUsageDescription: "Pantopus uses Face ID to continue signed in after a reinstall, to unlock the app, and to confirm sensitive actions like payments and removing devices."
         UIBackgroundModes:
           - remote-notification

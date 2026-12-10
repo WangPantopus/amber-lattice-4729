@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 
 import android.content.Intent
 import android.provider.CalendarContract
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,21 +38,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSheet
+import app.pantopus.android.ui.screens.scheduling._shared.PAYMENT_UNHEARD
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.TimezoneOption
 import app.pantopus.android.ui.screens.scheduling._shared.TimezonePickerSheet
 import app.pantopus.android.ui.screens.scheduling._shared.defaultTimezoneOptions
+import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import com.stripe.android.paymentsheet.rememberPaymentSheet
 import java.time.Instant
 import java.time.OffsetDateTime
 
@@ -70,12 +77,38 @@ fun InviteeConfirmFlow(
     onClose: () -> Unit,
     onManage: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Leaving once it's booked; before that [onClose] goes back to the times. */
+    onDone: () -> Unit = onClose,
+    onMessage: (BookedBusiness) -> Unit = {},
+    /** The booking being paid for, by its manage token; null when none is. */
+    onPaying: (manageToken: String?) -> Unit = {},
     viewModel: InviteeConfirmViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { viewModel.start(args) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pillar = pillarForOwner(args.ownerType)
     val context = LocalContext.current
+    val paymentSheet = rememberPaymentSheet { result -> viewModel.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
+    val checkout by viewModel.checkout.collectAsStateWithLifecycle()
+    LaunchedEffect(checkout) {
+        checkout?.let { clientSecret ->
+            viewModel.checkoutShown()
+            paymentSheet.presentWithPaymentIntent(
+                paymentIntentClientSecret = clientSecret,
+                configuration = StripePaymentSheets.paymentConfiguration(context = context, customerId = null, ephemeralKey = null),
+            )
+        }
+    }
+
+    LaunchedEffect(state.openBooking) {
+        state.openBooking?.let {
+            viewModel.bookingOpened()
+            onManage(it)
+        }
+    }
+
+    val payingFor = state.manageToken.takeIf { state.step == ConfirmStep.Payment }
+    LaunchedEffect(payingFor) { onPaying(payingFor) }
 
     var tzOpen by remember { mutableStateOf(false) }
     var tzQuery by remember { mutableStateOf("") }
@@ -83,19 +116,24 @@ fun InviteeConfirmFlow(
     val conflictSheetState = rememberModalBottomSheetState()
     val tzSheetState = rememberModalBottomSheetState()
 
-    val isValid = ConfirmUtils.isIntakeValid(state.values, args.questions)
     val paidEnabled = viewModel.paidEnabled
 
+    val goBack: () -> Unit = {
+        val paidFor = payingFor.takeIf { state.paymentTaken }
+        when {
+            // It's being booked: what comes back is about this time, so nobody leaves to pick another.
+            state.submitting -> Unit
+            state.step == ConfirmStep.Confirmed -> onDone()
+            // The card was charged, and only the server's word is missing: its own page has it.
+            paidFor != null -> onManage(paidFor)
+            state.step == ConfirmStep.Details -> onClose()
+            else -> viewModel.back()
+        }
+    }
+    BackHandler(onBack = goBack)
+
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg).testTag(INVITEE_CONFIRM_FLOW_TAG)) {
-        ConfirmTopBar(
-            step = state.step,
-            onBack = {
-                when (state.step) {
-                    ConfirmStep.Review -> viewModel.back()
-                    else -> onClose()
-                }
-            },
-        )
+        ConfirmTopBar(step = state.step, onBack = goBack)
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             Column(
@@ -153,22 +191,28 @@ fun InviteeConfirmFlow(
             state = state,
             pillar = pillar,
             paidEnabled = paidEnabled,
-            isValid = isValid,
             ctaLabel =
                 when {
-                    state.holdExpired -> "Pick another time"
+                    state.timeLetGo -> "Pick another time"
                     state.step == ConfirmStep.Details -> "Review booking"
                     else ->
-                        ConfirmUtils.reviewCtaLabel(
-                            args.eventType.priceCents,
-                            args.eventType.depositCents,
-                            args.eventType.currency,
-                            paidEnabled,
-                        )
+                        // The card sheet took it: only the server's word is missing.
+                        if (state.paymentTaken) "Check again" else ConfirmUtils.reviewCtaLabel(args.eventType.chargedNowText, paidEnabled)
                 },
-            onPrimary = { if (state.holdExpired) onClose() else viewModel.onPrimary() },
+            note =
+                when {
+                    state.timeLetGo || state.submitting -> null
+                    // The card sheet took it and the server hasn't said yet: the button above reads "Check again".
+                    state.step == ConfirmStep.Payment && state.paymentTaken -> PAYMENT_UNHEARD
+                    !paidEnabled || state.step != ConfirmStep.Review -> null
+                    // A card held for a request isn't charged before the business says yes.
+                    args.eventType.requiresApproval == true -> "Your card isn't charged until ${args.hostName} says yes."
+                    else -> "We'll confirm once payment clears."
+                },
+            onPrimary = { if (state.timeLetGo) onClose() else viewModel.onPrimary() },
             onAddToCalendar = { addToCalendar(context, args, state) },
-            onDone = onClose,
+            onDone = onDone,
+            onMessage = onMessage,
         )
     }
 
@@ -258,12 +302,13 @@ private fun ConfirmFooter(
     state: ConfirmFlowState,
     pillar: SchedulingPillar,
     paidEnabled: Boolean,
-    isValid: Boolean,
     ctaLabel: String,
+    /** The line under the button: what paying does, or that the payment hasn't been heard of yet. */
+    note: String?,
     onPrimary: () -> Unit,
     onAddToCalendar: () -> Unit,
     onDone: () -> Unit,
-    onMessageHost: () -> Unit = {},
+    onMessage: (BookedBusiness) -> Unit,
 ) {
     // Spec sticky dock: an elevated translucent bar with a top hairline. Compose
     // has no backdrop blur < API 31, so we approximate with a raised surface +
@@ -282,7 +327,7 @@ private fun ConfirmFooter(
             ConfirmStep.Confirmed -> {
                 val isPending = state.confirmed?.requiresApproval == true
                 if (isPending) {
-                    // FramePending dock: primary = 'Done' (check icon), secondary = 'Message host'
+                    // FramePending dock: primary = 'Done' (check icon), secondary = 'Message Marlow & Co.'
                     FilledCta(
                         label = "Done",
                         icon = PantopusIcon.Check,
@@ -290,16 +335,21 @@ private fun ConfirmFooter(
                         enabled = true,
                         onClick = onDone,
                     )
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(38.dp).clickableLabel("Message host", onMessageHost),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Message host",
-                            style = PantopusTextStyle.small,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PantopusColors.appTextStrong,
-                        )
+                    state.business?.let { business ->
+                        val label = "Message ${business.name}"
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(38.dp).clickableLabel(label) { onMessage(business) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = PantopusTextStyle.small,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PantopusColors.appTextStrong,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 } else {
                     FilledCta(
@@ -338,22 +388,23 @@ private fun ConfirmFooter(
                         )
                     }
                 } else {
-                    val enabled = !(state.step == ConfirmStep.Details && !state.holdExpired && !isValid)
                     val icon =
                         when {
-                            state.holdExpired -> PantopusIcon.CalendarClock
+                            state.timeLetGo -> PantopusIcon.CalendarClock
                             state.step == ConfirmStep.Review && !paidEnabled -> PantopusIcon.Check
                             paidEnabled && state.step != ConfirmStep.Details -> PantopusIcon.Lock
                             else -> null
                         }
-                    FilledCta(label = ctaLabel, icon = icon, accent = pillar.accent, enabled = enabled, onClick = onPrimary)
+                    // Always there to tap: what's missing is then said where it's missing.
+                    FilledCta(label = ctaLabel, icon = icon, accent = pillar.accent, enabled = true, onClick = onPrimary)
                 }
-                if (paidEnabled && state.step == ConfirmStep.Review) {
+                note?.let {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                         Text(
-                            text = "We'll confirm once payment clears.",
+                            text = it,
                             style = PantopusTextStyle.caption,
                             color = PantopusColors.appTextMuted,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
@@ -441,7 +492,7 @@ private fun addToCalendar(
             putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
             putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
             putExtra(CalendarContract.Events.DESCRIPTION, "Booking with ${args.hostName}")
-            args.eventType.locationDetail?.let { putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
+            (state.whereText ?: args.eventType.locationDetail)?.let { putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
         }
     runCatching { context.startActivity(intent) }
 }

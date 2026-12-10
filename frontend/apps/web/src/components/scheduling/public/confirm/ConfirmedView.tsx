@@ -1,27 +1,30 @@
 // W6 · D3 — Booking confirmed / thank-you. Reached returning from Stripe or via
 // the email-receipt link, so it loads purely from the manage token (no SSR of
 // private data). Success-green hero for confirmed, info-blue hourglass + a
-// 3-step timeline for pending-approval. Offers AddToCalendar (W0, .ics by token)
+// 3-step timeline for pending-approval; a booking that isn't paid yet, or was
+// cancelled or let go meanwhile, says so. Offers AddToCalendar (W0, .ics by token)
 // and a manage link. Confetti on mount (suppressed under reduced motion).
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CalendarClock,
   Check,
   CheckCircle2,
+  CircleSlash,
   Clock,
+  CreditCard,
   Hourglass,
   MailCheck,
   Settings2,
   UserPlus,
 } from "lucide-react";
 import clsx from "clsx";
-import { publicBooking } from "@pantopus/api";
+import { getAuthToken, publicBooking } from "@pantopus/api";
 import type { BookingManageView } from "@pantopus/types";
-import { buildBookingManagePath } from "@pantopus/utils";
+import { buildBookingEventPath, buildBookingManagePath, buildBookingPagePath } from "@pantopus/utils";
 import {
   AddToCalendar,
   decodeError,
@@ -29,11 +32,17 @@ import {
   pillarForOwner,
   pillarTokens,
 } from "@/components/scheduling";
+import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import { getPaymentStatusLabel } from "@/components/payments/PaymentStatusBadge";
 import { authPageHref } from "@/lib/auth-utils";
+import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
+import { webFeatureFlags } from "@/lib/featureFlags";
 import BookingSummaryCard from "./BookingSummaryCard";
-import { formatCents, formatSlotRange } from "./confirmUtils";
+import { bankReturnUrl, checkPayment, dropPayment, keptPayment, type PaymentCheck } from "./bookingPayment";
+import { renewSignIn } from "./renewSignIn";
+import CheckoutPanel from "./CheckoutPanel";
+import { formatCents, formatSlotRange, payNowText, reviewCtaLabel } from "./confirmUtils";
 
 // Pillar → border-bg token class (literal strings so Tailwind JIT picks them up)
 const PILLAR_BORDER_BG: Record<string, string> = {
@@ -88,29 +97,33 @@ function Confetti() {
   );
 }
 
-function Halo({ kind }: { kind: "success" | "pending" }) {
-  const isSuccess = kind === "success";
+type Outcome = "booked" | "requested" | "unpaid" | "checking" | "closed";
+
+const OUTCOME_ICON = { booked: CheckCircle2, requested: Hourglass, unpaid: CreditCard, checking: Hourglass, closed: CircleSlash };
+
+function Halo({ outcome }: { outcome: Outcome }) {
+  const isSuccess = outcome === "booked";
+  const isClosed = outcome === "closed";
+  const Icon = OUTCOME_ICON[outcome];
   return (
     <div className="relative flex h-24 w-24 items-center justify-center">
-      <div
+      {!isClosed && <div
         className={clsx(
           "absolute inset-0 rounded-full opacity-50 motion-safe:animate-ping",
           isSuccess ? "bg-app-success-bg" : "bg-app-info-bg",
         )}
-      />
+      />}
       <div
         className={clsx(
           "relative flex h-20 w-20 items-center justify-center rounded-full border-2",
           isSuccess
             ? "border-app-success-light bg-app-success-bg text-app-success"
-            : "border-app-info-light bg-app-info-bg text-app-info",
+            : isClosed
+              ? "border-app-border bg-app-surface-sunken text-app-text-secondary"
+              : "border-app-info-light bg-app-info-bg text-app-info",
         )}
       >
-        {isSuccess ? (
-          <CheckCircle2 className="h-9 w-9" strokeWidth={1.9} aria-hidden />
-        ) : (
-          <Hourglass className="h-9 w-9" strokeWidth={1.9} aria-hidden />
-        )}
+        <Icon className="h-9 w-9" strokeWidth={1.9} aria-hidden />
       </div>
     </div>
   );
@@ -196,24 +209,86 @@ export default function ConfirmedView({ token }: { token: string }) {
     null,
   );
 
+  // What the server found about the payment of a booking that isn't confirmed.
+  const [check, setCheck] = useState<PaymentCheck | null>(null);
+  const [tries, setTries] = useState(0);
+  const [asking, setAsking] = useState(false);
+  const [secret, setSecret] = useState<string | null>(null);
+  // Why the payment couldn't be had just now.
+  const [payProblem, setPayProblem] = useState<string | null>(null);
+  // The card form on this page took a payment, and the booking hasn't been read since.
+  const justPaid = useRef(false);
+
   useEffect(() => {
     let active = true;
     (async () => {
-      setLoading(true);
+      setAsking(true);
       setError(null);
       try {
-        const res = await publicBooking.getBookingByToken(token);
-        if (active) setView(res);
+        let res = await publicBooking.getBookingByToken(token);
+        let found: PaymentCheck | null = null;
+        if (res.payment && res.booking.status === "pending") {
+          // Just paid, or back from a bank's own page, or left without paying: the server asks Stripe.
+          found = await checkPayment(token);
+          // The bank said yes a moment ago and the server hasn't heard: it isn't to be paid again.
+          const bankSays = new URLSearchParams(window.location.search).get("redirect_status");
+          if (found.state === "unpaid" && (bankSays === "succeeded" || bankSays === "processing")) found = { ...found, state: "unknown" };
+          res = await publicBooking.getBookingByToken(token);
+        }
+        // Theirs to finish paying: the payment is the one the server answers now, since the one this tab kept can be an old one.
+        let payment: string | null = null;
+        let problem: string | null = null;
+        if (found?.state === "unpaid" && webFeatureFlags.schedulingPaid) {
+          if (await renewSignIn().catch(() => false)) res = await publicBooking.getBookingByToken(token);
+          if (res.money?.pay_now_text) {
+            try {
+              const pay = await publicBooking.payForBooking(token);
+              payment = pay.clientSecret;
+              if (pay.paid) found = null;
+            } catch (err) {
+              payment = null;
+              problem = decodeError(err).message;
+            }
+            if (!payment) res = await publicBooking.getBookingByToken(token);
+          } else if (!res.money) {
+            // The server doesn't speak of this booking's money (a person's, a home's): the payment this tab kept is the way
+            // to pay. Where it does and has nothing to pay now, the time to pay ran out or it isn't this person's to pay.
+            payment = keptPayment(token);
+          }
+        }
+        // Paid, closed, or no longer waiting: the payment this tab kept has nothing left to do.
+        if (found?.state === "paid" || found?.state === "closed" || res.booking.status !== "pending") dropPayment(token);
+        if (active) {
+          justPaid.current = false;
+          setCheck(found);
+          setSecret(payment);
+          setPayProblem(problem);
+          setView(res);
+        }
       } catch (err) {
-        if (active) setError(decodeError(err).message);
+        if (active) {
+          setError(decodeError(err).message);
+          // Paid a moment ago and the booking couldn't be read: it isn't to be paid again, only looked at again.
+          if (justPaid.current) setCheck({ state: "unknown", message: "" });
+        }
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+          setAsking(false);
+        }
       }
     })();
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, tries]);
+
+  // Not known yet: it asks again by itself a few times, then leaves it to Check again.
+  useEffect(() => {
+    if (check?.state !== "unknown" || asking || tries >= 3) return;
+    const id = window.setTimeout(() => setTries((n) => n + 1), 2500);
+    return () => window.clearTimeout(id);
+  }, [check, asking, tries]);
 
   useEffect(() => {
     try {
@@ -239,7 +314,7 @@ export default function ConfirmedView({ token }: { token: string }) {
 
   if (loading) return <ConfirmedSkeleton />;
 
-  if (error || !view) {
+  if (!view) {
     return (
       <div className="mx-auto w-full max-w-md px-4 py-16 text-center">
         <p className="text-sm font-semibold text-app-text">
@@ -248,6 +323,10 @@ export default function ConfirmedView({ token }: { token: string }) {
         <p className="mt-1 text-xs text-app-text-secondary">
           {error || "This link may be invalid or expired."}
         </p>
+        <button type="button" onClick={() => setTries((n) => n + 1)} disabled={asking}
+          className="mt-3 text-sm font-bold text-app-text underline disabled:opacity-60">
+          {asking ? "Trying…" : "Try again"}
+        </button>
       </div>
     );
   }
@@ -261,27 +340,50 @@ export default function ConfirmedView({ token }: { token: string }) {
   const hostName = page?.title || "your host";
   const eventName = eventType?.name || "Your booking";
   const tz = booking.invitee_timezone || page?.timezone || detectTimezone();
-  const isPending = booking.status === "pending";
+  const pending = booking.status === "pending";
+  const outcome: Outcome = booking.status === "cancelled" || booking.status === "declined" ? "closed"
+    : pending && check?.state === "unpaid" ? "unpaid"
+      : pending && check?.state === "unknown" ? "checking"
+        : pending ? "requested" : "booked";
+  const isPending = outcome === "requested";
+  const isBooked = outcome === "booked";
+  const canPay = outcome === "unpaid" && Boolean(secret && eventType) && webFeatureFlags.schedulingPaid;
+  // What this booking takes now is its own, from when it was made; the service's is read only where the server doesn't say.
+  const payNow = view.money?.pay_now_text || (eventType ? payNowText(eventType) : "");
+  const pickAgain = page ? (eventType?.slug ? buildBookingEventPath(page.slug, eventType.slug) : buildBookingPagePath(page.slug)) : null;
+  const title = {
+    booked: "You're booked",
+    requested: "Request sent",
+    unpaid: "Not booked yet",
+    checking: "Checking your payment",
+    closed: booking.status === "declined" ? "This booking was declined" : "This booking was cancelled",
+  }[outcome];
+  const words = {
+    booked: confirmationMessage || "Your booking is confirmed.",
+    requested: confirmationMessage || `${hostName} reviews each request before it's confirmed. We'll let you know the moment it's set.`,
+    unpaid: canPay && eventType ? `Pay ${payNow} to book this time.` : payProblem || "It wasn't paid for, so this time isn't yours yet.",
+    checking: check?.message || "This can take a moment.",
+    closed: view.cancellation_payment?.message
+      ? <SupportLinkedText text={view.cancellation_payment.message} url={view.cancellation_payment.support_url} />
+      : "This time is no longer reserved.",
+  }[outcome];
   const hasPayment = Boolean(payment && payment.amount_total > 0);
   const managePath = buildBookingManagePath(token);
 
   return (
     <div className="relative mx-auto w-full max-w-md">
-      {celebrate && !isPending && <Confetti />}
+      {celebrate && isBooked && <Confetti />}
 
       <div className="relative z-10 space-y-4 px-4 py-6 pb-10">
         {/* Hero */}
         <div className="flex flex-col items-center gap-4 pt-2 text-center">
-          <Halo kind={isPending ? "pending" : "success"} />
+          <Halo outcome={outcome} />
           <div>
             <h1 className="text-[21px] font-bold tracking-tight text-app-text">
-              {isPending ? "Request sent" : "You're booked"}
+              {title}
             </h1>
-            <p className="mx-auto mt-2 max-w-[16rem] text-[12.5px] leading-[18px] text-app-text-strong">
-              {confirmationMessage ||
-                (isPending
-                  ? `${hostName} reviews each request before it's confirmed. We'll email you the moment it's set.`
-                  : "Your booking is confirmed.")}
+            <p className="mx-auto mt-2 max-w-[16rem] text-[12.5px] leading-[18px] text-app-text-strong" role="status" data-testid="booking-outcome">
+              {words}
             </p>
           </div>
         </div>
@@ -296,7 +398,42 @@ export default function ConfirmedView({ token }: { token: string }) {
           </div>
         )}
 
+        {outcome === "checking" && (
+          <button type="button" onClick={() => setTries((n) => n + 1)} disabled={asking}
+            className="h-12 w-full rounded-xl border border-app-border bg-app-surface text-[14.5px] font-bold text-app-text hover:bg-app-hover disabled:opacity-60">
+            {asking ? "Checking…" : "Check again"}
+          </button>
+        )}
+        {canPay && secret && eventType && (
+          <CheckoutPanel
+            clientSecret={secret}
+            payLabel={view.money?.pay_now_text ? `Pay ${payNow} & book` : reviewCtaLabel(eventType, true)}
+            pillar={pillar}
+            returnUrl={bankReturnUrl(token)}
+            onPaid={async () => {
+              const now = await checkPayment(token);
+              if (now.state === "unpaid" || now.state === "unknown") throw new Error(now.message);
+              justPaid.current = true;
+              setTries((n) => n + 1);
+            }}
+          />
+        )}
+        {outcome === "unpaid" && payProblem && (
+          <button type="button" onClick={() => setTries((n) => n + 1)} disabled={asking} data-testid="pay-again"
+            className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14.5px] font-bold shadow-sm hover:opacity-95 disabled:opacity-60", tk.bg, tk.textOn)}>
+            {asking ? "Trying…" : "Try again"}
+          </button>
+        )}
+        {/* A booking let go while its payment was asked for is closed with a problem said: it still leads to another time. */}
+        {pickAgain && (outcome === "closed" || (outcome === "unpaid" && !canPay && !payProblem)) && (
+          <Link href={pickAgain} className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14.5px] font-bold shadow-sm hover:opacity-95", tk.bg, tk.textOn)}>
+            Pick a time again
+          </Link>
+        )}
+
         <BookingSummaryCard
+          dimmed={outcome === "closed"}
+          struck={outcome === "closed"}
           hostName={hostName}
           eventName={eventName}
           pillar={pillar}
@@ -305,11 +442,14 @@ export default function ConfirmedView({ token }: { token: string }) {
           tz={tz}
           locationMode={eventType?.location_mode}
           locationDetail={eventType?.location_detail}
+          whereText={view.where_text}
           inviteeName={booking.invitee_name}
         />
 
         {/* Receipt */}
-        {hasPayment && payment ? (
+        {view.money ? (
+          <BookingMoneyLine money={view.money} canPay />
+        ) : hasPayment && payment && (isBooked || isPending) ? (
           <div className="rounded-xl border border-app-success-light bg-app-success-bg px-3.5 py-3">
             <div className="flex items-center gap-2">
               <MailCheck
@@ -329,7 +469,7 @@ export default function ConfirmedView({ token }: { token: string }) {
         ) : null}
 
         {/* Add to calendar */}
-        {!isPending && (
+        {isBooked && (
           <div className="rounded-2xl border border-app-border bg-app-surface px-2 py-1">
             <AddToCalendar
               event={{
@@ -352,17 +492,21 @@ export default function ConfirmedView({ token }: { token: string }) {
             className="mt-0.5 h-3.5 w-3.5 shrink-0 text-app-text-muted"
             aria-hidden
           />
-          <span>
-            Need to change it?{" "}
-            <span className={clsx("font-bold", tk.text)}>
-              Reschedule or cancel
-            </span>{" "}
-            anytime.
-          </span>
+          {outcome === "closed" ? (
+            <span className={clsx("font-bold", tk.text)}>See this booking</span>
+          ) : (
+            <span>
+              Need to change it?{" "}
+              <span className={clsx("font-bold", tk.text)}>
+                {outcome === "unpaid" ? "Cancel it" : "Reschedule or cancel"}
+              </span>{" "}
+              anytime.
+            </span>
+          )}
         </Link>
 
-        {/* Create-account nudge */}
-        <Link
+        {/* Create-account nudge, for someone without one */}
+        {getAuthToken() === null && <Link
           href={authPageHref("/register", "/app/scheduling/my-bookings")}
           className={clsx(
             "flex items-center gap-3 rounded-xl border px-3.5 py-3",
@@ -391,7 +535,7 @@ export default function ConfirmedView({ token }: { token: string }) {
             className={clsx("h-4 w-4 shrink-0", tk.text)}
             aria-hidden
           />
-        </Link>
+        </Link>}
       </div>
     </div>
   );

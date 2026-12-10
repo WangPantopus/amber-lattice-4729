@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.api.net.refusesStoredCopy
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.auth.SessionEndReason
+import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.privacy.PrivacyRepository
 import app.pantopus.android.data.profile.ProfileRepository
 import app.pantopus.android.data.storage.StorageUsage
@@ -475,12 +476,16 @@ class PrivacySettingsViewModel
         private val stepUp: StepUpCoordinator,
         private val account: AccountRepository,
         private val supportTrains: SupportTrainsRepository,
+        private val businessMoney: BusinessMoneyRepository,
     ) : ViewModel() {
         enum class Variant { Populated, Stealth }
 
         val title: String = "Privacy"
 
         private var isStealth: Boolean = false
+
+        /** "Businesses that know me" shows once the server answers its list; it says 404 while the switch is off. */
+        private var showsBusinessesThatKnowMe: Boolean = false
 
         // Search privacy (persisted) — `UserPrivacySettings`.
         private var searchVisibility: String = "everyone"
@@ -569,6 +574,15 @@ class PrivacySettingsViewModel
                 } finally {
                     searchPrivacyLoading = false
                     _refreshing.value = false
+                }
+            }
+            viewModelScope.launch {
+                // Hidden only while the server says the list is off (404); a failed read still offers the row.
+                val result = businessMoney.businessesThatKnowMe()
+                val shows = !(result is NetworkResult.Failure && result.error == NetworkError.NotFound)
+                if (shows != showsBusinessesThatKnowMe) {
+                    showsBusinessesThatKnowMe = shows
+                    if (_state.value is GroupedListUiState.Loaded) rebuild()
                 }
             }
         }
@@ -988,7 +1002,17 @@ class PrivacySettingsViewModel
                             control = RowControl.Chevron,
                             leadingIcon = PantopusIcon.FileText,
                         ),
-                    ),
+                    ) +
+                        listOfNotNull(
+                            GroupedListRow(
+                                id = ROW_BUSINESSES_THAT_KNOW_ME,
+                                label = "Businesses that know me",
+                                subtext = "Who keeps a record of you, and hiding from one",
+                                control = RowControl.Chevron,
+                                leadingIcon = PantopusIcon.Store,
+                                testTag = "businessesThatKnowMeRow",
+                            ).takeIf { showsBusinessesThatKnowMe },
+                        ),
             )
 
         private fun deleteGroup(): GroupedListGroup =
@@ -1020,6 +1044,9 @@ internal const val PASSWORDLESS_DELETE_HELP =
     "Biometric verification isn't set up on this device. Sign in again with Google or Apple, then try again."
 private const val ROW_FINDABLE_BY_NAME = "findableByName"
 private const val ROW_DELETE_ACCOUNT = "deleteAccount"
+
+/** Privacy's "Businesses that know me" row (Wave A, board U1); the screen opens it. */
+const val ROW_BUSINESSES_THAT_KNOW_ME = "businessesThatKnowMe"
 
 /** Support Train statuses that count as live for the delete sheet's organizer paragraph. */
 private val LIVE_TRAIN_STATUSES: Set<String?> = setOf("published", "active", "paused")

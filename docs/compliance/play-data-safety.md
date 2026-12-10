@@ -98,7 +98,7 @@ purpose is **App functionality / Account management**; analytics where noted.
 ### Messages
 | Play data type | Collected | Shared | Purpose | Notes |
 |----------------|-----------|--------|---------|-------|
-| Other in-app messages | Yes | No | App functionality | Chat / DMs |
+| Other in-app messages | Yes | No | App functionality | Chat / DMs; and Settings → Help → Send feedback (December 3, 2026), which emails the person's message with their account email, app version, Android version and device model to our own support or safety inbox (first-party, never shared). Already covered by this row and by User ID; nothing new to declare. |
 
 ### Photos / other user-generated content
 | Play data type | Collected | Shared | Purpose | Notes |

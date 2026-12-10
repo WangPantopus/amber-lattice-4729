@@ -7,6 +7,9 @@ import { MomentQuote } from '@/components/moments/MomentLinks';
 import type { ChatMessage } from '@pantopus/types';
 import { chatPersonAvatar, chatPersonHandle, chatPersonName, extractAttachments, resolveMessageType } from '../../hooks/useChatMessages';
 import ChatRichCard from './ChatRichCard';
+import MoneyRequestCard from './MoneyRequestCard';
+import BusinessQuoteCard from './BusinessQuoteCard';
+import type { businessQuotes, money } from '@pantopus/api';
 import ImageLightbox from './ImageLightbox';
 import { PostLinkContent } from '../feed/LinkPreviewCard';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
@@ -164,8 +167,9 @@ function ChatMessageBubble({ msg, currentUserId, isMine, showSender = false, rep
   const menuActions: MessageAction[] = [
     ...(onReply ? [{ key: 'reply', label: 'Reply', icon: Reply }] : []),
     ...(showText ? [{ key: 'copy', label: 'Copy text', icon: Copy }] : []),
-    ...(isMine && showText && onEdit && !['location', 'gig_offer', 'listing_offer'].includes(msgType) ? [{ key: 'edit', label: 'Edit', icon: Pencil }] : []),
-    ...(isMine && onDelete ? [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true }] : []),
+    // A server-written line (`system`) can't be edited or deleted (the server answers 403 SYSTEM_MESSAGE).
+    ...(isMine && showText && onEdit && !['location', 'gig_offer', 'listing_offer', 'system'].includes(msgType) ? [{ key: 'edit', label: 'Edit', icon: Pencil }] : []),
+    ...(isMine && onDelete && msgType !== 'system' ? [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true }] : []),
   ];
   const openMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -272,6 +276,47 @@ function ChatMessageBubble({ msg, currentUserId, isMine, showSender = false, rep
       )}
     </>
   );
+
+  // An invoice or a person's request (money loop): only the server writes these, as a `system` message carrying the
+  // invoice's id. The card reads everything it shows live; its readable line stands in when there is no card.
+  const moneyInvoiceId = msgType === 'system' && metadata.kind === 'money_request' && typeof metadata.invoice_id === 'string'
+    && /^[a-f0-9-]{36}$/i.test(metadata.invoice_id) ? metadata.invoice_id : null;
+  if (moneyInvoiceId) {
+    const embedded = (msg as ChatMessage & { money_request?: money.MoneyCard | null }).money_request || null;
+    return (
+      <div data-chat-message-id={msg.id} className={`flex mb-1 ${isMine ? 'justify-end' : 'justify-start'}`}>
+        <div className="max-w-[85%]">
+          <MoneyRequestCard invoiceId={moneyInvoiceId} initial={embedded} fallbackText={msgText} isMine={isMine} />
+          <div className={`text-[10px] text-app-muted mt-0.5 ${isMine ? 'text-right mr-1' : 'ml-1'}`}>{ts}</div>
+        </div>
+      </div>
+    );
+  }
+
+  // A business's quote (Wave C), written by the server the same way.
+  const quoteId = msgType === 'system' && metadata.kind === 'quote' && typeof metadata.quote_id === 'string'
+    && /^[a-f0-9-]{36}$/i.test(metadata.quote_id) ? metadata.quote_id : null;
+  if (quoteId) {
+    const carried = msg as ChatMessage & { quote?: businessQuotes.BusinessQuoteCard | null; sync_version?: number };
+    return (
+      <div data-chat-message-id={msg.id} className={`flex mb-1 ${isMine ? 'justify-end' : 'justify-start'}`}>
+        <div className="max-w-[85%]">
+          <BusinessQuoteCard quoteId={quoteId} embedded={carried.quote || null} version={Number(carried.sync_version) || 0} fallbackText={msgText} isMine={isMine} />
+          <div className={`text-[10px] text-app-muted mt-0.5 ${isMine ? 'text-right mr-1' : 'ml-1'}`}>{ts}</div>
+        </div>
+      </div>
+    );
+  }
+
+  // Any other line the server wrote: centered, as in the apps, never as if the person it is filed under had typed it.
+  // Some begin where a name should be ("left the chat").
+  if (msgType === 'system') {
+    return (
+      <p data-chat-message-id={msg.id} className="mx-auto my-2 max-w-[85%] whitespace-pre-wrap text-center text-xs text-app-text-secondary [overflow-wrap:anywhere]">
+        {/^[a-z]/.test(msgText) ? `${isMine ? 'You' : who} ${msgText}` : msgText}
+      </p>
+    );
+  }
 
   // Rich card types get a special rendering
   if (msgType === 'location' || msgType === 'gig_offer' || msgType === 'listing_offer') {

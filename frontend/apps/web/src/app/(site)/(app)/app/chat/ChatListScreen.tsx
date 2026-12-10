@@ -16,6 +16,7 @@ import SearchInput from '@/components/SearchInput';
 import { ChatSearchResults } from '@/components/chat/ChatSearch';
 import { useSocketConnected } from '@/hooks/useSocket';
 import { queryKeys } from '@/lib/query-keys';
+import { shareBusinessInvite } from '@/lib/businessInvite';
 import type { UnifiedConversationItem, ConversationTopic, Relationship, RelationshipUser, User } from '@pantopus/types';
 import { launchFeatures } from '@/lib/featureFlags';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
@@ -599,7 +600,13 @@ export default function ChatListPage() {
                     ))}
                   </NewChatSection>
                 ) : !newChatError && newChatConnections.length === 0 ? (
-                  <div className="p-4 text-sm text-app-muted">No users found.</div>
+                  <div className="p-4 text-sm text-app-muted">
+                    <p>No users found.</p>
+                    <button type="button" onClick={() => void shareBusinessInvite(newChatQuery)} data-testid="new-chat-invite-business"
+                      className="mt-2 font-semibold text-violet-700 hover:underline dark:text-violet-300">
+                      Is it a business? Invite them
+                    </button>
+                  </div>
                 ) : null}
               </div>
             </div>

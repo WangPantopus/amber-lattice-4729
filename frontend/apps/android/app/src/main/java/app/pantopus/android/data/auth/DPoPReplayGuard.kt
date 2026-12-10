@@ -1,5 +1,6 @@
 package app.pantopus.android.data.auth
 
+import app.pantopus.android.data.api.net.ApiOrigin
 import okhttp3.Interceptor
 import okhttp3.Response
 import javax.inject.Inject
@@ -16,7 +17,8 @@ import javax.inject.Singleton
  * every network attempt: a proof it has already sent is re-minted
  * ([DPoPProofBuilder.remint]) with the same `htm`, `htu` and `rth` and a fresh
  * `jti` and `iat`. A proof it can't re-mint (another key, unreadable) goes out
- * as it is, as before.
+ * as it is, as before. Only a request for the API's origin ([ApiOrigin]) is
+ * re-minted: a proof never goes to another host, redirect hops included.
  */
 @Singleton
 class DPoPReplayGuard
@@ -24,6 +26,7 @@ class DPoPReplayGuard
     constructor(
         private val proofs: DPoPProofBuilder,
         private val deviceKeyStore: DeviceKeyStore,
+        private val apiOrigin: ApiOrigin,
     ) : Interceptor {
         private val sent =
             object : LinkedHashMap<String, Boolean>(SENT_CAPACITY, LOAD_FACTOR, true) {
@@ -32,7 +35,8 @@ class DPoPReplayGuard
 
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
-            val proof = request.header(HEADER) ?: return chain.proceed(request)
+            // Only the API's own requests carry a proof worth re-minting.
+            val proof = request.header(HEADER)?.takeIf { apiOrigin.matches(request.url) } ?: return chain.proceed(request)
             val alreadySent = synchronized(sent) { sent.put(proof, true) != null }
             if (!alreadySent) return chain.proceed(request)
             val fresh =

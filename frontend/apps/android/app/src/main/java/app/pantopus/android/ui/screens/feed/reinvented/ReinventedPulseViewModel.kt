@@ -18,6 +18,7 @@ import app.pantopus.android.data.moments.MomentsPlayback
 import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.posts.PostsRepository
+import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.data.pulse.ReinventedRepository
@@ -50,6 +51,7 @@ class ReinventedPulseViewModel
         private val location: LocationProvider,
         private val moments: MomentsRepository,
         posts: PostsRepository,
+        private val postsRefresh: PulsePostsRefreshNotifier,
         private val auth: AuthRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow(ReinventedPulseState())
@@ -90,13 +92,34 @@ class ReinventedPulseViewModel
         /** Where the phone is, when it already knows: the list asks around it, else around the person's home. */
         private var here: ReinventedPoint? = null
 
+        init {
+            viewModelScope.launch {
+                moments.changes.collect {
+                    if (_firstPage.value) {
+                        refresh()
+                        readStrip()
+                    }
+                }
+            }
+            // A new post only: `ticks` also fires for each reaction and save on a post's page, and reading again
+            // there took the list back to its first page.
+            viewModelScope.launch {
+                postsRefresh.created.collect {
+                    if (_firstPage.value) {
+                        refresh()
+                        readStrip()
+                    }
+                }
+            }
+        }
+
         fun dismissToast() {
             _toast.value = null
         }
 
         /** The list from its first page (opening the tab, pulling down, Try again). */
         fun refresh() {
-            _state.update { it.copy(refreshing = it.items.isNotEmpty()) }
+            _state.update { it.copy(refreshing = it.items.isNotEmpty(), moreFailed = false) }
             reading?.cancel()
             reading = viewModelScope.launch { read(cursor = null) }
         }
@@ -115,7 +138,7 @@ class ReinventedPulseViewModel
             val now = _state.value
             val cursor = now.cursor ?: return
             if (now.loadingMore || now.load != ReinventedPulseState.Load.Loaded || reading?.isActive == true) return
-            _state.update { it.copy(loadingMore = true) }
+            _state.update { it.copy(loadingMore = true, moreFailed = false) }
             reading = viewModelScope.launch { read(cursor) }
         }
 
@@ -223,7 +246,9 @@ class ReinventedPulseViewModel
             if (cursor == null && start.items.isEmpty()) _state.update { it.copy(load = ReinventedPulseState.Load.Loading) }
             // A tap made while this read is out keeps its value over what the read brings.
             val revision = cards.actionRevision
-            if (here == null) here = place()
+            // On a first page only: a next page lists around the same point as its first, and while no fix came (indoors,
+            // location off in the system) every page waited for one again.
+            if (here == null && cursor == null) here = place()
             _state.update { it.copy(here = here) }
             if (start.reach == EXPLORE) return readExplore(cursor, revision)
             val answer =
@@ -243,15 +268,25 @@ class ReinventedPulseViewModel
             }
             when (answer) {
                 is NetworkResult.Success -> show(answer.data, appending = cursor != null, revision = revision)
-                is NetworkResult.Failure ->
-                    _state.update {
-                        it.copy(
-                            loadingMore = false,
-                            refreshing = false,
-                            load = if (it.items.isEmpty()) ReinventedPulseState.Load.Failed(FAILED) else it.load,
-                        )
-                    }
+                is NetworkResult.Failure -> failed(cursor)
             }
+        }
+
+        /**
+         * A read could not be made. A first page's: the map and the strip are let go all the same ([firstPage]); waiting
+         * on a page that failed left Pulse with no pins and, at half, its loading tiles for good. A next page's: its row
+         * offers to ask again ([ReinventedPulseState.moreFailed]) instead of turning for ever.
+         */
+        private fun failed(cursor: String?) {
+            _state.update {
+                it.copy(
+                    loadingMore = false,
+                    refreshing = false,
+                    moreFailed = cursor != null,
+                    load = if (it.items.isEmpty()) ReinventedPulseState.Load.Failed(FAILED) else it.load,
+                )
+            }
+            if (cursor == null) _firstPage.value = true
         }
 
         /** Explore (CONTRACT 6f): the picked ten on the first page, then newest with variety, pausing at "Keep exploring?". */
@@ -268,7 +303,8 @@ class ReinventedPulseViewModel
                     val picked = page.picked.filter(keep)
                     val fresh = picked + page.items.filter(keep)
                     val appending = cursor != null
-                    val items = if (appending) (_state.value.items + fresh).distinctBy { it.type + it.id } else fresh
+                    // One row per item, a first page's too: two rows with one key stop the list.
+                    val items = (if (appending) _state.value.items + fresh else fresh).distinctBy { it.type + it.id }
                     _state.update { now ->
                         now.copy(
                             items = items,
@@ -281,20 +317,14 @@ class ReinventedPulseViewModel
                             followed = if (appending) now.followed else page.followed.filter(keep),
                             loadingMore = false,
                             refreshing = false,
+                            moreFailed = false,
                             load = ReinventedPulseState.Load.Loaded,
                         )
                     }
                     cards.show(items.mapNotNull { it.post }, readRevision = revision)
                     _firstPage.value = true
                 }
-                is NetworkResult.Failure ->
-                    _state.update {
-                        it.copy(
-                            loadingMore = false,
-                            refreshing = false,
-                            load = if (it.items.isEmpty()) ReinventedPulseState.Load.Failed(FAILED) else it.load,
-                        )
-                    }
+                is NetworkResult.Failure -> failed(cursor)
             }
         }
 
@@ -305,7 +335,7 @@ class ReinventedPulseViewModel
         ) {
             // Only the two kinds this app draws: a Moment, or a post.
             val fresh = page.items.filter { (it.type == MOMENT && it.moment != null) || (it.type == POST && it.post != null) }
-            val items = if (appending) (_state.value.items + fresh).distinctBy { it.type + it.id } else fresh
+            val items = (if (appending) _state.value.items + fresh else fresh).distinctBy { it.type + it.id }
             _state.update { now ->
                 now.copy(
                     items = items,
@@ -320,6 +350,7 @@ class ReinventedPulseViewModel
                     pickedCount = 0,
                     loadingMore = false,
                     refreshing = false,
+                    moreFailed = false,
                     load =
                         if (page.needsPlace && items.isEmpty()) {
                             ReinventedPulseState.Load.NeedsPlace
@@ -374,6 +405,8 @@ data class ReinventedPulseState(
     /** "Caught up around you. Keep exploring?" on the last page. */
     val end: String? = null,
     val loadingMore: Boolean = false,
+    /** The next page could not be read: its row offers "Couldn't load more · Try again" (as on iPhone). */
+    val moreFailed: Boolean = false,
     /** Pulled down to read again, with the list still on screen. */
     val refreshing: Boolean = false,
     /** Explore: how many of the first items are "Today, elsewhere". */
@@ -393,6 +426,10 @@ data class ReinventedPulseState(
     val plansHere: Int = 0,
 ) {
     fun hasKindFilter(kind: String): Boolean = chip == kind || kind in filterKinds
+
+    /** More pages come by themselves: there is a next one, Explore isn't pausing, and the last one asked for came. */
+    val growing: Boolean
+        get() = cursor != null && pause == null && !moreFailed
 
     /** Explore has more and waits for "Keep exploring?". */
     val pausedForMore: Boolean

@@ -47,14 +47,15 @@ class NavigationDrawerProjectionTest {
         assertEquals(NavigationDrawerPillar.Personal, context.pillar())
         assertFalse(context.showsBackToHub())
         assertEquals("Personal", context.headerTitle())
-        assertEquals("Maria Lopez · Your profile", context.headerSubtitle())
+        assertEquals("Maria Lopez", context.headerSubtitle())
         assertEquals(
-            listOf("Manage", "Discover", "Your Stuff", "Settings"),
+            listOf(null, "Manage", "Discover", "Your Stuff", "Settings"),
             context.sections().map { it.overline },
         )
         val slugs = context.sections().flatMap { section -> section.items.map { it.slug } }
         assertEquals(
             listOf(
+                "to-pay", "my-bookings",
                 "my-homes", "my-businesses", "connections", "mailbox", "profile-and-privacy",
                 "beacon-updates", "search", "discover-people",
                 "my-beacon", "my-listings", "my-pulse", "support-trains", "my-tasks", "my-bids",
@@ -67,6 +68,8 @@ class NavigationDrawerProjectionTest {
 
     // Home context
 
+    private fun slugs(sections: List<NavigationDrawerSection>): List<String> = sections.flatMap { section -> section.items.map { it.slug } }
+
     @Test
     fun homeSectionsAndBackToHub() {
         val context = NavigationDrawerContext.Home(id = "h1", title = "Maple Street", subtitle = "123 Maple St")
@@ -74,9 +77,49 @@ class NavigationDrawerProjectionTest {
         assertTrue(context.showsBackToHub())
         assertEquals("Maple Street", context.headerTitle())
         assertEquals("123 Maple St", context.headerSubtitle())
-        assertEquals(listOf(null, "More", "Settings"), context.sections().map { it.overline })
+        // Until the person's access is read only the rows every member may open show.
+        assertEquals(listOf(null, "Settings"), context.sections().map { it.overline })
+        assertEquals(listOf("overview", "home-settings"), slugs(context.sections()))
         val active = context.sections().first().items.first { it.isActive }
         assertEquals("overview", active.slug)
+
+        // A verified owner: a row for every screen of the Home.
+        val owner = NavigationDrawerAccess(hasAccess = true, isOwner = true, permissions = homeOwnerPermissions, isVerified = true)
+        assertEquals(listOf(null, "More", "Settings"), context.sections(access = owner).map { it.overline })
+        assertEquals(
+            listOf(
+                "property-details", "overview", "home-record", "tasks", "issues", "maintenance", "bills", "members",
+                "owners", "mailbox",
+                "packages", "documents", "emergency", "access-codes", "guest-passes", "pets", "calendar", "polls",
+                "home-settings",
+            ),
+            slugs(context.sections(access = owner)),
+        )
+    }
+
+    @Test
+    fun homeRowsFollowTheMembersPermissions() {
+        val context = NavigationDrawerContext.Home(id = "h1", title = "Maple Street", subtitle = "")
+        // A member who may see tasks and documents only.
+        val member =
+            NavigationDrawerAccess(hasAccess = true, permissions = setOf("home.view", "tasks.view", "docs.view"), isVerified = true)
+        assertEquals(
+            listOf("property-details", "overview", "home-record", "tasks", "documents", "pets", "polls", "home-settings"),
+            slugs(context.sections(access = member)),
+        )
+        // The web shows a Home's sections only to a verified member.
+        val unverified = NavigationDrawerAccess(hasAccess = true, permissions = homeOwnerPermissions, isVerified = false)
+        assertEquals(listOf("overview", "home-record", "home-settings"), slugs(context.sections(access = unverified)))
+        // Launch cut #7 (Household extras) hides bills, packages, pets, calendar and polls.
+        LaunchFeatures.overrideForTesting = LaunchFeature.entries.toSet() - LaunchFeature.HOUSEHOLD_EXTRAS
+        val owner = NavigationDrawerAccess(hasAccess = true, isOwner = true, permissions = homeOwnerPermissions, isVerified = true)
+        assertEquals(
+            listOf(
+                "property-details", "overview", "home-record", "tasks", "issues", "maintenance", "members", "owners",
+                "mailbox", "documents", "emergency", "access-codes", "guest-passes", "home-settings",
+            ),
+            slugs(context.sections(access = owner)),
+        )
     }
 
     // Business context
@@ -87,16 +130,64 @@ class NavigationDrawerProjectionTest {
             NavigationDrawerContext.Business(id = "b1", title = "Cortado Coffee", subtitle = "Coffee shop · Downtown")
         assertEquals(NavigationDrawerPillar.Business, context.pillar())
         assertTrue(context.showsBackToHub())
-        assertEquals(listOf(null, "Manage", "Settings"), context.sections().map { it.overline })
-        val slugs = context.sections().flatMap { section -> section.items.map { it.slug } }
+        // Until the person's access is read: the rows every member may open.
+        assertEquals(listOf(null), context.sections().map { it.overline })
+        assertEquals(listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "bookings"), slugs(context.sections()))
+
+        // The owner, with the business file on and Money off: Invoices and Payments.
+        val owner = NavigationDrawerAccess(hasAccess = true, isOwner = true, businessFileOn = true)
+        assertEquals(listOf(null, "Manage", "Settings"), context.sections(access = owner).map { it.overline })
         assertEquals(
             listOf(
-                "overview", "profile", "locations-and-hours", "catalog", "pages",
-                "post-task", "business-chat",
-                "team", "reviews", "payments",
-                "settings",
+                "overview", "profile", "business-file", "locations-and-hours", "catalog", "pages", "inbox", "bookings",
+                "post-task",
+                "team", "invoices", "payments",
+                "legal", "settings",
             ),
-            slugs,
+            slugs(context.sections(access = owner)),
         )
+
+        // Money on: it takes Invoices and Payments in.
+        val withMoney = NavigationDrawerAccess(hasAccess = true, isOwner = true, moneyHubOn = true)
+        assertEquals(
+            listOf(
+                "overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "post-task",
+                "team", "money",
+                "legal", "settings",
+            ),
+            slugs(context.sections(access = withMoney)),
+        )
+    }
+
+    @Test
+    fun businessRowsFollowTheRole() {
+        val context = NavigationDrawerContext.Business(id = "b1", title = "Cortado Coffee", subtitle = "")
+        // Staff: team and the inbox, no money, legal or settings.
+        val staff =
+            NavigationDrawerAccess(
+                hasAccess = true,
+                permissions = setOf("team.view", "gigs.manage", "inbox.reply", "profile.view"),
+                businessFileOn = true,
+            )
+        assertEquals(
+            listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "team"),
+            slugs(context.sections(access = staff)),
+        )
+        // The inbox follows `inbox.reply` alone: an owner can take it from someone who still runs the business's tasks.
+        val noInbox = staff.copy(permissions = setOf("team.view", "gigs.manage", "profile.view"))
+        assertEquals(
+            listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "bookings", "team"),
+            slugs(context.sections(access = noInbox)),
+        )
+    }
+
+    private companion object {
+        /** Every permission a Home's sections read, for a verified owner. */
+        val homeOwnerPermissions =
+            setOf(
+                "home.view", "tasks.view", "maintenance.view", "finance.view", "members.view", "members.manage",
+                "ownership.view", "mailbox.view", "packages.view", "docs.view", "sensitive.view", "access.view_codes",
+                "calendar.view",
+            )
     }
 }

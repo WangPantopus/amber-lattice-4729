@@ -7,22 +7,20 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronLeft, XCircle, MessageCircle } from "lucide-react";
-import clsx from "clsx";
+import { ChevronLeft, XCircle } from "lucide-react";
 import type { BookingManageView } from "@pantopus/types";
 import { publicBooking } from "@pantopus/api";
 import {
-  buildBookingManageAppUrl,
   buildBookingManagePath,
   buildBookingPagePath,
 } from "@pantopus/utils";
 import {
-  CancellationPolicy,
   decodeError,
   pillarForOwner,
   type Pillar,
 } from "@/components/scheduling";
-import OpenInAppButton from "@/components/public-share/OpenInAppButton";
+import { resolvePolicyValue } from "@/components/scheduling/policyValue";
+import MessageBusiness from "@/components/scheduling/public/confirm/MessageBusiness";
 import ErrorState from "@/components/ui/ErrorState";
 import BookingSummaryCard from "./BookingSummaryCard";
 import StateRouter from "./StateRouter";
@@ -31,14 +29,14 @@ import {
   deriveCancelPolicy,
   cancelPolicyCopy,
 } from "./CutoffPolicyBlocked";
-import { hostName, money, viewerTimezone } from "./edgeUtils";
+import { money, viewerTimezone } from "./edgeUtils";
 
-function FlowShell({ children }: { children: ReactNode }) {
+function FlowShell({ token, children }: { token: string; children: ReactNode }) {
   return (
     <div className="mx-auto w-full max-w-md">
       <div className="flex h-12 items-center border-b border-app-border bg-app-surface px-2">
         <Link
-          href="/"
+          href={buildBookingManagePath(token)}
           aria-label="Back"
           className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
         >
@@ -104,7 +102,7 @@ export default function CancelFlow({ token }: { token: string }) {
     if (loadError.notFound)
       return <StateRouter state="expired" message={loadError.message} />;
     return (
-      <FlowShell>
+      <FlowShell token={token}>
         <ErrorState
           message={loadError.message}
           onRetry={() => setReloadKey((k) => k + 1)}
@@ -115,7 +113,7 @@ export default function CancelFlow({ token }: { token: string }) {
 
   if (!view) {
     return (
-      <FlowShell>
+      <FlowShell token={token}>
         <div className="h-28 animate-pulse rounded-2xl bg-app-surface-muted" />
         <div className="h-40 animate-pulse rounded-2xl bg-app-surface-muted" />
       </FlowShell>
@@ -138,7 +136,7 @@ export default function CancelFlow({ token }: { token: string }) {
         result.booking.status !== "cancelled"
       ) {
         throw new Error(
-          "Cancellation could not be confirmed. Check your booking and retry.",
+          "We couldn't confirm the cancellation. Check the booking and try again.",
         );
       }
       setView({
@@ -175,6 +173,7 @@ export default function CancelFlow({ token }: { token: string }) {
         state="cancelled"
         pillar={pillar}
         message={outcome?.message}
+        supportUrl={outcome?.support_url}
         bookAgainHref={
           needsAttention
             ? null
@@ -201,7 +200,7 @@ export default function CancelFlow({ token }: { token: string }) {
               {submitting
                 ? "Checking payment…"
                 : outcome.can_retry
-                  ? "Retry payment recovery"
+                  ? "Try again"
                   : "Check payment status"}
             </button>
           </div>
@@ -210,9 +209,12 @@ export default function CancelFlow({ token }: { token: string }) {
     );
   }
 
-  const policy = deriveCancelPolicy(actions, Boolean(payment));
+  // Money that was taken. A card only held until the business says yes has nothing to give back.
+  const hasPaid = view.money ? view.money.paid_cents > 0 : Boolean(payment);
+  const hostTerms = hasPaid ? resolvePolicyValue(page?.cancellation_policy)?.notes : null;
+  const policy = deriveCancelPolicy(actions, hasPaid);
   const currency = payment?.currency || eventType?.currency || "USD";
-  const copy = cancelPolicyCopy(policy, currency, tz);
+  const copy = cancelPolicyCopy(policy, currency, tz, hasPaid);
   const canCancelOnline =
     policy.kind === "open_free" ||
     policy.kind === "open_partial" ||
@@ -221,17 +223,21 @@ export default function CancelFlow({ token }: { token: string }) {
   const refundCents =
     policy.kind === "open_partial"
       ? policy.refundCents
-      : policy.kind === "open_free"
-        ? (actions.refund_estimate_cents ?? payment?.amount_total ?? null)
+      : policy.kind === "open_free" && hasPaid
+        ? (actions.refund_estimate_cents ?? null)
         : 0;
 
+  // What comes back is the server's to say. A business's booking with nothing to say about money has no words of ours either.
+  const said = canCancelOnline ? actions.cancel_text : null;
+  const quiet = canCancelOnline && !said && page?.owner_type === "business" && actions.refund_estimate_cents == null;
+
   const cancelLabel =
-    refundCents && refundCents > 0
+    !said && refundCents && refundCents > 0
       ? `Cancel and refund ${money(refundCents, currency)}`
       : "Cancel booking";
 
   return (
-    <FlowShell>
+    <FlowShell token={token}>
       <BookingSummaryCard
         booking={booking}
         eventType={eventType}
@@ -240,17 +246,19 @@ export default function CancelFlow({ token }: { token: string }) {
         pillar={pillar}
       />
 
-      <PolicyCard
-        tone={copy.tone}
-        icon={copy.icon}
-        title={copy.title}
-        body={copy.body}
-        still={copy.still}
-      />
-
-      {page?.cancellation_policy && (
-        <CancellationPolicy policy={page.cancellation_policy} />
+      {said ? (
+        <p className="rounded-xl border border-app-border bg-app-surface px-3.5 py-3 text-sm font-medium text-app-text" data-testid="cancel-text">{said}</p>
+      ) : !quiet && (
+        <PolicyCard
+          tone={copy.tone}
+          icon={copy.icon}
+          title={copy.title}
+          body={copy.body}
+          still={copy.still}
+        />
       )}
+
+      {hostTerms && <p className="text-xs text-app-text-secondary">{hostTerms}</p>}
 
       {canCancelOnline ? (
         <>
@@ -304,16 +312,7 @@ export default function CancelFlow({ token }: { token: string }) {
           >
             Keep my booking
           </Link>
-          <OpenInAppButton
-            appUrl={buildBookingManageAppUrl(token)}
-            className={clsx(
-              "flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold",
-              "border-app-personal/40 bg-app-surface text-app-personal hover:bg-app-hover",
-            )}
-          >
-            <MessageCircle className="h-4 w-4" aria-hidden />
-            Message {hostName(page?.title)} in the app
-          </OpenInAppButton>
+          {view.business && <MessageBusiness business={view.business} pillar={pillar} />}
         </div>
       )}
     </FlowShell>

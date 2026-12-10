@@ -31,16 +31,7 @@ struct ReinventedNearMeChip: View {
     var body: some View {
         if !found {
             Button { Task { await ask() } } label: {
-                HStack(spacing: Spacing.s2) {
-                    Icon(.locateFixed, size: 16, strokeWidth: 2, color: Theme.Color.primary600)
-                    Text(asking ? "Finding where you are…" : "See what's near me")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.Color.primary600)
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, Spacing.s2)
-                .background(Capsule().fill(Theme.Color.primary50))
-                .contentShape(Capsule())
+                ReinventedLocateChipLabel(words: asking ? "Finding where you are…" : "See what's near me")
             }
             .buttonStyle(.plain)
             .disabled(asking)
@@ -61,22 +52,55 @@ struct ReinventedNearMeChip: View {
     private func ask() async {
         asking = true
         defer { asking = false }
-        guard let here = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 6) else {
+        let fix = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 6)
+        // Allowed, but no fresh fix in time: the phone's last one will do. With none either, the map goes to the person
+        // by itself once a fix comes (`ReinventedMapModel.centerIfNeeded`); it used to stay put and say nothing.
+        let point = fix.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+            ?? DeviceLocationProvider.shared.lastKnown()
+        guard let coordinate = point else {
             refused = !DeviceLocationProvider.shared.isAuthorized
+            if !refused { Task { await map.centerIfNeeded() } }
             return
         }
         found = true
         map.lookMoved()
-        let region = MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude),
-            latitudinalMeters: Self.span,
-            longitudinalMeters: Self.span
-        )
-        withAnimation(.easeInOut(duration: 0.5)) { map.position = .region(region) }
+        if let open = ReinventedSearchedPlace.shared.lastOpen, map.shownRegion != nil {
+            map.flyTown(to: coordinate, into: open)
+        } else {
+            map.fly(ReinventedMapModel.townRegion(around: coordinate), seconds: 0.5)
+        }
     }
+}
 
-    /// About a town across: the first view around where they are.
-    static let span: CLLocationDistance = 6000
+/// The chip's look: the locate mark and its words on a tinted capsule.
+private struct ReinventedLocateChipLabel: View {
+    let words: String
+
+    var body: some View {
+        HStack(spacing: Spacing.s2) {
+            Icon(.locateFixed, size: 16, strokeWidth: 2, color: Theme.Color.primary600)
+            Text(words)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.Color.primary600)
+        }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.vertical, Spacing.s2)
+        .background(Capsule().fill(Theme.Color.primary50))
+        .contentShape(Capsule())
+    }
+}
+
+/// "Back to where I am" (founder, 2026-12-04). The list at full height keeps the part of the map the person left it on;
+/// when that is away from their own place, this chip over the list takes the map and the list back there.
+struct ReinventedOwnPlaceChip: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { ReinventedLocateChipLabel(words: "Back to where I am") }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("reinventedPulse.ownPlace")
+    }
 }
 
 // MARK: - Back to where I am, without a shared location
@@ -97,8 +121,8 @@ extension ReinventedMapModel {
     /// system's own question the first time, then the map flies to where they are; refused, the chip's words say so.
     func goToPhone() {
         let location = DeviceLocationProvider.shared
-        guard !location.isAuthorized else {
-            withAnimation(.easeInOut(duration: 0.5)) { position = .userLocation(fallback: .automatic) }
+        if location.isAuthorized, let here = location.lastKnown() {
+            flyTown(to: here, into: ReinventedSearchedPlace.shared.lastOpen)
             return
         }
         Task {
@@ -108,16 +132,16 @@ extension ReinventedMapModel {
                 return
             }
             lookMoved()
-            // Allowed, but no fix within the wait: the map follows the phone, and goes there when one comes.
-            var next = MapCameraPosition.userLocation(fallback: .automatic)
             if let here {
-                next = .region(MKCoordinateRegion(
-                    center: CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude),
-                    latitudinalMeters: ReinventedNearMeChip.span,
-                    longitudinalMeters: ReinventedNearMeChip.span
-                ))
+                let coordinate = CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude)
+                flyTown(to: coordinate, into: ReinventedSearchedPlace.shared.lastOpen)
+            } else {
+                // Allowed, but no fix yet: the map follows the phone once it has one and stays where it is until then
+                // (never `.automatic`, which frames the map's own pins: `ReinventedMapStart`).
+                let stays = shownRegion.map { MapCameraPosition.region($0) } ?? position
+                start.onGlobe = false
+                withAnimation(.easeInOut(duration: 0.5)) { position = .userLocation(fallback: stays) }
             }
-            withAnimation(.easeInOut(duration: 0.5)) { position = next }
         }
     }
 }

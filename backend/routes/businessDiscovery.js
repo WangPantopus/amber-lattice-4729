@@ -17,10 +17,16 @@ const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
+const optionalAuth = require('../middleware/optionalAuth');
+const { isFeatureEnabled } = require('../services/featureFlagService');
+const businessGroups = require('../services/businessCatalog/groups');
 const logger = require('../utils/logger');
 const verificationAge = require('../utils/verificationAge');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
 const { VERIFICATION_MULTIPLIERS } = require('../utils/businessConstants');
+const { checkBusinessPermission, getActiveMembership } = require('../utils/businessPermissions');
+const { getSeatForUser } = require('../utils/seatPermissions');
+const { resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
 const {
   isNewBusiness,
   computeCompositeScore,
@@ -50,6 +56,10 @@ const HIGH_DENSITY_HOME_FLOOR = 50;
 const SENSITIVE_CATEGORIES = new Set([
   'mental_health', 'medical', 'addiction_support', 'legal',
 ]);
+
+function sensitiveCategoryOf(categories) {
+  return Array.isArray(categories) ? (categories.find((c) => SENSITIVE_CATEGORIES.has(c)) || null) : null;
+}
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 50;
@@ -189,6 +199,34 @@ async function getViewerHome(homeId) {
 }
 
 /**
+ * Returns the business's profile categories when visible to this caller (a published business account, or one whose
+ * team the caller belongs to — as GET /api/businesses/:businessId treats an unpublished business), else null. Throws
+ * when a read fails.
+ */
+async function visibleBusiness(businessUserId, userId) {
+  const [{ data: businessUser, error: userErr }, { data: profile, error: profileErr }] = await Promise.all([
+    supabaseAdmin
+      .from('User')
+      .select('id, account_type')
+      .eq('id', businessUserId)
+      .eq('account_type', 'business')
+      .maybeSingle(),
+    supabaseAdmin
+      .from('BusinessProfile')
+      .select('is_published, categories')
+      .eq('business_user_id', businessUserId)
+      .maybeSingle(),
+  ]);
+  if (userErr || profileErr) throw userErr || profileErr;
+  if (!businessUser) return null;
+  if (profile?.is_published === true) {
+    return { categories: Array.isArray(profile.categories) ? profile.categories : [] };
+  }
+  const team = await checkBusinessPermission(businessUserId, userId, null, { throwOnError: true });
+  return team.hasAccess ? { categories: Array.isArray(profile?.categories) ? profile.categories : [] } : null;
+}
+
+/**
  * Determine if a business is "New on Pantopus" based on completed gigs and age.
  * Used for individual lookups. For search results, use inline fields from SQL.
  */
@@ -248,10 +286,12 @@ function buildCountLabel(count, radiusMiles, isBuildingLevel) {
 }
 
 /**
- * Format a search result row into the API response shape.
+ * Format a search result row into the API response shape. A nearby count below kThreshold reads 0, as
+ * neighbor-count shows none below its threshold.
  */
-function formatSearchResult(row) {
-  const nc = parseInt(row.neighbor_count, 10) || 0;
+function formatSearchResult(row, kThreshold) {
+  const count = parseInt(row.neighbor_count, 10) || 0;
+  const nc = count >= kThreshold ? count : 0;
   const isNew = isNewBusiness(row.completed_gigs, row.profile_created_at);
   const distMiles = Math.round(((parseInt(row.distance_meters, 10) || 0) / MILES_TO_METERS) * 10) / 10;
 
@@ -310,7 +350,23 @@ function formatSearchResult(row) {
  *   open_now                 — boolean
  *   limit                    — max results (default 500)
  */
-router.get('/map', async (req, res) => {
+// With listings=1 the caller is read (optional sign-in) to check the business_map switch; without it nothing about
+// the caller is read and the answer is today's.
+const readCallerForListings = (req, res, next) => (req.query.listings === '1' ? optionalAuth(req, res, next) : next());
+
+/** Is the business map on for this signed-in caller? Anything but a clear yes is off. */
+async function businessMapOn(user) {
+  if (!user?.id) return false;
+  try {
+    // Optional sign-in carries no role: by id, the flag service reads it (for the internal-team setting).
+    return (await isFeatureEnabled('business_map', user.role === undefined ? user.id : user)) === true;
+  } catch (err) {
+    logger.warn('business_map.flag_failed', { error: err.message });
+    return false;
+  }
+}
+
+router.get('/map', readCallerForListings, async (req, res) => {
   const startTime = process.hrtime.bigint();
   try {
     const south = parseFloat(req.query.south);
@@ -335,6 +391,27 @@ router.get('/map', async (req, res) => {
       : null;
     const openNow = req.query.open_now === 'true';
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 500, 1), 1000);
+
+    // The business map (switch business_map, CONTRACT.md §5): catalog listings beside the markers, read at the same
+    // time as them.
+    const listingsOn = req.query.listings === '1' && await businessMapOn(req.user);
+    const mapGroups = listingsOn ? businessGroups.parseGroups(req.query.groups) : null;
+    const listingsPart = listingsOn ? (() => {
+      const businessMap = require('../services/businessMap/map');
+      const view = require('../services/businessCatalog').viewOf({ south, west, north, east });
+      if (!view) return Promise.resolve(null);
+      return businessMap.listingsForMap({
+        view,
+        zoom: req.query.zoom,
+        groups: mapGroups,
+        openNow,
+        onPantopus: req.query.on_pantopus === 'true',
+        verified: req.query.verified === 'true',
+      });
+    })().catch((err) => {
+      logger.warn('business_map.listings_failed', { error: err.message });
+      return null;
+    }) : null;
 
     const { data: rows, error: rpcErr } = await supabaseAdmin.rpc(
       'find_businesses_in_bounds',
@@ -370,7 +447,7 @@ router.get('/map', async (req, res) => {
     }
 
     // Compute pin tier and verified flag for each marker
-    const markers = (rows || []).map(row => {
+    let markers = (rows || []).map(row => {
       const gigs = parseInt(row.completed_gigs, 10) || 0;
       let pinTier = 'small';
       if (gigs >= 10) pinTier = 'large';
@@ -394,6 +471,22 @@ router.get('/map', async (req, res) => {
         verified: verifiedSet.has(row.business_user_id),
       };
     });
+
+    // The business map: each marker says the catalog listing it claimed and its group, and takes the map's chips.
+    let listings = null;
+    if (listingsOn) {
+      const exclusions = require('../services/businessMap/exclusions');
+      const ex = await exclusions.current().catch(() => null);
+      markers = markers
+        .map(marker => ({
+          ...marker,
+          listing_id: ex?.byBusiness.get(marker.business_user_id) || null,
+          group: businessGroups.groupOf(marker.categories) || 'other',
+        }))
+        .filter(marker => (!mapGroups || mapGroups.includes(marker.group))
+          && (req.query.verified !== 'true' || marker.verified));
+      listings = await listingsPart;
+    }
 
     // When viewport is empty, find the nearest activity center
     let nearest_activity_center = null;
@@ -423,6 +516,16 @@ router.get('/map', async (req, res) => {
       zoom_level: zoomLevel,
     });
 
+    if (listingsOn) {
+      const businessMap = require('../services/businessMap/map');
+      return res.json({
+        markers, count: markers.length, nearest_activity_center,
+        ...(listings || {
+          listings_mode: 'pins', listings: [], cells: [], listings_total: 0, listings_truncated: false,
+          release: null, attribution: businessMap.ATTRIBUTION,
+        }),
+      });
+    }
     res.json({ markers, count: markers.length, nearest_activity_center });
   } catch (err) {
     const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
@@ -484,13 +587,37 @@ router.get('/search', verifyToken, async (req, res) => {
 
     const foundingOnly = req.query.founding_only === 'true';
 
+    // Nearby counts in results follow neighbor-count's k-anonymity threshold for the category asked about OR any
+    // sensitive category the business itself belongs to. The search has no home density for the area, so the default
+    // threshold applies, never the lower one for dense areas.
+    const querySensitiveCategory = sensitiveCategoryOf(categories);
+    const searchKThresholdFor = (row) => calculateKThreshold(0, querySensitiveCategory || sensitiveCategoryOf(row?.categories));
+
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(Math.max(parseInt(req.query.page_size, 10) || DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
+
+    // The business map (switch business_map, CONTRACT.md §7): catalog listings beside the results, `groups`, and a box
+    // (south, west, north, east) as another way to say where. Off, none of these is read.
+    const listingsOn = req.query.listings === '1' && await businessMapOn(req.user);
+    const mapGroups = listingsOn ? businessGroups.parseGroups(req.query.groups) : null;
+    const box = listingsOn
+      ? require('../services/businessCatalog').viewOf({
+        south: req.query.south, west: req.query.west, north: req.query.north, east: req.query.east,
+      })
+      : null;
 
     // 2. Resolve center point and viewer home
     let viewerHomeId = await resolveViewerHomeId(userId);
     let centerLat = parseFloat(req.query.lat) || parseFloat(req.query.latitude) || null;
     let centerLon = parseFloat(req.query.lon) || parseFloat(req.query.longitude) || parseFloat(req.query.lng) || null;
+    if (box && (centerLat == null || centerLon == null)) {
+      centerLat = (box.south + box.north) / 2;
+      centerLon = (box.west + box.east) / 2;
+      // The box's corner from its middle, as the radius the businesses are found in.
+      const halfDiagonalMiles = Math.hypot((box.north - box.south) * 69 / 2,
+        (box.east - box.west) * 69 * Math.cos(centerLat * Math.PI / 180) / 2);
+      radiusMiles = Math.min(Math.max(halfDiagonalMiles, 0.5), SEARCH_MAX_RADIUS_MILES);
+    }
 
     // If no explicit center, resolve from viewer's home
     if (centerLat == null || centerLon == null) {
@@ -515,7 +642,7 @@ router.get('/search', verifyToken, async (req, res) => {
       {
         p_center_lat: centerLat,
         p_center_lon: centerLon,
-        p_radius_meters: radiusMeters,
+        p_radius_meters: box ? Math.round(radiusMiles * MILES_TO_METERS) : radiusMeters,
         p_viewer_home_id: viewerHomeId,
         p_categories: categories,
         p_rating_min: ratingMin,
@@ -552,7 +679,7 @@ router.get('/search', verifyToken, async (req, res) => {
       results = results.filter(r => r.is_open_now === true);
     }
     if (workedNearby) {
-      results = results.filter(r => (parseInt(r.neighbor_count, 10) || 0) > 0);
+      results = results.filter(r => (parseInt(r.neighbor_count, 10) || 0) >= searchKThresholdFor(r));
     }
     if (acceptsGigs) {
       results = results.filter(r => r.accepts_gigs === true);
@@ -566,6 +693,20 @@ router.get('/search', verifyToken, async (req, res) => {
     }
     if (foundingOnly) {
       results = results.filter(r => r.founding_badge === true);
+    }
+    if (mapGroups) {
+      results = results.filter(r => mapGroups.includes(businessGroups.groupOf(r.categories) || 'other'));
+    }
+    // The map's Verified chip: the same tick its markers carry (a verified primary address).
+    if (listingsOn && req.query.verified === 'true' && results.length) {
+      const { data: verifiedRows } = await supabaseAdmin
+        .from('BusinessLocation')
+        .select('business_user_id')
+        .in('business_user_id', results.map(r => r.business_user_id))
+        .eq('is_primary', true)
+        .eq('decision_status', 'ok');
+      const verifiedIds = new Set((verifiedRows || []).map(r => r.business_user_id));
+      results = results.filter(r => verifiedIds.has(r.business_user_id));
     }
 
     // Filter out pop-up businesses outside their active window
@@ -633,7 +774,7 @@ router.get('/search', verifyToken, async (req, res) => {
     const pageResults = results.slice(startIdx, startIdx + pageSize);
 
     // 8. Format response
-    const formattedResults = pageResults.map(formatSearchResult);
+    const formattedResults = pageResults.map((row) => formatSearchResult(row, searchKThresholdFor(row)));
 
     // 9. Fetch top 2 catalog items for each result (batch)
     const businessIds = pageResults.map(r => r.business_user_id);
@@ -704,7 +845,8 @@ router.get('/search', verifyToken, async (req, res) => {
             endorseMap[row.business_user_id] = parseInt(row.endorsement_count, 10) || 0;
           }
           for (const result of formattedResults) {
-            result.endorsement_count = endorseMap[result.business_user_id] || 0;
+            const endorsements = endorseMap[result.business_user_id] || 0;
+            result.endorsement_count = endorsements >= searchKThresholdFor(result) ? endorsements : 0;
           }
         }
       } catch (endorseErr) {
@@ -719,6 +861,26 @@ router.get('/search', verifyToken, async (req, res) => {
       rating: 'Best rated',
       fastest_response: 'Fastest response',
     }[sort] || 'Most hired nearby';
+
+    let listingsPart = {};
+    if (listingsOn) {
+      try {
+        const { listingsForSearch } = require('../services/businessMap/search');
+        const halfLat = radiusMiles / 69;
+        const halfLng = radiusMiles / (69 * Math.max(0.1, Math.cos(centerLat * Math.PI / 180)));
+        const view = box || require('../services/businessCatalog').viewOf({
+          south: centerLat - halfLat, north: centerLat + halfLat, west: centerLon - halfLng, east: centerLon + halfLng,
+        });
+        listingsPart = await listingsForSearch({
+          q: req.query.q || '', view, center: { lat: centerLat, lng: centerLon }, groups: mapGroups,
+          page: req.query.listings_page, pageSize: req.query.page_size,
+          openNow, onPantopus: req.query.on_pantopus === 'true', verified: req.query.verified === 'true',
+        });
+      } catch (err) {
+        logger.warn('business_map.search_listings_failed', { error: err.message });
+        listingsPart = { listings: [], listings_total: 0, listings_page: 1, listings_has_more: false };
+      }
+    }
 
     res.json({
       results: formattedResults,
@@ -744,6 +906,7 @@ router.get('/search', verifyToken, async (req, res) => {
         founding_only: foundingOnly,
       },
       banner: workedNearby ? 'Showing businesses with verified local work history' : null,
+      ...listingsPart,
     });
   } catch (err) {
     logger.error('Business search error', { error: err.message, stack: err.stack });
@@ -777,16 +940,13 @@ router.get('/:businessId/neighbor-count', verifyToken, async (req, res) => {
       });
     }
 
-    const { data: businessUser } = await supabaseAdmin
-      .from('User')
-      .select('id, account_type')
-      .eq('id', businessId)
-      .eq('account_type', 'business')
-      .maybeSingle();
-
-    if (!businessUser) {
+    const business = await visibleBusiness(businessId, userId);
+    if (!business) {
       return res.status(404).json({ error: 'Business not found' });
     }
+    const thresholdCategory = (category && SENSITIVE_CATEGORIES.has(category))
+      ? category
+      : (sensitiveCategoryOf(business.categories) || category);
 
     const viewerHome = await getViewerHome(viewerHomeId);
     const newBizStatus = await getNewBusinessStatus(businessId);
@@ -810,7 +970,7 @@ router.get('/:businessId/neighbor-count', verifyToken, async (req, res) => {
     const row = Array.isArray(trustResult) ? trustResult[0] : trustResult;
     let neighborCount = parseInt(row?.neighbor_count, 10) || 0;
     const homeDensity = parseInt(row?.home_density, 10) || 0;
-    const kThreshold = calculateKThreshold(homeDensity, category);
+    const kThreshold = calculateKThreshold(homeDensity, thresholdCategory);
     let show = neighborCount >= kThreshold;
     let actualRadius = radiusMiles;
     let isBuildingLevel = false;
@@ -842,7 +1002,7 @@ router.get('/:businessId/neighbor-count', verifyToken, async (req, res) => {
         const fbRow = Array.isArray(fbResult) ? fbResult[0] : fbResult;
         const fbCount = parseInt(fbRow?.neighbor_count, 10) || 0;
         const fbDensity = parseInt(fbRow?.home_density, 10) || 0;
-        if (fbCount >= calculateKThreshold(fbDensity, category)) {
+        if (fbCount >= calculateKThreshold(fbDensity, thresholdCategory)) {
           neighborCount = fbCount;
           actualRadius = RURAL_FALLBACK_MILES;
           show = true;
@@ -891,14 +1051,8 @@ router.get('/:businessId/combined-trust', verifyToken, async (req, res) => {
       });
     }
 
-    const { data: businessUser } = await supabaseAdmin
-      .from('User')
-      .select('id, account_type')
-      .eq('id', businessId)
-      .eq('account_type', 'business')
-      .maybeSingle();
-
-    if (!businessUser) {
+    const business = await visibleBusiness(businessId, userId);
+    if (!business) {
       return res.status(404).json({ error: 'Business not found' });
     }
 
@@ -915,7 +1069,10 @@ router.get('/:businessId/combined-trust', verifyToken, async (req, res) => {
     }
 
     const row = Array.isArray(trustResult) ? trustResult[0] : trustResult;
-    const transactionCount = parseInt(row?.neighbor_count, 10) || 0;
+    // Both counts follow neighbor-count's k-anonymity threshold for this area and business category: below it, a count reads 0.
+    const kThreshold = calculateKThreshold(parseInt(row?.home_density, 10) || 0, sensitiveCategoryOf(business.categories));
+    const hiredCount = parseInt(row?.neighbor_count, 10) || 0;
+    const transactionCount = hiredCount >= kThreshold ? hiredCount : 0;
 
     // Fetch real endorsement count (Phase 7)
     let endorsementCount = 0;
@@ -931,7 +1088,8 @@ router.get('/:businessId/combined-trust', verifyToken, async (req, res) => {
       );
       if (!endorseErr) {
         const eRow = Array.isArray(endorseResult) ? endorseResult[0] : endorseResult;
-        endorsementCount = parseInt(eRow?.endorsement_count, 10) || 0;
+        const endorsed = parseInt(eRow?.endorsement_count, 10) || 0;
+        endorsementCount = endorsed >= kThreshold ? endorsed : 0;
       }
     } catch (endorseEx) {
       logger.warn('Endorsement count failed in combined-trust', { error: endorseEx.message });
@@ -1044,33 +1202,48 @@ router.post('/:businessId/endorsements', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'category is required' });
     }
 
-    // Verify the business exists
-    const { data: businessUser } = await supabaseAdmin
-      .from('User')
-      .select('id, account_type')
-      .eq('id', businessId)
-      .eq('account_type', 'business')
-      .maybeSingle();
+    // The business, the caller's place on its team (a team row or a seat) and the endorser's active home (verified
+    // address, non-guest), read side by side.
+    let businessUser;
+    let onTeam;
+    let occupancy;
+    let occErr;
+    try {
+      const [userRead, membership, seat, occupancyRead] = await Promise.all([
+        supabaseAdmin
+          .from('User')
+          .select('id, account_type')
+          .eq('id', businessId)
+          .eq('account_type', 'business')
+          .maybeSingle(),
+        getActiveMembership(businessId, userId, { throwOnError: true }),
+        getSeatForUser(businessId, userId),
+        supabaseAdmin
+          .from('HomeOccupancy')
+          .select('home_id, role_base, verified_at')
+          .eq('user_id', userId)
+          .eq('is_active', true)
+          .eq('verification_status', 'verified')
+          .order('created_at', { ascending: true })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      businessUser = userRead.data;
+      onTeam = Boolean(membership || seat);
+      ({ data: occupancy, error: occErr } = occupancyRead);
+    } catch (readErr) {
+      logger.warn('create endorsement: team check unavailable', { error: readErr.message });
+      return res.status(503).json({ error: 'Could not check this endorsement right now. Please try again.' });
+    }
 
     if (!businessUser) {
       return res.status(404).json({ error: 'Business not found' });
     }
 
-    // Cannot endorse yourself
-    if (businessId === userId) {
+    // Cannot endorse yourself: the business's own account, or anyone on its team
+    if (businessId === userId || onTeam) {
       return res.status(400).json({ error: 'Cannot endorse your own business' });
     }
-
-    // Get endorser's active home (verified address, non-guest)
-    const { data: occupancy, error: occErr } = await supabaseAdmin
-      .from('HomeOccupancy')
-      .select('home_id, role_base, verified_at')
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .eq('verification_status', 'verified')
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
 
     if (occErr || !occupancy) {
       return res.status(403).json({
@@ -1139,15 +1312,15 @@ router.delete('/:businessId/endorsements/:category', verifyToken, async (req, re
     const { businessId, category } = req.params;
     const userId = req.user.id;
 
-    // Find the endorser's home
-    const { data: occupancy } = await supabaseAdmin
+    // Find the endorser's home: the first one they are part of the household of. A guest or service provider
+    // there doesn't speak for the household, so their access never removes its endorsement.
+    const { data: occupancies } = await supabaseAdmin
       .from('HomeOccupancy')
-      .select('home_id')
+      .select('home_id, role, role_base')
       .eq('user_id', userId)
       .eq('is_active', true)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
+      .order('created_at', { ascending: true });
+    const occupancy = (occupancies || []).find((occ) => !NON_RESIDENT_ROLES.has(resolveHomeRole(occ)));
 
     if (!occupancy) {
       return res.status(404).json({ error: 'No active home found' });

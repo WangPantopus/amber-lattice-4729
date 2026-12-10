@@ -2,6 +2,8 @@ package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceResponse
 import app.pantopus.android.data.api.models.businesses.BusinessInvoicesResponse
+import app.pantopus.android.data.api.models.businesses.InvoiceQuoteRequest
+import app.pantopus.android.data.api.models.businesses.InvoiceQuoteResponse
 import app.pantopus.android.data.api.models.businesses.PayInvoiceRequest
 import app.pantopus.android.data.api.models.businesses.PayInvoiceResponse
 import retrofit2.http.Body
@@ -38,13 +40,28 @@ interface BusinessInvoicesApi {
     suspend fun receivedInvoices(
         @Query("page") page: Int,
         @Query("page_size") pageSize: Int,
+        /** `owed` (unpaid, oldest due first) or `paid` (paid and refunded, newest first); null: the old mixed list. */
+        @Query("state") state: String? = null,
     ): BusinessInvoicesResponse
 
     /**
+     * `POST api/businesses/invoices/{invoiceId}/quote` — route
+     * `backend/routes/businessMoney.js:166`. Prices a tip the payer typed;
+     * nothing is saved.
+     */
+    @POST("api/businesses/invoices/{invoiceId}/quote")
+    suspend fun quoteInvoice(
+        @Path("invoiceId") invoiceId: String,
+        @Body request: InvoiceQuoteRequest,
+    ): InvoiceQuoteResponse
+
+    /**
      * `POST api/businesses/invoices/{invoiceId}/pay` — route
-     * `backend/routes/businesses.js:4632`. Creates the PaymentIntent for the
-     * invoice total and answers its `client_secret`; the invoice stays unpaid
-     * until [confirmInvoicePayment] (or the Stripe webhook) lands.
+     * `backend/routes/businessMoney.js:182`. Creates the PaymentIntent for the
+     * server's total with the tip the payer chose and answers its
+     * `client_secret`; 409 `QUOTE_CHANGED` carries a fresh `quote` when the
+     * total moved. The invoice stays unpaid until [confirmInvoicePayment]
+     * (or the Stripe webhook) lands.
      */
     @POST("api/businesses/invoices/{invoiceId}/pay")
     suspend fun payInvoice(

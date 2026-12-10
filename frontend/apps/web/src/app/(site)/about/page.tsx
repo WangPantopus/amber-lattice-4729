@@ -39,6 +39,12 @@ const PARTS: { name: string; path: string; head: string; body: string }[] = [
     body: 'The sky over your own house, and the day under it. Weather outside, what is due inside, and what is happening around you.',
   },
   {
+    name: 'Local news',
+    path: '/news',
+    head: 'Your town’s news, in short briefs.',
+    body: 'Short, factual stories from your town, county, area and state, built from local outlets and official sources. Every fact is numbered to its source, and every original story is one tap away.',
+  },
+  {
     name: 'Mail',
     path: '/mail',
     head: 'Letters and cards, delivered at 7 a.m.',
@@ -81,6 +87,12 @@ const PARTS: { name: string; path: string; head: string; body: string }[] = [
     body: 'Direct and group chats, the chat a plan opens at the first yes, a Support Train’s group chat, and the homes on your block once you are verified.',
   },
   {
+    name: 'Local businesses',
+    path: '/businesses',
+    head: 'Verified local businesses, with a free public page.',
+    body: 'Claim and verify a business, check official licenses and registrations in the Business File, publish a free page at pantopus.com/b/, send invoices and reach real homes by mail.',
+  },
+  {
     name: 'Pantopus AI',
     path: '',
     head: 'Pantopus AI connects all of it.',
@@ -88,10 +100,9 @@ const PARTS: { name: string; path: string; head: string; body: string }[] = [
   },
 ];
 
-// The pages that exist now: the pillar pages as they are listed, plus the card pages, which have been public since
-// before the pillar pages.
+// The pages that exist now: the pillar pages as they are listed, plus live standalone public sections (/cards, /news, /businesses).
 function partPage(path: string): string | null {
-  if (path === '/cards') return '/cards';
+  if (path === '/cards' || path === '/news' || path === '/businesses') return path;
   return PILLAR_PAGES.some((page) => page.path === path) ? path : null;
 }
 

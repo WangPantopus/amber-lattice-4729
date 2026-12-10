@@ -394,10 +394,6 @@ class CancellationRefundPolicyViewModel
                 )
             }
 
-            /** A stored page policy's name for settings rows: the preset, or its free text. */
-            internal fun policyLabel(policy: CancellationPolicyValue): String =
-                presetOf(policy)?.rawValue ?: policy.notes ?: Preset.Custom.rawValue
-
             private fun presetText(preset: Preset): String? =
                 when (preset) {
                     Preset.Flexible -> "Free cancellation up to 24 hours before. After that, no refund."

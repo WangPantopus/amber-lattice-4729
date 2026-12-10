@@ -14,6 +14,10 @@ import SwiftUI
 @MainActor
 final class MomentRepliesModel {
     let momentId: String
+    /// Non-nil when the signed-in team manager may answer as the Business Moment's verified business.
+    let businessAuthorId: String?
+    let businessAuthorName: String?
+    var replyAsBusiness = true
     private(set) var replies: [MomentReplyDTO] = []
     private(set) var loading = true
     private(set) var nextCursor: String?
@@ -24,8 +28,10 @@ final class MomentRepliesModel {
     var draft = ""
     private(set) var sending = false
 
-    init(momentId: String) {
+    init(momentId: String, businessAuthorId: String? = nil, businessAuthorName: String? = nil) {
         self.momentId = momentId
+        self.businessAuthorId = businessAuthorId
+        self.businessAuthorName = businessAuthorName
     }
 
     func load() async {
@@ -59,7 +65,10 @@ final class MomentRepliesModel {
         error = nil
         defer { sending = false }
         do {
-            let created: MomentReplyCreatedDTO = try await MomentsAPI.send(TogetherEndpoints.addReply(momentId: momentId, text: words))
+            let actingId = replyAsBusiness ? businessAuthorId : nil
+            let created: MomentReplyCreatedDTO = try await MomentsAPI.send(
+                TogetherEndpoints.addReply(momentId: momentId, text: words, actingAsBusinessId: actingId)
+            )
             replies.append(created.reply)
             draft = ""
             bump(1)
@@ -114,7 +123,14 @@ struct MomentRepliesSheet: View {
 
     init(moment: MomentDTO, canReply: Bool) {
         self.canReply = canReply
-        _model = State(initialValue: MomentRepliesModel(momentId: moment.id))
+        let bizId = moment.author.kind == .business && moment.viewerCount != nil
+            ? (moment.business?.id ?? moment.author.id) : nil
+        let bizName = bizId != nil ? moment.author.name : nil
+        _model = State(initialValue: MomentRepliesModel(
+            momentId: moment.id,
+            businessAuthorId: bizId,
+            businessAuthorName: bizName
+        ))
     }
 
     var body: some View {
@@ -210,6 +226,11 @@ struct MomentRepliesSheet: View {
                     Text(reply.author?.name.isEmpty == false ? reply.author?.name ?? "" : "Someone")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
+                    if let author = reply.author, author.kind == .business, author.verified {
+                        MomentVerifiedCheck(size: 13, border: 0)
+                            .accessibilityLabel("Verified business")
+                            .accessibilityHidden(false)
+                    }
                     Text(MomentRepliesWords.ago(reply.at))
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextSecondary)
@@ -257,6 +278,15 @@ struct MomentRepliesSheet: View {
                     .accessibilityIdentifier("moments.replies.error")
             }
             if canReply {
+                if let bizName = model.businessAuthorName, !bizName.isEmpty {
+                    Toggle(isOn: $model.replyAsBusiness) {
+                        Text("Reply as \(bizName)")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.Color.business)
+                    }
+                    .tint(Theme.Color.businessSolid)
+                    .accessibilityIdentifier("moments.replies.asBusiness")
+                }
                 HStack(spacing: Spacing.s2) {
                     TextField("Reply for everyone who sees it", text: $model.draft, axis: .vertical)
                         .lineLimit(1...4)

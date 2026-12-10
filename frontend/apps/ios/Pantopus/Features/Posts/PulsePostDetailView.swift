@@ -26,6 +26,9 @@ public struct PulsePostDetailView: View {
     @State private var showsReadScopeConfirm = false
     @State private var showsWhy = false
     @State private var privateMessage: PulsePrivateMessageDestination?
+    /// A chat with a business, from the "Message for a quote" chip on its reply.
+    @State private var businessChat: MomentsViewerProfile?
+    @Environment(\.colorScheme) private var colorScheme
     /// The assistant, opened under the reactions about this post.
     @State private var askTopic: AIAskTopic?
     @Environment(\.scenePhase) private var scenePhase
@@ -151,6 +154,7 @@ public struct PulsePostDetailView: View {
             .sheet(item: $privateMessage) { destination in
                 PulsePrivateMessageSheet(destination: destination)
             }
+            .momentsProfileSheet($businessChat, systemScheme: colorScheme)
             .sheet(isPresented: $showsWhy) {
                 PulseWhySheet(postId: viewModel.postId, view: nil, topic: nil, areaId: nil)
             }
@@ -191,6 +195,7 @@ public struct PulsePostDetailView: View {
         .accessibilityIdentifier("pulsePostDetail")
         .task { await viewModel.load() }
         .task { await viewModel.loadNearbyProviders() }
+        .task { await viewModel.loadBusinessReplyOptions() }
         .refreshesAfterAssistant(postId: viewModel.postId) { await viewModel.refresh() }
         .onAppear {
             isVisible = true
@@ -285,7 +290,9 @@ public struct PulsePostDetailView: View {
             }
         }
     }
+}
 
+extension PulsePostDetailView {
     private func loadedLayout(_ detail: PulsePostDetailContent) -> some View {
         PulsePostDetailLoadedContent(
             detail: detail,
@@ -319,6 +326,7 @@ public struct PulsePostDetailView: View {
             onAsk: askAction(detail.post),
             onOpenQuotedPost: openQuotedPost,
             onOpenPenName: { id, onPost in viewModel.openPenNameCard(id, onPost: onPost) },
+            onBusinessAction: openBusinessAction,
             aboveComposer: replyPostAs
         )
         // "Pulse, reinvented": what was placed on the first photo is drawn in today's viewer (off: today's screen).
@@ -328,22 +336,170 @@ public struct PulsePostDetailView: View {
 }
 
 extension PulsePostDetailView {
-    /// Over the reply box: "Post as" while the person may pick, "Posting as …" once the conversation fixed their
-    /// made-up name, nothing when only their own name can answer here.
+    /// Over the reply box: Wave B verified business switcher when eligible, plus made-up-name voice chooser.
     private var replyPostAs: AnyView? {
-        switch viewModel.replyVoiceState {
-        case .free:
-            AnyView(PostAsRow(
-                voice: viewModel.effectiveReplyVoice,
-                me: PenNameStore.shared.me,
-                onSelect: { viewModel.selectReplyVoice($0) },
-                idPrefix: "pulseReply"
-            ))
-        case .fixedPenName:
-            viewModel.replyPenName.map { AnyView(PostingAsBanner(penName: $0, identifier: "pulseReplyPostingAs")) }
-        case .ownOnly:
-            nil
+        let hasBiz = !viewModel.businessReplyOptions.isEmpty
+        let hasPen = viewModel.replyVoiceState != .ownOnly && viewModel.selectedReplyBusiness == nil
+        guard hasBiz || hasPen else { return nil }
+        return AnyView(
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                if hasBiz {
+                    businessReplyBar
+                }
+                if hasPen {
+                    switch viewModel.replyVoiceState {
+                    case .free:
+                        PostAsRow(
+                            voice: viewModel.effectiveReplyVoice,
+                            me: PenNameStore.shared.me,
+                            onSelect: { viewModel.selectReplyVoice($0) },
+                            idPrefix: "pulseReply"
+                        )
+                    case .fixedPenName:
+                        if let penName = viewModel.replyPenName {
+                            PostingAsBanner(penName: penName, identifier: "pulseReplyPostingAs")
+                        }
+                    case .ownOnly:
+                        EmptyView()
+                    }
+                }
+            }
+        )
+    }
+
+    private var businessReplyBar: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.s2) {
+                    businessVoicePill(title: "Personal", selected: viewModel.selectedReplyBusinessId == nil, verified: false) {
+                        viewModel.selectReplyBusiness(nil)
+                    }
+                    ForEach(viewModel.businessReplyOptions) { option in
+                        businessVoicePill(
+                            title: option.name,
+                            selected: viewModel.selectedReplyBusinessId == option.businessId,
+                            verified: option.verified
+                        ) {
+                            viewModel.selectReplyBusiness(option.businessId)
+                        }
+                    }
+                }
+            }
+            if let biz = viewModel.selectedReplyBusiness {
+                businessReplyControls(for: biz)
+            }
         }
+        .accessibilityIdentifier("pulsePostDetail-businessReplyBar")
+    }
+
+    private func businessVoicePill(title: String, selected: Bool, verified: Bool, action: @escaping () -> Void) -> some View {
+        // The person's own name in the app's blue, a business in its violet.
+        let tint = verified ? Theme.Color.businessSolid : Theme.Color.primarySolid
+        return Button(action: action) {
+            HStack(spacing: 4) {
+                if verified {
+                    Icon(.checkCircle, size: 12, color: selected ? .white : Theme.Color.business)
+                }
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(selected ? .white : Theme.Color.appText)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(Capsule().fill(selected ? tint : Theme.Color.appSurfaceSunken))
+            .overlay(Capsule().stroke(selected ? tint : Theme.Color.appBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func businessReplyControls(for biz: BusinessReplyOptionDTO) -> some View {
+        let isFollowup = viewModel.replyTarget != nil
+        return VStack(alignment: .leading, spacing: 6) {
+            if let refusal = viewModel.businessReplyRefusal {
+                Text(refusal)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.Color.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("pulsePostDetail-businessReplyNote")
+            } else {
+                HStack(spacing: Spacing.s2) {
+                    if let basis = basisWords(biz, isFollowup: isFollowup) {
+                        Text(basis)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Theme.Color.business)
+                    }
+                    Spacer(minLength: 0)
+                    Text("\(viewModel.composerText.count)/600")
+                        .font(.system(size: 11))
+                        .foregroundStyle(viewModel.composerText.count > 600 ? Theme.Color.error : Theme.Color.appTextMuted)
+                }
+                businessAttachRow(for: biz)
+            }
+        }
+    }
+
+    private func businessAttachRow(for biz: BusinessReplyOptionDTO) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                let noneSelected = viewModel.selectedReplyAttachment == nil
+                businessAttachPill("No link", selected: noneSelected) {
+                    viewModel.selectedReplyAttachment = nil
+                }
+                let msgRef = BusinessReplyAttachmentRequest(type: "message_quote")
+                businessAttachPill("Message for a quote", selected: viewModel.selectedReplyAttachment == msgRef) {
+                    viewModel.selectedReplyAttachment = msgRef
+                }
+                let pageRef = BusinessReplyAttachmentRequest(type: "business_page")
+                businessAttachPill("Business page", selected: viewModel.selectedReplyAttachment == pageRef) {
+                    viewModel.selectedReplyAttachment = pageRef
+                }
+                ForEach(biz.attachmentChoices.catalogItems.prefix(6)) { item in
+                    let ref = BusinessReplyAttachmentRequest(type: "catalog_item", id: item.id)
+                    businessAttachPill(item.label, selected: viewModel.selectedReplyAttachment == ref) {
+                        viewModel.selectedReplyAttachment = ref
+                    }
+                }
+                ForEach(biz.attachmentChoices.plans.prefix(4)) { plan in
+                    let ref = BusinessReplyAttachmentRequest(type: "plan", planId: plan.planId)
+                    businessAttachPill(plan.title, selected: viewModel.selectedReplyAttachment == ref) {
+                        viewModel.selectedReplyAttachment = ref
+                    }
+                }
+                ForEach(biz.attachmentChoices.bookingLinks.prefix(4)) { booking in
+                    let ref = BusinessReplyAttachmentRequest(type: "booking_link", eventTypeId: booking.eventTypeId)
+                    businessAttachPill(booking.name, selected: viewModel.selectedReplyAttachment == ref) {
+                        viewModel.selectedReplyAttachment = ref
+                    }
+                }
+            }
+        }
+    }
+
+    /// Why this business may answer here, and how many replies it has left for posts that only match its category.
+    private func basisWords(_ biz: BusinessReplyOptionDTO, isFollowup: Bool) -> String? {
+        if isFollowup { return nil }
+        switch biz.replyBasis {
+        case "organic_match": return "\(biz.weeklyReplies.remaining) of \(biz.weeklyReplies.limit) replies to matched posts left this week"
+        case "mention": return "This post mentions you"
+        case "place_tag": return "This post is tagged at your place"
+        default: return nil
+        }
+    }
+
+    private func businessAttachPill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Theme.Color.business : Theme.Color.appTextSecondary)
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .frame(height: 26)
+                .background(Capsule().fill(selected ? Theme.Color.businessBg : Theme.Color.appSurface))
+                .overlay(Capsule().stroke(selected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -461,6 +617,32 @@ extension PulsePostDetailView {
         }
     }
 
+    /// The chip on a business's reply: a chat with it, its plan in Plans, or its page (which lists its items).
+    private func openBusinessAction(_ comment: PostCommentRow, _ attachment: PostCommentBusinessAttachmentDTO) {
+        guard let businessId = attachment.businessId ?? comment.businessAuthorId else { return }
+        switch attachment.type {
+        case "plan":
+            guard let planId = attachment.planId else { return }
+            DeepLinkRouter.shared.handle(path: "/plans/\(planId)")
+        // Its own people (who may delete the reply) have no chat to start with it: they see the page.
+        case "message_quote" where !comment.isOwn:
+            Task {
+                do {
+                    businessChat = try await MomentsViewerProfile.chat(
+                        with: businessId,
+                        name: comment.authorName,
+                        initials: String(comment.authorName.split(separator: " ").prefix(2).compactMap(\.first)).uppercased(),
+                        verified: comment.isVerifiedBusiness
+                    )
+                } catch {
+                    viewModel.toastMessage = (error as? APIError)?.errorDescription ?? "Couldn't open the chat. Try again."
+                }
+            }
+        default:
+            onOpenBusiness(businessId)
+        }
+    }
+
     /// A quote's original opens on its own page, in this stack when the host can push it.
     private func openQuotedPost(_ postId: String) {
         if let onOpenPost {
@@ -490,7 +672,7 @@ extension PulsePostDetailView {
     }
 
     /// `reportPostSchema` reasons (`backend/routes/posts.js:339`).
-    private static let reportReasons: [(token: String, label: String)] = [
+    static let reportReasons: [(token: String, label: String)] = [
         ("spam", "Spam"),
         ("harassment", "Harassment"),
         ("inappropriate", "Inappropriate content"),

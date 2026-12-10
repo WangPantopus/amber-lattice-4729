@@ -11,11 +11,14 @@ import app.pantopus.android.data.api.models.scheduling.BookResourceRequest
 import app.pantopus.android.data.api.models.scheduling.BookResourceResponse
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
 import app.pantopus.android.data.api.models.scheduling.BookingPageResponse
+import app.pantopus.android.data.api.models.scheduling.BookingPayDto
 import app.pantopus.android.data.api.models.scheduling.BookingReasonRequest
 import app.pantopus.android.data.api.models.scheduling.BookingResponse
 import app.pantopus.android.data.api.models.scheduling.BookingSummaryResponse
 import app.pantopus.android.data.api.models.scheduling.BuyPackageRequest
 import app.pantopus.android.data.api.models.scheduling.CheckSlugResponse
+import app.pantopus.android.data.api.models.scheduling.CollectBalanceDto
+import app.pantopus.android.data.api.models.scheduling.CollectBalanceRequest
 import app.pantopus.android.data.api.models.scheduling.CreateBlockRequest
 import app.pantopus.android.data.api.models.scheduling.CreateBookingRequest
 import app.pantopus.android.data.api.models.scheduling.CreateBookingResponse
@@ -48,7 +51,9 @@ import app.pantopus.android.data.api.models.scheduling.GetWaitlistResponse
 import app.pantopus.android.data.api.models.scheduling.GetWorkflowsResponse
 import app.pantopus.android.data.api.models.scheduling.HostRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.InvoiceResponse
+import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.MessageTemplateResponse
+import app.pantopus.android.data.api.models.scheduling.MyBookingTokenDto
 import app.pantopus.android.data.api.models.scheduling.MyPackagesResponse
 import app.pantopus.android.data.api.models.scheduling.NoShowReportResponse
 import app.pantopus.android.data.api.models.scheduling.NotificationPrefsResponse
@@ -63,7 +68,8 @@ import app.pantopus.android.data.api.models.scheduling.PollCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PollDetailResponse
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateRequest
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateResponse
-import app.pantopus.android.data.api.models.scheduling.ProposeRescheduleRequest
+import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
+import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingRequest
 import app.pantopus.android.data.api.models.scheduling.QuestionsRequest
 import app.pantopus.android.data.api.models.scheduling.QuestionsResponse
 import app.pantopus.android.data.api.models.scheduling.ReassignRequest
@@ -433,6 +439,46 @@ interface SchedulingApi {
         @Body body: CreateBookingRequest,
     ): CreateBookingResponse
 
+    /** `POST /api/scheduling/bookings/:id/collect-balance` — the bill for what's left (Wave C). */
+    @POST("api/{base}/bookings/{id}/collect-balance")
+    suspend fun collectBalance(
+        @Path(value = "base", encoded = true) base: String,
+        @Path("id") bookingId: String,
+        @Body body: CollectBalanceRequest,
+        @Query("owner_type") ownerType: String? = null,
+        @Query("owner_id") ownerId: String? = null,
+    ): CollectBalanceDto
+
+    /**
+     * `POST /api/public/book/:slug/:eventTypeSlug` with the sign-in token: a signed-in customer's booking is theirs
+     * (in My bookings, and able to pay) only when it comes with it.
+     */
+    @POST("api/public/book/{slug}/{eventTypeSlug}")
+    suspend fun createPublicBooking(
+        @Path("slug") slug: String,
+        @Path("eventTypeSlug") eventTypeSlug: String,
+        @Body body: PublicCreateBookingRequest,
+    ): PublicBookingCreatedResponse
+
+    /** `POST /api/public/book/o/:token`, a one-off link, with the sign-in token; for the same reason. */
+    @POST("api/public/book/o/{token}")
+    suspend fun createOneOffBooking(
+        @Path("token") token: String,
+        @Body body: PublicCreateBookingRequest,
+    ): PublicBookingCreatedResponse
+
+    /** `GET /api/public/booking/:token` with the sign-in token: the customer's own address is only for them. */
+    @GET("api/public/booking/{token}")
+    suspend fun getManageBooking(
+        @Path("token") token: String,
+    ): ManageBookingResponse
+
+    /** `POST /api/public/booking/:token/pay` with the sign-in token: paying for a booking left unpaid. */
+    @POST("api/public/booking/{token}/pay")
+    suspend fun payForBooking(
+        @Path("token") token: String,
+    ): BookingPayDto
+
     /** `POST /api/scheduling/bookings/:id/approve`. */
     @POST("api/{base}/bookings/{id}/approve")
     suspend fun approveBooking(
@@ -505,14 +551,6 @@ interface SchedulingApi {
         @Path("id") bookingId: String,
         @Body body: NudgeRequest,
     ): SchedulingOkResponse
-
-    /** `POST /api/scheduling/bookings/:id/propose-reschedule`. */
-    @POST("api/{base}/bookings/{id}/propose-reschedule")
-    suspend fun proposeReschedule(
-        @Path(value = "base", encoded = true) base: String,
-        @Path("id") bookingId: String,
-        @Body body: ProposeRescheduleRequest,
-    ): BookingResponse
 
     /** `POST /api/scheduling/bookings/:id/apply-credit` — customer self-service. */
     @POST("api/{base}/bookings/{id}/apply-credit")
@@ -619,6 +657,12 @@ interface SchedulingApi {
     /** `GET /api/scheduling/my-bookings`. */
     @GET("api/scheduling/my-bookings")
     suspend fun getMyBookings(): GetBookingsResponse
+
+    /** `POST /api/scheduling/my-bookings/:id/manage` — the same token each time, so it isn't kept. */
+    @POST("api/scheduling/my-bookings/{id}/manage")
+    suspend fun openMyBooking(
+        @Path("id") id: String,
+    ): MyBookingTokenDto
 
     // ─── Home coordination (home-only) / business team availability ─────────
 

@@ -94,6 +94,8 @@ public struct OwnerReviewItem: Sendable, Hashable, Identifiable {
     public let body: String
     /// The owner's reply, if already sent. `nil` → show the reply composer.
     public let reply: String?
+    /// From someone who paid the business through Pantopus: the "Paid customer" mark.
+    public let paidCustomer: Bool
 
     public init(
         id: String,
@@ -102,7 +104,8 @@ public struct OwnerReviewItem: Sendable, Hashable, Identifiable {
         meta: String,
         rating: Int,
         body: String,
-        reply: String? = nil
+        reply: String? = nil,
+        paidCustomer: Bool = false
     ) {
         self.id = id
         self.reviewerName = reviewerName
@@ -111,6 +114,7 @@ public struct OwnerReviewItem: Sendable, Hashable, Identifiable {
         self.rating = max(0, min(5, rating))
         self.body = body
         self.reply = reply
+        self.paidCustomer = paidCustomer
     }
 }
 
@@ -228,7 +232,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
                 meta: review.meta,
                 rating: review.rating,
                 body: review.body,
-                reply: reply
+                reply: reply,
+                paidCustomer: review.paidCustomer
             )
         }
         return BusinessOwnerContent(

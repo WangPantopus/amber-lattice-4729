@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,7 +36,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -73,7 +71,9 @@ fun ConfirmedBody(
                     kind = HaloKind.Info,
                     icon = PantopusIcon.Hourglass,
                     title = "Request sent",
-                    body = "${args.hostName} reviews each request before it's confirmed. We'll email you the moment it's set.",
+                    body =
+                        "${args.hostName} reviews each request before it's confirmed. " +
+                            if (confirmed.signedIn) "We'll let you know the moment it's set." else "We'll email you the moment it's set.",
                 )
                 ApprovalTimeline()
                 ApprovalEtaPill()
@@ -82,11 +82,21 @@ fun ConfirmedBody(
                     kind = HaloKind.Success,
                     icon = PantopusIcon.CheckCircle,
                     title = "You're booked",
-                    body = confirmed.confirmationMessage?.takeIf { it.isNotBlank() } ?: "We sent the details to ${confirmed.sentToEmail}.",
+                    body =
+                        confirmed.confirmationMessage?.takeIf { it.isNotBlank() }
+                            ?: if (confirmed.signedIn) "It's in My bookings." else "We sent the details to ${confirmed.sentToEmail}.",
                 )
             }
 
-            ConfirmedSummary(args = args, pillar = pillar, whenLabel = whenLabel, tzLabel = tzLabel, pending = pending)
+            ConfirmedSummary(
+                args = args,
+                pillar = pillar,
+                whenLabel = whenLabel,
+                tzLabel = tzLabel,
+                pending = pending,
+                whereText = confirmed.whereText ?: args.eventType.whereText,
+                signedIn = confirmed.signedIn,
+            )
 
             confirmed.paid?.let { ReceiptCapsule(it) }
 
@@ -99,8 +109,8 @@ fun ConfirmedBody(
             ManageNote(accent = pillar.accent, onManage = onManage, enabled = confirmed.manageToken != null)
 
             // Spec: NudgeCard only on the free confirmed frame (FrameConfirmedFree) —
-            // paid / deposit / pending frames have no nudge.
-            if (!pending && confirmed.paid == null) AccountNudge()
+            // paid / deposit / pending frames have no nudge, nor does someone who has an account.
+            if (!pending && confirmed.paid == null && !confirmed.hasAccount) AccountNudge()
         }
         // ConfettiSpray fires on the confirmed (non-pending) frames only; suppressed
         // when the system reduce-motion ("Remove animations") setting is on.
@@ -117,8 +127,12 @@ private fun ConfirmedSummary(
     whenLabel: String,
     tzLabel: String,
     pending: Boolean,
+    whereText: String?,
+    signedIn: Boolean,
 ) {
-    val location = ConfirmUtils.locationLabel(args.eventType.locationMode, args.eventType.locationDetail)
+    val eventType = args.eventType
+    val isCall = args.ownerType != ConfirmUtils.OWNER_BUSINESS
+    val location = ConfirmUtils.placeLabel(args.ownerType, whereText, eventType.locationMode, eventType.locationDetail)
     ConfirmCard {
         SummaryDetailRow(icon = PantopusIcon.User) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -134,29 +148,33 @@ private fun ConfirmedSummary(
                 }
             }
         }
-        SummaryDetailRow(icon = PantopusIcon.Calendar) {
+        SummaryDetailRow(icon = PantopusIcon.Calendar, divider = location != null) {
             Text(text = whenLabel, style = PantopusTextStyle.caption, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
             TimezoneChip(label = tzLabel, accent = pillar.accent, modifier = Modifier.padding(top = Spacing.s1))
         }
-        SummaryDetailRow(icon = PantopusIcon.Video, divider = false) {
-            Text(text = location.label, style = PantopusTextStyle.caption, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-            Text(
-                text =
-                    if (pending) {
-                        "Join link is sent once the host confirms."
-                    } else {
-                        location.sub ?: "Join link is in your email and calendar invite."
-                    },
-                style = PantopusTextStyle.caption,
-                color = PantopusColors.appTextSecondary,
-            )
+        location?.let { place ->
+            SummaryDetailRow(icon = if (isCall) PantopusIcon.Video else PantopusIcon.MapPin, divider = false) {
+                Text(
+                    text = place.label,
+                    style = PantopusTextStyle.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
+                )
+                val sub =
+                    when {
+                        !isCall -> place.sub
+                        pending -> "Join link is sent once the host confirms."
+                        else -> place.sub ?: "Join link is in your email and calendar invite.".takeUnless { signedIn }
+                    }
+                sub?.let { Text(text = it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
+            }
         }
     }
 }
 
 @Composable
 private fun ReceiptCapsule(paid: PaidConfirmInfo) {
-    val deposit = paid.mode == PriceMode.Deposit
+    val deposit = paid.balanceText != null
     Column(
         modifier =
             Modifier
@@ -183,20 +201,20 @@ private fun ReceiptCapsule(paid: PaidConfirmInfo) {
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = ConfirmUtils.formatCents(paid.amountPaidCents, paid.currency),
+                text = paid.paidText,
                 style = PantopusTextStyle.small,
                 fontWeight = FontWeight.ExtraBold,
                 color = PantopusColors.success,
             )
         }
-        if (deposit && paid.balanceCents > 0) {
+        paid.balanceText?.let { balance ->
             Text(
-                text = "${ConfirmUtils.formatCents(paid.balanceCents, paid.currency)} due at your visit",
+                text = "$balance to pay after the visit",
                 style = PantopusTextStyle.caption,
                 color = PantopusColors.success,
             )
         }
-        // Monospace transaction / timestamp line (spec ReceiptCapsule, above the divider).
+        // Monospace transaction / timestamp line (spec ReceiptCapsule).
         paid.txnLine?.let { line ->
             Text(
                 text = line,
@@ -204,31 +222,6 @@ private fun ReceiptCapsule(paid: PaidConfirmInfo) {
                 fontSize = 10.sp,
                 color = PantopusColors.appTextSecondary,
             )
-        }
-        HorizontalDivider(color = PantopusColors.successLight, modifier = Modifier.padding(vertical = Spacing.s1))
-        if (paid.processing) {
-            // FrameEmailSending: a mail glyph + a shimmer bar instead of "Receipt emailed".
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PantopusIconImage(
-                    icon = PantopusIcon.Mail,
-                    contentDescription = "Sending your receipt",
-                    size = 13.dp,
-                    tint = PantopusColors.appTextMuted,
-                    modifier = Modifier.padding(end = Spacing.s2),
-                )
-                Shimmer(width = 160.dp, height = 11.dp, cornerRadius = Radii.sm)
-            }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PantopusIconImage(
-                    icon = PantopusIcon.MailCheck,
-                    contentDescription = null,
-                    size = 13.dp,
-                    tint = PantopusColors.success,
-                    modifier = Modifier.padding(end = Spacing.s2),
-                )
-                Text(text = "Receipt emailed.", style = PantopusTextStyle.caption, color = PantopusColors.appTextStrong)
-            }
         }
     }
 }

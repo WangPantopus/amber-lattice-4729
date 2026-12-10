@@ -16,6 +16,8 @@ enum BookingActionSheet: Identifiable, Equatable {
     case review(BookingDTO)
     case decline(BookingDTO)
     case reschedule(BookingDTO)
+    /// A business's: someone else on its team, at the time it has.
+    case reassign(BookingDTO)
     case cancel(BookingDTO)
 
     var id: String {
@@ -23,24 +25,30 @@ enum BookingActionSheet: Identifiable, Equatable {
         case let .review(b): "review-\(b.id)"
         case let .decline(b): "decline-\(b.id)"
         case let .reschedule(b): "reschedule-\(b.id)"
+        case let .reassign(b): "reassign-\(b.id)"
         case let .cancel(b): "cancel-\(b.id)"
         }
     }
 
     var booking: BookingDTO {
         switch self {
-        case let .review(b), let .decline(b), let .reschedule(b), let .cancel(b): b
+        case let .review(b), let .decline(b), let .reschedule(b), let .reassign(b), let .cancel(b): b
         }
     }
 }
 
 /// Builds the right sheet for an `BookingActionSheet`, wiring its completion back
-/// to the parent (which refreshes + dismisses). E3's "propose another time"
-/// hands off to the reschedule sheet in propose mode via `onSwitchToReschedule`.
+/// to the parent (which refreshes + dismisses). E3's "Pick another time instead"
+/// hands off to the reschedule sheet via `onSwitchToReschedule`.
 struct BookingActionSheetView: View {
     let sheet: BookingActionSheet
     let owner: SchedulingOwner
     let eventName: String?
+    /// What cancelling gives back, when the server says.
+    var cancelText: String?
+    /// Opened from the booking, read whole: whether it is a quote's visit is known (`quote_visit`, decision 1).
+    var knowsDetail = false
+    var quoteVisit: QuoteVisitDTO?
     let onCompleted: () async -> Void
     var onSwitchToReschedule: ((BookingDTO) -> Void)?
 
@@ -81,10 +89,27 @@ struct BookingActionSheetView: View {
                 ),
                 onCompleted: onCompleted
             )
+        case let .reassign(booking):
+            ReassignSheet(
+                viewModel: ReassignViewModel(
+                    owner: owner,
+                    businessId: booking.ownerId ?? owner.businessIdValue ?? "",
+                    booking: booking,
+                    eventName: eventName,
+                    actions: actions
+                ),
+                onCompleted: onCompleted
+            )
         case let .cancel(booking):
             CancelRefundSheet(
                 viewModel: CancelRefundViewModel(
-                    owner: owner, booking: booking, eventName: eventName, actions: actions
+                    owner: owner,
+                    booking: booking,
+                    eventName: eventName,
+                    cancelText: cancelText,
+                    quoteVisit: quoteVisit,
+                    knowsQuoteVisit: knowsDetail,
+                    actions: actions
                 ),
                 onCompleted: onCompleted
             )

@@ -116,7 +116,8 @@ final class AIChatStreamClient: AIChatStreaming, @unchecked Sendable {
         } else {
             let config = URLSessionConfiguration.ephemeral
             config.timeoutIntervalForRequest = 60
-            self.session = URLSession(configuration: config)
+            // Redirects keep the credentials on the API's own origin (`APIRedirectGuard`).
+            self.session = URLSession(configuration: config, delegate: APIRedirectGuard.shared, delegateQueue: nil)
         }
     }
 
@@ -741,6 +742,40 @@ public final class ChatConversationViewModel {
         asBusinessUserId != nil
     }
 
+    /// The business this thread acts as, for "Send invoice".
+    public var actingBusinessId: String? {
+        asBusinessUserId
+    }
+
+    /// In a business's one-to-one chat with a customer, that customer: "Send
+    /// invoice" opens the send sheet with them chosen. Read with the room.
+    public private(set) var businessCustomer: InvoiceRecipientDTO?
+
+    /// In a one-to-one chat between two people: may "Request money" and "Pay"
+    /// show (`GET /api/money/people/:userId`). Nil until read, and elsewhere.
+    public private(set) var moneyPeople: MoneyPeopleDTO?
+    /// A card's Decline, Cancel or Refund is going through.
+    public private(set) var moneyActionInFlight: String?
+
+    /// The newest card known for each invoice: from a message's `money_request`,
+    /// from `GET /api/money/cards/:id`, or from a card action's answer.
+    @ObservationIgnored private var moneyCards: [String: MoneyCardDTO] = [:]
+    /// Each message's last `money_request`, so a newer one replaces the known card.
+    @ObservationIgnored private var embeddedMoneyCards: [String: MoneyCardDTO] = [:]
+    /// Cards being read, and those the server would not show this viewer.
+    @ObservationIgnored private var moneyCardReads: Set<String> = []
+    @ObservationIgnored private var moneyCardMisses: Set<String> = []
+
+    /// The paid bill this thread may ask "How was it?" about (business Wave C).
+    private(set) var reviewTarget: ChatReviewTarget?
+
+    /// The quotes in this thread: their newest cards and what their buttons do (business Wave C).
+    @ObservationIgnored private(set) lazy var quotes: ChatQuoteBook = {
+        let book = ChatQuoteBook(api: api)
+        book.onChange = { [weak self] in self?.rebuild() }
+        return book
+    }()
+
     /// Topic the thread opened on. Used once, like Android, so "All" stays selected after a refresh.
     private var initialTopic: ChatInitialTopic?
     /// Gig backing a `.room` thread (from the unified-conversations
@@ -1093,6 +1128,9 @@ public final class ChatConversationViewModel {
         if recalled { ChatPerformance.mark("ThreadCached", rows: messages.count) }
         await loadTopicsIfNeeded()
         await fetch(recalled ? .merge : .reload)
+        // A kept thread's quotes come with the cards they had then, and a quote runs out (or its day comes) without
+        // its message changing, so the read above brings nothing for it: the ones that can still change are read.
+        if recalled { quotes.refresh(in: messages) }
         // Listening once the first read is in. What changed since it was sent
         // is caught up then, only if a change signal named the thread
         // (`handleConnectionState`).
@@ -2834,7 +2872,9 @@ public final class ChatConversationViewModel {
     /// A profile's door opened this person's thread with its sentence (`ChatComposerStart`): it goes in an empty
     /// composer, unsent.
     private func takeComposerStart() {
-        guard let other = profileUserId, let words = ChatComposerStart.take(for: other) else { return }
+        // A business's thread ("Ask for a quote") is known by its room.
+        let thread: String? = if case let .room(roomId) = mode { roomId } else { profileUserId }
+        guard let thread, let words = ChatComposerStart.take(for: thread) else { return }
         guard composerText.isEmpty, editingMessageId == nil else { return }
         setComposerTextSilently(words)
     }
@@ -3368,7 +3408,8 @@ public final class ChatConversationViewModel {
             // out, it was deleted, a block came between) is the server's to say, and a Moment ending
             // changes no message, so the change log never brings it. Such a thread reads its window
             // again, and every message's Moment is the server's copy; the stored one was the first frame.
-            if case .merge = kind, topicId == nil, let cursor, !holdsRunningMomentQuote,
+            // A money card is the same: paying, declining or refunding changes no message.
+            if case .merge = kind, topicId == nil, let cursor, !holdsRunningMomentQuote, !holdsOpenMoneyCard,
                try await fetchChanges(
                    cursor: cursor, requestId: requestId, generation: generation, cacheVersion: cacheVersion, sentAt: sentAt
                ) {
@@ -3413,6 +3454,14 @@ public final class ChatConversationViewModel {
     /// A held message quotes a Moment that, as far as this copy knows, hasn't ended.
     private var holdsRunningMomentQuote: Bool {
         messages.contains { $0.moment?.ended == false }
+    }
+
+    /// A held money card that can still change: unpaid, or paid and not yet refunded.
+    private var holdsOpenMoneyCard: Bool {
+        messages.contains { message in
+            guard let state = message.moneyRequest?.state else { return false }
+            return !["cancelled", "declined", "refunded"].contains(state)
+        }
     }
 
     /// Access removals apply before any later page can fail, and a later
@@ -3762,6 +3811,7 @@ public final class ChatConversationViewModel {
                 ChatEndpoints.room(roomId: roomId, asBusinessUserId: asBusinessUserId)
             )
             let membership = response.room.participants?.first { $0.userId == sendingIdentityId }
+            noteBusinessCustomer(in: response.room)
             if response.room.isActive == false {
                 // A Plan's chat has no one person to message instead; the server says only that it closed.
                 inactiveRoomNote = response.room.type == "plan"
@@ -3779,6 +3829,161 @@ public final class ChatConversationViewModel {
             // The server still checks availability on every send.
             logger.warning("chat availability refresh failed: \(error)")
         }
+    }
+
+    // MARK: - Money cards
+
+    /// The invoice a server-written money message names (`metadata.kind == "money_request"`).
+    /// A socket copy's keys may arrive camel-cased.
+    private static func moneyInvoiceId(of message: ChatMessageDTO) -> String? {
+        guard message.messageType == "system", let meta = message.metadata?.dictValue,
+              meta["kind"]?.stringValue == "money_request" else { return nil }
+        let id = meta["invoice_id"]?.stringValue ?? meta["invoiceId"]?.stringValue
+        return id?.isEmpty == false ? id : nil
+    }
+
+    /// A server-written line, or an invoice's or a person's request's live card (money loop contract 1a).
+    private func systemRow(for message: ChatMessageDTO) -> ChatTimelineRow {
+        if let card = quotes.card(for: message) {
+            return .quoteCard(ChatQuoteCardRow(
+                id: message.id,
+                side: message.userId == sendingIdentityId ? .outgoing : .incoming,
+                card: card,
+                stamp: Self.stampLabel(for: message, currentUserId: sendingIdentityId, sent: true),
+                isBusy: quotes.busyQuoteId == card.id,
+                problem: quotes.problem(for: card.id)
+            ))
+        }
+        guard let invoiceId = Self.moneyInvoiceId(of: message), let card = moneyCard(for: message, invoiceId: invoiceId) else {
+            return .systemLine(ChatDayDivider(id: message.id, label: message.messageText ?? ""))
+        }
+        return .moneyCard(ChatMoneyCardRow(
+            id: message.id,
+            side: message.userId == sendingIdentityId ? .outgoing : .incoming,
+            card: card,
+            stamp: Self.stampLabel(for: message, currentUserId: sendingIdentityId, sent: true),
+            isBusy: moneyActionInFlight == invoiceId
+        ))
+    }
+
+    /// The card to draw for a money message; asks the server when none is known yet.
+    private func moneyCard(for message: ChatMessageDTO, invoiceId: String) -> MoneyCardDTO? {
+        if let embedded = message.moneyRequest, embeddedMoneyCards[message.id] != embedded {
+            embeddedMoneyCards[message.id] = embedded
+            moneyCards[invoiceId] = embedded
+        }
+        if let known = moneyCards[invoiceId] { return known }
+        // A message that came by socket carries no card: read it once.
+        if !moneyCardMisses.contains(invoiceId) { readMoneyCards([invoiceId]) }
+        return nil
+    }
+
+    private func readMoneyCards(_ invoiceIds: [String]) {
+        let wanted = invoiceIds.filter { !moneyCardReads.contains($0) }
+        guard !wanted.isEmpty else { return }
+        moneyCardReads.formUnion(wanted)
+        Task { [weak self, api] in
+            var changed = false
+            for invoiceId in wanted {
+                do {
+                    let response: MoneyCardResponse = try await api.request(MoneyEndpoints.card(invoiceId: invoiceId))
+                    guard let self else { return }
+                    if moneyCards[invoiceId] != response.card {
+                        moneyCards[invoiceId] = response.card
+                        changed = true
+                    }
+                } catch {
+                    guard let self else { return }
+                    // Not a party to it (404): the readable line stays.
+                    if case .notFound = error as? APIError { moneyCardMisses.insert(invoiceId) }
+                }
+                self?.moneyCardReads.remove(invoiceId)
+            }
+            if changed { self?.rebuild() }
+        }
+    }
+
+    /// Reads every card in the thread again: back from paying, back in the
+    /// foreground, or when a payment notice arrives. A thread's unchanged
+    /// messages don't come again, so their cards are read on their own.
+    public func refreshMoneyCards() {
+        let ids = messages.reversed().compactMap(Self.moneyInvoiceId(of:))
+        var seen = Set<String>()
+        let recent = ids.filter { seen.insert($0).inserted }.prefix(20)
+        readMoneyCards(Array(recent))
+        quotes.refresh(in: messages)
+    }
+
+    /// A card's Decline (payer), Cancel (asker) or Refund (the person paid).
+    public func moneyCardAction(_ action: ChatMoneyCardAction, invoiceId: String) async {
+        guard moneyActionInFlight == nil else { return }
+        moneyActionInFlight = invoiceId
+        rebuild()
+        defer {
+            moneyActionInFlight = nil
+            rebuild()
+        }
+        let endpoint = switch action {
+        case .decline: MoneyEndpoints.decline(invoiceId: invoiceId)
+        case .cancel: MoneyEndpoints.cancel(invoiceId: invoiceId)
+        case .refund: MoneyEndpoints.refund(invoiceId: invoiceId, clientRequestId: refundRequestId(for: invoiceId))
+        }
+        do {
+            let response: MoneyCardResponse = try await api.request(endpoint)
+            moneyCards[invoiceId] = response.card
+            ToPayCountStore.shared.refresh()
+        } catch {
+            actionFailure = MoneyErrorBody.message(for: error, fallback: "Couldn't change this. Try again.")
+            // The card may have moved on (paid, closed): show what it is now.
+            moneyCardMisses.remove(invoiceId)
+            readMoneyCards([invoiceId])
+        }
+    }
+
+    /// One refund id per invoice for this thread's life, so a retry is the same refund.
+    @ObservationIgnored private var refundRequestIds: [String: String] = [:]
+
+    private func refundRequestId(for invoiceId: String) -> String {
+        if let id = refundRequestIds[invoiceId] { return id }
+        let id = UUID().uuidString
+        refundRequestIds[invoiceId] = id
+        return id
+    }
+
+    /// A one-to-one chat between two people: what money it may offer.
+    public func loadMoneyPeople() async {
+        guard let otherUserId = profileUserId, !isBusinessReply else { return }
+        do {
+            moneyPeople = try await api.request(MoneyEndpoints.people(userId: otherUserId))
+        } catch {
+            logger.warning("money people read failed: \(error)")
+        }
+    }
+
+    /// A request or a payment went out from this chat: its card shows at once.
+    public func noteMoneyCard(_ card: MoneyCardDTO) {
+        moneyCards[card.invoiceId] = card
+        moneyCardMisses.remove(card.invoiceId)
+        rebuild()
+    }
+
+    /// A business's direct chat has two people: the business and its customer.
+    private func noteBusinessCustomer(in room: ChatRoomDetailResponse.Room) {
+        guard let businessId = asBusinessUserId, room.type == "direct", room.isActive != false,
+              let others = room.participants?.filter({ $0.userId != businessId && $0.isActive != false }),
+              others.count == 1, let customerId = others[0].userId, !customerId.isEmpty
+        else {
+            businessCustomer = nil
+            return
+        }
+        let name = others[0].user?.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallback = counterparty.displayName
+        businessCustomer = InvoiceRecipientDTO(
+            id: customerId,
+            name: name?.isEmpty == false ? name ?? fallback : fallback,
+            username: "",
+            relation: "messaged"
+        )
     }
 
     private func handleFetchFailure(_ error: any Error, kind: FetchKind) {
@@ -4441,7 +4646,9 @@ public final class ChatConversationViewModel {
 
     private func handleUpdate(_ event: ChatRealtimeMessageUpdate) {
         if let roomId = event.roomId, !activeRoomIds.contains(roomId) { return }
-        guard messages.contains(where: { $0.id == event.id }) else { return }
+        guard let held = messages.first(where: { $0.id == event.id }) else { return }
+        // A quote changed (accepted, replaced, billed…): its card is read again, not the thread.
+        if quotes.reread(held) { return }
         guard let updated = event.updatedMessage else {
             scheduleFallbackRefresh()
             return
@@ -4603,10 +4810,16 @@ public final class ChatConversationViewModel {
         }
         let interval = ChatPerformance.signposter.beginInterval("Rebuild")
         rebuildTimeline()
+        noteReviewTarget()
         manageableMessageIds = Set(messages.lazy.filter { self.wroteMessage($0) }.map(\.id))
         latestAcceptedMessageIds = acceptedReadBoundaries()
         ChatPerformance.end("Rebuild", interval, rows: messages.count)
         scheduleHistorySave()
+    }
+
+    private func noteReviewTarget() {
+        let target: ChatReviewTarget? = if case let .loaded(rows) = state { ChatReviewTarget.find(in: rows) } else { nil }
+        if target != reviewTarget { reviewTarget = target }
     }
 
     private func rebuildTimeline() {
@@ -4648,7 +4861,7 @@ public final class ChatConversationViewModel {
                 continue
             }
             if message.messageType == "system" {
-                rows.append(.systemLine(ChatDayDivider(id: message.id, label: message.messageText ?? "")))
+                rows.append(systemRow(for: message))
                 continue
             }
             let side: ChatMessageSide = (message.userId == sendingIdentityId) ? .outgoing : .incoming
@@ -5083,9 +5296,10 @@ public final class ChatConversationViewModel {
         return dayLabelFormatter.string(from: date).uppercased()
     }
 
-    private static func stampLabel(for message: ChatMessageDTO, currentUserId: String) -> String? {
+    /// `sent` is for a card, whose time stands alone: when it was sent, read or not.
+    private static func stampLabel(for message: ChatMessageDTO, currentUserId: String, sent: Bool = false) -> String? {
         let isOutgoing = message.userId == currentUserId
-        let timestamp = isOutgoing ? (message.readAt ?? message.createdAt) : message.createdAt
+        let timestamp = isOutgoing && !sent ? (message.readAt ?? message.createdAt) : message.createdAt
         guard let date = parseISO(timestamp) else { return nil }
         let time = stampFormatter.string(from: date)
         let sender = senderName(of: message)

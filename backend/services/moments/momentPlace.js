@@ -234,7 +234,11 @@ async function venueForKey(latitude, longitude, key) {
 
 /** The town a floating post's area says ("Vancouver, WA"), read at the area's own point; FALLBACK_LABEL when unknown. */
 async function townAt(latitude, longitude) {
-  return (await settle(townAndStreet(latitude, longitude), 'reverse'))?.town || FALLBACK_LABEL;
+  // The town alone is kept per ~110 m for the hour: the list asks for it on every open, and a phone's point moves more
+  // than the 11 m the street's name is kept by, so nearly every open waited on a lookup of its own.
+  const town = await settle(cached(`t:${latitude.toFixed(3)}:${longitude.toFixed(3)}`,
+    async () => (await townAndStreet(latitude, longitude)).town), 'reverse');
+  return town || FALLBACK_LABEL;
 }
 
 /**

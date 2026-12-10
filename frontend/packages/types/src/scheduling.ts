@@ -390,14 +390,71 @@ export interface Booking extends Invitee {
   created_via?: BookingSource;
   previous_start_at?: string | null;
   cancel_reason?: string | null;
+  /** Who cancelled it, when they were signed in. */
+  cancelled_by?: string | null;
   refund_issued?: boolean | null;
   no_show_fee_applied?: boolean | null;
   policy_snapshot?: Record<string, unknown> | null;
   requires_approval?: boolean;
   /** GET /my-bookings only: the booking page's slug while it is live, for "Book again". */
   page_slug?: string | null;
+  /** What was paid and what is left, in words for this viewer (Wave C); null when no money is involved. */
+  money?: BookingMoney | null;
+  /** A business's booking: where it is, for this viewer; the next two in GET /my-bookings only. */
+  where_text?: string | null;
+  /** On a business's booking, for its team: filled in again when it books the same person. */
+  location_mode?: EventTypeLocationMode | null;
+  location_detail?: string | null;
+  service_name?: string | null;
+  with_name?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** A booking's money, from the server: clients draw the texts and never add amounts up. */
+export interface BookingMoney {
+  price_cents: number;
+  price_text: string;
+  paid_cents: number;
+  paid_text: string;
+  refunded_cents: number;
+  refunded_text: string | null;
+  balance_cents: number;
+  balance_text: string;
+  balance_state: "none" | "not_billed" | "billed" | "paid";
+  /** The bill for what is left, once sent: opens the invoice screen. */
+  balance_invoice_id: string | null;
+  /** Where a customer with no account pays the payment link they were sent, instead of that. */
+  pay_url?: string | null;
+  /** "$60.00": the customer's own booking isn't paid for yet, and they can pay it now. */
+  pay_now_text?: string | null;
+  /** One line for this viewer: "$60.00 deposit paid · $160.00 to pay after". */
+  text: string;
+}
+
+/** What the signed-in team member may do to a booking now. A missing one means no. */
+export interface BookingActions {
+  approve?: boolean;
+  decline?: boolean;
+  cancel?: boolean;
+  reschedule?: boolean;
+  reassign?: boolean;
+  no_show?: boolean;
+  complete?: boolean;
+  collect_balance?: boolean;
+  /** Instead of collect_balance, when the customer has no account to bill. */
+  pay_link?: boolean;
+}
+
+export type QuoteVisitCancelIntent = "unschedule" | "cancel_job";
+
+/** One of the two things Cancel on a quote's visit can mean, in the server's words. */
+export interface QuoteVisitCancelChoice {
+  key: QuoteVisitCancelIntent;
+  label: string;
+  detail: string | null;
+  available: boolean;
+  why_not: string | null;
 }
 
 export interface BookingAttendee {
@@ -410,11 +467,34 @@ export interface BookingAttendee {
   updated_at?: string;
 }
 
+/** A business's teammate on a booking, by the name the business sees in its chats. */
+export interface BookingTeamPerson {
+  id: string;
+  name: string | null;
+  avatar_url: string | null;
+}
+
 /** GET /bookings/:id response. */
 export interface OwnerBookingDetail {
   booking: Booking;
   attendees: BookingAttendee[];
   eventType: Pick<EventType, "id" | "name" | "location_mode"> | null;
+  /** A quote's visit: its job, and what Cancel on it can mean (empty while it can't be cancelled). Null otherwise. */
+  quote_visit?: { quote_id: string; room_id: string | null; cancel_choices: QuoteVisitCancelChoice[] } | null;
+  /** The next three are absent from older servers. */
+  money?: BookingMoney | null;
+  actions?: BookingActions;
+  /** For the cancel confirmation: "Priya gets $60.00 back." */
+  cancel_text?: string | null;
+  /** A cancelled or declined business booking that took a payment: where that payment is now. */
+  cancellation_payment?: BookingManageView["cancellation_payment"];
+  where_text?: string | null;
+  /** What a payment link would ask for; null when `actions.pay_link` is false. */
+  pay_link?: { booking_id?: string; amount_cents: number; label: string } | null;
+  /** For someone who can change bookings: who it is with now (null: nobody on the team). Absent for anyone else. */
+  assigned_member?: BookingTeamPerson | null;
+  /** For someone who can change bookings: who it can be given to, in order (the reassign picker). Absent for anyone else. */
+  reassign_candidates?: BookingTeamPerson[];
   participant?: never;
 }
 
@@ -462,6 +542,10 @@ export interface BookingCreateInput {
   invitee_phone?: string;
   invitee_timezone?: string;
   intake_answers?: Record<string, unknown>;
+  /** The customer's, kept when a business's service is done there. */
+  address?: string;
+  /** Booking the same person in again: the earlier booking. While the email is unchanged, their account comes along. */
+  from_booking_id?: string;
 }
 
 // ─── Slots & conflicts ──────────────────────────────────────
@@ -521,6 +605,19 @@ export interface PublicEventType {
   cancellation_window_min: number | null;
   reschedule_cutoff_min: number | null;
   requires_approval: boolean;
+  /** What is paid to book, in the server's words; null when nothing is paid online, absent from older servers. */
+  pay_now_cents?: number | null;
+  pay_now_text?: string | null;
+  balance_cents?: number | null;
+  balance_text?: string | null;
+  pay_text?: string | null;
+  /** What it costs, whenever it is paid (`price_cents` is 0 for one paid after the visit). Absent from older servers. */
+  price_text?: string | null;
+  /** What cancelling gives back, in the server's words, for someone about to pay; null when nothing is paid now. */
+  refund_text?: string | null;
+  /** A business's: where it is done ("They come to you"), and whether booking it needs the customer's address. */
+  where_text?: string | null;
+  address_needed?: boolean;
 }
 
 /** publicPageView returned by GET /public/book/:slug. */
@@ -573,6 +670,8 @@ export interface PublicBookingInput {
   phone?: string | null;
   timezone?: string | null;
   answers?: Record<string, unknown>;
+  /** Where a business should come to, when its event type says `address_needed`. */
+  address?: string;
 }
 
 /**
@@ -622,6 +721,8 @@ export interface BookingManageActions {
   reschedule_deadline?: string | null;
   free_cancel_until?: string | null;
   refund_estimate_cents?: number | null;
+  /** A business's: what cancelling now gives back, in words, for the confirmation; absent when there is nothing to say. */
+  cancel_text?: string | null;
 }
 
 export interface BookingPayment {
@@ -636,6 +737,21 @@ export interface BookingManageView {
   booking: ManageBookingRow;
   actions: BookingManageActions;
   payment: BookingPayment | null;
+  money?: BookingMoney | null;
+  /** A business's booking: where it is; the customer's own address only for them, signed in. */
+  where_text?: string | null;
+  /** The business, for the customer who booked it, signed in, to write to. */
+  business?: { id: string; name: string } | null;
+  /** A quote's visit, for its customer signed in: its job, and Cancel job & get refund once the business dropped the visit. */
+  quote_job?: {
+    quote_id: string;
+    room_id: string | null;
+    visit_text: string | null;
+    refund_deadline: string | null;
+    cancel_job: boolean;
+    cancel_job_text: string | null;
+    cancel_text: string | null;
+  } | null;
   cancellation_payment?: {
     status:
       | "pending"
@@ -647,6 +763,10 @@ export interface BookingManageView {
     amount_cents?: number;
     can_retry: boolean;
     message: string;
+    /** The same, for the business that cancelled it (a business's booking): the one wording every app draws. */
+    business_message?: string | null;
+    /** Where "Contact Pantopus support" in these sentences goes (a mailto:); null when they don't say it. */
+    support_url?: string | null;
   } | null;
   eventType: PublicEventType | null;
   page:

@@ -114,7 +114,8 @@ final class TodayDetailViewModel {
         state = .loading
         // Resolve the stored briefing first when the push carried one, so a
         // briefing that outlives the live `/api/hub/today` window still opens.
-        let briefing = await fetchBriefing()
+        let stored = await fetchBriefing()
+        let briefing = stored?.briefing
         if let kind = briefing?.briefingKind ?? requestedKind {
             headerTitle = Self.title(forKind: kind)
         }
@@ -126,13 +127,13 @@ final class TodayDetailViewModel {
                 state = .error(message: "Today's briefing isn't available right now.")
                 return
             }
-            let content = Self.makeContent(from: payload, briefing: briefing, now: now())
+            let content = Self.makeContent(from: payload, briefing: briefing, localBriefs: stored?.localBriefs, now: now())
             state = content.isAlert ? .alert(content) : .populated(content)
         } catch {
             // A stored briefing is enough to render on its own — RN falls back
             // the same way (`summaryText = briefing?.summary_text || today?.summary`).
             if let briefing, briefing.summaryText?.isEmpty == false {
-                let content = Self.makeContent(from: nil, briefing: briefing, now: now())
+                let content = Self.makeContent(from: nil, briefing: briefing, localBriefs: stored?.localBriefs, now: now())
                 state = .populated(content)
                 return
             }
@@ -144,13 +145,13 @@ final class TodayDetailViewModel {
 
     /// `GET /api/hub/briefings/:id`. A missing / expired delivery degrades to
     /// the live Today payload rather than failing the screen.
-    private func fetchBriefing() async -> BriefingDeliveryDTO? {
+    private func fetchBriefing() async -> BriefingDeliveryResponse? {
         guard let briefingDeliveryId, !briefingDeliveryId.isEmpty else { return nil }
         do {
             let response: BriefingDeliveryResponse = try await api.request(
                 HubEndpoints.briefingDelivery(id: briefingDeliveryId)
             )
-            return response.briefing
+            return response
         } catch {
             return nil
         }
@@ -176,6 +177,7 @@ final class TodayDetailViewModel {
     static func makeContent(
         from payload: HubTodayPayload?,
         briefing: BriefingDeliveryDTO? = nil,
+        localBriefs: AroundYouLocalBriefs? = nil,
         now: Date = Date(),
         base: TodayDetailContent = TodaySampleData.populated
     ) -> TodayDetailContent {
@@ -205,6 +207,8 @@ final class TodayDetailViewModel {
             signals: signals,
             aroundTitle: base.aroundTitle,
             around: [],
+            // A stored briefing's own rows, else today's.
+            localBriefs: Array((localBriefs?.items ?? payload?.localBriefs?.items ?? []).prefix(2)),
             share: TodayShareCard(
                 title: "Share today's briefing",
                 subtitle: shareSubtitle,

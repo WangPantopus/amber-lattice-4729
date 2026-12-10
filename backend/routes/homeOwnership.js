@@ -444,6 +444,8 @@ router.post('/:id/ownership-claims', verifyToken, ownershipClaimLimiter, validat
     // the home has owners to tell.
     notifyHomeOwners(claim.home_id, [userId], (ownerUserId, homeName) => require('../services/notificationService')
       .notifyNewOwnershipClaim({ ownerUserId, homeName, homeId: claim.home_id, claimId: claim.id })).catch(() => {});
+    // Tell admins immediately on submission (same opaque, fire-and-forget boundary).
+    adminAlerts.notifyClaimToReview({ claim, home, claimantUserId: userId }).catch(() => {});
 
     // ── BUG 5A: Property data match — auto-verify against public records ──
     if (method === 'property_data_match' && propertyDataService.isAvailable()) {
@@ -830,6 +832,8 @@ router.post('/:id/ownership-claims/:claimId/challenge', verifyToken, ownershipCl
       });
     }
 
+    const alreadyChallenged = claim.challenge_state === 'challenged' || claim.claim_phase_v2 === 'challenged';
+
     const { error: challengeUpdateError } = await supabaseAdmin
       .from('HomeOwnershipClaim')
       .update({
@@ -852,6 +856,9 @@ router.post('/:id/ownership-claims/:claimId/challenge', verifyToken, ownershipCl
 
     notifyHomeOwners(claim.home_id, [userId], (ownerUserId, homeName) => require('../services/notificationService')
       .notifyOwnershipDispute({ userId: ownerUserId, homeName, homeId: claim.home_id, claimId: claim.id })).catch(() => {});
+    if (!alreadyChallenged) {
+      adminAlerts.notifyClaimChallenged({ claim, claimantUserId: userId, claimStrength: challengeStrength }).catch(() => {});
+    }
 
     res.json({
       message: 'Ownership challenge opened',
@@ -1032,6 +1039,8 @@ router.post('/:id/owners/invite', verifyToken, validate(inviteOwnerSchema), asyn
     });
 
     await recalculateHouseholdResolutionState(homeId);
+
+    adminAlerts.notifyClaimToReview({ claim, claimantUserId: targetUserId }).catch(() => {});
 
     res.status(201).json({
       message: 'Co-owner invitation sent. They will need to verify ownership.',
@@ -2363,6 +2372,13 @@ async function executeOwnershipTransfer(homeId, meta, sellerUserId) {
 
   logger.info('Ownership transfer executed', { homeId, seller: sellerUserId, buyer: buyerUserId, claimId });
 
+  if (claimCreated) {
+    adminAlerts.notifyClaimToReview({
+      claim: { id: claimId, home_id: homeId, claim_type: 'owner', method: 'invite', created_at: now },
+      claimantUserId: buyerUserId,
+    }).catch(() => {});
+  }
+
   return { claimId, targetUserId: buyerUserId };
 }
 
@@ -2609,7 +2625,10 @@ router.post('/:id/request-postcard', postcardNoStore, verifyToken, postcardLimit
     if (!(await mayRequestPostcard(req.params.id, req.user.id))) {
       return res.status(403).json({ error: 'You do not have a pending claim on this home.' });
     }
-    const postalHold = await postalRecheckService.holdForHome(req.params.id);
+    // The same holds as POST /:id/postcard-requests: a reported card stops further cards for this person here.
+    const [addressHold, reportHold] = await Promise.all([
+      postalRecheckService.holdForHome(req.params.id), reportedCardHold(req.params.id, req.user.id)]);
+    const postalHold = addressHold || reportHold;
     if (postalHold) return res.status(409).json({ code: postalHold.code, error: postalHold.message });
     const result = await homePostcardService.request(req.params.id, req.user.id);
     return res.status(result.status).json(result.body);

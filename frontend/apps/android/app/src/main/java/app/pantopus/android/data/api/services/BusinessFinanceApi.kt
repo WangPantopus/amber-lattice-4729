@@ -90,20 +90,24 @@ interface BusinessFinanceApi {
 
     /**
      * `GET api/businesses/{businessId}/invoices` — route
-     * `backend/routes/businesses.js:4847`. Paged, newest-first, optionally
-     * filtered by `status`; `page_size` is clamped to 50 server-side.
+     * `backend/routes/businessMoney.js:587`. Needs `finance.view`. Paged,
+     * newest-first, optionally filtered by `status` and by `way`
+     * (`invoice` · `pay_link` · `counter_qr`); `page_size` is clamped to 50
+     * server-side. Each row carries its `kind` and an open pay-link's URL.
      */
+    @Headers("Cache-Control: no-store")
     @GET("api/businesses/{businessId}/invoices")
     suspend fun invoices(
         @Path("businessId") businessId: String,
         @Query("page") page: Int,
         @Query("page_size") pageSize: Int,
         @Query("status") status: String? = null,
+        @Query("way") way: String? = null,
     ): BusinessInvoiceListResponse
 
     /**
      * `GET api/businesses/{businessId}/invoice-recipients` — route
-     * `backend/routes/businesses.js:4902`. Requires `profile.edit`. The people this
+     * `backend/routes/businessMoney.js:308`. Requires `finance.manage`. The people this
      * crew already knows (invoiced, booked, hired it, messaged it) and the sender's
      * connections, matched by [q]; never an open member search.
      */
@@ -115,8 +119,9 @@ interface BusinessFinanceApi {
 
     /**
      * `POST api/businesses/{businessId}/invoices` — route
-     * `backend/routes/businesses.js:4766`. Requires `profile.edit`. The
-     * server computes subtotal / fee / total and sends the invoice.
+     * `backend/routes/businessMoney.js:417`. Requires `finance.manage`. The
+     * server computes subtotal / fee / total and sends the invoice; 409
+     * `PAYOUTS_NOT_READY` until the business can take payments.
      */
     @POST("api/businesses/{businessId}/invoices")
     suspend fun createInvoice(

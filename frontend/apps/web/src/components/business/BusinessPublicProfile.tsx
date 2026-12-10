@@ -16,34 +16,39 @@ import { detailPath, planTime } from '@/components/plans/PlansWorkspace';
  *   - Tab content with published blocks rendered
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
-import type { BusinessUser, BusinessProfile, BusinessLocation, BusinessHours, BusinessPage, CatalogItem, BusinessReview, PageBlock } from '@pantopus/types';
+import type { BusinessUser, BusinessProfile, BusinessLocation, BusinessHours, BusinessPage, CatalogItem, PageBlock } from '@pantopus/types';
 import { compareHoursRows, formatHoursInterval, PublicBlock } from './PublicBlockRenderer';
-import UserAvatarLink from '@/components/user/UserAvatarLink';
-import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { EndorsementSummary, EndorsementButton } from '@/components/endorsement';
 import { CATEGORY_MAP } from '@/components/discover/constants';
 import { toast } from '@/components/ui/toast-store';
 import { authPageHref } from '@/lib/auth-utils';
-import { queryKeys } from '@/lib/query-keys';
 import ErrorState from '@/components/ui/ErrorState';
-import { chosenUsername } from '@pantopus/utils';
 import { streetLine } from './shared/streetLine';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
+import { ShieldCheck } from 'lucide-react';
+import TrustLinesList from './claim/TrustLines';
+import { AskForQuoteButton, ServiceAction, businessBookPath } from './public/AskForQuote';
+import BusinessReviews from './reviews/BusinessReviews';
+import type { TrustLine } from './claim/claimApi';
 
 interface BusinessPublicProfileProps {
   username: string;
   currentUser?: { id?: string } | null;
   initialSlug?: string;
+  /** Server-rendered initial public business payload for instant SSR & SEO crawlers. */
+  initialData?: Record<string, any> | null;
 }
 
-export default function BusinessPublicProfile({ username, currentUser, initialSlug }: BusinessPublicProfileProps) {
+export default function BusinessPublicProfile({ username, currentUser, initialSlug, initialData = null }: BusinessPublicProfileProps) {
   const router = useRouter();
   // Signed-out visitors come back to this page after signing in.
   const pathname = usePathname();
-  const [loading, setLoading] = useState(true);
+  const seeded = Boolean(initialData?.business && initialData?.profile);
+  const [loading, setLoading] = useState(!seeded);
   const [error, setError] = useState('');
   // A failed read that is not a 404 must not claim the business doesn't exist.
   const [loadFailed, setLoadFailed] = useState(false);
@@ -51,15 +56,53 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [following, setFollowing] = useState(false);
   const [followLoading, setFollowLoading] = useState(false);
 
-  const [business, setBusiness] = useState<BusinessUser | null>(null);
-  const [profile, setProfile] = useState<BusinessProfile | null>(null);
-  const [locations, setLocations] = useState<BusinessLocation[]>([]);
-  const [hours, setHours] = useState<BusinessHours[]>([]);
-  const [pages, setPages] = useState<BusinessPage[]>([]);
-  const [defaultPage, setDefaultPage] = useState<BusinessPage | null>(null);
-  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [business, setBusiness] = useState<BusinessUser | null>(() => (seeded ? initialData.business : null));
+  const [profile, setProfile] = useState<BusinessProfile | null>(() => (seeded ? initialData.profile : null));
+  const [locations, setLocations] = useState<BusinessLocation[]>(() => (seeded ? initialData.locations || [] : []));
+  const [hours, setHours] = useState<BusinessHours[]>(() => (seeded ? initialData.hours || [] : []));
+  const [pages, setPages] = useState<BusinessPage[]>(() => (seeded ? initialData.pages || [] : []));
+  const [defaultPage, setDefaultPage] = useState<BusinessPage | null>(() => (seeded ? initialData.defaultPage || null : null));
+  const [catalog, setCatalog] = useState<CatalogItem[]>(() => (seeded ? initialData.catalog || [] : []));
+  // P1: licence, bond and insurance from records a proof linked (absent unless business_claim is on for the viewer).
+  const [trustLines, setTrustLines] = useState<TrustLine[]>(() => (
+    seeded && Array.isArray(initialData.trust_lines) ? (initialData.trust_lines as TrustLine[]) : []
+  ));
+  // The "Verified business" mark (board P1) shows only with business_claim on for the viewer. A signed-in viewer reads
+  // the switch; for anyone, an answer that carries trust_lines means the server has it on for them.
+  const [trustKeysSent, setTrustKeysSent] = useState<boolean>(() => seeded && Array.isArray(initialData.trust_lines));
+  // A business that does work for people: the server says where "Ask for a quote" goes (an older one says nothing).
+  const [canAskQuote, setCanAskQuote] = useState<boolean>(() => seeded && Boolean(initialData.can_ask_quote ?? initialData.business?.can_ask_quote));
+  // The page the server drew was read signed out: its answer becomes this viewer's own only once a read made here, with
+  // their sign-in, has landed.
+  const askAnswered = useRef(!seeded);
+  const [verifiedBadge, setVerifiedBadge] = useState<string | null>(() => (seeded ? initialData.trust?.verification_badge || null : null));
+  const claimOn = useFeatureFlag('business_claim', { enabled: !!currentUser?.id });
 
-  const [activeTab, setActiveTab] = useState<string>('overview');
+  const [activeTab, setActiveTab] = useState<string>(() => (
+    seeded && initialSlug && Array.isArray(initialData.pages) && initialData.pages.some((p: { slug?: string }) => p.slug === initialSlug)
+      ? `page:${initialSlug}`
+      : 'overview'
+  ));
+  // "View item" on a business's reply or Moment links here with ?item=: its tab opens at that item, once.
+  const [linkedItemId, setLinkedItemId] = useState<string | null>(null);
+  const itemLinkRead = useRef(false);
+  useEffect(() => {
+    if (itemLinkRead.current || catalog.length === 0) return;
+    itemLinkRead.current = true;
+    const itemId = new URLSearchParams(window.location.search).get('item');
+    if (!itemId || !catalog.some((item) => item.id === itemId)) return;
+    setLinkedItemId(itemId);
+    setActiveTab('catalog');
+  }, [catalog]);
+  // "How was your visit?" notices link here with ?review=1: the Reviews tab opens, with the sheet when there's something to review.
+  const [reviewAsked, setReviewAsked] = useState(false);
+  // Asked once: after the sheet has shown, coming back to the Reviews tab doesn't open it again.
+  const reviewShown = useCallback(() => setReviewAsked(false), []);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('review') !== '1') return;
+    setReviewAsked(true);
+    setActiveTab('reviews');
+  }, []);
   const businessPlans = useFeatureFlag('plans_business', { enabled: !!currentUser?.id });
   const upcoming = useQuery({
     queryKey: ['plans', 'business', business?.id],
@@ -68,18 +111,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     retry: false,
   });
 
-  // Keep each business's reviews separate. A return visit shows the last read
-  // immediately while checking for replies saved by the owner in another view.
-  const reviewsQuery = useQuery({
-    queryKey: queryKeys.personReviews(business?.id || ''),
-    queryFn: () => api.reviews.getUserReviews(business!.id, { limit: 50 }),
-    enabled: activeTab === 'reviews' && !!business?.id && !loading,
-    staleTime: 0,
-    retry: false,
-  });
-
-  const loadBusinessProfile = useCallback(async () => {
-    setLoading(true);
+  const loadBusinessProfile = useCallback(async (background = false) => {
+    if (!background) setLoading(true);
     setError('');
     setLoadFailed(false);
     try {
@@ -91,27 +124,63 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       setPages(res.pages || []);
       setDefaultPage(res.defaultPage || null);
       setCatalog(res.catalog || []);
+      const official = (res as { trust_lines?: unknown }).trust_lines;
+      setTrustLines(Array.isArray(official) ? (official as TrustLine[]) : []);
+      setTrustKeysSent(Array.isArray(official));
+      setVerifiedBadge(res.trust?.verification_badge || null);
+      setCanAskQuote(Boolean(res.can_ask_quote ?? res.business?.can_ask_quote));
+      askAnswered.current = true;
       if (initialSlug) {
         const hasSlug = Array.isArray(res.pages) && res.pages.some((p: { slug?: string }) => p.slug === initialSlug);
         if (!hasSlug) {
           setError('This business page does not exist.');
           return;
         }
-        setActiveTab(`page:${initialSlug}`);
-      } else {
+        // A background refresh keeps the tab the viewer has open.
+        if (!background) setActiveTab(`page:${initialSlug}`);
+      } else if (!background && new URLSearchParams(window.location.search).get('review') !== '1') {
         setActiveTab('overview');
       }
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to load business');
-      if ((e as { statusCode?: number } | null)?.statusCode !== 404) setLoadFailed(true);
+      if (!background) {
+        setError(e instanceof Error ? e.message : 'Failed to load business');
+        if ((e as { statusCode?: number } | null)?.statusCode !== 404) setLoadFailed(true);
+      }
     } finally {
       setLoading(false);
     }
   }, [username, initialSlug]);
 
+  // A tap on "Ask for a quote" before this viewer's own answer is in (the read above hasn't landed, or failed) waits
+  // for that answer, so the business's own team, or someone blocked, never gets a conversation out of the first page.
+  const confirmCanAsk = useCallback(async (): Promise<boolean> => {
+    if (askAnswered.current || !api.getAuthToken()) return true;
+    const res = await api.businesses.getPublicBusinessPage(username);
+    const can = Boolean(res.can_ask_quote ?? res.business?.can_ask_quote);
+    askAnswered.current = true;
+    setCanAskQuote(can);
+    return can;
+  }, [username]);
+
   useEffect(() => {
-    loadBusinessProfile();
-  }, [loadBusinessProfile]);
+    if (seeded) {
+      // Refresh in the background once signed in so viewer-specific trust flags update without blanking SSR content.
+      if (currentUser?.id) void loadBusinessProfile(true);
+      return;
+    }
+    void loadBusinessProfile();
+  }, [seeded, currentUser?.id, loadBusinessProfile]);
+
+  // A server-rendered page is read by the web's server, which the API doesn't count as a view, and a signed-out
+  // visitor's browser reads nothing more. So their visit is counted here, once. A signed-in visitor's is counted by
+  // the refresh above.
+  const lastLoggedBizId = useRef('');
+  const seededBusinessId = seeded ? String(initialData?.business?.id || '') : '';
+  useEffect(() => {
+    if (!seededBusinessId || lastLoggedBizId.current === seededBusinessId || api.getAuthToken()) return;
+    lastLoggedBizId.current = seededBusinessId;
+    api.businesses.logProfileView(seededBusinessId, 'public_page').catch(() => {});
+  }, [seededBusinessId]);
 
   useEffect(() => {
     let ignore = false;
@@ -189,6 +258,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   }
 
   const primaryLocation = locations.find((l) => l.is_primary) || locations[0];
+  const bookPage = businessBookPath(catalog);
   const displayRating = business.average_rating || 0;
   const displayReviewCount = business.review_count || 0;
   const handleOpenInquiry = async () => {
@@ -264,7 +334,11 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     onContact: handleOpenInquiry,
     onSendMessage: handleSendContactMessage,
     canContact: !!currentUser,
+    signedIn: !!currentUser,
+    canAskQuote,
+    confirmCanAsk,
   };
+  const websiteHref = safeHttpUrl(profile.website);
 
   return (
     <div className="bg-app-surface-raised min-h-screen">
@@ -294,6 +368,12 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
             {/* Info */}
             <div className="flex-1 min-w-0">
               <h1 className="text-2xl sm:text-3xl font-bold text-app-text">{business.name}</h1>
+              {(claimOn || trustKeysSent) && (verifiedBadge === 'verified' || verifiedBadge === 'gov_verified') && (
+                <div className="mt-0.5 inline-flex items-center gap-1 text-sm font-medium text-violet-700 dark:text-violet-300" data-testid="business-verified-mark">
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  Verified business
+                </div>
+              )}
 
               {/* Categories */}
               {profile.categories && profile.categories.length > 0 && (
@@ -342,7 +422,17 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
             </div>
 
             {/* CTAs */}
-            <div className="flex sm:flex-col gap-2 flex-shrink-0">
+            <div className="flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0">
+              {/* The main button: Book where a service books online, otherwise Ask for a quote (as on Android). */}
+              {bookPage ? (
+                <Link href={bookPage} data-testid="business-book"
+                  className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition text-center">
+                  Book
+                </Link>
+              ) : canAskQuote && (
+                <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk}
+                  className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-60" />
+              )}
               {currentUser?.id !== business.id && (
                 <button
                   onClick={handleFollow}
@@ -367,7 +457,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               <button
                 onClick={handleOpenInquiry}
                 disabled={openingChat}
-                className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition"
+                // One filled button: Book or Ask for a quote where there is one, otherwise Message.
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${bookPage || canAskQuote ? 'border border-app-border text-app-text-strong hover:bg-app-hover' : 'bg-violet-600 text-white hover:bg-violet-700'}`}
               >
                 {openingChat ? 'Opening…' : 'Message'}
               </button>
@@ -419,6 +510,12 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
         {/* Overview (published blocks) */}
         {activeTab === 'overview' && (
           <div className="space-y-4">
+            {trustLines.length > 0 && (
+              <section aria-labelledby="business-trust-heading" data-testid="business-trust-card">
+                <h2 id="business-trust-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Licence, bond and insurance</h2>
+                <TrustLinesList lines={trustLines} testId="business-trust-lines" />
+              </section>
+            )}
             {/* Description fallback if no blocks */}
             {(!defaultPage || !defaultPage.blocks || defaultPage.blocks.length === 0) && profile.description && (
               <div className="rounded-xl border border-app-border bg-app-surface p-6">
@@ -458,9 +555,13 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               </div>
               {profile.website && (
                 <InfoCard icon="🌐" label="Website">
-                  <a href={profile.website} target="_blank" rel="noopener noreferrer" className="text-violet-600 hover:underline text-sm truncate">
-                    {profile.website.replace(/^https?:\/\//, '')}
-                  </a>
+                  {websiteHref ? (
+                    <a href={websiteHref} target="_blank" rel="noopener noreferrer" className="text-violet-600 hover:underline text-sm truncate">
+                      {profile.website.replace(/^https?:\/\//, '')}
+                    </a>
+                  ) : (
+                    <span className="text-sm truncate">{profile.website}</span>
+                  )}
                 </InfoCard>
               )}
               {profile.public_email && (
@@ -493,26 +594,13 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={catalog} />
+          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} />
         )}
 
         {/* Reviews */}
         {activeTab === 'reviews' && (
-          <>
-            {reviewsQuery.isPending && (
-              <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Loading reviews...</p>
-            )}
-            {reviewsQuery.isError && !reviewsQuery.isFetching && (
-              <ErrorState
-                title={reviewsQuery.data ? "Couldn't refresh reviews" : "Couldn't load reviews"}
-                message="Please try again."
-                onRetry={() => void reviewsQuery.refetch()}
-              />
-            )}
-            {reviewsQuery.data && (
-              <ReviewsTab business={business} reviews={reviewsQuery.data.reviews || []} />
-            )}
-          </>
+          <BusinessReviews business={business} viewerId={currentUser?.id} openWrite={reviewAsked} onWriteShown={reviewShown}
+            onRated={({ average_rating, review_count }) => setBusiness((now) => (now ? { ...now, average_rating, review_count } : now))} />
         )}
 
         {/* Custom pages */}
@@ -521,6 +609,11 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
             username={username}
             pageSlug={activeTab.replace('page:', '')}
             ctx={blockCtx}
+            initialBlocks={
+              initialSlug && activeTab === `page:${initialSlug}` && Array.isArray(initialData?.currentPage?.blocks)
+                ? (initialData.currentPage.blocks as PageBlock[])
+                : undefined
+            }
           />
         )}
       </div>
@@ -616,7 +709,11 @@ function LocationsHoursTab({ locations, hours }: { locations: BusinessLocation[]
 
 /* ─── Catalog Tab ──────────────────────────── */
 
-function CatalogTab({ catalog }: { catalog: CatalogItem[] }) {
+function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean> }) {
+  const linkedItem = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    linkedItem.current?.scrollIntoView({ block: 'center' });
+  }, [linkedItemId]);
   // Group by kind
   const grouped: Record<string, CatalogItem[]> = {};
   for (const item of catalog) {
@@ -642,7 +739,11 @@ function CatalogTab({ catalog }: { catalog: CatalogItem[] }) {
           <h3 className="text-lg font-semibold text-app-text mb-3">{kindLabels[kind] || kind}</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {items.map((item: CatalogItem) => (
-              <div key={item.id} className="rounded-xl border border-app-border bg-app-surface overflow-hidden hover:shadow-md transition">
+              <div
+                key={item.id}
+                ref={item.id === linkedItemId ? linkedItem : undefined}
+                className={`rounded-xl border bg-app-surface overflow-hidden hover:shadow-md transition ${item.id === linkedItemId ? 'border-violet-500 ring-2 ring-violet-500/40' : 'border-app-border'}`}
+              >
                 {item.image_url ? (
                   <Image src={item.image_url} alt={item.name} className="w-full h-36 object-cover" width={400} height={144} sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" quality={80} />
                 ) : (
@@ -667,6 +768,7 @@ function CatalogTab({ catalog }: { catalog: CatalogItem[] }) {
                   {item.duration_minutes && (
                     <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
                   )}
+                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} />
                 </div>
               </div>
             ))}
@@ -678,98 +780,29 @@ function CatalogTab({ catalog }: { catalog: CatalogItem[] }) {
 }
 
 
-/* ─── Reviews Tab ──────────────────────────── */
-
-function ReviewsTab({ business, reviews }: { business: BusinessUser; reviews: BusinessReview[] }) {
-  const rating = business?.average_rating || 0;
-  const count = business?.review_count || 0;
-
-  return (
-    <div className="space-y-4">
-      {/* Summary */}
-      <div className="rounded-xl border border-app-border bg-app-surface p-6 flex items-center gap-6">
-        <div className="text-center">
-          <div className="text-4xl font-bold text-app-text">{rating ? rating.toFixed(1) : '—'}</div>
-          <div className="text-yellow-500 text-lg mt-1">
-            {'★'.repeat(Math.round(rating))}{'☆'.repeat(5 - Math.round(rating))}
-          </div>
-          <div className="text-xs text-app-text-secondary mt-1">{count} review{count !== 1 ? 's' : ''}</div>
-        </div>
-      </div>
-
-      {/* Individual reviews */}
-      {reviews.length > 0 ? (
-        reviews.map((review: BusinessReview) => (
-          <div key={review.id} className="rounded-xl border border-app-border bg-app-surface p-5">
-            <div className="flex items-center gap-3 mb-2">
-              <UserAvatarLink href={review.reviewer?.username ? `/${review.reviewer.username}` : null}>
-                <div className="w-8 h-8 rounded-full bg-app-surface-sunken flex items-center justify-center text-xs font-semibold text-app-text-secondary">
-                  {(review.reviewer?.name || chosenUsername(review.reviewer?.username) || '?')[0].toUpperCase()}
-                </div>
-              </UserAvatarLink>
-              <div>
-                {review.reviewer?.username ? (
-                  <UserIdentityLink
-                    userId={review.reviewer?.id || null}
-                    username={review.reviewer.username}
-                    displayName={review.reviewer?.name || chosenUsername(review.reviewer.username) || 'Pantopus member'}
-                    avatarUrl={review.reviewer?.profile_picture_url || null}
-                    city={review.reviewer?.city || null}
-                    state={review.reviewer?.state || null}
-                    textClassName="text-sm font-medium text-app-text hover:underline"
-                  />
-                ) : (
-                  <div className="text-sm font-medium text-app-text">
-                    {review.reviewer?.name || 'Anonymous'}
-                  </div>
-                )}
-                <div className="flex items-center gap-1">
-                  <span className="text-yellow-500 text-xs">
-                    {'★'.repeat(review.rating || 0)}{'☆'.repeat(5 - (review.rating || 0))}
-                  </span>
-                  <span className="text-[10px] text-app-text-muted">
-                    {review.created_at ? new Date(review.created_at).toLocaleDateString() : ''}
-                  </span>
-                </div>
-              </div>
-            </div>
-            {review.comment && (
-              <p className="text-sm text-app-text-secondary leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{review.comment}</p>
-            )}
-            {review.owner_response && (
-              <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3 [overflow-wrap:anywhere]">
-                <div className="text-[11px] font-semibold text-violet-700 mb-1">Response from {business.name}</div>
-                <p className="text-sm text-app-text-secondary whitespace-pre-wrap">{review.owner_response}</p>
-              </div>
-            )}
-          </div>
-        ))
-      ) : (
-        <div className="text-center py-8 text-app-text-muted text-sm">
-          {/* Reviews come from completed jobs, not from this page (the same words as the iOS and Android pages). */}
-          No reviews yet. Be the first to hire {business?.name || 'this business'}. Your review helps the next person decide.
-        </div>
-      )}
-    </div>
-  );
-}
-
-
 /* ─── Custom Page Tab ──────────────────────── */
 
 function CustomPageTab({
   username,
   pageSlug,
   ctx,
+  initialBlocks,
 }: {
   username: string;
   pageSlug: string;
   ctx: Record<string, any>;
+  initialBlocks?: PageBlock[];
 }) {
-  const [blocks, setBlocks] = useState<PageBlock[]>([]);
-  const [loading, setLoading] = useState(true);
+  const hasSeededBlocks = Array.isArray(initialBlocks);
+  const [blocks, setBlocks] = useState<PageBlock[]>(() => (hasSeededBlocks ? initialBlocks : []));
+  const [loading, setLoading] = useState(!hasSeededBlocks);
 
   useEffect(() => {
+    if (hasSeededBlocks) {
+      setBlocks(initialBlocks);
+      setLoading(false);
+      return;
+    }
     (async () => {
       setLoading(true);
       try {
@@ -780,7 +813,7 @@ function CustomPageTab({
       }
       setLoading(false);
     })();
-  }, [pageSlug, username]);
+  }, [pageSlug, username, hasSeededBlocks, initialBlocks]);
 
   if (loading) {
     return <div className="text-center py-8 text-app-text-muted text-sm">Loading…</div>;

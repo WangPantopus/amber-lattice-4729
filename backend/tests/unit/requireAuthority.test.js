@@ -137,6 +137,7 @@ describe('requireAuthority', () => {
       id: 'bm-1',
       business_user_id: 'biz-1',
       user_id: 'user-1',
+      role_base: 'admin',
       is_active: true,
     }]);
     seedTable('HomeAuthority', [{

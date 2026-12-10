@@ -22,7 +22,10 @@ import { pillarTokens, type Pillar } from "@/components/scheduling";
 interface CheckoutInnerProps {
   payLabel: string;
   pillar: Pillar;
-  onPaid: () => void;
+  /** Stripe took the card: ask the server. A rejection's message is shown and Pay stays. */
+  onPaid: () => Promise<void>;
+  /** Where a bank's own page returns to. */
+  returnUrl: string;
   cardError: string | null;
   setCardError: (v: string | null) => void;
 }
@@ -31,21 +34,42 @@ function CheckoutInner({
   payLabel,
   pillar,
   onPaid,
+  returnUrl,
   cardError,
   setCardError,
 }: CheckoutInnerProps) {
   const stripe = useStripe();
   const elements = useElements();
   const [submitting, setSubmitting] = useState(false);
+  // Once Stripe has the card, pressing again only asks the server: never a second payment.
+  const [accepted, setAccepted] = useState(false);
   const tk = pillarTokens(pillar);
+
+  const finish = async () => {
+    try {
+      await onPaid();
+    } catch (err) {
+      setCardError(
+        err instanceof Error && err.message
+          ? err.message
+          : "We couldn't check the payment. Try again in a moment.",
+      );
+      setSubmitting(false);
+    }
+  };
 
   const handlePay = async () => {
     if (!stripe || !elements) return;
     setSubmitting(true);
     setCardError(null);
+    if (accepted) {
+      await finish();
+      return;
+    }
     try {
       const { error, paymentIntent } = await stripe.confirmPayment({
         elements,
+        confirmParams: { return_url: returnUrl },
         redirect: "if_required",
       });
       if (error) {
@@ -61,7 +85,8 @@ function CheckoutInner({
         status === "processing" ||
         status === "requires_capture"
       ) {
-        onPaid();
+        setAccepted(true);
+        await finish();
         return;
       }
       // requires_action handled by Stripe (3DS) within confirmPayment; any
@@ -92,7 +117,7 @@ function CheckoutInner({
           />
           <div className="min-w-0">
             <p className="text-[12px] font-bold text-app-warning">
-              Your card needs another step
+              {accepted ? "Your card was accepted" : "Your card needs another step"}
             </p>
             <p className="mt-0.5 text-[11px] leading-4 text-app-warning">
               {cardError}
@@ -121,7 +146,7 @@ function CheckoutInner({
         ) : (
           <>
             <Lock className="h-4 w-4" aria-hidden />
-            {payLabel}
+            {accepted ? "Check again" : payLabel}
           </>
         )}
       </button>
@@ -141,11 +166,13 @@ export default function CheckoutPanel({
   payLabel,
   pillar,
   onPaid,
+  returnUrl,
 }: {
   clientSecret: string;
   payLabel: string;
   pillar: Pillar;
-  onPaid: () => void;
+  onPaid: () => Promise<void>;
+  returnUrl: string;
 }) {
   const [cardError, setCardError] = useState<string | null>(null);
 
@@ -176,6 +203,7 @@ export default function CheckoutPanel({
         payLabel={payLabel}
         pillar={pillar}
         onPaid={onPaid}
+        returnUrl={returnUrl}
         cardError={cardError}
         setCardError={setCardError}
       />

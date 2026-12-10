@@ -1,7 +1,8 @@
 'use client';
 
-// Phone-width web follows the native order: Place, Today, Mail, Pulse, Moments, Plans.
+// Phone-width web follows the native order: Place, Today, Mail, Pulse, Moments, Plans, Profile.
 // Mail, Moments, and Plans appear while their respective switches are on. Desktop keeps its sidebar.
+// Profile, the person's own, is always last (founder decision 2026-12-03).
 // A person with a home gets Today before Place (founder decision 2026-11-21; lib/tabOrder.ts). A person with no home
 // while "Pulse, reinvented" is on for them gets Pulse first (founder decision 2026-11-30).
 
@@ -21,7 +22,7 @@ import { myHomesQuery } from '@/lib/myHomes';
 import { keptTabOrder, noteTabOrder, pulseIsFirst, todayIsFirst } from '@/lib/tabOrder';
 
 type Tab = {
-  key: 'place' | 'today' | 'nearby' | 'mail' | 'moments' | 'plans';
+  key: 'place' | 'today' | 'nearby' | 'mail' | 'moments' | 'plans' | 'profile';
   label: string;
   href: string;
   icon: typeof NavIcons.place;
@@ -46,7 +47,10 @@ export const MOBILE_TABS: Tab[] = [
 
 const momentTab: Tab = { key: 'moments', label: 'Moments', href: '/app/moments', icon: NavIcons.moments, matches: p => starts(p, '/app/moments') };
 const planTab: Tab = { key: 'plans', label: 'Plans', href: '/app/plans', icon: NavIcons.plans, matches: p => starts(p, '/app/plans') };
-const allTabs = [...MOBILE_TABS, momentTab, planTab];
+// Your own profile, the page the menu's name opens, and its editor. Settings (under /app/profile/settings) opens from
+// the menu and lights no tab.
+const profileTab: Tab = { key: 'profile', label: 'Profile', href: '/app/profile', icon: NavIcons.profile, matches: p => p === '/app/profile' || starts(p, '/app/profile/edit') };
+const allTabs = [...MOBILE_TABS, momentTab, planTab, profileTab];
 
 const placeTab = allTabs.find(tab => tab.key === 'place')!;
 const todayTab = allTabs.find(tab => tab.key === 'today')!;
@@ -71,10 +75,10 @@ export function activeMobileTab(pathname: string): Tab['key'] | null {
 }
 
 // A conversation has the whole window on a phone (founder, 2026-11-06), a
-// person's, a group's or the assistant's: leaving it brings the bar back on the
+// person's, a group's, a business's with a customer or the assistant's: leaving it brings the bar back on the
 // screen underneath. The Messages list keeps the bar, with no tab lit.
 export function isConversation(pathname: string): boolean {
-  return pathname.startsWith('/app/chat/');
+  return pathname.startsWith('/app/chat/') || /^\/app\/businesses\/[^/]+\/chat\/[^/]+/.test(pathname);
 }
 
 // Sending a Christmas card is a full-screen flow on a phone too (launch key

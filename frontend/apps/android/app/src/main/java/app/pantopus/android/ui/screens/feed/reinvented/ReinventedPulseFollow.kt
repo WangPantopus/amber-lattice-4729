@@ -32,7 +32,9 @@ import app.pantopus.android.data.api.models.reinvented.ReinventedListItemDto
 import app.pantopus.android.data.api.models.reinvented.ReinventedListResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.posts.PostsRepository
+import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.data.pulse.ReinventedRepository
@@ -48,6 +50,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -63,7 +67,8 @@ import kotlin.math.roundToLong
  * after 2 seconds without an answer, or on a failure, they stop being dimmed and the sheet's header offers "Couldn't
  * refresh · Try again" (PHASE-6 H). The last answer for each of the last 20 areas is kept for the visit: an area seen
  * before shows its kept rows at once and refreshes quietly behind them. At full the list is the reach's whole list, as
- * before. Without a place, opened from the row at the list's end, adds what has no location (11b; 2026-11-29).
+ * before, unless the map was left away from the person's own place ([rememberAwayFromOwnPlace]). Without a place, opened
+ * from the row at the list's end, adds what has no location (11b; 2026-11-29).
  */
 
 /** What the following list shows: the rows as the list draws them, how many the map holds there, and whether it is old. */
@@ -87,6 +92,8 @@ class ReinventedFollowViewModel
     constructor(
         private val repository: ReinventedRepository,
         posts: PostsRepository,
+        private val moments: MomentsRepository,
+        private val postsRefresh: PulsePostsRefreshNotifier,
         private val auth: AuthRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow(ReinventedFollowState())
@@ -148,6 +155,22 @@ class ReinventedFollowViewModel
         /** The first page of each area read in this visit, by area, chip and filters. */
         private val kept = LinkedHashMap<String, ReinventedListResponse>()
 
+        init {
+            viewModelScope.launch {
+                moments.changes.collect {
+                    kept.clear()
+                    if (on) refresh()
+                }
+            }
+            // A new post only (`ticks` also fires for each reaction and save on a post's page).
+            viewModelScope.launch {
+                postsRefresh.created.collect {
+                    kept.clear()
+                    if (on) refresh()
+                }
+            }
+        }
+
         fun dismissToast() {
             _toast.value = null
         }
@@ -170,9 +193,11 @@ class ReinventedFollowViewModel
                 }
             }
             if (next == box) return
+            // The first area is read at once: nothing is on screen to settle.
+            val first = box == null
             box = next
             restedAt = SystemClock.elapsedRealtime()
-            readSoon(waitMs = SETTLE_MS)
+            readSoon(waitMs = if (first) 0L else SETTLE_MS)
         }
 
         /** The chip or the filters changed (PHASE-5 B, with Without a place). */
@@ -200,13 +225,14 @@ class ReinventedFollowViewModel
             val area = box ?: return
             val cursor = now.list.cursor ?: return
             if (now.list.loadingMore || reading?.isActive == true) return
-            _state.update { it.copy(list = it.list.copy(loadingMore = true)) }
+            _state.update { it.copy(list = it.list.copy(loadingMore = true, moreFailed = false)) }
             val revision = cards.actionRevision
             reading =
                 viewModelScope.launch {
                     when (val answer = repository.listInBox(area, chip, filters, cursor)) {
                         is NetworkResult.Success -> show(answer.data, appending = true, revision = revision, area = area)
-                        is NetworkResult.Failure -> _state.update { it.copy(list = it.list.copy(loadingMore = false)) }
+                        is NetworkResult.Failure ->
+                            _state.update { it.copy(list = it.list.copy(loadingMore = false, moreFailed = true)) }
                     }
                 }
         }
@@ -215,6 +241,9 @@ class ReinventedFollowViewModel
             if (!on) return
             val area = box ?: return
             reading?.cancel()
+            // A next page dropped with it is no longer on its way: left set, a first page that then failed kept the list
+            // from ever asking for more.
+            if (_state.value.list.loadingMore) _state.update { it.copy(list = it.list.copy(loadingMore = false)) }
             val mine = ++serial
             val id = key(area)
             val seen = kept[id]
@@ -265,7 +294,8 @@ class ReinventedFollowViewModel
         ) {
             val fresh = page.items.filter { it.drawable }
             _state.update { now ->
-                val items = if (appending) (now.list.items + fresh).distinctBy { it.type + it.id } else fresh
+                // One row per item, a first page's too: two rows with one key stop the list.
+                val items = (if (appending) now.list.items + fresh else fresh).distinctBy { it.type + it.id }
                 now.copy(
                     count = if (appending) now.count else page.count,
                     countMore = if (appending) now.countMore else page.countMore,
@@ -286,6 +316,7 @@ class ReinventedFollowViewModel
                             end = page.end,
                             loadingMore = false,
                             refreshing = false,
+                            moreFailed = false,
                         ),
                 )
             }
@@ -306,6 +337,27 @@ class ReinventedFollowViewModel
             const val FAILED = "Couldn't load what's on the map. Check your connection and try again."
         }
     }
+
+/**
+ * The map was left away from the person's own place (founder, 2026-12-04): the part of it the list last read does not
+ * hold where the map opens on them (the phone's place, else their home). A phone's full list then keeps that part of
+ * the map, with "Back to where I am" at its top, instead of the reach's whole list around them. False until both are known.
+ */
+@Composable
+internal fun rememberAwayFromOwnPlace(
+    mapModel: ReinventedMapViewModel,
+    followModel: ReinventedFollowViewModel,
+): Boolean {
+    val away =
+        remember(mapModel, followModel) {
+            combine(mapModel.state, followModel.state) { map, follow ->
+                val own = map.center
+                val box = follow.box
+                own != null && box != null && !(own.latitude in box.south..box.north && own.longitude in box.west..box.east)
+            }.distinctUntilChanged()
+        }
+    return away.collectAsStateWithLifecycle(initialValue = false).value
+}
 
 /** A pin's height and width on the map (its picture, 46 dp), for the part of the map the list follows. */
 private val PIN_REACH = 46.dp

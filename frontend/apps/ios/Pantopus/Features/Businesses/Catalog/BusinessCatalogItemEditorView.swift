@@ -25,10 +25,13 @@ struct BusinessCatalogItemEditorView: View {
     let categories: [BusinessCatalogCategoryRow]
     let isSaving: Bool
     let errorMessage: String?
+    /// Whose item it is: "Online booking" shows on a saved service (business Wave C, behind `public_scheduling`).
+    var businessId: String?
     let onCancel: @MainActor () -> Void
     let onSave: @MainActor (BusinessCatalogItemDraft) async -> Void
 
     @State private var draft: BusinessCatalogItemDraft
+    @State private var showsBooking = false
     private let original: BusinessCatalogItemDraft
 
     init(
@@ -36,6 +39,7 @@ struct BusinessCatalogItemEditorView: View {
         categories: [BusinessCatalogCategoryRow],
         isSaving: Bool,
         errorMessage: String? = nil,
+        businessId: String? = nil,
         onCancel: @escaping @MainActor () -> Void,
         onSave: @escaping @MainActor (BusinessCatalogItemDraft) async -> Void
     ) {
@@ -43,6 +47,7 @@ struct BusinessCatalogItemEditorView: View {
         self.categories = categories
         self.isSaving = isSaving
         self.errorMessage = errorMessage
+        self.businessId = businessId
         self.onCancel = onCancel
         self.onSave = onSave
         let seed: BusinessCatalogItemDraft = switch target {
@@ -81,9 +86,42 @@ struct BusinessCatalogItemEditorView: View {
                 itemGroup
                 if draft.kind != .donation { pricingGroup }
                 placementGroup
+                if bookableId != nil { bookingGroup }
             }
         }
         .accessibilityIdentifier("businessCatalog.editor")
+        .sheet(isPresented: $showsBooking) {
+            if let businessId, let bookableId {
+                ServiceBookingSheet(businessId: businessId, itemId: bookableId, serviceName: original.name) { showsBooking = false }
+            }
+        }
+    }
+
+    // MARK: - Online booking
+
+    /// A saved service, class or rental, with online booking in this build.
+    private var bookableId: String? {
+        guard LaunchFeatures.publicScheduling, businessId != nil, case let .edit(row) = target,
+              [.service, .classSession, .rental].contains(original.kind) else { return nil }
+        return row.id
+    }
+
+    private var bookingGroup: some View {
+        FormFieldGroup("Online booking") {
+            Button { showsBooking = true } label: {
+                HStack {
+                    Text("Let customers pick a time")
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appText)
+                    Spacer(minLength: Spacing.s2)
+                    Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("businessCatalog.editor.booking")
+        }
     }
 
     // MARK: - Groups
@@ -121,20 +159,22 @@ struct BusinessCatalogItemEditorView: View {
     private var pricingGroup: some View {
         FormFieldGroup("Pricing") {
             PantopusTextField(
-                "Price (cents)",
-                text: $draft.priceCents,
-                placeholder: "1500 = $15.00",
+                "Price",
+                text: $draft.price,
+                placeholder: "15.00",
                 state: draft.priceError.map { .error($0) } ?? .default,
-                keyboardType: .numberPad,
-                identifier: "businessCatalog.editor.price"
+                keyboardType: .decimalPad,
+                identifier: "businessCatalog.editor.price",
+                leadingText: "$"
             )
             PantopusTextField(
-                "Max price (cents)",
-                text: $draft.priceMaxCents,
+                "Max price",
+                text: $draft.priceMax,
                 placeholder: "For a price range",
                 state: draft.priceMaxError.map { .error($0) } ?? .default,
-                keyboardType: .numberPad,
-                identifier: "businessCatalog.editor.priceMax"
+                keyboardType: .decimalPad,
+                identifier: "businessCatalog.editor.priceMax",
+                leadingText: "$"
             )
             PantopusTextField(
                 "Price unit",

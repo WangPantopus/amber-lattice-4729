@@ -34,7 +34,10 @@ class ReinventedFilterStore
                 shared = fields["shared"] ?: "everyone",
                 state = list("state"),
                 fresh = fields["fresh"] == "1",
-                time = fields["time"],
+                // Kept as `when` since All time became the default (2026-12-03). The `time` kept before is not read: it was
+                // written on the first visit, so a "live" there was most often only the old default and would hold the
+                // person on Live.
+                time = fields["when"],
             )
         }
 
@@ -49,7 +52,7 @@ class ReinventedFilterStore
                     "shared=" + kept.shared,
                     "state=" + kept.state.joinToString(","),
                     "fresh=" + if (kept.fresh) "1" else "0",
-                    "time=" + kept.time.orEmpty(),
+                    "when=" + kept.time.orEmpty(),
                 ).joinToString("|")
             prefs.edit().putString("filters.$person", raw).apply()
         }

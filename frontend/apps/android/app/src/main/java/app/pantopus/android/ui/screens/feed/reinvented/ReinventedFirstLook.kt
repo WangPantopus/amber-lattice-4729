@@ -91,8 +91,10 @@ data class ReinventedLookNote(
 class ReinventedFirstLook(
     private val scope: CoroutineScope,
     private val read: suspend () -> NetworkResult<ReinventedNearestResponse>,
-    /** Filters (or another time than Live) are on: their own empty words say it, so no "Be the first." */
+    /** Filters (or a When other than Live and All time) are on: their own empty words say it, so no "Be the first." */
     private val filtered: () -> Boolean,
+    /** Server widened time (`week` or `all`) from a quiet Live view before flying farther away. */
+    private val onTime: (String) -> Unit = {},
 ) {
     private enum class Stage { Waiting, Asked, Done }
 
@@ -132,12 +134,21 @@ class ReinventedFirstLook(
             stage = Stage.Done
             // An older server (404) or a failed read: the map stays where it opened, as before.
             val found = (answer as? NetworkResult.Success)?.data ?: return@launch
-            if (moves != asked) return@launch
+            // Pulse is off the screen (nothing to fly the map): the answer is dropped whole. Its fly was lost and its note
+            // and widened time stayed, saying "Showing the closest posts" over a map that had not moved.
+            if (moves != asked || _fly.subscriptionCount.value == 0) return@launch
             val box = found.box
             if (box != null) {
+                found.time?.let(onTime)
                 _fly.tryEmit(ReinventedBox(box.south, box.west, box.north, box.east))
                 val away = lookDistance(found.miles ?: 0)
-                _note.value = ReinventedLookNote("Nothing nearby yet. Showing the closest posts, $away.", FOUND_MS)
+                val line =
+                    when (found.time) {
+                        "week" -> "Quiet in the last 24h. Showing posts from this week, $away."
+                        "all" -> "Quiet right now. Showing earlier posts, $away."
+                        else -> "Nothing nearby yet. Showing the closest posts, $away."
+                    }
+                _note.value = ReinventedLookNote(line, FOUND_MS)
             } else if (!filtered()) {
                 _note.value = ReinventedLookNote("No posts here yet. Be the first.", NONE_MS)
             }
@@ -184,7 +195,10 @@ internal fun ReinventedFirstLookHooks(
     LaunchedEffect(ready, box, answered) {
         // Explore's "Alive elsewhere" shelf after a thin list (2026-11-30) isn't anything nearby: the look looks past it.
         val listEmpty = follow.list.items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }
-        if (ready) look.settled(listEmpty = listEmpty, mapEmpty = map.items.isEmpty())
+        // Only check pins inside the visible open part above the sheet, never pins hidden underneath the sheet.
+        val openMapEmpty =
+            box != null && map.items.none { it.latitude in box.south..box.north && it.longitude in box.west..box.east }
+        if (ready) look.settled(listEmpty = listEmpty, mapEmpty = openMapEmpty)
     }
     val density = LocalDensity.current.density
     val openNow by rememberUpdatedState(open)
@@ -251,9 +265,16 @@ internal fun lookDistance(miles: Int): String {
     return if (miles > LOOK_NEAR_MILES) "about $words away" else "within $words"
 }
 
-/** This box lies within [other] (to about a metre). */
-private fun ReinventedBox.inside(other: ReinventedBox): Boolean =
-    south >= other.south - SLACK && north <= other.north + SLACK && west >= other.west - SLACK && east <= other.east + SLACK
+/**
+ * This box lies within [other] but for a tenth of its own size: the following list reads half a pin past each side of the
+ * open part (`ReinventedFollowArea.read`), so on a phone, where the open part is the map's whole width, its box always
+ * reached past the map's own answered box and, held to a metre, the first look never asked.
+ */
+private fun ReinventedBox.inside(other: ReinventedBox): Boolean {
+    val lat = maxOf(SLACK, (north - south) * SIDE_SLACK)
+    val lng = maxOf(SLACK, (east - west) * SIDE_SLACK)
+    return south >= other.south - lat && north <= other.north + lat && west >= other.west - lng && east <= other.east + lng
+}
 
 private fun ReinventedBox.bounds() = LatLngBounds(LatLng(south, west), LatLng(north, east))
 
@@ -307,4 +328,5 @@ private const val LOOK_NEAR_MILES = 25
 private const val TILE_DP = 256.0
 private const val AIR_DP = 40f
 private const val SLACK = 1e-5
+private const val SIDE_SLACK = 0.1
 private const val LOOK_FLY_MS = 900

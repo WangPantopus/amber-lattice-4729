@@ -82,9 +82,10 @@ export function DetailHeader({ title, address, onBack, backHref = '/app/place' }
 }
 
 // ── Overline section label (denser detail rhythm) ───────────
-export function DetailSectionLabel({ children, className = '' }: { children: ReactNode; className?: string }) {
+// `flush`: no space above, for a label at the top of its own block (Today's At home spaces its blocks itself).
+export function DetailSectionLabel({ children, className = '', flush = false }: { children: ReactNode; className?: string; flush?: boolean }) {
   return (
-    <div className={`text-[11px] font-bold tracking-[0.08em] uppercase text-app-text-muted px-1 mt-6 mb-2 ${className}`}>
+    <div className={`text-[11px] font-bold tracking-[0.08em] uppercase text-app-text-muted px-1 ${flush ? '' : 'mt-6 '}mb-2 ${className}`}>
       {children}
     </div>
   );

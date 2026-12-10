@@ -33,8 +33,9 @@ final class ReinventedFirstLook {
     @ObservationIgnored private var stage = Stage.waiting
     /// Counts the person's moves: an answer asked before one of them is dropped.
     @ObservationIgnored private var moves = 0
-    /// The map's latest answer: the area it was read for, and whether it drew nothing.
-    @ObservationIgnored private var mapAnswer: (region: MKCoordinateRegion, empty: Bool)?
+    /// The map's latest answer: the area it was read for, and every drawn pin's coordinate (so First Look checks only the
+    /// open part above the sheet, never a pin hidden underneath it).
+    @ObservationIgnored private var mapAnswer: (region: MKCoordinateRegion, coordinates: [CLLocationCoordinate2D])?
     @ObservationIgnored private weak var map: ReinventedMapModel?
     @ObservationIgnored private weak var pulse: ReinventedPulseModel?
     @ObservationIgnored private let api: APIClient
@@ -61,15 +62,18 @@ final class ReinventedFirstLook {
 
     /// One of the map's answers (`ReinventedMapStart.answer`), with the area it was read for.
     func mapAnswered(_ answer: ReinventedMapResponse, in region: MKCoordinateRegion) {
-        let empty = answer.rings.isEmpty && answer.marks.isEmpty && answer.kept.isEmpty && answer.tickets.isEmpty
-        mapAnswer = (region, empty)
+        let rings = answer.rings.filter { !$0.noLocation }.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+        let marks = answer.marks.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+        let kept = answer.kept.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+        let tickets = answer.tickets.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+        mapAnswer = (region, rings + marks + kept + tickets)
         check()
     }
 
     /// Whether the opening view's two first answers are in: the list's first page for the part of the map it follows,
-    /// and the map's answer for the view it rests on. Both empty: the nearest is asked, once.
+    /// and the map's answer for the view it rests on. Both empty in the visible open part: the nearest is asked, once.
     func check() {
-        guard stage == .waiting, let map, let pulse else { return }
+        guard stage == .waiting, let map, let pulse, !map.isLocatingStart else { return }
         if map.position.positionedByUser || pulse.reach != "around" || pulse.load == .needsPlace || map.atlas
             || ReinventedSearchedPlace.shared.place != nil {
             stage = .done
@@ -79,7 +83,8 @@ final class ReinventedFirstLook {
               !pulse.counting, !pulse.stale, pulse.load == .loaded, shown.span.latitudeDelta <= Self.farOut,
               Self.same(answered.region, shown), Self.box(box, liesIn: ReinventedMapBox(shown)) else { return }
         stage = .done
-        guard answered.empty, pulse.isLocallyEmpty else { return }
+        let openEmpty = !answered.coordinates.contains { box.holds($0) }
+        guard openEmpty, pulse.isLocallyEmpty else { return }
         stage = .asked
         let asked = moves
         Task { await ask(asked, at: shown) }
@@ -100,11 +105,25 @@ final class ReinventedFirstLook {
               let shown = map.shownRegion, Self.same(shown, region), pulse?.reach == "around",
               ReinventedSearchedPlace.shared.place == nil else { return }
         if let box = found.box {
+            if let widened = found.time, widened != map.time {
+                map.pick(time: widened, persist: false)
+            }
             map.flyFit(box, into: ReinventedSearchedPlace.shared.lastOpen)
-            show(Note(text: "Nothing nearby yet. Showing the closest posts, \(Self.distance(found.miles ?? 0)).", seconds: 4))
-        } else if map.filters == nil, map.time == "live" {
-            // With filters on, the filters' own empty words stay and say it.
+            show(Note(text: Self.foundLine(time: found.time, miles: found.miles ?? 0), seconds: 4))
+        } else if map.filters == nil, ["live", "all"].contains(map.time) {
+            // Nothing within 100 miles at all (All time, or Live that widened to All time): true to say. With filters on, or a
+            // narrower When, the filters' own empty words stay and say it.
             show(Note(text: "No posts here yet. Be the first.", seconds: 3))
+        }
+    }
+
+    /// Note shown when First Look widens time and/or moves to the closest posts.
+    private static func foundLine(time: String?, miles: Int) -> String {
+        let away = distance(miles)
+        switch time {
+        case "week": return "Quiet in the last 24h. Showing posts from this week, \(away)."
+        case "all": return "Quiet right now. Showing earlier posts, \(away)."
+        default: return "Nothing nearby yet. Showing the closest posts, \(away)."
         }
     }
 
@@ -127,10 +146,9 @@ final class ReinventedFirstLook {
         return miles > 25 ? "about \(words) away" : "within \(words)"
     }
 
-    /// The same area to about a metre.
+    /// The same area within a nudge (matching `ReinventedPulseModel`), so slight GPS updates never cancel First Look.
     private static func same(_ one: MKCoordinateRegion, _ other: MKCoordinateRegion) -> Bool {
-        abs(one.center.latitude - other.center.latitude) < 1e-5 && abs(one.center.longitude - other.center.longitude) < 1e-5
-            && abs(one.span.latitudeDelta - other.span.latitudeDelta) < 1e-5
+        ReinventedMapBox(one).isAbout(ReinventedMapBox(other))
     }
 
     /// Within the nudge the list itself lets pass (`ReinventedMapBox.nudge`): it keeps its area for a move that small, so
@@ -145,7 +163,7 @@ final class ReinventedFirstLook {
 extension ReinventedMapModel {
     /// Flies the map so `box` fills `open` (the part above the sheet and under the top line, or beside the list window),
     /// with air around it; `open` unknown, the whole map.
-    func flyFit(_ box: ReinventedNearestResponse.Box, into open: ReinventedMapBox?) {
+    func flyFit(_ box: ReinventedNearestResponse.Box, into open: ReinventedMapBox?, seconds: Double = 0.6) {
         var span = MKCoordinateSpan(latitudeDelta: (box.north - box.south) * 1.3, longitudeDelta: (box.east - box.west) * 1.3)
         var centre = CLLocationCoordinate2D(latitude: (box.south + box.north) / 2, longitude: (box.west + box.east) / 2)
         if let region = shownRegion, let open, open.east - open.west < 360, open.north > open.south, open.east > open.west {
@@ -166,9 +184,7 @@ extension ReinventedMapModel {
             centre.longitude += (region.center.longitude - (open.west + open.east) / 2) * span.longitudeDelta
                 / region.span.longitudeDelta
         }
-        withAnimation(.easeInOut(duration: 0.6)) {
-            position = .region(MKCoordinateRegion(center: centre, span: span))
-        }
+        fly(MKCoordinateRegion(center: centre, span: span), seconds: seconds)
     }
 }
 
@@ -183,6 +199,7 @@ struct ReinventedFirstLookNote: ViewModifier {
     let top: CGFloat
     let leading: CGFloat
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
         content
@@ -198,6 +215,8 @@ struct ReinventedFirstLookNote: ViewModifier {
             .onChange(of: pulse.reach) { _, _ in look.moved() }
             .onChange(of: inAtlas) { _, _ in look.moved() }
             .onChange(of: map.focused) { _, lit in if lit != nil { look.moved() } }
+            // Back at the front: location may have been allowed in Settings meanwhile, and the map may now know where to go.
+            .onChange(of: phase) { _, now in if now == .active { Task { await map.centerIfNeeded() } } }
     }
 
     @ViewBuilder private var note: some View {

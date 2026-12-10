@@ -11,6 +11,7 @@ const RESERVED_USERNAMES = new Set([
   'home', 'homes', 'businesses', 'business', 'notifications', 'profile',
   'pantopus', 'app', 'status', 'docs', 'blog', 'press', 'careers', 'verify',
   'founding', 'reviews', 'catalog', 'pages', 'insights', 'payments', 'locations',
+  'sitemap',
 ]);
 
 // Valid business entity types. Drives fee rates, payment modes, and UX flows.

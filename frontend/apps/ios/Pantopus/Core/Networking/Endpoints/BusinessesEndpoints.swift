@@ -122,13 +122,13 @@ public enum BusinessesEndpoints {
     }
 
     /// `POST /api/businesses/:businessId/inbox/start` — open (or resume) a
-    /// direct inquiry chat with a business. Body `{ subject? }`; returns
-    /// `{ roomId, existing }`. Route `backend/routes/businesses.js:3939`.
-    public static func startInquiry(businessId: String, subject: String? = nil) -> Endpoint {
+    /// direct inquiry chat with a business. Body `{ subject?, catalog_item_id? }`;
+    /// returns `{ roomId, existing, draft_text }`. Route `backend/routes/businesses.js:3939`.
+    public static func startInquiry(businessId: String, subject: String? = nil, catalogItemId: String? = nil) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/businesses/\(businessId)/inbox/start",
-            body: StartBusinessInquiryBody(subject: subject)
+            body: StartBusinessInquiryBody(subject: subject, catalogItemId: catalogItemId)
         )
     }
 
@@ -152,6 +152,12 @@ public enum BusinessesEndpoints {
     /// profile. Route `backend/routes/businesses.js:1350`.
     public static func publishBusiness(businessId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/publish")
+    }
+
+    /// `POST /api/businesses/:businessId/unpublish` — hide a published page until it's published again
+    /// (`profile.edit`). Route `backend/routes/businesses.js:1736`.
+    public static func unpublishBusiness(businessId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/unpublish")
     }
 
     /// `DELETE /api/businesses/:businessId` — the owner closes the business:
@@ -198,6 +204,12 @@ public enum BusinessesEndpoints {
             path: "/api/businesses/\(businessId)/locations/\(locationId)",
             body: body
         )
+    }
+
+    /// `POST /api/businesses/:businessId/locations` — add a location; the address check runs on the server and
+    /// refuses a home's street (`422`). Route `backend/routes/businesses.js:1882`.
+    public static func createLocation(businessId: String, body: CreateBusinessLocationRequest) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/locations", body: body)
     }
 
     /// `GET /api/businesses/check-username` — username availability check

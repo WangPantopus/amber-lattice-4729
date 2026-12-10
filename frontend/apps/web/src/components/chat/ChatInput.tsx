@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import ChatAttachmentMenu from './ChatAttachmentMenu';
+import ChatAttachmentMenu, { type ChatAttachExtra } from './ChatAttachmentMenu';
 import EmojiPickerPopover, { preloadEmojiPicker } from './EmojiPickerPopover';
 import type { ChatReplyQuote } from './ChatMessageBubble';
 import { chatDraftCommit, chatDraftSignature, loadChatDraft, saveChatDraft,
@@ -19,6 +19,8 @@ interface ChatInputProps {
   placeholder?: string;
   /** Called when the user picks "Share a Task" or "Share a Listing" from the attachment menu */
   onAttachAction?: (action: 'gig' | 'listing') => void;
+  /** More for the attachment menu: a business's "Send quote" and "Send invoice". */
+  attachExtras?: ChatAttachExtra[];
   /** Compact mode for mini chat widget — removes max-width and reduces padding */
   compact?: boolean;
   /** The message the next send replies to, shown above the field ("Replying to …"). */
@@ -35,7 +37,7 @@ interface ChatInputProps {
   initialText?: string;
 }
 
-export default function ChatInput({ onSend, draft, sending, disabled = false, placeholder = 'Type a message…', onAttachAction, compact = false, replyingTo = null, onCancelReply, editingMessage = null, onCancelEdit, onSaveEdit, typingPeerCount = 0, onTypingChange, lockedNote = null, initialText }: ChatInputProps) {
+export default function ChatInput({ onSend, draft, sending, disabled = false, placeholder = 'Type a message…', onAttachAction, compact = false, replyingTo = null, onCancelReply, editingMessage = null, onCancelEdit, onSaveEdit, typingPeerCount = 0, onTypingChange, lockedNote = null, initialText, attachExtras }: ChatInputProps) {
   const [text, setText] = useState('');
   const [editText, setEditText] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
@@ -270,7 +272,7 @@ export default function ChatInput({ onSend, draft, sending, disabled = false, pl
         )}
         <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handlePickFiles} />
         <div className="flex gap-2 items-end">
-          <ChatAttachmentMenu onAction={handleAttachAction} disabled={sending || inputDisabled || Boolean(editingMessage)} />
+          <ChatAttachmentMenu onAction={handleAttachAction} extras={attachExtras} disabled={sending || inputDisabled || Boolean(editingMessage)} />
           <div className="relative">
             <button
               ref={emojiBtnRef}

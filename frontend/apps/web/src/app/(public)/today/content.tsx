@@ -3,7 +3,8 @@
 // groups as approved on 2026-11-18), with what each line is underneath, read from the code: the Today screens
 // (ios/Place/Detail/Today*.swift, web components/place/detail/TodayDetail.tsx), backend/services/goodDayEngine.js
 // (the five verdicts), backend/services/addressCalendarService.js (coming up at home), backend/services/ai/needsYou.js,
-// backend/services/aroundYouService.js (local headlines and what is filtered out), backend/routes/hub.js (the
+// backend/services/aroundYouService.js and backend/services/aroundYou/ (local news briefs, topics and mutes; the
+// Around you Magazine of 2026-12-02 replaced the headlines), backend/routes/hub.js (the
 // morning and evening briefings), the widgets (ios/PantopusWidgets/TodayWidget.swift, android widget/).
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -27,7 +28,7 @@ export const TODAY: PillarContent = {
     { value: 'One list', label: 'the whole household sees: tasks, pickups and dates' },
     { value: '7 days ahead', label: 'of what is coming up at your address' },
     { value: 'Five verdicts', label: 'a good day for open windows, a run, the car, the lawn, the grill' },
-    { value: 'No crime feed', label: 'local headlines without crime, obituaries or party politics' },
+    { value: 'Every source', label: 'linked from each local news brief, official, free or subscription' },
   ],
   clip: { name: 'today', label: 'The Today tab: a task is ticked off and the household sees it', caption: 'Today · one home, one list' },
   can: {
@@ -83,20 +84,20 @@ export const TODAY: PillarContent = {
         title: 'Around you',
         items: [
           {
-            text: 'Local headlines from local outlets, each one linked',
-            small: 'Stories from outlets that cover your area. Each one opens at the outlet that published it.',
+            text: 'Local news briefs, every source linked',
+            small: 'Short, factual stories built from the outlets and official sources that cover your town, county and state. Each fact is numbered to its source.',
           },
           {
-            text: 'Events, the season, and on this day',
-            small: 'What is on nearby, what the season brings, and what happened here on this date.',
+            text: 'Coming up: events and hearings, one tap to your calendar',
+            small: 'What is on nearby and when, from local calendars, with Add to Calendar.',
           },
           {
             text: 'React, reply and repost',
-            small: 'Each headline takes reactions and replies, and a repost can show it to your connections in Pulse.',
+            small: 'Each story takes reactions and replies, and a repost can show it to your connections in Pulse.',
           },
           {
-            text: 'No crime feed, no obituaries, no party politics',
-            small: 'Those stories are filtered out before anything reaches Today.',
+            text: 'Mute crime, politics or sports in one tap',
+            small: 'Every local topic is on, written calmly and factually, until you mute it. Obituaries are left out.',
           },
         ],
       },
@@ -150,6 +151,37 @@ export const TODAY: PillarContent = {
       { title: 'Briefings are yours alone,', text: 'and a quiet day sends none.' },
     ],
   },
+  deeper: {
+    title: (
+      <>
+        Read local news and <em>public records</em>
+      </>
+    ),
+    links: [
+      {
+        href: '/news',
+        label: 'Local news briefs',
+        text: 'Read Around you on the web: short, factual local news stories with every source linked.',
+      },
+      {
+        href: '/home-safety',
+        label: 'How safe is your address?',
+        text: 'Flood, wildfire, earthquake, radon, drinking water and weather alerts for any U.S. address.',
+        listed: true,
+      },
+      {
+        href: '/property-records',
+        label: 'Property records by county',
+        text: 'Each county’s own property offices and federal hazard ratings, with sources named.',
+      },
+      {
+        href: '/guides/how-to-share-household-tasks',
+        label: 'How to share household tasks',
+        text: 'A plain guide to splitting chores and repeating reminders across a household.',
+        listed: true,
+      },
+    ],
+  },
   questions: {
     title: (
       <>
@@ -171,7 +203,7 @@ export const TODAY: PillarContent = {
       },
       {
         q: 'Does Today work before I add my home?',
-        a: 'Yes. Use your location to see a city’s weather, air, alerts and headlines. Adding your home brings its calendar and the household’s tasks.',
+        a: 'Yes. Use your location to see a city’s weather, air, alerts and local news. Adding your home brings its calendar and the household’s tasks.',
       },
       {
         q: 'Will it send me notifications all day?',
@@ -179,7 +211,7 @@ export const TODAY: PillarContent = {
       },
       {
         q: 'What is in Around you?',
-        a: 'Local headlines from outlets in your area, events, the season and on this day, each linked to where it was published. Crime, obituaries and party politics are left out.',
+        a: 'Local news briefs for your town, county, area and state: short, factual stories built from local outlets and official sources, each with every source linked. Events, roads and schools too. Crime, politics and sports can each be muted; obituaries are left out. Public briefs are at pantopus.com/news.',
       },
       {
         q: 'Is Today on the web too?',

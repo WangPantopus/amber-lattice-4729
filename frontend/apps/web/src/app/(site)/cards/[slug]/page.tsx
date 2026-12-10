@@ -51,7 +51,17 @@ async function designFor(slug: string) {
   const shelves = thanked ? true : data ? publicShelvesOn(data) : false;
   // A picture taken out of Pantopus (founder, 2026-11-30): only a card someone sent with it still shows here.
   const retired = design ? null : retiredDesign(data, slug);
-  return { design, retired, collection, twin, shelves, year: data?.year ?? new Date().getFullYear(), status };
+  return {
+    design,
+    retired,
+    collection,
+    twin,
+    shelves,
+    year: data?.year ?? new Date().getFullYear(),
+    improved: data?.improved === true,
+    mediaFreeLimit: data?.media_free_limit ?? null,
+    status,
+  };
 }
 
 export async function generateMetadata({ params, searchParams }: CardPageProps): Promise<Metadata> {
@@ -88,7 +98,7 @@ export async function generateViewport({ params }: CardPageProps): Promise<Viewp
 
 export default async function OneCardPage({ params, searchParams }: CardPageProps) {
   const { slug } = await params;
-  const { design: listed, retired, collection, twin, shelves, year, status } = await designFor(slug);
+  const { design: listed, retired, collection, twin, shelves, year, improved, mediaFreeLimit, status } = await designFor(slug);
   const inviteCode = shareRefFrom((await searchParams).ref);
   const shared = listed || retired ? await sharedCardFor(slug, searchParams) : null;
   if (retired && !shared) {
@@ -98,7 +108,18 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
   if (retired) {
     // A card someone sent with a retired picture and made public: it shows as it is, with nothing offering its picture.
     const store = await phoneStore('/app/mailbox/cards', inviteCode);
-    return <PublicCardPage design={retired} year={year} inviteCode={inviteCode} store={store} shared={shared} sendable={false} />;
+    return (
+      <PublicCardPage
+        design={retired}
+        year={year}
+        inviteCode={inviteCode}
+        store={store}
+        shared={shared}
+        sendable={false}
+        improved={improved}
+        mediaFreeLimit={mediaFreeLimit}
+      />
+    );
   }
   const design = listed;
   if (!design) {
@@ -109,7 +130,15 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
   const store = await phoneStore(`/app/mailbox/cards?design=${encodeURIComponent(design.id)}`, inviteCode);
   return (
     <>
-      <PublicCardPage design={design} year={year} inviteCode={inviteCode} store={store} shared={shared} />
+      <PublicCardPage
+        design={design}
+        year={year}
+        inviteCode={inviteCode}
+        store={store}
+        shared={shared}
+        improved={improved}
+        mediaFreeLimit={mediaFreeLimit}
+      />
       {/* For search engines, what this card is (data only; nothing drawn). */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardLd({ design, collection, shelves, twin })) }} />
       <script

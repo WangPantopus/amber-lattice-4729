@@ -170,7 +170,7 @@ async function settleInvoiceAfterRefund(payment) {
   if (payment?.payment_status !== 'refunded_full' || payment.metadata?.type !== 'invoice_payment' || !invoiceId) return;
   const { data: voided, error } = await db.from('BusinessInvoice').update({ status: 'void' })
     .eq('id', invoiceId).eq('payment_id', payment.id).eq('status', 'paid')
-    .select('id, business_user_id, recipient_user_id, total_cents');
+    .select('id, business_user_id, recipient_user_id, total_cents, way_in, pay_link_token, quote_id');
   if (error) logger.warn('Refunded invoice could not be voided', { paymentId: payment.id, invoiceId, error: error.message });
   // Only the call that voided it says so; a notice that fails never fails the refund.
   if (voided?.[0]) {
@@ -183,38 +183,58 @@ async function settleInvoiceAfterRefund(payment) {
     // Its bill in the payer's Mail shows Void (Mail tab, SRV-7).
     // eslint-disable-next-line global-require
     void require('./invoiceBills').onInvoiceVoid(invoiceId);
+    // A quote's deposit or final bill (Wave C): its card says so.
+    // eslint-disable-next-line global-require
+    require('./quotes/quoteCards').wakeCard(voided[0].quote_id);
   }
 }
 // The crew learns of a refund (the payer's own, or one Pantopus made) from its owner's notices, as it learned of the
-// payment: otherwise the invoice just turns void, after "will reach your wallet after a short review". The payer goes
-// by their Local Profile, as in the paid notice.
+// payment: otherwise the invoice just turns void, after "will reach your wallet after a short review". The payer of a
+// named invoice goes by their Local Profile, as in the invoice list (the business chose them by that name). Someone
+// who paid a pay-link or at the counter is a first name and last initial, as everywhere else the business sees them
+// (money invariant 8), and what was refunded is a payment, not an invoice.
 async function notifyInvoiceRefunded(invoice, payment) {
   const { getBusinessPrimaryOwnerId } = require('../utils/businessPermissions');
-  const { loadChatPeople } = require('./chatPeople');
   const ownerId = await getBusinessPrimaryOwnerId(invoice.business_user_id);
   if (!ownerId) return;
-  const people = await loadChatPeople([invoice.recipient_user_id]);
-  const payerName = people.get(String(invoice.recipient_user_id))?.displayName || 'A customer';
+  const named = (invoice.way_in || (invoice.pay_link_token ? 'pay_link' : 'invoice')) === 'invoice';
+  let payerName;
+  if (named) {
+    const { loadChatPeople } = require('./chatPeople');
+    const people = await loadChatPeople([invoice.recipient_user_id]);
+    payerName = people.get(String(invoice.recipient_user_id))?.displayName || 'A customer';
+  } else {
+    // eslint-disable-next-line global-require
+    payerName = await require('./businessMoney/shared').payerShortName(invoice.recipient_user_id);
+  }
   const total = `$${(invoice.total_cents / 100).toFixed(2)}`;
+  const paidOut = Boolean(payment.transfer_completed_at);
+  const voidWords = named ? ', so the invoice is now void' : '';
+  const body = paidOut
+    ? `${payerName}'s ${total} payment was refunded in full${voidWords}.`
+    : `${payerName}'s ${total} payment was refunded in full${voidWords}${named ? ' and' : ', so'} nothing will be paid out for it.`;
   await require('./notificationService').createNotification({
     userId: ownerId,
     type: 'invoice_refunded',
-    title: `Invoice refunded: ${total}`,
-    body: payment.transfer_completed_at
-      ? `${payerName}'s ${total} payment was refunded in full, so the invoice is now void.`
-      : `${payerName}'s ${total} payment was refunded in full, so the invoice is now void and nothing will be paid out for it.`,
+    title: named ? `Invoice refunded: ${total}` : `Payment refunded: ${total}`,
+    body,
     link: `/app/businesses/${invoice.business_user_id}/dashboard?tab=invoices`,
     metadata: { invoice_id: invoice.id, business_id: invoice.business_user_id, amount_cents: invoice.total_cents },
     context: 'personal',
     idempotencyKey: `invoice-refunded:${invoice.id}`,
   });
 }
-// A plan payment's business share is re-priced after each partial refund (planPaid.repriceAfterPartialRefund), which
-// changes the payment's snapshot that an earlier refund request froze. Its final receipts already recorded exactly
-// are left out of a later reconciliation, so the next refund on it can go ahead; anything new or different is still
-// sent and proven. Every other payment kind is reconciled as before.
+// A business payment's share is re-priced after each partial refund (a plan spot or bill: planPaid; an invoice,
+// pay-link, booking or package: businessMoney/refunds), which changes the payment's snapshot that an earlier refund
+// request froze. Its final receipts already recorded exactly are left out of a later reconciliation, so the next
+// refund on it can go ahead; anything new or different is still sent and proven. A task's payment (gig_id set) and
+// every other kind are reconciled as before.
+const REPRICEABLE_SOLD_TYPES = new Set(['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package']);
+function isBusinessRepriceablePayment(payment) {
+  return Boolean(payment) && !payment.gig_id && REPRICEABLE_SOLD_TYPES.has(payment.sold_type);
+}
 function alreadyRecorded(payment, receipt, recorded) {
-  if (payment.payment_type !== 'plan_payment') return false;
+  if (payment.payment_type !== 'plan_payment' && !isBusinessRepriceablePayment(payment)) return false;
   const row = recorded.find(r => r.provider_refund_id === receipt.id);
   return Boolean(row && ['succeeded', 'failed', 'canceled'].includes(row.status) && row.status === receipt.status
     && row.amount_cents === receipt.amountCents && (row.request_id || null) === (receipt.requestId || null)
@@ -235,7 +255,8 @@ function legacyRequestId(paymentId, amount, reason, actorId, actorMode) {
   const h = createHash('sha256').update(JSON.stringify(['refund-v1', paymentId, amount ?? null, reason, actorId, actorMode])).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
-async function create({ paymentId, amount = null, reason, description = null, actorId, actorMode = 'payer', requestId, selfService = false }) {
+async function create({ paymentId, amount = null, reason, description = null, actorId, actorMode = 'payer', requestId, selfService = false,
+  businessPartial = false, beforePayout = false }) {
   let request;
   try {
     if (amount !== null && (!Number.isSafeInteger(amount) || amount <= 0)) throw fail('Refund amount must be a positive integer.', 400);
@@ -253,24 +274,30 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     if (selfService && actorMode === 'payer' && !isPayerSelfRefundable(payment)) {
       throw fail(NON_GIG_REFUND_MESSAGE, 403, 'SUPPORT_REQUIRED');
     }
-    // An invoice is billed and paid as one amount, so it is refunded in full (which voids it), never in part: a
-    // partial refund would leave the rest stuck in the hold (the release job only takes a payment still held)
-    // and the invoice reading "paid" for an amount that was not.
-    if (payment.metadata?.type === 'invoice_payment' && amount !== null
+    let records = await localRecords(payment);
+    request = records.requests.find(r => r.id === id);
+    // An invoice is refunded in full (which voids it) everywhere but the business's own refund (Wave A,
+    // businessMoney/refunds, `businessPartial`), which re-prices the share it leaves and has its own payout
+    // (business_payment_release_after_partial_refund); elsewhere a part would leave the rest stuck in the hold.
+    // A request already reserved passed this rule when it was made: resuming it (the recovery job's recoverRequest,
+    // which knows nothing of who first asked) must finish that same refund, or the payment would stay refund_pending
+    // for good, neither refunded nor paid out.
+    if (!request && payment.metadata?.type === 'invoice_payment' && amount !== null
+      && !(businessPartial && actorMode === 'policy' && isBusinessRepriceablePayment(payment))
       && amount < (payment.amount_total || 0) - (payment.refunded_amount || 0)) {
       throw fail('An invoice payment is refunded in full. To change the amount, refund it and send a new invoice.', 400, 'INVOICE_REFUND_IN_FULL');
     }
     // A charged poster-fault fee belongs to the worker by policy; its payer
     // cannot refund it in the app. The SQL reservation refuses it as well.
     if (actorMode === 'payer' && capturedFeeCents(payment) !== null) throw fail(FEE_REFUND_MESSAGE, 403, 'SUPPORT_REQUIRED');
-    let records = await localRecords(payment);
-    request = records.requests.find(r => r.id === id);
     // Reconciliation can enroll earlier external/legacy refunds. This is a read
     // at Stripe; exact SQL proof updates accounting before computing remaining.
     const release = request ? request.operation === 'release' : ['authorized', 'authorize_pending'].includes(payment.payment_status);
     if (!request && !release) { await reconcile(paymentId); payment = await paymentById(paymentId); }
     else await verifyProvider(payment, release);
-    const reserved = await rpc('reserve_payment_refund', { p_payment_id: paymentId, p_request_key: id,
+    // A business's own refund (Wave A) is reserved only while the payment is still held, under its row lock, so it can
+    // never race the payout (reserve_business_payment_refund); every other refund reserves as before.
+    const reserved = await rpc(beforePayout ? 'reserve_business_payment_refund' : 'reserve_payment_refund', { p_payment_id: paymentId, p_request_key: id,
       p_actor_id: actorId, p_actor_mode: actorMode, p_amount: amount, p_reason: reason, p_description: description,
       p_expected: snapshot(payment), p_operation: release ? 'release' : 'refund' });
     request = reserved.request; payment = reserved.payment;
@@ -345,4 +372,5 @@ async function recoverRequest(request) {
     actorMode: request.actor_mode, amount: request.requested_amount, reason: request.reason, description: request.description });
 }
 module.exports = { create, history, reconcile, reconcileEvent, recoverRequest, snapshot, publicRequest, settleInvoiceAfterRefund,
+  isBusinessRepriceablePayment,
   _test: { assertIntent, verifiedReceipt, discover, legacyRequestId } };

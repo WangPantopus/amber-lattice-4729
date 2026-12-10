@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -58,6 +59,8 @@ enum class ChipPickerStyle { Filled, Tinted }
 /**
  * Multi-select chip group (checkbox semantics). `selectedIds` holds the set
  * of chosen ids; `onSelectionChange` is called with the next set on tap.
+ * [minChipHeight] is each chip's height and touch target (44 dp unless a
+ * screen asks for Material's 48).
  */
 @Composable
 fun ChipPicker(
@@ -67,6 +70,7 @@ fun ChipPicker(
     modifier: Modifier = Modifier,
     style: ChipPickerStyle = ChipPickerStyle.Filled,
     testTag: String? = null,
+    minChipHeight: Dp = 44.dp,
 ) {
     ChipPickerImpl(
         options = options,
@@ -74,6 +78,7 @@ fun ChipPicker(
         style = style,
         testTag = testTag,
         multiSelect = true,
+        minChipHeight = minChipHeight,
         isSelected = { it in selectedIds },
         onToggle = { id ->
             onSelectionChange(if (id in selectedIds) selectedIds - id else selectedIds + id)
@@ -114,6 +119,7 @@ private fun ChipPickerImpl(
     style: ChipPickerStyle,
     testTag: String?,
     multiSelect: Boolean,
+    minChipHeight: Dp = 44.dp,
 ) {
     FlowRow(
         modifier =
@@ -131,6 +137,7 @@ private fun ChipPickerImpl(
                 multiSelect = multiSelect,
                 onClick = { onToggle(option.id) },
                 testTag = testTag?.let { "$it.${option.id}" } ?: option.id,
+                minHeight = minChipHeight,
             )
         }
     }
@@ -144,6 +151,7 @@ private fun ChipPickerChip(
     multiSelect: Boolean,
     onClick: () -> Unit,
     testTag: String,
+    minHeight: Dp,
 ) {
     val tinted = style == ChipPickerStyle.Tinted
     val textColor =
@@ -174,7 +182,7 @@ private fun ChipPickerChip(
     Row(
         modifier =
             Modifier
-                .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                .sizeIn(minWidth = 44.dp, minHeight = minHeight)
                 .heightIn(min = 36.dp)
                 .clip(RoundedCornerShape(Radii.pill))
                 .background(bg)

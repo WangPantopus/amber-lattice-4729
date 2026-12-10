@@ -59,6 +59,8 @@ data class GigOpenChatEvent(
     val verified: Boolean,
     /** Open the room as this business (its owner and staff answer its task's room as the business). */
     val asBusinessUserId: String? = null,
+    /** "Ask for a quote" (Wave C): words for the message box, unsent. */
+    val draftText: String? = null,
 )
 
 /**

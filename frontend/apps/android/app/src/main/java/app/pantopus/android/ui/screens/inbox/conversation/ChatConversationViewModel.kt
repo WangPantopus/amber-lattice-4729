@@ -29,6 +29,7 @@ import app.pantopus.android.data.api.models.chats.FindOrCreateTopicBody
 import app.pantopus.android.data.api.models.chats.SendChatMessageBody
 import app.pantopus.android.data.api.models.chats.resolvedText
 import app.pantopus.android.data.api.models.chats.resolvedType
+import app.pantopus.android.data.api.models.money.MoneyCardDto
 import app.pantopus.android.data.api.models.place.SetPickupDayRequest
 import app.pantopus.android.data.api.models.profile.UserReportRequest
 import app.pantopus.android.data.api.net.NetworkError
@@ -37,6 +38,8 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.api.net.readableForbiddenMessage
 import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.blocks.BlocksRepository
+import app.pantopus.android.data.businesses.BusinessQuotesRepository
+import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.chats.ActiveChatThread
 import app.pantopus.android.data.chats.ChatComposerDraft
 import app.pantopus.android.data.chats.ChatOutbox
@@ -50,6 +53,7 @@ import app.pantopus.android.data.links.LinkPreview
 import app.pantopus.android.data.links.LinkPreviewRepository
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.location.LocationProvider
+import app.pantopus.android.data.money.MoneyRepository
 import app.pantopus.android.data.place.PlaceRepository
 import app.pantopus.android.data.profile.UserReportsRepository
 import app.pantopus.android.data.realtime.SocketManager
@@ -110,6 +114,10 @@ class ChatConversationViewModel
         private val aiCards: AIActionCardStore,
         private val aiCardStates: AICardStateReporter,
         private val outbox: ChatOutbox? = null,
+        /** Money cards (money loop, Dec 3): live states, and decline, cancel and refund. */
+        private val money: MoneyRepository? = null,
+        /** Quote cards (Wave C): live states. */
+        quotes: BusinessQuotesRepository? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<ChatConversationUiState>(ChatConversationUiState.Loading)
         val state: StateFlow<ChatConversationUiState> = _state.asStateFlow()
@@ -181,6 +189,30 @@ class ChatConversationViewModel
          */
         private val _composerClosedNote = MutableStateFlow<String?>(null)
         val composerClosedNote: StateFlow<String?> = _composerClosedNote.asStateFlow()
+
+        /**
+         * In a business's one-to-one chat with a customer, read as the business: who "Send invoice" picks (money loop,
+         * Dec 3). Null in every other chat, and until the room has been read.
+         */
+        private val _invoiceCustomer = MutableStateFlow<ChatInvoiceCustomer?>(null)
+        val invoiceCustomer: StateFlow<ChatInvoiceCustomer?> = _invoiceCustomer.asStateFlow()
+
+        /** The newest card read for each money message's invoice (a fetch, an action or a return to the chat). */
+        private val moneyCards = mutableMapOf<String, MoneyCardDto>()
+
+        /** Invoices whose card a socket message made this chat read; each is asked for once. */
+        private val moneyCardsAsked = mutableSetOf<String>()
+
+        /** The quotes drawn in this chat (Wave C). */
+        private val quoteCards =
+            ChatQuoteCards(quotes, viewModelScope) { card ->
+                rebuild()
+                // Its final bill, a card of its own in this chat, moved on with it.
+                card.balanceInvoiceId?.takeIf { it in moneyCards }?.let { readMoneyCards(listOf(it)) }
+            }
+
+        /** Invoices with a decline, cancel or refund going through. */
+        private val moneyBusy = mutableSetOf<String>()
 
         private val _isSelectionMode = MutableStateFlow(false)
         val isSelectionMode: StateFlow<Boolean> = _isSelectionMode.asStateFlow()
@@ -1077,6 +1109,22 @@ class ChatConversationViewModel
                 val mimeType = URLConnection.guessContentTypeFromName(file.name) ?: "image/png"
                 val kind = if (mimeType.startsWith("image/")) ChatQueuedAttachmentKind.Image else ChatQueuedAttachmentKind.Document
                 queueAttachment(kind, file.name, mimeType, bytes)
+            }
+        }
+
+        private var offeredDraft: String? = null
+
+        /**
+         * Words another screen suggests ("Ask for a quote"): in the box, unsent, unless the person already has something
+         * there. Untouched, they are nobody's draft and aren't kept as one.
+         */
+        fun offerDraft(words: String) {
+            viewModelScope.launch {
+                draftLoadJob?.join()
+                val started = _composerText.value.isNotBlank() || _queuedAttachments.value.isNotEmpty() || _editingMessageId.value != null
+                if (started) return@launch
+                offeredDraft = words
+                _composerText.value = words
             }
         }
 
@@ -2676,7 +2724,8 @@ class ChatConversationViewModel
             val draft = composerDraft(target, topic, attachments)
             if (draft == submittingDraft) return
             val files = attachments.map { UploadFile(it.filename, it.mimeType, requireNotNull(it.bytes)) }
-            outbox?.saveDraft(draft, files) { message ->
+            val untouched = draft.text == offeredDraft && attachments.isEmpty()
+            outbox?.saveDraft(if (untouched) draft.copy(text = "") else draft, files) { message ->
                 if (sendTarget() == target && !draftSaveFailed) {
                     draftSaveFailed = true
                     _actionFailure.value = message
@@ -2840,6 +2889,22 @@ class ChatConversationViewModel
             if (!refreshRoomAvailability(context) && page != null) _composerClosedNote.value = page.sendRefusal?.error
         }
 
+        /** The one other person in a business's open one-to-one room, read as that business; else null. */
+        private fun invoiceCustomerOf(
+            target: ChatThreadMode.Room,
+            room: ChatRoomDetail,
+        ): ChatInvoiceCustomer? {
+            val business = target.asBusinessUserId ?: return null
+            if (room.isActive == false || room.type in setOf("group", "plan", "support_train")) return null
+            val person =
+                room.participants
+                    .orEmpty()
+                    .filter { !it.userId.isNullOrBlank() && it.userId != business && it.isActive != false && it.leftAt.isNullOrEmpty() }
+                    .singleOrNull() ?: return null
+            val name = person.user?.displayName?.takeIf { it.isNotBlank() } ?: _counterparty.value.displayName
+            return ChatInvoiceCustomer(userId = person.userId.orEmpty(), name = name)
+        }
+
         /** False when there's no room to read or it couldn't be read; the page's own refusal then stands. */
         private suspend fun refreshRoomAvailability(context: HistoryReadContext): Boolean {
             val target = context.mode as? ChatThreadMode.Room ?: return false
@@ -2847,6 +2912,7 @@ class ChatConversationViewModel
             if (context != historyContext()) return true
             if (result !is NetworkResult.Success) return false
             val room = result.data.room
+            _invoiceCustomer.value = invoiceCustomerOf(target, room)
             val membership = room.participants?.firstOrNull { it.userId == messageIdentityId }
             val refusal =
                 when {
@@ -4336,7 +4402,7 @@ class ChatConversationViewModel
                     return@forEachIndexed
                 }
                 if (message.resolvedType == "system") {
-                    rows.add(ChatTimelineRow.SystemNote(message.id, message.resolvedText))
+                    rows.add(systemRowOf(message))
                     return@forEachIndexed
                 }
                 val side = if (message.userId == messageIdentityId) ChatMessageSide.Outgoing else ChatMessageSide.Incoming
@@ -4467,10 +4533,15 @@ class ChatConversationViewModel
         private fun resolveScrollTarget(rows: List<ChatTimelineRow>) {
             if (didResolveScrollTarget) return
             val target = scrollToMessageId ?: return
-            val rowId = "bubble_$target"
-            if (rows.none { it.rowId == rowId }) return
+            val row = rows.firstOrNull { it.messageId == target } ?: return
             didResolveScrollTarget = true
-            _pendingScrollTarget.value = rowId
+            _pendingScrollTarget.value = row.rowId
+        }
+
+        /** "See the new quote": scrolls to that message, or opens the newest ones when it isn't loaded here. */
+        fun showMessage(messageId: String) {
+            val row = (_state.value as? ChatConversationUiState.Loaded)?.rows?.firstOrNull { it.messageId == messageId }
+            if (row != null) _pendingScrollTarget.value = row.rowId else returnToLatestMessages()
         }
 
         /**
@@ -4587,6 +4658,106 @@ class ChatConversationViewModel
                 }
                 else -> ChatBubbleBody.Text(message.resolvedText)
             }
+
+        /** A server-written message: its quote or money card, or else its own line. */
+        private fun systemRowOf(message: ChatMessageDto): ChatTimelineRow {
+            quoteCards.cardOf(message)?.let { return ChatTimelineRow.QuoteCard(message.id, it) }
+            val card = moneyCardOf(message) ?: return ChatTimelineRow.SystemNote(message.id, message.resolvedText)
+            return ChatTimelineRow.MoneyCard(ChatMoneyCard(message.id, card, busy = card.invoiceId in moneyBusy))
+        }
+
+        /**
+         * The live card for a server-written money message, or null to draw its line. A message read with the history
+         * carries its card; one that came by socket has none, so its card is read once and the line shows until then
+         * (and stays when the card can't be read: the viewer is no party to it).
+         */
+        private fun moneyCardOf(message: ChatMessageDto): MoneyCardDto? {
+            val invoiceId = moneyInvoiceIdOf(message) ?: return null
+            message.moneyRequest?.let { fromHistory -> if (invoiceId !in moneyCards) moneyCards[invoiceId] = fromHistory }
+            moneyCards[invoiceId]?.let { return it }
+            if (money != null && moneyCardsAsked.add(invoiceId)) {
+                viewModelScope.launch {
+                    val result = money.card(invoiceId)
+                    if (result is NetworkResult.Success) {
+                        moneyCards[invoiceId] = result.data
+                        rebuild()
+                    }
+                }
+            }
+            return null
+        }
+
+        private fun moneyInvoiceIdOf(message: ChatMessageDto): String? {
+            if (message.resolvedType != "system") return null
+            val meta = message.metadata
+            return message.moneyRequest?.invoiceId
+                ?: (meta?.get("invoice_id") as? String)?.takeIf { it.isNotBlank() && meta["kind"] == "money_request" }
+        }
+
+        /**
+         * Reads every money card in this chat again, so coming back from paying (or from the other person's change)
+         * shows its state now. Called when the chat comes back to the screen.
+         */
+        fun refreshMoneyCards() {
+            quoteCards.refresh(messages)
+            readMoneyCards(messages.mapNotNull(::moneyInvoiceIdOf).distinct())
+        }
+
+        private fun readMoneyCards(ids: List<String>) {
+            val repo = money ?: return
+            if (ids.isEmpty()) return
+            viewModelScope.launch {
+                var changed = false
+                ids.forEach { id ->
+                    val result = repo.card(id)
+                    if (result is NetworkResult.Success && moneyCards[id] != result.data) {
+                        moneyCards[id] = result.data
+                        changed = true
+                    }
+                }
+                if (changed) rebuild()
+            }
+        }
+
+        /** Decline (the payer of a person's request). */
+        fun declineMoney(invoiceId: String) = moneyAction(invoiceId, "Couldn't decline. Try again.") { it.decline(invoiceId) }
+
+        /** Cancel (the person who asked, while unpaid). */
+        fun cancelMoney(invoiceId: String) = moneyAction(invoiceId, "Couldn't cancel. Try again.") { it.cancel(invoiceId) }
+
+        /** Refund (the person who was paid, until the payout). One id per refund, kept for a retry of the same one. */
+        fun refundMoney(invoiceId: String) {
+            val requestId = moneyRefundIds.getOrPut(invoiceId) { UUID.randomUUID().toString() }
+            moneyAction(invoiceId, "Couldn't refund. Try again.") { it.refund(invoiceId, requestId) }
+        }
+
+        private val moneyRefundIds = mutableMapOf<String, String>()
+
+        private fun moneyAction(
+            invoiceId: String,
+            fallback: String,
+            call: suspend (MoneyRepository) -> NetworkResult<MoneyCardDto>,
+        ) {
+            val repo = money ?: return
+            if (!moneyBusy.add(invoiceId)) return
+            rebuild()
+            viewModelScope.launch {
+                when (val result = call(repo)) {
+                    is NetworkResult.Success -> {
+                        moneyCards[invoiceId] = result.data
+                        moneyRefundIds.remove(invoiceId)
+                    }
+                    is NetworkResult.Failure -> {
+                        _actionFailure.value = result.error.moneyMessage(fallback)
+                        // The server's state may have moved on (paid meanwhile): show it as it is now.
+                        (repo.card(invoiceId) as? NetworkResult.Success)?.let { moneyCards[invoiceId] = it.data }
+                    }
+                }
+                moneyBusy.remove(invoiceId)
+                rebuild()
+                repo.refreshToPayCount()
+            }
+        }
 
         private fun fileSizeLabel(bytes: Int): String =
             when {

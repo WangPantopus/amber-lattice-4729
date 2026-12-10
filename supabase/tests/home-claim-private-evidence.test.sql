@@ -12,6 +12,9 @@ SET LOCAL statement_timeout='30s';
 CREATE FUNCTION pg_temp.ce_id(n integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$
   SELECT ('ddc90000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid;
 $$;
+-- New functions are executable only by their owner and service_role (20261202200200); the client-role probe below
+-- names its fixture rows with this helper.
+GRANT EXECUTE ON FUNCTION pg_temp.ce_id(integer) TO authenticated;
 CREATE FUNCTION pg_temp.ce_expect(r jsonb,code text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN
   IF (code IS NULL AND r->>'ok' IS DISTINCT FROM 'true') OR (code IS NOT NULL AND r->>'code' IS DISTINCT FROM code) THEN
     RAISE EXCEPTION 'Expected %, received %',coalesce(code,'success'),r; END IF;

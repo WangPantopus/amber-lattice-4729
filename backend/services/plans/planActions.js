@@ -1280,6 +1280,15 @@ async function admit(plan, request, { byRule, hostFirst, io, viaWaitlist = false
       .catch((err) => logger.warn('plans.notify.auto_joined_failed', { planId: plan.post_id, error: err.message }));
   }
   recordFunnelEvent('plan_accepted', { userId: request.user_id, meta: { plan_id: plan.post_id, kind: plan.kind, by: byRule ? 'rule' : 'host' } });
+  // A guest let into a business's free plan is now one of its customers (Wave A; a paid spot is recorded when paid).
+  if (plan.business_user_id && !paidCents && !plan.price_cents) {
+    const { data: came } = await supabaseAdmin.from('PlanRequest').select('way_in').eq('id', request.id).maybeSingle();
+    const wayIn = came?.way_in || request.way_in || null;
+    await require('../businessCustomers').recordBusinessContact({
+      businessUserId: plan.business_user_id, userId: request.user_id, feature: 'plan', wayIn,
+      basis: planPaid().basisOf(wayIn), at: nowIso(),
+    });
+  }
 }
 
 /**

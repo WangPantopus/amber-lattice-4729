@@ -123,6 +123,7 @@ public enum NotificationCategory: Sendable, Hashable {
     private static let rawTypeMap: [String: NotificationCategory] = [
         "reply": .reply,
         "comment": .reply,
+        "comment_replied": .reply,
         "chat": .reply,
         "chat_message": .reply,
         "business_message": .reply,
@@ -302,6 +303,9 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
     /// action's enabled state.
     public private(set) var unreadCount: Int = 0
 
+    /// A quote's notice's Cancel job and its "Contact Pantopus support" link (business Wave C follow-up §1.5).
+    let noticeActions: NoticeActions
+
     // MARK: - Dependencies
 
     private let api: APIClient
@@ -365,6 +369,8 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
         self.calendar = calendar
         self.timeZone = timeZone
         store = ScreenStore.store(for: api)
+        noticeActions = NoticeActions(api: api)
+        noticeActions.onChange = { [weak self] in self?.rebuild() }
         showStoredFirstPage()
     }
 
@@ -726,7 +732,8 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
             timeZone: timeZone,
             onDelete: { [weak self] id in
                 Task { @MainActor in self?.requestDelete(id: id) }
-            }
+            },
+            extras: noticeActions.extras(for:)
         ) { [weak self] dto in
             Task { @MainActor in self?.handleTap(dto: dto) }
         }
@@ -790,8 +797,10 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
                 await markRead(id: dto.id)
             }
         }
-        // A brief or nudge opens the assistant at its message (AI assistant phase 2).
-        let link = DeepLinkRouter.assistantPath(type: dto.type, notificationId: dto.id, conversationId: dto.metadata?.conversationId)
+        // A brief or nudge opens the assistant at its message (AI assistant phase 2); a brief linked to Today, Today.
+        let link = DeepLinkRouter.assistantPath(
+            type: dto.type, notificationId: dto.id, conversationId: dto.metadata?.conversationId, link: dto.link
+        )
             ?? HomeTaskNotificationRoute.path(type: dto.type, homeId: dto.metadata?.homeId, taskId: dto.metadata?.taskId)
             ?? DeepLinkRouter.notificationPath(type: dto.type, link: dto.link, opens: dto.metadata?.opens)
         if let link, !link.isEmpty { DeepLinkRouter.shared.handle(path: link) }
@@ -808,6 +817,7 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
         calendar: Calendar,
         timeZone: TimeZone,
         onDelete: (@Sendable (String) -> Void)? = nil,
+        extras: @MainActor (NotificationDTO) -> NotificationRowExtras = { _ in NotificationRowExtras() },
         onTap: @escaping @Sendable (NotificationDTO) -> Void
     ) -> [RowSection] {
         var cal = calendar
@@ -823,7 +833,8 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
                 now: now,
                 calendar: cal,
                 timeZone: timeZone,
-                onDelete: onDelete
+                onDelete: onDelete,
+                extras: extras(dto)
             ) { onTap(dtoSnapshot) }
             if created >= startOfToday {
                 todayRows.append(row)
@@ -850,6 +861,7 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
         calendar: Calendar = .current,
         timeZone: TimeZone = .current,
         onDelete: (@Sendable (String) -> Void)? = nil,
+        extras: NotificationRowExtras = NotificationRowExtras(),
         onSelect: @Sendable @escaping () -> Void
     ) -> RowModel {
         let unread = dto.isRead != true
@@ -891,7 +903,9 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
                 timeZone: timeZone
             ),
             highlight: unread ? .unread : nil,
-            destructiveAction: destructive
+            footer: extras.footer,
+            destructiveAction: destructive,
+            bodyText: extras.bodyText
         )
     }
 

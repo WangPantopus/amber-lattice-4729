@@ -28,18 +28,33 @@ final class InviteeManageBookingViewModel {
 
     let token: String
     private let push: @MainActor (SchedulingRoute) -> Void
-    private let client: SchedulingClient
+    let client: SchedulingClient
 
     private(set) var state: State = .loading
     private(set) var response: ManageBookingResponse?
+    /// The chat with the business, once Message opens it.
+    var chat: BookingChat?
+    private(set) var chatError: String?
+    private var isOpeningChat = false
     private(set) var actionInFlight = false
     private(set) var inlineBanner: String?
+    /// Paying for one that was left unpaid (`InviteeManageBookingViewModel+Pay.swift`).
+    var isPaying = false
+    var payError: String?
+    var paysAgain = false
+    /// A quote's visit's Cancel job (`InviteeManageBookingViewModel+QuoteJob.swift`).
+    var asksCancelJob = false
+    var cancellingJob = false
+    var quoteJobRefusal: QuoteJobRefusal?
+    /// The card went through and the server hasn't heard yet: Pay is "Check again", which only asks.
+    var checksAgain = false
 
     // Local sheets
     var showCancelSheet = false
     var showReschedule = false
 
     private var didLoad = false
+    private var readAt = Date()
 
     init(
         token: String,
@@ -90,7 +105,8 @@ final class InviteeManageBookingViewModel {
         if status == "cancelled" || status == "declined" { return .cancelled }
         if status == "pending" { return .pending }
         if status == "completed" { return .past }
-        if let start = booking?.startAt, let date = SchedulingTime.parseUTC(start), date < Date() { return .past }
+        // One that has started isn't over yet.
+        if let end = (booking?.endAt ?? booking?.startAt).flatMap(SchedulingTime.parseUTC), end < Date() { return .past }
         return .confirmed
     }
 
@@ -104,11 +120,20 @@ final class InviteeManageBookingViewModel {
     }
 
     var canReschedule: Bool {
-        (actions?.canReschedule ?? false) && lifecycle == .confirmed
+        (actions?.canReschedule ?? false) && showsActions
     }
 
     var canCancel: Bool {
-        (actions?.canCancel ?? false) && lifecycle == .confirmed
+        (actions?.canCancel ?? false) && showsActions
+    }
+
+    /// Drawn only where it works; a person's or a home's shows why it doesn't.
+    var offersReschedule: Bool {
+        canReschedule || (!isBusiness && lifecycle == .confirmed)
+    }
+
+    var offersCancel: Bool {
+        canCancel || (!isBusiness && lifecycle == .confirmed)
     }
 
     /// Confirmed + still in the future but neither action allowed → window closed.
@@ -118,7 +143,20 @@ final class InviteeManageBookingViewModel {
     }
 
     var showsActions: Bool {
-        lifecycle == .confirmed
+        lifecycle == .confirmed || lifecycle == .pending
+    }
+
+    /// The business or the person has to say yes first. One that still waits to be paid for hasn't been asked for yet.
+    var isRequest: Bool {
+        lifecycle == .pending && response?.asksApproval == true && response?.money?.payNowText == nil
+    }
+
+    /// What a booking that isn't confirmed waits for; its Pay says it for one that isn't paid.
+    var pendingLine: String? {
+        guard response?.money?.payNow == nil else { return nil }
+        // Left unpaid where this app takes no money for bookings: no Pay says so, and it waits for nobody's yes.
+        if response?.money?.payNowText != nil { return "Not confirmed yet." }
+        return response?.asksApproval == true ? "Waiting for \(page?.businessName ?? "the host") to confirm." : "Not confirmed yet."
     }
 
     var summary: BookingSummary {
@@ -127,9 +165,12 @@ final class InviteeManageBookingViewModel {
             SchedulingTime.parseUTC(start).map { endISO(for: $0, durationMin: duration) }
         }
         let tz = bookingTz
-        let location = DiscoveryLocation.label(
+        let place = BookingPlace.line(
+            whereText: response?.whereText,
+            ownerType: page?.ownerType,
             mode: eventType?.locationMode ?? booking?.locationMode,
-            detail: eventType?.locationDetail ?? booking?.locationDetail
+            detail: eventType?.locationDetail ?? booking?.locationDetail,
+            usualSub: BookingPlace.isSignedIn ? nil : "Join link is in your email and calendar invite."
         )
         return BookingSummary(
             initials: ConfirmFormat.initials(from: page?.title),
@@ -140,8 +181,9 @@ final class InviteeManageBookingViewModel {
             pillarTitle: ConfirmPillar.title(forOwnerType: page?.ownerType),
             dateLine: booking?.startAt.map { ConfirmFormat.dayAndTime(startUTC: $0, endUTC: endAtISO, tz: tz) },
             tzLabel: ConfirmFormat.tzChipLabel(tz: tz),
-            locationTitle: location ?? "Details to follow",
-            locationSub: location == nil ? nil : "Join link is in your email and calendar invite.",
+            locationTitle: place.title,
+            locationSub: place.sub,
+            locationIcon: place.icon,
             attendeePrimary: booking?.inviteeName.map { "\($0) (you)" }
         )
     }
@@ -152,21 +194,30 @@ final class InviteeManageBookingViewModel {
         return "\(name) · \(ConfirmFormat.dayAndTime(startUTC: start, endUTC: booking?.endAt, tz: bookingTz))"
     }
 
-    var cancelledOnLabel: String? {
-        guard lifecycle == .cancelled else { return nil }
-        return "This booking was cancelled."
+    /// The note it was cancelled with.
+    var cancelReason: String? {
+        let reason = booking?.cancelReason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return reason?.isEmpty == false ? reason : nil
     }
 
-    var policySentence: String {
-        if let window = eventType?.cancellationWindowMin, window > 0 {
-            return "You can reschedule or cancel up to \(max(1, window / 60)) hours before the start time."
-        }
-        return "Review the host's cancellation policy before making changes."
+    /// Until when cancelling gives back all that was paid, at a business: the start time is all that limits a change. For
+    /// anyone else, until when it can be changed.
+    var policySentence: String? {
+        if isBusiness { return BookingRefund.deadline(response, tz: bookingTz) }
+        guard let window = eventType?.cancellationWindowMin, window > 0 else { return nil }
+        return "You can reschedule or cancel up to \(max(1, window / 60)) hours before the start time."
+    }
+
+    /// Where neither change can be made here.
+    var windowClosedNote: String {
+        if let name = page?.businessName { return "Message \(name) to reschedule or cancel." }
+        return "Too late to change online — contact your host to reschedule or cancel."
     }
 
     /// Window-closed-specific policy copy (design Frame 4): leads with the cutoff
     /// then reassures that the host can still help directly.
-    var windowClosedPolicySentence: String {
+    var windowClosedPolicySentence: String? {
+        guard !isBusiness else { return nil }
         let host = hostFirstName.isEmpty ? "Your host" : hostFirstName
         if let window = eventType?.cancellationWindowMin, window > 0 {
             return "Changes close \(max(1, window / 60)) hours before the start time. \(host) can still help directly."
@@ -176,6 +227,36 @@ final class InviteeManageBookingViewModel {
 
     var hostFirstName: String {
         DiscoveryTheme.firstName(from: page?.title)
+    }
+
+    var isBusiness: Bool {
+        page?.ownerType?.lowercased() == "business"
+    }
+
+    // MARK: - Message
+
+    /// "Message Marlow & Co.", for the customer's own booking with a business.
+    var messageLabel: String? {
+        guard response?.business?.id?.isEmpty == false else { return nil }
+        return "Message \(response?.business?.name ?? page?.title ?? "them")"
+    }
+
+    /// Opens the customer's own chat with the business, the one its quotes and bills come to.
+    func messageBusiness() async {
+        guard let id = response?.business?.id, !id.isEmpty, !isOpeningChat else { return }
+        isOpeningChat = true
+        chatError = nil
+        defer { isOpeningChat = false }
+        do {
+            let room: CreateDirectChatResponse = try await APIClient.shared.request(ChatEndpoints.createDirectChat(otherUserId: id))
+            chat = BookingChat(personId: id, name: response?.business?.name ?? page?.title ?? "", roomId: room.roomId)
+        } catch {
+            chatError = MoneyErrorBody.message(for: error, fallback: "Couldn't open the chat. Try again.")
+        }
+    }
+
+    var calendarEvent: BookingCalendarEvent? {
+        BookingCalendarEvent(response, manageToken: token, recap: eventRecap)
     }
 
     /// Display name for the host used in "Contact <host>" affordances.
@@ -194,7 +275,11 @@ final class InviteeManageBookingViewModel {
     // MARK: - Loading
 
     func load() async {
-        guard !didLoad else { return }
+        guard !didLoad else {
+            // Back from its bill or its chat.
+            if state == .loaded { await fetch(quietly: true) }
+            return
+        }
         didLoad = true
         await fetch()
     }
@@ -203,20 +288,30 @@ final class InviteeManageBookingViewModel {
         await fetch()
     }
 
-    private func fetch() async {
-        state = .loading
+    /// Reads it again, keeping what is on screen meanwhile.
+    func reread() async {
+        await fetch(quietly: true)
+    }
+
+    /// `quietly` keeps what is on screen while it reads, and when it can't.
+    private func fetch(quietly: Bool = false) async {
+        if !quietly { state = .loading }
         do {
             let response: ManageBookingResponse = try await client.request(
-                SchedulingPublicEndpoints.manage(token: token)
+                SchedulingPublicEndpoints.manage(token: token, signedIn: BookingPlace.isSignedIn)
             )
             self.response = response
+            readAt = Date()
+            forgetPayingIfPaid()
             state = .loaded
         } catch let error as SchedulingError {
+            guard !quietly else { return }
             switch error {
             case .notFound: state = .expired
             default: state = .error(message: error.userMessage ?? "We couldn't load your booking.")
             }
         } catch {
+            guard !quietly else { return }
             state = .error(message: "We couldn't load your booking.")
         }
     }
@@ -227,8 +322,15 @@ final class InviteeManageBookingViewModel {
         if canReschedule { showReschedule = true } else { push(.inviteePolicyBlocked(token: token)) }
     }
 
-    func tapCancel() {
-        if canCancel { showCancelSheet = true } else { push(.inviteePolicyBlocked(token: token)) }
+    func tapCancel() async {
+        // What it gives back is said before they cancel, so it is never an old answer.
+        if BookingRefund.isOutOfDate(response, readAt: readAt) { await fetch() }
+        guard state == .loaded else { return }
+        if canCancel {
+            showCancelSheet = true
+        } else if !isBusiness {
+            push(.inviteePolicyBlocked(token: token))
+        }
     }
 
     /// "Contact host" / "Contact <host>" — opens the public booking page so the
@@ -251,12 +353,17 @@ final class InviteeManageBookingViewModel {
             showCancelSheet = false
             await fetch()
         } catch let error as SchedulingError {
-            showCancelSheet = false
-            inlineBanner = error.userMessage ?? "We couldn't cancel your booking."
+            await cancelFailed(error.userMessage ?? "We couldn't cancel your booking.")
         } catch {
-            showCancelSheet = false
-            inlineBanner = "We couldn't cancel your booking."
+            await cancelFailed("We couldn't cancel your booking.")
         }
+    }
+
+    /// The answer may have been lost on its way: the booking says whether it was cancelled.
+    private func cancelFailed(_ message: String) async {
+        showCancelSheet = false
+        await fetch()
+        inlineBanner = lifecycle == .cancelled ? nil : message
     }
 
     /// Called by the reschedule sub-flow after a successful reschedule.
@@ -265,9 +372,24 @@ final class InviteeManageBookingViewModel {
         Task { await fetch() }
     }
 
+    var canBookAgain: Bool {
+        slug?.isEmpty == false
+    }
+
+    /// A business's service: straight to its times. Anyone else's, or one that is paid for where this app takes no
+    /// money, opens their booking page.
     func bookAgain() {
         guard let slug, !slug.isEmpty else { return }
-        push(.inviteeLanding(slug: slug))
+        if isBusiness, let event = eventType, event.isBookableHere, let eventSlug = event.slug, !eventSlug.isEmpty {
+            push(.inviteeSlotPicker(
+                slug: slug,
+                eventTypeSlug: eventSlug,
+                tz: SchedulingTime.deviceTimeZoneIdentifier,
+                oneOffToken: nil
+            ))
+        } else {
+            push(.inviteeLanding(slug: slug))
+        }
     }
 
     func makeRescheduleViewModel() -> InviteeRescheduleViewModel {

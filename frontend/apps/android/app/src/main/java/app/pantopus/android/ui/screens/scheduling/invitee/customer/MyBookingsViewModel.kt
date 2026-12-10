@@ -5,7 +5,10 @@ package app.pantopus.android.ui.screens.scheduling.invitee.customer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.BookingDto
+import app.pantopus.android.data.api.models.scheduling.BookingMoneyDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.ManageTokenStore
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
@@ -14,6 +17,7 @@ import app.pantopus.android.ui.screens.scheduling.invitee.edge.formatDate
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.formatWhenRange
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.parseInstant
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,12 +30,12 @@ import javax.inject.Inject
 
 /**
  * D11 — My bookings (booker-side). Lists every booking the signed-in user made
- * across all hosts via `GET /my-bookings` (authed, not owner-gated). Splits into
+ * across all hosts via `GET /my-bookings` (authed, not owner-gated). What's to
+ * pay is above both lists, wherever its visit is. Splits the rest into
  * Upcoming / Past, surfaces pending approvals under a "Needs attention" group,
  * and tints each row by the host's pillar. Tapping a row opens the manage
- * surface using the one-time `manageToken` persisted at booking time
- * ([ManageTokenStore]); rows whose token isn't on this device are still listed
- * but explain where to manage them.
+ * surface, with the `manageToken` persisted at booking time ([ManageTokenStore])
+ * or, for a booking made elsewhere, the one the server answers.
  */
 @HiltViewModel
 class MyBookingsViewModel
@@ -39,6 +43,7 @@ class MyBookingsViewModel
     constructor(
         private val repo: SchedulingRepository,
         private val manageTokens: ManageTokenStore,
+        private val flags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
     ) : ViewModel() {
         private val _tab = MutableStateFlow(MyBookingsTab.Upcoming)
         val tab: StateFlow<MyBookingsTab> = _tab.asStateFlow()
@@ -53,8 +58,18 @@ class MyBookingsViewModel
         private val _toast = MutableStateFlow<String?>(null)
         val toast: StateFlow<String?> = _toast.asStateFlow()
 
-        private var all: List<BookingDto> = emptyList()
+        /** Null until they were read, which isn't having none. */
+        private var all: List<BookingDto>? = null
         private var started = false
+        private var readJob: Job? = null
+        private var openJob: Job? = null
+
+        /** Book again was tapped: the next read is the one that may find the booking it made. */
+        private var bookedAgain = false
+
+        /** The booking that is opening was opened by its Pay button: said by the tap that opened it, not a later one. */
+        var opensToPay = false
+            private set
 
         fun start() {
             if (started) {
@@ -66,24 +81,43 @@ class MyBookingsViewModel
         }
 
         fun load() {
-            viewModelScope.launch {
-                _state.value = MyBookingsUiState.Loading
-                fetch()
-            }
+            _state.value = MyBookingsUiState.Loading
+            refresh()
         }
 
+        /** Reads them; an earlier read still on its way can't put what it says over this one's. */
         fun refresh() {
-            viewModelScope.launch { fetch() }
+            readJob?.cancel()
+            readJob = viewModelScope.launch { fetch() }
         }
 
         private suspend fun fetch() {
             when (val r = repo.getMyBookings()) {
                 is NetworkResult.Success -> {
+                    if (bookedAgain) {
+                        bookedAgain = false
+                        showIfNew(r.data.bookings)
+                    }
                     all = r.data.bookings
                     rebuild()
                 }
-                is NetworkResult.Failure -> _state.value = MyBookingsUiState.Error("Couldn't load your bookings.")
+                // What is on screen stays there when it can't be read again.
+                is NetworkResult.Failure -> if (all == null) _state.value = MyBookingsUiState.Error("Couldn't load your bookings.")
             }
+        }
+
+        /** Book again, on Past: they are off to the booking page, and the read on their way back looks for what they booked. */
+        fun bookingAgain() {
+            // A read from before the tap can't be the one that finds it.
+            readJob?.cancel()
+            bookedAgain = true
+        }
+
+        /** Someone who booked again from Past comes back to the booking they made. */
+        private fun showIfNew(bookings: List<BookingDto>) {
+            val known = all?.mapTo(mutableSetOf()) { it.id } ?: return
+            val now = Instant.now()
+            if (bookings.any { it.id !in known && it.isUpcoming(now) }) _tab.value = MyBookingsTab.Upcoming
         }
 
         fun selectTab(tab: MyBookingsTab) {
@@ -92,15 +126,26 @@ class MyBookingsViewModel
             rebuild()
         }
 
-        fun onRowTap(bookingId: String) {
-            viewModelScope.launch {
-                val token = runCatching { manageTokens.manageToken(bookingId).first() }.getOrNull()
-                if (token != null) {
-                    _openManage.value = token
-                } else {
-                    _toast.value = "Manage this booking from your confirmation email link."
+        /** Opens with what this phone kept when it booked, or else asks: the booking may have been made on another. */
+        fun onRowTap(
+            bookingId: String,
+            toPay: Boolean = false,
+        ) {
+            if (openJob?.isActive == true) return
+            opensToPay = toPay
+            openJob =
+                viewModelScope.launch {
+                    val kept = runCatching { manageTokens.manageToken(bookingId).first() }.getOrNull()
+                    if (kept != null) {
+                        _openManage.value = kept
+                        return@launch
+                    }
+                    when (val result = repo.openMyBooking(bookingId)) {
+                        is NetworkResult.Success -> _openManage.value = result.data
+                        is NetworkResult.Failure ->
+                            _toast.value = if (result.error is NetworkError.NotFound) NOT_FOUND else result.error.message
+                    }
                 }
-            }
         }
 
         fun openManageConsumed() {
@@ -112,20 +157,21 @@ class MyBookingsViewModel
         }
 
         private fun rebuild() {
-            if (all.isEmpty()) {
+            val bookings = all ?: return
+            if (bookings.isEmpty()) {
                 _state.value = MyBookingsUiState.Empty
                 return
             }
             val now = Instant.now()
             val zone = ZoneId.systemDefault()
-            val (upcoming, past) = all.partition { it.isUpcoming(now) }
+            val (toPay, rest) = bookings.partition { it.money?.payFooter() != null }
+            val (upcoming, past) = rest.partition { it.isUpcoming(now) }
             val groups =
                 when (_tab.value) {
                     MyBookingsTab.Upcoming -> upcomingGroups(upcoming, now, zone)
                     MyBookingsTab.Past -> pastGroups(past, now, zone)
                 }
-            _state.value =
-                if (groups.isEmpty()) MyBookingsUiState.Empty else MyBookingsUiState.Loaded(_tab.value, groups)
+            _state.value = MyBookingsUiState.Loaded(_tab.value, groups, toPay.map { it.toRow(zone) })
         }
 
         private fun upcomingGroups(
@@ -195,22 +241,46 @@ class MyBookingsViewModel
         ): MyBookingRow {
             val pillar = pillarFor(ownerType)
             val whenRange = formatWhenRange(startAt, endAt, zone)
+            val date = formatDate(startAt, zone)
+            val time = whenRange.substringAfter("· ", whenRange)
+            val service = serviceName?.takeIf { it.isNotBlank() }
+            val business = withName?.takeIf { it.isNotBlank() }
             return MyBookingRow(
                 id = id,
-                // /my-bookings doesn't return the event/host name, so the row leads
-                // with the date and carries the host pillar + status.
-                title = formatDate(startAt, zone) ?: "Booking",
-                subtitle = whenRange.substringAfter("· ", whenRange),
+                // Only a business's row names what it is and who it's with (Wave C); the others lead with the date
+                // and carry the host pillar + status.
+                title = service ?: business ?: date ?: "Booking",
+                subtitle =
+                    if (service == null && business == null) {
+                        time
+                    } else {
+                        val day = listOfNotNull(date, time).filter { it.isNotBlank() }.joinToString(" · ")
+                        listOfNotNull(business.takeIf { service != null }, day).joinToString("\n")
+                    },
                 pillar = pillar,
                 pill = pillFor(status),
                 // Lean payload omits the host name; the avatar mirrors iOS by
                 // deriving initials from the booker's own name (falling back to "·").
-                initials = initialsOf(inviteeName),
+                initials = initialsOf(business ?: inviteeName),
                 dimmed = dimmed,
                 manageable = status?.lowercase() !in TERMINAL_STATUSES,
                 // Design FramePast: past rows carry a "Book again" link to the booking
                 // page, which /my-bookings names only while the page is live.
-                footer = pageSlug?.takeIf { dimmed && it.isNotBlank() }?.let { BookingRowFooter.BookAgain(it) },
+                footer =
+                    money?.payFooter()
+                        ?: pageSlug?.takeIf { dimmed && it.isNotBlank() }?.let { BookingRowFooter.BookAgain(it) },
+            )
+        }
+
+        private fun BookingMoneyDto.payFooter(): BookingRowFooter.Pay? {
+            // While paying to book isn't in the app, a booking left unpaid isn't paid for here either.
+            val now = payNowText?.takeIf { it.isNotBlank() && flags.paidSchedulingEnabled }
+            val bill = payableBill
+            if (now == null && bill == null) return null
+            return BookingRowFooter.Pay(
+                text = text?.takeIf { it.isNotBlank() } ?: "To pay",
+                label = listOfNotNull("Pay", now ?: balanceText).joinToString(" "),
+                bill = bill.takeIf { now == null },
             )
         }
 
@@ -224,13 +294,16 @@ class MyBookingsViewModel
         private fun pillFor(status: String?): BookingPillKind =
             when (status?.lowercase()) {
                 STATUS_PENDING -> BookingPillKind.Pending
-                "cancelled", "canceled", "declined" -> BookingPillKind.Cancelled
-                "completed", "no_show", "past" -> BookingPillKind.Past
+                "cancelled", "canceled" -> BookingPillKind.Cancelled
+                "declined" -> BookingPillKind.Declined
+                "no_show" -> BookingPillKind.NoShow
+                "completed", "past" -> BookingPillKind.Past
                 else -> BookingPillKind.Confirmed
             }
 
         private companion object {
             const val STATUS_PENDING = "pending"
+            const val NOT_FOUND = "We couldn't find that booking."
             const val THIS_WEEK_DAYS = 7L
             const val NEXT_WEEK_DAYS = 14L
             const val THIS_MONTH_DAYS = 31L

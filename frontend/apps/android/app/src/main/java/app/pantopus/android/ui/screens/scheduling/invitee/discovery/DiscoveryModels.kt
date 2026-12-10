@@ -20,6 +20,8 @@ data class EventTypeRowUi(
     val name: String,
     val durationLabel: String,
     val locationLabel: String,
+    /** A business's service in the server's words (Wave C): where it is, and what it costs to book. */
+    val facts: List<String> = emptyList(),
     val locationIcon: PantopusIcon,
     val durationMin: Int?,
 )
@@ -113,7 +115,8 @@ fun PublicEventTypeView.toRowUi(): EventTypeRowUi {
         name = name.orEmpty().ifBlank { "Book a time" },
         durationLabel = durationLabel(minutes),
         locationLabel = locationLabelFor(locationMode),
-        locationIcon = locationIconFor(locationMode),
+        locationIcon = if (whereText.isNullOrBlank()) locationIconFor(locationMode) else PantopusIcon.MapPin,
         durationMin = minutes,
+        facts = listOfNotNull(whereText, payText).filter { it.isNotBlank() },
     )
 }

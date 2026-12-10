@@ -42,11 +42,12 @@ final class NavigationDrawerViewModelTests: XCTestCase {
         XCTAssertEqual(vm.pillar, .personal)
         XCTAssertFalse(vm.showsBackToHub)
         XCTAssertEqual(vm.headerTitle, "Personal")
-        XCTAssertEqual(vm.headerSubtitle, "Maria Lopez · Your profile")
-        XCTAssertEqual(vm.sections.map(\.overline), ["Manage", "Discover", "Your Stuff", "Settings"])
+        XCTAssertEqual(vm.headerSubtitle, "Maria Lopez")
+        XCTAssertEqual(vm.sections.map(\.overline), [nil, "Manage", "Discover", "Your Stuff", "Settings"])
 
         let slugs = vm.sections.flatMap { $0.items.map(\.slug) }
         XCTAssertEqual(slugs, [
+            "to-pay", "my-bookings",
             "my-homes", "my-businesses", "connections", "mailbox", "profile-and-privacy",
             "beacon-updates", "search", "discover-people",
             "my-beacon", "my-listings", "my-pulse", "support-trains", "my-tasks", "my-bids",
@@ -57,6 +58,13 @@ final class NavigationDrawerViewModelTests: XCTestCase {
 
     // MARK: Home context
 
+    /// Every permission a Home's sections read, for a verified owner.
+    private static let homeOwnerPermissions: Set<String> = [
+        "home.view", "tasks.view", "maintenance.view", "finance.view", "members.view", "members.manage",
+        "ownership.view", "mailbox.view", "packages.view", "docs.view", "sensitive.view", "access.view_codes",
+        "calendar.view"
+    ]
+
     func testHomeSectionsAndBackToHub() {
         let vm = NavigationDrawerViewModel(
             context: .home(id: "h1", title: "Maple Street", subtitle: "123 Maple St")
@@ -65,9 +73,47 @@ final class NavigationDrawerViewModelTests: XCTestCase {
         XCTAssertTrue(vm.showsBackToHub)
         XCTAssertEqual(vm.headerTitle, "Maple Street")
         XCTAssertEqual(vm.headerSubtitle, "123 Maple St")
-        // The leading group has no overline (header-less), then More + Settings.
-        XCTAssertEqual(vm.sections.map(\.overline), [nil, "More", "Settings"])
+        // Until the person's access is read only the rows every member may open show.
+        XCTAssertEqual(vm.sections.map(\.overline), [nil, "Settings"])
+        XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, ["overview", "home-settings"])
         XCTAssertEqual(vm.sections.first?.items.first { $0.isActive }?.slug, "overview")
+
+        // A verified owner: a row for every screen of the Home.
+        vm.accessByContext["home:h1"] = NavigationDrawerAccess(
+            hasAccess: true, isOwner: true, permissions: Self.homeOwnerPermissions, isVerified: true
+        )
+        XCTAssertEqual(vm.sections.map(\.overline), [nil, "More", "Settings"])
+        XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
+            "property-details", "overview", "home-record", "tasks", "issues", "maintenance", "bills", "members",
+            "owners", "mailbox",
+            "packages", "documents", "emergency", "access-codes", "guest-passes", "pets", "calendar", "polls",
+            "home-settings"
+        ])
+    }
+
+    func testHomeRowsFollowTheMembersPermissions() {
+        let vm = NavigationDrawerViewModel(context: .home(id: "h1", title: "Maple Street", subtitle: ""))
+        // A member who may see tasks and documents only.
+        vm.accessByContext["home:h1"] = NavigationDrawerAccess(
+            hasAccess: true, permissions: ["home.view", "tasks.view", "docs.view"], isVerified: true
+        )
+        XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
+            "property-details", "overview", "home-record", "tasks", "documents", "pets", "polls", "home-settings"
+        ])
+        // The web shows a Home's sections only to a verified member.
+        vm.accessByContext["home:h1"] = NavigationDrawerAccess(
+            hasAccess: true, permissions: Self.homeOwnerPermissions, isVerified: false
+        )
+        XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, ["overview", "home-record", "home-settings"])
+        // Launch cut #7 (Household extras) hides bills, packages, pets, calendar and polls.
+        LaunchFeatures.overrideForTesting = Set(LaunchFeature.allCases).subtracting([.householdExtras])
+        vm.accessByContext["home:h1"] = NavigationDrawerAccess(
+            hasAccess: true, isOwner: true, permissions: Self.homeOwnerPermissions, isVerified: true
+        )
+        XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
+            "property-details", "overview", "home-record", "tasks", "issues", "maintenance", "members", "owners",
+            "mailbox", "documents", "emergency", "access-codes", "guest-passes", "home-settings"
+        ])
     }
 
     // MARK: Business context
@@ -78,13 +124,48 @@ final class NavigationDrawerViewModelTests: XCTestCase {
         )
         XCTAssertEqual(vm.pillar, .business)
         XCTAssertTrue(vm.showsBackToHub)
+        // Until the person's access is read: the rows every member may open.
+        XCTAssertEqual(vm.sections.map(\.overline), [nil])
+        XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
+            "overview", "profile", "locations-and-hours", "catalog", "pages"
+        ])
+
+        // The owner, with the business file on and Money off: Invoices and Payments.
+        vm.accessByContext["business:b1"] = NavigationDrawerAccess(hasAccess: true, isOwner: true, businessFileOn: true)
         XCTAssertEqual(vm.sections.map(\.overline), [nil, "Manage", "Settings"])
-        let slugs = vm.sections.flatMap { $0.items.map(\.slug) }
-        XCTAssertEqual(slugs, [
-            "overview", "profile", "locations-and-hours", "catalog", "pages",
-            "post-task", "business-chat",
-            "team", "reviews", "payments",
-            "settings"
+        XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
+            "overview", "profile", "business-file", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "post-task",
+            "team", "invoices", "payments",
+            "legal", "settings"
+        ])
+
+        // Money on: it takes Invoices and Payments in.
+        vm.accessByContext["business:b1"] = NavigationDrawerAccess(hasAccess: true, isOwner: true, moneyHubOn: true)
+        XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
+            "overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "post-task",
+            "team", "money",
+            "legal", "settings"
+        ])
+    }
+
+    func testBusinessRowsFollowTheRole() {
+        let vm = NavigationDrawerViewModel(context: .business(id: "b1", title: "Cortado Coffee", subtitle: ""))
+        // Staff: team and the inbox, no money, legal or settings.
+        vm.accessByContext["business:b1"] = NavigationDrawerAccess(
+            hasAccess: true,
+            permissions: ["team.view", "gigs.manage", "inbox.reply", "profile.view"],
+            moneyHubOn: false,
+            businessFileOn: true
+        )
+        XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
+            "overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "team"
+        ])
+        // The inbox follows `inbox.reply` alone: an owner can take it from someone who still runs the business's tasks.
+        vm.accessByContext["business:b1"] = NavigationDrawerAccess(
+            hasAccess: true, permissions: ["team.view", "gigs.manage", "profile.view"], moneyHubOn: false, businessFileOn: true
+        )
+        XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
+            "overview", "profile", "locations-and-hours", "catalog", "pages", "bookings", "team"
         ])
     }
 }

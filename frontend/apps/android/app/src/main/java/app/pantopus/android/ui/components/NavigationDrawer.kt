@@ -1,8 +1,9 @@
-@file:Suppress("MagicNumber", "LongMethod", "UnusedPrivateMember")
+@file:Suppress("MagicNumber", "LongMethod", "UnusedPrivateMember", "LongParameterList")
 
 package app.pantopus.android.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,12 +46,11 @@ import app.pantopus.android.ui.theme.Spacing
 // Design: docs/design/new/Navigation Drawer - Launcher.html
 //         (+ nav-drawer-launcher-frames.jsx)
 //
-// A Material 3 ModalNavigationDrawer body. The context pill opens the existing
-// Identity Center to switch context; the body rows dispatch semantic
-// destinations the host (RootTabScreen) maps to existing routes. Three context
-// variants — Personal / Home / Business — render from NavigationDrawerContext.
-// Content is deterministic from the active context, so there are no
-// network-bound loading / empty / error states (the design shows none).
+// A Material 3 ModalNavigationDrawer body. The context pill drops down the
+// switcher (founder, 2026-12-03; the original design's "Switcher expanded"
+// frame in docs/design/new/nav-drawer-frames.jsx): Personal, each of the
+// person's Homes and Businesses, then "Add a home" / "Add a business". The body rows dispatch semantic destinations the host
+// (RootTabScreen) maps to existing routes, for the context picked.
 
 // MARK: - Models
 
@@ -67,12 +68,16 @@ enum class NavigationDrawerPillar { Personal, Home, Business }
 
 /**
  * A semantic destination dispatched when a row is tapped. The host maps each
- * onto an existing route — no new screens. Destinations with no shipped native
- * route fall back to the NotYetAvailable placeholder host-side. Home / Business
- * destinations read the active id from [NavigationDrawerContext].
+ * onto an existing route; every row opens a built screen. Home / Business
+ * destinations read the active id from [NavigationDrawerContext]: one row per
+ * screen of the Home or Business picked in the switcher (founder, 2026-12-04).
  */
 enum class NavigationDrawerDestination {
-    // Personal
+    // Personal. ToPay: what the person owes, invoices from businesses and requests from people (money loop, Dec 3).
+    ToPay,
+
+    /** What the person booked (founder, 2026-12-08), while online booking is on. */
+    MyBookings,
     MyHomes,
     MyBusinesses,
     Connections,
@@ -81,6 +86,9 @@ enum class NavigationDrawerDestination {
     BeaconUpdates,
     Search,
     DiscoverNeighbors,
+
+    /** The business map (founder, 2026-12-09): shown only while the server switch `business_map` is on for the person. */
+    DiscoverBusinesses,
     MyBeacon,
     MyListings,
     MyPulse,
@@ -96,29 +104,57 @@ enum class NavigationDrawerDestination {
     // Home
     HomeProperty,
     HomeOverview,
+
+    /** "Your home's record": what the county's records and federal maps hold. */
+    HomeRecord,
     HomeTasks,
     HomeIssues,
+
+    /** The maintenance log (`GET /api/homes/:id/maintenance`), apart from Issues. */
+    HomeMaintenance,
     HomeBills,
     HomeMembers,
+    HomeOwners,
     HomeMailbox,
     HomePackages,
     HomeDocuments,
-    HomeVendors,
     HomeEmergency,
+    HomeAccessCodes,
+    HomeGuestPasses,
+    HomePets,
+    HomeCalendar,
+    HomePolls,
     HomeSettings,
 
     // Business
     BusinessOverview,
     BusinessProfileRow,
+
+    /** "Your business file" (`business_file`). */
+    BusinessFile,
     BusinessLocations,
     BusinessCatalog,
     BusinessPages,
+
+    /** The business's inbox: its conversations and the posts that mention it. */
+    BusinessInbox,
+
+    /** The bookings of the business the menu is on (founder, 2026-12-08), while online booking is on. */
+    BusinessBookings,
     BusinessPostTask,
-    BusinessChat,
     BusinessTeam,
-    BusinessReviews,
+
+    /** The Money hub, while one of its switches is on (it gathers invoices, the statement and payouts). */
+    BusinessMoney,
+    BusinessInvoices,
     BusinessPayments,
+    BusinessLegal,
+
+    /** The page editor: the profile's fields, publishing and closing the business. */
     BusinessSettings,
+
+    /** The switcher's "Add a business": the create-a-business flow. */
+    CreateBusiness,
     ;
 
     /**
@@ -138,21 +174,132 @@ enum class NavigationDrawerDestination {
                 MyTasks, MyBids, OffersAndBids, PostTask, BusinessPostTask -> LaunchFeatures.openGigs
                 // Launch cuts #6/#4/#3: the Discover hub browses businesses, open tasks and listings.
                 DiscoverNeighbors -> LaunchFeatures.businessDirectory && LaunchFeatures.openGigs && LaunchFeatures.marketplace
-                // Launch cut #7 (Household extras): bills and package tracking.
-                HomeBills, HomePackages -> LaunchFeatures.householdExtras
+                // Launch cut #7 (Household extras): bills, package tracking, pets and polls.
+                HomeBills, HomePackages, HomePets, HomePolls -> LaunchFeatures.householdExtras
+                // Launch cut #5 (Public scheduling).
+                MyBookings, BusinessBookings -> LaunchFeatures.publicScheduling
+                // Launch cuts #7 + #5: the home calendar carries scheduling tools (its route needs both).
+                HomeCalendar -> LaunchFeatures.householdExtras && LaunchFeatures.publicScheduling
                 // Launch cut #10 (Mailbox): the personal and home mailbox rows.
                 Mailbox, HomeMailbox -> LaunchFeatures.mailbox
                 else -> true
             }
+
+    /**
+     * The person may open this row's screen in the Home or Business the menu is on: the web sidebar's rule for it,
+     * read from [access] (null until the menu has read it, which shows only the rows every member may open).
+     */
+    fun isAllowedBy(access: NavigationDrawerAccess?): Boolean {
+        homePermissions[this]?.let { anyOf -> return anyOf.any { access?.home(it) == true } }
+        businessPermissions[this]?.let { anyOf -> return anyOf.any { access?.business(it) == true } }
+        val known = access ?: return this !in pillarRowsNeedingAccess
+        return when (this) {
+            HomeRecord -> known.hasAccess
+            BusinessFile -> known.business("profile.edit") && known.businessFileOn
+            // Money gathers invoices and payouts while it is on; Invoices and Payments give way to it.
+            BusinessMoney -> known.business("finance.view") && known.moneyHubOn
+            BusinessInvoices -> known.business("finance.view") && !known.moneyHubOn
+            BusinessPayments -> known.hasAccess && known.isOwner && !known.moneyHubOn
+            // Personal rows, the overviews, Home Settings (it offers each member what they may change), and the
+            // business rows every member may open.
+            else -> true
+        }
+    }
 }
 
-/** A full-width menu row. [slug] drives the `navDrawer.item.<slug>` test tag. */
+/** The rows outside the permission maps that wait for the person's access. */
+private val pillarRowsNeedingAccess: Set<NavigationDrawerDestination> =
+    setOf(
+        NavigationDrawerDestination.HomeRecord,
+        NavigationDrawerDestination.BusinessFile,
+        NavigationDrawerDestination.BusinessMoney,
+        NavigationDrawerDestination.BusinessInvoices,
+        NavigationDrawerDestination.BusinessPayments,
+    )
+
+/** The Home rows a verified member sees while holding any one of these (the web's `shared && can(…)`). */
+private val homePermissions: Map<NavigationDrawerDestination, List<String>> =
+    mapOf(
+        NavigationDrawerDestination.HomeProperty to listOf("home.view"),
+        NavigationDrawerDestination.HomeTasks to listOf("tasks.view"),
+        NavigationDrawerDestination.HomeIssues to listOf("maintenance.view"),
+        NavigationDrawerDestination.HomeMaintenance to listOf("maintenance.view"),
+        NavigationDrawerDestination.HomeBills to listOf("finance.view"),
+        NavigationDrawerDestination.HomeMembers to listOf("members.view"),
+        NavigationDrawerDestination.HomeOwners to listOf("ownership.view"),
+        NavigationDrawerDestination.HomeMailbox to listOf("mailbox.view"),
+        NavigationDrawerDestination.HomePackages to listOf("packages.view"),
+        NavigationDrawerDestination.HomeDocuments to listOf("docs.view"),
+        NavigationDrawerDestination.HomeEmergency to listOf("sensitive.view"),
+        NavigationDrawerDestination.HomeAccessCodes to listOf("access.view_wifi", "access.view_codes"),
+        NavigationDrawerDestination.HomeGuestPasses to listOf("members.manage"),
+        NavigationDrawerDestination.HomePets to listOf("home.view"),
+        NavigationDrawerDestination.HomeCalendar to listOf("calendar.view"),
+        NavigationDrawerDestination.HomePolls to listOf("home.view"),
+    )
+
+/** The Business rows shown for any one of these (the owner holds all). */
+private val businessPermissions: Map<NavigationDrawerDestination, List<String>> =
+    mapOf(
+        // The inbox's rooms answer only people who may answer for the business. The server lists `inbox.reply` for
+        // exactly those (`GET /api/businesses/:id/me`), so the row never opens on a refusal.
+        NavigationDrawerDestination.BusinessInbox to listOf("inbox.reply"),
+        NavigationDrawerDestination.BusinessPostTask to listOf("gigs.post"),
+        NavigationDrawerDestination.BusinessTeam to listOf("team.view"),
+        NavigationDrawerDestination.BusinessLegal to listOf("sensitive.view"),
+        NavigationDrawerDestination.BusinessSettings to listOf("profile.edit"),
+    )
+
+/** A Home or Business the switcher lists. */
+data class NavigationDrawerSwitchTarget(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+)
+
+/** What a tap in the switcher asks the host for. */
+sealed interface NavigationDrawerSwitchChoice {
+    data object Personal : NavigationDrawerSwitchChoice
+
+    data class Home(val target: NavigationDrawerSwitchTarget) : NavigationDrawerSwitchChoice
+
+    data class Business(val target: NavigationDrawerSwitchTarget) : NavigationDrawerSwitchChoice
+
+    data object AddHome : NavigationDrawerSwitchChoice
+
+    data object AddBusiness : NavigationDrawerSwitchChoice
+}
+
+/** `navDrawer.switch.<slug>`: personal, home-<id>, business-<id>, add-home, add-business (iOS's identifiers match). */
+fun NavigationDrawerSwitchChoice.slug(): String =
+    when (this) {
+        NavigationDrawerSwitchChoice.Personal -> "personal"
+        is NavigationDrawerSwitchChoice.Home -> "home-${target.id}"
+        is NavigationDrawerSwitchChoice.Business -> "business-${target.id}"
+        NavigationDrawerSwitchChoice.AddHome -> "add-home"
+        NavigationDrawerSwitchChoice.AddBusiness -> "add-business"
+    }
+
+/** The switcher's rows: is this the context the menu is on? */
+fun NavigationDrawerContext.isPicked(choice: NavigationDrawerSwitchChoice): Boolean =
+    when (choice) {
+        NavigationDrawerSwitchChoice.Personal -> this is NavigationDrawerContext.Personal
+        is NavigationDrawerSwitchChoice.Home -> this is NavigationDrawerContext.Home && id == choice.target.id
+        is NavigationDrawerSwitchChoice.Business -> this is NavigationDrawerContext.Business && id == choice.target.id
+        else -> false
+    }
+
+/**
+ * A full-width menu row. [slug] drives the `navDrawer.item.<slug>` test tag; [count], when above zero, is drawn beside
+ * the label (`navDrawer.item.<slug>.count`).
+ */
 data class NavigationDrawerItem(
     val slug: String,
     val icon: PantopusIcon,
     val label: String,
     val isActive: Boolean,
     val destination: NavigationDrawerDestination,
+    val count: Int = 0,
 )
 
 /** A labelled group of rows. `overline == null` renders the leading group. */
@@ -192,20 +339,12 @@ fun NavigationDrawerContext.headerTitle(): String =
 
 fun NavigationDrawerContext.headerSubtitle(): String =
     when (this) {
-        is NavigationDrawerContext.Personal ->
-            if (name.isBlank()) "Your profile" else "$name · Your profile"
+        is NavigationDrawerContext.Personal -> name.ifBlank { "You" }
         is NavigationDrawerContext.Home -> subtitle
         is NavigationDrawerContext.Business -> subtitle
     }
 
 fun NavigationDrawerContext.showsBackToHub(): Boolean = this !is NavigationDrawerContext.Personal
-
-/**
- * The Personal pill's name opens the profile its subtitle names ("Your
- * profile"); its Switch chip, and the whole Home / Business pill, open the
- * Identity Center.
- */
-fun NavigationDrawerContext.pillOpensProfile(): Boolean = this is NavigationDrawerContext.Personal
 
 private fun item(
     icon: PantopusIcon,
@@ -221,21 +360,43 @@ private fun item(
         destination = destination,
     )
 
-fun NavigationDrawerContext.sections(): List<NavigationDrawerSection> =
+/**
+ * [toPayCount]: how many requests the person has not paid yet, drawn beside "To pay" when above zero. [access]: what
+ * the person may open in the Home or Business the menu is on (null until read).
+ */
+fun NavigationDrawerContext.sections(
+    toPayCount: Int = 0,
+    access: NavigationDrawerAccess? = null,
+    businessMap: Boolean = false,
+): List<NavigationDrawerSection> =
     when (this) {
         is NavigationDrawerContext.Personal -> personalSections
         is NavigationDrawerContext.Home -> homeSections
         is NavigationDrawerContext.Business -> businessSections
     }.mapNotNull { section ->
-        // Launch cut (2026-09-27): rows into hidden features are dropped, and a section left without rows goes too.
+        // Launch cut (2026-09-27): rows into hidden features are dropped, and so are rows the person may not open in
+        // this Home or Business; a section left without rows goes too.
         section.items
-            .filter { it.destination.isAvailableAtLaunch }
+            .filter { it.destination.isAvailableAtLaunch && it.destination.isAllowedBy(access) }
+            // The business map's row follows its server switch, whatever the build key `business_directory` says.
+            .filter { it.destination != NavigationDrawerDestination.DiscoverBusinesses || businessMap }
+            .map { if (it.destination == NavigationDrawerDestination.ToPay) it.copy(count = toPayCount.coerceAtLeast(0)) else it }
             .takeIf { it.isNotEmpty() }
             ?.let { items -> section.copy(items = items) }
     }
 
 private val personalSections: List<NavigationDrawerSection> =
     listOf(
+        // The founder (Dec 3): "To pay" in the side menu, first, so a person can always find what they owe.
+        NavigationDrawerSection(
+            id = "to-pay",
+            overline = null,
+            items =
+                listOf(
+                    item(PantopusIcon.ReceiptText, "To pay", NavigationDrawerDestination.ToPay),
+                    item(PantopusIcon.CalendarCheck, "My bookings", NavigationDrawerDestination.MyBookings),
+                ),
+        ),
         NavigationDrawerSection(
             id = "manage",
             overline = "Manage",
@@ -255,6 +416,7 @@ private val personalSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.Rss, "Beacon Updates", NavigationDrawerDestination.BeaconUpdates),
                     item(PantopusIcon.Search, "Search", NavigationDrawerDestination.Search),
+                    item(PantopusIcon.Store, "Discover businesses", NavigationDrawerDestination.DiscoverBusinesses),
                     item(PantopusIcon.Compass, "Discover people", NavigationDrawerDestination.DiscoverNeighbors),
                 ),
         ),
@@ -294,10 +456,13 @@ private val homeSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.Info, "Property Details", NavigationDrawerDestination.HomeProperty),
                     item(PantopusIcon.BarChart3, "Overview", NavigationDrawerDestination.HomeOverview, active = true),
+                    item(PantopusIcon.Landmark, "Home Record", NavigationDrawerDestination.HomeRecord),
                     item(PantopusIcon.CheckCircle, "Tasks", NavigationDrawerDestination.HomeTasks),
                     item(PantopusIcon.Wrench, "Issues", NavigationDrawerDestination.HomeIssues),
+                    item(PantopusIcon.Hammer, "Maintenance", NavigationDrawerDestination.HomeMaintenance),
                     item(PantopusIcon.CreditCard, "Bills", NavigationDrawerDestination.HomeBills),
                     item(PantopusIcon.Users, "Members", NavigationDrawerDestination.HomeMembers),
+                    item(PantopusIcon.UserCheck, "Owners", NavigationDrawerDestination.HomeOwners),
                     item(PantopusIcon.Mail, "Mailbox", NavigationDrawerDestination.HomeMailbox),
                 ),
         ),
@@ -308,8 +473,12 @@ private val homeSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.Package, "Packages", NavigationDrawerDestination.HomePackages),
                     item(PantopusIcon.FileText, "Documents", NavigationDrawerDestination.HomeDocuments),
-                    item(PantopusIcon.Hammer, "Vendors", NavigationDrawerDestination.HomeVendors),
                     item(PantopusIcon.AlertTriangle, "Emergency", NavigationDrawerDestination.HomeEmergency),
+                    item(PantopusIcon.KeyRound, "Access Codes", NavigationDrawerDestination.HomeAccessCodes),
+                    item(PantopusIcon.Ticket, "Guest Passes", NavigationDrawerDestination.HomeGuestPasses),
+                    item(PantopusIcon.PawPrint, "Pets", NavigationDrawerDestination.HomePets),
+                    item(PantopusIcon.CalendarDays, "Calendar", NavigationDrawerDestination.HomeCalendar),
+                    item(PantopusIcon.Vote, "Polls", NavigationDrawerDestination.HomePolls),
                 ),
         ),
         NavigationDrawerSection(
@@ -331,11 +500,13 @@ private val businessSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.BarChart3, "Overview", NavigationDrawerDestination.BusinessOverview, active = true),
                     item(PantopusIcon.UserRound, "Profile", NavigationDrawerDestination.BusinessProfileRow),
+                    item(PantopusIcon.FileSearch, "Business file", NavigationDrawerDestination.BusinessFile),
                     item(PantopusIcon.MapPin, "Locations & Hours", NavigationDrawerDestination.BusinessLocations),
                     item(PantopusIcon.Tag, "Catalog", NavigationDrawerDestination.BusinessCatalog),
                     item(PantopusIcon.File, "Pages", NavigationDrawerDestination.BusinessPages),
+                    item(PantopusIcon.Inbox, "Inbox", NavigationDrawerDestination.BusinessInbox),
+                    item(PantopusIcon.CalendarCheck, "Bookings", NavigationDrawerDestination.BusinessBookings),
                     item(PantopusIcon.PlusCircle, "Post Task", NavigationDrawerDestination.BusinessPostTask),
-                    item(PantopusIcon.MessageSquare, "Business Chat", NavigationDrawerDestination.BusinessChat),
                 ),
         ),
         NavigationDrawerSection(
@@ -344,7 +515,8 @@ private val businessSections: List<NavigationDrawerSection> =
             items =
                 listOf(
                     item(PantopusIcon.Users, "Team", NavigationDrawerDestination.BusinessTeam),
-                    item(PantopusIcon.Star, "Reviews", NavigationDrawerDestination.BusinessReviews),
+                    item(PantopusIcon.Wallet, "Money", NavigationDrawerDestination.BusinessMoney),
+                    item(PantopusIcon.ReceiptText, "Invoices", NavigationDrawerDestination.BusinessInvoices),
                     item(PantopusIcon.CreditCard, "Payments", NavigationDrawerDestination.BusinessPayments),
                 ),
         ),
@@ -353,6 +525,7 @@ private val businessSections: List<NavigationDrawerSection> =
             overline = "Settings",
             items =
                 listOf(
+                    item(PantopusIcon.Scale, "Legal", NavigationDrawerDestination.BusinessLegal),
                     item(PantopusIcon.SlidersHorizontal, "Settings", NavigationDrawerDestination.BusinessSettings),
                 ),
         ),
@@ -360,21 +533,21 @@ private val businessSections: List<NavigationDrawerSection> =
 
 // MARK: - Pillar tints
 
-private fun NavigationDrawerPillar.tint(): Color =
+internal fun NavigationDrawerPillar.tint(): Color =
     when (this) {
         NavigationDrawerPillar.Personal -> PantopusColors.primary600
         NavigationDrawerPillar.Home -> PantopusColors.home
         NavigationDrawerPillar.Business -> PantopusColors.business
     }
 
-private fun NavigationDrawerPillar.tintBackground(): Color =
+internal fun NavigationDrawerPillar.tintBackground(): Color =
     when (this) {
         NavigationDrawerPillar.Personal -> PantopusColors.personalBg
         NavigationDrawerPillar.Home -> PantopusColors.homeBg
         NavigationDrawerPillar.Business -> PantopusColors.businessBg
     }
 
-private fun NavigationDrawerPillar.icon(): PantopusIcon =
+internal fun NavigationDrawerPillar.icon(): PantopusIcon =
     when (this) {
         NavigationDrawerPillar.Personal -> PantopusIcon.User
         NavigationDrawerPillar.Home -> PantopusIcon.Home
@@ -383,16 +556,24 @@ private fun NavigationDrawerPillar.icon(): PantopusIcon =
 
 // MARK: - Composable
 
+@Suppress("LongParameterList")
 @Composable
 fun NavigationDrawer(
     context: NavigationDrawerContext,
     onSelect: (NavigationDrawerDestination) -> Unit,
-    onOpenIdentityCenter: () -> Unit,
+    onSwitch: (NavigationDrawerSwitchChoice) -> Unit,
     onBackToHub: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenProfile: (() -> Unit)? = null,
+    /** The pill's switcher: whether it is dropped down, and the person's Homes and Businesses. */
+    switcher: NavigationDrawerSwitcher = NavigationDrawerSwitcher(),
     /** A row above the first section, in the personal menu only (TABCARD §2d: Send a Christmas card); null: none. */
     personalLeadingRow: (@Composable () -> Unit)? = null,
+    /** Unpaid requests, beside the personal menu's "To pay" row (none drawn at zero). */
+    toPayCount: Int = 0,
+    /** What the person may open in the Home or Business the menu is on (null until read). */
+    access: NavigationDrawerAccess? = null,
+    /** The server switch `business_map` is on for the person: the Discover businesses row shows. */
+    businessMap: Boolean = false,
 ) {
     Column(
         modifier =
@@ -404,42 +585,38 @@ fun NavigationDrawer(
                 .statusBarsPadding()
                 .testTag("navDrawer"),
     ) {
-        ContextPill(
-            context = context,
-            onOpenIdentityCenter = onOpenIdentityCenter,
-            onOpenProfile = onOpenProfile?.takeIf { context.pillOpensProfile() },
-        )
+        ContextPill(context = context, open = switcher.open, onToggle = { switcher.onOpenChange(!switcher.open) })
         Column(
             modifier =
                 Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState()),
         ) {
-            if (context is NavigationDrawerContext.Personal && personalLeadingRow != null) {
-                Spacer(Modifier.height(Spacing.s1))
-                personalLeadingRow()
-            }
-            context.sections().forEach { section ->
-                DrawerSection(section = section, onSelect = onSelect)
-            }
-            if (context.showsBackToHub()) {
-                BackToHubRow(onClick = onBackToHub)
+            if (switcher.open) {
+                SwitcherList(context = context, switcher = switcher, onSwitch = onSwitch)
+            } else {
+                if (context is NavigationDrawerContext.Personal && personalLeadingRow != null) {
+                    Spacer(Modifier.height(Spacing.s1))
+                    personalLeadingRow()
+                }
+                context.sections(toPayCount, access, businessMap).forEach { section ->
+                    DrawerSection(section = section, onSelect = onSelect)
+                }
+                if (context.showsBackToHub()) {
+                    BackToHubRow(onClick = onBackToHub)
+                }
             }
             Spacer(Modifier.height(Spacing.s4))
         }
     }
 }
 
-/**
- * With [onOpenProfile] (the Personal pill) the name opens the profile and the
- * Switch chip opens the Identity Center; otherwise the whole pill opens the
- * Identity Center. The layout is the same either way.
- */
+/** The pill drops the switcher down and folds it back up. */
 @Composable
 private fun ContextPill(
     context: NavigationDrawerContext,
-    onOpenIdentityCenter: () -> Unit,
-    onOpenProfile: (() -> Unit)?,
+    open: Boolean,
+    onToggle: () -> Unit,
 ) {
     val pillar = context.pillar()
     Row(
@@ -451,98 +628,49 @@ private fun ContextPill(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Radii.lg))
                 .background(pillar.tintBackground())
-                // Launch cut #2 (Personas): the pill no longer opens the Identity Center.
-                .then(
-                    if (onOpenProfile == null && LaunchFeatures.personas) {
-                        Modifier.clickable(onClick = onOpenIdentityCenter)
-                    } else {
-                        Modifier
-                    },
-                )
-                .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+                .border(1.dp, if (open) pillar.tint() else Color.Transparent, RoundedCornerShape(Radii.lg))
+                .clickable(
+                    onClickLabel = if (open) "Close the list" else "Switch between Personal, your homes and your businesses",
+                    onClick = onToggle,
+                ).padding(horizontal = Spacing.s3, vertical = Spacing.s2)
                 .testTag("navDrawer.contextPill"),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .then(
-                        if (onOpenProfile != null) {
-                            Modifier
-                                .clickable(onClickLabel = "Open your profile", onClick = onOpenProfile)
-                                .testTag("navDrawer.contextPill.profile")
-                        } else {
-                            Modifier
-                        },
-                    ),
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(38.dp).clip(CircleShape).background(pillar.tint()),
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(38.dp).clip(CircleShape).background(pillar.tint()),
-            ) {
-                PantopusIconImage(
-                    icon = pillar.icon(),
-                    contentDescription = null,
-                    size = 19.dp,
-                    strokeWidth = 2.2f,
-                    tint = PantopusColors.appTextInverse,
-                )
-            }
-            Column(modifier = Modifier.weight(1f).padding(start = Spacing.s3)) {
-                Text(
-                    text = context.headerTitle(),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = PantopusColors.appText,
-                    maxLines = 1,
-                )
-                Text(
-                    text = context.headerSubtitle(),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = pillar.tint(),
-                    maxLines = 1,
-                )
-            }
+            PantopusIconImage(
+                icon = pillar.icon(),
+                contentDescription = null,
+                size = 19.dp,
+                strokeWidth = 2.2f,
+                tint = PantopusColors.appTextInverse,
+            )
         }
-        // Launch cut #2 (Personas): no identity Switch into the Identity Center.
-        if (LaunchFeatures.personas) {
-            SwitchChip(tint = pillar.tint(), onClick = if (onOpenProfile != null) onOpenIdentityCenter else null)
+        Column(modifier = Modifier.weight(1f).padding(start = Spacing.s3)) {
+            Text(
+                text = context.headerTitle(),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = PantopusColors.appText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = context.headerSubtitle(),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = pillar.tint(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-    }
-}
-
-/** [onClick] is set when the chip, not the whole pill, opens the Identity Center. */
-@Composable
-private fun SwitchChip(
-    tint: Color,
-    onClick: (() -> Unit)? = null,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        modifier =
-            Modifier
-                .clip(RoundedCornerShape(Radii.pill))
-                .then(
-                    if (onClick != null) {
-                        Modifier
-                            .clickable(onClickLabel = "Switch context", onClick = onClick)
-                            .testTag("navDrawer.contextPill.switch")
-                    } else {
-                        Modifier
-                    },
-                ).background(PantopusColors.appSurface)
-                .padding(start = Spacing.s3, end = Spacing.s2, top = 4.dp, bottom = 4.dp),
-    ) {
-        Text(text = "Switch", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = tint)
         PantopusIconImage(
-            icon = PantopusIcon.ChevronRight,
+            icon = if (open) PantopusIcon.ChevronUp else PantopusIcon.ChevronDown,
             contentDescription = null,
-            size = 13.dp,
-            strokeWidth = 2.8f,
-            tint = tint,
+            size = 18.dp,
+            strokeWidth = 2.6f,
+            tint = pillar.tint(),
         )
     }
 }
@@ -605,9 +733,37 @@ private fun DrawerRow(
             color = labelColor,
             modifier = Modifier.weight(1f),
         )
+        if (item.count > 0) {
+            DrawerCount(count = item.count, tag = "navDrawer.item.${item.slug}.count")
+        }
         if (item.isActive) {
             Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(PantopusColors.primary600))
         }
+    }
+}
+
+/** The number beside a row: a filled pill, "99+" past 99. */
+@Composable
+private fun DrawerCount(
+    count: Int,
+    tag: String,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier
+                .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                .clip(RoundedCornerShape(Radii.pill))
+                .background(PantopusColors.primary600)
+                .padding(horizontal = 7.dp)
+                .testTag(tag),
+    ) {
+        Text(
+            text = if (count > 99) "99+" else count.toString(),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = PantopusColors.appTextInverse,
+        )
     }
 }
 
@@ -678,7 +834,7 @@ private fun NavigationDrawerPersonalPreview() {
         NavigationDrawer(
             context = NavigationDrawerContext.Personal(name = "Maria Lopez"),
             onSelect = {},
-            onOpenIdentityCenter = {},
+            onSwitch = {},
             onBackToHub = {},
             modifier = Modifier.width(296.dp),
         )
@@ -692,7 +848,7 @@ private fun NavigationDrawerHomePreview() {
         NavigationDrawer(
             context = NavigationDrawerContext.Home(id = "h1", title = "Maple Street", subtitle = "123 Maple St"),
             onSelect = {},
-            onOpenIdentityCenter = {},
+            onSwitch = {},
             onBackToHub = {},
             modifier = Modifier.width(296.dp),
         )
@@ -706,7 +862,7 @@ private fun NavigationDrawerBusinessPreview() {
         NavigationDrawer(
             context = NavigationDrawerContext.Business(id = "b1", title = "Cortado Coffee", subtitle = "Coffee shop · Downtown"),
             onSelect = {},
-            onOpenIdentityCenter = {},
+            onSwitch = {},
             onBackToHub = {},
             modifier = Modifier.width(296.dp),
         )

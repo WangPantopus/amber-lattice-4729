@@ -19,6 +19,7 @@ import GigPickerModal from './GigPickerModal';
 import ListingPickerModal from './ListingPickerModal';
 import ImageLightbox from './ImageLightbox';
 import ListingShareAddressButton from './ListingShareAddressButton';
+import PersonMoney from './PersonMoney';
 import ReportModal from '../ui/ReportModal';
 import ErrorState from '@/components/ui/ErrorState';
 import { confirmStore } from '../ui/confirm-store';
@@ -305,6 +306,10 @@ export default function ConversationView({
     setLightboxImage({ url, title, roomId, messageId });
   }, []);
 
+  const openMessage = useCallback((messageId: string) => {
+    router.push(`/app/chat/conversation/${otherUserId}?message=${encodeURIComponent(messageId)}`);
+  }, [otherUserId, router]);
+
   // ── Reaction handler ────────────────────────────────
   const handleReact = useCallback(async (messageId: string, emoji: string) => {
     await chat.reactToMessage(messageId, emoji);
@@ -393,6 +398,10 @@ export default function ConversationView({
                 )}
               </div>
             </div>
+            {/* Pay a person (money loop): the server says whether this pair may; never for yourself. */}
+            {currentUserId && otherUserId !== currentUserId && !loadFailureMessage && (
+              <PersonMoney otherUserId={otherUserId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} />
+            )}
             <ChatSearch target={{ otherUserId, currentUserId }} />
             <ChatNotificationPreference target={{ otherUserId, currentUserId }} />
             <button
@@ -475,6 +484,8 @@ export default function ConversationView({
           onDelete={chat.deleteMessage}
           canChangeMessage={chat.canChangeMessage}
           onReply={chat.directChatError || chat.sendRefusal ? undefined : chat.beginReply}
+          onRefresh={() => { void chat.refresh(); }}
+          onOpenMessage={openMessage}
         />
       </div>
 

@@ -310,6 +310,9 @@ struct ManualBookingView: View {
                 labeledField(label: "Phone number", icon: .phone, placeholder: "Phone number", text: $viewModel.inviteePhone)
             }
         }
+        if viewModel.takesAddress {
+            labeledField(label: "Their address", icon: .mapPin, placeholder: "Street, city (optional)", text: $viewModel.address)
+        }
     }
 
     /// Frame 3 — verified invitee card (onbehalf-frames.jsx lines 192–201).
@@ -451,6 +454,9 @@ struct ManualBookingView: View {
             summaryRow("Time", timeSummary)
             summaryRow("Invitee", viewModel.inviteeName.isEmpty ? "—" : viewModel.inviteeName)
             summaryRow("Contact", contactSummary)
+            if viewModel.takesAddress {
+                summaryRow("Address", viewModel.address.isEmpty ? "—" : viewModel.address)
+            }
         }
         .padding(.horizontal, Spacing.s3 + 1)
         .padding(.vertical, Spacing.s1)
@@ -460,9 +466,6 @@ struct ManualBookingView: View {
                 .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
-
-        reviewToggle("Skip approval", sub: "Confirm the booking now", isOn: $viewModel.skipApproval)
-        reviewToggle("Skip notifications", sub: "Don't notify the invitee", isOn: $viewModel.skipNotifications)
 
         if let createError = viewModel.createError {
             ExtrasInlineError(message: createError)
@@ -484,29 +487,6 @@ struct ManualBookingView: View {
         .overlay(alignment: .top) {
             if !isFirst { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
         }
-    }
-
-    private func reviewToggle(_ label: String, sub: String, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: Spacing.s3) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(label)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                Text(sub)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Toggle("", isOn: isOn).labelsHidden().tint(theme.accent)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, Spacing.s3 - 1)
-        .background(Theme.Color.appSurface)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
 
     // MARK: Created
