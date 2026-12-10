@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -37,8 +38,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +52,7 @@ import app.pantopus.android.ui.screens.profile.profileLargeText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import coil.compose.AsyncImage
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -112,7 +116,8 @@ internal fun WorkLineCard(
             }
             shown.forEachIndexed { index, piece ->
                 if (index > 0) SourcesDivider()
-                WorkLineRow(piece, byYear = chosenYear != null && chosenYear != NO_YEAR, open = open)
+                val byYear = chosenYear != null && chosenYear != NO_YEAR
+                PieceRow(piece, whenWord = if (byYear) piece.monthWord else piece.whenText, open = open)
             }
             list.more?.let { more ->
                 val onMore = open(more.link)
@@ -378,14 +383,20 @@ private fun KindSwitch(
     }
 }
 
-/** A piece in the work line's list: its picture, title, and "● Seen · Built · August" (the ink's word first). */
+/**
+ * A piece in a list (board 7, the web's `PieceRow`): its picture only when it has one that loads (with none, the title
+ * starts at the row's edge), the title, and one line after the ink's glyph: the owner's Draft and Hidden, the kind,
+ * [whenWord] (the month while a year is picked, else when), "With …" and the ink with how Pantopus knows.
+ */
 @Composable
-private fun WorkLineRow(
+internal fun PieceRow(
     piece: WorkPiece,
-    byYear: Boolean,
+    whenWord: String?,
     open: (ProfilePageLink?) -> (() -> Unit)?,
 ) {
     val onOpen = open(piece.line.link ?: ProfilePageLink.Piece(piece.id))
+    var coverFailed by remember(piece.coverUrl) { mutableStateOf(false) }
+    val cover = piece.coverUrl?.takeIf { !coverFailed }
     Row(
         modifier =
             Modifier
@@ -393,28 +404,31 @@ private fun WorkLineRow(
                 .heightIn(min = 48.dp)
                 .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
                 .padding(horizontal = 4.dp, vertical = 12.dp)
-                .semantics(mergeDescendants = true) { },
+                .semantics(mergeDescendants = true) { }
+                .testTag("profileSources.pieceRow.${piece.id}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // A piece with no picture keeps the soft tinted tile with the tool mark (as on iPhone).
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(PantopusColors.businessBg).clearAndSetSemantics { }) {
-            PieceImage(piece.coverUrl, iconSize = 20.dp)
+        if (cover != null) {
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(PantopusColors.appSurfaceSunken).clearAndSetSemantics { }) {
+                AsyncImage(
+                    model = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    onError = { coverFailed = true },
+                )
+            }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(piece.title, style = SourcesType.rowTitle)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                InkGlyph(piece.line.ink)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.padding(top = 2.dp)) { InkGlyph(piece.line.ink) }
                 Text(
                     text =
-                        listOfNotNull(
-                            piece.line.ink.word,
-                            pieceKindWord(piece.kind),
-                            if (byYear) piece.monthWord else piece.whenText,
-                            piece.withName?.let { "With $it" },
-                            // Only the owner is sent these: the piece reaches nobody else yet.
-                            "Draft".takeIf { piece.draft },
-                            "Hidden".takeIf { piece.hidden },
+                        (
+                            pieceFlags(piece) +
+                                listOfNotNull(pieceKindWord(piece.kind), whenWord, withWords(piece), inkHow(piece.line.ink, piece.line.how))
                         ).joinToString(" · "),
                     style = SourcesType.caption,
                 )

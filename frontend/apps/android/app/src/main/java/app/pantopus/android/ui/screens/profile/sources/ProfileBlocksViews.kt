@@ -157,7 +157,8 @@ internal fun SourcesBlock(
         // The web's KnownForHiddenBlock: the Known for card with the server's note; never in a preview.
         is ProfileBlock.KnownForHidden ->
             if (actions.interactive) {
-                CardColumn {
+                // The link's 48 dp row takes the card's top inset, so the over-line sits where the Doors card's does.
+                CardColumn(top = 2.dp) {
                     BlockTitle(title = block.title ?: "Known for", more = block.more, onMore = open(block.more?.link))
                     Text(
                         block.text,
@@ -203,10 +204,11 @@ internal fun SourcesBlock(
 @Composable
 private fun CardColumn(
     modifier: Modifier = Modifier,
+    top: androidx.compose.ui.unit.Dp = 16.dp,
     content: @Composable () -> Unit,
 ) {
     Column(
-        modifier = modifier.sourcesCard().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 18.dp),
+        modifier = modifier.sourcesCard().padding(start = 20.dp, end = 20.dp, top = top, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) { content() }
 }
@@ -1071,9 +1073,21 @@ private fun PieceCover(
     }
 }
 
-/** Board 7: a piece's kind and year ("Built · 2026"), on its picture or, with none, over its title. */
+/**
+ * Board 7: a piece's tag, on its picture or, with none, over its title: the owner's Draft and Hidden first, then the
+ * kind and the year ("Draft · Built · 2026"), as the web's `PieceCard`.
+ */
 private fun pieceTag(piece: WorkPiece): String =
-    listOfNotNull(pieceKindWord(piece.kind), piece.year?.toString() ?: piece.whenText).joinToString(" · ")
+    (pieceFlags(piece) + listOfNotNull(pieceKindWord(piece.kind), piece.year?.toString() ?: piece.whenText)).joinToString(" · ")
+
+/** The owner's own flags on a piece only they see (P2.1, the web's `ownerFlags`): the server sends them to the owner only. */
+internal fun pieceFlags(piece: WorkPiece): List<String> = listOfNotNull("Draft".takeIf { piece.draft }, "Hidden".takeIf { piece.hidden })
+
+/** "With Maria Kovács" for a piece signed on someone else's work, unless how Pantopus knows already names them. */
+internal fun withWords(piece: WorkPiece): String? {
+    val name = piece.withName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return if (piece.line.how.orEmpty().contains(name)) null else "With $name"
+}
 
 /** A piece's picture; with none (or one that doesn't load), the work tile's hammer on its violet tint. */
 @Composable
@@ -1123,12 +1137,12 @@ internal fun PictureTag(
     }
 }
 
-/** "Seen · how" under a piece, with its glyph. */
+/** "With … · Seen · how" under a pinned piece, with its glyph (the web's `PieceCard`). */
 @Composable
 private fun PieceInk(piece: WorkPiece) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         InkGlyph(piece.line.ink)
-        Text(inkHow(piece.line.ink, piece.line.how), style = SourcesType.caption)
+        Text(listOfNotNull(withWords(piece), inkHow(piece.line.ink, piece.line.how)).joinToString(" · "), style = SourcesType.caption)
     }
 }
 
@@ -1200,38 +1214,7 @@ private fun PieceList(
         Box(Modifier.padding(horizontal = 4.dp)) { BlockTitle(title = block.title, trailing = block.subtitle) }
         block.pieces.forEachIndexed { index, piece ->
             if (index > 0) SourcesDivider()
-            val onOpen = open(piece.line.link ?: ProfilePageLink.Piece(piece.id))
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
-                        .padding(horizontal = 4.dp, vertical = 12.dp)
-                        .semantics(mergeDescendants = true) { },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // A piece with no picture keeps the soft tinted tile with the tool mark (as on iPhone).
-                Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(PantopusColors.businessBg).clearAndSetSemantics { }) {
-                    PieceImage(piece.coverUrl, iconSize = 20.dp)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(piece.title, style = SourcesType.rowTitle)
-                    listOfNotNull(pieceKindWord(piece.kind), piece.whenText).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
-                        Text(it, style = SourcesType.caption)
-                    }
-                    PieceInk(piece)
-                }
-                if (onOpen != null) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.ChevronRight,
-                        contentDescription = null,
-                        size = 18.dp,
-                        tint = PantopusColors.appTextMuted,
-                    )
-                }
-            }
+            PieceRow(piece, whenWord = piece.whenText, open = open)
         }
         block.more?.let { more ->
             val onMore = open(more.link)
