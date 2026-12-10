@@ -146,7 +146,8 @@ class ProfileAskViewModel
                             it.copy(
                                 box =
                                     when (val error = result.error) {
-                                        NetworkError.NotFound, is NetworkError.Forbidden -> AskBoxState.Cannot(CANNOT)
+                                        NetworkError.NotFound -> AskBoxState.Cannot(CANNOT)
+                                        is NetworkError.Forbidden -> AskBoxState.Cannot(error.reason ?: CANNOT)
                                         is NetworkError.ClientError -> AskBoxState.Cannot(error.message)
                                         else -> AskBoxState.Failed
                                     },
@@ -183,12 +184,7 @@ class ProfileAskViewModel
                     val next =
                         when (result) {
                             is NetworkResult.Success -> AskTurnState.Answered(result.data)
-                            is NetworkResult.Failure ->
-                                when (val error = result.error) {
-                                    NetworkError.NotFound -> AskTurnState.Error(CANNOT, retry = false)
-                                    is NetworkError.ClientError -> AskTurnState.Error(error.message, retry = false)
-                                    else -> AskTurnState.Error(UNAVAILABLE, retry = true)
-                                }
+                            is NetworkResult.Failure -> refusal(result.error)
                         }
                     val answered = (result as? NetworkResult.Success)?.data
                     st.copy(
@@ -199,9 +195,25 @@ class ProfileAskViewModel
             }
         }
 
+        /**
+         * A question that wasn't answered, as the web shows it: the server's words; Try again only when Pantopus AI is
+         * unavailable (503) or the server didn't answer at all.
+         */
+        private fun refusal(error: NetworkError): AskTurnState.Error =
+            when (error) {
+                NetworkError.NotFound -> AskTurnState.Error(CANNOT, retry = false)
+                is NetworkError.Forbidden -> AskTurnState.Error(error.reason ?: CANNOT, retry = false)
+                is NetworkError.ClientError -> AskTurnState.Error(error.message, retry = false)
+                is NetworkError.Server -> AskTurnState.Error(UNAVAILABLE, retry = error.code == UNAVAILABLE_STATUS)
+                else -> AskTurnState.Error(UNAVAILABLE, retry = true)
+            }
+
         private companion object {
-            const val CANNOT = "You can\u2019t ask about this record."
-            const val UNAVAILABLE = "Pantopus AI can\u2019t answer right now. Try again later."
+            // The server's own words for these refusals (ask.js), which the web shows: a 404 and a 503 reach the app
+            // without their bodies.
+            const val CANNOT = "You can't ask about this record."
+            const val UNAVAILABLE = "Pantopus AI can't answer right now. Try again later."
+            const val UNAVAILABLE_STATUS = 503
         }
     }
 
@@ -428,14 +440,21 @@ private fun AskComposer(
                 maxLines = 3,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
-                modifier = Modifier.weight(1f).semantics { contentDescription = placeholder }.testTag("profileSources.ask.text"),
+                // Out of questions, the box is dimmed as the web's (opacity 60%).
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .alpha(if (state.outOfQuestions) 0.6f else 1f)
+                        .semantics { contentDescription = placeholder }
+                        .testTag("profileSources.ask.text"),
             )
             Box(
                 Modifier
                     .size(48.dp)
+                    // The whole button dims while it can't send (the web's opacity 50%), its fill too.
+                    .alpha(if (canSend) 1f else 0.5f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(PantopusColors.primary600)
-                    .alpha(if (canSend) 1f else 0.5f)
                     .clickable(enabled = canSend, role = Role.Button, onClick = onSend)
                     .semantics { contentDescription = "Ask" }
                     .testTag("profileSources.ask.send"),
