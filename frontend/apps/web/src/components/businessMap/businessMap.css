@@ -350,6 +350,12 @@
   background: var(--bm-brand-wash);
   color: var(--bm-brand-ink);
 }
+/* A live Moment (CONTRACT §11), under the business's name in a row. */
+.bm-row-live {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 6px;
+}
 .bm-hint {
   margin: 0;
   padding: 12px 16px;
