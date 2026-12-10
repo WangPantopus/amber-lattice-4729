@@ -58,7 +58,7 @@ async function followVisits(rows) {
     const visit = visits.get(quote.booking_id);
     if (!visit) continue;
     row.visit = { id: visit.id, status: visit.status };
-    if (['cancelled', 'declined'].includes(visit.status)) Object.assign(quote, { start_at: null, duration_min: null });
+    if (['cancelled', 'declined'].includes(visit.status)) quote.start_at = null; // its length stays: a new visit takes it
     else quote.start_at = visit.start_at;
   }
 }
@@ -219,11 +219,14 @@ function cardFromRow(row, role, now = Date.now()) {
   const accept = open && role === 'customer' && state === 'sent';
   const staff = open && role === 'business';
   // An accepted job can be called off, its deposit refunded in full first; with a bill out, by someone who may take that back.
-  const cancel = state === 'accepted' && (!row.balance || (balanceState === 'billed' && row.can_bill));
+  // Giving a paid deposit back is finance.manage's too.
+  const cancel = state === 'accepted' && (!row.balance || (balanceState === 'billed' && row.can_bill)) && (row.deposit?.status !== 'paid' || row.can_bill);
   const withdraw = staff && row.can_quote && (state === 'sent' || cancel);
   const off = unscheduled(row);
   const cancelJob = role === 'customer' && state === 'accepted' && off;
-  const bookVisit = staff && row.can_quote && state === 'accepted' && !visitBooked(row) && require('../scheduling/schedulingShared').schedulingOn();
+  // An accepted job with no visit on the calendar; or one paid in full while its visit was unscheduled.
+  const needsVisit = state === 'accepted' ? !visitBooked(row) : state === 'done' && ['cancelled', 'declined'].includes(row.visit?.status);
+  const bookVisit = staff && row.can_quote && needsVisit && require('../scheduling/schedulingShared').schedulingOn();
   return {
     id: quote.id,
     viewer_role: role,

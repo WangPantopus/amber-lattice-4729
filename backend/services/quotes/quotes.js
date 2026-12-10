@@ -480,7 +480,7 @@ async function paidError(quoteId) {
  * what they saw) calls an accepted job off, while no payment stands. With a final bill out, that also needs
  * finance.manage.
  */
-async function withdraw({ businessId, businessName, quoteId, actorId, expectedState = 'sent' }) {
+async function withdraw({ businessId, businessName, quoteId, actorId, expectedState = 'sent', waitForVisit = false }) {
   let row = await readRow(quoteId, actorId);
   if (!row || !same(row.quote.business_user_id, businessId)) throw notFound();
   if (row.balance && row.quote.status === 'accepted' && !row.can_bill) throw fail(403, 'not_allowed', "Your role on this business's team doesn't allow that.");
@@ -489,6 +489,8 @@ async function withdraw({ businessId, businessName, quoteId, actorId, expectedSt
     // one for a job it called off. A refund that hasn't gone through leaves the job on, and asking again finishes it.
     row = await caughtUp(row, actorId);
     if (row.quote.status === 'accepted' && row.deposit?.status === 'paid') {
+      // Giving money back is for whoever handles the business's money (finance.manage), as any refund is.
+      if (!row.can_bill) throw fail(403, 'not_allowed', 'Ask someone who handles the money to cancel this job: its deposit is refunded.');
       // A final bill being paid this moment is settled first: the job isn't called off under it, deposit refunded or not.
       await settlePayments(row.quote, 'business');
       await refundDeposit(row, { actorId, side: 'business' });
@@ -501,7 +503,9 @@ async function withdraw({ businessId, businessName, quoteId, actorId, expectedSt
   void audit({ businessUserId: businessId, actorUserId: actorId, action: 'quotes.withdraw', targetType: 'BusinessQuote', targetId: quoteId, metadata: { was: done.closed } });
   if (done.closed !== 'accepted') return;
   void quoteNotices.jobCancelled(done.quote, businessName);
-  void cancelVisit(done.quote, actorId);
+  // The visit's own page waits for it (cancelQuoteVisit), to answer with the visit as it then is. Never throws.
+  const visitCancelled = cancelVisit(done.quote, actorId);
+  if (waitForVisit) await visitCancelled;
 }
 
 /** The row with its deposit's payment caught up: one paid a moment ago makes the quote accepted. */
@@ -522,6 +526,7 @@ async function refundDeposit(row, { actorId, side }) {
   if (row.deposit?.status !== 'paid') return 0;
   const invoice = await invoicePayments.readInvoice(row.deposit.id);
   if (!invoice?.payment_id || invoice.status !== 'paid') return 0;
+  await takeBackBill(row.quote, side === 'customer' ? 'customer' : 'business');
   try {
     const { refund, payment } = await require('../businessMoney/refunds').refundBusinessPayment({
       businessId: row.quote.business_user_id, paymentId: invoice.payment_id, amountCents: null,
@@ -536,6 +541,23 @@ async function refundDeposit(row, { actorId, side }) {
     const url = require('../scheduling/schedulingPaymentsService').supportUrl('quote', row.quote.id, err.message);
     throw Object.assign(err, { quoteId: row.quote.id }, url ? { support_url: url } : {});
   }
+}
+
+/**
+ * Before a job's deposit goes back: its unpaid final bill is taken back first, so nobody pays it while the refund is at
+ * Stripe and the job then can't be called off with its deposit gone (a payment that lands on it anyway is refunded in
+ * full: letGo). One paid a moment ago stops the refund. If the refund then fails, the job stays on and is billed again.
+ */
+async function takeBackBill(quote, side) {
+  await settlePayments(quote, side);
+  const { data: voided, error } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void', checkout_hold_until: null })
+    .eq('quote_id', quote.id).eq('quote_part', 'balance').in('status', UNPAID).select('id, payment_id');
+  if (error) throw unavailable();
+  letGo((voided || []).map((bill) => ({ id: bill.id, part: 'balance', payment_id: bill.payment_id })));
+  const { data: paid, error: unread } = await supabaseAdmin.from('BusinessInvoice').select('id')
+    .eq('quote_id', quote.id).eq('quote_part', 'balance').eq('status', 'paid').limit(1);
+  if (unread) throw unavailable();
+  if (paid.length) throw fail(409, 'QUOTE_CLOSED', 'The customer just paid the final bill.', { quoteId: quote.id });
 }
 
 /** The quote's visit as it stands ({ id, status }), or null when it has none. Throws when it can't be read. */
@@ -744,12 +766,21 @@ async function holdPayouts(quoteId) {
  */
 async function unscheduleVisit({ row, booking, actorId, reason }) {
   if (row.quote.status === 'done') throw QUOTE_PAID();
-  const cancelled = await bookings().cancelBooking(booking.id, actorId, reason, 'host', { quiet: true });
-  if (cancelled.status !== 'cancelled' || !same(cancelled.cancelled_by, actorId)) return cancelled; // someone else's cancel, told by them
-  await holdPayouts(row.quote.id);
   // With a deposit held, the 14 days start now: a new visit by then, or it goes back by itself (sweepDroppedVisits).
+  // Saved before the visit is cancelled, so a visit is never dropped with its deposit held and no clock; a clock left
+  // on a visit that wasn't cancelled after all is stopped by the sweep.
   const held = quoteCards.heldCents(row);
   const clock = held > 0 ? await startClock(row.quote.id) : null;
+  if (held > 0 && !clock) throw fail(503, 'UNAVAILABLE', "We couldn't unschedule this visit. Please try again.");
+  let cancelled;
+  try {
+    cancelled = await bookings().cancelBooking(booking.id, actorId, reason, 'host', { quiet: true });
+  } catch (err) {
+    if (clock) await stopClock(row.quote.id);
+    throw err;
+  }
+  if (cancelled.status !== 'cancelled' || !same(cancelled.cancelled_by, actorId)) return cancelled; // someone else's cancel, told by them
+  await holdPayouts(row.quote.id);
   const businessName = await invoicePayments.businessNameOf(row.quote.business_user_id);
   await Promise.all([
     require('../scheduling/bookingNotifyService').notifyBookingEvent({
@@ -775,7 +806,8 @@ function choicesFor(row) {
   const card = quoteCards.cardFromRow(row, 'business');
   const first = String(card.customer?.name || '').trim().split(/\s+/)[0] || 'the customer';
   const whyNotJob = done ? 'This job is paid in full.' : !row.can_quote ? 'Ask someone who handles quotes to cancel the job.'
-    : billed && !row.can_bill ? "Your role on this business's team doesn't allow that." : null;
+    : billed && !row.can_bill ? "Your role on this business's team doesn't allow that."
+      : held && !row.can_bill ? 'Ask someone who handles the money to cancel the job: its deposit is refunded.' : null;
   return [
     { key: 'unschedule', label: 'Unschedule visit', detail: `The job stays on. Book a new time with ${first} later.`,
       available: !done, why_not: done ? 'This job is paid in full. Move the visit to another time instead.' : null },
@@ -817,7 +849,7 @@ async function cancelQuoteVisit({ booking, actorId, intent, reason }) {
     if (row.quote.status === 'done') throw fail(409, 'QUOTE_PAID', 'This job is paid in full.');
     if (!row.can_quote) throw fail(403, 'not_allowed', 'Ask someone who handles quotes to cancel the job.');
     const businessId = row.quote.business_user_id;
-    await withdraw({ businessId, businessName: await invoicePayments.businessNameOf(businessId), quoteId, actorId, expectedState: 'accepted' });
+    await withdraw({ businessId, businessName: await invoicePayments.businessNameOf(businessId), quoteId, actorId, expectedState: 'accepted', waitForVisit: true });
     const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('id', booking.id).maybeSingle();
     if (error) throw unavailable();
     cancelled = data;
@@ -835,12 +867,14 @@ async function bookVisitFor({ businessId, quoteId, actorId, body }) {
   if (!schedulingOn()) throw fail(403, 'SCHEDULING_UNAVAILABLE', 'Online booking is off.');
   const row = await acceptedRow(businessId, quoteId, actorId);
   const { quote } = row;
-  if (quote.status !== 'accepted') throw closedError(quote.status, quoteId, 'business');
+  const visit = await visitOf(quote);
+  // A job paid in full while its visit was unscheduled still gets its visit.
+  const paidUnscheduled = quote.status === 'done' && ['cancelled', 'declined'].includes(visit?.status);
+  if (quote.status !== 'accepted' && !paidUnscheduled) throw closedError(quote.status, quoteId, 'business');
   const startMs = Date.parse(body.start_at);
   if (!(startMs > Date.now())) throw fail(422, 'VALIDATION', "Choose a time that hasn't passed.", { field: 'start_at' });
   if (startMs > Date.now() + MAX_START_AHEAD_DAYS * 24 * 60 * 60 * 1000) throw fail(422, 'VALIDATION', 'Choose a time within the next year.', { field: 'start_at' });
   const id = invoicePayments.uuidFrom(`quote-visit:${quote.id}:${String(body.client_request_id).toLowerCase()}`);
-  const visit = await visitOf(quote);
   if (visit && same(visit.id, id)) {
     // This request again: its visit, unless that was unscheduled since (then the id is spent).
     if (OPEN_VISIT.includes(visit.status)) return { bookingId: id, made: false };
@@ -865,7 +899,7 @@ async function bookVisitFor({ businessId, quoteId, actorId, body }) {
   }
   // The job's visit from now: over one that was unscheduled, never over one booked meanwhile.
   const { data: kept, error } = await supabaseAdmin.from('BusinessQuote').update({ booking_id: id, visit_dropped_at: null, updated_at: new Date().toISOString() })
-    .eq('id', quote.id).eq('status', 'accepted').or(`booking_id.is.null,booking_id.eq.${id}${visit ? `,booking_id.eq.${visit.id}` : ''}`).select('id');
+    .eq('id', quote.id).in('status', ['accepted', 'done']).or(`booking_id.is.null,booking_id.eq.${id}${visit ? `,booking_id.eq.${visit.id}` : ''}`).select('id');
   if (error || !kept?.length) {
     await bookings().cancelBooking(id, actorId, null, 'host').catch((err) => logger.warn('quotes.extra_visit_not_cancelled', { quoteId, error: err.message }));
     if (error) throw unavailable();
@@ -899,7 +933,7 @@ async function stopClock(quoteId) {
 }
 
 // A refund the deadline can try again next time; any other refusal needs a person (support), so the clock stops.
-const TRY_AGAIN = new Set(['refund_pending', 'refund_in_progress', 'payment_changed', 'PAYMENT_IN_PROGRESS', 'PAYMENT_CHECK_FAILED', 'UNAVAILABLE', 'REFUND_CHECK_UNAVAILABLE']);
+const TRY_AGAIN = new Set(['QUOTE_CLOSED', 'refund_pending', 'refund_in_progress', 'payment_changed', 'PAYMENT_IN_PROGRESS', 'PAYMENT_CHECK_FAILED', 'UNAVAILABLE', 'REFUND_CHECK_UNAVAILABLE']);
 
 /** Day 14: Pantopus cancels the job and refunds its deposit in full; both sides hear. Answers whether it was cancelled. */
 async function cancelAtDeadline(row, clock) {
@@ -934,7 +968,8 @@ async function followDroppedVisit(quoteId, now) {
   const row = await readRow(quoteId, null);
   if (!row || row.quote.status !== 'accepted' || !row.quote.visit_dropped_at) return false;
   if (!isUnscheduled(row.quote, await visitOf(row.quote))) {
-    await stopClock(quoteId);
+    // Not one started this moment: unscheduleVisit saves the clock just before it cancels the visit.
+    if (now - Date.parse(row.quote.visit_dropped_at) > 60 * 1000) await stopClock(quoteId);
     return false;
   }
   const clock = row.quote.visit_dropped_at;
@@ -1141,10 +1176,11 @@ async function onInvoicePaid(invoice) {
         .eq('id', invoice.quote_id).eq('status', 'accepted');
       if (error) throw error;
       // A deposit held while the job had no visit (holdPayouts) goes with the final bill: the customer paid for the job.
-      const deposit = await depositPaymentOf(invoice.quote_id);
-      if (deposit) {
+      // So does the bill's own payment, held too when its pay sheet was opened before the visit was unscheduled.
+      const held = [await depositPaymentOf(invoice.quote_id), invoice.payment_id || await billPaymentOf(invoice.quote_id)].filter(Boolean);
+      if (held.length) {
         const { error: releaseError } = await supabaseAdmin.from('Payment').update({ payout_after: new Date(Date.now() + PAYOUT_AFTER_MS).toISOString() })
-          .eq('id', deposit).eq('payout_after', 'infinity').is('transfer_completed_at', null);
+          .in('id', held).eq('payout_after', 'infinity').is('transfer_completed_at', null);
         if (releaseError) throw releaseError;
       }
       return true;

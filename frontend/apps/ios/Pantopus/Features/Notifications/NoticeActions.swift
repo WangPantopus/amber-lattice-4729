@@ -88,7 +88,9 @@ final class NoticeActions {
         } catch where !closedQuotes.contains(request.quoteId) {
             // A job already cancelled here has nothing more to say.
             refusals[request.id] = (request.quoteId, Self.refusal(from: error))
-            if case .clientError(409, _) = error as? APIError { closedQuotes.insert(request.quoteId) }
+            // Only a refusal that says the job can't be cancelled here any more takes the button away: one that says
+            // to try again (a payment going through, a refund on its way) keeps it.
+            if Self.closingCodes.contains(Self.answer(from: error)?.code ?? "") { closedQuotes.insert(request.quoteId) }
         } catch {}
         sending.remove(request.quoteId)
         onChange()
@@ -128,14 +130,23 @@ final class NoticeActions {
         return NoticeSupportLink.linked(body, url: url)
     }
 
+    /// A new visit was booked, or the job is over: nothing is left to cancel from the notice.
+    private static let closingCodes: Set<String> = [
+        "VISIT_BOOKED", "NOT_CANCELLABLE", "QUOTE_CLOSED", "QUOTE_CHANGED", "QUOTE_EXPIRED"
+    ]
+
     /// The server's answer `{ error, code, support_url? }`, as the booking page reads it.
-    private static func refusal(from error: any Error) -> QuoteJobRefusal {
+    private static func answer(from error: any Error) -> QuoteRouteRefusal? {
         let body: String? = switch error as? APIError {
         case let .clientError(_, message): message
         case let .server(_, text): text
         default: nil
         }
-        let answer = body.flatMap { try? JSONDecoder().decode(QuoteRouteRefusal.self, from: Data($0.utf8)) }
+        return body.flatMap { try? JSONDecoder().decode(QuoteRouteRefusal.self, from: Data($0.utf8)) }
+    }
+
+    private static func refusal(from error: any Error) -> QuoteJobRefusal {
+        let answer = Self.answer(from: error)
         return QuoteJobRefusal(
             text: answer?.error ?? (error as? APIError)?.errorDescription ?? "Couldn't cancel this job. Try again.",
             supportUrl: answer?.supportUrl.flatMap(URL.init(string:)),

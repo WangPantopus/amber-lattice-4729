@@ -7,7 +7,8 @@
  *     POST /:businessId/quotes/preview              what the customer pays and the business gets (quotes.manage)
  *     POST /:businessId/quotes                      send a quote, or change one with replaces_quote_id (quotes.manage)
  *     GET  /:businessId/quotes?status=&cursor=      its quotes (quotes.manage or finance.view)
- *     POST /:businessId/quotes/:quoteId/withdraw    take it back, or call off an accepted job nobody has paid for (quotes.manage)
+ *     POST /:businessId/quotes/:quoteId/withdraw    take it back, or call off an accepted job, its deposit refunded first
+ *                                                   (quotes.manage; with a paid deposit or a bill out, finance.manage too)
  *     POST /:businessId/quotes/:quoteId/bill/preview  the final bill, priced (finance.manage)
  *     POST /:businessId/quotes/:quoteId/bill        send the final bill (finance.manage)
  *     POST /:businessId/quotes/:quoteId/done        nothing is left to pay (quotes.manage)

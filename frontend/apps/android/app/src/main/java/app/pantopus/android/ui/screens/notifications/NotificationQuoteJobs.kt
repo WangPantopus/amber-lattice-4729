@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.notifications.NotificationDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.businesses.refusalCode
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.screens.shared.list_of_rows.CompactButtonVariant
@@ -112,7 +113,8 @@ class NotificationQuoteJobs(
                     onToast(ToastMessage("Job cancelled.", ToastKind.Success))
                 }
                 is NetworkResult.Failure -> {
-                    if ((result.error.code ?: HTTP_SERVER_ERROR) < HTTP_SERVER_ERROR) {
+                    // One that says to try again (a payment going through, a refund on its way) keeps the button.
+                    if (result.error.refusalCode() in CLOSED_CODES) {
                         answered += job.notificationId
                         onChanged()
                     }
@@ -124,5 +126,7 @@ class NotificationQuoteJobs(
 }
 
 private const val CANCEL_JOB = "cancel_job"
-private const val HTTP_SERVER_ERROR = 500
+
+/** A new visit was booked, or the job is over: nothing is left to cancel from the notice. */
+private val CLOSED_CODES = setOf("VISIT_BOOKED", "NOT_CANCELLABLE", "QUOTE_CLOSED", "QUOTE_CHANGED", "QUOTE_EXPIRED")
 private const val SUPPORT_WORDS = "Contact Pantopus support"
