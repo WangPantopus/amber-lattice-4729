@@ -27,6 +27,7 @@ const { encodeGeohash, decodeGeohashBbox } = require('../../utils/geohash');
 const { normalizeUsNumber } = require('../fastCheck/phoneProvider');
 const publicRecordSources = require('../../config/publicRecordSources');
 const { fold, stateWord, SCHEMA_VERSION, MAX_SCHEMA_VERSION } = require('./format');
+const groups = require('./groups');
 
 const SOURCE_LABEL = 'Business listing';
 const MAX_WORDS = 6;
@@ -784,8 +785,267 @@ async function byId(id) {
   }
 }
 
+// ---------------------------------------------------------------- the business map (CONTRACT.md §4, §5, §9)
+
+// Only live businesses with a place listing and a point of their own: never a registry-only row or an individual
+// (they have no geohash6 at all), never a home-like row (its point is its ZIP's middle), never a closed listing.
+const PINNABLE_V2 = `geohash6 IS NOT NULL AND is_home_like = 0 AND has_place_listing = 1 AND is_individual = 0
+  AND coalesce(open_status, 'open') <> 'closed'`;
+const PINNABLE_V1 = `geohash6 IS NOT NULL AND is_home_like = 0 AND coalesce(open_status, 'open') <> 'closed'`;
+const pinnable = (handle) => (handle.schema >= 2 ? PINNABLE_V2 : PINNABLE_V1);
+
+/** What a file carries beyond schema 2's tables: `places.category_group` and the `cell_counts` table (§9). */
+function extrasOf(handle) {
+  if (!handle.extras) {
+    const columns = handle.db.prepare('PRAGMA table_info(places)').all().map((c) => c.name);
+    const tables = handle.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name);
+    let precisions = [];
+    if (tables.includes('cell_counts')) {
+      precisions = handle.db.prepare('SELECT DISTINCT precision FROM cell_counts ORDER BY precision').all()
+        .map((r) => r.precision);
+    }
+    handle.extras = { group: columns.includes('category_group'), cellCounts: precisions.length > 0, precisions };
+  }
+  return handle.extras;
+}
+
+/** A row's group: the file's own column when it has one, else the groups module from its kinds. */
+function groupOfRow(handle, row) {
+  if (extrasOf(handle).group) return row.category_group || null;
+  // The main kind's label first, then the alternates: the build's own order (scripts/business-catalog/lib/sqlite.cjs).
+  const codes = parseJson(row.categories_json, null);
+  return groups.groupOf([row.category, ...(Array.isArray(codes) ? codes : [])]);
+}
+
+const geohashCellSize = (precision) => {
+  const box = decodeGeohashBbox('0'.repeat(precision));
+  return { dLat: box.maxLat - box.minLat, dLng: box.maxLng - box.minLng };
+};
+
+/** Clamp a view to the world; null for nonsense. West greater than east (across the date line) is not supported. */
+function viewOf({ south, west, north, east }) {
+  const s = Math.max(-90, Math.min(90, Number(south)));
+  const n = Math.max(-90, Math.min(90, Number(north)));
+  const w = Math.max(-180, Math.min(180, Number(west)));
+  const e = Math.max(-180, Math.min(180, Number(east)));
+  if (![s, n, w, e].every(Number.isFinite) || n <= s || e <= w) return null;
+  return { south: s, west: w, north: n, east: e };
+}
+
+/** The geohash cells of one precision that cover a view (each a contiguous range of the cell index). */
+function cellsCovering(view, precision) {
+  const { dLat, dLng } = geohashCellSize(precision);
+  const cells = new Set();
+  for (let lat = view.south; lat < view.north + dLat; lat += dLat) {
+    for (let lng = view.west; lng < view.east + dLng; lng += dLng) {
+      cells.add(encodeGeohash(Math.min(lat, view.north), Math.min(lng, view.east), precision));
+    }
+  }
+  return [...cells];
+}
+
+/** The finest precision (at most 6) whose covering of the view stays within `most` cells. */
+function coveringPrecision(view, most = 24) {
+  for (let p = 6; p >= 1; p -= 1) {
+    const { dLat, dLng } = geohashCellSize(p);
+    const n = (Math.ceil((view.north - view.south) / dLat) + 1) * (Math.ceil((view.east - view.west) / dLng) + 1);
+    if (n <= most) return p;
+  }
+  return 1;
+}
+
+// A view is read one covering cell at a time, each a range of the cell index (`geohash6 >= cell AND < cell~`): an OR
+// of the ranges makes SQLite gather and sort row ids first, about four times slower.
+const IN_CELL = 'geohash6 >= ? AND geohash6 < ?';
+
+function* eachInCells(statement, cells, args) {
+  for (const cell of cells) yield* statement.iterate(cell, `${cell}~`, ...args);
+}
+
+/**
+ * How many rows a view's covering cells hold (an index-only count; the view's own edges are tighter). Used to decide
+ * whether a view can be read row by row in time.
+ */
+function roughCount(handle, view) {
+  const cells = cellsCovering(view, coveringPrecision(view));
+  const statement = prepared(handle, `SELECT count(*) AS n FROM places WHERE ${IN_CELL}`);
+  return cells.reduce((sum, cell) => sum + statement.get(cell, `${cell}~`).n, 0);
+}
+
+const MAP_COLUMNS = (handle) => `rid, pantopus_id, name, brand, category, categories_json, lat, lng, hours_json,
+  confidence, phone_e164, website, website_domain, geohash6${handle.schema >= 2 ? ', phone_is_registry' : ''}${
+  extrasOf(handle).group ? ', category_group' : ''}`;
+
+/**
+ * Every pinnable row in a view, each as { row, group }, with `groups` (keys) applied and the business map's never-shown
+ * kinds left out. Stops after `most` rows and says so.
+ */
+function rowsInView(handle, view, { groups: wanted = null, most = Infinity, withHours = false } = {}) {
+  const cells = cellsCovering(view, coveringPrecision(view));
+  const hasGroup = extrasOf(handle).group;
+  const groupSql = hasGroup && wanted ? ` AND category_group IN (${wanted.map(() => '?').join(',')})` : '';
+  const statement = prepared(handle, `SELECT ${MAP_COLUMNS(handle)} FROM places
+    WHERE ${IN_CELL} AND ${pinnable(handle)}
+      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`);
+  const out = [];
+  let more = false;
+  for (const row of eachInCells(statement, cells, [view.south, view.north, view.west, view.east,
+    ...(hasGroup && wanted ? wanted : [])])) {
+    const group = groupOfRow(handle, row);
+    if (!group) continue;
+    if (wanted && !wanted.includes(group)) continue;
+    if (out.length >= most) { more = true; break; }
+    out.push({ row, group });
+  }
+  return { rows: out, more };
+}
+
+// The list and search (§7) also take home-like listings, which serve an area and are drawn with no point.
+const LISTABLE_V2 = `geohash6 IS NOT NULL AND has_place_listing = 1 AND is_individual = 0
+  AND coalesce(open_status, 'open') <> 'closed'`;
+const LISTABLE_V1 = `geohash6 IS NOT NULL AND coalesce(open_status, 'open') <> 'closed'`;
+
+/**
+ * Listings in a box for the list and search (§7): pinnable and home-like rows, each word stem the start of a word of
+ * the folded name, brand or kind. Each as { row, group }; stops after `most` rows and says so.
+ */
+function listRows(handle, view, { stems = [], groups: wanted = null, most = Infinity } = {}) {
+  const cells = cellsCovering(view, coveringPrecision(view));
+  const hasGroup = extrasOf(handle).group;
+  const groupSql = hasGroup && wanted ? ` AND category_group IN (${wanted.map(() => '?').join(',')})` : '';
+  const stemSql = stems.map(() => ' AND instr(name_fold, ?) > 0').join('');
+  const statement = prepared(handle, `SELECT ${MAP_COLUMNS(handle)}, city, is_home_like FROM places
+    WHERE ${IN_CELL} AND ${handle.schema >= 2 ? LISTABLE_V2 : LISTABLE_V1}
+      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${stemSql}${groupSql}`);
+  const out = [];
+  let more = false;
+  for (const row of eachInCells(statement, cells, [view.south, view.north, view.west, view.east,
+    ...stems.map((s) => ` ${s}`), ...(hasGroup && wanted ? wanted : [])])) {
+    const group = groupOfRow(handle, row);
+    if (!group) continue;
+    if (wanted && !wanted.includes(group)) continue;
+    if (out.length >= most) { more = true; break; }
+    out.push({ row, group });
+  }
+  return { rows: out, more };
+}
+
+/**
+ * The count bubbles of a view at one cell precision, from the file's `cell_counts` (§9): [{ cell, lat, lng, count }].
+ * `precision` may be coarser than the file's; its counts are then summed. Null when the file has no counts.
+ */
+function countsInView(handle, view, precision, { groups: wanted = null } = {}) {
+  const extras = extrasOf(handle);
+  if (!extras.cellCounts) return null;
+  const stored = extras.precisions.find((p) => p >= precision) ?? extras.precisions[extras.precisions.length - 1];
+  const cover = coveringPrecision(view, 64);
+  const prefixes = cellsCovering(view, Math.min(cover, stored));
+  // One primary-key range per covering cell (an OR of ranges would scan the table).
+  const range = prepared(handle, 'SELECT cell, category_group, n, lat, lng FROM cell_counts WHERE precision = ? AND cell >= ? AND cell < ?');
+  const rows = [];
+  for (const prefix of prefixes) {
+    for (const row of range.iterate(stored, prefix, `${prefix}~`)) {
+      if (wanted ? wanted.includes(row.category_group) : row.category_group != null) rows.push(row);
+    }
+  }
+  const merged = new Map();
+  for (const row of rows) {
+    const key = row.cell.slice(0, precision);
+    const m = merged.get(key) || { cell: key, n: 0, latSum: 0, lngSum: 0 };
+    m.n += row.n;
+    m.latSum += row.lat * row.n;
+    m.lngSum += row.lng * row.n;
+    merged.set(key, m);
+  }
+  const out = [];
+  for (const m of merged.values()) {
+    const lat = m.latSum / m.n;
+    const lng = m.lngSum / m.n;
+    if (lat < view.south || lat > view.north || lng < view.west || lng > view.east) continue;
+    out.push({ cell: m.cell, lat, lng, count: m.n });
+  }
+  return out;
+}
+
+/**
+ * The count bubbles of a view worked out row by row (a file without `cell_counts`), within `most` rows; null when the
+ * view holds more than that.
+ */
+function countsByRows(handle, view, precision, { groups: wanted = null, most, keep = null, withHours = false } = {}) {
+  const { rows, more } = rowsInView(handle, view, { groups: wanted, most, withHours });
+  if (more) return null;
+  const merged = new Map();
+  for (const { row } of rows) {
+    if (keep && !keep(row)) continue;
+    const key = row.geohash6.slice(0, precision);
+    const m = merged.get(key) || { cell: key, n: 0, latSum: 0, lngSum: 0 };
+    m.n += 1;
+    m.latSum += row.lat;
+    m.lngSum += row.lng;
+    merged.set(key, m);
+  }
+  return [...merged.values()].map((m) => ({ cell: m.cell, lat: m.latSum / m.n, lng: m.lngSum / m.n, count: m.n }));
+}
+
+/**
+ * Pantopus ids as they are in the live file: an id folded into another since (aliases) becomes that one. For each id
+ * found: { id, geohash6, group } (the map's exclusions need where a hidden listing sits to take it off the counts).
+ */
+async function resolveIds(ids) {
+  if (!ready() || !ids || !ids.length) return new Map();
+  const handle = live.primary;
+  const out = new Map();
+  try {
+    const byPid = prepared(handle, `SELECT pantopus_id, geohash6, category, categories_json${
+      extrasOf(handle).group ? ', category_group' : ''} FROM places WHERE pantopus_id = ?`);
+    const alias = prepared(handle, 'SELECT pantopus_id FROM aliases WHERE old_id = ?');
+    for (const id of ids) {
+      let row = byPid.get(id);
+      if (!row) {
+        const a = alias.get(id);
+        if (a) row = byPid.get(a.pantopus_id);
+      }
+      if (row) out.set(id, { id: row.pantopus_id, geohash6: row.geohash6 || null, group: groupOfRow(handle, row) });
+    }
+  } catch (err) {
+    logger.warn('business_catalog.resolve_failed', { error: err.message });
+  }
+  return out;
+}
+
+/** The live file's handle and what it carries, for the map's reader (services/businessMap). */
+function mapHandle() {
+  if (!ready()) return null;
+  const handle = live.primary;
+  return { handle, release: handle.release, built_at: handle.built_at, extras: extrasOf(handle) };
+}
+
+/** One row by Pantopus id (or a folded one), as the raw row plus its group, for the listing card; null if none. */
+function rawById(id) {
+  if (!ready()) return null;
+  const text = String(id || '').trim().replace(/^cat:/, '');
+  if (!/^biz_[a-z0-9]{1,40}$/.test(text)) return null;
+  const handle = live.primary;
+  try {
+    const cols = `${columns(handle)}, geohash6${extrasOf(handle).group ? ', category_group' : ''}`;
+    let row = prepared(handle, `SELECT ${cols} FROM places WHERE pantopus_id = ?`).get(text);
+    if (!row) {
+      const alias = prepared(handle, 'SELECT pantopus_id FROM aliases WHERE old_id = ?').get(text);
+      if (alias) row = prepared(handle, `SELECT ${cols} FROM places WHERE pantopus_id = ?`).get(alias.pantopus_id);
+    }
+    if (!row) return null;
+    return { handle, row, place: placeOf(handle, row), group: groupOfRow(handle, row) };
+  } catch (err) {
+    logger.warn('business_catalog.raw_id_failed', { error: err.message });
+    return null;
+  }
+}
+
 module.exports = {
   status, search, byPhone, byNumber, byDomain, byId,
+  // The business map (services/businessMap).
+  mapHandle, rowsInView, listRows, countsInView, countsByRows, roughCount, resolveIds, rawById, viewOf, groupOfRow,
+  cellsCovering, coveringPrecision, pinnable,
   // For the watcher (./watcher.js).
   openFile, openSiblingRegistries, swap, close,
   // For the measurements in scripts/business-catalog/measure.cjs.

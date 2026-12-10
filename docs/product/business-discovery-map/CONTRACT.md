@@ -130,9 +130,44 @@ With `listings=1` the answer keeps `markers`, `count` and `nearest_activity_cent
 - `listings` holds at most 400, the best first (the server's order); `listings_total` is everything in view after the
   filters, and `listings_truncated` says the cap cut some.
 - `open_now` on a listing is `true`, `false` or `null` (hours not known). An app never guesses it.
-- Each marker in `markers` gains `listing_id` (the catalog id it claimed, or null) and `group`.
-- Starting point for the modes, to be set by the first measurements: zoom 13 and above is `pins`; below it `cells`, at
-  a coarser cell the wider the view.
+- Each marker in `markers` gains `listing_id` (the catalog id it claimed, or null) and `group`. `groups` and `verified`
+  filter the markers too; `on_pantopus=true` and `verified=true` leave `listings` empty (a listing is neither).
+- `cell` is the bubble's geohash cell (its length says its size); `count` already leaves out claimed and hidden
+  listings. `listings_total` in `cells` mode is the sum of the bubbles drawn.
+- With `open_now=true` the bubbles are worked out row by row, so a wide view (below zoom 10, or more than about 60,000
+  rows) answers `zoom_in`.
+- No `zoom` sent: the server takes the zoom at which the box fills about 1,024 pixels.
+- A server with no catalog file answers `listings_mode: "pins"`, no listings and `release: null`.
+
+**The modes (set December 10 from a regional file: New York, Washington and Oregon, 1.25 million pins).**
+
+| Zoom | Mode |
+| --- | --- |
+| 13 and closer | `pins` when the view holds at most 25,000 pinnable listings (an index-only count of its cells first, at most 60,000); else `cells` at 4.9 km cells (zoom 13) or 1.2 km cells (zoom 14 and closer) |
+| 12 | `cells`, 4.9 km cells |
+| 10–11 | `cells`, 39 km cells |
+| 7–9 | `cells`, 156 km cells |
+| 6 and wider | `cells`, 1,250 km cells |
+
+A file without stored counts (§9) works bubbles out row by row from zoom 10 for at most 30,000 rows, and otherwise
+answers `zoom_in`.
+
+Measured on a laptop, the regional file on its disk, best of five (first answer in brackets):
+
+| View (a 1,280 × 800 screen) | Zoom 17 | 15 | 13 | 12 | 8 |
+| --- | --- | --- | --- | --- | --- |
+| Midtown Manhattan | pins, 18,287 in view: 56 ms (66) | 25 bubbles: 3 ms | 13 bubbles: 6 ms | 45 bubbles: 1 ms | 0.2 ms |
+| Downtown Seattle | pins, 2,200: 6 ms | pins, 10,650: 29 ms (31) | pins, 21,040: 57 ms (59) | 1 ms | 0.2 ms |
+| Levittown, NY (suburb) | pins, 171: 1 ms | pins, 1,169: 4 ms | pins, 20,025: 57 ms | 1 ms | 0.2 ms |
+| Hillsboro, OR (suburb) | pins, 427: 1 ms | pins, 1,156: 3 ms | pins, 4,274: 12 ms | 1 ms | 0.2 ms |
+| Hamilton County, NY / Wheeler County, OR (rural) | 0 pins: 0.1 ms | 0.1 ms | 1 pin: 0.5 ms | 0.1 ms | 0.2 ms |
+
+Reading pins costs about 3 µs a listing; stored bubbles under 10 ms anywhere. The whole-country file has the same
+density per view, so a view costs the same; its first reads come from disk, not memory, and are not yet measured
+(`node scripts/business-catalog/measure-map.cjs <catalog.sqlite>` measures any file). What the map shows of the
+regional file: 1,657,236 place listings, of which 280,453 (16.9%) are home-like (no pin, no street; listed as
+"serves this area"), 50,401 closed, 76,570 of a kind never shown; 1,249,812 pins (75.4%). Home trades are mostly
+home-like, so **Home services** shows few pins (0.9%) and most of its businesses in the list.
 
 ## 6. One listing
 
@@ -163,7 +198,14 @@ With `listings=1` the answer keeps `markers`, `count` and `nearest_activity_cent
 - `official_lines` follows the trust card's own rule for what counts as an exact tie
   (`backend/services/businessClaim/trust.js`). A line that speaks badly of a business (suspended, lapsed, failed) is
   never shown on a listing nobody has claimed: its owner can't answer it yet. In doubt, no line.
-- `hours` come from the listing or, joined at read time, from OpenStreetMap, as Find does (`osmHours.js`).
+- `hours` come from the listing (`hours_source: "alltheplaces"`) or, joined at read time from the map's venues index,
+  from OpenStreetMap (`"openstreetmap"`), as Find does (`osmHours.js`); `open_line` is today's line in the listing's
+  own time zone ("Open · closes 6 PM", "Closed · opens Tue 9 AM", "Open 24 hours").
+- `official_lines`: `label` is the kind of record ("Licence", "Nonprofit", "Carrier", "Registration", "Food
+  inspection"…), `value` the trust card's own sentence. Only lines the trust card marks good; an inspection shows only a
+  plain pass.
+- A home-like listing (`serves_area: true`) has `street`, `lat` and `lng` null; its city, state and ZIP stay.
+- Signed out: 401. A claimed listing still answers, with `claimed_by`.
 - `distance` is the app's to work out, from the home or the device.
 
 ## 7. Search, and the list
@@ -177,10 +219,17 @@ With `listings=1` the answer keeps `markers`, `count` and `nearest_activity_cent
   "listings_total": 214, "listings_page": 1, "listings_has_more": true }
 ```
 
-- `q` is a name or a kind. With no `q` the list is what the box holds, nearest first.
+- `q` is a name or a kind. With no `q` the list is what the box holds, nearest first. A word matches the start of a
+  word of the listing's name, brand or kind, shortened a little (`plumber` finds "Plumbing", `bakeries` "Bakery").
+- Paging: `listings_page` (from 1) and `page_size` (at most 50, shared with `results`).
+- With a box and no `lat`/`lon`, the box's middle is the centre and its half-diagonal the radius for `results`. The box,
+  `groups` and `listings_page` are read only with `listings=1` and the switch on; `groups` filter `results` too.
 - Pantopus businesses stay in `results`, as today, and are shown above listings. Order among listings is the server's:
   distance and how sure the listing is. Money never changes an order.
-- A `serves_area` row has no `lat`, `lng` or street.
+- A `serves_area` row has no `lat`, `lng`, street or `distance_m` (its stored point is its ZIP's middle).
+- In a box too dense to read whole (about 20,000 listings), the nearest part is read, growing from the centre until
+  the page is full; `listings_total` is then what was found so far (a lower bound) and `listings_has_more` is true.
+  Measured on the regional file: 1–77 ms for the listings part (Midtown with no word, 5 miles: 69 ms).
 
 ## 8. Claim, invite, report
 
@@ -191,23 +240,32 @@ With `listings=1` the answer keeps `markers`, `count` and `nearest_activity_cent
 - **Invite them** is the December 8 link, unchanged (`/list-your-business#name=…`).
 - **Report.** `POST /api/businesses/listings/:id/reports` with `{ "kind", "note" }`, signed in. Kinds: `closed`,
   `wrong_place`, `not_a_business`, `duplicate`, `remove_my_listing`, `other`. One open report per person, listing and
-  kind. Answers 201, or 200 when that report already exists.
+  kind. Answers 201, or 200 when that report already exists, both as `{ "report": { "id", "pantopus_id", "kind",
+  "status", "created_at" } }`; 400 `invalid_kind`; 404 with the switch off or for a listing the map doesn't show; at
+  most 30 reports an hour per person.
 - **The table** (approved by the founder, December 9): `BusinessListingReport`: `id`, `pantopus_id`,
   `reporter_user_id`, `kind`, `note`, `status` (`open`, `accepted`, `rejected`), `created_at`, `reviewed_at`,
   `reviewed_by`. Row security on; only the server reads and writes it. An `accepted` report of kind `closed`,
   `not_a_business`, `duplicate` or `remove_my_listing` suppresses the listing everywhere within minutes and across
   monthly rebuilds (the id is stable; folded ids follow `aliases`). Accepting is an admin's step, through the admin
-  pattern the server already has.
+  pattern the server already has: `GET /api/admin/business-listing-reports?status=open|accepted|rejected`,
+  `POST /api/admin/business-listing-reports/:reportId/accept` and `/reject` (platform admins). Hidden means the map's
+  pins and bubbles, search and the list, the card, and new reports; on the server that accepted it at once, on others
+  within a minute. Find your business still finds it, so an owner can claim it.
 
 ## 9. The catalog file
 
 Additive only; a server that doesn't know them reads the file as before, and the schema number stays 2.
 
-- `places.category_group`: the group key of section 3.
-- `cell_counts (precision, cell, category_group, n)`: live, pinnable businesses per map cell and group, at three cell
-  sizes.
+- `places.category_group`: the group key of section 3; null for a row never on the map (registry-only, an
+  individual, a kind that is not commercial). Filled by `backend/services/businessCatalog/groups.js`, the module the
+  reader uses, from the main kind and then its alternates.
+- `cell_counts (precision, cell, category_group, n, lat, lng)`: live, pinnable businesses per map cell and group, at
+  four cell sizes (geohash 3 to 6 letters: about 156, 39, 4.9 and 1.2 km), with their mean point (where the bubble is
+  drawn). The finest size is for a dense downtown too close for bubbles of 4.9 km; it is most of the table (232,136 of
+  299,959 rows, 13.7 MB, for New York, Washington and Oregon; about ten times that for the country).
 - The reader works on a file without either: it derives the group from the kind, and answers `zoom_in` where it would
-  need counts it can't make quickly.
+  need counts it can't make quickly. Adding both to the regional file took 4.5 s and 4.2 s.
 
 ## 10. Who owns what
 
@@ -229,3 +287,45 @@ Additive only; a server that doesn't know them reads the file as before, and the
 - No new unit tests. An existing test broken by an intended change is updated or removed in the same pull request.
 - Nothing is switched on in production, nothing is sent to a business, and no store build is submitted: those are the
   founder's.
+
+## Running it locally
+
+What the server session did on December 10 to check the server against a real regional catalog. Everything here is
+local; nothing reads the production bucket.
+
+1. **DuckDB 1.5.6**, the version the catalog workflow pins: from DuckDB's own releases on GitHub,
+   `duckdb_cli-osx-universal.zip` (or `duckdb_cli-linux-amd64.zip`). Unzip it anywhere outside the repository.
+2. **Build a regional file** (Node 22.13 or newer):
+
+   ```bash
+   DUCKDB=/path/to/duckdb node scripts/business-catalog/build.cjs --out /tmp/catalog --states WA,OR --month 2026-12 --no-atp
+   ```
+
+   It writes `/tmp/catalog/catalog.sqlite` (place listings) and `registries.sqlite` (registry-only rows) beside it.
+   What it takes: Overture is read from its public bucket and the whole world's file is scanned whatever the states
+   (20 minutes and 844 MB for New York, Washington and Oregon on December 10); the public registries a few minutes; the
+   fold and the files about two minutes; about 3 GB of disk in all. `--no-atp` leaves out AllThePlaces (a 3.2 GB
+   download), so chain hours and open now are missing; pass `--atp-zip <output.zip>` if you have it. NPPES is a 1.1 GB
+   download that must finish within 30 minutes or the build stops; on a slow line download it yourself and pass
+   `--registry-file nppes:monthly=<the zip>`. A rerun the same day reuses the raw copies under `--out`/raw.
+3. **Point the backend at it**: `BUSINESS_CATALOG_PATH=/tmp/catalog/catalog.sqlite` in `backend/.env` (the registries
+   file beside it is opened too), then start the backend.
+4. **Turn the switch on for your account** on your local database only:
+
+   ```sql
+   UPDATE public."FeatureFlag" SET beta_user_ids = array_append(beta_user_ids, '<your user id>') WHERE flag_name = 'business_map';
+   ```
+
+   The flag is cached for a minute. `GET /api/feature-flags/business_map` then answers true for you.
+5. **Check it**: `GET /api/businesses/map?south=45.50&west=-122.70&north=45.54&east=-122.64&zoom=15&listings=1` signed
+   in. `node scripts/business-catalog/measure-map.cjs /tmp/catalog/catalog.sqlite` times the map on any file and
+   counts what it shows (counts and times only).
+6. **A claimed listing**, to see a Pantopus pin take a listing's place: give a published business account the
+   listing's id, `attributes = attributes || '{"claim": {"method": "catalog_phone_code"}, "catalog_ids":
+   {"pantopus_id": "<id>"}}'` on its `BusinessProfile` row, and put its primary `BusinessLocation` at the listing's point.
+   The map leaves the listing out within a minute; the marker carries `listing_id`.
+7. **A report**: `POST /api/businesses/listings/<id>/reports` `{ "kind": "closed" }`, then, as a platform admin
+   (`"User".role = 'admin'`), `POST /api/admin/business-listing-reports/<report id>/accept`.
+
+A file built before groups and counts (any release before the server session's third pull request) still works: pins
+close in, row-by-row bubbles from zoom 10 where few enough, `zoom_in` wider.
