@@ -706,6 +706,8 @@ export interface PublicBusinessBooking {
   enabled: boolean;
   slug: string;
   bookable_service_count: number;
+  /** How many of them take no money to book. Absent from an older server. */
+  free_service_count?: number;
 }
 
 /** A live Business Moment as a business's card shows it (CONTRACT §11). */

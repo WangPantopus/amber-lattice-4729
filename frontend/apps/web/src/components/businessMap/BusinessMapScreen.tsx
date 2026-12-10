@@ -525,7 +525,8 @@ function BusinessMap({ account }: { account: string }) {
       />
     ) : (
       <PantopusCard
-        marker={chosen.marker}
+        // The map's own marker when it has read one: a card kept over a reload shows today's facts (its Verified word).
+        marker={markers.find((m) => m.business_user_id === chosen.marker.business_user_id) ?? chosen.marker}
         here={here}
         onBack={() => setChosen(null)}
         onMessage={() => setChatWith({ id: chosen.marker.business_user_id, name: chosen.marker.name })}
