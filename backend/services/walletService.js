@@ -654,6 +654,10 @@ class WalletService {
       }
       // Another withdrawal took the balance first and the rest is held: 'Funds on hold. Available: <cents>, ...'.
       if (/funds on hold/i.test(error.message || '')) {
+        // The same key sent twice at once: the first took the balance, so the second meets the hold before the
+        // unique key. Its answer is that first withdrawal.
+        const raced = await findWithdrawalByKey(idempotencyKey);
+        if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
         const available = Number((error.message.match(/Available:\s*(-?\d+)/) || [])[1]);
         throw Object.assign(new Error('Funds are on hold for a payment dispute'), {
           code: 'FUNDS_ON_HOLD', holdCents: hold.cents, availableCents: Number.isFinite(available) ? Math.max(available, 0) : 0,
