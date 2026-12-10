@@ -72,6 +72,8 @@ internal class SourcesBlockActions(
     val knownFor: KnownForActions? = null,
     /** The owner's own page: open the shelf editor (P3.1); null elsewhere. */
     val onEditShelf: (() -> Unit)? = null,
+    /** "You and Maria have met" on someone's page: open that handshake (board 19); null where it can't. */
+    val onOpenYouMet: (() -> Unit)? = null,
     /** The owner's own page: open the doors editor (P3.3); null elsewhere. */
     val onEditDoors: (() -> Unit)? = null,
     /** The owner's own page: "Cards left for you" (P3.3) write back, remove and block; null elsewhere. */
@@ -112,6 +114,9 @@ private fun NoticeRow(
     }
 }
 
+/** The viewer's own handshake with the person, on the person's page (phase 4). */
+internal const val YOU_MET = "you_met"
+
 /** Every piece on the page's tabs (for the work line's dots). */
 internal fun ProfilePage.workPieces(): List<WorkPiece> =
     tabs
@@ -134,7 +139,13 @@ internal fun SourcesBlock(
             if (block.id == WORKED_LEARNED && actions.onEditRole != null && actions.interactive) {
                 OwnerRolesCard(block.title, block.lines, actions.onEditRole)
             } else {
-                LinesCard(block, open, page.header.firstName, actions.roleSignature?.takeIf { actions.interactive })
+                LinesCard(
+                    block,
+                    // "You and Maria have met" opens that handshake (board 19), as on the web.
+                    if (block.id == YOU_MET) { _ -> actions.onOpenYouMet?.takeIf { actions.interactive } } else open,
+                    page.header.firstName,
+                    actions.roleSignature?.takeIf { actions.interactive },
+                )
             }
         is ProfileBlock.Circle -> CircleCard(block, open(ProfilePageLink.Circle))
         is ProfileBlock.Says -> CardColumn { SaysContent(block) }
@@ -424,6 +435,7 @@ private fun doorTile(key: String): Triple<PantopusIcon, Color, Color> =
         "ask" -> Triple(PantopusIcon.MessageCircle, PantopusColors.personalBg, PantopusColors.personal)
         "borrow" -> Triple(PantopusIcon.ArrowRightLeft, PantopusColors.homeBg, PantopusColors.home)
         "invite" -> Triple(PantopusIcon.Calendar, PantopusColors.personalBg, PantopusColors.personal)
+        "send_card" -> Triple(PantopusIcon.Mail, PantopusColors.appSurfaceSunken, PantopusColors.appTextSecondary)
         else -> Triple(PantopusIcon.Mail, PantopusColors.appSurfaceSunken, PantopusColors.appTextStrong)
     }
 
@@ -651,12 +663,13 @@ private fun ShelfCard(
                         }
                         Text(
                             text = obj.caption,
-                            style = SourcesType.caption.copy(color = PantopusColors.appTextStrong),
+                            style = shelfCaption(obj.ink),
                             modifier = Modifier.weight(1f),
                         )
                     }
                 }
             }
+            ShelfInk(block.objects)
             return@Column
         }
         Row(
@@ -695,16 +708,39 @@ private fun ShelfCard(
             modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 10.dp).clearAndSetSemantics { },
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            val oneInk = block.objects.map { it.ink }.distinct().size == 1
             block.objects.forEach { obj ->
-                // Plain words: a caption carries no ink, and ink is never told by style alone (rules 4.1, 16).
-                Text(
-                    text = obj.caption,
-                    style = SourcesType.caption.copy(color = PantopusColors.appTextStrong, lineHeight = 15.sp),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
+                // The person's caption in their ink's type; the ink's word is written once below when every caption
+                // has the same ink, else under each caption (never told by style alone, rules 4.1, 16).
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(text = obj.caption, style = shelfCaption(obj.ink), textAlign = TextAlign.Center)
+                    if (!oneInk) Text(obj.ink.word, style = SourcesType.caption.copy(fontSize = 11.sp, lineHeight = 16.sp))
+                }
             }
         }
+        ShelfInk(block.objects)
+    }
+}
+
+/** A shelf caption: 12 sp, in the person's serif when it is Said. */
+private fun shelfCaption(ink: ProfileInk) =
+    (if (ink == ProfileInk.Said) SourcesType.said else SourcesType.body).copy(
+        fontSize = 12.sp,
+        lineHeight = 15.sp,
+        color = PantopusColors.appTextStrong,
+    )
+
+/** "Said", written once under the shelf when every caption has the same ink (as on the web). */
+@Composable
+private fun ShelfInk(objects: List<ShelfObject>) {
+    val ink = objects.map { it.ink }.distinct().singleOrNull() ?: return
+    Row(
+        modifier = Modifier.padding(start = 8.dp, top = 10.dp).semantics(mergeDescendants = true) { },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        InkGlyph(ink)
+        Text(ink.word, style = SourcesType.caption)
     }
 }
 

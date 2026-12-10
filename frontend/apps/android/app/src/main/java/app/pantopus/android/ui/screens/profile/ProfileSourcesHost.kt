@@ -42,6 +42,7 @@ import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.profile.sources.AskedOfYou
 import app.pantopus.android.ui.screens.profile.sources.CardsForYouActions
 import app.pantopus.android.ui.screens.profile.sources.CirclePerson
+import app.pantopus.android.ui.screens.profile.sources.HandshakeFace
 import app.pantopus.android.ui.screens.profile.sources.KnownForActions
 import app.pantopus.android.ui.screens.profile.sources.KnownForListScreen
 import app.pantopus.android.ui.screens.profile.sources.LeaveCardSheet
@@ -59,6 +60,7 @@ import app.pantopus.android.ui.screens.profile.sources.ProfileDoorsEditor
 import app.pantopus.android.ui.screens.profile.sources.ProfileHandshakeSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileHandshakesList
 import app.pantopus.android.ui.screens.profile.sources.ProfileKnownForViewModel
+import app.pantopus.android.ui.screens.profile.sources.ProfileMetSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonthSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonthState
 import app.pantopus.android.ui.screens.profile.sources.ProfileOwnerWorkViewModel
@@ -157,6 +159,8 @@ internal fun ProfileSourcesPage(
     month: ProfileMonthState?,
     viewerId: String?,
     host: SourcesHostCallbacks,
+    /** The signed-in viewer's own face, beside the other person's on a handshake (board 19). */
+    viewerFace: HandshakeFace? = null,
     piece: ProfilePieceState? = null,
     circle: ProfileCircleState? = null,
 ) {
@@ -214,6 +218,9 @@ internal fun ProfileSourcesPage(
     // The handshake (P4.2): its sheet over the page, and your own handshakes (Met in person).
     var handshake by rememberSaveable { mutableStateOf<String?>(null) }
     var handshakesList by rememberSaveable { mutableStateOf<String?>(null) }
+    // "You and Maria have met" opened (board 19): the viewer's own handshake with the person.
+    var youMet by rememberSaveable { mutableStateOf<String?>(null) }
+    val ownFace = HandshakeFace(header.name, header.portraitUrl)
     val shakeHands =
         page.actions
             .filterIsInstance<ProfilePageAction.Handshake>()
@@ -283,6 +290,7 @@ internal fun ProfileSourcesPage(
                 },
             onEditShelf = if (ownPage) ({ shelfEditor = UUID.randomUUID().toString() }) else null,
             onEditDoors = if (ownPage) ({ doorsEditor = UUID.randomUUID().toString() }) else null,
+            onOpenYouMet = if (owner == null && preview == null && viewerId != null) ({ youMet = UUID.randomUUID().toString() }) else null,
             onLeaveCard =
                 if (owner == null && preview == null && canLeaveCard) {
                     { leaveCard = UUID.randomUUID().toString() }
@@ -412,7 +420,7 @@ internal fun ProfileSourcesPage(
     Box(Modifier.fillMaxSize()) {
         // Whatever is open over the page hides the page from TalkBack.
         val covered =
-            listOfNotNull(piece, editor, circle, roleEditor, knownForList, shelfEditor, doorsEditor, handshake, handshakesList)
+            listOfNotNull(piece, editor, circle, roleEditor, knownForList, shelfEditor, doorsEditor, handshake, handshakesList, youMet)
                 .isNotEmpty()
         Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) {
             ProfileSourcesFrame(
@@ -515,8 +523,14 @@ internal fun ProfileSourcesPage(
             Box(if (handshake != null) Modifier.clearAndSetSemantics { } else Modifier) {
                 ProfileHandshakesList(
                     session = session,
+                    me = ownFace,
                     onShakeHands = { handshake = UUID.randomUUID().toString() },
                     onOpenPerson = host.onOpenProfile,
+                    // "Who sees it: Change": your Share your profile, as on the web.
+                    onChangeWho = {
+                        handshakesList = null
+                        host.onOpenShareSheet()
+                    },
                     onChanged = host.onPiecesChanged,
                     onClose = { handshakesList = null },
                 )
@@ -527,8 +541,31 @@ internal fun ProfileSourcesPage(
                 session = session,
                 // From someone's page, only that person can read the code.
                 withUserId = header.userId.takeIf { owner == null },
+                me = if (owner != null) ownFace else viewerFace,
                 onChanged = host.onPiecesChanged,
                 onClose = { handshake = null },
+            )
+        }
+        youMet?.let { session ->
+            ProfileMetSheet(
+                session = session,
+                met = null,
+                personId = header.userId,
+                me = viewerFace,
+                onChangeWho = null,
+                // "Ask Maria to connect" while the viewer isn't connected (the web's sheet does the same).
+                onConnect =
+                    callbacks.onConnect.takeIf { actions.connection == ProfileConnection.None }?.let { connect ->
+                        {
+                            youMet = null
+                            connect()
+                        }
+                    },
+                onGone = {
+                    youMet = null
+                    host.onPiecesChanged()
+                },
+                onClose = { youMet = null },
             )
         }
         roleEditor?.let { request ->
@@ -547,6 +584,7 @@ internal fun ProfileSourcesPage(
                 session = session,
                 username = username,
                 firstName = header.firstName,
+                viewerId = viewerId,
                 onChanged = host.onPiecesChanged,
                 onDismiss = { leaveCard = null },
             )

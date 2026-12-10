@@ -222,6 +222,8 @@ data class ShelfObject(
     val id: String,
     val pictureUrl: String?,
     val caption: String,
+    /** The server's ink for the caption (`said`: the person's own words). */
+    val ink: ProfileInk = ProfileInk.Said,
 )
 
 /** A Get to know answer: the catalog key (the app owns the question) and the person's words. */

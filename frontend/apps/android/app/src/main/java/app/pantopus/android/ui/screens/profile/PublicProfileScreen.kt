@@ -423,6 +423,7 @@ fun PublicProfileScreen(
                                         piece = sourcesPiece,
                                         circle = sourcesCircle,
                                         viewerId = viewerId,
+                                        viewerFace = viewModel.viewerFace(),
                                         host =
                                             SourcesHostCallbacks(
                                                 onBack = onBack,

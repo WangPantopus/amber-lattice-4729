@@ -4,7 +4,6 @@ package app.pantopus.android.ui.screens.profile.sources
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
@@ -411,31 +411,40 @@ private fun DoorEditorCard(
                 )
             }
         }
-        // Who can use it: everyone on Pantopus, or connections only.
+        // Who can use it: everyone on Pantopus, or connections only (the web's two-part track, the chosen part raised).
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .border(1.dp, PantopusColors.appBorderStrong, RoundedCornerShape(12.dp))
+                .background(PantopusColors.appSurfaceSunken)
+                .padding(4.dp)
                 .selectableGroup()
-                .semantics { contentDescription = "Who can use “$sentence”" },
+                .semantics { contentDescription = "Who can use \u201C$sentence\u201D" },
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             listOf("anyone" to "Everyone on Pantopus", "connections" to "Connections only").forEach { (value, label) ->
                 val chosen = row.openTo == value
                 Box(
                     Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .background(if (chosen) PantopusColors.primary50 else PantopusColors.appSurface)
-                        .selectable(selected = chosen, role = Role.RadioButton) { vm.setOpenTo(kind.key, value) }
+                        .heightIn(min = 44.dp)
+                        .then(
+                            if (chosen) {
+                                Modifier
+                                    .shadow(1.dp, RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(PantopusColors.appSurface)
+                            } else {
+                                Modifier.clip(RoundedCornerShape(10.dp))
+                            },
+                        ).selectable(selected = chosen, role = Role.RadioButton) { vm.setOpenTo(kind.key, value) }
                         .padding(horizontal = 8.dp, vertical = 10.dp)
                         .testTag("profileSources.doorsEditor.openTo.${kind.key}.$value"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         label,
-                        style =
-                            SourcesType.rowTitle.copy(color = if (chosen) PantopusColors.primary700 else PantopusColors.appTextSecondary),
+                        style = SourcesType.rowTitle.copy(color = if (chosen) PantopusColors.appText else PantopusColors.appTextSecondary),
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -590,6 +599,8 @@ internal fun LeaveCardSheet(
     session: String,
     username: String,
     firstName: String,
+    /** The visitor, for their ring on the card. */
+    viewerId: String?,
     onChanged: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -648,6 +659,7 @@ internal fun LeaveCardSheet(
                     )
                     CardPreview(
                         sheet = ready?.sheet,
+                        viewerId = viewerId,
                         text = text,
                         onText = { text = it.replace('\n', ' ').take(ready?.sheet?.maxChars ?: 120) },
                     )
@@ -681,6 +693,7 @@ internal fun LeaveCardSheet(
 @Composable
 private fun CardPreview(
     sheet: CardSheet?,
+    viewerId: String?,
     text: String,
     onText: (String) -> Unit,
 ) {
@@ -693,7 +706,8 @@ private fun CardPreview(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                CardAvatar(name = name, url = sheet.portraitUrl)
+                // The visitor's own ring, as the person will see it on their card.
+                Box(Modifier.profileMarkRing(viewerId)) { CardAvatar(name = name, url = sheet.portraitUrl) }
                 Column(Modifier.weight(1f)) {
                     Text(name, style = SourcesType.title)
                     sheet.seenAs?.let { Text(it, style = SourcesType.secondary) }
@@ -702,7 +716,7 @@ private fun CardPreview(
         } else {
             // Until the visitor's card arrives, a quiet placeholder rather than "You" changing into a name.
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(PantopusColors.appSurfaceSunken))
+                Box(Modifier.size(44.dp).clip(CircleShape).background(PantopusColors.appSurfaceSunken))
                 Shimmer(width = 110.dp, height = 16.dp, cornerRadius = 4.dp)
             }
         }
@@ -737,7 +751,7 @@ private fun CardAvatar(
     url: String?,
 ) {
     Box(
-        Modifier.size(40.dp).clip(CircleShape).background(PantopusColors.appSurfaceSunken),
+        Modifier.size(44.dp).clip(CircleShape).background(PantopusColors.appSurfaceSunken),
         contentAlignment = Alignment.Center,
     ) {
         if (url != null) {
@@ -881,8 +895,9 @@ internal fun CardsForYouCard(
     removing?.let { card ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text("Remove ${card.displayName}'s card?") },
-            text = { Text("It can't be brought back.") },
+            // The web's words for it.
+            title = { Text("Remove this card") },
+            text = { Text("Remove ${card.displayName}'s card? It can't be brought back.") },
             confirmButton = {
                 TextButton(onClick = {
                     removing = null

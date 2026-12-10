@@ -66,6 +66,7 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import coil.compose.SubcomposeAsyncImage
+import kotlin.math.sqrt
 
 // The work circle (board 9; CONTRACT P2.6, p2.8): its card on Work, and the circle opened. The person in the middle,
 // those they taught or led above, those they work beside on either side, those they learned from below. A solid line
@@ -659,7 +660,8 @@ private fun SlotWords(
 
 /**
  * From the edge of the person's face to the edge of each other face: solid when both sides confirmed, dotted for one
- * in the person's words. Faces beside the person on the same side are chained, nearer to farther.
+ * in the person's words. Every line touches only the two faces it joins: a farther face beside the person is reached by
+ * an arc over the nearer one, never through it (a line from face to face would read as a tie between those two).
  */
 @Composable
 private fun CircleLines(slots: List<CircleSlot>) {
@@ -697,21 +699,38 @@ private fun linePath(
         else -> belowPath(slot.point, u)
     }
 
-/** Beside the person: a straight line from the nearer face's edge (or the person's) to this face's edge. */
+/**
+ * Beside the person: the nearer face by a straight line along the row; a farther one ([previous] is the nearer face on
+ * that side) from the person, bent over the nearer face (as on the web and iPhone).
+ */
 private fun besidePath(
     p: Offset,
     previous: Offset?,
     u: Float,
 ): Path {
     val c = Geo.CENTRE
-    val left = p.x < c.x
-    val side = if (left) -1f else 1f
-    val fromX = previous?.let { it.x + side * Geo.RADIUS } ?: (c.x + side * Geo.CENTRE_RADIUS)
+    val side = if (p.x < c.x) -1f else 1f
+    if (previous == null) {
+        return Path().apply {
+            moveTo((c.x + side * Geo.CENTRE_RADIUS) * u, c.y * u)
+            lineTo((p.x - side * Geo.RADIUS) * u, c.y * u)
+        }
+    }
+    val diagonal = sqrt(0.5f)
+    val fromX = c.x + side * Geo.CENTRE_RADIUS * diagonal
+    val fromY = c.y - Geo.CENTRE_RADIUS * diagonal
+    val toX = p.x - side * Geo.RADIUS * diagonal
+    val toY = c.y - Geo.RADIUS * diagonal
+    val over = c.y - Geo.RADIUS - ARC_RISE
     return Path().apply {
-        moveTo(fromX * u, c.y * u)
-        lineTo((p.x - side * Geo.RADIUS) * u, c.y * u)
+        moveTo(fromX * u, fromY * u)
+        cubicTo((fromX + side * ARC_PULL) * u, over * u, (toX - side * ARC_PULL) * u, over * u, toX * u, toY * u)
     }
 }
+
+/** How far the arc to a farther face rises above the faces, and how far its ends lean along the row. */
+private const val ARC_RISE = 20f
+private const val ARC_PULL = 24f
 
 /** Up to the row above: a curve from the top of the person's face to the bottom of the other's. */
 private fun abovePath(
