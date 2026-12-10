@@ -596,10 +596,28 @@ router.get('/search', verifyToken, async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(Math.max(parseInt(req.query.page_size, 10) || DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
 
+    // The business map (switch business_map, CONTRACT.md §7): catalog listings beside the results, `groups`, and a box
+    // (south, west, north, east) as another way to say where. Off, none of these is read.
+    const listingsOn = req.query.listings === '1' && await businessMapOn(req.user);
+    const mapGroups = listingsOn ? businessGroups.parseGroups(req.query.groups) : null;
+    const box = listingsOn
+      ? require('../services/businessCatalog').viewOf({
+        south: req.query.south, west: req.query.west, north: req.query.north, east: req.query.east,
+      })
+      : null;
+
     // 2. Resolve center point and viewer home
     let viewerHomeId = await resolveViewerHomeId(userId);
     let centerLat = parseFloat(req.query.lat) || parseFloat(req.query.latitude) || null;
     let centerLon = parseFloat(req.query.lon) || parseFloat(req.query.longitude) || parseFloat(req.query.lng) || null;
+    if (box && (centerLat == null || centerLon == null)) {
+      centerLat = (box.south + box.north) / 2;
+      centerLon = (box.west + box.east) / 2;
+      // The box's corner from its middle, as the radius the businesses are found in.
+      const halfDiagonalMiles = Math.hypot((box.north - box.south) * 69 / 2,
+        (box.east - box.west) * 69 * Math.cos(centerLat * Math.PI / 180) / 2);
+      radiusMiles = Math.min(Math.max(halfDiagonalMiles, 0.5), SEARCH_MAX_RADIUS_MILES);
+    }
 
     // If no explicit center, resolve from viewer's home
     if (centerLat == null || centerLon == null) {
@@ -624,7 +642,7 @@ router.get('/search', verifyToken, async (req, res) => {
       {
         p_center_lat: centerLat,
         p_center_lon: centerLon,
-        p_radius_meters: radiusMeters,
+        p_radius_meters: box ? Math.round(radiusMiles * MILES_TO_METERS) : radiusMeters,
         p_viewer_home_id: viewerHomeId,
         p_categories: categories,
         p_rating_min: ratingMin,
@@ -675,6 +693,9 @@ router.get('/search', verifyToken, async (req, res) => {
     }
     if (foundingOnly) {
       results = results.filter(r => r.founding_badge === true);
+    }
+    if (mapGroups) {
+      results = results.filter(r => mapGroups.includes(businessGroups.groupOf(r.categories) || 'other'));
     }
 
     // Filter out pop-up businesses outside their active window
@@ -830,6 +851,25 @@ router.get('/search', verifyToken, async (req, res) => {
       fastest_response: 'Fastest response',
     }[sort] || 'Most hired nearby';
 
+    let listingsPart = {};
+    if (listingsOn) {
+      try {
+        const { listingsForSearch } = require('../services/businessMap/search');
+        const halfLat = radiusMiles / 69;
+        const halfLng = radiusMiles / (69 * Math.max(0.1, Math.cos(centerLat * Math.PI / 180)));
+        const view = box || require('../services/businessCatalog').viewOf({
+          south: centerLat - halfLat, north: centerLat + halfLat, west: centerLon - halfLng, east: centerLon + halfLng,
+        });
+        listingsPart = await listingsForSearch({
+          q: req.query.q || '', view, center: { lat: centerLat, lng: centerLon }, groups: mapGroups,
+          page: req.query.listings_page, pageSize: req.query.page_size,
+        });
+      } catch (err) {
+        logger.warn('business_map.search_listings_failed', { error: err.message });
+        listingsPart = { listings: [], listings_total: 0, listings_page: 1, listings_has_more: false };
+      }
+    }
+
     res.json({
       results: formattedResults,
       pagination: {
@@ -854,6 +894,7 @@ router.get('/search', verifyToken, async (req, res) => {
         founding_only: foundingOnly,
       },
       banner: workedNearby ? 'Showing businesses with verified local work history' : null,
+      ...listingsPart,
     });
   } catch (err) {
     logger.error('Business search error', { error: err.message, stack: err.stack });

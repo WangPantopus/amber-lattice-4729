@@ -4,7 +4,8 @@
  * Fast business onboarding: find your business, its prefill, the proof ladder and the business file
  * (docs/product/fast-business-onboarding/CONTRACT.md §5). Mounted on /api/businesses before routes/businesses.js.
  *
- *   GET   /find                                 business_claim  merged search (records, catalog, map)
+ *   GET   /find                                 business_claim  merged search (records, catalog, map); with
+ *                                                                 ?candidate=cat:<id>, exactly that catalog candidate
  *   POST  /enrich-preview                       business_claim  the prefill for one candidate
  *   POST  /:businessId/claim/phone/start|confirm  business_claim  the record's or listing's phone, text or call
  *   POST  /:businessId/claim/domain/start|confirm business_claim  an email at the business's own domain

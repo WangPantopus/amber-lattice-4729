@@ -5,6 +5,9 @@
  * /api/businesses before routes/businesses.js (static: /listings/*).
  *
  *   GET  /listings/:id           business_map  one listing's card
+ *   POST /listings/:id/reports   business_map  { kind, note }: closed, wrong place, not a business, a duplicate, or
+ *                                              (its owner) remove my listing. 201, or 200 when this person's open report
+ *                                              of that kind is already there.
  *
  * Every route needs a signed-in person; with the switch off for them, for an unknown id and for any row the map never
  * shows, it answers 404 { error: 'Not found' }.
@@ -15,7 +18,8 @@ const rateLimit = require('express-rate-limit');
 const verifyToken = require('../middleware/verifyToken');
 const requireFeatureFlag = require('../middleware/requireFeatureFlag');
 const logger = require('../utils/logger');
-const { listingCard } = require('../services/businessMap/listing');
+const supabaseAdmin = require('../config/supabaseAdmin');
+const { listingCard, showableRow } = require('../services/businessMap/listing');
 
 const router = express.Router();
 const mapOn = requireFeatureFlag('business_map');
@@ -26,6 +30,10 @@ const perPerson = (windowMs, limit, message) => rateLimit({
   message: { error: message, code: 'rate_limited' },
 });
 const cardLimiter = perPerson(60_000, 120, 'Too many requests. Wait a moment and try again.');
+const reportLimiter = perPerson(60 * 60_000, 30, 'Too many reports. Try again later.');
+
+const REPORT_KINDS = ['closed', 'wrong_place', 'not_a_business', 'duplicate', 'remove_my_listing', 'other'];
+const REPORT_COLUMNS = 'id, pantopus_id, kind, status, created_at';
 
 const notFound = (res) => res.status(404).json({ error: 'Not found' });
 
@@ -36,6 +44,42 @@ router.get('/listings/:id', verifyToken, mapOn, cardLimiter, async (req, res) =>
     return res.json(card);
   } catch (err) {
     logger.error('business_map.listing_failed', { error: err.message });
+    return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+  }
+});
+
+router.post('/listings/:id/reports', verifyToken, mapOn, reportLimiter, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const kind = String(body.kind || '');
+    if (!REPORT_KINDS.includes(kind)) {
+      return res.status(400).json({ error: 'Choose what is wrong with this listing.', code: 'invalid_kind' });
+    }
+    const note = body.note == null ? null : String(body.note).trim().slice(0, 1000) || null;
+    const found = await showableRow(req.params.id);
+    if (!found) return notFound(res);
+    const pantopusId = found.row.pantopus_id;
+    const mine = () => supabaseAdmin.from('BusinessListingReport').select(REPORT_COLUMNS)
+      .eq('pantopus_id', pantopusId).eq('reporter_user_id', req.user.id).eq('kind', kind).eq('status', 'open')
+      .maybeSingle();
+    const { data: existing, error: readError } = await mine();
+    if (readError) throw readError;
+    if (existing) return res.status(200).json({ report: existing });
+    const { data: created, error } = await supabaseAdmin.from('BusinessListingReport')
+      .insert({ pantopus_id: pantopusId, reporter_user_id: req.user.id, kind, note })
+      .select(REPORT_COLUMNS)
+      .single();
+    if (error) {
+      // Two reports at once: the unique index kept one; answer it.
+      if (error.code === '23505') {
+        const { data: again } = await mine();
+        if (again) return res.status(200).json({ report: again });
+      }
+      throw error;
+    }
+    return res.status(201).json({ report: created });
+  } catch (err) {
+    logger.error('business_map.report_failed', { error: err.message });
     return res.status(500).json({ error: 'Something went wrong. Please try again.' });
   }
 });
