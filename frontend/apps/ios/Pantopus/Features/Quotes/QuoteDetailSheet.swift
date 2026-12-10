@@ -148,8 +148,9 @@ struct QuoteDetailSheet: View {
     }
 
     @ViewBuilder private var actions: some View {
-        if let card, QuoteButtons.hasAny(card) {
-            QuoteButtons(card: card, isBusy: book.busyQuoteId == card.id) { onAction($0, card) }
+        let problem = book.problem(for: quoteId)
+        if let card, QuoteButtons.hasAny(card, problem: problem) {
+            QuoteButtons(card: card, isBusy: book.busyQuoteId == card.id, problem: problem) { onAction($0, card) }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s2)
                 .background(alignment: .top) {

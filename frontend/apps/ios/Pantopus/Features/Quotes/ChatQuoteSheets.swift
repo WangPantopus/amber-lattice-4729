@@ -3,9 +3,9 @@
 //  Pantopus
 //
 //  A quote from inside a conversation (business Wave C): the quote sheet, the
-//  whole quote, the final bill and the calendar, and what a card's buttons
-//  open. Kept out of `ChatConversationView`'s long modifier chain, beside
-//  `ChatMoneySheets`.
+//  whole quote, the final bill, a job's visit and the calendar, and what a
+//  card's buttons open. Kept out of `ChatConversationView`'s long modifier
+//  chain, beside `ChatMoneySheets`.
 //
 
 import SwiftUI
@@ -17,6 +17,7 @@ final class ChatQuotePresenter {
     var detail: QuoteDetailTarget?
     var send: QuoteSendViewModel?
     var bill: QuoteBillViewModel?
+    var visit: QuoteVisitViewModel?
     var calendar: BusinessQuoteCardDTO?
     var toast: ToastMessage?
     /// What this person may do with the business's money; read once in a business's thread.
@@ -89,6 +90,10 @@ final class ChatQuotePresenter {
             run(openInvoice) { await book.decline(card, reason: reason) }
         case .withdraw:
             run(openInvoice) { await book.withdraw(card, businessId: businessId) }
+        case .cancelJob:
+            run(openInvoice) { await book.cancelJob(card) }
+        case .bookVisit:
+            show { self.visit = QuoteVisitViewModel(businessId: businessId, card: card) { book.note($0) } }
         case .done:
             run(openInvoice) { await book.markDone(card, businessId: businessId) }
         case .revise:
@@ -126,6 +131,8 @@ final class ChatQuotePresenter {
             case let .done(message): toast = ToastMessage(text: message, kind: .success)
             case let .unchanged(message): toast = ToastMessage(text: message, kind: .neutral)
             case let .failed(message): toast = ToastMessage(text: message, kind: .error)
+            // The sentence stays on the card; heard once, as a toast would be.
+            case let .onCard(message): AccessibilityNotification.Announcement(message).post()
             case let .openInvoice(id): show { openInvoice(id) }
             case .ignored: break
             }
@@ -192,6 +199,17 @@ struct ChatQuoteSheets: ViewModifier {
                         presenter.bill = nil
                         openPayouts(model.businessId)
                     }
+                )
+            }
+            .sheet(item: $presenter.visit) { model in
+                QuoteVisitSheet(
+                    viewModel: model,
+                    onBooked: { card in
+                        presenter.visit = nil
+                        chat.quotes.note(card)
+                        presenter.toast = ToastMessage(text: "Visit booked.", kind: .success)
+                    },
+                    onDismiss: { presenter.visit = nil }
                 )
             }
             .sheet(item: $presenter.calendar) { card in
