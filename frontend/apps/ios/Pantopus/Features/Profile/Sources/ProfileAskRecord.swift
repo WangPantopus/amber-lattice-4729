@@ -393,6 +393,7 @@ struct ProfileAskRecordScreen: View {
                 .typesInFieldOnTap($focused)
                 .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+                .opacity(model.outOfQuestions ? 0.6 : 1)
                 .accessibilityLabel(placeholder)
                 .accessibilityIdentifier("profileAskField")
                 Button { model.send() } label: {
