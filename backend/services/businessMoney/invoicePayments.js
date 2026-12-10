@@ -306,10 +306,12 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   const prior = invoice.stripe_payment_intent_id || 'first';
   // Each payment this payer started for this invoice counts: one that was let go (a lost claim, an expired hold) is
   // never handed back by Stripe's idempotency for the next try, while two identical taps at once still share one.
-  const [{ count: attempts, error: attemptsError }, booked] = await Promise.all([
+  const [{ count: attempts, error: attemptsError }, booked, billHeldUntil] = await Promise.all([
     supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }).eq('payer_id', viewer.id).eq('metadata->>invoice_id', invoice.id),
     // A booking's bill (Wave C) is one sale with it: priced with its deposit, and paid out with it when it's paid before the visit.
     ['invoice', 'pay_link'].includes(way) && !invoice.quote_id ? require('../scheduling/bookingMoney').saleOfBill(invoice.id) : null,
+    // A quote's final bill paid before its visit is paid out when its deposit is: 48 hours after the visit.
+    invoice.quote_id && !isDeposit(invoice) ? quotes().billPayoutAfter(invoice.quote_id) : null,
   ]);
   if (attemptsError) throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
   const saleBasis = booked?.basis || basis;
@@ -331,7 +333,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     statementDescriptorSuffix: suffix,
     idempotencyKey: `invoice-pay:${invoice.id}:${viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}`,
     sale: { soldType: booked?.soldType || soldTypeOf(invoice), soldId: invoice.id, basis: saleBasis, tipCents: tip, taxCents: priced.tax_cents,
-      payoutAfter: depositOf ? quotes().depositPayoutAfter(depositOf) : booked?.payoutAfter || null },
+      payoutAfter: depositOf ? quotes().depositPayoutAfter(depositOf) : booked?.payoutAfter || billHeldUntil || null },
   });
   if (!made?.success) throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
 

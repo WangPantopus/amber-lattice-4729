@@ -148,7 +148,7 @@ async function createPaymentForBooking({ booking, eventType }) {
 
 /**
  * A business's booking moved: its payout (for a quote's visit, the deposit's) waits for the new time, and so does that of
- * a bill paid before the visit. Only a
+ * a bill paid before the visit (the booking's, or the quote's final bill). Only a
  * payment that already waits for its visit (a person's doesn't) and hasn't been paid out. Never fails the move.
  */
 async function movePayout(booking) {
@@ -157,7 +157,9 @@ async function movePayout(booking) {
     ? await supabaseAdmin.from('BusinessInvoice').select('payment_id').eq('id', booking.balance_invoice_id).maybeSingle() : {};
   if (bill.error) unmoved(bill.error);
   const quoteId = booking.policy_snapshot?.quote_id;
-  const paymentIds = [booking.payment_id || (quoteId ? await require('../quotes/quotes').depositPaymentOf(quoteId) : null), bill.data?.payment_id].filter(Boolean);
+  const quotes = quoteId ? require('../quotes/quotes') : null;
+  const [deposit, quoteBill] = quotes ? await Promise.all([quotes.depositPaymentOf(quoteId), quotes.billPaymentOf(quoteId)]) : [null, null];
+  const paymentIds = [booking.payment_id || deposit, bill.data?.payment_id, quoteBill].filter(Boolean);
   if (!paymentIds.length) return;
   const { error } = await supabaseAdmin.from('Payment').update({ payout_after: payoutAfter(booking) })
     .in('id', paymentIds).not('payout_after', 'is', null).is('transfer_completed_at', null);

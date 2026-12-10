@@ -664,6 +664,52 @@ async function depositPaymentOf(quoteId) {
 }
 
 /**
+ * The payment of a quote's final bill, paid or being paid, whose payout moves with the visit when it was paid before it;
+ * null without one. Never throws.
+ */
+async function billPaymentOf(quoteId) {
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('payment_id').eq('quote_id', quoteId).eq('quote_part', 'balance')
+    .neq('status', 'void').not('payment_id', 'is', null).maybeSingle();
+  if (error) logger.error('quotes.bill_unread', { quoteId, error: error.message });
+  return data?.payment_id || null;
+}
+
+/**
+ * When the job is over: the end of its visit while that is still to come (the visit on the calendar, as moved; or, with
+ * none booked, the quote's own time), else null. Throws when it can't be read.
+ */
+async function jobEndsAt(quoteId) {
+  const quote = await readQuote(quoteId);
+  if (!quote) return null;
+  if (quote.booking_id) {
+    const { data: visit, error } = await supabaseAdmin.from('Booking').select('status, end_at').eq('id', quote.booking_id).maybeSingle();
+    if (error) throw error;
+    if (visit) return ['pending', 'confirmed'].includes(visit.status) && Date.parse(visit.end_at) > Date.now() ? visit.end_at : null;
+  }
+  if (!quote.start_at) return null;
+  const end = Date.parse(quote.start_at) + (quote.duration_min || 0) * 60 * 1000;
+  return end > Date.now() ? new Date(end).toISOString() : null;
+}
+
+/**
+ * When a quote's final bill can first be paid out: 48 hours after the job while its visit is still to come, so a job
+ * prepaid in full can still be refunded and called off until then, as its deposit can. Null (48 hours after it is paid, as
+ * any invoice) for a job with no time or one already past; also when it can't be read twice, logged: a bill is never
+ * stopped by it.
+ */
+async function billPayoutAfter(quoteId) {
+  for (let i = 0; i < 2; i += 1) {
+    try {
+      const end = await jobEndsAt(quoteId);
+      return end ? new Date(Date.parse(end) + PAYOUT_AFTER_MS).toISOString() : null;
+    } catch (err) {
+      if (i === 1) logger.error('quotes.bill_payout_unread', { quoteId, error: err.message });
+    }
+  }
+  return null;
+}
+
+/**
  * The last word before a deposit's card hold is taken: its quote is still open, and expired at most a little while ago.
  * A refusal is marked `captureRefused`: the rail lets the hold go.
  */
@@ -819,6 +865,8 @@ async function billPreview({ businessId, quoteId, actorId, body }) {
     shared.payoutAccountReady(businessId).then(Boolean),
     billTips(businessId, body.tips_on),
   ]);
+  // Paid before the visit, it waits for it, as a booking's bill does (and says so in the same words).
+  const [quoted, held] = await Promise.all([senderQuote({ payeeUserId: businessId, amountCents: bill.subtotal, taxCents: tax, basis }), billPayoutAfter(quoteId)]);
   return {
     bill: {
       lines: bill.lines.map(lineView),
@@ -828,7 +876,7 @@ async function billPreview({ businessId, quoteId, actorId, body }) {
       deposit_paid_cents: bill.paid, deposit_paid_text: bill.paid > 0 ? money(bill.paid) : null,
       tips_on: tips.on, tips_available: tips.available,
     },
-    quote: await senderQuote({ payeeUserId: businessId, amountCents: bill.subtotal, taxCents: tax, basis }),
+    quote: held ? { ...quoted, payout_text: require('../scheduling/bookingMoney').BILL_BEFORE_VISIT_TEXT } : quoted,
     payouts_ready: ready,
     payouts_text: ready ? null : 'Set up payouts first.',
   };
@@ -888,5 +936,5 @@ async function markDone({ businessId, quoteId, actorId }) {
 
 module.exports = {
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
-  checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, feeBasisOf, onInvoicePaid,
+  checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid,
 };
