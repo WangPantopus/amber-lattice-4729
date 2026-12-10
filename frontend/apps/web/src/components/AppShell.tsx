@@ -15,6 +15,7 @@ import { NavIcons, HomeIcons, BusinessIcons } from '@/lib/icons';
 import { useMomentBadge } from './moments/useMomentBadge';
 import { useMomentsAccess } from './moments/useMomentsAccess';
 import { useReinventedOn } from './reinvented/pulse/useReinventedOn';
+import { opensBusinessMap, useBusinessMapOn } from './businessMap/useBusinessMapOn';
 import MobileTabBar, { hidesMobileTabs, isConversation } from '@/components/MobileTabBar';
 import HomePrompt from '@/components/reinvented/HomePrompt';
 import { PantopusMark } from '@/components/brand/PantopusMark';
@@ -306,8 +307,13 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // Pulse, reinvented (phase 1): while its switch is on for the person, /app/feed is the one Pulse tab, a list over a
   // map that fills the window like the Moments map. The feed page reads the switch itself; this shares its answer.
   const reinventedPulse = useReinventedOn(pathname === '/app/feed') && pathname === '/app/feed';
-  const isMapWorkspace = isMomentsPage || pathname === '/app/plans' || reinventedPulse;
-  const pulseOwnsTop = reinventedPulse && isMobile;
+  // The business map (founder, December 9): while `business_map` is on for the person, /app/discover is a map that fills
+  // the window as the new Pulse's does, with its own top line on a phone. With the switch off, today's Discover.
+  const businessMapOn = useBusinessMapOn();
+  const businessMap = businessMapOn && opensBusinessMap(pathname, searchParams);
+  const mapScreen = reinventedPulse || businessMap;
+  const isMapWorkspace = isMomentsPage || pathname === '/app/plans' || mapScreen;
+  const pulseOwnsTop = mapScreen && isMobile;
   const fillsWindow = isMapWorkspace || (isMobile && isConversation(pathname));
   // The map workspaces use the space left by the actual tab bar, including its safe area.
   const mobileTabPadding =
@@ -322,9 +328,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   useEffect(() => { if (!pulseOwnsTop) return undefined; const open = () => sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: true }); window.addEventListener('pantopus:open-menu', open); return () => window.removeEventListener('pantopus:open-menu', open); }, [pulseOwnsTop]);
   const wasPulse = useRef(false);
   useEffect(() => {
-    if (wasPulse.current && !reinventedPulse) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: Boolean(document.querySelector('aside:hover')) && (isTablet || (isDesktop && collapsed)) });
-    wasPulse.current = reinventedPulse;
-  }, [reinventedPulse, isTablet, isDesktop, collapsed]);
+    if (wasPulse.current && !mapScreen) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: Boolean(document.querySelector('aside:hover')) && (isTablet || (isDesktop && collapsed)) });
+    wasPulse.current = mapScreen;
+  }, [mapScreen, isTablet, isDesktop, collapsed]);
 
   // ── Close mobile drawer on route change ───────────────────
   useEffect(() => {
@@ -400,7 +406,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const avatarUrl = profile?.avatar_url ?? profile?.profilePicture ?? profile?.profile_picture_url ?? null;
 
   // Sidebar is "narrow" on tablet OR desktop-collapsed
-  const showCollapsed = isTablet || (isDesktop && (collapsed || reinventedPulse));
+  const showCollapsed = isTablet || (isDesktop && (collapsed || mapScreen));
   // Sidebar structural width (affects content margin)
   const sidebarWidth = isMobile ? 0 : showCollapsed ? SIDEBAR_COLLAPSED : SIDEBAR_EXPANDED;
   // Visual width (may be wider on hover-expand overlay)
@@ -594,7 +600,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
         </form>
 
         {/* Search icon (mobile) */}
-        <button onClick={() => router.push('/app/discover')} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
+        {/* While the business map is on, /app/discover alone is the map: this search keeps opening today's search. */}
+        <button onClick={() => router.push(businessMapOn ? '/app/discover?scope=all' : '/app/discover')} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
           <Search className="w-[20px] h-[20px] text-app-muted" />
         </button>
 
@@ -634,7 +641,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             if (showCollapsed) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: true });
           }}
           onMouseLeave={() => sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: false })}
-          onFocus={() => { if (reinventedPulse && showCollapsed) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: true }); }}
+          onFocus={() => { if (mapScreen && showCollapsed) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: true }); }}
           onBlur={(e) => { if (hoverExpanded && !e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover')) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: false }); }}
         >
           {/* ── Brand ── */}
@@ -687,7 +694,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             </button>
 
             {/* Collapse toggle (desktop only, not during hover-expand) */}
-            {isDesktop && !hoverExpanded && !reinventedPulse && (
+            {isDesktop && !hoverExpanded && !mapScreen && (
               <button onClick={() => sidebarDispatch({ type: 'TOGGLE_COLLAPSED' })} className={`w-full flex items-center text-app-muted hover-bg-app transition text-xs border-t border-app ${showLabels ? 'gap-2 px-4 py-2.5' : 'justify-center py-2.5'}`} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
                 {collapsed ? (
                   <ChevronsRight className="w-4 h-4" />
@@ -819,7 +826,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       {/* Launch cut #4 (Open Gigs): no "Hire Help" (open-post composer). */}
       {/* A page anyone can open (a person's profile) has nothing to create for someone signed out. */}
       {/* The new Pulse has its own + (Pulse, reinvented: it opens the Studio); today's Pulse keeps this one. */}
-      {(publicPage && !user) || reinventedPulse ? null : (
+      {(publicPage && !user) || mapScreen ? null : (
         <UnifiedFAB showHireHelp={launchFeatures.openGigs} onHireHelp={() => appDispatch({ type: 'SET_COMPOSER_OPEN', value: true })} hideOnPageFABRoutes />
       )}
       {!isMapWorkspace && <FloatingChatWidget />}
@@ -958,6 +965,9 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   const newMoments = useMomentBadge(!!momentsOn);
   // Pulse, reinvented (phase 1): every Moment is in Pulse while its switch is on, so the sidebar drops only Moments.
   const reinventedOn = useReinventedOn(!!momentsOn);
+  // The business map (founder, December 9): Discover is in the sidebar while `business_map` is on for the person, whatever
+  // the build key `business_directory` says. Off, the sidebar is today's.
+  const businessMapOn = useBusinessMapOn();
   const onCards = currentPath === '/app/mailbox/cards';
 
   // ── Prefetch on hover/focus of primary nav items ──────────
@@ -1039,6 +1049,7 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
           right under Mail (TABCARD 2d, founder 2026-11-13). */}
       {cardsOpen ? <SidebarItem icon={NavIcons.christmasMail} label={cardsOpen} active={onCards} onClick={() => go('/app/mailbox/cards')} showLabel={showLabels} testId="navDrawer.item.send-a-christmas-card" /> : null}
       <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat')} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />
+      {businessMapOn ? <SidebarItem icon={NavIcons.discover} label="Discover" active={currentPath === '/app/discover'} onClick={() => go('/app/discover')} onPrefetch={() => router.prefetch('/app/discover')} showLabel={showLabels} testId="sidebar-discover" /> : null}
       {/* Launch cut #5 (Public scheduling): the Scheduling entry is hidden. */}
       {webFeatureFlags.scheduling && launchFeatures.publicScheduling ? <SidebarItem icon={NavIcons.scheduling} label="Scheduling" active={startsWith('/app/scheduling')} onClick={() => go('/app/scheduling')} onPrefetch={prefetchScheduling} showLabel={showLabels} testId="sidebar-scheduling" /> : null}
       {/* Launch cut #1 (Beacon): Audience and My Beacon are hidden (My Beacon is also #2). */}
