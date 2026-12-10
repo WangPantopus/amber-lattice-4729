@@ -618,7 +618,8 @@ class WalletService {
       });
     }
 
-    // Money the payer's bank is disputing stays in the wallet until the dispute is settled.
+    // Money the payer's bank is disputing stays in the wallet until the dispute is settled. The debit below checks it
+    // again under the wallet's lock, so withdrawals made at once can't each take it.
     const hold = await this.getDisputeHold(userId);
     if (hold.cents > 0) {
       const wallet = await this.getWallet(userId);
@@ -639,6 +640,10 @@ class WalletService {
       p_stripe_transfer: null,
       p_idempotency_key: idempotencyKey,
       p_metadata: { stripe_account_id: stripeAccount.stripe_account_id, request_nonce: requestNonce },
+      // With a hold, the wallet_debit that keeps it in the wallet (20261210040000); it takes every parameter.
+      ...(hold.cents > 0 ? {
+        p_payment_id: null, p_gig_id: null, p_counterparty_id: null, p_min_remaining_balance: hold.cents,
+      } : {}),
     });
 
     if (error) {
@@ -646,6 +651,17 @@ class WalletService {
       if (error.code === '23505' || /WalletTransaction_idempotency_key/.test(error.message || '')) {
         const raced = await findWithdrawalByKey(idempotencyKey);
         if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
+      }
+      // Another withdrawal took the balance first and the rest is held: 'Funds on hold. Available: <cents>, ...'.
+      if (/funds on hold/i.test(error.message || '')) {
+        // The same key sent twice at once: the first took the balance, so the second meets the hold before the
+        // unique key. Its answer is that first withdrawal.
+        const raced = await findWithdrawalByKey(idempotencyKey);
+        if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
+        const available = Number((error.message.match(/Available:\s*(-?\d+)/) || [])[1]);
+        throw Object.assign(new Error('Funds are on hold for a payment dispute'), {
+          code: 'FUNDS_ON_HOLD', holdCents: hold.cents, availableCents: Number.isFinite(available) ? Math.max(available, 0) : 0,
+        });
       }
       logger.error('Failed to debit wallet for withdrawal', { userId, amount, error: error.message });
       throw new Error(error.message || 'Insufficient balance');
