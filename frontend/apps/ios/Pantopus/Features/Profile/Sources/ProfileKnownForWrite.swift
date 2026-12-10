@@ -32,7 +32,7 @@ struct ProfileKnownForBlock: View {
                 ProfileMoreLink(more: more, context: context)
             }
             ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                ProfileWrittenLineView(line: line.line, position: index, context: context)
+                ProfileWrittenLineView(line: line.line, position: index, context: context, knownFor: line)
                 if line.canTakeBack {
                     ProfileTakeBackRow(firstName: context.firstName, working: takingBack == line.lineId) {
                         await takeBack(line)

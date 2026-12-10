@@ -258,3 +258,46 @@ struct ProfilePieceWritten: View {
         )
     }
 }
+
+/// The web's tag on a picture: white words on a dark chip, the same in light and dark mode.
+struct ProfileCoverTag: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .scaledFont(11, weight: .semibold)
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, Spacing.s2)
+            .padding(.vertical, Spacing.s1)
+            .background(Color.black.opacity(0.85), in: Capsule())
+            // Over a cover: the words grow up to what the cover can hold.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+}
+
+/// A piece's picture, or the drawn cover every piece without one shares (one cover shape everywhere).
+struct ProfilePiecePicture: View {
+    let url: URL?
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Theme.Color.businessBg, Theme.Color.appSurfaceSunken],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            Icon(.hammer, size: 22, color: Theme.Color.business.opacity(0.6))
+            if let url {
+                CachedAsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Color.clear
+                    }
+                }
+            }
+        }
+        .clipped()
+        .accessibilityHidden(true)
+    }
+}
