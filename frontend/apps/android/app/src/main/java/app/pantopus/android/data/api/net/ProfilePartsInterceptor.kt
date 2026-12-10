@@ -22,6 +22,6 @@ class ProfilePartsInterceptor(private val origin: ApiOrigin) : Interceptor {
         private const val PATH = "/api/profile-page"
 
         /** What this build draws. */
-        val PARTS = listOf("pieces", "credits", "roles", "circle", "shelf", "known_for", "doors", "handshake", "distances")
+        val PARTS = listOf("pieces", "credits", "roles", "circle", "shelf", "known_for", "doors", "handshake", "distances", "ask")
     }
 }

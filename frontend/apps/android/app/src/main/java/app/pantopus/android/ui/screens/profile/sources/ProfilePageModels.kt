@@ -167,6 +167,11 @@ sealed interface ProfilePageAction {
     data class Handshake(
         val text: String,
     ) : ProfilePageAction
+
+    /** "Ask the record" (P5.3): a signed-in viewer other than the person, the person's switch on, no block. */
+    data class Ask(
+        val text: String,
+    ) : ProfilePageAction
 }
 
 /** A line written about the person (contract §3.4). */

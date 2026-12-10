@@ -302,6 +302,7 @@ private fun mapAction(map: Map<String, Any?>): ProfilePageAction? =
         "email" -> map.str("email")?.let { ProfilePageAction.Email(it) }
         "leave_card" -> ProfilePageAction.LeaveCard(map.str("note"))
         "handshake" -> ProfilePageAction.Handshake(map.str("text") ?: "Shake hands")
+        "ask" -> ProfilePageAction.Ask(map.str("text") ?: "Ask the record")
         else -> null
     }
 

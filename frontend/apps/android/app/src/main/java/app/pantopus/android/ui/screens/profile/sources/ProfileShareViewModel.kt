@@ -81,6 +81,8 @@ data class ProfileShareState(
     val cardsEnabled: Boolean? = null,
     /** P4.5: "Let people shake hands with me"; null from a server without handshakes (no row). */
     val handshakesEnabled: Boolean? = null,
+    /** P5.3: "Let people ask about my record"; null from a server without Ask the record (no row). */
+    val askEnabled: Boolean? = null,
 )
 
 /** A link's page as its visitor gets it, or why it isn't there. */
@@ -165,7 +167,7 @@ class ProfileShareViewModel
                     }
                     is NetworkResult.Failure ->
                         if (_state.value !is ProfileShareUiState.Loaded) {
-                            _state.value = ProfileShareUiState.Error("Your sharing settings can't be loaded right now.")
+                            _state.value = ProfileShareUiState.Error("Couldn't load your link. Check your connection and try again.")
                         }
                 }
             }
@@ -302,6 +304,15 @@ class ProfileShareViewModel
             val before = loaded.share
             _state.value = loaded.copy(share = before.copy(handshakesEnabled = on), saving = loaded.saving + HANDSHAKES)
             save(ProfileShareUpdateBody(handshakesEnabled = on), HANDSHAKES, before)
+        }
+
+        /** "Let people ask about my record": off, nobody can ask Pantopus AI about this person's record. */
+        fun setAskEnabled(on: Boolean) {
+            val loaded = _state.value as? ProfileShareUiState.Loaded ?: return
+            if (ASK in loaded.saving) return
+            val before = loaded.share
+            _state.value = loaded.copy(share = before.copy(askEnabled = on), saving = loaded.saving + ASK)
+            save(ProfileShareUpdateBody(askEnabled = on), ASK, before)
         }
 
         fun setLinksEnabled(on: Boolean) {
@@ -446,6 +457,7 @@ class ProfileShareViewModel
                 knownForEnabled = dto.knownForEnabled,
                 cardsEnabled = dto.cardsEnabled,
                 handshakesEnabled = dto.handshakesEnabled,
+                askEnabled = dto.askEnabled,
                 workPieces =
                     dto.workPieces?.let { counts ->
                         val total = counts.total ?: return@let null
@@ -475,6 +487,7 @@ class ProfileShareViewModel
             const val KNOWN_FOR = "known_for_enabled"
             const val CARDS = "cards_enabled"
             const val HANDSHAKES = "handshakes_enabled"
+            const val ASK = "ask_enabled"
 
             /** Who sees what's picks, saved together. */
             const val REACH = "reach"

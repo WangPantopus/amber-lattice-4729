@@ -53,6 +53,7 @@ import app.pantopus.android.ui.screens.profile.sources.PieceEditorRequest
 import app.pantopus.android.ui.screens.profile.sources.PieceEditorRequestSaver
 import app.pantopus.android.ui.screens.profile.sources.PieceEditorResult
 import app.pantopus.android.ui.screens.profile.sources.PieceOffer
+import app.pantopus.android.ui.screens.profile.sources.ProfileAskRecordScreen
 import app.pantopus.android.ui.screens.profile.sources.ProfileBlock
 import app.pantopus.android.ui.screens.profile.sources.ProfileCircleScreen
 import app.pantopus.android.ui.screens.profile.sources.ProfileCircleState
@@ -221,6 +222,13 @@ internal fun ProfileSourcesPage(
     // "You and Maria have met" opened (board 19): the viewer's own handshake with the person.
     var youMet by rememberSaveable { mutableStateOf<String?>(null) }
     val ownFace = HandshakeFace(header.name, header.portraitUrl)
+    // Ask the record (P5.3): its screen over the page, on someone else's page only.
+    var askRecord by rememberSaveable { mutableStateOf<String?>(null) }
+    val askAction =
+        page.actions
+            .filterIsInstance<ProfilePageAction.Ask>()
+            .firstOrNull()
+            ?.takeIf { owner == null && preview == null && viewerId != null }
     val shakeHands =
         page.actions
             .filterIsInstance<ProfilePageAction.Handshake>()
@@ -348,6 +356,16 @@ internal fun ProfileSourcesPage(
                             clickLabel = if (owner == null) "Shake hands with ${header.firstName}" else null,
                         )
                     }
+                    askAction?.let { action ->
+                        ProfileActionButton(
+                            title = action.text,
+                            icon = PantopusIcon.Sparkles,
+                            primary = false,
+                            onClick = { askRecord = UUID.randomUUID().toString() },
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "profileSources.askRecord",
+                        )
+                    }
                     if (mode == ProfileFrameMode.Visitor) {
                         ReachButtons(
                             page = page,
@@ -432,8 +450,19 @@ internal fun ProfileSourcesPage(
     Box(Modifier.fillMaxSize()) {
         // Whatever is open over the page hides the page from TalkBack.
         val covered =
-            listOfNotNull(piece, editor, circle, roleEditor, knownForList, shelfEditor, doorsEditor, handshake, handshakesList, youMet)
-                .isNotEmpty()
+            listOfNotNull(
+                piece,
+                editor,
+                circle,
+                roleEditor,
+                knownForList,
+                shelfEditor,
+                doorsEditor,
+                handshake,
+                handshakesList,
+                youMet,
+                askRecord,
+            ).isNotEmpty()
         Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) {
             ProfileSourcesFrame(
                 page = drawnPage,
@@ -547,6 +576,14 @@ internal fun ProfileSourcesPage(
                     onClose = { handshakesList = null },
                 )
             }
+        }
+        askRecord?.let { session ->
+            ProfileAskRecordScreen(
+                session = session,
+                userId = header.userId,
+                firstName = header.firstName,
+                onClose = { askRecord = null },
+            )
         }
         handshake?.let { session ->
             ProfileHandshakeSheet(
