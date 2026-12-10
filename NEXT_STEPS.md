@@ -521,6 +521,13 @@ Sessions you start for one job (Instant Screens, Nearby Plans, single fixes) wor
 - [x] The Minnesota, Wisconsin, Ohio, Nevada and Tennessee registries.
 - [x] "List your business" prompts, and a claim link customers text from their own phone.
 
+**Made by the founder on December 9 (the business map).** You asked for every business in the catalog on the business discovery map, where a business claims its listing and customers find it; approved [the plan](docs/product/business-discovery-map/README.md) and its four drawn screens; and said to model it on the Pulse map. Progress is in "The business map" below.
+
+- [x] Unclaimed place listings are shown in the apps as pins, each with its source and date and "Is this your business? Claim it". Registry-only records, licences held by one person, closed listings and non-businesses are not shown; a home-based listing gets a list row with no street, never a pin.
+- [x] One new table, `BusinessListingReport` (the third of the business track), for "closed", "wrong place", "not a business" and an owner's "remove my listing".
+- [x] One new server switch, `business_map` (off, chosen accounts, or everyone), staging first. No tab changes: it opens from Discover in the web sidebar and the phones' side menu.
+- [x] No public web pages for unclaimed listings for now.
+
 **Still open. The brief builds the default until you decide.**
 
 - [ ] Confirm the September 26 promise and pilot shape: "Know what matters for your home, and stay on top of it"; first-time homeowners in Vancouver, Camas and Washougal; five households, then 30 to 50, for eight weeks each. Default: as written.
@@ -1837,6 +1844,22 @@ These steps are yours, when you want staging, then production:
 - [ ] Legal, before production: the licence of the Washington L&I bond file (it shows none); the four registries whose pages show no licence, which the nightly job refuses until checked (Oregon's and New York's business registries, Florida's Sunbiz, Washington's childcare licences); reading businesses' own websites; the privacy policy and terms if website text goes to Anthropic during onboarding.
 - [ ] Ask five crews whether the phone on their state licence record is one they answer. The phone proof stands on it.
 - [ ] Switch on `business_claim` on staging, try it with five real local businesses (a restaurant or café, a gym or salon, a contractor, a shop, a nonprofit), then promote `dev` to `master` and switch it on in production. `business_file` the same way.
+
+## The business map (added December 9)
+
+The plan is [docs/product/business-discovery-map](docs/product/business-discovery-map/README.md) and what the sessions build against is its [contract](docs/product/business-discovery-map/CONTRACT.md). Four sessions build it into `dev` behind `business_map`: the server and the catalog file, the web, iPhone and Android. Nothing is switched on anywhere.
+
+- [x] Found December 9: the old discovery is still built on all three apps behind `business_directory`, but its map had nothing to show (`GET /api/businesses/map` returned 0 pins for the whole country on production and staging), and no catalog business appeared on any map or list.
+- [ ] Server and catalog: the map, listing, search, claim-by-id and report answers; the switch and the table; the group and the counts in the monthly file.
+- [ ] Web: the full map at `/app/discover`, and the search work.
+- [ ] iPhone.
+- [ ] Android.
+
+These steps are yours:
+
+- [ ] A lawyer's read on showing unclaimed listings, before `business_map` goes on for people in production.
+- [ ] A catalog run by hand from `master` once the server work is promoted, so the live file carries groups and counts (until then a wide view says "Zoom in").
+- [ ] Store builds that carry the new screens.
 
 ## Retiring CloudWatch for Grafana Cloud (added December 1)
 
