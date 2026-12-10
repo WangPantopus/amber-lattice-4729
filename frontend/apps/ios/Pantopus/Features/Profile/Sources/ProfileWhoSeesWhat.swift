@@ -73,6 +73,14 @@ enum ProfileReach {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Spacing.s3))
     }
+
+    /// A note, then the web's "Change it" link (the view's OpenURLAction opens Edit profile: "Who sees your city").
+    static func withChangeLink(_ note: String) -> AttributedString {
+        var link = AttributedString("Change it")
+        link.link = URL(string: "pantopus-who-sees-what:change-city")
+        link.inlinePresentationIntent = .stronglyEmphasized
+        return AttributedString(note + " ") + link
+    }
 }
 
 /// Who sees what (board 15), pushed inside Share your profile. A pick shows at once and saves a moment later.
@@ -327,11 +335,7 @@ struct ProfileReachTrack: View {
 
     /// The note, then the web's "Change it" as a link in the same sentence when there is somewhere to change it.
     private func noteText(_ note: String) -> Text {
-        guard onChangeNote != nil, let url = URL(string: "pantopus-who-sees-what:change-city") else { return Text(note) }
-        var link = AttributedString("Change it")
-        link.link = url
-        link.inlinePresentationIntent = .stronglyEmphasized
-        return Text(AttributedString(note + " ") + link)
+        onChangeNote == nil ? Text(note) : Text(ProfileReach.withChangeLink(note))
     }
 
     private var filledTo: Int {
@@ -397,6 +401,8 @@ struct ProfileSharePartRow: View {
     let key: String
     let title: String
     let detail: String?
+    /// The held city's "Change it" (the web's link to "Who sees your city").
+    var onChangeCity: (() -> Void)?
     let onChooseReach: () -> Void
 
     var body: some View {
@@ -408,15 +414,26 @@ struct ProfileSharePartRow: View {
         let shownDetail = model.isOn(key) || lockedCity || part?.choices == nil || stop == "world"
             ? detail
             : ProfileReach.keptDetail(stop)
-        if linkable || lockedCity {
+        if lockedCity {
+            HStack(spacing: Spacing.s3) { // As on the web: the sentence and "Change it", the switch off.
+                words(shownDetail, changeLink: onChangeCity != nil)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Toggle(title, isOn: .constant(false))
+                    .labelsHidden()
+                    .disabled(true)
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, Spacing.s3)
+            .accessibilityIdentifier("profileSharePart_\(key)")
+        } else if linkable {
             Toggle(isOn: Binding(
-                get: { model.isOn(key) && !lockedCity },
+                get: { model.isOn(key) },
                 set: { on in Task { await model.set(key, on: on) } }
             )) {
                 words(shownDetail)
             }
             .tint(Theme.Color.primarySolid)
-            .disabled(model.saving.contains(key) || model.saving.contains("reach") || lockedCity)
+            .disabled(model.saving.contains(key) || model.saving.contains("reach"))
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .accessibilityIdentifier("profileSharePart_\(key)")
@@ -444,17 +461,22 @@ struct ProfileSharePartRow: View {
         }
     }
 
-    private func words(_ detail: String?) -> some View {
+    private func words(_ detail: String?, changeLink: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             Text(title)
                 .scaledFont(14, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
             if let detail {
-                Text(detail)
+                Text(changeLink ? ProfileReach.withChangeLink(detail) : AttributedString(detail))
                     .scaledFont(12)
                     .foregroundStyle(Theme.Color.appTextSecondary)
+                    .tint(Theme.Color.primaryInk)
                     .fixedSize(horizontal: false, vertical: true)
+                    .environment(\.openURL, OpenURLAction { _ in
+                        onChangeCity?()
+                        return .handled
+                    })
             }
         }
     }

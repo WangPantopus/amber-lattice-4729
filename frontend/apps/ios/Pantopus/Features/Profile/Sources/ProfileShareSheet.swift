@@ -457,7 +457,8 @@ struct ProfileShareSheet: View {
     /// On: anyone with the link; off: back to where the part was (ProfileSharePartRow). With distances a part that
     /// can't reach the link opens Who sees what.
     private func partSwitch(_ row: PartRow, share: ProfileShareDTO) -> some View {
-        ProfileSharePartRow(model: model, share: share, key: row.key, title: row.title, detail: row.detail) {
+        let change = row.key == "city" ? onChangeCity : nil
+        return ProfileSharePartRow(model: model, share: share, key: row.key, title: row.title, detail: row.detail, onChangeCity: change) {
             whoSeesWhat = true
         }
     }
@@ -483,12 +484,13 @@ struct ProfileShareSheet: View {
         return "\(pieces.shown) of your \(pieces.total) \(pieces.total == 1 ? "piece" : "pieces")"
     }
 
-    /// The city follows Settings' "Who sees your city": a link shows it only where that allows anyone.
+    /// The city follows "Who sees your city": a link shows it only where that allows anyone (the web's words; the
+    /// row adds "Change it" when the city is held).
     private func cityDetail(_ share: ProfileShareDTO) -> String {
         switch share.cityLimit {
-        case "anyone": model.isOn("city") ? "City and state, never more" : "Off, the page names no place"
-        case "connections": "Your city shows to connections only (Settings, Privacy)"
-        default: "Your city shows to no one (Settings, Privacy)"
+        case "anyone": model.isOn("city") ? "Your city and state, never more" : "Off, the page names no place"
+        case "none": "Your privacy settings keep your city to you."
+        default: "Your privacy settings keep your city to connections."
         }
     }
 }
