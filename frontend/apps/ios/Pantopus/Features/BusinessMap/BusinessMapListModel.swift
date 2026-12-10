@@ -107,13 +107,13 @@ final class BusinessMapListModel {
             do {
                 let answer: BusinessMapSearchResponse = try await api.request(endpoint)
                 guard !Task.isCancelled, let self else { return }
-                self.land(answer, box: box, page: page)
+                land(answer, box: box, page: page)
             } catch {
                 guard !Task.isCancelled, let self else { return }
-                self.loading = false
+                loading = false
                 // A failed next page keeps what the list has; a failed first page says so, with Try again.
                 if page == 1 {
-                    self.failed = true
+                    failed = true
                     self.box = box
                 }
             }

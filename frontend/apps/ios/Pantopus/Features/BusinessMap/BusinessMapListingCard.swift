@@ -186,14 +186,13 @@ struct BusinessMapListingCard: View {
         for line in detail.officialLines {
             let source = [line.sourceLabel, BusinessMapWords.monthYear(line.checkedOn)].compactMap { $0 }.joined(separator: ", ")
             lines.append(AnyView(
-                (Text("\(line.label): \(line.value)")
-                    + Text(source.isEmpty ? "" : " \u{00B7} \(source)").foregroundStyle(Theme.Color.appTextSecondary))
+                Text("\(line.label): \(line.value)")
+                    + Text(source.isEmpty ? "" : " \u{00B7} \(source)").foregroundStyle(Theme.Color.appTextSecondary)
             ))
         }
         return lines
     }
 
-    @ViewBuilder
     private func footer(_ detail: BusinessListingDetail) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             let checked = BusinessMapWords.monthYear(detail.sourceDate).map { "checked \($0)" }
