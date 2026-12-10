@@ -42,6 +42,8 @@ function payoutText(p, timeZone = 'UTC') {
     const on = shared.dayText(p.transfer_completed_at, timeZone);
     return on ? `Paid out on ${on}.` : 'Paid out.';
   }
+  // Held for a job whose visit was unscheduled (quotes.holdPayouts): until a new one is booked.
+  if (String(p.payout_after) === 'infinity') return 'Held until a new visit is booked.';
   const times = [p.cooling_off_ends_at, p.payout_after].filter(Boolean).map((t) => Date.parse(t)).filter(Number.isFinite);
   const when = times.length ? shared.dayText(Math.max(...times), timeZone) : null;
   return when ? `On its way: paid out after ${when}.` : 'On its way.';
