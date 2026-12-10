@@ -358,7 +358,8 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
   const reviews = b?.review_count ?? marker.review_count;
   const photos = [b?.cover_photo_url, ...(page.data?.catalog || []).map((i) => i.image_url)].filter((u): u is string => !!u).slice(0, 3);
   const priced = (page.data?.catalog || [])
-    .filter((i) => i.status === 'active' && priceLine(i.price_cents, i.price_max_cents, i.price_unit, i.currency))
+    // The public page reads only active items and doesn't send their status.
+    .filter((i) => (i.status ?? 'active') === 'active' && priceLine(i.price_cents, i.price_max_cents, i.price_unit, i.currency))
     .slice(0, 3);
   // Wave C (CONTRACT §11): Book while its booking page takes bookings here, else Ask for a quote, else Message.
   const canAsk = !team && page.data?.can_ask_quote === true;
