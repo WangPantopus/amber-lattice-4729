@@ -22,7 +22,7 @@ const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
 const availabilityService = require('../services/scheduling/availabilityService');
 const { customerAddress, describeBookings, forTeam, serviceNameOf, withoutAddress } = require('../services/scheduling/bookingPlace');
-const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
+const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance, cancelOutcome } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
 const { isBookedOnline } = require('../services/scheduling/serviceBooking');
@@ -740,6 +740,12 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     });
   }
   const business = booking.owner_type === 'business' && schedulingOn();
+  // A cancelled one's refund as it stands, read only (Stripe isn't asked), so "Try again" is there after a reload too.
+  // One that can't be read now leaves it out (null) and the booking still opens.
+  const outcome = business && ['cancelled', 'declined'].includes(booking.status) ? cancelOutcome(booking).then((o) => o.answer, (err) => {
+    logger.warn('[scheduling] cancelled booking refund unread', { bookingId: booking.id, error: err.message });
+    return null;
+  }) : null;
   const changing = booking.owner_type === 'business' ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : Promise.resolve(false);
   const seen = changing.then((canChange) => forTeam([booking], req.user.id, canChange));
   const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode' : 'id, name, location_mode')
@@ -768,6 +774,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     booking: shown, attendees: attendees || [], eventType: et ? { ...et, name: serviceNameOf(booking, et) } : null,
     ...(business ? {
       money: owed,
+      cancellation_payment: outcome ? paymentForBusiness(booking, await outcome) || null : null,
       ...described.get(booking.id),
       actions: { ...actions, collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
       // What a pending one waits for, for a reader with no buttons too: its customer's payment, or the business's yes.
@@ -926,12 +933,24 @@ async function lifecycleHandler(req, res, fn) {
 
 router.post('/bookings/:id/approve', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id))));
 router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason))));
+/**
+ * What came of a business's cancelled booking's payment, as the business reads it: the customer's answer (`message`) with
+ * `business_message` (backTextForBusiness, the one wording the apps draw) and, where either says "Contact Pantopus
+ * support", what that opens (`support_url`). As it was without words of its own for a person's or a home's.
+ */
+function paymentForBusiness(booking, answer) {
+  if (!answer || booking.owner_type !== 'business' || !schedulingOn()) return answer;
+  const payments = require('../services/scheduling/schedulingPaymentsService');
+  const said = payments.backTextForBusiness(booking, answer);
+  if (!said) return answer;
+  return { ...answer, business_message: said, support_url: payments.supportUrl('booking', booking.id, answer.message, said) };
+}
+
+// Asked again on a booking already cancelled, it answers how its refund stands now and tries what is still owed once
+// more (`can_retry`): the apps' "Try again". Nothing is cancelled or refunded twice.
 router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, async (b) => {
   const cancelled = await bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host');
-  // What came of its payment is worded to its customer (`message`): a business reads `business_message`.
-  const said = cancelled.owner_type === 'business' && schedulingOn()
-    ? require('../services/scheduling/schedulingPaymentsService').backTextForBusiness(cancelled, cancelled.cancellation_payment) : null;
-  return said ? { ...cancelled, cancellation_payment: { ...cancelled.cancellation_payment, business_message: said } } : cancelled;
+  return { ...cancelled, cancellation_payment: paymentForBusiness(cancelled, cancelled.cancellation_payment) };
 })));
 router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id))));
 // What is left to pay for a business's booking, as an invoice to its guest (bookingMoney.collectBalance).
