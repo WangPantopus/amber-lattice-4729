@@ -136,14 +136,14 @@ struct ProfileWhoSeesWhat: View {
     // MARK: - Legend
 
     /// Every stop's word over a row of dots, alternately above and below so they never run together. Like the web's,
-    /// it is hidden from VoiceOver (each stop says its own words); its words stop growing at the larger text sizes so
-    /// eight still fit across a phone.
+    /// it is hidden from VoiceOver (each stop says its own words), and its words keep the web's one small size at every
+    /// text size so eight still fit across a phone.
     private var legend: some View {
         // The tracks' own padding, so the legend's dots sit over theirs.
         ProfileBlockCard(padded: false) {
             VStack(spacing: Spacing.s2) {
                 legendGraphic
-                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    .dynamicTypeSize(...DynamicTypeSize.large)
                     .accessibilityHidden(true)
                 Text("Closest on the left, farthest on the right")
                     .scaledFont(12)
@@ -352,18 +352,18 @@ struct ProfileReachTrack: View {
     private func mark(index: Int, picked: Bool) -> some View {
         let filled = index <= filledTo
         // Grows a little with the text, never so far that eight stops run together on a phone.
-        let dot = min(self.dot, 20)
+        let size = min(dot, 20)
         return ZStack {
             Circle()
                 .fill(filled ? Theme.Color.appText : Theme.Color.appSurface)
                 .overlay {
                     if !filled { Circle().strokeBorder(Theme.Color.appBorderStrong, lineWidth: 1.5) }
                 }
-                .frame(width: dot, height: dot)
+                .frame(width: size, height: size)
             if picked {
                 Circle()
                     .strokeBorder(Theme.Color.primarySolid, lineWidth: 2)
-                    .frame(width: dot + 8, height: dot + 8)
+                    .frame(width: size + 8, height: size + 8)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44)
