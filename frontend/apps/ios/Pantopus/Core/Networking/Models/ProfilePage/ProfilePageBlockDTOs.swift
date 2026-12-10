@@ -183,9 +183,11 @@ public struct ProfileShelfObjectDTO: Decodable, Sendable, Hashable, Identifiable
     public let id: String
     public let pictureURL: String?
     public let caption: String
+    /// The caption's ink: the server sends `said` (the person's own words); none reads as Said.
+    public let ink: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, caption
+        case id, caption, ink
         case pictureURL = "picture_url"
     }
 }
