@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.screens.profile.InCommonLine
 import app.pantopus.android.ui.screens.profile.ProfileAvatar
 import app.pantopus.android.ui.screens.profile.ProfileInCommon
@@ -70,6 +71,8 @@ internal class SourcesBlockActions(
     val roleSignature: RoleSignatureActions? = null,
     /** Known for (P3.2): write a line, take one's own back, and the person's show or keep hidden. */
     val knownFor: KnownForActions? = null,
+    /** The owner's own page: open the shelf editor (P3.1); null elsewhere. */
+    val onEditShelf: (() -> Unit)? = null,
 )
 
 /** A notice (something waiting on pantopus.com): its words in a row that opens the page in the browser. */
@@ -141,7 +144,7 @@ internal fun SourcesBlock(
         is ProfileBlock.LinesForYou -> LinesForYouCard(block, actions.knownFor?.takeIf { actions.interactive })
         is ProfileBlock.InCommon -> InCommonCard(block, page, actions)
         is ProfileBlock.Doors -> DoorsCard(block, actions, open)
-        is ProfileBlock.Shelf -> ShelfCard(block)
+        is ProfileBlock.Shelf -> ShelfCard(block, actions.onEditShelf?.takeIf { actions.interactive })
         is ProfileBlock.Prompts -> PromptsCard(block)
         is ProfileBlock.PinnedPosts -> slots.pinnedPosts()
         is ProfileBlock.Rows -> RowsCard(block, open)
@@ -501,13 +504,90 @@ private fun DoorsCard(
     }
 }
 
-/** The shelf (board 1, phase 3): up to five objects on a wooden plank, each with its caption in the person's words. */
+/**
+ * The shelf (board 1, phase 3): up to five objects on a wooden plank, each with its caption in the person's words.
+ * On the owner's own page ([onEdit]) an empty shelf asks for its first things, and a filled one has Change.
+ */
 @Composable
-private fun ShelfCard(block: ProfileBlock.Shelf) {
+private fun ShelfCard(
+    block: ProfileBlock.Shelf,
+    onEdit: (() -> Unit)?,
+) {
+    if (block.objects.isEmpty()) {
+        if (onEdit == null) return
+        Column(
+            modifier = Modifier.sourcesCard().padding(16.dp).testTag("profileSources.shelf.empty"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            block.title?.let { SourcesOverline(it) }
+            Text("Put up to five things on your shelf, each a picture and a few words.", style = SourcesType.body)
+            GhostButton(
+                title = "Add to your shelf",
+                onClick = onEdit,
+                modifier = Modifier.fillMaxWidth().testTag("profileSources.shelf.addFirst"),
+            )
+        }
+        return
+    }
+    val large = profileLargeText()
     Column(
-        modifier = Modifier.sourcesCard().padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 14.dp),
+        modifier = Modifier.sourcesCard().padding(start = 12.dp, end = 12.dp, top = if (onEdit != null) 4.dp else 16.dp, bottom = 14.dp),
     ) {
-        block.title?.let { SourcesOverline(it, modifier = Modifier.padding(horizontal = 8.dp)) }
+        if (block.title != null || onEdit != null) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                block.title?.let { SourcesOverline(it, modifier = Modifier.weight(1f)) } ?: Spacer(Modifier.weight(1f))
+                if (onEdit != null) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(role = Role.Button, onClickLabel = null, onClick = onEdit)
+                                .semantics { contentDescription = "Change your shelf" }
+                                .padding(horizontal = 8.dp)
+                                .testTag("profileSources.shelf.change"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Change", style = SourcesType.link)
+                    }
+                }
+            }
+        }
+        if (large) {
+            // Five captions side by side break mid-word at the largest sizes: one object a row instead.
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                block.objects.forEach { obj ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(PantopusColors.appSurfaceSunken),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            obj.pictureUrl?.let { url ->
+                                SubcomposeAsyncImage(
+                                    model = url,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                        Text(
+                            text = obj.caption,
+                            style = SourcesType.caption.copy(color = PantopusColors.appTextStrong),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+            return@Column
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
