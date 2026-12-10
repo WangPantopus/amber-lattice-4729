@@ -6,6 +6,9 @@ that needs a shape changed asks the lead session; it doesn't change another sess
 
 The four screens are drawn in [Pantopus business map](https://claude.ai/artifact/GY2MH33SydupXjLd6ZN8kg) (private; the
 founder approved them on December 9).
+Their sources are in [screens/](screens/): `web-full-map`, `phone-listing`, `phone-on-pantopus` and
+`phone-zoomed-out` (`.dc.html`: read them as HTML for the exact layout, sizes, colours and words; they don't run outside
+the design page). The businesses in them are made up.
 
 ## 1. The look: the Pulse map, for businesses
 
