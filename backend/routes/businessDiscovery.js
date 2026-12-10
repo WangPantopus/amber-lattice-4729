@@ -23,7 +23,7 @@ const businessGroups = require('../services/businessCatalog/groups');
 const logger = require('../utils/logger');
 const verificationAge = require('../utils/verificationAge');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
-const { VERIFICATION_MULTIPLIERS } = require('../utils/businessConstants');
+const { VERIFICATION_MULTIPLIERS, PANTOPUS_VERIFIED_STATUSES } = require('../utils/businessConstants');
 const { checkBusinessPermission, getActiveMembership } = require('../utils/businessPermissions');
 const { getSeatForUser } = require('../utils/seatPermissions');
 const { resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
@@ -431,18 +431,19 @@ router.get('/map', readCallerForListings, async (req, res) => {
       return res.status(500).json({ error: 'Map query failed' });
     }
 
-    // Batch-fetch verified address status for returned businesses
+    // Which of the returned businesses Pantopus verified (a reviewed document or a registry check). An address
+    // that was accepted says nothing about the business, and self_attested is the owner's own word.
     const businessIds = (rows || []).map(r => r.business_user_id);
     let verifiedSet = new Set();
     if (businessIds.length > 0) {
       const { data: verifiedRows } = await supabaseAdmin
-        .from('BusinessLocation')
-        .select('business_user_id')
-        .in('business_user_id', businessIds)
-        .eq('is_primary', true)
-        .eq('decision_status', 'ok');
+        .from('BusinessProfile')
+        .select('business_user_id, verification_status')
+        .in('business_user_id', businessIds);
       if (verifiedRows) {
-        verifiedSet = new Set(verifiedRows.map(r => r.business_user_id));
+        verifiedSet = new Set(verifiedRows
+          .filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status))
+          .map(r => r.business_user_id));
       }
     }
 
@@ -689,7 +690,7 @@ router.get('/search', verifyToken, async (req, res) => {
     }
     const verifiedOnly = req.query.verified_only === 'true';
     if (verifiedOnly) {
-      results = results.filter(r => ['document_verified', 'government_verified'].includes(r.verification_status));
+      results = results.filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status));
     }
     if (foundingOnly) {
       results = results.filter(r => r.founding_badge === true);
@@ -697,16 +698,9 @@ router.get('/search', verifyToken, async (req, res) => {
     if (mapGroups) {
       results = results.filter(r => mapGroups.includes(businessGroups.groupOf(r.categories) || 'other'));
     }
-    // The map's Verified chip: the same tick its markers carry (a verified primary address).
-    if (listingsOn && req.query.verified === 'true' && results.length) {
-      const { data: verifiedRows } = await supabaseAdmin
-        .from('BusinessLocation')
-        .select('business_user_id')
-        .in('business_user_id', results.map(r => r.business_user_id))
-        .eq('is_primary', true)
-        .eq('decision_status', 'ok');
-      const verifiedIds = new Set((verifiedRows || []).map(r => r.business_user_id));
-      results = results.filter(r => verifiedIds.has(r.business_user_id));
+    // The map's Verified chip: the same tick its markers carry (Pantopus verified the business).
+    if (listingsOn && req.query.verified === 'true') {
+      results = results.filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status));
     }
 
     // Filter out pop-up businesses outside their active window
