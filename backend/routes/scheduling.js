@@ -35,6 +35,7 @@ const { NOT_AN_UNPAID_COUNTER_ROW } = require('../services/businessMoney/invoice
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
+const { loadChatPeople } = require('../services/chatPeople');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
 const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
@@ -744,7 +745,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode' : 'id, name, location_mode')
     .eq('id', booking.event_type_id).maybeSingle()).data;
   const type = readType();
-  const [{ data: attendees }, et, money, canChange, cancelling, canBill, [shown], described, waiting, others] = await Promise.all([
+  const [{ data: attendees }, et, money, canChange, cancelling, canBill, [shown], described, waiting, candidates] = await Promise.all([
     supabaseAdmin.from('BookingAttendee').select('*').eq('booking_id', booking.id),
     type,
     business ? moneyShown([booking], 'business') : null,
@@ -754,11 +755,15 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     seen,
     business ? seen.then((rows) => describeBookings(rows, { viewer: 'business' })) : null,
     business ? waitingToBePaid([booking]) : null,
-    business ? type.then((eventType) => bookingService.canReassign(booking, eventType)) : null,
+    // Who else could take it, for someone who can give it to them.
+    business ? Promise.all([type, changing]).then(([eventType, canGive]) => (canGive ? bookingService.reassignCandidates(booking, eventType) : [])) : null,
   ]);
   const owed = money?.get(booking.id) || null;
-  const payLink = canBill ? await payLinkFor(booking, owed, et?.name) : null;
-  const actions = business ? bookingActions(booking, { canChange, waiting: waiting.has(booking.id), others }) : null;
+  const [payLink, team] = await Promise.all([
+    canBill ? payLinkFor(booking, owed, et?.name) : null,
+    business && canChange ? teamPeople(booking, candidates) : null,
+  ]);
+  const actions = business ? bookingActions(booking, { canChange, waiting: waiting.has(booking.id), others: candidates.length > 0 }) : null;
   res.json({
     booking: shown, attendees: attendees || [], eventType: et ? { ...et, name: serviceNameOf(booking, et) } : null,
     ...(business ? {
@@ -770,9 +775,22 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
       pay_link: payLink,
       // What cancelling gives back is said only where cancelling or turning it down is offered: not for a visit that has started.
       cancel_text: actions.cancel || actions.decline ? cancelling : null,
+      ...(team || {}),
     } : {}),
   });
 }));
+
+/**
+ * For someone who runs a business's bookings: who one is with now (`assigned_member`, null when that is nobody on the
+ * team) and who it can be given to (`reassign_candidates`, the reassign route's own list), each as { id, name,
+ * avatar_url } by the names the business sees in its chats. Never the members list itself, which is team.view's.
+ */
+async function teamPeople(booking, candidates) {
+  const host = booking.host_user_id && booking.host_user_id !== booking.owner_id ? booking.host_user_id : null;
+  const people = await loadChatPeople([host, ...candidates]);
+  const shown = (id) => ({ id, name: people.get(String(id))?.displayName || null, avatar_url: people.get(String(id))?.avatarUrl || null });
+  return { assigned_member: host ? shown(host) : null, reassign_candidates: candidates.map(shown) };
+}
 
 /**
  * What this person can do with a business's booking now: a button each, or none. One still `waiting` to be paid for needs
