@@ -210,4 +210,8 @@ data class ManageBookingData(
     val billText: String? = null,
     /** It waits to be paid for, and this is what's paid now. */
     val payNowText: String? = null,
+    /** A quote's visit that was dropped: what the job's card says, and its Cancel job while it's there. */
+    val quoteJob: ManageQuoteJob? = null,
+    /** Read only: its link's time is up, and it's only there to read (Wave C follow-up 6). */
+    val closed: Boolean = false,
 )

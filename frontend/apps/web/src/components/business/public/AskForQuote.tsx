@@ -81,6 +81,19 @@ function bookPath(item: ServiceItem): string | null {
   return ownPath(item.book_url);
 }
 
+/**
+ * The page's main Book: the business's booking page, from the first service that books online here (as Android's dock
+ * does). Null when none does: the main button is then Ask for a quote.
+ */
+export function businessBookPath(items: ServiceItem[] | null | undefined): string | null {
+  for (const item of items || []) {
+    const path = bookPath(item);
+    const page = path?.match(/^\/book\/[^/?#]+/)?.[0];
+    if (page) return page;
+  }
+  return null;
+}
+
 /** A service's one button: Book where it can be booked online, otherwise Ask for a quote, as the server says. */
 export function ServiceAction({ item, businessId, signedIn, canAskQuote, confirm }: {
   item: ServiceItem;

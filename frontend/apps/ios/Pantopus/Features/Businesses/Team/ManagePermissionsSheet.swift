@@ -33,6 +33,9 @@ enum BusinessPermissionCatalog {
         BusinessPermissionOption(key: "plans.post", label: "Post plans", group: plansGroup),
         BusinessPermissionOption(key: "plans.manage", label: "Run plans", group: plansGroup),
         BusinessPermissionOption(key: "reviews.respond", label: "Respond to reviews", group: "Customers"),
+        BusinessPermissionOption(key: "inbox.reply", label: "Answer messages", group: "Customers"),
+        BusinessPermissionOption(key: "quotes.manage", label: "Send quotes", group: "Customers"),
+        BusinessPermissionOption(key: bookingsKey, label: "Manage bookings", group: "Customers"),
         BusinessPermissionOption(key: "team.invite", label: "Invite teammates", group: "Team"),
         BusinessPermissionOption(key: "team.manage", label: "Manage team", group: "Team"),
         BusinessPermissionOption(key: "finance.manage", label: "Manage finances", group: "Money"),
@@ -50,6 +53,15 @@ enum BusinessPermissionCatalog {
     /// The groups to draw: Plans only while Plans with businesses is on.
     static func visibleGroups(plansBusiness: Bool) -> [String] {
         plansBusiness ? groupOrder : groupOrder.filter { $0 != plansGroup }
+    }
+
+    /// Changing the business's bookings (business Wave C). Shown only while online booking (`public_scheduling`) is in
+    /// this build.
+    static let bookingsKey = "bookings.manage"
+
+    /// A group's rows to draw: Manage bookings only while online booking is on.
+    static func visibleOptions(in group: String, publicScheduling: Bool) -> [BusinessPermissionOption] {
+        options.filter { $0.group == group && (publicScheduling || $0.key != bookingsKey) }
     }
 }
 
@@ -142,7 +154,10 @@ public struct ManagePermissionsSheet: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
 
                 ForEach(BusinessPermissionCatalog.visibleGroups(plansBusiness: PlansFlags.shared.business), id: \.self) { group in
-                    let options = BusinessPermissionCatalog.options.filter { $0.group == group }
+                    let options = BusinessPermissionCatalog.visibleOptions(
+                        in: group,
+                        publicScheduling: LaunchFeatures.publicScheduling
+                    )
                     if !options.isEmpty {
                         VStack(alignment: .leading, spacing: Spacing.s2) {
                             Text(group.uppercased())

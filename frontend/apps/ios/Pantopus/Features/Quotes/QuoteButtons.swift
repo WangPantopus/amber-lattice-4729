@@ -5,15 +5,19 @@
 //  The buttons of a quote, on its card in the chat and on the full quote
 //  (business Wave C): one main button at most, then the quiet ones. Each shows
 //  only when the server allows it (`actions`). Accepting without a deposit,
-//  declining, withdrawing and "Mark as done" ask first; with a deposit, the
-//  payment sheet is what asks.
+//  declining, withdrawing, cancelling a job and "Mark as done" ask first; with
+//  a deposit, the payment sheet is what asks. A job that wasn't called off
+//  because its refund didn't go through says so under them.
 //
 
 import SwiftUI
+import UIKit
 
 struct QuoteButtons: View {
     let card: BusinessQuoteCardDTO
     let isBusy: Bool
+    /// Calling the job off stopped at its refund: the server's sentence, under the buttons.
+    var problem: QuoteRefundProblem?
     let onAction: @MainActor (BusinessQuoteAction) -> Void
 
     @State private var asking: Question?
@@ -25,6 +29,7 @@ struct QuoteButtons: View {
         case accept
         case withdraw
         case done
+        case cancelJob
     }
 
     private enum Main: Hashable {
@@ -37,6 +42,7 @@ struct QuoteButtons: View {
         VStack(spacing: Spacing.s1) {
             if let main { mainButton(main) }
             if !quiet.isEmpty { quietButtons }
+            if let problem { refundNote(problem) }
         }
         .confirmationDialog(
             asking.map(title) ?? "",
@@ -57,7 +63,14 @@ struct QuoteButtons: View {
                 Button("Mark as done") { onAction(.done) }
                     .accessibilityIdentifier("chatQuoteCard.confirm.yes")
                 Button("Not yet", role: .cancel) {}
+            case .cancelJob:
+                Button(cancelJobLabel, role: .destructive) { onAction(.cancelJob) }
+                    .accessibilityIdentifier("chatQuoteCard.confirm.yes")
+                Button("Keep it", role: .cancel) {}
             }
+        } message: { question in
+            // What calling the job off gives back, in the server's words.
+            if let text = message(question) { Text(text) }
         }
         .alert("Decline this quote?", isPresented: $isDeclining) {
             TextField("Tell them why (optional)", text: $reason)
@@ -68,10 +81,10 @@ struct QuoteButtons: View {
     }
 
     /// Whether there is anything to draw.
-    static func hasAny(_ card: BusinessQuoteCardDTO) -> Bool {
+    static func hasAny(_ card: BusinessQuoteCardDTO, problem: QuoteRefundProblem? = nil) -> Bool {
         let can = card.actions
         return can.accept || can.decline || can.revise || can.withdraw || can.bill || can.done || can.addToCalendar
-            || card.replacedByMessageId != nil
+            || can.bookVisit || can.cancelJob || card.replacedByMessageId != nil || problem != nil
     }
 
     // MARK: - The main button
@@ -142,6 +155,12 @@ struct QuoteButtons: View {
 
     private var quiet: [Quiet] {
         var buttons: [Quiet] = []
+        if card.actions.bookVisit {
+            buttons.append(Quiet(id: "bookVisit", label: "Book a visit") { onAction(.bookVisit) })
+        }
+        if card.actions.cancelJob {
+            buttons.append(Quiet(id: "cancelJob", label: cancelJobLabel) { asking = .cancelJob })
+        }
         if card.actions.addToCalendar {
             buttons.append(Quiet(id: "calendar", label: "Add to calendar") { onAction(.calendar) })
         }
@@ -194,6 +213,23 @@ struct QuoteButtons: View {
         card.withdrawText ?? "Withdraw"
     }
 
+    /// The customer's: "Cancel job & get refund" while a deposit is held.
+    private var cancelJobLabel: String {
+        card.cancelJobText ?? "Cancel job"
+    }
+
+    // MARK: - A refund that didn't go through
+
+    private func refundNote(_ problem: QuoteRefundProblem) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            QuoteRefundNote(problem: problem)
+            if let retry = problem.retry {
+                quietButton(Quiet(id: "retry", label: "Try again") { onAction(retry) })
+            }
+        }
+        .padding(.top, Spacing.s1)
+    }
+
     // MARK: - What is asked
 
     private func title(_ question: Question) -> String {
@@ -202,6 +238,53 @@ struct QuoteButtons: View {
         // An accepted job is called off ("Cancel the job"); a quote still out is taken back.
         case .withdraw: card.state == "sent" ? "Withdraw this quote?" : "\(withdrawLabel)?"
         case .done: "Mark this job as done?"
+        case .cancelJob: "\(cancelJobLabel)?"
         }
+    }
+
+    /// Under the question: what calling the job off gives back ("Priya gets $96.00 back."), when the server says.
+    private func message(_ question: Question) -> String? {
+        switch question {
+        case .withdraw: card.state == "accepted" ? card.cancelText : nil
+        case .cancelJob: card.cancelText
+        case .accept, .done: nil
+        }
+    }
+}
+
+/// The server's sentence about a refund that didn't go through. Its "Contact Pantopus support" opens the email the
+/// server gives (`support_url`); with no mail app, the address is shown to copy.
+struct QuoteRefundNote: View {
+    let problem: QuoteRefundProblem
+
+    @State private var showsEmailFallback = false
+
+    var body: some View {
+        Text(linked)
+            .scaledFont(12.5)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.openURL, OpenURLAction { url in
+                guard url.scheme?.lowercased() == "mailto" else { return .systemAction }
+                Task { if await !UIApplication.shared.open(url) { showsEmailFallback = true } }
+                return .handled
+            })
+            .emailFallbackAlert(address: "support@pantopus.com", isPresented: $showsEmailFallback)
+            .accessibilityIdentifier("chatQuoteCard.refundNote")
+    }
+
+    /// The sentence as it came, its "Contact Pantopus support" (or "… Pantopus support") a link.
+    private var linked: AttributedString {
+        var words = AttributedString(problem.message)
+        guard let url = problem.supportUrl,
+              let range = words.range(of: "Contact Pantopus support", options: .caseInsensitive)
+              ?? words.range(of: "Pantopus support", options: .caseInsensitive)
+        else { return words }
+        words[range].link = url
+        words[range].foregroundColor = Theme.Color.business
+        words[range].inlinePresentationIntent = .stronglyEmphasized
+        return words
     }
 }

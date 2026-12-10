@@ -6,6 +6,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
+import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
 import { XCircle } from "lucide-react";
 import {
   PausedView,
@@ -34,6 +35,8 @@ export interface StateRouterProps {
   reopenAt?: string | null;
   /** "Book again" target for the cancelled state. */
   bookAgainHref?: string | null;
+  /** Where "Pantopus support" in the cancelled state's message goes (the server's support_url). */
+  supportUrl?: string | null;
   /** State-specific affordance (e.g. a code input for secret links). */
   children?: ReactNode;
 }
@@ -43,6 +46,7 @@ export default function StateRouter({
   pillar,
   message,
   reopenAt,
+  supportUrl,
   bookAgainHref,
   children,
 }: StateRouterProps) {
@@ -82,7 +86,7 @@ export default function StateRouter({
           icon={XCircle}
           pillar={pillar}
           title="This booking was cancelled"
-          body={message || "This time is no longer reserved."}
+          body={message ? <SupportLinkedText text={message} url={supportUrl} /> : "This time is no longer reserved."}
         >
           {bookAgainHref ? (
             <Link

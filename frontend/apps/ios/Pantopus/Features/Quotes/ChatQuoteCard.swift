@@ -47,8 +47,8 @@ struct ChatQuoteCardView: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the whole quote")
             .accessibilityIdentifier("chatQuoteCard.open")
-            if QuoteButtons.hasAny(card) {
-                QuoteButtons(card: card, isBusy: row.isBusy, onAction: onAction)
+            if QuoteButtons.hasAny(card, problem: row.problem) {
+                QuoteButtons(card: card, isBusy: row.isBusy, problem: row.problem, onAction: onAction)
             }
         }
         .padding(Spacing.s3)
@@ -121,6 +121,13 @@ struct QuoteSummary: View {
                 Text(detail)
                     .scaledFont(12.5)
                     .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            // The job is still on, its visit unscheduled: until when a new one can be booked.
+            if !isQuiet, let visit = card.visitText {
+                Text(visit)
+                    .scaledFont(12.5, weight: .medium)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityIdentifier("chatQuoteCard.visit")
             }
         }
         .multilineTextAlignment(.leading)

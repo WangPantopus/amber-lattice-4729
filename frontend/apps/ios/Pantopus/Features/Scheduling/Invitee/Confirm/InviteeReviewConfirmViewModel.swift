@@ -39,6 +39,8 @@ final class InviteeReviewConfirmViewModel {
     var state: State = .loading
     /// Made and waiting to be paid for (`InviteeReviewConfirmViewModel+Pay.swift`).
     var unpaidToken: String?
+    /// Its payment is still going through (`PAYMENT_IN_PROGRESS`): the button is Check again.
+    var settles = false
     private(set) var eventType: PublicEventTypeView?
     private(set) var page: PublicPageView?
     private(set) var draft = InviteeBookingDraft()
@@ -168,6 +170,7 @@ final class InviteeReviewConfirmViewModel {
     }
 
     var ctaLabel: String {
+        if settles { return "Check again" }
         if asksAgain { return "Try again" }
         guard showsPaidSurfaces else { return asksApproval ? "Send request" : "Confirm booking" }
         return unpaidToken == nil ? "Pay \(dueNowLabel) & book" : "Pay \(dueNowLabel)"
@@ -249,6 +252,11 @@ final class InviteeReviewConfirmViewModel {
         asksAgain = false
         slotTakenActive = false
         guard !cannotBePaidHere else { return sayItCannotBePaidHere() }
+        // Its payment is still going through: the booking's own page asks the server again; nothing is paid twice.
+        if settles, let unpaidToken {
+            settles = false
+            return finish(manageToken: unpaidToken)
+        }
         // Already made, and only waiting to be paid for.
         if let unpaidToken { return await pay(manageToken: unpaidToken) }
         state = .confirming

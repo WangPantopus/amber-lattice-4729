@@ -516,7 +516,7 @@ extension BusinessProfileViewModel {
             reviewSummary: buildReviewSummary(business: business, reviewsResponse: reviewsResponse),
             reviews: (reviewsResponse?.reviews ?? []).map(buildReview),
             reviewsRead: reviewsRead,
-            dock: buildDock(status: status, phoneNumber: phoneNumber, asksQuote: mayAsk),
+            dock: buildDock(status: status, phoneNumber: phoneNumber, asksQuote: mayAsk, books: isCustomer ? publicResponse?.catalog : nil),
             savedPlace: pendingSavePlace,
             isNewlyClaimed: isNewlyClaimed,
             phoneNumber: phoneNumber,
@@ -936,13 +936,20 @@ extension BusinessProfileViewModel {
 
     // MARK: Dock
 
-    private func buildDock(status: BusinessOpenState?, phoneNumber: String?, asksQuote: Bool) -> BusinessActionDock {
+    private func buildDock(
+        status: BusinessOpenState?,
+        phoneNumber: String?,
+        asksQuote: Bool,
+        books catalog: [BusinessCatalogItemDTO]?
+    ) -> BusinessActionDock {
+        // The page of the first service that books online, as its own "Book" opens it.
+        let bookingPageSlug = (catalog ?? []).lazy.compactMap { BusinessServiceBooking($0)?.pageSlug }.first
         let isClosed = status?.isOpen == false
-        // "Book" needs the business's booking page, which the payload doesn't
-        // carry yet, so it isn't offered. "Call" only when there is a number.
+        // The ghost "Book" isn't offered: a business whose services book online has Book as its main button
+        // (`bookingPageSlug`). "Call" only when there is a number.
         let secondary: BusinessActionDock.Secondary? = (phoneNumber?.isEmpty ?? true) ? nil : .call
         let note = isClosed ? "Closed now — messages answered when they reopen" : nil
-        return BusinessActionDock(secondary: secondary, note: note, asksQuote: asksQuote)
+        return BusinessActionDock(secondary: secondary, note: note, asksQuote: asksQuote, bookingPageSlug: bookingPageSlug)
     }
 
     // MARK: Misc

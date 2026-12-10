@@ -10,6 +10,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -25,11 +26,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
+import app.pantopus.android.ui.components.FutureDateTimePickerDialogs
 import app.pantopus.android.ui.components.PantopusTextField
+import app.pantopus.android.ui.components.SupportLinkedText
 import app.pantopus.android.ui.components.closesKeyboardOnTapOrScroll
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteBillSheet
@@ -51,6 +56,9 @@ internal sealed interface QuoteConfirm {
     data class Decline(override val card: BusinessQuoteCardDto) : QuoteConfirm
 
     data class Withdraw(override val card: BusinessQuoteCardDto) : QuoteConfirm
+
+    /** The customer's "Cancel job", on a job whose visit was unscheduled. */
+    data class CancelJob(override val card: BusinessQuoteCardDto) : QuoteConfirm
 }
 
 /** What a chat's quotes have open over it: the quote sheet, the final bill or a question. */
@@ -95,6 +103,11 @@ internal class ChatQuotesState(
         },
         onDone = viewModel::done,
         onCalendar = { context.addQuoteToCalendar(it) },
+        onBookVisit = { card ->
+            viewModel.closeDetail()
+            viewModel.pickVisitTime(card)
+        },
+        onCancelJob = { confirm = QuoteConfirm.CancelJob(it) },
         onSeeNew = { messageId ->
             viewModel.closeDetail()
             onSeeNew(messageId)
@@ -129,12 +142,16 @@ internal fun ChatQuotesOverlay(
     val canOpenPayouts by viewModel.canOpenPayouts.collectAsStateWithLifecycle()
     val detail by viewModel.detail.collectAsStateWithLifecycle()
     val paymentSheet = rememberPaymentSheet { result -> viewModel.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
+    // A refusal that says "Contact Pantopus support" is asked in a dialog, where those words can open support's mail.
+    var supportNotice by remember { mutableStateOf<ChatQuoteEvent.Notice?>(null) }
+    QuoteAsides(state = state, supportNotice = supportNotice, onSupportClosed = { supportNotice = null })
     LaunchedEffect(businessId) { businessId?.let(viewModel::bindBusiness) }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 // Never hold up the next event for a line that is still on screen.
-                is ChatQuoteEvent.Notice -> scope.launch { snackbar.showSnackbar(event.message) }
+                is ChatQuoteEvent.Notice ->
+                    if (event.supportUrl != null) supportNotice = event else scope.launch { snackbar.showNotice(event) }
                 is ChatQuoteEvent.PresentCheckout ->
                     paymentSheet.presentWithPaymentIntent(
                         paymentIntentClientSecret = event.payment.clientSecret.orEmpty(),
@@ -214,8 +231,52 @@ internal fun ChatQuotesOverlay(
                     is QuoteConfirm.Accept -> viewModel.accept(confirm.card)
                     is QuoteConfirm.Decline -> viewModel.decline(confirm.card, reason)
                     is QuoteConfirm.Withdraw -> viewModel.withdraw(confirm.card)
+                    is QuoteConfirm.CancelJob -> viewModel.cancelJob(confirm.card)
                 }
             },
+        )
+    }
+}
+
+/** A refund still on its way offers "Try again", which sends the same request; anything else is just said. */
+private suspend fun SnackbarHostState.showNotice(event: ChatQuoteEvent.Notice) {
+    val retry = event.retry
+    if (retry == null) {
+        showSnackbar(event.message)
+        return
+    }
+    if (showSnackbar(event.message, actionLabel = "Try again", withDismissAction = true) == SnackbarResult.ActionPerformed) retry()
+}
+
+/** The support dialog for a refusal that names support, and Book a visit's day and time. */
+@Composable
+private fun QuoteAsides(
+    state: ChatQuotesState,
+    supportNotice: ChatQuoteEvent.Notice?,
+    onSupportClosed: () -> Unit,
+) {
+    supportNotice?.let { notice ->
+        AlertDialog(
+            onDismissRequest = onSupportClosed,
+            text = {
+                SupportLinkedText(
+                    text = notice.message,
+                    supportUrl = notice.supportUrl,
+                    style = TextStyle(fontSize = 15.sp),
+                    color = PantopusColors.appText,
+                )
+            },
+            confirmButton = { TextButton(onClick = onSupportClosed) { Text("OK") } },
+            modifier = Modifier.testTag("chatQuoteCard.supportNotice"),
+        )
+    }
+    // Kept by the view model, so turning the phone leaves the picker open.
+    val bookingVisit by state.viewModel.pickingVisitTime.collectAsStateWithLifecycle()
+    bookingVisit?.let { card ->
+        FutureDateTimePickerDialogs(
+            initial = null,
+            onPicked = { state.viewModel.bookVisit(card, it) },
+            onDismiss = state.viewModel::closeVisitPicker,
         )
     }
 }
@@ -239,13 +300,18 @@ private fun QuoteConfirmDialog(
                 } else {
                     Triple("Withdraw this quote?", "Withdraw", "Keep it")
                 }
+            is QuoteConfirm.CancelJob -> Triple("Cancel this job?", confirm.card.cancelJobWords(), "Keep it")
         }
+    // What calling the job off gives back, in the server's words ("Priya gets $96.00 back.").
+    val gives = confirm.card.cancelText?.takeIf { it.isNotBlank() && (confirm is QuoteConfirm.CancelJob || confirm.card.cancelsTheJob) }
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.closesKeyboardOnTapOrScroll().testTag("chatQuoteCard.confirm"),
         title = { Text(title) },
         text =
-            if (confirm is QuoteConfirm.Decline) {
+            if (gives != null && confirm !is QuoteConfirm.Decline) {
+                { Text(gives) }
+            } else if (confirm is QuoteConfirm.Decline) {
                 {
                     PantopusTextField(
                         label = "Tell them why (optional)",

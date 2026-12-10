@@ -22,7 +22,7 @@ const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
 const availabilityService = require('../services/scheduling/availabilityService');
 const { customerAddress, describeBookings, forTeam, serviceNameOf, withoutAddress } = require('../services/scheduling/bookingPlace');
-const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance } = require('../services/scheduling/bookingMoney');
+const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance, cancelOutcome } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
 const { isBookedOnline } = require('../services/scheduling/serviceBooking');
@@ -35,6 +35,7 @@ const { NOT_AN_UNPAID_COUNTER_ROW } = require('../services/businessMoney/invoice
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
+const { loadChatPeople } = require('../services/chatPeople');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
 const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
@@ -739,12 +740,18 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     });
   }
   const business = booking.owner_type === 'business' && schedulingOn();
+  // A cancelled one's refund as it stands, read only (Stripe isn't asked), so "Try again" is there after a reload too.
+  // One that can't be read now leaves it out (null) and the booking still opens.
+  const outcome = business && ['cancelled', 'declined'].includes(booking.status) ? cancelOutcome(booking).then((o) => o.answer, (err) => {
+    logger.warn('[scheduling] cancelled booking refund unread', { bookingId: booking.id, error: err.message });
+    return null;
+  }) : null;
   const changing = booking.owner_type === 'business' ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : Promise.resolve(false);
   const seen = changing.then((canChange) => forTeam([booking], req.user.id, canChange));
   const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode' : 'id, name, location_mode')
     .eq('id', booking.event_type_id).maybeSingle()).data;
   const type = readType();
-  const [{ data: attendees }, et, money, canChange, cancelling, canBill, [shown], described, waiting, others] = await Promise.all([
+  const [{ data: attendees }, et, money, canChange, cancelling, canBill, [shown], described, waiting, candidates] = await Promise.all([
     supabaseAdmin.from('BookingAttendee').select('*').eq('booking_id', booking.id),
     type,
     business ? moneyShown([booking], 'business') : null,
@@ -754,25 +761,45 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     seen,
     business ? seen.then((rows) => describeBookings(rows, { viewer: 'business' })) : null,
     business ? waitingToBePaid([booking]) : null,
-    business ? type.then((eventType) => bookingService.canReassign(booking, eventType)) : null,
+    // Who else could take it, for someone who can give it to them.
+    business ? Promise.all([type, changing]).then(([eventType, canGive]) => (canGive ? bookingService.reassignCandidates(booking, eventType) : [])) : null,
   ]);
   const owed = money?.get(booking.id) || null;
-  const payLink = canBill ? await payLinkFor(booking, owed, et?.name) : null;
-  const actions = business ? bookingActions(booking, { canChange, waiting: waiting.has(booking.id), others }) : null;
+  const [payLink, team] = await Promise.all([
+    canBill ? payLinkFor(booking, owed, et?.name) : null,
+    business && canChange ? teamPeople(booking, candidates) : null,
+  ]);
+  const actions = business ? bookingActions(booking, { canChange, waiting: waiting.has(booking.id), others: candidates.length > 0 }) : null;
   res.json({
     booking: shown, attendees: attendees || [], eventType: et ? { ...et, name: serviceNameOf(booking, et) } : null,
     ...(business ? {
       money: owed,
+      cancellation_payment: outcome ? paymentForBusiness(booking, await outcome) || null : null,
       ...described.get(booking.id),
       actions: { ...actions, collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
       // What a pending one waits for, for a reader with no buttons too: its customer's payment, or the business's yes.
       waiting_for: booking.status === 'pending' ? (waiting.has(booking.id) ? 'payment' : 'approval') : null,
+      // A quote's visit: its quote, and what Cancel offers (unschedule it, or cancel the job).
+      quote_visit: booking.policy_snapshot?.quote_id ? await require('../services/quotes/quotes').visitChoices(booking, req.user.id, { canCancel: actions.cancel }) : null,
       pay_link: payLink,
       // What cancelling gives back is said only where cancelling or turning it down is offered: not for a visit that has started.
       cancel_text: actions.cancel || actions.decline ? cancelling : null,
+      ...(team || {}),
     } : {}),
   });
 }));
+
+/**
+ * For someone who runs a business's bookings: who one is with now (`assigned_member`, null when that is nobody on the
+ * team) and who it can be given to (`reassign_candidates`, the reassign route's own list), each as { id, name,
+ * avatar_url } by the names the business sees in its chats. Never the members list itself, which is team.view's.
+ */
+async function teamPeople(booking, candidates) {
+  const host = booking.host_user_id && booking.host_user_id !== booking.owner_id ? booking.host_user_id : null;
+  const people = await loadChatPeople([host, ...candidates]);
+  const shown = (id) => ({ id, name: people.get(String(id))?.displayName || null, avatar_url: people.get(String(id))?.avatarUrl || null });
+  return { assigned_member: host ? shown(host) : null, reassign_candidates: candidates.map(shown) };
+}
 
 /**
  * What this person can do with a business's booking now: a button each, or none. One still `waiting` to be paid for needs
@@ -833,6 +860,28 @@ const manualBookingSchema = Joi.object({
 const bookedByHand = (eventType) => (eventType.owner_type === 'business' && schedulingOn()
   ? { ...eventType, pay_when: 'visit', deposit_cents: 0, requires_approval: false } : eventType);
 
+// What the form that books someone again would link now, for "Linked to [Name]'s Pantopus account · Unlink" (unlinking is
+// booking without from_booking_id). Asked as the name, email and phone change; never says why there is none.
+const rebookAccountSchema = Joi.object({
+  owner_type: Joi.string().valid('user', 'home', 'business'),
+  owner_id: Joi.string(),
+  from_booking_id: Joi.string().uuid().required(),
+  invitee_name: Joi.string().trim().max(200).allow('', null),
+  invitee_email: Joi.string().max(320).allow('', null), // as typed so far: half an address links nothing
+  invitee_phone: Joi.string().max(40).allow('', null),
+});
+router.post('/bookings/rebook-account', withOwner('edit'), validate(rebookAccountSchema), asyncHandler(async (req, res) => {
+  if (req.scheduling.ownerType !== 'business') return res.json({ account: null, text: null });
+  try {
+    res.json(await bookingService.rebookAccount(req.scheduling.ownerId, {
+      fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, phone: req.body.invitee_phone, actorId: req.user.id,
+    }));
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    throw err;
+  }
+}));
+
 router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
@@ -840,7 +889,9 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
     return res.status(403).json({ error: 'OWNER_MISMATCH' });
   }
   try {
-    const account = await bookingService.accountToRebook(et, { fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, actorId: req.user.id });
+    const account = await bookingService.accountToRebook(et, {
+      fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, phone: req.body.invitee_phone, actorId: req.user.id,
+    });
     await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
     const result = await bookingService.createBooking({
       eventType: bookedByHand(et),
@@ -882,14 +933,43 @@ async function lifecycleHandler(req, res, fn) {
   }
 }
 
+// Cancel on a quote's visit (Wave C follow-up 1): never the visit alone. `intent` 'unschedule' cancels the visit and keeps
+// the job on; 'cancel_job' is the quote's Cancel job (its deposit refunded in full). Without one: 409 QUOTE_VISIT_CHOICE,
+// with the two choices. Every other booking, and a visit whose job is over, goes on to the plain cancel below.
+router.post('/bookings/:id/cancel', validate(Joi.object({ intent: Joi.string().valid('unschedule', 'cancel_job') }).unknown(true)), asyncHandler(async (req, res, next) => {
+  const booking = await loadOwnedBooking(req, 'edit');
+  if (booking.owner_type !== 'business' || !schedulingOn() || !booking.policy_snapshot?.quote_id) return next();
+  try {
+    const done = await require('../services/quotes/quotes').cancelQuoteVisit({ booking, actorId: req.user.id, intent: req.body.intent, reason: req.body.reason });
+    if (!done) return next();
+    return res.json(done);
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message,
+      ...(err.cancel_choices ? { cancel_choices: err.cancel_choices } : {}), ...(err.support_url ? { support_url: err.support_url } : {}) });
+  }
+}));
+
 router.post('/bookings/:id/approve', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id))));
 router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason))));
+/**
+ * What came of a business's cancelled booking's payment, as the business reads it: the customer's answer (`message`) with
+ * `business_message` (backTextForBusiness, the one wording the apps draw) and, where either says "Contact Pantopus
+ * support", what that opens (`support_url`). As it was without words of its own for a person's or a home's.
+ */
+function paymentForBusiness(booking, answer) {
+  if (!answer || booking.owner_type !== 'business' || !schedulingOn()) return answer;
+  const payments = require('../services/scheduling/schedulingPaymentsService');
+  const said = payments.backTextForBusiness(booking, answer);
+  if (!said) return answer;
+  return { ...answer, business_message: said, support_url: payments.supportUrl('booking', booking.id, answer.message, said) };
+}
+
+// Asked again on a booking already cancelled, it answers how its refund stands now and tries what is still owed once
+// more (`can_retry`): the apps' "Try again". Nothing is cancelled or refunded twice.
 router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, async (b) => {
   const cancelled = await bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host');
-  // What came of its payment is worded to its customer (`message`): a business reads `business_message`.
-  const said = cancelled.owner_type === 'business' && schedulingOn()
-    ? require('../services/scheduling/schedulingPaymentsService').backTextForBusiness(cancelled, cancelled.cancellation_payment) : null;
-  return said ? { ...cancelled, cancellation_payment: { ...cancelled.cancellation_payment, business_message: said } } : cancelled;
+  return { ...cancelled, cancellation_payment: paymentForBusiness(cancelled, cancelled.cancellation_payment) };
 })));
 router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id))));
 // What is left to pay for a business's booking, as an invoice to its guest (bookingMoney.collectBalance).
@@ -1766,6 +1846,7 @@ const recurringSchema = Joi.object({
   sessions: Joi.array().items(Joi.string().isoDate()).min(1).max(52).required(),
   invitee_name: Joi.string().max(200).allow('', null),
   invitee_email: Joi.string().email().max(320).allow('', null),
+  invitee_phone: Joi.string().max(40).allow('', null), // as for one booking: with no email, it decides whether the account comes along
   invitee_timezone: Joi.string().max(64).allow('', null),
   address: Joi.string().allow('', null), // as for one booking
   from_booking_id: Joi.string().uuid().allow(null),
@@ -1774,11 +1855,16 @@ router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema),
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et || et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
   try {
-    const account = await bookingService.accountToRebook(et, { fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, actorId: req.user.id });
+    const account = await bookingService.accountToRebook(et, {
+      fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, phone: req.body.invitee_phone, actorId: req.user.id,
+    });
     await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
     const result = await bookingService.createRecurringBookings({
       eventType: bookedByHand(et), sessions: req.body.sessions,
-      invitee: { user_id: account, name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null, timezone: req.body.invitee_timezone },
+      invitee: {
+        user_id: account, name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null,
+        phone: req.body.invitee_phone, timezone: req.body.invitee_timezone,
+      },
       createdVia: 'manual', actorUserId: req.user.id, address: customerAddress(et, req.body.address, { required: false }),
     });
     res.status(201).json(result);

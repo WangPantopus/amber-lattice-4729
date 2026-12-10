@@ -85,6 +85,7 @@ export default function BusinessQuoteCard({ quoteId, embedded, version, fallback
           </span>
         )}
         {card.detail_text && <span className="mt-1.5 line-clamp-3 text-xs text-app-text-secondary">{card.detail_text}</span>}
+        {card.visit_text && <span className="mt-1.5 block text-xs font-medium text-app-text" data-testid="quote-visit-text">{card.visit_text}</span>}
       </button>
       {seeNew}
       {card.actions.review && (

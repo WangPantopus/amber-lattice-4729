@@ -4,7 +4,8 @@
  * The email a person gets when an invoice or a person's request arrives (money loop, founder December 3: "Email to a
  * person when a request arrives: yes"). One per invoice or request, sent only by the call that made it (never on a
  * retry): who it is from, what it is for, the amount, and a link that opens it on the web. Nothing goes when either
- * has blocked the other, or when the address asked for no more requests from that sender (EmailSuppression, the pay
+ * has blocked the other (but the bill of a job booked before the block: invoices.sendingRule), or when the address asked
+ * for no more requests from that sender (EmailSuppression, the pay
  * link's rule: the stop link and the mail app's one-click header). Never throws.
  */
 
@@ -42,7 +43,7 @@ function ownerTypeOf(account) {
 /**
  * Emails the payer that `invoice` arrived. `senderName` is how the card names the sender. Answers { sent, reason? }.
  */
-async function sendArrivalEmail(invoice, { senderName, whatFor, link = `${webBase()}/app/invoice/${invoice?.id}`, isQuote = false }) {
+async function sendArrivalEmail(invoice, { senderName, whatFor, link = `${webBase()}/app/invoice/${invoice?.id}`, isQuote = false, acrossBlock = false }) {
   try {
     const payerId = invoice.recipient_user_id;
     const senderId = senderOf(invoice);
@@ -54,7 +55,8 @@ async function sendArrivalEmail(invoice, { senderName, whatFor, link = `${webBas
       isBlocked(payerId, senderId),
     ]);
     if (payerError || !payer?.email) return { sent: false, reason: 'no_address' };
-    if (blocked) return { sent: false, reason: 'blocked' };
+    // A block stops it, but the bill of a job booked before the block, which its sender already allowed (acrossBlock).
+    if (blocked && !acrossBlock) return { sent: false, reason: 'blocked' };
     const { data: suppressed, error: suppressionError } = await supabaseAdmin.from('EmailSuppression').select('id')
       .eq('email_hash', hashEmail(payer.email)).eq('owner_type', ownerTypeOf(sender)).eq('owner_id', senderId).limit(1).maybeSingle();
     if (suppressionError) return { sent: false, reason: 'unchecked' };

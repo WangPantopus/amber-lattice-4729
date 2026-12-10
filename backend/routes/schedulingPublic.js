@@ -160,7 +160,8 @@ async function bookingActionState(booking, eventType, payment) {
   const now = Date.now();
   const isActive = ['pending', 'confirmed'].includes(booking.status);
   const ofBusiness = booking.owner_type === 'business' && schedulingOn();
-  const inviteeCancelAllowed = bookingService.guestMayCancel(booking, eventType);
+  // A quote's visit is part of a job agreed in a chat: its customer messages the business to change it (Wave C follow-up 1).
+  const inviteeCancelAllowed = bookingService.guestMayCancel(booking, eventType) && !(ofBusiness && booking.policy_snapshot?.quote_id);
   // A home's room or car has no times to pick from: it is cancelled and booked again.
   const inviteeReschedAllowed = eventType ? eventType.allow_invitee_reschedule !== false : false;
   const reschedDeadlineMs = startMs - (policy.reschedule_cutoff_min || 0) * 60000;
@@ -516,7 +517,12 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
 
 // ---------- token-based manage endpoints ----------
 
-async function loadByManageToken(rawToken) {
+/**
+ * The booking a manage link opens. A link works until 90 days after its booking starts (bookingService.manageLinkUntilMs),
+ * read from the booking itself, so moving a visit moves that day and opening a link never extends it. Past that the
+ * link is `closed`: null unless the caller only reads (`closedOk`), and then only for the booking's own customer.
+ */
+async function loadByManageToken(rawToken, { closedOk = false } = {}) {
   const tokenHash = hashToken(rawToken);
   const { data: tok } = await supabaseAdmin
     .from('BookingToken')
@@ -525,9 +531,20 @@ async function loadByManageToken(rawToken) {
     .eq('kind', 'manage')
     .maybeSingle();
   if (!tok || !tok.booking_id) return null;
-  if (tok.expires_at && new Date(tok.expires_at) < new Date()) return null;
   const ctx = await bookingService.getBookingContext(tok.booking_id);
-  return ctx ? { token: tok, ...ctx } : null;
+  if (!ctx) return null;
+  const closed = Date.now() >= bookingService.manageLinkUntilMs(ctx.booking);
+  if (closed && !closedOk) return null;
+  return { token: tok, ...ctx, closed };
+}
+
+/** Whether a closed link may still be read: by the customer who booked it, signed in. A check that fails says no. */
+async function mayReadClosed(booking, user) {
+  if (!user?.id) return false;
+  return bookingService.isTheirs(booking, user).catch((err) => {
+    logger.warn('[schedulingPublic] closed booking link unchecked', { bookingId: booking.id, error: err.message });
+    return false;
+  });
 }
 
 /**
@@ -552,11 +569,20 @@ async function ownMoney(booking, viewerId) {
   return money;
 }
 
-// Anyone with the link opens this; the customer's own address is only for them, signed in.
+/** A closed link's money: what was paid and given back, with no way to pay from it. */
+const readOnlyMoney = (money) => (money ? { ...money, pay_now_text: null } : money);
+
+/** A closed link's actions: it is read, never changed. */
+const readOnlyActions = ({ refund_estimate_cents: _estimate, cancel_text: _text, ...state }) => ({ ...state, can_cancel: false, can_reschedule: false });
+
+// Anyone with the link opens this; the customer's own address is only for them, signed in. Past its 90 days only that
+// customer opens it, to read (`read_only`).
 router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (req, res) => {
-  const ctx = await loadByManageToken(req.params.token);
-  if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
-  const { eventType, page } = ctx;
+  const ctx = await loadByManageToken(req.params.token, { closedOk: true });
+  if (!ctx || (ctx.closed && !(await mayReadClosed(ctx.booking, req.user)))) {
+    return res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
+  }
+  const { eventType, page, closed } = ctx;
   const booking = withoutAddress(ctx.booking, req.user?.id);
 
   // Payment summary (for the confirmed-paid receipt + refund estimate), if any.
@@ -586,13 +612,16 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       cancel_reason: booking.cancel_reason,
       policy_snapshot: booking.policy_snapshot || null,
     },
-    actions: await bookingActionState(booking, eventType, taken),
+    actions: closed ? readOnlyActions(await bookingActionState(booking, eventType, taken)) : await bookingActionState(booking, eventType, taken),
+    read_only: closed,
     cancellation_payment: (await cancelOutcome(booking)).answer,
     payment,
     ...(booking.owner_type === 'business' && schedulingOn() ? {
-      money: await ownMoney(booking, req.user?.id),
+      money: closed ? readOnlyMoney(await ownMoney(booking, req.user?.id)) : await ownMoney(booking, req.user?.id),
       where_text: await whereTextFor(booking, eventType, req.user?.id),
       business: await businessToMessage(booking, req.user?.id),
+      // A quote's visit: its job, for its customer (Cancel job & get refund once the business dropped the visit).
+      quote_job: ctx.booking.policy_snapshot?.quote_id ? await require('../services/quotes/quotes').jobForCustomer(ctx.booking, req.user?.id) : null,
     } : {}),
     // What this booking costs and gives back is its own, from when it was booked: the service's may have changed.
     eventType: eventType ? { ...await publicEventType(eventType), name: serviceNameOf(booking, eventType), price_text: undefined, refund_text: undefined } : null,
@@ -699,6 +728,11 @@ const tokenCancelSchema = Joi.object({ reason: Joi.string().max(500).allow('', n
 router.post('/booking/:token/cancel', bookingWriteLimiter, validate(tokenCancelSchema), asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
+  // A quote's visit: cancelling it alone would leave the job and its deposit as they were. Its customer asks the business.
+  if (ctx.booking.owner_type === 'business' && schedulingOn() && ctx.booking.policy_snapshot?.quote_id && ['pending', 'confirmed'].includes(ctx.booking.status)) {
+    const name = await businessNameOf(ctx.booking).catch(() => null);
+    return res.status(409).json({ error: 'QUOTE_VISIT', message: `This visit is part of your job with ${name || 'the business'}. Message them to change it.` });
+  }
   try {
     const updated = await bookingService.cancelBooking(ctx.booking.id, ctx.booking.invitee_user_id, req.body.reason, 'invitee');
     res.json({ booking: { id: updated.id, status: updated.status }, cancellation_payment: updated.cancellation_payment });

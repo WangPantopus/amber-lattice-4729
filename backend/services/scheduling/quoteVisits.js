@@ -115,14 +115,16 @@ async function holdOthers(bookingId, row, others) {
  * Books the visit an accepted quote names. Never throws, and the same quote always gives the same booking.
  * @param {object} quote  a BusinessQuote row: id, business_user_id, customer_user_id, start_at, and where it has them
  *   duration_min, catalog_item_id, title, room_id, created_by_user_id
+ * @param {{ id?: string, tellTeam?: boolean }} [options]  id: the booking's (a new visit the business books for the job
+ *   has its own; the first is visitIdOf's); tellTeam false: nobody is told that the time is taken (the one booking asks)
  * @returns {Promise<{ booked: true, booking_id: string } | { booked: false, reason: 'off'|'no_time'|'past'|'taken'|'cancelled'|'unavailable' }>}
  */
-async function bookQuoteVisit(quote) {
+async function bookQuoteVisit(quote, { id: visitId = null, tellTeam = true } = {}) {
   try {
     if (!schedulingOn()) return { booked: false, reason: 'off' };
     const startMs = Date.parse(quote.start_at || '');
     if (!Number.isFinite(startMs)) return { booked: false, reason: 'no_time' };
-    const id = visitIdOf(quote.id);
+    const id = visitId || visitIdOf(quote.id);
     const already = async () => {
       const { data, error } = await supabaseAdmin.from('Booking').select('status').eq('id', id).maybeSingle();
       if (error) throw error;
@@ -169,7 +171,7 @@ async function bookQuoteVisit(quote) {
     // What is in the way may be this same visit, booked by the other of two taps.
     const meanwhile = await already();
     if (meanwhile) return meanwhile;
-    await tellTeamItIsTaken(quote);
+    if (tellTeam) await tellTeamItIsTaken(quote);
     return { booked: false, reason: 'taken' };
   } catch (err) {
     logger.error('quoteVisits.failed', { quoteId: quote?.id, error: err.message });

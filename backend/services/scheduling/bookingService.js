@@ -89,19 +89,25 @@ async function getBookingContext(bookingId, { strict = false } = {}) {
 
 /**
  * Who may legitimately host this booking. Personal and home: the owner themselves, plus the event type's active
- * assignees. A business: anyone on its team, never the business itself (a booking's host is whose time it takes).
+ * assignees. A business: the people on its team who do the service, never a viewer and never the business itself (a
+ * booking's host is whose time it takes): those picked for its event type (a pick naming the business is its first
+ * owner), or, with nobody picked, everyone on the team but viewers. In the order they were picked, else joined.
  * @returns {Promise<Set<string>>}
  */
 async function eligibleHostIds(booking, eventType) {
   const ids = new Set();
   if (booking.owner_type === 'business') {
-    const { data: team, error } = await supabaseAdmin
-      .from('BusinessTeam')
-      .select('user_id')
-      .eq('business_user_id', booking.owner_id)
-      .eq('is_active', true);
-    if (error) throw error;
-    for (const m of team || []) ids.add(m.user_id);
+    const [team, picks] = await Promise.all([
+      supabaseAdmin.from('BusinessTeam').select('user_id, role_base').eq('business_user_id', booking.owner_id).eq('is_active', true)
+        .order('created_at', { ascending: true }),
+      eventType?.id ? supabaseAdmin.from('EventTypeAssignee').select('subject_id').eq('event_type_id', eventType.id).eq('is_active', true)
+        .order('priority', { ascending: true }).order('subject_id', { ascending: true }) : { data: [] },
+    ]);
+    if (team.error || picks.error) throw (team.error || picks.error);
+    const doers = (team.data || []).filter((m) => m.role_base !== 'viewer').map((m) => m.user_id);
+    const firstOwner = (team.data || []).find((m) => m.role_base === 'owner')?.user_id;
+    const picked = (picks.data || []).map((a) => (a.subject_id === booking.owner_id ? firstOwner : a.subject_id)).filter((id) => doers.includes(id));
+    for (const id of picked.length ? picked : doers) ids.add(id);
     return ids;
   }
   if (booking.owner_user_id) ids.add(booking.owner_user_id);
@@ -118,21 +124,22 @@ async function eligibleHostIds(booking, eventType) {
 }
 
 /**
- * True when a business's booking can be given to someone else: several people share the service, and another of them
- * still does it; or whoever it is with is no longer on the team (they left, or it is an older one hosted by the business
- * itself), and someone is.
+ * Who a business's booking can be given to: those eligibleHostIds allows, but the person it is with now. The reassign
+ * route allows exactly these, and the booking's picker shows them. Empty when that can't be read.
+ * @returns {Promise<string[]>}
  */
-async function canReassign(booking, eventType) {
+async function reassignCandidates(booking, eventType) {
   try {
-    if (eventType?.assignment_mode === 'round_robin') {
-      return (await availabilityService.businessHosts(booking.owner_id, eventType)).some((id) => id !== booking.host_user_id);
-    }
-    const team = await eligibleHostIds(booking, eventType);
-    return team.size > 0 && !team.has(booking.host_user_id);
+    return [...await eligibleHostIds(booking, eventType)].filter((id) => id !== booking.host_user_id);
   } catch (err) {
     logger.warn('[bookingService] unread who else could take a booking', { bookingId: booking.id, error: err.message });
-    return false;
+    return [];
   }
+}
+
+/** True when a business's booking can be given to someone else (reassignCandidates). */
+async function canReassign(booking, eventType) {
+  return (await reassignCandidates(booking, eventType)).length > 0;
 }
 
 /** Fair round-robin pick among eligible hosts: lowest assigned_count, then highest priority, then oldest last_assigned_at. */
@@ -288,31 +295,92 @@ async function assertMayBookFor(eventType, email, actorId) {
   }
 }
 
+/** A phone number as digits to compare: a US number written any common way as one; null when none was given. */
+function phoneKey(phone) {
+  const typed = String(phone || '').trim();
+  if (!typed) return null;
+  return require('../../utils/businessTieRule').normalizePhone(typed) || typed.replace(/\D/g, '');
+}
+
+/**
+ * Whether what the business typed is still the customer of the earlier booking it is booking again. The email must be
+ * the one that booking had. With none (a visit from a quote has none), the name must be its name, and a phone, if one is
+ * typed, its phone: two people can share a name, and the wrong one would get the other's booking and address in My
+ * bookings. A phone typed where the earlier booking had none counts as another person's.
+ */
+function sameCustomer(earlier, { email, name, phone }) {
+  if (normalizeEmail(earlier.invitee_email) !== normalizeEmail(email)) return false;
+  if (normalizeEmail(email)) return true;
+  const words = (text) => String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!words(name) || words(name) !== words(earlier.invitee_name)) return false;
+  return !phoneKey(phone) || phoneKey(phone) === phoneKey(earlier.invitee_phone);
+}
+
+/** The business's earlier booking it is booking again, or null when it isn't the business's. Throws when unread. */
+async function earlierBooking(ownerId, fromBookingId) {
+  const { data, error } = await supabaseAdmin.from('Booking').select('invitee_user_id, invitee_email, invitee_name, invitee_phone')
+    .eq('id', fromBookingId).eq('owner_type', 'business').eq('owner_id', ownerId).maybeSingle();
+  if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+  return data || null;
+}
+
+/**
+ * What the form that books someone again by hand would link now, for its "Linked to [Name]'s Pantopus account · Unlink":
+ * the account's name as the business sees it in its chats, or null (no account, another person now, a block, or not the
+ * business's booking: never said which).
+ * @returns {Promise<{ account: { name: string }|null, text: string|null }>}
+ */
+async function rebookAccount(ownerId, { fromBookingId, email, name, phone, actorId }) {
+  const none = { account: null, text: null };
+  if (!schedulingOn()) return none;
+  const earlier = await earlierBooking(ownerId, fromBookingId);
+  if (!earlier?.invitee_user_id || !sameCustomer(earlier, { email, name, phone })) return none;
+  try {
+    await assertNoBlock({ owner_type: 'business', owner_id: ownerId }, earlier.invitee_user_id, '', actorId);
+  } catch (err) {
+    if (err.code === 'UNABLE_TO_BOOK') return none;
+    throw err;
+  }
+  const person = (await require('../chatPeople').loadChatPeople([earlier.invitee_user_id])).get(String(earlier.invitee_user_id));
+  const shown = person?.displayName || String(earlier.invitee_name || '').trim();
+  return shown ? { account: { name: shown }, text: `Linked to ${shown}'s Pantopus account` } : none;
+}
+
 /**
  * Whose account a booking the business makes by hand is for: that of an earlier booking of its own which it is booking
- * again, and only while the email is the one that had. One that had no email (a visit from a quote) goes by its name:
- * with another name, or none, it is booked for somebody else. An email by itself never finds an account, which would
- * tell a business who is on Pantopus.
+ * again, while what was typed is still that customer (sameCustomer); otherwise somebody else's, with no account. An email
+ * by itself never finds an account, which would tell a business who is on Pantopus.
  * @returns {Promise<string|null>} null for someone with no account, or not known to have one
  */
-async function accountToRebook(eventType, { fromBookingId, email, name, actorId }) {
+async function accountToRebook(eventType, { fromBookingId, email, name, phone = null, actorId }) {
   if (!fromBookingId || eventType.owner_type !== 'business' || !schedulingOn()) return null;
-  const { data: earlier, error } = await supabaseAdmin.from('Booking').select('invitee_user_id, invitee_email, invitee_name')
-    .eq('id', fromBookingId).eq('owner_type', 'business').eq('owner_id', eventType.owner_id).maybeSingle();
-  if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+  const earlier = await earlierBooking(eventType.owner_id, fromBookingId);
   if (!earlier) throw new BookingError("The booking you're booking again isn't this business's.", 404, 'BOOKING_NOT_FOUND');
-  if (normalizeEmail(earlier.invitee_email) !== normalizeEmail(email)) return null;
-  const words = (text) => String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
-  if (!normalizeEmail(email) && (!words(name) || words(name) !== words(earlier.invitee_name))) return null;
+  if (!sameCustomer(earlier, { email, name, phone })) return null;
   await assertNoBlock(eventType, earlier.invitee_user_id, "You can't book this person.", actorId);
   return earlier.invitee_user_id;
 }
 
-/** A manage link's row. It expires a generous window after the booking, so a leaked one can't manage it indefinitely (covers reasonable reschedules). */
+// How long after its visit starts a booking's manage link works: long enough for receipts, a late bill and a dispute.
+const MANAGE_LINK_DAYS = 90;
+
+/** When a booking's manage links stop working: 90 days after its start, wherever it was moved. Opening one never extends it. */
+const manageLinkUntilMs = (booking) => Date.parse(booking.start_at) + MANAGE_LINK_DAYS * DAY_MS;
+
+/** A manage link's row. Its expiry is the visit's, as manageLinkUntilMs says; the check reads the booking's own start. */
 const manageTokenRow = (bookingId, hash, startMs) => ({
   booking_id: bookingId, token_hash: hash, kind: 'manage', single_use: false,
-  expires_at: new Date(Math.max(startMs, Date.now()) + 90 * DAY_MS).toISOString(),
+  expires_at: new Date(startMs + MANAGE_LINK_DAYS * DAY_MS).toISOString(),
 });
+
+/**
+ * The key a signed-in customer's manage link is made with: BOOKING_MANAGE_TOKEN_SECRET once it is set, the service key
+ * until then. A link is checked by its stored hash, never by its key, so a link made under any earlier key keeps working
+ * until its booking's 90 days are up: changing the key never breaks one.
+ */
+function manageLinkKey() {
+  return String(process.env.BOOKING_MANAGE_TOKEN_SECRET || '').trim() || process.env.SUPABASE_SERVICE_ROLE_KEY;
+}
 
 /** Is this booking the signed-in person's own: booked by their account, or by nobody's with their confirmed email. */
 async function isTheirs(booking, user) {
@@ -338,8 +406,9 @@ async function confirmedEmailOf(user) {
 
 /**
  * The manage link of someone's own booking, for opening it on any device they sign in on: a customer with an account is
- * never emailed one. Worked out from the booking, the person and the server's own key (as holidayCards.cardLinkToken is),
- * so asking again answers the same link and keeps one row; only its hash is stored.
+ * never emailed one. Worked out from the booking, the person and the server's own key (manageLinkKey, as
+ * holidayCards.cardLinkToken is), so asking again answers the same link and keeps one row; only its hash is stored. A
+ * booking past its 90 days answers one too: its customer, signed in, can still read it (never change it).
  * @param {{ id: string, email?: string, emailConfirmed?: boolean|null }} user  the signed-in person (req.user)
  * @returns {Promise<string|null>} null when there is no such booking, or it isn't theirs
  */
@@ -347,7 +416,7 @@ async function manageTokenFor(bookingId, user) {
   const { data: booking, error } = await supabaseAdmin.from('Booking').select('id, start_at, invitee_user_id, invitee_email').eq('id', bookingId).maybeSingle();
   if (error && error.code !== '22P02') throw error;
   if (!booking || !(await isTheirs(booking, user))) return null;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = manageLinkKey();
   if (!key) throw new Error('No key to make a manage link with');
   const token = crypto.createHmac('sha256', key).update(`pantopus:booking-manage:v1:${booking.id}:${user.id}`).digest('hex');
   const { error: saveError } = await supabaseAdmin.from('BookingToken')
@@ -1420,10 +1489,13 @@ module.exports = {
   declineProposedReschedule,
   markNoShow,
   canReassign,
+  reassignCandidates,
   completeBooking,
   onCompleted,
   reassignBooking,
   manageTokenFor,
+  manageLinkUntilMs,
+  isTheirs,
   confirmedEmailOf,
   bookOnce,
   alreadyBooked,
@@ -1433,6 +1505,7 @@ module.exports = {
   assertMayBook,
   assertMayBookFor,
   accountToRebook,
+  rebookAccount,
   otherTimes,
   getBookingContext,
   getEventTypeById,

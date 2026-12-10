@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.models.scheduling
 
+import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
 /**
@@ -31,6 +32,10 @@ data class SchedulingErrorEnvelope(
     val alternatives: List<SlotDto>? = null,
     /** Present on `409 SLUG_TAKEN` / check-slug responses. */
     val suggestions: List<String>? = null,
+    /** What "Contact Pantopus support" in [message] opens, where it says that. */
+    @Json(name = "support_url") val supportUrl: String? = null,
+    /** 409 `QUOTE_VISIT_CHOICE`: a quote's visit, cancelled without a choice; these are the two to pick from. */
+    @Json(name = "cancel_choices") val cancelChoices: List<CancelChoiceDto>? = null,
 )
 
 /** One field-level validation failure inside a `400 Validation failed`. */

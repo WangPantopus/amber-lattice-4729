@@ -294,8 +294,10 @@ class MyBookingsViewModel
         private fun pillFor(status: String?): BookingPillKind =
             when (status?.lowercase()) {
                 STATUS_PENDING -> BookingPillKind.Pending
-                "cancelled", "canceled", "declined" -> BookingPillKind.Cancelled
-                "completed", "no_show", "past" -> BookingPillKind.Past
+                "cancelled", "canceled" -> BookingPillKind.Cancelled
+                "declined" -> BookingPillKind.Declined
+                "no_show" -> BookingPillKind.NoShow
+                "completed", "past" -> BookingPillKind.Past
                 else -> BookingPillKind.Confirmed
             }
 

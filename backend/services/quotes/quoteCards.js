@@ -53,12 +53,49 @@ async function followVisits(rows) {
     }
     for (const visit of data) visits.set(visit.id, visit);
   }
-  for (const { quote } of booked) {
+  for (const row of booked) {
+    const { quote } = row;
     const visit = visits.get(quote.booking_id);
     if (!visit) continue;
-    if (['cancelled', 'declined'].includes(visit.status)) Object.assign(quote, { start_at: null, duration_min: null });
+    row.visit = { id: visit.id, status: visit.status };
+    if (['cancelled', 'declined'].includes(visit.status)) quote.start_at = null; // its length stays: a new visit takes it
     else quote.start_at = visit.start_at;
   }
+}
+
+/** An accepted job whose visit was unscheduled (cancelled while the job stayed on) and has no new one. */
+const unscheduled = (row) => row.quote.status === 'accepted' && ['cancelled', 'declined'].includes(row.visit?.status);
+
+/** An accepted job with a visit on the calendar now. */
+const visitBooked = (row) => ['pending', 'confirmed'].includes(row.visit?.status);
+
+// How long after its visit was unscheduled a job's held deposit comes back by itself (the founder, Dec 9).
+const DEADLINE_DAYS = 14;
+
+/** What of the job's deposit the business holds: what was paid less what came back. 0 when none. */
+function heldCents(row) {
+  if (row.deposit?.status !== 'paid') return 0;
+  return Math.max(0, Number(row.deposit.total_cents || 0) - Number(row.deposit.refunded_cents || 0));
+}
+
+/** When an unscheduled job's held deposit is refunded by itself, as an ISO time; null when no clock runs. */
+function refundDeadlineOf(row) {
+  if (!unscheduled(row) || heldCents(row) <= 0 || !row.quote.visit_dropped_at) return null;
+  return new Date(Date.parse(row.quote.visit_dropped_at) + DEADLINE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/**
+ * What calling off this job gives back, for whoever confirms it: "Priya gets $96.00 back." to the business, "You get
+ * $96.00 back." to the customer. Null when nothing of a deposit is held.
+ */
+function cancelTextFor(row, role) {
+  const left = heldCents(row);
+  if (left <= 0) return null;
+  if (role === 'customer') return `You get ${money(left)} back.`;
+  const people = chatPeopleFrom(row.users || [], row.profiles || []);
+  const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
+  const first = String(moneyCards.partyOf(row.quote.customer_user_id, people, accounts).name || '').trim().split(/\s+/)[0];
+  return `${first || 'The customer'} gets ${money(left)} back.`;
 }
 
 /** The business's own time zone for its quotes. */
@@ -152,6 +189,19 @@ function wordsFor(row, role, state, zone) {
   return { label: 'Accepted', detail: `${money(left)} left to pay` };
 }
 
+/** What an unscheduled job's card says of its visit: the job is still on, and, with a deposit held, until when. */
+function visitTextFor(row, role, zone) {
+  const deadline = refundDeadlineOf(row);
+  if (!deadline) return role === 'customer' ? 'Your visit was unscheduled. The job is still on.' : 'Visit unscheduled. The job is still on: book a new time.';
+  const day = dayText(deadline, zone);
+  const held = money(heldCents(row));
+  if (role === 'customer') return `Your visit was unscheduled. The job is still on. If no new time is booked by ${day}, your ${held} deposit will automatically be refunded.`;
+  const people = chatPeopleFrom(row.users || [], row.profiles || []);
+  const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
+  const first = String(moneyCards.partyOf(row.quote.customer_user_id, people, accounts).name || '').trim().split(/\s+/)[0] || 'the customer';
+  return `No new time is booked yet. Pick a new visit by ${day}, or ${first}'s ${held} deposit will automatically be refunded.`;
+}
+
 /** The card for the `customer` or the `business` side. */
 function cardFromRow(row, role, now = Date.now()) {
   const { quote } = row;
@@ -168,9 +218,15 @@ function cardFromRow(row, role, now = Date.now()) {
   const open = !row.blocked;
   const accept = open && role === 'customer' && state === 'sent';
   const staff = open && role === 'business';
-  // An accepted quote can be cancelled while no payment on it stands; with a bill out, by someone who may take that back.
-  const cancel = state === 'accepted' && row.deposit?.status !== 'paid' && (!row.balance || (balanceState === 'billed' && row.can_bill));
+  // An accepted job can be called off, its deposit refunded in full first; with a bill out, by someone who may take that back.
+  // Giving a paid deposit back is finance.manage's too.
+  const cancel = state === 'accepted' && (!row.balance || (balanceState === 'billed' && row.can_bill)) && (row.deposit?.status !== 'paid' || row.can_bill);
   const withdraw = staff && row.can_quote && (state === 'sent' || cancel);
+  const off = unscheduled(row);
+  const cancelJob = role === 'customer' && state === 'accepted' && off;
+  // An accepted job with no visit on the calendar; or one paid in full while its visit was unscheduled.
+  const needsVisit = state === 'accepted' ? !visitBooked(row) : state === 'done' && ['cancelled', 'declined'].includes(row.visit?.status);
+  const bookVisit = staff && row.can_quote && needsVisit && require('../scheduling/schedulingShared').schedulingOn();
   return {
     id: quote.id,
     viewer_role: role,
@@ -196,6 +252,13 @@ function cardFromRow(row, role, now = Date.now()) {
     accept_text: !accept ? null : deposit === 0 ? 'Accept' : deposit === quote.total_cents
       ? `Accept and pay ${money(deposit)}` : `Accept and pay ${money(deposit)} deposit`,
     withdraw_text: !withdraw ? null : state === 'sent' ? 'Withdraw' : 'Cancel job',
+    // What calling the job off gives back, for the confirmation of the button that does it.
+    cancel_text: (withdraw && state === 'accepted') || cancelJob ? cancelTextFor(row, role) : null,
+    visit_text: off ? visitTextFor(row, role, zone) : null,
+    // While an unscheduled job's deposit is held: when it comes back by itself.
+    refund_deadline: refundDeadlineOf(row),
+    // The customer's button: the founder's words while there is a deposit to give back.
+    cancel_job_text: !cancelJob ? null : heldCents(row) > 0 ? 'Cancel job & get refund' : 'Cancel job',
     // The price it replaces, while there is still something to decide.
     previous_total_text: state === 'sent' && row.previous_total_cents && row.previous_total_cents !== quote.total_cents ? money(row.previous_total_cents) : null,
     deposit_state: depositStateOf(row, state),
@@ -213,6 +276,8 @@ function cardFromRow(row, role, now = Date.now()) {
       add_to_calendar: state === 'accepted' && Date.parse(quote.start_at) > now,
       // Only while the customer can really post one (can_review_job); a business's own block doesn't stop it.
       review: role === 'customer' && state === 'done' && row.can_review === true,
+      book_visit: bookVisit,
+      cancel_job: cancelJob,
     },
   };
 }
@@ -265,4 +330,5 @@ function readableLine({ businessName, totalCents, title, replaces }) {
 
 module.exports = {
   CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, cardFromRow, isCardMessage, cardsForMessages, wakeCard, readableLine,
+  cancelTextFor, unscheduled, heldCents, refundDeadlineOf, DEADLINE_DAYS,
 };

@@ -60,6 +60,8 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingLoadingSkele
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
 import app.pantopus.android.ui.screens.scheduling._shared.rememberOpenBill
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.ManageQuoteJob
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.QuoteJobBlock
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -144,6 +146,7 @@ fun RescheduleCancelPolicyScreen(
                                     onStarted = { startPaying = false },
                                 )
                             },
+                            quoteJob = { job -> QuoteJobBlock(job, viewModel.jobCancel) },
                         )
                     else -> Unit
                 }
@@ -211,6 +214,8 @@ fun ManageContent(
     onPay: (bill: String) -> Unit = {},
     /** The button that pays for a booking left unpaid. */
     finishPaying: @Composable (payNowText: String) -> Unit = {},
+    /** A dropped quote visit's job: its line, and Cancel job while it's there. */
+    quoteJob: @Composable (ManageQuoteJob) -> Unit = {},
 ) {
     // Within-policy (baseline) shows the Manage rows inline with no dock; every
     // blocked / proposed mode pins its CTAs in a fixed bottom dock (spec Dock).
@@ -231,6 +236,10 @@ fun ManageContent(
                 tzLabel = view.tzLabel,
             )
             view.facts.forEach { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.appText) }
+            if (view.closed) {
+                Text(text = "This booking is closed.", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+            }
+            view.quoteJob?.let { quoteJob(it) }
             view.payNowText?.let { finishPaying(it) }
             view.bill?.let { bill ->
                 PrimaryButton(title = listOfNotNull("Pay", view.billText).joinToString(" "), onClick = { onPay(bill) })

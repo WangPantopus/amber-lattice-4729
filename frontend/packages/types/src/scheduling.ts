@@ -446,6 +446,17 @@ export interface BookingActions {
   pay_link?: boolean;
 }
 
+export type QuoteVisitCancelIntent = "unschedule" | "cancel_job";
+
+/** One of the two things Cancel on a quote's visit can mean, in the server's words. */
+export interface QuoteVisitCancelChoice {
+  key: QuoteVisitCancelIntent;
+  label: string;
+  detail: string | null;
+  available: boolean;
+  why_not: string | null;
+}
+
 export interface BookingAttendee {
   id: string;
   booking_id: string;
@@ -456,19 +467,34 @@ export interface BookingAttendee {
   updated_at?: string;
 }
 
+/** A business's teammate on a booking, by the name the business sees in its chats. */
+export interface BookingTeamPerson {
+  id: string;
+  name: string | null;
+  avatar_url: string | null;
+}
+
 /** GET /bookings/:id response. */
 export interface OwnerBookingDetail {
   booking: Booking;
   attendees: BookingAttendee[];
   eventType: Pick<EventType, "id" | "name" | "location_mode"> | null;
+  /** A quote's visit: its job, and what Cancel on it can mean (empty while it can't be cancelled). Null otherwise. */
+  quote_visit?: { quote_id: string; room_id: string | null; cancel_choices: QuoteVisitCancelChoice[] } | null;
   /** The next three are absent from older servers. */
   money?: BookingMoney | null;
   actions?: BookingActions;
   /** For the cancel confirmation: "Priya gets $60.00 back." */
   cancel_text?: string | null;
+  /** A cancelled or declined business booking that took a payment: where that payment is now. */
+  cancellation_payment?: BookingManageView["cancellation_payment"];
   where_text?: string | null;
   /** What a payment link would ask for; null when `actions.pay_link` is false. */
   pay_link?: { booking_id?: string; amount_cents: number; label: string } | null;
+  /** For someone who can change bookings: who it is with now (null: nobody on the team). Absent for anyone else. */
+  assigned_member?: BookingTeamPerson | null;
+  /** For someone who can change bookings: who it can be given to, in order (the reassign picker). Absent for anyone else. */
+  reassign_candidates?: BookingTeamPerson[];
   participant?: never;
 }
 
@@ -716,6 +742,16 @@ export interface BookingManageView {
   where_text?: string | null;
   /** The business, for the customer who booked it, signed in, to write to. */
   business?: { id: string; name: string } | null;
+  /** A quote's visit, for its customer signed in: its job, and Cancel job & get refund once the business dropped the visit. */
+  quote_job?: {
+    quote_id: string;
+    room_id: string | null;
+    visit_text: string | null;
+    refund_deadline: string | null;
+    cancel_job: boolean;
+    cancel_job_text: string | null;
+    cancel_text: string | null;
+  } | null;
   cancellation_payment?: {
     status:
       | "pending"
@@ -727,6 +763,10 @@ export interface BookingManageView {
     amount_cents?: number;
     can_retry: boolean;
     message: string;
+    /** The same, for the business that cancelled it (a business's booking): the one wording every app draws. */
+    business_message?: string | null;
+    /** Where "Contact Pantopus support" in these sentences goes (a mailto:); null when they don't say it. */
+    support_url?: string | null;
   } | null;
   eventType: PublicEventType | null;
   page:

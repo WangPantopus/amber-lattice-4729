@@ -17,6 +17,7 @@
 import { get, post, put, del } from "../client";
 import type {
   SchedulingOwnerRef,
+  QuoteVisitCancelIntent,
   BookingPage,
   BookingPageInput,
   SlugCheckResult,
@@ -492,6 +493,20 @@ export function getBookingAvailableSlots(
   );
 }
 
+/**
+ * Booking someone again by hand: the account the booking would keep as the form stands now, for "Linked to Priya's
+ * Pantopus account · Unlink". Both null: it would keep none.
+ */
+export function rebookAccount(
+  data: { from_booking_id: string; invitee_name?: string; invitee_email?: string; invitee_phone?: string },
+  owner?: SchedulingOwnerRef,
+) {
+  return post<{ account: { name: string } | null; text: string | null }>(
+    `${ownerBase(owner)}/bookings/rebook-account`,
+    { ...ownerParams(owner), ...data },
+  );
+}
+
 export function createBooking(
   data: BookingCreateInput,
   owner?: SchedulingOwnerRef,
@@ -532,13 +547,16 @@ export function cancelBooking(
   id: string,
   reason?: string,
   owner?: SchedulingOwnerRef,
+  /** A quote's visit: unschedule it (the job stays on) or cancel the job. Ignored on any other booking. */
+  intent?: QuoteVisitCancelIntent,
 ) {
   // cancellation_payment: where what was paid to book it is now (sent back, still being sent, or in need of a look).
-  return post<{ booking: Booking & { cancellation_payment?: BookingManageView["cancellation_payment"] } }>(
+  return post<{ booking: Booking & { cancellation_payment?: BookingManageView["cancellation_payment"] }; quote_card?: unknown }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/cancel`,
     {
       ...ownerParams(owner),
       reason,
+      ...(intent ? { intent } : {}),
     },
   );
 }

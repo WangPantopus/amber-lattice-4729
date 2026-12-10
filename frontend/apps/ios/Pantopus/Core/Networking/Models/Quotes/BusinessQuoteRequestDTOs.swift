@@ -129,6 +129,34 @@ public struct BusinessQuoteWithdrawRequest: Encodable, Sendable, Hashable {
     }
 }
 
+// MARK: - The job's visit
+
+/// `POST …/quotes/:quoteId/visit` body: the time the business picked. Without a length, the server takes the quote's
+/// own, else the service's.
+public struct BusinessQuoteVisitRequest: Encodable, Sendable, Hashable {
+    public let startAt: String
+    public let durationMin: Int?
+    /// One for each try at a time: the same again after a lost answer books nothing twice.
+    public var clientRequestId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case startAt = "start_at"
+        case durationMin = "duration_min"
+        case clientRequestId = "client_request_id"
+    }
+}
+
+/// `POST …/quotes/:quoteId/visit` → `{ card, booking_id }`.
+public struct BusinessQuoteVisitResponse: Decodable, Sendable, Hashable {
+    public let card: BusinessQuoteCardDTO
+    public let bookingId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case card
+        case bookingId = "booking_id"
+    }
+}
+
 // MARK: - The final bill
 
 /// `POST …/quotes/:quoteId/bill` and `…/bill/preview` body: what the business adds to the bill the server filled in.
@@ -241,19 +269,32 @@ public struct BusinessQuoteCardResponse: Decodable, Sendable, Hashable {
     public let card: BusinessQuoteCardDTO
 }
 
-/// A refusal that also says what the quote is now: `{ error, code, card }`.
+/// A refusal that also says what the quote is now: `{ error, code, card }`; one that names Pantopus support says where
+/// that is (`support_url`).
 public struct BusinessQuoteRefusalBody: Decodable, Sendable, Hashable {
     public let code: String?
     public let card: BusinessQuoteCardDTO?
+    /// The email to support about this quote, opened by "Contact Pantopus support" in the sentence.
+    public let supportUrl: URL?
 
     private enum CodingKeys: String, CodingKey {
         case code, card
+        case supportUrl = "support_url"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         code = try? c.decodeIfPresent(String.self, forKey: .code)
         card = try? c.decodeIfPresent(BusinessQuoteCardDTO.self, forKey: .card)
+        // Only an email or a secure page.
+        let link = (try? c.decodeIfPresent(String.self, forKey: .supportUrl)).flatMap { URL(string: $0) }
+        supportUrl = ["mailto", "https"].contains(link?.scheme?.lowercased() ?? "") ? link : nil
+    }
+
+    /// Calling a job off stopped at its deposit's refund: still on its way (`refund_pending`, Try again), or one only
+    /// Pantopus support can make.
+    public var isRefundProblem: Bool {
+        supportUrl != nil || ["refund_pending", "refund_window_closed", "disputed", "refund_failed"].contains(code ?? "")
     }
 
     static func from(_ error: any Error) -> BusinessQuoteRefusalBody? {

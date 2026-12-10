@@ -50,13 +50,32 @@ final class ReassignViewModel {
         return name.map { "Reassign to \($0)" } ?? "Reassign"
     }
 
+    /// Who could take it, as the server says (`reassign_candidates` on the booking, decision 4): the person who has it
+    /// first, then the people it can be given to. A server that doesn't say gives the team's list, as before.
     func load() async {
         if phase == .error { phase = .loading }
+        let detail = try? await actions.detail(id: booking.id)
+        guard !Task.isCancelled else { return }
+        if let detail, let candidates = detail.reassignCandidates {
+            let current = detail.assignedMember.map { [Self.member($0)] } ?? []
+            team = current + candidates.map(Self.member)
+            phase = .ready
+            return
+        }
         let members = await AssignmentLoader.members(businessId: businessId, client: .shared)
         guard !Task.isCancelled else { return }
         // Whoever has it comes first.
         team = members.filter { isCurrent($0) } + members.filter { !isCurrent($0) }
         phase = members.isEmpty ? .error : .ready
+    }
+
+    /// Nobody else can take it.
+    var nobodyElse: Bool {
+        phase == .ready && !team.contains { !isCurrent($0) }
+    }
+
+    private static func member(_ person: BookingTeamPersonDTO) -> AssignmentMember {
+        AssignmentMember(id: person.id, name: person.name ?? "Team member", avatarURL: person.avatarUrl, role: nil)
     }
 
     /// Whether it has someone else now.
@@ -124,8 +143,14 @@ struct ReassignSheet: View {
                 GhostButton(title: "Try again") { await viewModel.load() }
             }
         case .ready:
-            VStack(spacing: Spacing.s2) {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
                 ForEach(viewModel.team) { person($0) }
+                if viewModel.nobodyElse {
+                    Text("Nobody else on the team does this service.")
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityIdentifier("scheduling.reassign.nobodyElse")
+                }
             }
         }
     }

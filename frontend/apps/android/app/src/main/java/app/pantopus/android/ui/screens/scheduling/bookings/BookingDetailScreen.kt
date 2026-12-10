@@ -33,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,8 +67,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.SupportLinkedText
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.businesses.money.BookingPayLink
@@ -161,6 +166,27 @@ fun BookingDetailScreen(
 
     val data = (state as? BookingDetailUiState.Loaded)?.data
     var payLink by remember { mutableStateOf<BookingPayLink?>(null) }
+    // A bill goes to the customer at once: asked first, as the web does.
+    var askCollect by rememberSaveable { mutableStateOf(false) }
+    val collect = data?.collectText
+    LaunchedEffect(collect == null) { if (collect == null) askCollect = false }
+    if (askCollect && collect != null) {
+        AlertDialog(
+            onDismissRequest = { askCollect = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        askCollect = false
+                        viewModel.collectBalance()
+                    },
+                    modifier = Modifier.testTag("bookingDetail.collect.confirm"),
+                ) { Text("Send the bill", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { askCollect = false }) { Text("Not yet") } },
+            title = { Text("$collect?") },
+            text = { data.collectAsk?.let { Text(it) } },
+        )
+    }
     LaunchedEffect(data == null, data?.participant != null) {
         if (data == null || data.participant != null) {
             rescheduleViewModel.dismiss()
@@ -187,6 +213,8 @@ fun BookingDetailScreen(
                         d.canReassign,
                         reassignOnly = false,
                         currentHostId = d.assignedUserId,
+                        offered = d.reassignTo,
+                        assigned = d.assignedOption,
                     )
                 },
                 onReassign = { d ->
@@ -198,6 +226,8 @@ fun BookingDetailScreen(
                         allowReassign = true,
                         reassignOnly = true,
                         currentHostId = d.assignedUserId,
+                        offered = d.reassignTo,
+                        assigned = d.assignedOption,
                     )
                 },
                 onCancel = { d ->
@@ -212,6 +242,7 @@ fun BookingDetailScreen(
                         alreadyCancelled =
                             d.status == BookingStatus.Cancelled ||
                                 d.status == BookingStatus.Declined,
+                        choices = d.cancelChoices,
                     )
                 },
                 onDecline = viewModel::openDecline,
@@ -234,8 +265,16 @@ fun BookingDetailScreen(
                         )
                     is BookingDetailUiState.Loaded -> {
                         val collecting by viewModel.collecting.collectAsStateWithLifecycle()
+                        val retrying by viewModel.retryingRefund.collectAsStateWithLifecycle()
                         DetailContent(s.data, rsvp, viewModel::respond, viewModel::messageCustomer) {
-                            BookingMoneyCard(s.data, collecting, viewModel::collectBalance, onPayLink = { payLink = it })
+                            BookingMoneyCard(
+                                s.data,
+                                collecting,
+                                onCollect = { askCollect = true },
+                                onPayLink = { payLink = it },
+                                retrying = retrying,
+                                onRetryRefund = viewModel::retryRefund,
+                            )
                         }
                     }
                 }
@@ -258,6 +297,8 @@ fun BookingDetailScreen(
                             data.canReassign,
                             reassignOnly = false,
                             currentHostId = data.assignedUserId,
+                            offered = data.reassignTo,
+                            assigned = data.assignedOption,
                         )
                     },
                 )
@@ -342,6 +383,8 @@ fun BookingDetailScreen(
             onToggleRestoreCredit = cancelViewModel::toggleRestoreCredit,
             onConfirm = cancelViewModel::confirm,
             onDone = cancelViewModel::done,
+            onRetryRefund = cancelViewModel::retryRefund,
+            onSelectChoice = cancelViewModel::selectChoice,
         )
     }
 }
@@ -700,11 +743,32 @@ private fun BookingMoneyCard(
     collecting: Boolean,
     onCollect: () -> Unit,
     onPayLink: (BookingPayLink) -> Unit,
+    retrying: Boolean = false,
+    onRetryRefund: () -> Unit = {},
 ) {
-    if (data.moneyText == null && data.collectText == null && data.payLink == null) return
+    if (listOfNotNull(data.moneyText, data.collectText, data.payLink, data.refund).isEmpty()) return
     DetailCard {
         CardOverline(icon = PantopusIcon.ReceiptText, text = "Payment", accent = data.pillar.accent)
         data.moneyText?.let { Text(text = it, fontSize = 14.sp, color = PantopusColors.appText) }
+        data.refund?.let { refund ->
+            if (data.moneyText != null) Spacer(Modifier.height(Spacing.s2))
+            SupportLinkedText(
+                text = refund.text,
+                supportUrl = refund.supportUrl,
+                style = TextStyle(fontSize = 14.sp),
+                color = PantopusColors.appText,
+                modifier = Modifier.testTag("bookingDetail.refund"),
+            )
+            if (refund.canRetry) {
+                Spacer(Modifier.height(Spacing.s3))
+                GhostButton(
+                    title = "Try again",
+                    onClick = onRetryRefund,
+                    isLoading = retrying,
+                    modifier = Modifier.testTag("bookingDetail.retryRefund"),
+                )
+            }
+        }
         data.collectText?.let {
             Spacer(Modifier.height(Spacing.s3))
             PrimaryButton(title = it, onClick = onCollect, isLoading = collecting, modifier = Modifier.testTag("bookingDetail.collect"))

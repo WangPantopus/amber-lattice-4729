@@ -35,27 +35,50 @@ public struct BusinessServiceBooking: Sendable, Hashable, Identifiable {
     }
 }
 
+/// Where picking a time starts on a business's page: one service's times, or the business's booking page (the dock's
+/// "Book").
+enum ServiceBookingStart: Hashable, Identifiable {
+    case service(BusinessServiceBooking)
+    case page(slug: String)
+
+    var id: String {
+        switch self {
+        case let .service(service): "service/\(service.id)"
+        case let .page(slug): "page/\(slug)"
+        }
+    }
+
+    fileprivate var route: SchedulingRoute {
+        switch self {
+        case let .service(service):
+            .inviteeSlotPicker(
+                slug: service.pageSlug,
+                eventTypeSlug: service.eventTypeSlug,
+                tz: TimeZone.current.identifier,
+                oneOffToken: nil
+            )
+        case let .page(slug):
+            .inviteeLanding(slug: slug)
+        }
+    }
+}
+
 struct ServiceBookingFlow: View {
-    let service: BusinessServiceBooking
+    let start: ServiceBookingStart
     let onClose: @MainActor () -> Void
 
     @State private var path: [SchedulingRoute] = []
 
     var body: some View {
         NavigationStack(path: $path) {
-            screen(.inviteeSlotPicker(
-                slug: service.pageSlug,
-                eventTypeSlug: service.eventTypeSlug,
-                tz: TimeZone.current.identifier,
-                oneOffToken: nil
-            ))
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel", action: onClose)
-                        .accessibilityIdentifier("serviceBooking.cancel")
+            screen(start.route)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Cancel", action: onClose)
+                            .accessibilityIdentifier("serviceBooking.cancel")
+                    }
                 }
-            }
-            .navigationDestination(for: SchedulingRoute.self) { screen($0) }
+                .navigationDestination(for: SchedulingRoute.self) { screen($0) }
         }
         .onChange(of: path) { old, new in
             // Done on the confirmed screen: the booking is made, so the whole flow closes.

@@ -18,7 +18,7 @@ import { pillarTokens, type Pillar } from "../pillarTokens";
 export interface TerminalStateProps {
   icon: LucideIcon;
   title: string;
-  body?: string;
+  body?: ReactNode;
   /** State-specific affordance rendered above the dock. */
   children?: ReactNode;
   /** Pillar accent for the Get-the-app CTA only. */

@@ -173,6 +173,7 @@ export default function CancelFlow({ token }: { token: string }) {
         state="cancelled"
         pillar={pillar}
         message={outcome?.message}
+        supportUrl={outcome?.support_url}
         bookAgainHref={
           needsAttention
             ? null

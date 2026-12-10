@@ -287,13 +287,19 @@ public struct ManageBookingResponse: Decodable, Sendable, Hashable {
     public var whereText: String?
     /// The business it is with, for the account that booked to write to.
     public var business: BookingBusinessDTO?
+    /// Its link has closed (90 days after the visit): read only, for the customer who booked it.
+    public var readOnly: Bool?
     /// Once it's cancelled: what comes back.
     public var cancellation: BookingCancellationDTO?
+    /// A quote's visit, for the customer who booked it (decision 1): the job behind it.
+    public var quoteJob: ManageQuoteJobDTO?
 
     private enum CodingKeys: String, CodingKey {
         case booking, actions, payment, eventType, page, money, business
+        case readOnly = "read_only"
         case whereText = "where_text"
         case cancellation = "cancellation_payment"
+        case quoteJob = "quote_job"
     }
 
     /// The host says yes to each of these, as it stood when it was booked.
@@ -365,5 +371,51 @@ public struct WaitlistJoinResponse: Decodable, Sendable, Hashable {
     public struct WaitlistJoinEntry: Decodable, Sendable, Hashable {
         public let id: String
         public let status: String?
+    }
+}
+
+/// `quote_job` on a quote's visit (decision 1): what the job's card says of the visit, and the customer's Cancel job.
+public struct ManageQuoteJobDTO: Decodable, Sendable, Hashable {
+    public let quoteId: String
+    public let roomId: String?
+    public let visitText: String?
+    public let refundDeadline: String?
+    public let cancelJob: Bool
+    /// "Cancel job & get refund" with a deposit held, "Cancel job" without.
+    public let cancelJobText: String?
+    /// "You get $96.00 back.", for the confirmation.
+    public let cancelText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case quoteId = "quote_id"
+        case roomId = "room_id"
+        case visitText = "visit_text"
+        case refundDeadline = "refund_deadline"
+        case cancelJob = "cancel_job"
+        case cancelJobText = "cancel_job_text"
+        case cancelText = "cancel_text"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        quoteId = try c.decode(String.self, forKey: .quoteId)
+        roomId = c.lenient(String.self, forKey: .roomId)
+        visitText = c.lenient(String.self, forKey: .visitText)
+        refundDeadline = c.lenient(String.self, forKey: .refundDeadline)
+        cancelJob = c.lenient(Bool.self, forKey: .cancelJob) ?? false
+        cancelJobText = c.lenient(String.self, forKey: .cancelJobText)
+        cancelText = c.lenient(String.self, forKey: .cancelText)
+    }
+}
+
+/// A refusal from `/api/quotes/*`: `{ error: sentence, code, support_url? }`.
+public struct QuoteRouteRefusal: Decodable, Sendable {
+    public let error: String?
+    public let code: String?
+    public let supportUrl: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case error, code
+        case supportUrl = "support_url"
     }
 }

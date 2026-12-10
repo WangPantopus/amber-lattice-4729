@@ -5,7 +5,9 @@ package app.pantopus.android.ui.screens.scheduling.bookings
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.scheduling.CancelChoiceDto
 import app.pantopus.android.data.api.models.scheduling.CancellationPaymentDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
@@ -50,7 +52,23 @@ data class CancelSheetUiState(
     val refundOutcomeIssued: Boolean = false,
     /** Said in place of the usual line once it's cancelled: the money isn't back yet, or wasn't taken. */
     val moneyNote: String? = null,
+    /** The refund is still on its way: "Try again" under [moneyNote] asks again (decision 10, Dec 8). */
+    val canRetryRefund: Boolean = false,
+    /** What "Contact Pantopus support" in [moneyNote] opens. */
+    val supportUrl: String? = null,
+    /**
+     * A quote's visit is never cancelled alone (decision 1, Dec 8): Cancel offers the server's two choices, and the one
+     * picked goes back as the cancel's `intent`.
+     */
+    val choices: List<CancelChoiceDto> = emptyList(),
+    val selectedChoice: String? = null,
+    /** What "Contact Pantopus support" in [errorMessage] opens. */
+    val errorSupportUrl: String? = null,
 ) {
+    /** The choice that was picked, once it went through. */
+    val chosen: CancelChoiceDto?
+        get() = choices.firstOrNull { it.key == selectedChoice }
+
     /** Per-preset policy explainer under the refund money rows (frames 2–4). Mirrors iOS. */
     val refundPolicyCopy: String
         get() =
@@ -104,6 +122,7 @@ class CancelRefundViewModel
             creditRedeemed: Boolean = false,
             alreadyCancelled: Boolean = false,
             refundIssued: Boolean = false,
+            choices: List<CancelChoiceDto> = emptyList(),
         ) {
             this.owner = owner
             val paid = hasPayment && flags.paidSchedulingEnabled
@@ -120,7 +139,14 @@ class CancelRefundViewModel
                     creditRedeemed = credit,
                     alreadyCancelled = alreadyCancelled,
                     refundOutcomeIssued = paid && refundIssued,
+                    choices = choices,
                 )
+        }
+
+        /** Picks one of a quote's visit's choices; one the server drew off can't be picked. */
+        fun selectChoice(key: String) {
+            if (_state.value?.choices?.firstOrNull { it.key == key }?.available == false) return
+            _state.update { it?.copy(selectedChoice = key, errorMessage = null, errorSupportUrl = null) }
         }
 
         /**
@@ -165,10 +191,11 @@ class CancelRefundViewModel
 
         fun confirm() {
             val current = _state.value ?: return
-            _state.update { it?.copy(submitting = true, errorMessage = null) }
+            if (current.choices.isNotEmpty() && current.chosen == null) return
+            _state.update { it?.copy(submitting = true, errorMessage = null, errorSupportUrl = null) }
             val reason = composeReason(current)
             viewModelScope.launch {
-                when (val r = repo.cancelBooking(owner, bookingId, reason)) {
+                when (val r = repo.cancelBooking(owner, bookingId, reason, current.selectedChoice)) {
                     is NetworkResult.Success -> {
                         // Only the server knows what became of the money: a refund can still be on its way.
                         val money = r.data.booking.cancellationPayment
@@ -182,15 +209,37 @@ class CancelRefundViewModel
                                 submitting = false,
                                 succeeded = true,
                                 errorMessage = null,
-                                refundOutcomeIssued = it.showRefund && (money == null || money.wentBack()),
-                                moneyNote = money?.saidToWhoCancelled(),
-                            )
+                            )?.withMoney(money)
                         }
                     }
                     is NetworkResult.Failure -> applyError(r.error)
                 }
             }
         }
+
+        /** "Try again" under a refund still on its way: cancelling what is cancelled only tries its refund again. */
+        fun retryRefund() {
+            val current = _state.value ?: return
+            if (current.submitting) return
+            _state.update { it?.copy(submitting = true, errorMessage = null) }
+            viewModelScope.launch {
+                // On a quote's visit, with the choice that was picked (contract section 6).
+                when (val r = repo.cancelBooking(owner, bookingId, null, current.selectedChoice)) {
+                    is NetworkResult.Success ->
+                        _state.update { it?.copy(submitting = false)?.withMoney(r.data.booking.cancellationPayment) }
+                    is NetworkResult.Failure -> _state.update { it?.copy(submitting = false, errorMessage = RETRY_FAILED) }
+                }
+            }
+        }
+
+        /** What came of the money: the business's own sentence from the server where it gives one. */
+        private fun CancelSheetUiState.withMoney(money: CancellationPaymentDto?): CancelSheetUiState =
+            copy(
+                refundOutcomeIssued = showRefund && (money == null || money.wentBack()),
+                moneyNote = money?.businessMessage?.takeIf { it.isNotBlank() } ?: money?.saidToWhoCancelled(),
+                canRetryRefund = money?.canRetry == true,
+                supportUrl = money?.supportUrl?.takeIf { it.isNotBlank() },
+            )
 
         private fun CancellationPaymentDto.wentBack(): Boolean = status == MONEY_DONE && operation != MONEY_RELEASE
 
@@ -221,7 +270,7 @@ class CancelRefundViewModel
             return parts.joinToString(" — ").ifBlank { null }
         }
 
-        private fun applyError(error: app.pantopus.android.data.api.net.NetworkError) {
+        private fun applyError(error: NetworkError) {
             when (val decoded = errors.decode(error)) {
                 is SchedulingError.Generic ->
                     when (decoded.code) {
@@ -240,6 +289,17 @@ class CancelRefundViewModel
                                     errorMessage = "Refund couldn't be processed — try again or contact support.",
                                 )
                             }
+                        // A quote's visit cancelled without a choice (the booking was read without one): the server's
+                        // sentence, and its two choices to pick from.
+                        QUOTE_VISIT_CHOICE ->
+                            _state.update {
+                                it?.copy(
+                                    submitting = false,
+                                    choices = decoded.cancelChoices.filter { c -> c.key.isNotBlank() && !c.label.isNullOrBlank() },
+                                    selectedChoice = null,
+                                    errorMessage = decoded.message,
+                                )
+                            }
                         "ALREADY_CANCELLED" ->
                             // Design frame 8: flip to the read-only already-cancelled
                             // terminal instead of silently dismissing.
@@ -252,15 +312,20 @@ class CancelRefundViewModel
                             }
                         else ->
                             _state.update {
+                                // A quote's visit: the server says why, as it says it (a refund on its way, paid in full…).
+                                val ours = it?.choices.isNullOrEmpty()
                                 it?.copy(
                                     submitting = false,
-                                    errorMessage = "Couldn't cancel — try again.",
+                                    errorMessage = if (ours) "Couldn't cancel — try again." else decoded.message,
+                                    errorSupportUrl = decoded.supportUrl.takeUnless { ours },
                                 )
                             }
                     }
                 else ->
                     _state.update {
-                        it?.copy(submitting = false, errorMessage = "Couldn't cancel — try again.")
+                        // A quote's visit: a role that may not cancel the job is told so in the server's sentence.
+                        val said = (error as? NetworkError.Forbidden)?.reason?.takeIf { _ -> !it?.choices.isNullOrEmpty() }
+                        it?.copy(submitting = false, errorMessage = said ?: "Couldn't cancel — try again.")
                     }
             }
         }
@@ -273,5 +338,7 @@ class CancelRefundViewModel
             const val HOLD_NOT_OFF_YET = "The hold on the card hasn't come off yet. We'll keep trying."
             const val PAYMENT_PROBLEM = "There's a problem with this booking's payment. Contact Pantopus support."
             const val PAYMENT_UNREAD = "We couldn't check its payment just now. Open the booking again in a moment."
+            const val RETRY_FAILED = "Couldn't try again. Check your connection and try again."
+            const val QUOTE_VISIT_CHOICE = "QUOTE_VISIT_CHOICE"
         }
     }

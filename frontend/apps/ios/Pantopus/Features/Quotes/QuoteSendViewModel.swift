@@ -266,9 +266,7 @@ final class QuoteSendViewModel: Identifiable {
 
     /// The lengths offered, with the changed quote's own.
     var durations: [Int] {
-        let usual = [30, 60, 90, 120, 180, 240, 360, 480]
-        guard let duration, !usual.contains(duration) else { return usual }
-        return (usual + [duration]).sorted()
+        QuoteTime.durations(with: duration)
     }
 
     /// A deposit can't be asked for before payouts are set up; a quote without one can.

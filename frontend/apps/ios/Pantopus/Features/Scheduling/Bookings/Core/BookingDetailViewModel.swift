@@ -26,6 +26,8 @@ final class BookingDetailViewModel {
     private(set) var detail: BookingDetailResponse?
     var activeSheet: BookingActionSheet?
     var actionError: String?
+    /// Try again on a cancelled booking's refund is going through.
+    private(set) var retryingRefund = false
     /// "Mark as a no-show?"
     var asksNoShow = false
     private(set) var savingRsvp = false
@@ -404,22 +406,61 @@ extension BookingDetailViewModel {
 
     // MARK: - The business
 
+    /// A business's cancelled booking that took a payment: what came of it, in the server's words for the business
+    /// (decision 10). Nil anywhere else.
+    var refundWords: String? {
+        guard participant == nil, let words = detail?.cancellationPayment?.businessMessage?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return nil }
+        return words
+    }
+
+    /// What "Contact Pantopus support" in those words opens.
+    var refundSupportUrl: URL? {
+        RefundSupport.url(detail?.cancellationPayment?.supportUrl, bookingId: bookingId)
+    }
+
+    /// The money is still on its way back: asking again tries again.
+    var canRetryRefund: Bool {
+        refundWords != nil && detail?.cancellationPayment?.canRetry == true
+    }
+
+    /// Cancelling what is cancelled only tries its refund again; the booking is read again for how it stands.
+    func retryRefund() async {
+        guard !retryingRefund else { return }
+        retryingRefund = true
+        defer { retryingRefund = false }
+        do {
+            _ = try await actions.cancel(id: bookingId, reason: nil)
+        } catch {
+            actionError = "Couldn't try again. Check your connection and try again."
+            return
+        }
+        await refresh()
+    }
+
     /// The business this booking is with; nil for a person's or a home's.
     var businessId: String? {
         booking?.ownerType == "business" ? booking?.ownerId : nil
     }
 
-    /// Who the booking is assigned to. At a business that is a name from its team; nobody while the team is being
-    /// read, and "Team member" when the team can't be read or doesn't name them.
+    /// Who the booking is assigned to. At a business that is a name from its team: the server's (`assigned_member`)
+    /// for someone who runs its bookings, else the team list's; nobody while the team is being read, and "Team member"
+    /// when neither names them.
     var assignedName: String? {
         guard businessId != nil else { return "Team member" }
+        if namesTeam { return detail?.assignedMember?.name ?? "Team member" }
         // Given to someone else since: the name read before isn't theirs.
         guard teamNameHost == booking?.hostUserId else { return nil }
         return teamName ?? (teamWasRead ? "Team member" : nil)
     }
 
+    /// The server named who it is with and who could take it, for someone who runs the business's bookings.
+    private var namesTeam: Bool {
+        detail?.reassignCandidates != nil
+    }
+
     func readAssigned() async {
-        guard let businessId, let host = booking?.hostUserId else { return }
+        guard !namesTeam, let businessId, let host = booking?.hostUserId else { return }
         let team = await AssignmentLoader.members(businessId: businessId, client: .shared)
         guard booking?.hostUserId == host, !Task.isCancelled else { return }
         teamName = team.first { $0.id == host }?.name

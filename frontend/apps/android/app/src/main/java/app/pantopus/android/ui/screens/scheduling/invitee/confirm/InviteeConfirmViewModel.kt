@@ -396,7 +396,8 @@ class InviteeConfirmViewModel
             when {
                 status in LET_GO_STATUSES -> letGo(openBooking = _state.value.manageToken.takeIf { answer.paid })
                 answer.paid && status in setOf(STATUS_PENDING, STATUS_CONFIRMED) -> paymentConfirmed(pending = status == STATUS_PENDING)
-                else -> _state.update { it.copy(submitting = false, errorMessage = CANNOT_CHECK) }
+                // Not heard of yet: the line under "Check again" says so.
+                else -> _state.update { it.copy(submitting = false, errorMessage = null) }
             }
         }
 
@@ -405,8 +406,9 @@ class InviteeConfirmViewModel
                 letGo()
                 return
             }
-            val notPaid = error.code == HTTP_CONFLICT
-            _state.update { it.copy(submitting = false, paymentTaken = !notPaid, errorMessage = if (notPaid) NOT_PAID else CANNOT_CHECK) }
+            // The card sheet took it: no answer, a check that failed, or "hasn't gone through yet" (409 PAYMENT_NOT_COMPLETE)
+            // all mean it hasn't been heard of yet. The line under "Check again" says so; asking again charges nothing.
+            _state.update { it.copy(submitting = false, paymentTaken = true, errorMessage = null) }
         }
 
         /** They took too long and the time was let go: another one is picked. */
@@ -472,17 +474,14 @@ class InviteeConfirmViewModel
             }.toMap()
 
         private companion object {
-            const val HTTP_CONFLICT = 409
             const val STATUS_PENDING = "pending"
             const val STATUS_CONFIRMED = "confirmed"
             val LET_GO_STATUSES = setOf("cancelled", "canceled", "declined")
             val PREFILLED_FIELDS = setOf("firstName", "email")
             const val OWN_EMAIL = "To pay when you book, use the email you signed in with."
-            const val NOT_PAID = "The payment didn't go through. You can try again."
             const val NOT_IN_APP = "This one is paid when you book, which isn't in the app yet."
             const val BOOKING_CLOSED = "BOOKING_CLOSED"
             val ADDRESS_CODES = setOf("ADDRESS_REQUIRED", "ADDRESS_TOO_LONG")
             const val TOO_LATE = "That time is no longer held, and you weren't booked. Pick a time again."
-            const val CANNOT_CHECK = "We couldn't check your payment yet. Try again in a moment."
         }
     }
