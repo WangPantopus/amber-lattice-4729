@@ -112,13 +112,18 @@ function withOwnDoors(blocks: ProfilePageTab['blocks'], firstName: string): Prof
   return at < 0 ? [...blocks, doors] : [...blocks.slice(0, at), doors, ...blocks.slice(at)];
 }
 
-/** "12 years on record", the ink meter and each ink's months (board 1; the card's back, board 17). */
+/**
+ * "12 years on record", the ink meter and each ink's months (board 1; the card's back, board 17). With no months
+ * this view may see, there is no well: a bare "1 year on record" would claim a record nobody can see (as on iOS
+ * and Android).
+ */
 export function SummaryWell({ summary, onOpenRecord, className = 'mx-4' }: { summary: ProfilePageSummary; onOpenRecord: (() => void) | null; className?: string }) {
   const parts = ([
     ['seen', summary.seen_months],
     ['signed', summary.signed_months],
     ['said', summary.said_months],
   ] as const).filter(([, months]) => typeof months === 'number' && months > 0);
+  if (parts.length === 0) return null;
   return (
     <div className={`${className} rounded-2xl bg-app-surface-sunken px-3.5 py-3 flex flex-col gap-2`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -129,27 +134,23 @@ export function SummaryWell({ summary, onOpenRecord, className = 'mx-4' }: { sum
           </button>
         ) : null}
       </div>
-      {parts.length > 0 ? (
-        <>
-          <div aria-hidden="true" className="flex items-center gap-[3px] h-2">
-            {parts.map(([ink, months]) => (
-              <i
-                key={ink}
-                className={`block rounded-sm min-w-[6px] ${ink === 'seen' ? 'h-[5px] bg-[rgb(var(--app-text))]' : ink === 'signed' ? 'h-[1.5px] bg-[rgb(var(--app-text))]' : 'h-[2px] bg-[repeating-linear-gradient(90deg,rgb(var(--app-text-muted))_0_2px,transparent_2px_5px)]'}`}
-                style={{ flexGrow: months, flexBasis: 0 }}
-              />
-            ))}
+      <div aria-hidden="true" className="flex items-center gap-[3px] h-2">
+        {parts.map(([ink, months]) => (
+          <i
+            key={ink}
+            className={`block rounded-sm min-w-[6px] ${ink === 'seen' ? 'h-[5px] bg-[rgb(var(--app-text))]' : ink === 'signed' ? 'h-[1.5px] bg-[rgb(var(--app-text))]' : 'h-[2px] bg-[repeating-linear-gradient(90deg,rgb(var(--app-text-muted))_0_2px,transparent_2px_5px)]'}`}
+            style={{ flexGrow: months, flexBasis: 0 }}
+          />
+        ))}
+      </div>
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-2">
+        {parts.map(([ink, months]) => (
+          <div key={ink}>
+            <dt className="flex items-center gap-1.5 text-xs leading-4 font-semibold text-app-strong"><InkGlyph ink={ink} inline />{howText(ink)}</dt>
+            <dd className="text-xs leading-4 text-app-muted">{monthsText(months)}</dd>
           </div>
-          <dl className="grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-2">
-            {parts.map(([ink, months]) => (
-              <div key={ink}>
-                <dt className="flex items-center gap-1.5 text-xs leading-4 font-semibold text-app-strong"><InkGlyph ink={ink} inline />{howText(ink)}</dt>
-                <dd className="text-xs leading-4 text-app-muted">{monthsText(months)}</dd>
-              </div>
-            ))}
-          </dl>
-        </>
-      ) : null}
+        ))}
+      </dl>
     </div>
   );
 }
