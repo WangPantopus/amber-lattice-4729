@@ -60,6 +60,9 @@ public final class BusinessProfileViewModel {
     /// C4 — the named custom page, when the entry point carried a slug.
     public private(set) var namedPage: BusinessProfileNamedPageState = .none
 
+    /// When the business came onto Pantopus (published, else made), for the business map's card: "On Pantopus since …".
+    public private(set) var onPantopusSince: String?
+
     /// The business id. A `/b/:username` link opens with the username, which
     /// `loadDetail()` resolves to the id.
     private var businessId: String
@@ -224,6 +227,7 @@ public final class BusinessProfileViewModel {
             // Reads cut short when the page went away can pass for an unpublished page; keep what was there.
             try Task.checkCancellation()
             page = PageReads(detail: detail, publicResponse: publicResponse, hours: hours)
+            onPantopusSince = detail.profile?.publishedAt ?? detail.business.createdAt
             publish()
             return true
         } catch {

@@ -1,0 +1,324 @@
+//
+//  BusinessMapList.swift
+//  Pantopus
+//
+//  What the business map's sheet holds (plan §2, contract §1 and §7): a chosen business's card, or the list of what the
+//  map's box holds (Pantopus businesses first, then the listings, nearest first), or a search's results; zoomed out,
+//  how to move in; and the empty states: nothing in view, "Zoom in to see businesses", and no businesses on Pantopus
+//  here yet (with Invite).
+//
+
+import MapKit
+import SwiftUI
+
+/// The listing a card is for: from a pin (with its point) or from a list row (a home-based one has none).
+struct BusinessMapListingRef: Equatable {
+    let id: String
+    let name: String
+    let category: String?
+    let group: String?
+    let coordinate: CLLocationCoordinate2D?
+    let openNow: Bool?
+
+    init(_ listing: BusinessMapListing) {
+        id = listing.id
+        name = listing.name
+        category = listing.category
+        group = listing.group
+        coordinate = CLLocationCoordinate2D(latitude: listing.lat, longitude: listing.lng)
+        openNow = listing.openNow
+    }
+
+    init(_ found: BusinessMapSearchListing) {
+        id = found.id
+        name = found.name
+        category = found.category
+        group = found.group
+        coordinate = found.servesArea ? nil : zip(found.lat, found.lng).map { CLLocationCoordinate2D(latitude: $0, longitude: $1) }
+        openNow = found.openNow
+    }
+
+    static func == (one: Self, other: Self) -> Bool {
+        one.id == other.id
+    }
+}
+
+private func zip<A, B>(_ one: A?, _ other: B?) -> (A, B)? {
+    guard let one, let other else { return nil }
+    return (one, other)
+}
+
+/// Whose card the sheet shows.
+enum BusinessMapCardTarget: Equatable, Identifiable {
+    case business(BusinessMapMarker)
+    case listing(BusinessMapListingRef)
+
+    init(_ item: BusinessMapItem) {
+        switch item {
+        case let .business(marker): self = .business(marker)
+        case let .listing(listing): self = .listing(BusinessMapListingRef(listing))
+        }
+    }
+
+    var id: String {
+        switch self {
+        case let .business(marker): "business-\(marker.businessUserId)"
+        case let .listing(ref): "listing-\(ref.id)"
+        }
+    }
+}
+
+struct BusinessMapListContent: View {
+    let map: BusinessMapModel
+    let list: BusinessMapListModel
+    let card: BusinessMapCardTarget?
+    let actions: BusinessMapActions
+    let onPick: (BusinessMapCardTarget) -> Void
+    let onClearFilters: () -> Void
+    @State private var inviting = false
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Spacing.s0) {
+                if let card {
+                    cardView(card)
+                        .padding(.horizontal, Spacing.s5)
+                        .padding(.top, Spacing.s2)
+                        .padding(.bottom, Spacing.s6)
+                        .id(card.id)
+                } else {
+                    listView
+                }
+            }
+        }
+        .scrollDismissesKeyboard(.immediately)
+        // A card opens at its top, and back from it the list starts at its own (each its own scroll view).
+        .id(card?.id ?? "list")
+        .sheet(isPresented: $inviting) {
+            if let text = BusinessMapOpen.inviteText(name: "") {
+                SystemShareSheet(items: [text]).presentationDetents([.medium, .large])
+            }
+        }
+        .accessibilityIdentifier("businessMap.list")
+    }
+
+    @ViewBuilder
+    private func cardView(_ card: BusinessMapCardTarget) -> some View {
+        switch card {
+        case let .business(marker):
+            BusinessMapBusinessCard(marker: marker, map: map, actions: actions)
+        case let .listing(ref):
+            BusinessMapListingCard(listing: ref, map: map, actions: actions)
+        }
+    }
+
+    // MARK: - The list
+
+    @ViewBuilder private var listView: some View {
+        if !list.isSearching, map.mode == .zoomIn {
+            EmptyState(
+                icon: .search,
+                headline: "Zoom in to see businesses",
+                subcopy: "Move in on a town, or search for a kind or a name."
+            )
+            .padding(.top, Spacing.s6)
+        } else if !list.isSearching, map.mode == .cells {
+            Text("Tap a circle to move in, or search for a kind or a name.")
+                .pulseFont(sized: 14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .padding(.horizontal, Spacing.s4)
+                .padding(.vertical, Spacing.s2)
+            ForEach(map.markers) { marker in row(.business(marker)) }
+        } else if isEmpty, list.loading || map.mode == .loading {
+            ForEach(0..<4, id: \.self) { _ in BusinessMapRowSkeleton() }
+        } else if isEmpty, list.failed {
+            EmptyState(
+                icon: .wifiOff,
+                headline: "Couldn\u{2019}t load businesses",
+                subcopy: "Check your connection and try again.",
+                cta: .init(title: "Try again") { list.retry() }
+            )
+            .padding(.top, Spacing.s6)
+        } else if isEmpty {
+            empty.padding(.top, Spacing.s6)
+        } else {
+            if list.isSearching {
+                ForEach(list.results) { result in
+                    if let marker = map.markers.first(where: { $0.businessUserId == result.businessUserId }) {
+                        row(.business(marker))
+                    } else {
+                        BusinessMapRow(result: result, map: map) { actions.openBusiness(result.businessUserId) }
+                    }
+                }
+            } else {
+                ForEach(inView) { marker in row(.business(marker)) }
+            }
+            ForEach(list.listings) { found in row(.listing(BusinessMapListingRef(found)), servesArea: found.servesArea, city: found.city) }
+            if list.hasMore {
+                // A new row for each page, so reaching it again asks for the next one.
+                BusinessMapRowSkeleton().id("more-\(list.listings.count)-\(list.results.count)").onAppear { list.loadMore() }
+            }
+            if let sources = map.attribution {
+                BusinessMapSmallLine(text: sources)
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.vertical, Spacing.s4)
+            }
+        }
+    }
+
+    /// Following the map, its Pantopus businesses are exactly the ones it holds (verified first), as its header counts them.
+    private var inView: [BusinessMapMarker] {
+        map.markers.sorted { $0.verified && !$1.verified }
+    }
+
+    /// Nothing to list: the search's own answer, or what the map holds and the listings of its box.
+    private var isEmpty: Bool {
+        (list.isSearching ? list.results.isEmpty : map.markers.isEmpty) && list.listings.isEmpty
+    }
+
+    private func row(_ target: BusinessMapCardTarget, servesArea: Bool = false, city: String? = nil) -> some View {
+        BusinessMapRow(target: target, map: map, servesArea: servesArea, city: city) { onPick(target) }
+    }
+
+    @ViewBuilder private var empty: some View {
+        if let searched = list.searched {
+            EmptyState(
+                icon: .searchX,
+                headline: "Nothing for \u{201C}\(searched)\u{201D} here",
+                subcopy: "Try another word, or move the map and search that area.",
+                cta: .init(title: "Clear the search") { list.clearSearch(in: map.box) }
+            )
+        } else if map.filters.onPantopus || map.filters.verified {
+            EmptyState(
+                icon: .store,
+                headline: "No businesses on Pantopus here yet",
+                subcopy: "Know one nearby? Invite them to make their free page. Pantopus sends nothing.",
+                cta: .init(title: "Invite a business") { inviting = true }
+            )
+        } else if !map.filters.isEmpty {
+            EmptyState(
+                icon: .filter,
+                headline: "Nothing matches here",
+                subcopy: "Move the map, or clear the chips to see every business.",
+                cta: .init(title: "Clear the chips") { onClearFilters() }
+            )
+        } else {
+            EmptyState(
+                icon: .mapPin,
+                headline: "No businesses in view",
+                subcopy: "Move the map or zoom out to see more."
+            )
+        }
+    }
+}
+
+/// One business in the list: its pin's look, its name, and its kind, distance and hours.
+struct BusinessMapRow: View {
+    private let name: String
+    private let group: BusinessMapGroup
+    private let onPantopus: Bool
+    private let line: String
+    private let action: () -> Void
+
+    init(target: BusinessMapCardTarget, map: BusinessMapModel, servesArea: Bool, city: String?, action: @escaping () -> Void) {
+        switch target {
+        case let .business(marker):
+            let item = BusinessMapItem.business(marker)
+            name = marker.name
+            group = item.group
+            onPantopus = true
+            line = Self.line(kind: item.kind, distance: map.distanceLine(to: item.coordinate), open: marker.isOpenNow, area: nil)
+        case let .listing(ref):
+            name = ref.name
+            group = BusinessMapGroup(key: ref.group)
+            onPantopus = false
+            let area = servesArea ? ["Serves this area", city].compactMap { $0 }.joined(separator: " \u{00B7} ") : nil
+            line = Self.line(
+                kind: ref.category.map(BusinessMapWords.kindLabel) ?? group.label,
+                distance: map.distanceLine(to: ref.coordinate),
+                open: ref.openNow,
+                area: area
+            )
+        }
+        self.action = action
+    }
+
+    /// A Pantopus business the map holds no point for: its page opens.
+    init(result: BusinessDiscoverySearchResponse.Item, map _: BusinessMapModel, action: @escaping () -> Void) {
+        name = result.name
+        group = .other
+        onPantopus = true
+        let place = [result.city, result.state].compactMap { $0 }.joined(separator: ", ")
+        line = Self.line(
+            kind: result.categories.first.map(BusinessMapWords.kindLabel) ?? "Business",
+            distance: String(format: "%.1f mi", result.distanceMiles),
+            open: result.isOpenNow,
+            area: place.isEmpty ? nil : place
+        )
+        self.action = action
+    }
+
+    private static func line(kind: String, distance: String?, open: Bool?, area: String?) -> String {
+        [kind, area ?? distance, open == true ? "Open now" : nil].compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.s3) {
+                ZStack {
+                    if onPantopus {
+                        Circle().fill(Theme.Color.primarySolid)
+                        Text(String(name.prefix(1)).uppercased())
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                    } else {
+                        Circle().fill(group.color)
+                        Icon(group.icon, size: 16, strokeWidth: 2.2, color: .white)
+                    }
+                }
+                .frame(width: 40, height: 40)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name)
+                        .pulseFont(sized: 15, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .lineLimit(2)
+                    if onPantopus {
+                        Text("On Pantopus")
+                            .pulseFont(sized: 12, weight: .semibold)
+                            .foregroundStyle(Theme.Color.primaryInk)
+                    }
+                    Text(line)
+                        .pulseFont(sized: 13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: Spacing.s0)
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, 10)
+            .frame(minHeight: 60)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("businessMap.row")
+    }
+}
+
+/// A row's shape while the list's read is out.
+struct BusinessMapRowSkeleton: View {
+    var body: some View {
+        HStack(spacing: Spacing.s3) {
+            Circle().fill(Theme.Color.appSurfaceSunken).frame(width: 40, height: 40)
+            VStack(alignment: .leading, spacing: 6) {
+                RoundedRectangle(cornerRadius: Radii.xs).fill(Theme.Color.appSurfaceSunken).frame(width: 160, height: 13)
+                RoundedRectangle(cornerRadius: Radii.xs).fill(Theme.Color.appSurfaceSunken).frame(width: 110, height: 11)
+            }
+            Spacer(minLength: Spacing.s0)
+        }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.vertical, 10)
+        .accessibilityHidden(true)
+    }
+}

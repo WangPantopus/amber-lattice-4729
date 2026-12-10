@@ -296,7 +296,7 @@ final class NavigationDrawerViewModel {
         // Business; a section left without rows goes with them.
         return sections.compactMap { section in
             let shown = section.items.filter { item in
-                item.destination.isAvailableAtLaunch && item.destination.isAllowed(by: access)
+                item.destination.isAvailableAtLaunch && item.destination.isSwitchedOn && item.destination.isAllowed(by: access)
             }
             let items = shown.map { item in
                 var counted = item
@@ -353,6 +353,7 @@ final class NavigationDrawerViewModel {
             NavigationDrawerSection(id: "discover", overline: "Discover", items: [
                 item(.rss, "Beacon Updates", .beaconUpdates),
                 item(.search, "Search", .search),
+                item(.store, "Discover businesses", .discoverBusinesses),
                 item(.compass, "Discover people", .discoverNeighbors)
             ]),
             NavigationDrawerSection(id: "your-stuff", overline: "Your Stuff", items: [

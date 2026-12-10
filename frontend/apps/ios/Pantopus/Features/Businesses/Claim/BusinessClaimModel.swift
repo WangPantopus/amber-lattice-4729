@@ -283,6 +283,25 @@ final class BusinessClaimModel: WizardModel {
         isSearching = false
     }
 
+    /// The business map's "Claim it" (contract §8): Find's own answer holding exactly that candidate
+    /// (`GET /find?candidate=cat:<pantopus_id>`), chosen at once, so the wizard opens at "Is this you?".
+    func open(candidateId: String) async {
+        guard mode == .create, candidate == nil else { return }
+        isSearching = true
+        defer { isSearching = false }
+        do {
+            let response: BusinessFindResponse = try await api.request(BusinessMapEndpoints.findCandidate(candidateId))
+            if let found = response.results.first(where: { $0.candidateId == candidateId }) ?? response.results.first {
+                results = response.results
+                pick(found)
+            } else {
+                searchFailure = "This business can\u{2019}t be claimed from the map. Search for it by name."
+            }
+        } catch {
+            searchFailure = "Couldn\u{2019}t open this business. Search for it by name."
+        }
+    }
+
     func pick(_ candidate: BusinessFindCandidate) {
         guard !isWorking else { return }
         if proofFor != candidate.candidateId {
