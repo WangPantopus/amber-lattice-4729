@@ -265,7 +265,8 @@ struct BusinessMapView: View {
         if wide {
             bottom = 1
         } else if height == .peek {
-            bottom = (total - ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.peekHeight - BusinessMapDeck.height - Spacing.s4) / total
+            let peek = ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.peekHeight
+            bottom = (total - peek - BusinessMapDeck.height - Spacing.s4) / total
         } else {
             bottom = ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.top(of: height, in: total, fullTop: topHeight) / total
         }

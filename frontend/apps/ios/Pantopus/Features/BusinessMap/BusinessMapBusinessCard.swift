@@ -34,7 +34,7 @@ struct BusinessMapBusinessCard: View {
         VStack(alignment: .leading, spacing: 14) {
             heading
             if let content {
-                if let summary = content.reviewSummary, summary.count > 0 {
+                if let summary = content.reviewSummary, summary.count >= 1 {
                     (Text(String(format: "%.1f", summary.average)).fontWeight(.bold).foregroundStyle(Theme.Color.appText)
                         + Text(" \u{00B7} \(summary.count) review\(summary.count == 1 ? "" : "s") from customers"))
                         .pulseFont(sized: 14)
@@ -164,8 +164,8 @@ struct BusinessMapBusinessCard: View {
                     }
                 }
                 ForEach(Array(trust.enumerated()), id: \.element.id) { index, line in
-                    let source = [line.sourceLabel ?? content.trustSource, BusinessMapWords.monthYear(line.checkedOn ?? content.trustCheckedOn)]
-                        .compactMap { $0 }.joined(separator: ", ")
+                    let checked = BusinessMapWords.monthYear(line.checkedOn ?? content.trustCheckedOn)
+                    let source = [line.sourceLabel ?? content.trustSource, checked].compactMap { $0 }.joined(separator: ", ")
                     BusinessMapFactRow(last: index == trust.count - 1) {
                         Text(line.text) + Text(source.isEmpty ? "" : " \u{00B7} \(source)").foregroundStyle(Theme.Color.appTextSecondary)
                     }

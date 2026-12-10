@@ -37,59 +37,44 @@ enum BusinessMapGroup: String, CaseIterable, Identifiable {
         self = key.flatMap(BusinessMapGroup.init(rawValue:)) ?? .other
     }
 
+    /// A group's chip, icon and pin colour.
+    private struct Look {
+        let label: String
+        let icon: PantopusIcon
+        let color: Color
+    }
+
+    /// One table rather than three thirteen-way switches.
+    private static let looks: [BusinessMapGroup: Look] = [
+        .foodDrink: Look(label: "Food & drink", icon: .utensils, color: Theme.Color.magic),
+        .coffee: Look(label: "Coffee", icon: .coffee, color: Theme.Color.warmAmber),
+        .shops: Look(label: "Shops", icon: .shoppingBag, color: Theme.Color.rose),
+        .groceries: Look(label: "Groceries", icon: .store, color: Theme.Color.successSolid),
+        .homeServices: Look(label: "Home services", icon: .wrench, color: Theme.Color.handyman),
+        .health: Look(label: "Health", icon: .stethoscope, color: Theme.Color.errorSolid),
+        .beauty: Look(label: "Beauty", icon: .scissors, color: Theme.Color.categoryParty),
+        .auto: Look(label: "Auto", icon: .car, color: Theme.Color.slate),
+        .fitness: Look(label: "Fitness", icon: .activity, color: Theme.Color.categoryPlanWalk),
+        .pets: Look(label: "Pets", icon: .pawPrint, color: Theme.Color.petCare),
+        .kids: Look(label: "Kids", icon: .baby, color: Theme.Color.childCare),
+        .professional: Look(label: "Professional", icon: .briefcase, color: Theme.Color.tech)
+    ]
+
+    private var look: Look {
+        Self.looks[self] ?? Look(label: "Business", icon: .building2, color: Theme.Color.appTextSecondary)
+    }
+
     var label: String {
-        switch self {
-        case .foodDrink: "Food & drink"
-        case .coffee: "Coffee"
-        case .shops: "Shops"
-        case .groceries: "Groceries"
-        case .homeServices: "Home services"
-        case .health: "Health"
-        case .beauty: "Beauty"
-        case .auto: "Auto"
-        case .fitness: "Fitness"
-        case .pets: "Pets"
-        case .kids: "Kids"
-        case .professional: "Professional"
-        case .other: "Business"
-        }
+        look.label
     }
 
     var icon: PantopusIcon {
-        switch self {
-        case .foodDrink: .utensils
-        case .coffee: .coffee
-        case .shops: .shoppingBag
-        case .groceries: .store
-        case .homeServices: .wrench
-        case .health: .stethoscope
-        case .beauty: .scissors
-        case .auto: .car
-        case .fitness: .activity
-        case .pets: .pawPrint
-        case .kids: .baby
-        case .professional: .briefcase
-        case .other: .building2
-        }
+        look.icon
     }
 
     /// A listing pin's fill: one colour per group, from the app's own palette.
     var color: Color {
-        switch self {
-        case .foodDrink: Theme.Color.magic
-        case .coffee: Theme.Color.warmAmber
-        case .shops: Theme.Color.rose
-        case .groceries: Theme.Color.successSolid
-        case .homeServices: Theme.Color.handyman
-        case .health: Theme.Color.errorSolid
-        case .beauty: Theme.Color.categoryParty
-        case .auto: Theme.Color.slate
-        case .fitness: Theme.Color.categoryPlanWalk
-        case .pets: Theme.Color.petCare
-        case .kids: Theme.Color.childCare
-        case .professional: Theme.Color.tech
-        case .other: Theme.Color.appTextSecondary
-        }
+        look.color
     }
 }
 

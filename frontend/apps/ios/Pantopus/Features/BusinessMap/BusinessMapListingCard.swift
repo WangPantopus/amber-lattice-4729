@@ -197,7 +197,8 @@ struct BusinessMapListingCard: View {
     private func footer(_ detail: BusinessListingDetail) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             let checked = BusinessMapWords.monthYear(detail.sourceDate).map { "checked \($0)" }
-            BusinessMapSmallLine(text: [detail.sourceLabel ?? "Business listing", checked].compactMap { $0 }.joined(separator: " \u{00B7} "))
+            let source = [detail.sourceLabel ?? "Business listing", checked].compactMap { $0 }
+            BusinessMapSmallLine(text: source.joined(separator: " \u{00B7} "))
             if let candidate = detail.claimCandidateId {
                 Button { actions.claim(candidate) } label: {
                     Text("Is this your business? Claim it")

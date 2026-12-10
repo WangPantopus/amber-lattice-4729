@@ -233,7 +233,12 @@ struct BusinessMapRow: View {
             group = BusinessMapGroup(key: ref.group)
             onPantopus = false
             let area = servesArea ? ["Serves this area", city].compactMap { $0 }.joined(separator: " \u{00B7} ") : nil
-            line = Self.line(kind: ref.category.map(BusinessMapWords.kindLabel) ?? group.label, distance: map.distanceLine(to: ref.coordinate), open: ref.openNow, area: area)
+            line = Self.line(
+                kind: ref.category.map(BusinessMapWords.kindLabel) ?? group.label,
+                distance: map.distanceLine(to: ref.coordinate),
+                open: ref.openNow,
+                area: area
+            )
         }
         self.action = action
     }

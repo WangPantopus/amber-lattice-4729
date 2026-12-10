@@ -40,7 +40,7 @@ public enum BusinessMapEndpoints {
         north: Double,
         east: Double,
         zoom: Double,
-        filters: Filters
+        filters: Filters = Filters()
     ) -> Endpoint {
         var query = [
             "south": String(format: "%.5f", south),
@@ -65,13 +65,13 @@ public enum BusinessMapEndpoints {
     /// then the listings the box holds, nearest first, or those matching `q` (a name or a kind). Route
     /// `backend/routes/businessDiscovery.js` (`/search`).
     public static func search(
-        q: String?,
+        q: String? = nil,
         south: Double,
         west: Double,
         north: Double,
         east: Double,
-        filters: Filters,
-        page: Int
+        filters: Filters = Filters(),
+        page: Int = 1
     ) -> Endpoint {
         var query = [
             "listings": "1",
