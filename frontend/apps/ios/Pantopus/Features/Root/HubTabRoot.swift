@@ -326,6 +326,11 @@ public enum HubRoute: Hashable {
     /// from the Marketplace tab, or via the Discover hub Businesses
     /// section's "See all" target.
     case discoverBusinesses
+    /// The business map (founder, 2026-12-09): every business in the catalog and on Pantopus on one map, opened from
+    /// the side menu's "Discover businesses" while the server switch `business_map` is on (`BusinessMapView`).
+    case businessMap
+    /// Create business at "Is this you?" with a listing of the business map already chosen (`cat:<pantopus_id>`).
+    case claimListing(candidateId: String)
     /// Push the chat conversation for a given counterparty. Used by the
     /// Connections row's message-CTA — payload mirrors the Inbox tab's
     /// `InboxConversationDestination` so the same `ChatConversationView`
@@ -1177,13 +1182,13 @@ public struct HubTabRoot: View {
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessCatalog, .businessInbox, .viewAs, .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
-             .homeClaimReview, .christmasCards, .mailSentCard:
+             .homeClaimReview, .christmasCards, .mailSentCard, .businessMap:
             true
         // Forms and wizards with their own Close.
         case .logMaintenance, .editMaintenance, .startPoll, .editAccessCode, .addCalendarEvent,
              .addEmergencyInfo, .uploadDocument, .addHouseholdTask, .editHouseholdTask, .editPersona,
              .composeBroadcast, .composePost, .editPost, .editSignup, .addGuest, .addBill,
-             .claimOwnership, .verifyResidency, .verifyLandlord, .createBusiness, .claimBusiness, .composeGig,
+             .claimOwnership, .verifyResidency, .verifyLandlord, .createBusiness, .claimBusiness, .claimListing, .composeGig,
              .composeListing, .editListing, .startSupportTrain, .ceremonialMail:
             true
         case let .scheduling(route):
@@ -1321,6 +1326,7 @@ public struct HubTabRoot: View {
         case .beaconUpdates: return .beaconsFeed
         case .search: return .universalSearch
         case .discoverNeighbors: return .discoverHub
+        case .discoverBusinesses: return .businessMap
         case .myBeacon: return .myBeacon
         case .myListings: return .myListings
         case .myPulse: return .myPosts(initialTab: nil)
@@ -4129,6 +4135,32 @@ public struct HubTabRoot: View {
             }
         case let .businessLegal(businessId):
             BusinessLegalView(businessId: businessId)
+        case .businessMap:
+            BusinessMapView(actions: BusinessMapActions(
+                openBusiness: { businessId in push(.businessProfile(businessId: businessId)) },
+                openChat: { destination in push(.chatConversation(destination)) },
+                claim: { candidateId in push(.claimListing(candidateId: candidateId)) }
+            ))
+            .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
+        case let .claimListing(candidateId):
+            CreateBusinessWizardView(
+                claimCandidateId: candidateId,
+                onClose: { Task { @MainActor in pop() } },
+                onOpenBusiness: { businessId in
+                    // The claimed business's dashboard in the wizard's place: Back returns to the map.
+                    Task { @MainActor in
+                        pop()
+                        push(.businessOwner(businessId: businessId))
+                    }
+                },
+                onOpenDocumentUpload: { businessId in
+                    Task { @MainActor in
+                        pop()
+                        push(.businessOwner(businessId: businessId))
+                        push(.businessLegal(businessId: businessId))
+                    }
+                }
+            )
         case let .claimBusiness(businessId):
             CreateBusinessWizardView(
                 claimBusinessId: businessId,

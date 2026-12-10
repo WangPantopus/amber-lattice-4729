@@ -28,6 +28,8 @@ enum NavigationDrawerDestination: Hashable {
     case beaconUpdates
     case search
     case discoverNeighbors
+    /// The business map, while the server switch `business_map` is on for the person (founder, 2026-12-09).
+    case discoverBusinesses
     case myBeacon
     case myListings
     case myPulse
@@ -112,6 +114,15 @@ enum NavigationDrawerDestination: Hashable {
         case .myBookings, .businessBookings: LaunchFeatures.publicScheduling
         // Launch cut #10 (Mailbox).
         case .mailbox, .homeMailbox: LaunchFeatures.mailbox
+        default: true
+        }
+    }
+
+    /// A row behind a server switch shows only while it is on for the person: "Discover businesses" while
+    /// `business_map` is (whatever the build key `business_directory` says).
+    @MainActor var isSwitchedOn: Bool {
+        switch self {
+        case .discoverBusinesses: BusinessMapFlags.shared.isOn
         default: true
         }
     }
