@@ -126,29 +126,30 @@ final class ProfileAskModel {
             left = (answer.leftToday, answer.of)
         } catch {
             state = Self.failure(error)
-            // Twenty a day already asked (409): the box says so and waits for tomorrow.
-            if case .clientError(409, _) = error as? APIError { left = (0, left?.of ?? 20) }
         }
         if let index = turns.firstIndex(where: { $0.id == id }) { turns[index].state = state }
     }
 
+    static let unavailableWords = "Pantopus AI can't answer right now. Try again later."
+
     /// The server's own words for a refusal or a limit ("You can ask twenty questions a day. Try again tomorrow.");
-    /// "Try again" only when Pantopus AI can't answer or the connection dropped.
+    /// as on the web, "Try again" only for a 503 (Pantopus AI can't answer) or an answer that never came.
     private static func failure(_ error: any Error) -> TurnState {
-        guard let error = error as? APIError else {
-            return .failed("Pantopus AI can't answer right now. Try again later.", retry: true)
-        }
+        guard let error = error as? APIError else { return .failed(unavailableWords, retry: true) }
         switch error {
         case .notFound:
             return .failed(cannotWords, retry: false)
         case let .forbidden(message):
             return .failed(message ?? cannotWords, retry: false)
+        case .unauthorized:
+            return .failed(error.localizedDescription, retry: false)
         case let .clientError(_, message):
             return .failed(APIError.friendlyClientMessage(message) ?? error.localizedDescription, retry: false)
-        case let .server(_, body):
-            return .failed(APIError.friendlyClientMessage(body) ?? "Pantopus AI can't answer right now. Try again later.", retry: true)
+        case let .server(status, body):
+            return .failed(APIError.friendlyClientMessage(body) ?? unavailableWords, retry: status == 503)
         default:
-            return .failed(error.localizedDescription, retry: error.isTransient)
+            // No answer from the server at all (the connection, a garbled reply).
+            return .failed(unavailableWords, retry: true)
         }
     }
 }
@@ -205,12 +206,25 @@ struct ProfileAskRecordScreen: View {
             Shimmer(height: 44, cornerRadius: 22)
             Shimmer(height: 44, cornerRadius: 22)
         case .failed:
-            EmptyState(
-                icon: .alertCircle,
-                headline: "Couldn't open this",
-                subcopy: "Check your connection and try again.",
-                cta: EmptyState.CTA(title: "Try again") { await model.load() }
-            )
+            VStack(spacing: Spacing.s3) {
+                Text("Couldn't open this. Check your connection and try again.")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button { Task { await model.load() } } label: {
+                    Text("Try again")
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .padding(.horizontal, Spacing.s4)
+                        .frame(minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Spacing.s10)
         case let .cannot(words):
             Text(words)
                 .scaledFont(15)
@@ -289,11 +303,11 @@ struct ProfileAskRecordScreen: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, Spacing.s10)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(turn.includeSaid ? "You asked, with Said lines: \(turn.question)" : "You asked: \(turn.question)")
     }
 
+    /// The refusal in the server's words, with "Try again" after it (the web's inline link).
     private func failure(_ words: String, retry: (() -> Void)?) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
             Text(words)
                 .scaledFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -301,11 +315,10 @@ struct ProfileAskRecordScreen: View {
             if let retry {
                 Button("Try again", action: retry)
                     .scaledFont(14, weight: .semibold)
-                    .multilineTextAlignment(.leading)
                     .foregroundStyle(Theme.Color.primaryInk)
-                    .frame(minHeight: 44)
                     .accessibilityIdentifier("profileAskTryAgain")
             }
+            Spacer(minLength: Spacing.s0)
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
@@ -350,25 +363,19 @@ struct ProfileAskRecordScreen: View {
         let placeholder = box.placeholder.isEmpty ? "Ask about \(model.firstName)" : box.placeholder
         let canSend = !model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !model.asking && !model.outOfQuestions
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .bottom, spacing: Spacing.s2) {
+            HStack(spacing: Spacing.s2) {
+                // One line, as on the web; Return asks and the box keeps the keyboard for the next question.
                 TextField(
                     placeholder,
-                    text: Binding(
-                        get: { model.text },
-                        set: { typed in
-                            model.text = String(typed.replacingOccurrences(of: "\n", with: " ").prefix(model.maxChars))
-                            // Return from a hardware keyboard arrives as a new line in a box that grows: it asks, once
-                            // the field has taken the change (so the box empties).
-                            if typed.contains("\n") { Task { @MainActor in model.send() } }
-                        }
-                    ),
-                    axis: .vertical
+                    text: Binding(get: { model.text }, set: { model.text = String($0.prefix(model.maxChars)) })
                 )
-                .lineLimit(1...4)
                 .scaledFont(16)
                 .foregroundStyle(Theme.Color.appText)
                 .submitLabel(.send)
-                .onSubmit { model.send() }
+                .onSubmit {
+                    model.send()
+                    focused = true
+                }
                 .focused($focused)
                 .disabled(model.outOfQuestions)
                 .padding(.horizontal, 14)

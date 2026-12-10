@@ -287,7 +287,7 @@ extension PublicProfileView {
                     if state == "connected" { connectedMenu }
                 }
                 if let ask = offered.ask {
-                    ProfileActionButton(title: ask, icon: .sparkles, style: .secondary)
+                    ProfileActionButton(title: ask, icon: .sparkles, style: .secondary, iconColor: Theme.Color.magic)
                         .button(spoken: "Ask about \(content.header.firstName)'s record") { page.openAsk() }
                         .accessibilityIdentifier("profileAskTheRecord")
                 }
