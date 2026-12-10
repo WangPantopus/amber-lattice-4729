@@ -127,7 +127,19 @@ final class ProfileAskModel {
         } catch {
             state = Self.failure(error)
         }
-        if let index = turns.firstIndex(where: { $0.id == id }) { turns[index].state = state }
+        guard let index = turns.firstIndex(where: { $0.id == id }) else { return }
+        turns[index].state = state
+        // VoiceOver hears the answer or the refusal as it comes, as the web's live region reads it.
+        AccessibilityNotification.Announcement(Self.spoken(state)).post()
+    }
+
+    private static func spoken(_ state: TurnState) -> String {
+        switch state {
+        case .asking: ""
+        case let .answered(answer):
+            (answer.sections.map(\.text) + [answer.note ?? ""]).filter { !$0.isEmpty }.joined(separator: " ")
+        case let .failed(words, _): words
+        }
     }
 
     static let unavailableWords = "Pantopus AI can't answer right now. Try again later."
