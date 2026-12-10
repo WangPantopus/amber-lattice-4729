@@ -155,10 +155,13 @@ public struct BusinessBookingPage: Decodable, Sendable, Hashable {
     public let enabled: Bool
     public let slug: String
     public let bookableServiceCount: Int
+    /// How many of them take no money to book; nil from an older server.
+    public let freeServiceCount: Int?
 
     private enum CodingKeys: String, CodingKey {
         case enabled, slug
         case bookableServiceCount = "bookable_service_count"
+        case freeServiceCount = "free_service_count"
     }
 }
 

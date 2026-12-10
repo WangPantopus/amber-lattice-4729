@@ -150,6 +150,13 @@ public final class BusinessProfileViewModel {
         await openChat(quoteFor: service, asksQuote: true)
     }
 
+    /// The business's ring for the Moments viewer (the business map card's live Moment): nil when nothing is left to
+    /// watch (it ended, or was muted elsewhere). Throws when the read fails.
+    public func liveRing() async throws -> MomentRingDTO? {
+        let answer = try await MomentsAPI.send(MomentsEndpoints.people(ids: [businessId]), as: MomentsMapResponse.self, api: client)
+        return answer.rings.first { $0.author.id == businessId && !$0.moments.isEmpty }
+    }
+
     private func openChat(quoteFor service: BusinessServiceRow?, asksQuote: Bool) async -> InboxConversationDestination? {
         guard case let .loaded(content) = state else { return nil }
         guard !isStartingInquiry else { return nil }
