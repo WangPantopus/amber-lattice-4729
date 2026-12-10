@@ -10,7 +10,7 @@ import L from 'leaflet';
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import type { GeoJSONSource, Map as GlMap, MapMouseEvent } from 'mapbox-gl';
+import type { GeoJSONSource, Map as GlMap, MapMouseEvent, SymbolLayerSpecification } from 'mapbox-gl';
 import type { MapListing, MapListingCell } from '@pantopus/api';
 import type { NativeMap } from '@/components/reinvented/pulse/pulseMapEngine';
 import { GROUPS, groupOf } from './groups';
@@ -128,12 +128,18 @@ function pinImages(): Promise<PinImages> {
 
 // ── The globe (Mapbox GL) ─────────────────────────────────────────────────────────────────────────────────────────────
 
+// The words (names, counts) have sources of their own: a font that fails to load fails the whole tile of its source, and
+// the pins and bubbles must never go with it.
 const SRC_LISTINGS = 'bm-listings';
+const SRC_NAMES = 'bm-listing-names';
 const SRC_CELLS = 'bm-cells';
+const SRC_COUNTS = 'bm-cell-counts';
 const L_CELLS = 'bm-cells-circle';
 const L_CELL_COUNT = 'bm-cells-count';
 const L_LISTINGS = 'bm-listings-pins';
 const L_CHOSEN = 'bm-listings-chosen';
+const L_NAMES = 'bm-listings-names';
+const L_CHOSEN_NAME = 'bm-listings-chosen-name';
 const FONT = ['Open Sans Bold', 'Arial Unicode MS Bold'];
 
 function listingFeatures(data: LayerData): GeoJSON.FeatureCollection {
@@ -167,8 +173,12 @@ function glLayers(map: GlMap, onListing: (id: string) => void, onCell: (cell: Ma
 
   const put = () => {
     if (!ready || gone) return;
-    (map.getSource(SRC_LISTINGS) as GeoJSONSource | undefined)?.setData(listingFeatures(latest));
-    (map.getSource(SRC_CELLS) as GeoJSONSource | undefined)?.setData(cellFeatures(latest));
+    const listings = listingFeatures(latest),
+      cells = cellFeatures(latest);
+    (map.getSource(SRC_LISTINGS) as GeoJSONSource | undefined)?.setData(listings);
+    (map.getSource(SRC_NAMES) as GeoJSONSource | undefined)?.setData(listings);
+    (map.getSource(SRC_CELLS) as GeoJSONSource | undefined)?.setData(cells);
+    (map.getSource(SRC_COUNTS) as GeoJSONSource | undefined)?.setData(cells);
   };
 
   const pickListing = (e: MapMouseEvent) => {
@@ -188,8 +198,8 @@ function glLayers(map: GlMap, onListing: (id: string) => void, onCell: (cell: Ma
     const images = await pinImages();
     if (gone) return;
     for (const [name, data] of Object.entries(images)) if (!map.hasImage(`bm-${name}`)) map.addImage(`bm-${name}`, data, { pixelRatio: RATIO });
-    if (!map.getSource(SRC_CELLS)) map.addSource(SRC_CELLS, { type: 'geojson', data: cellFeatures(latest) });
-    if (!map.getSource(SRC_LISTINGS)) map.addSource(SRC_LISTINGS, { type: 'geojson', data: listingFeatures(latest) });
+    for (const id of [SRC_CELLS, SRC_COUNTS]) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: cellFeatures(latest) });
+    for (const id of [SRC_LISTINGS, SRC_NAMES]) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: listingFeatures(latest) });
     map.addLayer({
       id: L_CELLS,
       type: 'circle',
@@ -205,7 +215,7 @@ function glLayers(map: GlMap, onListing: (id: string) => void, onCell: (cell: Ma
     map.addLayer({
       id: L_CELL_COUNT,
       type: 'symbol',
-      source: SRC_CELLS,
+      source: SRC_COUNTS,
       layout: {
         'text-field': ['get', 'label'],
         'text-font': FONT,
@@ -224,21 +234,8 @@ function glLayers(map: GlMap, onListing: (id: string) => void, onCell: (cell: Ma
         'icon-image': ['step', ['zoom'], ['concat', 'bm-dot-', ['get', 'group']], gl, ['concat', 'bm-icon-', ['get', 'group']]],
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
-        'text-field': ['step', ['zoom'], '', NAME_ZOOM - 1, ['get', 'name']],
-        'text-font': FONT,
-        'text-size': 12,
-        'text-anchor': 'left',
-        'text-offset': [1.3, 0],
-        'text-max-width': 10,
-        'text-optional': true,
       },
-      paint: {
-        'text-color': '#0E1822',
-        'text-halo-color': '#FFFFFF',
-        'text-halo-width': 1.5,
-        'icon-emissive-strength': 1,
-        'text-emissive-strength': 1,
-      },
+      paint: { 'icon-emissive-strength': 1 },
     });
     map.addLayer({
       id: L_CHOSEN,
@@ -249,15 +246,21 @@ function glLayers(map: GlMap, onListing: (id: string) => void, onCell: (cell: Ma
         'icon-image': ['concat', 'bm-chosen-', ['get', 'group']],
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
-        'text-field': ['get', 'name'],
-        'text-font': FONT,
-        'text-size': 13,
-        'text-anchor': 'left',
-        'text-offset': [1.7, 0],
-        'text-optional': true,
       },
-      paint: { 'text-color': '#0E1822', 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.5, 'icon-emissive-strength': 1, 'text-emissive-strength': 1 },
+      paint: { 'icon-emissive-strength': 1 },
     });
+    // Names from 16, the chosen one's always, beside the pin; a name with no room is left out, never a pin.
+    const nameLayout = (chosen: boolean): SymbolLayerSpecification['layout'] => ({
+      'text-field': ['get', 'name'],
+      'text-font': FONT,
+      'text-size': chosen ? 13 : 12,
+      'text-anchor': 'left',
+      'text-offset': chosen ? [1.7, 0] : [1.3, 0],
+      'text-max-width': 10,
+    });
+    const namePaint: SymbolLayerSpecification['paint'] = { 'text-color': '#0E1822', 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.5, 'text-emissive-strength': 1 };
+    map.addLayer({ id: L_NAMES, type: 'symbol', source: SRC_NAMES, minzoom: NAME_ZOOM - 1, filter: ['!', ['get', 'chosen']], layout: nameLayout(false), paint: namePaint });
+    map.addLayer({ id: L_CHOSEN_NAME, type: 'symbol', source: SRC_NAMES, filter: ['get', 'chosen'], layout: nameLayout(true), paint: namePaint });
     for (const id of [L_LISTINGS, L_CHOSEN]) {
       map.on('click', id, pickListing);
       map.on('mouseenter', id, pointer);
@@ -292,8 +295,8 @@ function glLayers(map: GlMap, onListing: (id: string) => void, onCell: (cell: Ma
     remove() {
       gone = true;
       try {
-        for (const id of [L_CHOSEN, L_LISTINGS, L_CELL_COUNT, L_CELLS]) if (map.getLayer(id)) map.removeLayer(id);
-        for (const id of [SRC_LISTINGS, SRC_CELLS]) if (map.getSource(id)) map.removeSource(id);
+        for (const id of [L_CHOSEN_NAME, L_NAMES, L_CHOSEN, L_LISTINGS, L_CELL_COUNT, L_CELLS]) if (map.getLayer(id)) map.removeLayer(id);
+        for (const id of [SRC_LISTINGS, SRC_NAMES, SRC_CELLS, SRC_COUNTS]) if (map.getSource(id)) map.removeSource(id);
       } catch {
         // The map itself is already gone.
       }
