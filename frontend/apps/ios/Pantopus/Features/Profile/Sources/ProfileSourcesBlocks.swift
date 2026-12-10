@@ -147,6 +147,10 @@ struct ProfileBlockView: View {
                     ProfileWriteLineButton(write: write, context: context)
                 }
             }
+        case let .knownForHidden(text, more):
+            if context.isOwner, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                card { ProfileKnownForHiddenBlock(title: block.title ?? "Known for", text: text, more: more, context: context) }
+            }
         case let .linesForYou(lines):
             if context.isOwner, !lines.isEmpty {
                 ProfileLinesForYouBlock(title: block.title ?? "Lines for you", lines: lines, context: context)
