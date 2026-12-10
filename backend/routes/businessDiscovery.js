@@ -413,6 +413,9 @@ router.get('/map', readCallerForListings, async (req, res) => {
       return null;
     }) : null;
 
+    // The map's Verified chip keeps only businesses Pantopus verified. The read that takes every parameter
+    // (20261210051500) decides it before its limit, so a busy view doesn't lose the ones past the cut.
+    const verifiedChip = listingsOn && req.query.verified === 'true';
     const { data: rows, error: rpcErr } = await supabaseAdmin.rpc(
       'find_businesses_in_bounds',
       {
@@ -423,6 +426,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
         p_categories: categories,
         p_open_now_only: openNow,
         p_limit: limit,
+        ...(verifiedChip ? { p_verified_only: true } : {}),
       },
     );
 
@@ -436,10 +440,15 @@ router.get('/map', readCallerForListings, async (req, res) => {
     const businessIds = (rows || []).map(r => r.business_user_id);
     let verifiedSet = new Set();
     if (businessIds.length > 0) {
-      const { data: verifiedRows } = await supabaseAdmin
+      const { data: verifiedRows, error: verifiedErr } = await supabaseAdmin
         .from('BusinessProfile')
         .select('business_user_id, verification_status')
         .in('business_user_id', businessIds);
+      // Unread, nobody is said to be unverified: the map fails instead.
+      if (verifiedErr) {
+        logger.error('business map verification read error', { error: verifiedErr.message });
+        return res.status(500).json({ error: 'Map query failed' });
+      }
       if (verifiedRows) {
         verifiedSet = new Set(verifiedRows
           .filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status))
@@ -651,7 +660,8 @@ router.get('/search', verifyToken, async (req, res) => {
         p_viewer_home_id: viewerHomeId,
         p_categories: categories,
         p_rating_min: ratingMin,
-        p_limit: 200,
+        // A Verified filter keeps few of them, so it reads as many of the nearest as one read answers.
+        p_limit: req.query.verified_only === 'true' || (listingsOn && req.query.verified === 'true') ? 1000 : 200,
         p_entity_types: entityTypes,
       },
     );

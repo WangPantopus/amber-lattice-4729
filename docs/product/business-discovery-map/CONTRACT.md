@@ -327,7 +327,7 @@ outside the business, `GET /api/businesses/:businessId`):
 
 ```json
 { "can_ask_quote": true,
-  "booking": { "enabled": true, "slug": "corner-oven", "bookable_service_count": 3 },
+  "booking": { "enabled": true, "slug": "corner-oven", "bookable_service_count": 3, "free_service_count": 2 },
   "active_moments": [ { "id": "…", "kind": "photo", "thumbnail_url": "https://…", "caption": "Fresh sourdough",
                         "text": null, "background": null, "created_at": "…", "expires_at": "…",
                         "action": { "type": "catalog_item", "id": "…", "label": "Sourdough loaf · $9.00",
@@ -339,7 +339,8 @@ outside the business, `GET /api/businesses/:businessId`):
   when it is booked online.
 - `booking` is null unless public scheduling is on (`public_scheduling`), the business's booking page is live and not
   paused, and it lists at least one active public event type (what `GET /api/public/book/:slug` lists);
-  `bookable_service_count` counts those. Null too for the business's own team and across a block.
+  `bookable_service_count` counts those, and `free_service_count` the ones that take no money to book. Null too for
+  the business's own team and across a block.
 - `active_moments`: the newest two live Business Moments, by the map's rules above, each with its action chip as the
   Moments viewer reads it. `[]` signed out, with none, or while Moments are off for the caller.
 
@@ -352,7 +353,8 @@ outside the business, `GET /api/businesses/:businessId`):
 - At most four buttons, the first filled: **Book** while `booking.enabled`, else **Ask for a quote** while
   `can_ask_quote`, else **Message**; then Message, Call, Directions and Follow as the facts allow. When that would be
   five, Follow becomes a small button beside the business's name, so it is always one tap away. Never Book, Ask for a
-  quote or Message to the business's own team (nor Follow, as today).
+  quote or Message to the business's own team (nor Follow, as today). Book opens the first service the app books,
+  else the booking page while `free_service_count > 0` or the app takes money for bookings.
 - A service row opens booking for its event type when it has `booking`, else Ask for a quote for that service when it
   has `can_ask_quote`.
 

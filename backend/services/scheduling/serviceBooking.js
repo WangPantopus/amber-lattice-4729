@@ -487,8 +487,9 @@ async function attachBooking(items, { businessId, viewerId = null }) {
 
 /**
  * The business's booking page as a customer finds it (`booking` on its card and public page, business-discovery-map
- * CONTRACT §11): { enabled: true, slug, bookable_service_count } while public scheduling is on, its
- * page is live and not paused, and the page lists at least one active public event type (what GET /book/:slug lists).
+ * CONTRACT §11): { enabled: true, slug, bookable_service_count, free_service_count } while public scheduling is on, its
+ * page is live and not paused, and the page lists at least one active public event type (what GET /book/:slug lists);
+ * `free_service_count` is how many of them take no money to book.
  * Null otherwise, for its own team (who don't book themselves), and across a block between the business and whoever is
  * looking (`viewerId`, null when signed out). Never fails the page: a read that fails answers null.
  */
@@ -501,10 +502,17 @@ async function bookingSummary(businessId, { viewerId = null } = {}) {
       viewerId ? require('../businessMoney/shared').isBusinessInsider(businessId, viewerId) : false,
     ]);
     if (!page?.is_live || page.is_paused || !page.slug || blocked || insider) return null;
-    const { count, error } = await supabaseAdmin.from('EventType').select('id', { count: 'exact', head: true })
+    const { data, error } = await supabaseAdmin.from('EventType').select('owner_type, price_cents, deposit_cents, pay_when')
       .eq('page_id', page.id).eq('is_active', true).eq('visibility', 'public');
     if (error) throw error;
-    return count > 0 ? { enabled: true, slug: page.slug, bookable_service_count: count } : null;
+    const listed = data || [];
+    if (!listed.length) return null;
+    return {
+      enabled: true,
+      slug: page.slug,
+      bookable_service_count: listed.length,
+      free_service_count: listed.filter((eventType) => !payments.chargeNowCents(eventType)).length,
+    };
   } catch (err) {
     logger.warn('serviceBooking.summary_failed', { error: err.message });
     return null;

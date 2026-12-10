@@ -1412,7 +1412,8 @@ async function liveBusinessMoments(viewerId, businessIds, { max = 1 } = {}) {
   ]);
   for (const [businessId, rows] of byBusiness) {
     out.set(businessId, {
-      count: rows.length,
+      // The parts of one video series are one Moment.
+      count: new Set(rows.map((row) => meta(row).series?.id || row.id)).size,
       moments: rows.slice(0, max).map((row) => {
         const m = meta(row);
         const text = m.kind === 'text';
