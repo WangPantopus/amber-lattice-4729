@@ -1064,9 +1064,9 @@ struct RowView: View {
             .contentShape(Rectangle())
             .opacity(row.highlight == .archived || row.highlight == .muted ? 0.78 : 1.0)
 
-        if row.footer == nil && !trailingHasOwnActions {
+        if row.footer == nil && row.bodyText == nil && !trailingHasOwnActions {
             // Whole-row tap is the canonical interaction when no inline
-            // footer competes for taps.
+            // footer (or link in the body) competes for taps.
             Button(action: row.onTap) { card }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
@@ -1204,7 +1204,13 @@ struct RowView: View {
             if let subtitle = row.subtitle {
                 metaLine(text: subtitle, icon: row.subtitleIcon)
             }
-            if let body = row.body {
+            if let text = row.bodyText {
+                Text(text)
+                    .pantopusTextStyle(.caption)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+            } else if let body = row.body {
                 bodyLine(text: body, icon: row.bodyIcon, emphasis: row.bodyEmphasis)
             }
             if (row.chips?.isEmpty == false) || row.bidderStack != nil || row.splitWith != nil {
@@ -1928,18 +1934,29 @@ private struct FooterStack: View {
         VStack(spacing: Spacing.s0) {
             Divider().background(Theme.Color.appBorder)
                 .padding(.bottom, Spacing.s2)
-            HStack(spacing: Spacing.s1) {
-                ForEach(Array(footer.actions.enumerated()), id: \.offset) { _, action in
-                    CompactButton(
-                        title: action.title,
-                        icon: action.icon,
-                        variant: action.variant,
-                        size: .footer,
-                        action: action.handler
-                    )
-                    .layoutPriority(Double(action.flex))
-                    .accessibilityIdentifier(action.identifier ?? "rowFooterAction_\(action.title)")
+            if !footer.actions.isEmpty {
+                HStack(spacing: Spacing.s1) {
+                    ForEach(Array(footer.actions.enumerated()), id: \.offset) { _, action in
+                        CompactButton(
+                            title: action.title,
+                            icon: action.icon,
+                            variant: action.variant,
+                            size: .footer,
+                            action: action.handler
+                        )
+                        .layoutPriority(Double(action.flex))
+                        .accessibilityIdentifier(action.identifier ?? "rowFooterAction_\(action.title)")
+                    }
                 }
+            }
+            if let message = footer.message {
+                Text(message)
+                    .pantopusTextStyle(.caption)
+                    .foregroundStyle(Theme.Color.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, footer.actions.isEmpty ? 0 : Spacing.s2)
+                    .accessibilityIdentifier(footer.messageIdentifier ?? "rowFooterMessage")
             }
         }
     }

@@ -410,9 +410,15 @@ public struct RowFooterAction: Sendable {
 /// Listing offers, Review claims.
 public struct RowFooter: Sendable {
     public let actions: [RowFooterAction]
+    /// A sentence under the buttons, in the error colour, its links opening through `openURL` (Notifications: why a
+    /// notice's Cancel job was refused). It can stand alone, once its button has gone.
+    public let message: AttributedString?
+    public let messageIdentifier: String?
 
-    public init(actions: [RowFooterAction]) {
+    public init(actions: [RowFooterAction], message: AttributedString? = nil, messageIdentifier: String? = nil) {
         self.actions = actions
+        self.message = message
+        self.messageIdentifier = messageIdentifier
     }
 }
 
@@ -651,6 +657,10 @@ public struct RowModel: Identifiable, Sendable {
     /// Moments ring and a tap on it plays them (Connections).
     public let momentsUserId: String?
 
+    /// The body with links in it, drawn in place of `body` and in full so each link can be reached (Notifications:
+    /// "Contact Pantopus support" in a refund Pantopus couldn't make). `body` still names the row to VoiceOver.
+    public let bodyText: AttributedString?
+
     public init(
         id: String,
         title: String,
@@ -679,7 +689,8 @@ public struct RowModel: Identifiable, Sendable {
         archetypeOverline: String? = nil,
         destructiveAction: RowDestructiveAction? = nil,
         titleLineLimit: Int? = 2,
-        momentsUserId: String? = nil
+        momentsUserId: String? = nil,
+        bodyText: AttributedString? = nil
     ) {
         self.id = id
         self.title = title
@@ -709,6 +720,7 @@ public struct RowModel: Identifiable, Sendable {
         self.archetypeOverline = archetypeOverline
         self.destructiveAction = destructiveAction
         self.momentsUserId = momentsUserId
+        self.bodyText = bodyText
     }
 }
 
