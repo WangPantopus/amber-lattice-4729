@@ -697,6 +697,17 @@ router.get('/search', verifyToken, async (req, res) => {
     if (mapGroups) {
       results = results.filter(r => mapGroups.includes(businessGroups.groupOf(r.categories) || 'other'));
     }
+    // The map's Verified chip: the same tick its markers carry (a verified primary address).
+    if (listingsOn && req.query.verified === 'true' && results.length) {
+      const { data: verifiedRows } = await supabaseAdmin
+        .from('BusinessLocation')
+        .select('business_user_id')
+        .in('business_user_id', results.map(r => r.business_user_id))
+        .eq('is_primary', true)
+        .eq('decision_status', 'ok');
+      const verifiedIds = new Set((verifiedRows || []).map(r => r.business_user_id));
+      results = results.filter(r => verifiedIds.has(r.business_user_id));
+    }
 
     // Filter out pop-up businesses outside their active window
     const now = new Date();
@@ -863,6 +874,7 @@ router.get('/search', verifyToken, async (req, res) => {
         listingsPart = await listingsForSearch({
           q: req.query.q || '', view, center: { lat: centerLat, lng: centerLon }, groups: mapGroups,
           page: req.query.listings_page, pageSize: req.query.page_size,
+          openNow, onPantopus: req.query.on_pantopus === 'true', verified: req.query.verified === 'true',
         });
       } catch (err) {
         logger.warn('business_map.search_listings_failed', { error: err.message });
