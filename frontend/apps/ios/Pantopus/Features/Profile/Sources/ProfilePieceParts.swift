@@ -343,3 +343,11 @@ struct ProfileAutoFitGrid: Layout {
         }
     }
 }
+
+extension ProfilePieceDTO {
+    /// The owner's own flags, first in a piece's words (the web's ownerFlags): "Draft", "Hidden". The server sends
+    /// them to the owner only.
+    var ownerFlags: [String] {
+        [draft ? "Draft" : nil, hidden ? "Hidden" : nil].compactMap(\.self)
+    }
+}

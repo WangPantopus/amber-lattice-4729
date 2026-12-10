@@ -208,7 +208,7 @@ struct ProfilePieceCover: View {
     }
 
     private var tag: String? {
-        let parts = [Self.kindWord(piece.kind), piece.year.map(String.init) ?? piece.when].compactMap(\.self)
+        let parts = piece.ownerFlags + [Self.kindWord(piece.kind), piece.year.map(String.init) ?? piece.when].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -284,6 +284,7 @@ struct ProfilePieceRow: View {
     let context: ProfileBlockContext
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var coverFailed = false
 
     enum MediaPart {
         case photos, videos, documents, links
@@ -305,19 +306,36 @@ struct ProfilePieceRow: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// "Seen · Built · August 2026 · a paid job": the ink word is always written (board 7 draws only the mark).
+    /// "Hidden · Did · October 2026 · Said · In Maria's words", in the web's order: the owner's flags, the kind, when,
+    /// whose piece it is ("With Maria K.", unless how already says it), then the ink and how we know it.
     private var detail: String {
         let source = piece.line.sourceLine(at: 0)
-        let how = source.how?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return [source.ink.word, ProfilePieceCover.kindWord(piece.kind), piece.when, how.flatMap { $0.isEmpty ? nil : $0 }]
-            .compactMap(\.self)
+        let name = piece.with?.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let with = name.flatMap { $0.isEmpty || (source.how ?? "").contains($0) ? nil : "With \($0)" }
+        return (piece.ownerFlags + [ProfilePieceCover.kindWord(piece.kind), piece.when, with, source.source].compactMap(\.self))
             .joined(separator: " · ")
     }
 
-    private var picture: some View {
-        ProfilePiecePicture(url: piece.coverURL)
+    /// The picture, only when there is one that loads: with none, the words start at the row's edge (the web's
+    /// PieceRow).
+    private var cover: URL? {
+        coverFailed ? nil : piece.coverURL
+    }
+
+    private func picture(_ url: URL) -> some View {
+        Theme.Color.appSurfaceSunken
             .frame(width: 52, height: 52)
+            .overlay {
+                CachedAsyncImage(url: url) { phase in
+                    switch phase {
+                    case let .success(image): image.resizable().scaledToFill()
+                    case .failure: Color.clear.onAppear { coverFailed = true }
+                    default: Color.clear
+                    }
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityHidden(true)
     }
 
     private func words(_ source: ProfileSourceLine) -> some View {
@@ -335,30 +353,18 @@ struct ProfilePieceRow: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let onlyYou {
-                Text(onlyYou)
-                    .scaledFont(12, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appTextStrong)
-            }
         }
-    }
-
-    /// The owner's own view only: a draft or hidden piece reaches nobody else (P2.1).
-    private var onlyYou: String? {
-        if piece.draft { return "Draft · only you see it" }
-        if piece.hidden { return "Hidden · only you see it" }
-        return nil
     }
 
     var body: some View {
         let source = piece.line.sourceLine(at: 0)
         Button { context.openLink(piece.opening) } label: {
             Group {
-                if typeSize.isAccessibilitySize {
+                if typeSize.isAccessibilitySize, let cover {
                     // The words get the full width: the small picture sits on its own line above them.
                     VStack(alignment: .leading, spacing: Spacing.s2) {
                         HStack {
-                            picture
+                            picture(cover)
                             Spacer(minLength: 0)
                             Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                         }
@@ -366,7 +372,7 @@ struct ProfilePieceRow: View {
                     }
                 } else {
                     HStack(spacing: Spacing.s3) {
-                        picture
+                        if let cover { picture(cover) }
                         words(source).frame(maxWidth: .infinity, alignment: .leading)
                         Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                     }
@@ -377,7 +383,7 @@ struct ProfilePieceRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([piece.title, detail, onlyYou].compactMap(\.self).joined(separator: ". "))
+        .accessibilityLabel([piece.title, detail].joined(separator: ". "))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("profilePiece_\(piece.id)")
     }
