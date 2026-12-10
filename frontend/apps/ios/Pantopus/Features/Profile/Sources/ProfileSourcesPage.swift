@@ -53,7 +53,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     /// The first tab's opening run: drawn above the tabs, as board 1 does.
     private static func isLead(_ block: ProfilePageBlockDTO) -> Bool {
         switch block.content {
-        case .notice, .cards, .linesForYou, .says, .knownFor, .knownForWrite, .inCommon, .doors: true
+        case .notice, .cards, .linesForYou, .says, .knownFor, .knownForWrite, .knownForHidden, .inCommon, .doors: true
         case .lines: block.id == "key_lines"
         default: false
         }

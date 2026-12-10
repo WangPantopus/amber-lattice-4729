@@ -63,11 +63,38 @@ struct ProfileKnownForBlock: View {
     }
 }
 
+/// Your own page with every line about you hidden (`known_for_hidden`): Known for's card with the server's note, and
+/// "Show or hide lines" at the top right, opening the list (board 14) where a line can be shown again. Only the person
+/// gets it; a preview never draws it.
+struct ProfileKnownForHiddenBlock: View {
+    let title: String
+    let text: String
+    let more: ProfilePageMoreDTO?
+    let context: ProfileBlockContext
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            HStack(alignment: .firstTextBaseline) {
+                ProfileBlockTitle(title: title)
+                Spacer(minLength: Spacing.s2)
+                ProfileMoreLink(more: more, context: context)
+            }
+            Text(text)
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("profileKnownForHidden")
+    }
+}
+
 extension ProfilePageBlockDTO {
-    /// Known for, with lines or only "Write a line": it shares Says's card (board 1).
+    /// Known for, with lines, only "Write a line", or (your own page) every line hidden: it shares Says's card (board 1).
     var isKnownFor: Bool {
         switch content {
-        case .knownFor, .knownForWrite: true
+        case .knownFor, .knownForWrite, .knownForHidden: true
         default: false
         }
     }

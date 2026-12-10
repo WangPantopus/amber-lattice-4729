@@ -21,6 +21,8 @@ public struct ProfilePageBlockDTO: Decodable, Sendable, Hashable, Identifiable {
         case knownFor([ProfileKnownForLineDTO], more: ProfilePageMoreDTO?, write: ProfileKnownForWriteDTO?)
         /// No shown lines, but this viewer may write one (P3.2's `known_for_write`).
         case knownForWrite(ProfileKnownForWriteDTO)
+        /// The person's own page with every line about them hidden: the server's note and "Show or hide lines".
+        case knownForHidden(text: String, more: ProfilePageMoreDTO?)
         /// The person's own page while lines wait for them: "Show it" or "Keep it hidden" (P3.2's `lines_for_you`).
         case linesForYou([ProfileKnownForLineDTO])
         /// "Cards left for you", the person's own page only (P3.3's `cards`).
@@ -79,6 +81,8 @@ public struct ProfilePageBlockDTO: Decodable, Sendable, Hashable, Identifiable {
             content = .knownFor(list(.lines), more: more, write: try? c.decodeIfPresent(ProfileKnownForWriteDTO.self, forKey: .write))
         case "known_for_write":
             content = try .knownForWrite(ProfileKnownForWriteDTO(from: decoder))
+        case "known_for_hidden":
+            content = try .knownForHidden(text: c.decode(String.self, forKey: .text), more: more)
         case "lines_for_you":
             let lines: [ProfileKnownForLineDTO] = list(.lines)
             content = .linesForYou(lines.filter { $0.lineId != nil })
