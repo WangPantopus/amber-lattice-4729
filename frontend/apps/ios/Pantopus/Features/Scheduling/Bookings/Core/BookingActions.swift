@@ -103,6 +103,14 @@ struct BookingActions {
         )
     }
 
+    /// The same cancel; a refusal throws `SchedulingRefusal` with its body (a quote's visit answers with its choices).
+    func cancelKeepingRefusal(id: String, reason: String?) async throws -> BookingDTO {
+        let response: BookingResponse = try await client.requestKeepingBody(
+            SchedulingEndpoints.cancelBooking(owner: owner, id: id, BookingReasonRequest(reason: reason))
+        )
+        return response.booking
+    }
+
     /// `POST /bookings/:id/reschedule` — move to `startAt` (+ optional reassign).
     /// 409 `SLOT_CONFLICT` (→ alternatives) / `PAST_DEADLINE` surfaced as
     /// `SchedulingError`.

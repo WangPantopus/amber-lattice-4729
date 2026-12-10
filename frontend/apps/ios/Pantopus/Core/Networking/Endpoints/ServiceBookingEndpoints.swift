@@ -51,4 +51,10 @@ public enum ServiceBookingEndpoints {
             body: CollectBalanceRequest(clientRequestId: clientRequestId)
         )
     }
+
+    /// `POST /api/quotes/:quoteId/cancel` — route `backend/routes/quotes.js`: the customer calls off a job whose visit was
+    /// unscheduled; its deposit comes back in full (decision 1). No body.
+    public static func cancelQuoteJob(quoteId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/quotes/\(Endpoint.pathSegment(quoteId))/cancel")
+    }
 }

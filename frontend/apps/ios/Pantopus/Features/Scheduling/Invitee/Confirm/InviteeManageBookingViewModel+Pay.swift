@@ -57,8 +57,10 @@ extension InviteeManageBookingViewModel {
         checksAgain = false
     }
 
-    /// Paid since, or nothing to pay any more: a wait and its words go. Any other sentence (the time was let go) stays.
+    /// After a read: paid since, or nothing to pay any more, a wait and its words go (any other sentence, such as the
+    /// time being let go, stays); with no Cancel job any more, an older Cancel job refusal goes too.
     func forgetPayingIfPaid() {
+        if quoteJob?.cancelJob != true { quoteJobRefusal = nil }
         guard response?.money?.payNow == nil, checksAgain || paysAgain else { return }
         payError = nil
         paysAgain = false
