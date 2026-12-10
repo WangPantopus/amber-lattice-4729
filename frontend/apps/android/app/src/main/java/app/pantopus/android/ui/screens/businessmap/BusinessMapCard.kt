@@ -629,8 +629,15 @@ private fun primaryAction(
 ): CardAction? {
     if (content == null || team) return null
     val page = content.bookingPage
-    // The first service booked here (the business page's own Book), else the page while paid bookings are on here.
-    val slug = if (page == null) null else content.bookingPageSlug ?: page.slug.takeIf { LaunchFeatures.publicScheduling && paidBooking }
+    // The first service booked here (the business page's own Book), else the page while it has a service that takes no
+    // money to book, or paid bookings are on here.
+    val slug =
+        if (page == null) {
+            null
+        } else {
+            content.bookingPageSlug
+                ?: page.slug.takeIf { LaunchFeatures.publicScheduling && (paidBooking || page.freeServiceCount > 0) }
+        }
     if (slug != null) return CardAction("Book", primary = true, weight = 2f, tag = "book") { actions.bookPage(slug) }
     if (content.canAskForQuote) return CardAction("Ask for a quote", primary = true, weight = 2f, tag = "quote") { actions.askQuote(null) }
     return null
