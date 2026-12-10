@@ -136,8 +136,7 @@ final class ProfileAskModel {
     private static func spoken(_ state: TurnState) -> String {
         switch state {
         case .asking: ""
-        case let .answered(answer):
-            (answer.sections.map(\.text) + [answer.note ?? ""]).filter { !$0.isEmpty }.joined(separator: " ")
+        case let .answered(answer): (answer.sections.map(\.text) + [answer.note ?? ""]).filter { !$0.isEmpty }.joined(separator: " ")
         case let .failed(words, _): words
         }
     }
@@ -214,7 +213,7 @@ struct ProfileAskRecordScreen: View {
     @ViewBuilder private var content: some View {
         switch model.box {
         case .loading:
-            Shimmer(height: 64, cornerRadius: 16)
+            Shimmer(height: 64, cornerRadius: Radii.xl)
             Shimmer(height: 44, cornerRadius: 22)
             Shimmer(height: 44, cornerRadius: 22)
         case .failed:
@@ -230,7 +229,7 @@ struct ProfileAskRecordScreen: View {
                         .foregroundStyle(Theme.Color.appText)
                         .padding(.horizontal, Spacing.s4)
                         .frame(minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -283,7 +282,7 @@ struct ProfileAskRecordScreen: View {
         return layout {
             Icon(.sparkles, size: side * 0.5, color: Theme.Color.magic)
                 .frame(width: side, height: side)
-                .background(Theme.Color.magicBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Theme.Color.magicBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .accessibilityHidden(true)
             Text(box.intro)
                 .scaledFont(14)
@@ -308,10 +307,9 @@ struct ProfileAskRecordScreen: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, 10)
-        .background(
-            UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20)
-                .fill(Theme.Color.primarySolid)
-        )
+        .background(Theme.Color.primarySolid, in: UnevenRoundedRectangle(
+            topLeadingRadius: Radii.xl2, bottomLeadingRadius: Radii.xl2, bottomTrailingRadius: Radii.sm, topTrailingRadius: Radii.xl2
+        ))
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, Spacing.s10)
         .accessibilityElement(children: .combine)
@@ -335,8 +333,8 @@ struct ProfileAskRecordScreen: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .accessibilityIdentifier("profileAskRefusal")
     }
 
@@ -391,16 +389,16 @@ struct ProfileAskRecordScreen: View {
                 .focused($focused)
                 .disabled(model.outOfQuestions)
                 .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .padding(.vertical, Spacing.s3)
                 .typesInFieldOnTap($focused)
-                .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+                .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
                 .accessibilityLabel(placeholder)
                 .accessibilityIdentifier("profileAskField")
                 Button { model.send() } label: {
                     Icon(.arrowUp, size: 20, strokeWidth: 2.5, color: Theme.Color.appTextInverse)
                         .frame(width: 48, height: 48)
-                        .background(Theme.Color.primarySolid, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Theme.Color.primarySolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                         .opacity(canSend ? 1 : 0.5)
                         .contentShape(Rectangle())
                 }
@@ -480,8 +478,8 @@ struct ProfileAskAnswerCard: View {
         .padding(.top, 14)
         .padding(.bottom, Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("profileAskAnswer")
     }
