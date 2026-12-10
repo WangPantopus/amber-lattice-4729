@@ -154,7 +154,7 @@ class BookingDetailViewModel
                             val data =
                                 read.copy(
                                     requesterUserId = read.requesterUserId.takeIf { writes.await() },
-                                    assignedName = assignedNames[read.assignedUserId],
+                                    assignedName = read.assignedName ?: assignedNames[read.assignedUserId],
                                 )
                             if (generation != requestGeneration || actorId() != actor) return@launch
                             _state.value = BookingDetailUiState.Loaded(data)

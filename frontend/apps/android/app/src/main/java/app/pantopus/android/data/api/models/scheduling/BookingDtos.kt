@@ -105,6 +105,18 @@ data class BookingDetailResponse(
     @Json(name = "cancellation_payment") val cancellationPayment: CancellationPaymentDto? = null,
     /** A quote's visit: its quote and what Cancel offers (Wave C follow-up 1). Null on any other booking. */
     @Json(name = "quote_visit") val quoteVisit: QuoteVisitDto? = null,
+    /** Who it's with now, for someone who runs the business's bookings; null when that's nobody on the team. */
+    @Json(name = "assigned_member") val assignedMember: BookingTeamPersonDto? = null,
+    /** Who it can be given to, in order: Reassign's list as it comes. Absent unless the viewer runs bookings. */
+    @Json(name = "reassign_candidates") val reassignCandidates: List<BookingTeamPersonDto>? = null,
+)
+
+/** Someone on a business's team, by the name the business sees in its chats (`GET /api/scheduling/bookings/:id`). */
+@JsonClass(generateAdapter = true)
+data class BookingTeamPersonDto(
+    val id: String = "",
+    val name: String? = null,
+    @Json(name = "avatar_url") val avatarUrl: String? = null,
 )
 
 /** A quote's visit: never cancelled alone, so Cancel offers [cancelChoices] (empty while it can't be cancelled). */

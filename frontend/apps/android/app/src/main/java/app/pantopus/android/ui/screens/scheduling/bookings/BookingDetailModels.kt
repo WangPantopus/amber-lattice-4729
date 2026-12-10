@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.scheduling.BookingActionsDto
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
 import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.BookingParticipantDto
+import app.pantopus.android.data.api.models.scheduling.BookingTeamPersonDto
 import app.pantopus.android.data.api.models.scheduling.CancelChoiceDto
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.ui.screens.businesses.money.BookingPayLink
@@ -61,6 +62,8 @@ data class BookingDetailData(
     val assignedUserId: String? = null,
     /** Their name, where the viewer may read the team. */
     val assignedName: String? = null,
+    /** Who Reassign offers, from the server (decisions 4 and 11, Dec 8); null when it didn't say. */
+    val reassignTo: List<MemberOption>? = null,
     val timeline: List<TimelineStep>,
     val cancelledNote: String?,
     /** The customer cancelled it themself. */
@@ -95,6 +98,10 @@ data class BookingDetailData(
     val payLink: BookingPayLink? = null,
 ) {
     val isActive: Boolean get() = status == BookingStatus.Pending || status == BookingStatus.Confirmed
+
+    /** Who it's with, as the Reassign sheet names people; null until a name is known. */
+    val assignedOption: MemberOption?
+        get() = assignedUserId?.let { id -> assignedName?.let { MemberOption(id, initialsOf(it), it) } }
 
     /** Whether anything is in the "More actions" menu. */
     val hasMenu: Boolean get() = canDecline || canReschedule || canReassign || canCancel || canMarkNoShow
@@ -200,6 +207,8 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         requesterUserId = booking.inviteeUserId?.takeIf { it.isNotBlank() },
         intakeAnswers = answers,
         assignedUserId = booking.hostUserId?.takeIf { pillar == SchedulingPillar.Business },
+        assignedName = assignedMember?.takeIf { it.id == booking.hostUserId }?.name?.takeIf { it.isNotBlank() },
+        reassignTo = reassignCandidates?.filter { it.id.isNotBlank() }?.map { it.toMemberOption() },
         timeline = timelineFor(booking, status, ended, waitsForPayment()),
         cancelledNote =
             booking.cancelReason?.takeIf {
@@ -287,6 +296,12 @@ private fun BookingDetailResponse.collectAsk(): String? {
     if (collectText() == null) return null
     val who = booking.inviteeName?.trim()?.takeIf { it.isNotEmpty() } ?: "The customer"
     return "$who gets a bill to pay by card."
+}
+
+/** Someone the server named, as the Reassign sheet shows people. */
+internal fun BookingTeamPersonDto.toMemberOption(): MemberOption {
+    val shown = name?.takeIf { it.isNotBlank() } ?: return MemberOption(id, "·", "Member")
+    return MemberOption(id, initialsOf(shown), shown)
 }
 
 private fun BookingDetailResponse.collectText(): String? {
