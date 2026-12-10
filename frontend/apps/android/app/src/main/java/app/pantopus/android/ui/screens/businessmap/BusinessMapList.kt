@@ -1,0 +1,524 @@
+@file:Suppress("MagicNumber")
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package app.pantopus.android.ui.screens.businessmap
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.businessdiscovery.BusinessMapFilters
+import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.InviteLinks
+import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.shareText
+import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.theme.BusinessMapPalette
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.Radii
+import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+/** The group chips, in the contract's order (CONTRACT 3): key and label. `other` has no chip. */
+internal val BUSINESS_GROUPS =
+    listOf(
+        "food_drink" to "Food & drink",
+        "coffee" to "Coffee",
+        "shops" to "Shops",
+        "groceries" to "Groceries",
+        "home_services" to "Home services",
+        "health" to "Health",
+        "beauty" to "Beauty",
+        "auto" to "Auto",
+        "fitness" to "Fitness",
+        "pets" to "Pets",
+        "kids" to "Kids",
+        "professional" to "Professional",
+    )
+
+/** One row of chips that scrolls: the twelve groups (one at a time; a second tap clears it), then Open now, On Pantopus and Verified. */
+@Composable
+internal fun BusinessChips(
+    filters: BusinessMapFilters,
+    viewModel: BusinessMapViewModel,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).testTag("businessMap.chips"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        BUSINESS_GROUPS.forEach {
+                (key, label) ->
+            Chip(label, key in filters.groups, "businessMap.chip.$key") { viewModel.toggleGroup(key) }
+        }
+        Chip("Open now", filters.openNow, "businessMap.chip.open_now", viewModel::toggleOpenNow)
+        Chip("On Pantopus", filters.onPantopus, "businessMap.chip.on_pantopus", viewModel::toggleOnPantopus)
+        Chip("Verified", filters.verified, "businessMap.chip.verified", viewModel::toggleVerified)
+    }
+}
+
+/** A chip: 44 dp tall, the brand colour when on (the approved screens). */
+@Composable
+private fun Chip(
+    label: String,
+    on: Boolean,
+    tag: String,
+    onToggle: () -> Unit,
+) {
+    val shape = RoundedCornerShape(percent = 50)
+    Box(
+        modifier =
+            Modifier
+                .heightIn(min = 44.dp)
+                .clip(shape)
+                .background(if (on) PantopusColors.primary600 else PantopusColors.appSurface)
+                .border(1.dp, if (on) PantopusColors.primary600 else PantopusColors.appBorderStrong, shape)
+                .toggleable(value = on, role = Role.Checkbox, onValueChange = { onToggle() })
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (on) Color.White else PantopusColors.appText,
+            maxLines = 1,
+        )
+    }
+}
+
+/** What the sheet (or the panel) holds: the open card, or the list, or what the map says instead. */
+@Composable
+@Suppress("CyclomaticComplexMethod") // The card, the list, and each of the list's empty states.
+internal fun BusinessSheetBody(
+    state: BusinessMapState,
+    viewModel: BusinessMapViewModel,
+    actions: BusinessCardActions,
+    modifier: Modifier,
+) {
+    val card = state.card
+    if (card != null) {
+        Column(modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            BusinessCardView(card, state.origin, actions)
+        }
+        return
+    }
+    val context = LocalContext.current
+    val list = state.list
+    val searching = state.searched != null
+    when {
+        !searching && state.mode == BusinessMapMode.ZoomIn ->
+            Notice(
+                modifier,
+                icon = PantopusIcon.Maximize,
+                headline = "Zoom in to see businesses",
+                body = "Move in on the map, or search for a kind or a name.",
+            )
+        !searching && state.mode == BusinessMapMode.Cells ->
+            Column(modifier.padding(horizontal = 20.dp).testTag("businessMap.cellsHint")) {
+                Text("Tap a circle to move in, or search for a kind or a name.", fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+            }
+        list.rows.isEmpty() && (list.loading || !list.read) && !list.failed -> RowsLoading(modifier)
+        list.rows.isEmpty() && list.failed ->
+            Notice(
+                modifier,
+                PantopusIcon.WifiOff,
+                "Couldn't load businesses",
+                "Check your connection and try again.",
+                "Try again",
+                viewModel::retry,
+            )
+        list.rows.isEmpty() && state.filters.onPantopus ->
+            Notice(
+                modifier,
+                icon = PantopusIcon.Store,
+                headline = "No businesses on Pantopus here yet",
+                body = "Know one you'd like to see here? Send them the link to make their free page.",
+                cta = "Invite a business",
+            ) { context.shareText("${InviteLinks.BUSINESS_INVITE_MESSAGE} ${InviteLinks.businessInviteUrl("")}", "Invite to Pantopus") }
+        list.rows.isEmpty() && searching ->
+            Notice(
+                modifier,
+                PantopusIcon.SearchX,
+                "Nothing for “${state.searched}” here",
+                "Zoom out to look wider, or try other words.",
+                "Zoom out",
+            ) {
+                viewModel.zoomOut()
+            }
+        list.rows.isEmpty() ->
+            Notice(
+                modifier,
+                PantopusIcon.MapPin,
+                "Nothing in view",
+                "Move the map or zoom out to see more businesses.",
+                "Zoom out",
+                viewModel::zoomOut,
+            )
+        else -> Rows(state, viewModel, modifier)
+    }
+}
+
+@Composable
+private fun Rows(
+    state: BusinessMapState,
+    viewModel: BusinessMapViewModel,
+    modifier: Modifier,
+) {
+    val list = state.list
+    val lazy = rememberLazyListState()
+    val atEnd by remember {
+        derivedStateOf { (lazy.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= lazy.layoutInfo.totalItemsCount - 5 }
+    }
+    val more by rememberUpdatedState(viewModel::more)
+    LaunchedEffect(lazy) { snapshotFlow { atEnd }.distinctUntilChanged().collect { if (it) more() } }
+    LazyColumn(state = lazy, modifier = modifier.testTag("businessMap.list"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        items(list.rows, key = { it.key }) { pin ->
+            BusinessRow(pin, state.origin) { viewModel.open(pin, glide = true) }
+            HorizontalDivider(color = PantopusColors.appBorderSubtle, modifier = Modifier.padding(start = 72.dp))
+        }
+        if (list.hasMore) {
+            item(key = "more") { RowSkeleton() }
+        }
+        state.attribution?.let { words ->
+            item(key = "sources") {
+                Text(
+                    words,
+                    fontSize = 11.sp,
+                    color = PantopusColors.appTextMuted,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+/** A row: the logo or the group's mark, the name, kind and distance, and whether it is open. */
+@Composable
+private fun BusinessRow(
+    pin: BusinessPin,
+    origin: BusinessOrigin?,
+    onClick: () -> Unit,
+) {
+    val open =
+        when (pin) {
+            is BusinessPin.Listing -> pin.openNow
+            is BusinessPin.OnPantopus -> pin.business.openNow
+        }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .testTag("businessMap.row.${pin.key}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        BusinessRowMark(pin)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                pin.name,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            pinSubtitle(pin, origin)?.let {
+                Text(it, fontSize = 14.sp, color = PantopusColors.appTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            val tags =
+                listOfNotNull(
+                    if (pin is BusinessPin.OnPantopus) (if (pin.business.verified) "On Pantopus · Verified" else "On Pantopus") else null,
+                    when (open) {
+                        true -> "Open now"
+                        false -> "Closed now"
+                        null -> null
+                    },
+                )
+            if (tags.isNotEmpty()) {
+                Text(
+                    tags.joinToString(" · "),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color =
+                        if (pin is BusinessPin.OnPantopus) {
+                            PantopusColors.primary700
+                        } else if (open == true) {
+                            BusinessMapPalette.open
+                        } else {
+                            PantopusColors.appTextSecondary
+                        },
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** The list while it is read: rows of the loaded list's shape. */
+@Composable
+private fun RowsLoading(modifier: Modifier) {
+    Column(modifier.testTag("businessMap.loading")) { repeat(4) { RowSkeleton() } }
+}
+
+@Composable
+private fun RowSkeleton() {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Shimmer(width = 40.dp, height = 40.dp, cornerRadius = 20.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Shimmer(width = 180.dp, height = 14.dp)
+            Shimmer(width = 120.dp, height = 12.dp)
+        }
+    }
+}
+
+@Composable
+private fun Notice(
+    modifier: Modifier,
+    icon: PantopusIcon,
+    headline: String,
+    body: String,
+    cta: String? = null,
+    onCta: (() -> Unit)? = null,
+) {
+    Column(modifier.verticalScroll(rememberScrollState()).testTag("businessMap.empty")) {
+        EmptyState(icon = icon, headline = headline, subcopy = body, ctaTitle = cta, onCta = onCta)
+    }
+}
+
+/**
+ * The peek deck: one card per business along the bottom while the sheet is at peek; a swipe glides the map to the next
+ * business ([onFocus]), a tap opens its card ([onOpen]). Pulse's deck numbers.
+ */
+@Composable
+internal fun BusinessPeekDeck(
+    pins: List<BusinessPin>,
+    origin: BusinessOrigin?,
+    onFocus: (BusinessPin) -> Unit,
+    onOpen: (BusinessPin) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (pins.isEmpty()) return
+    val pager = rememberPagerState { pins.size }
+    val focus by rememberUpdatedState(onFocus)
+    val cards by rememberUpdatedState(pins)
+    var swiped by remember { mutableStateOf(false) }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { page ->
+            // The first card is where the list starts: only a swipe moves the map.
+            if (swiped || page > 0) cards.getOrNull(page)?.let(focus)
+            swiped = true
+        }
+    }
+    HorizontalPager(
+        state = pager,
+        contentPadding = PaddingValues(horizontal = 24.dp),
+        pageSpacing = Spacing.s3,
+        key = { pins.getOrNull(it)?.key ?: it },
+        // Pulse's 112 dp, taller with large text so a card's second line is never cut.
+        modifier = modifier.fillMaxWidth().heightIn(min = 112.dp).testTag("businessMap.deck"),
+    ) { page ->
+        pins.getOrNull(page)?.let { pin -> DeckCard(pin, origin) { onOpen(pin) } }
+    }
+}
+
+@Composable
+private fun DeckCard(
+    pin: BusinessPin,
+    origin: BusinessOrigin?,
+    onOpen: () -> Unit,
+) {
+    val shape = RoundedCornerShape(Radii.lg)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 100.dp)
+                .clip(shape)
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, shape)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(Spacing.s3)
+                .testTag("businessMap.deck.${pin.key}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        BusinessRowMark(pin)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                pin.name,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = PantopusColors.appText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val second =
+                listOfNotNull(
+                    if (pin is BusinessPin.OnPantopus) "On Pantopus" else null,
+                    pinSubtitle(pin, origin),
+                ).joinToString(" · ")
+            if (second.isNotEmpty()) {
+                Text(second, fontSize = 13.sp, color = PantopusColors.appTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** The report kinds (CONTRACT 8), in the words a person reads. */
+private val REPORT_KINDS =
+    listOf(
+        "closed" to "It's closed for good",
+        "wrong_place" to "It's in the wrong place",
+        "not_a_business" to "It isn't a business",
+        "duplicate" to "It's listed twice",
+        "remove_my_listing" to "It's my business: remove it",
+        "other" to "Something else",
+    )
+
+/** Report a listing: what's wrong, and a few words if the person wants (CONTRACT 8). */
+@Composable
+internal fun BusinessReportSheet(
+    name: String,
+    onSend: (kind: String, note: String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var kind by rememberSaveable { mutableStateOf<String?>(null) }
+    var note by rememberSaveable { mutableStateOf("") }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PantopusColors.appSurface,
+        modifier = Modifier.sheetKeyboardRules().testTag("businessMap.report"),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
+            Text(
+                "What's wrong with $name?",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = PantopusColors.appText,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                "We check each report before anything changes.",
+                fontSize = 14.sp,
+                color = PantopusColors.appTextSecondary,
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+            )
+            Column(Modifier.selectableGroup()) {
+                REPORT_KINDS.forEach { (key, words) ->
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .selectable(selected = kind == key, role = Role.RadioButton) { kind = key }
+                                .testTag("businessMap.report.$key"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = kind == key,
+                            onClick = null,
+                            colors = RadioButtonDefaults.colors(selectedColor = PantopusColors.primary600),
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text(words, fontSize = 16.sp, color = PantopusColors.appText)
+                    }
+                }
+            }
+            val box = RoundedCornerShape(12.dp)
+            Box(
+                modifier =
+                    Modifier
+                        .padding(top = 8.dp)
+                        .fillMaxWidth()
+                        .heightIn(min = 88.dp)
+                        .clip(box)
+                        .border(1.dp, PantopusColors.appBorderStrong, box)
+                        .keepsKeyboard()
+                        .padding(12.dp),
+            ) {
+                if (note.isEmpty()) Text("Anything to add? (optional)", fontSize = 15.sp, color = PantopusColors.appTextMuted)
+                BasicTextField(
+                    value = note,
+                    onValueChange = { note = it.take(500) },
+                    textStyle = TextStyle(fontSize = 15.sp, color = PantopusColors.appText),
+                    cursorBrush = SolidColor(PantopusColors.primary600),
+                    modifier =
+                        Modifier.fillMaxWidth().semantics { contentDescription = "Anything to add" }.testTag(
+                            "businessMap.report.note",
+                        ),
+                )
+            }
+            val ready = kind != null
+            CardButton(
+                "Send report",
+                primary = ready,
+                modifier = Modifier.padding(top = 16.dp).fillMaxWidth(),
+                onClick = { kind?.let { onSend(it, note) } },
+            )
+        }
+    }
+}

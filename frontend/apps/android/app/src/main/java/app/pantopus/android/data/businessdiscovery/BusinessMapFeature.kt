@@ -1,0 +1,94 @@
+package app.pantopus.android.data.businessdiscovery
+
+import android.content.Context
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.api.net.safeApiCall
+import app.pantopus.android.data.api.services.BusinessDiscoveryApi
+import app.pantopus.android.data.auth.AuthRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * The business map (founder, 2026-12-09) sits behind one server switch, `business_map` (CONTRACT 2): off, on for chosen
+ * accounts, or on for everyone. On, the side menu's Discover businesses row opens the map, whatever the build key
+ * `business_directory` says; off, the app is exactly today's. There is no build key.
+ *
+ * Read the way [app.pantopus.android.data.pulse.PulseReinventedFeature] reads `pulse_reinvented`: when someone signs in
+ * and each time the app comes to the foreground, anything but a clear true being off. The last answer is kept per
+ * account, so a relaunch draws the menu at once; a failed read keeps the last answer, and a new account starts off.
+ */
+@Singleton
+class BusinessMapFeature
+    @Inject
+    constructor(
+        private val api: BusinessDiscoveryApi,
+        private val auth: AuthRepository,
+        @ApplicationContext context: Context,
+    ) {
+        private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val _on = MutableStateFlow(false)
+        private var started = false
+
+        @Volatile private var reading: Job? = null
+
+        @Volatile private var userId: String? = null
+
+        /** The business map is on for the signed-in person (off while signed out). */
+        val on: StateFlow<Boolean> = _on.asStateFlow()
+
+        /** Starts following sign-in and sign-out. Safe to call more than once. */
+        @Synchronized
+        fun start() {
+            if (started) return
+            started = true
+            scope.launch {
+                auth.state.collect { state ->
+                    val id = (state as? AuthRepository.State.SignedIn)?.user?.id
+                    if (id == userId) return@collect
+                    userId = id
+                    if (id == null) {
+                        reading?.cancel()
+                        _on.value = false
+                    } else {
+                        _on.value = prefs.getBoolean(id, false)
+                        refresh()
+                    }
+                }
+            }
+        }
+
+        /** The app came to the foreground: read the switch again. */
+        fun foregrounded() {
+            if (userId != null) refresh()
+        }
+
+        /** Reads the switch now. */
+        fun refresh() {
+            val id = userId ?: return
+            if (reading?.isActive == true) return
+            reading =
+                scope.launch {
+                    val answer = (safeApiCall { api.flag(FLAG) } as? NetworkResult.Success)?.data?.enabled ?: return@launch
+                    // An account switch while the read ran: its answer isn't this account's.
+                    if (userId != id) return@launch
+                    prefs.edit().putBoolean(id, answer).apply()
+                    _on.value = answer
+                }
+        }
+
+        companion object {
+            /** The server switch's name (`FeatureFlag.name`). */
+            const val FLAG = "business_map"
+            private const val PREFS = "pantopus.businessMap.flag"
+        }
+    }

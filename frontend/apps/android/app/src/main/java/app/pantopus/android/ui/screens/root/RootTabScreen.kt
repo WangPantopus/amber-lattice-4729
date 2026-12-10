@@ -146,6 +146,8 @@ import app.pantopus.android.ui.screens.businesses.pages.BUSINESS_PAGES_BUSINESS_
 import app.pantopus.android.ui.screens.businesses.pages.BusinessPagesScreen
 import app.pantopus.android.ui.screens.businesses.payments.BusinessPaymentsScreen
 import app.pantopus.android.ui.screens.businesses.team.BusinessTeamScreen
+import app.pantopus.android.ui.screens.businessmap.BusinessMapGateViewModel
+import app.pantopus.android.ui.screens.businessmap.BusinessMapScreen
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailViewModel
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailWizardScreen
 import app.pantopus.android.ui.screens.ceremonial_mail_open.CeremonialMailOpenScreen
@@ -627,6 +629,22 @@ private object ChildRoutes {
 
     /** A12.10 — Create Business wizard route. */
     const val CREATE_BUSINESS = "businesses/new"
+
+    /**
+     * The business map's Claim it (founder, 2026-12-09): Create business at "Is this you?" with the chosen listing
+     * (`cat:<pantopus_id>`) and its name.
+     */
+    const val CREATE_BUSINESS_CLAIM =
+        "businesses/new/claim/{${BusinessClaimViewModel.CLAIM_CANDIDATE_KEY}}?" +
+            "${BusinessClaimViewModel.CLAIM_NAME_KEY}={${BusinessClaimViewModel.CLAIM_NAME_KEY}}"
+
+    fun createBusinessClaim(
+        candidateId: String,
+        name: String,
+    ): String = "businesses/new/claim/${Uri.encode(candidateId)}?${BusinessClaimViewModel.CLAIM_NAME_KEY}=${Uri.encode(name)}"
+
+    /** The business map (founder, 2026-12-09), while the server switch `business_map` is on: the side menu's Discover businesses. */
+    const val BUSINESS_MAP = "business-map"
     const val CLAIM_OWNERSHIP = "homes/{$CLAIM_OWNERSHIP_HOME_ID_KEY}/claim"
 
     /** Residency-verification variant of the evidence wizard. */
@@ -2726,6 +2744,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mailBadgeViewModel.refresh() }
     // "To pay" in the side menu (money loop, Dec 3): its number is read when the app comes back and when the menu opens.
     val toPayBadge: ToPayBadgeViewModel = hiltViewModel()
+    // The business map's server switch (founder, 2026-12-09): its side menu row and its route.
+    val businessMapGate: BusinessMapGateViewModel = hiltViewModel()
+    val businessMapOn by businessMapGate.on.collectAsStateWithLifecycle()
     val toPayCount by toPayBadge.count.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { toPayBadge.refresh() }
     // §1C-b — context-aware navigation drawer, opened from the Hub menu button
@@ -3698,6 +3719,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     },
                 toPayCount = toPayCount,
                 access = switcherState.contextAccess,
+                businessMap = businessMapOn,
             )
         },
     ) {
@@ -4275,6 +4297,41 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(ChildRoutes.businessOwner(businessId))
                             navController.navigate(ChildRoutes.businessLegal(businessId))
                         },
+                    )
+                }
+                composable(
+                    route = ChildRoutes.CREATE_BUSINESS_CLAIM,
+                    arguments =
+                        listOf(
+                            navArgument(BusinessClaimViewModel.CLAIM_CANDIDATE_KEY) { type = NavType.StringType },
+                            navArgument(BusinessClaimViewModel.CLAIM_NAME_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
+                ) {
+                    CreateBusinessWizardScreen(
+                        onDismiss = { navController.popBackStack() },
+                        onOpenBusiness = { businessId ->
+                            navController.popBackStack(ChildRoutes.CREATE_BUSINESS_CLAIM, inclusive = true)
+                            navController.navigate(ChildRoutes.businessOwner(businessId))
+                        },
+                        onUploadDocument = { businessId ->
+                            navController.popBackStack(ChildRoutes.CREATE_BUSINESS_CLAIM, inclusive = true)
+                            navController.navigate(ChildRoutes.businessOwner(businessId))
+                            navController.navigate(ChildRoutes.businessLegal(businessId))
+                        },
+                    )
+                }
+                composable(ChildRoutes.BUSINESS_MAP) {
+                    // The business map's server switch (CONTRACT 2): off, the route is today's placeholder.
+                    if (!businessMapOn) return@composable LaunchCutPlaceholder("Business map", navController)
+                    BusinessMapScreen(
+                        onOpenMenu = openMenu,
+                        onOpenBusiness = { businessId -> navController.navigate(ChildRoutes.businessProfile(businessId)) },
+                        onOpenChat = businessActions.openChat,
+                        onClaim = { candidateId, name -> navController.navigate(ChildRoutes.createBusinessClaim(candidateId, name)) },
                     )
                 }
                 composable(
@@ -9450,6 +9507,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.BeaconUpdates -> ChildRoutes.BEACONS_FEED
         NavigationDrawerDestination.Search -> ChildRoutes.UNIVERSAL_SEARCH
         NavigationDrawerDestination.DiscoverNeighbors -> ChildRoutes.DISCOVER_HUB
+        NavigationDrawerDestination.DiscoverBusinesses -> ChildRoutes.BUSINESS_MAP
         NavigationDrawerDestination.MyBeacon -> ChildRoutes.MY_BEACON
         NavigationDrawerDestination.MyListings -> ChildRoutes.MY_LISTINGS
         NavigationDrawerDestination.MyPulse -> ChildRoutes.MY_POSTS
