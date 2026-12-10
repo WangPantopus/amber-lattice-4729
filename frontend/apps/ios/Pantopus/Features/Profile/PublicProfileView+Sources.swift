@@ -374,15 +374,16 @@ extension PublicProfileView {
             switch audience {
             case .anyone:
                 ProfileActionButton(title: "Join Pantopus to connect with \(content.header.firstName)", icon: .userPlus)
-            case .neighbors:
-                ProfileActionRow {
-                    ProfileActionButton(title: "Connect", icon: .userPlus)
-                    ProfileActionButton(title: "Message", icon: .messageSquare, style: .secondary)
-                }
             case .connections:
                 ProfileActionRow {
                     ProfileActionButton(title: "Message", icon: .messageSquare)
                     ProfileActionButton(title: "Connected", icon: .check, style: .secondary, showsChevron: true)
+                }
+            default:
+                // Someone signed in you aren't connected to, at any distance.
+                ProfileActionRow {
+                    ProfileActionButton(title: "Connect", icon: .userPlus)
+                    ProfileActionButton(title: "Message", icon: .messageSquare, style: .secondary)
                 }
             }
         }

@@ -77,8 +77,10 @@ public enum ProfilePageEndpoints {
         Endpoint(method: .get, path: "/api/profile-page/me/share", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
-    /// `PUT /api/profile-page/me/share` — saves the parts of the main link (`anyone`, `members` or `connections`
-    /// each) and whether search engines may list the page. Answers like `share`.
+    /// `PUT /api/profile-page/me/share` — saves the parts of the main link (each one of the part's `choices`:
+    /// `connections`, a distance from `nearby` to `world`, or `anyone`; `members` reads as `world`) and whether search
+    /// engines may list the page. Answers like `share`. Route backend/routes/profilePage.js, `putShare` in
+    /// backend/services/profilePage/index.js; the rules are `applyShareChange` in backend/services/profilePage/parts.js.
     public static func saveShare(parts: [String: String]?, searchEngines: Bool?) -> Endpoint {
         Endpoint(
             method: .put,
@@ -414,9 +416,11 @@ public struct ProfileLinksEnabledBody: Encodable, Sendable {
 /// header"). `credits` and `roles`: "Asked of you" signs both kinds of ask; `known_for`: "Lines for you"; `doors`:
 /// "Cards left for you". For anything waiting for the person in a part not named here, the server sends a `notice`
 /// row that opens it on pantopus.com. `handshake`: the handshake sheet, "Met in person" and your own handshakes.
+/// `distances` (P5.1, board 15): Who sees what's tracks, so the share read sends each part's `choices` and its stored
+/// distance, and Preview as lists the distances.
 public enum ProfilePageParts {
     public static let header = "X-Pantopus-Profile-Parts"
-    public static let drawn = "pieces, credits, roles, circle, shelf, known_for, doors, handshake"
+    public static let drawn = "pieces, credits, roles, circle, shelf, known_for, doors, handshake, distances"
 
     /// The header for a profile-page request, none for any other.
     public static func headers(for path: String) -> [String: String] {
