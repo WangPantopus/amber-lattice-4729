@@ -537,6 +537,7 @@ app.use('/api/transaction-reviews', transactionReviewRoutes); // Transaction rev
 // Mount routers with static paths BEFORE businessRoutes so they don't get
 // captured by /:businessId (AUTH-2.2)
 app.use('/api/businesses', businessDiscoveryRoutes); // Neighbor trust + discovery search (static: /search, /map)
+app.use('/api/businesses', require('./routes/businessListings')); // The business map's catalog listings (switch business_map; static: /listings/*)
 app.use('/api/businesses', businessFoundingRoutes); // Founding business offer (static: /founding-offer/status)
 app.use('/api/businesses', businessSeatRoutes); // Business Seats — MUST be before businessRoutes (static: /my-seats, /seats/*)
 app.use('/api/businesses', businessVerificationRoutes); // Business verification (param: /:businessId/verify/*)
@@ -603,6 +604,7 @@ app.use('/api/admin/verification', require('./routes/adminVerification')); // Ad
 app.use('/api/admin/reports', require('./routes/adminReports')); // Admin report review queue
 app.use('/api/admin/payment-ops', require('./routes/paymentOps')); // Payment ops (stuck detection, manual triggers)
 app.use('/api/admin/around-sources', require('./routes/adminAroundSources')); // Around you: sources for a new county (review)
+app.use('/api/admin/business-listing-reports', require('./routes/adminBusinessListingReports')); // The business map: listing reports (accept hides a listing)
 app.use('/api/internal/briefing', require('./routes/internalBriefing')); // Lambda briefing scheduler (must be before /api/internal)
 app.use('/api/internal', require('./routes/internal'));       // Internal/cron triggers
 app.use('/api/ai', aiRoutes);                                // AI Agent (chat, drafts, place brief)

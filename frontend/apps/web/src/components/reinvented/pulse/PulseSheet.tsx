@@ -98,6 +98,8 @@ interface Props {
   count?: string;
   /** The Filters card is open at the right (PHASE-6 N): the window stands aside of it while it is, and goes back after. */
   aside?: boolean;
+  /** What the sheet is called to a screen reader ("Pulse list" unless another map uses it). */
+  label?: string;
   children: ReactNode;
 }
 
@@ -119,6 +121,7 @@ export default function PulseSheet({
   onPlaced,
   count,
   aside = false,
+  label = 'Pulse list',
   children,
 }: Props) {
   const sheet = useRef<HTMLElement>(null);
@@ -544,7 +547,7 @@ export default function PulseSheet({
     <section
       ref={sheet}
       className="rp-sheet"
-      aria-label="Pulse list"
+      aria-label={label}
       data-rest={wide ? undefined : rest}
       data-wide={wide ? '' : undefined}
       data-folded={wide && folded ? '' : undefined}

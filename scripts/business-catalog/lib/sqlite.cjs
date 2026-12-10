@@ -6,6 +6,41 @@
 const fs = require('node:fs');
 const { DatabaseSync } = require('node:sqlite');
 const { SCHEMA_VERSION } = require('../../../backend/services/businessCatalog/format.js');
+const { groupOf } = require('../../../backend/services/businessCatalog/groups.js');
+
+// The business map's count bubbles (CONTRACT.md §9): live, pinnable businesses per map cell and group, at four cell
+// sizes (geohash letters, about 156, 39, 4.9 and 1.2 km; the reader sums them into coarser cells). The finest is for a
+// close view too dense for pins (a downtown): about 235,000 rows for New York, Washington and Oregon.
+const CELL_PRECISIONS = [3, 4, 5, 6];
+const PINNABLE = `geohash6 IS NOT NULL AND is_home_like = 0 AND has_place_listing = 1 AND is_individual = 0
+  AND coalesce(open_status, 'open') <> 'closed' AND category_group IS NOT NULL`;
+
+/**
+ * Each place listing's group (backend/services/businessCatalog/groups.js, the mapping the reader uses): the build
+ * writes NULL for rows never on the map (registry-only, individuals, not-commercial kinds) and '' for the rest, and
+ * this fills the ''s from the main kind and its alternates.
+ */
+function fillGroups(db) {
+  const read = db.prepare("SELECT rid, category, categories_json FROM places WHERE category_group = ''");
+  const write = db.prepare('UPDATE places SET category_group = ? WHERE rid = ?');
+  const known = new Map();
+  let n = 0;
+  db.exec('BEGIN');
+  for (const row of read.iterate()) {
+    const key = `${row.category || ''}|${row.categories_json || ''}`;
+    let group = known.get(key);
+    if (group === undefined) {
+      let codes = [];
+      try { codes = row.categories_json ? JSON.parse(row.categories_json) : []; } catch { codes = []; }
+      group = groupOf([row.category, ...(Array.isArray(codes) ? codes : [])]);
+      if (known.size < 500000) known.set(key, group);
+    }
+    write.run(group, row.rid);
+    n += 1;
+  }
+  db.exec('COMMIT');
+  return n;
+}
 
 const PLACES = `CREATE TABLE places (
   rid INTEGER PRIMARY KEY,
@@ -38,7 +73,8 @@ const PLACES = `CREATE TABLE places (
   is_home_like INTEGER NOT NULL DEFAULT 0,
   has_place_listing INTEGER NOT NULL DEFAULT 1,
   is_individual INTEGER NOT NULL DEFAULT 0,
-  phone_is_registry INTEGER NOT NULL DEFAULT 0
+  phone_is_registry INTEGER NOT NULL DEFAULT 0,
+  category_group TEXT
 )`;
 
 const REGISTRY_META = `CREATE TABLE registry_meta (
@@ -72,6 +108,22 @@ function createSearchFile(file, stageFile) {
   stage.close();
 }
 
+/**
+ * The business map's additions (CONTRACT.md §9): each listing's group, the cell index, and the count bubbles. `step`
+ * runs and times one SQL step, or with no SQL logs a line.
+ */
+function addMapTables(db, step) {
+  const started = Date.now();
+  const filled = fillGroups(db);
+  step(`groups for ${filled} listings in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  step('cell index', 'CREATE INDEX IF NOT EXISTS places_geohash6 ON places (geohash6) WHERE geohash6 IS NOT NULL');
+  step('cell counts', `CREATE TABLE cell_counts (precision INTEGER NOT NULL, cell TEXT NOT NULL,
+      category_group TEXT NOT NULL, n INTEGER NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL,
+      PRIMARY KEY (precision, cell, category_group)) WITHOUT ROWID;
+    ${CELL_PRECISIONS.map((p) => `INSERT INTO cell_counts SELECT ${p}, substr(geohash6, 1, ${p}), category_group,
+      count(*), round(avg(lat), 5), round(avg(lng), 5) FROM places WHERE ${PINNABLE} GROUP BY 2, 3;`).join('\n')}`);
+}
+
 /** Builds the indexes and the word index, writes meta, and leaves the file ready to open read-only. */
 function finishSearchFile(file, stageFile, meta, log, { registryOnly = false } = {}) {
   const db = new DatabaseSync(file);
@@ -84,7 +136,7 @@ function finishSearchFile(file, stageFile, meta, log, { registryOnly = false } =
   db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -1000000; PRAGMA temp_store = FILE;');
   // Partial cell index: registry-only rows and individuals have geohash6 IS NULL and never appear on maps.
   if (!registryOnly) {
-    step('cell index', 'CREATE INDEX places_geohash6 ON places (geohash6) WHERE geohash6 IS NOT NULL');
+    addMapTables(db, (label, sql) => (sql ? step(label, sql) : log(`${tag}: ${label}`)));
   }
   step('phone index', `CREATE INDEX places_phone ON places (phone_e164) WHERE phone_e164 IS NOT NULL;
     CREATE INDEX registry_meta_phone ON registry_meta (reg_phone_e164) WHERE reg_phone_e164 IS NOT NULL;`);
@@ -115,4 +167,4 @@ function finishSearchFile(file, stageFile, meta, log, { registryOnly = false } =
   fs.rmSync(stageFile, { force: true });
 }
 
-module.exports = { createSearchFile, finishSearchFile };
+module.exports = { createSearchFile, finishSearchFile, addMapTables, fillGroups, CELL_PRECISIONS };

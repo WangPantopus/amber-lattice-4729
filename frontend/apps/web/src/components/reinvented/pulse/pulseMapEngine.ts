@@ -92,7 +92,14 @@ export interface MapEngine {
   light(l: MapLight): void;
   resize(): void;
   remove(): void;
+  /**
+   * The map under the engine, for a screen that draws layers of its own on it (the business map's listings and count
+   * bubbles: hundreds drawn by the map itself, not as page elements). Pulse doesn't use it.
+   */
+  native(): NativeMap;
 }
+
+export type NativeMap = { kind: 'globe'; map: GlMap } | { kind: 'flat'; map: L.Map };
 
 /** A box the server takes (CONTRACT 6b: inside ±90 and ±180 with west before east), from what a map shows. */
 export function serverBox(south: number, west: number, north: number, east: number): Box {
@@ -217,6 +224,7 @@ export function openFlat(el: HTMLElement, tiles: (missing: boolean) => void): Ma
     light: () => {},
     resize: () => map.invalidateSize(),
     remove: () => map.remove(),
+    native: () => ({ kind: 'flat', map }),
   };
 }
 
@@ -492,5 +500,6 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
     },
     resize: () => map.resize(),
     remove,
+    native: () => ({ kind: 'globe', map }),
   };
 }
