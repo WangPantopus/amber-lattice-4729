@@ -15,7 +15,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Menu, Search, Store, X } from 'lucide-react';
 import * as api from '@pantopus/api';
-import type { BusinessMapGroup, DiscoverySearchResult, MapBusinessMarker, MapBusinessesResponse, SearchListing } from '@pantopus/api';
+import type { BusinessMapGroup, DiscoverySearchResult, MapBusinessMarker, MapBusinessesResponse, MapListing, SearchListing } from '@pantopus/api';
 import { useMe } from '@/lib/me';
 import { useMyHomeCenter } from '@/lib/myHomes';
 import { shareBusinessInvite } from '@/lib/businessInvite';
@@ -157,6 +157,8 @@ function BusinessMap({ account }: { account: string }) {
   /** The words searched, and the part of the map they were searched in. */
   const [searched, setSearched] = useState<{ q: string; box: Box | null } | null>(kept?.find ? { q: kept.find, box: null } : null);
   const [chosen, setChosen] = useState<Chosen | null>(kept?.chosen ?? null);
+  /** A listing chosen from the list, kept so its pin is drawn even where the map's last read didn't hold it. */
+  const [chosenPin, setChosenPin] = useState<MapListing | null>(null);
   const [chatWith, setChatWith] = useState<{ id: string; name: string } | null>(null);
   const [map, setMap] = useState<MapState | null>(null);
   const [fly, setFly] = useState<FlyTarget | null>(null);
@@ -264,31 +266,45 @@ function BusinessMap({ account }: { account: string }) {
         seen.add(`b:${r.business_user_id}`);
         out.push({ kind: 'business', key: `b:${r.business_user_id}`, result: r, marker: markerById.get(r.business_user_id) ?? null });
       }
-    for (const p of pages)
+    // The three filter chips hold for the listings too (On Pantopus and Verified: none; Open now: only those known open).
+    const noListings = filters.on_pantopus || filters.verified;
+    for (const p of noListings ? [] : pages)
       for (const l of p.listings || []) {
+        if (filters.open_now && l.open_now !== true) continue;
         if (seen.has(`l:${l.id}`)) continue;
         seen.add(`l:${l.id}`);
         out.push({ kind: 'listing', key: `l:${l.id}`, listing: l });
       }
     return out;
-  }, [list.data, markerById]);
+  }, [list.data, markerById, filters]);
   const firstPage = list.data?.pages?.[0];
   const pantopusTotal = firstPage?.pagination?.total_count ?? 0;
-  const listingsTotal = firstPage?.listings_total ?? 0;
+  const listingsTotal = filters.on_pantopus || filters.verified ? 0 : firstPage?.listings_total ?? 0;
 
   // ── What the map draws ──
   // With words searched, the map shows what they found: the listings the search gave, and the businesses it named.
   const drawnListings = useMemo(() => {
-    if (!words) return mode === 'pins' ? answer?.listings ?? [] : [];
-    return rows
+    const drawn: MapListing[] = !words
+      ? mode === 'pins'
+        ? answer?.listings ?? []
+        : []
+      : rows
       .filter((r): r is Extract<Row, { kind: 'listing' }> => r.kind === 'listing' && r.listing.lat != null && r.listing.lng != null && !r.listing.serves_area)
       .map((r) => ({ id: r.listing.id, name: r.listing.name, group: r.listing.group, category: r.listing.category, lat: r.listing.lat!, lng: r.listing.lng!, open_now: r.listing.open_now, brand: null }));
-  }, [words, mode, answer, rows]);
+    // The chosen one stays on the map.
+    if (chosen?.kind === 'listing' && chosenPin?.id === chosen.id && !drawn.some((l) => l.id === chosenPin.id)) return [...drawn, chosenPin];
+    return drawn;
+  }, [words, mode, answer, rows, chosen, chosenPin]);
   const drawnMarkers = useMemo(() => {
-    if (!words) return markers;
-    const named = new Set(rows.filter((r) => r.kind === 'business').map((r) => (r as Extract<Row, { kind: 'business' }>).result.business_user_id));
-    return markers.filter((m) => named.has(m.business_user_id));
-  }, [words, markers, rows]);
+    let drawn = markers;
+    if (words) {
+      const named = new Set(rows.filter((r) => r.kind === 'business').map((r) => (r as Extract<Row, { kind: 'business' }>).result.business_user_id));
+      drawn = markers.filter((m) => named.has(m.business_user_id));
+    }
+    // The chosen business stays on the map.
+    if (chosen?.kind === 'business' && !drawn.some((m) => m.business_user_id === chosen.marker.business_user_id)) return [...drawn, chosen.marker];
+    return drawn;
+  }, [words, markers, rows, chosen]);
   const chosenListing = chosen?.kind === 'listing' ? chosen.id : null;
   const chosenBusiness = chosen?.kind === 'business' ? chosen.marker.business_user_id : null;
   const layer = useMemo(
@@ -469,9 +485,12 @@ function BusinessMap({ account }: { account: string }) {
                 <ListingRow
                   listing={r.listing}
                   here={here}
-                  onPick={() =>
-                    choose({ kind: 'listing', id: r.listing.id }, r.listing.lat != null && r.listing.lng != null ? { latitude: r.listing.lat, longitude: r.listing.lng } : null)
-                  }
+                  onPick={() => {
+                    const l = r.listing;
+                    const point = !l.serves_area && l.lat != null && l.lng != null ? { latitude: l.lat, longitude: l.lng } : null;
+                    setChosenPin(point ? { id: l.id, name: l.name, group: l.group, category: l.category, lat: point.latitude, lng: point.longitude, open_now: l.open_now, brand: null } : null);
+                    choose({ kind: 'listing', id: l.id }, point);
+                  }}
                 />
               ) : r.kind === 'business' ? (
                 <BusinessRow
