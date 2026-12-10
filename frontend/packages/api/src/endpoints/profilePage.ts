@@ -165,6 +165,13 @@ export interface ProfileKnownForWriteBlock extends BlockBase, ProfileKnownForWri
   kind: 'known_for_write';
 }
 
+/** The person's own page with every line about them hidden: the note and the way back to the list. A kind older apps skip. */
+export interface ProfileKnownForHiddenBlock extends BlockBase {
+  kind: 'known_for_hidden';
+  text: string;
+  more?: ProfileMore | null;
+}
+
 /** The person's own page, while lines wait for them to show or keep hidden (P3.2). */
 export interface ProfileLinesForYouBlock extends BlockBase {
   kind: 'lines_for_you';
@@ -425,6 +432,7 @@ export type ProfileKnownBlock =
   | ProfileSaysBlock
   | ProfileKnownForBlock
   | ProfileKnownForWriteBlock
+  | ProfileKnownForHiddenBlock
   | ProfileOpenDoorsBlock
   | ProfileCardsBlock
   | ProfileLinesForYouBlock
