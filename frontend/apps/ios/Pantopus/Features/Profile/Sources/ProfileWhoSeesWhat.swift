@@ -65,6 +65,14 @@ enum ProfileReach {
     static func keptDetail(_ stop: String) -> String {
         stop == "connections" ? "Connections only" : "People signed in, \(word(stop).lowercased()) and closer"
     }
+
+    /// A row's name with its stop beside it; at the accessibility text sizes the stop goes under the name, so a word
+    /// like "Connections" never breaks in two.
+    static func header(_ typeSize: DynamicTypeSize) -> AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Spacing.s3))
+    }
 }
 
 /// Who sees what (board 15), pushed inside Share your profile. A pick shows at once and saves a moment later.
@@ -74,6 +82,11 @@ struct ProfileWhoSeesWhat: View {
     let onPreviewAs: ((ProfileAudience) -> Void)?
     /// The city note's "Change it": where this app keeps "Who sees your city" (Edit profile).
     var onChangeCity: (() -> Void)?
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var header: AnyLayout {
+        ProfileReach.header(typeSize)
+    }
 
     /// The parts in the share sheet's order and words.
     private static let rows: [(key: String, title: String)] = [
@@ -209,7 +222,7 @@ struct ProfileWhoSeesWhat: View {
                 .accessibilityIdentifier("profileWhoSeesWhat_\(row.key)")
             }
             ProfileRowDivider(inset: 0)
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
+            header {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Phone and email")
                         .scaledFont(15, weight: .semibold)
@@ -274,10 +287,14 @@ struct ProfileReachTrack: View {
     let onPick: (String) -> Void
 
     @ScaledMetric(relativeTo: .body) private var dot: CGFloat = 14
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var header: AnyLayout {
+        ProfileReach.header(typeSize)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
+            header {
                 Text(title)
                     .scaledFont(15, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
@@ -286,7 +303,7 @@ struct ProfileReachTrack: View {
                 Text(ProfileReach.word(stop))
                     .scaledFont(13, weight: .semibold)
                     .foregroundStyle(Theme.Color.primaryInk)
-                    .multilineTextAlignment(.trailing)
+                    .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                     .fixedSize(horizontal: false, vertical: true)
             }
             track
