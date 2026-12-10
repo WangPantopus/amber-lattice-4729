@@ -134,6 +134,8 @@ internal fun ProfileShareSheet(
     onDismiss: () -> Unit,
     /** Bumped after the username prompt saved a new name: the sheet reads its link again. */
     reloadKey: Int = 0,
+    /** Who sees what's "See your profile as" (phase 5): the owner's Preview as at that distance; null leaves it out. */
+    onPreview: ((PreviewAudience) -> Unit)? = null,
     model: ProfileShareViewModel = hiltViewModel(),
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -142,6 +144,8 @@ internal fun ProfileShareSheet(
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
     var showVisitor by rememberSaveable { mutableStateOf(false) }
+    // Who sees what (board 15): how far each part travels.
+    var showWho by rememberSaveable { mutableStateOf(false) }
     var showCode by rememberSaveable { mutableStateOf<String?>(null) }
     // A link for one purpose: "new" to make one, else the open link's id.
     var linkSheet by rememberSaveable { mutableStateOf<String?>(null) }
@@ -170,6 +174,7 @@ internal fun ProfileShareSheet(
             // Back ends a visitor's view first; only then does it close the sheet.
             BackHandler(enabled = linkPage != null) { model.endLinkPreview() }
             BackHandler(enabled = linkPage == null && showVisitor) { showVisitor = false }
+            BackHandler(enabled = linkPage == null && !showVisitor && showWho) { showWho = false }
             if (linkPage != null) {
                 ProfileSourcesFrame(
                     page = linkPage,
@@ -184,6 +189,14 @@ internal fun ProfileShareSheet(
                             onBack = model::endLinkPreview,
                         ),
                     actions = SourcesBlockActions(interactive = false),
+                )
+            } else if (showWho && loaded != null) {
+                WhoSeesWhatScreen(
+                    share = loaded.share,
+                    saving = "reach" in loaded.saving,
+                    onPick = model::setReach,
+                    onPreview = onPreview,
+                    onClose = { showWho = false },
                 )
             } else if (showVisitor && visitor != null) {
                 ProfileSourcesFrame(
@@ -255,6 +268,9 @@ internal fun ProfileShareSheet(
                                             .border(1.dp, PantopusColors.primary200, RoundedCornerShape(16.dp))
                                             .padding(horizontal = 14.dp, vertical = 12.dp),
                                 )
+                                if (share.parts.any { it.choices != null }) {
+                                    WhoSeesWhatRow(onOpen = { showWho = true })
+                                }
                                 PartsCard(
                                     title = "About you",
                                     words = ABOUT_YOU,
@@ -262,6 +278,7 @@ internal fun ProfileShareSheet(
                                     saving = s.saving,
                                     leading = { FixedShareRow("Portrait, name and rings", "Always shown", divider = false) },
                                     onToggle = model::setPart,
+                                    onOpenWho = { showWho = true },
                                 )
                                 PartsCard(
                                     title = "What you've done",
@@ -528,6 +545,8 @@ private fun PartsCard(
     onToggle: (String, Boolean) -> Unit,
     leading: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {},
+    /** Phase 5: a part that can't reach the link (the city) shows its reach word, which opens Who sees what. */
+    onOpenWho: (() -> Unit)? = null,
 ) {
     // A part with nothing in it yet has no switch (contract §6): there is nothing it could show.
     val parts = words.keys.mapNotNull { key -> share.parts.firstOrNull { it.key == key && it.hasContent } }
@@ -547,16 +566,80 @@ private fun PartsCard(
                         share.workPieces.let { (shown, total) -> "$shown of your $total ${if (total == 1) "piece" else "pieces"}" }
                     else -> word.note
                 }
-            ShareSwitchRow(
-                title = word.title,
-                note = note,
-                on = part.on && !(part.key == "city" && share.cityLimit != "anyone"),
-                enabled = part.key !in saving && !(part.key == "city" && share.cityLimit != "anyone"),
-                tag = "profileSources.share.${part.key}",
-                onToggle = { onToggle(part.key, it) },
-            )
+            val cityHeld = part.key == "city" && share.cityLimit != "anyone"
+            // Phase 5: a part kept to a distance says how far it goes (the switch still means anyone with the link).
+            val reachNote = part.reachNote().takeIf { !cityHeld } ?: note
+            if (!part.linkable && !cityHeld && onOpenWho != null) {
+                ShareReachRow(
+                    title = word.title,
+                    note = reachNote,
+                    reach = REACH_WORD[part.reach] ?: part.reach,
+                    tag = "profileSources.share.${part.key}",
+                    onOpen = onOpenWho,
+                )
+            } else {
+                ShareSwitchRow(
+                    title = word.title,
+                    note = reachNote,
+                    on = part.on && !cityHeld,
+                    enabled = part.key !in saving && "reach" !in saving && !cityHeld,
+                    tag = "profileSources.share.${part.key}",
+                    onToggle = { onToggle(part.key, it) },
+                )
+            }
         }
         trailing()
+    }
+}
+
+@Composable
+private fun WhoSeesWhatRow(onOpen: () -> Unit) {
+    Row(
+        modifier =
+            Modifier
+                .sourcesCard()
+                .heightIn(min = 56.dp)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .semantics(mergeDescendants = true) { }
+                .testTag("profileSources.share.whoSeesWhat"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Who sees what", style = SourcesType.rowTitle)
+            Text("Choose how far each part travels, from your connections to anyone with the link.", style = SourcesType.caption)
+        }
+        PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextMuted)
+    }
+}
+
+/** A part that can't go to anyone with the link (the city, with distances): its reach word opens Who sees what. */
+@Composable
+private fun ShareReachRow(
+    title: String,
+    note: String?,
+    reach: String,
+    tag: String,
+    onOpen: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = "Choose how far it travels", onClick = onOpen)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .semantics(mergeDescendants = true) { }
+                .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = SourcesType.rowTitle)
+            note?.let { Text(it, style = SourcesType.caption) }
+        }
+        Text(reach, style = SourcesType.link)
     }
 }
 

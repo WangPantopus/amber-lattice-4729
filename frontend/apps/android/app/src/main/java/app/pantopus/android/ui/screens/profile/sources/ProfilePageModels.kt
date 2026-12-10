@@ -136,6 +136,8 @@ sealed interface ProfilePageAction {
 
     data class PreviewAs(
         val views: List<ProfileView>,
+        /** Phase 5: the server lists the distances too (`nearby` … `world`), so a preview at each can be chosen. */
+        val distances: Boolean = false,
     ) : ProfilePageAction
 
     data class Share(
@@ -624,6 +626,8 @@ data class ProfilePage(
     val actions: List<ProfilePageAction>,
     val footer: String?,
     val previewAs: ProfileView?,
+    /** The owner's preview as the server named it (`link`, `member`, `connection`, or a distance such as `nearby`). */
+    val previewKey: String? = null,
 ) {
     val isOwner: Boolean get() = view == ProfileView.Owner && previewAs == null
 }
