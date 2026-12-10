@@ -362,7 +362,7 @@ private fun mapBlock(
                 .objs("objects")
                 .mapNotNull { o ->
                     val caption = o.str("caption") ?: return@mapNotNull null
-                    ShelfObject(o.str("id") ?: caption, o.str("picture_url"), caption)
+                    ShelfObject(o.str("id") ?: caption, o.str("picture_url"), caption, ProfileInk.fromApi(o.str("ink") ?: "said"))
                 }.take(SHELF_MOST)
                 .takeIf { it.isNotEmpty() }
                 ?.let { ProfileBlock.Shelf(id, title, it) }

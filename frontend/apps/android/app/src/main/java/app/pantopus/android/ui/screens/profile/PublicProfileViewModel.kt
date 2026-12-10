@@ -1151,6 +1151,12 @@ class PublicProfileViewModel
         /** The signed-in person's account id ("You and …" words on the profile with sources). */
         fun viewerId(): String? = signedInId()
 
+        /** The signed-in person's own name and picture, beside another's face on a handshake (board 19). */
+        fun viewerFace(): app.pantopus.android.ui.screens.profile.sources.HandshakeFace? =
+            (authRepository.state.value as? AuthRepository.State.SignedIn)?.user?.let {
+                app.pantopus.android.ui.screens.profile.sources.HandshakeFace(it.displayName, it.avatarUrl)
+            }
+
         /**
          * A21.2 — the Local profile's post feed. Mirrors the RN
          * `components/profile/PostsTab` fetch. A failure doesn't fail the

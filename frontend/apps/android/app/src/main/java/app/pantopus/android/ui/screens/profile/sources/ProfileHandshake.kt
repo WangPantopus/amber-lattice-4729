@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -47,14 +48,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -72,6 +76,7 @@ import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.QrCameraPreview
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.profile.profileLargeText
 import app.pantopus.android.ui.screens.scheduling.bookingpage.QrCanvas
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -349,6 +354,8 @@ class ProfileHandshakeViewModel
 internal fun ProfileHandshakeSheet(
     session: String,
     withUserId: String?,
+    /** The viewer's own face, beside the other person's once it is made (board 19). */
+    me: HandshakeFace?,
     onChanged: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -366,34 +373,13 @@ internal fun ProfileHandshakeSheet(
         if (s.scanning) vm.setScanning(false) else close()
     }
     val made = s.offer?.state == ProfileHandshakeRepository.MADE
+    var asking by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("profileSources.handshake")) {
-        Row(
-            modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(
-                onClick = { if (s.scanning) vm.setScanning(false) else close() },
-                modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 96.dp).testTag("profileSources.handshake.close"),
-            ) {
-                Text(
-                    if (s.scanning) {
-                        "Back"
-                    } else if (made || s.undone) {
-                        "Done"
-                    } else {
-                        "Not now"
-                    },
-                    style = SourcesType.link,
-                )
-            }
-            Text(
-                if (s.scanning) "Scan their code" else "Handshake",
-                style = SourcesType.title,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-            Box(Modifier.size(width = 96.dp, height = 48.dp))
-        }
+        SheetBar(
+            scanning = s.scanning,
+            done = made || s.undone,
+            onBack = { if (s.scanning) vm.setScanning(false) else close() },
+        )
         if (s.scanning) {
             HandshakeScanner(state = s, onCode = vm::read)
             return@Column
@@ -417,7 +403,7 @@ internal fun ProfileHandshakeSheet(
                     if (phase.retry) PrimaryButton(title = "Start again", onClick = vm::start, modifier = Modifier.fillMaxWidth())
                     ScanButton(onClick = { vm.setScanning(true) })
                 }
-                is HandshakePhase.Offer -> OfferContent(phase.offer, s, vm, onDone = close)
+                is HandshakePhase.Offer -> OfferContent(phase.offer, s, vm, me, onDone = close)
             }
             s.problem?.let {
                 Text(
@@ -427,6 +413,21 @@ internal fun ProfileHandshakeSheet(
                 )
             }
         }
+        // Made: Undo (it asks first) beside Done, as the web's handshake sheet ends.
+        val met = s.offer?.met?.takeIf { made && !s.undone }
+        met?.let { MetFooter(it, working = s.working, onTakeBack = { asking = true }, onDone = close) }
+    }
+    if (asking) {
+        s.offer?.met?.let { m ->
+            TakeBackDialog(
+                met = m,
+                onConfirm = {
+                    asking = false
+                    vm.undo()
+                },
+                onDismiss = { asking = false },
+            )
+        }
     }
 }
 
@@ -435,6 +436,7 @@ private fun OfferContent(
     offer: HandshakeOffer,
     s: HandshakeState,
     vm: ProfileHandshakeViewModel,
+    me: HandshakeFace?,
     onDone: () -> Unit,
 ) {
     val first = offer.them?.firstName ?: "They"
@@ -459,11 +461,56 @@ private fun OfferContent(
             Person(offer.them)
             Waiting("Waiting for $first to say yes on their phone.")
         }
-        ProfileHandshakeRepository.MADE -> offer.met?.let { MetView(it, s, onUndo = vm::undo, onDone = onDone) }
+        ProfileHandshakeRepository.MADE ->
+            offer.met?.let {
+                if (s.undone) {
+                    Text(
+                        "Undone. Nothing of it is kept, for either of you.",
+                        style = SourcesType.body.copy(fontSize = SourcesType.title.fontSize),
+                    )
+                    PrimaryButton(title = "Done", onClick = onDone, modifier = Modifier.fillMaxWidth())
+                } else {
+                    MetDetail(it, me)
+                }
+            }
         else -> {
             Text("This handshake ended. Start again.", style = SourcesType.body.copy(fontSize = SourcesType.title.fontSize))
             PrimaryButton(title = "Start again", onClick = vm::start, modifier = Modifier.fillMaxWidth())
         }
+    }
+}
+
+/** The sheet's bar: Not now (Done once made, Back over the camera) and its title. */
+@Composable
+private fun SheetBar(
+    scanning: Boolean,
+    done: Boolean,
+    onBack: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(
+            onClick = onBack,
+            modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 96.dp).testTag("profileSources.handshake.close"),
+        ) {
+            Text(
+                when {
+                    scanning -> "Back"
+                    done -> "Done"
+                    else -> "Not now"
+                },
+                style = SourcesType.link,
+            )
+        }
+        Text(
+            if (scanning) "Scan their code" else "Handshake",
+            style = SourcesType.title,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        Box(Modifier.size(width = 96.dp, height = 48.dp))
     }
 }
 
@@ -705,59 +752,282 @@ private fun DebugCodeBox(
 
 // ── made (board 19) ────────────────────────────────────────────────────────────
 
-/** "You and Maria have met": what is kept, who sees it, Undo for 24 hours, Done. */
+/** A face on board 19: the viewer's own beside the other person's. */
+data class HandshakeFace(
+    val name: String?,
+    val portraitUrl: String?,
+)
+
+/**
+ * One handshake (board 19), as the web draws it: the two faces, "You and Maria have met", the day and the city, what is
+ * kept, who sees it ([onChangeWho] opens your Share your profile, on your own list only) and "Ask Maria to connect"
+ * ([onConnect], on their page while you aren't connected).
+ */
 @Composable
-private fun MetView(
+internal fun MetDetail(
     met: HandshakeMet,
-    s: HandshakeState,
-    onUndo: () -> Unit,
-    onDone: () -> Unit,
+    me: HandshakeFace?,
+    onChangeWho: (() -> Unit)? = null,
+    onConnect: (() -> Unit)? = null,
 ) {
-    if (s.undone) {
-        Text("Undone. Nothing of it is kept, for either of you.", style = SourcesType.body.copy(fontSize = SourcesType.title.fontSize))
-        PrimaryButton(title = "Done", onClick = onDone, modifier = Modifier.fillMaxWidth())
-        return
-    }
-    val theirs = met.them?.firstName ?: "Their"
-    Column(Modifier.testTag("profileSources.handshake.made"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(met.text, style = SourcesType.h3, modifier = Modifier.semantics { heading() })
-        met.detail?.let { Text(it, style = SourcesType.body.copy(color = PantopusColors.appTextSecondary)) }
-    }
-    Column(Modifier.sourcesCard().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SourcesOverline("What is kept")
-        Text(if (met.city == null) "That you met, and the day" else "That you met, the day and the city", style = SourcesType.title)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InkGlyph(ProfileInk.Seen)
-            Text("Seen · confirmed on both phones", style = SourcesType.caption)
+    val first = met.them?.firstName ?: "Their"
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp).testTag("profileSources.handshake.made"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(Modifier.clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) {
+            me?.let {
+                Box(
+                    Modifier.clip(
+                        CircleShape,
+                    ).background(PantopusColors.appBg).border(1.dp, PantopusColors.appBorder, CircleShape).padding(4.dp),
+                ) {
+                    HandshakeAvatar(it.name, it.portraitUrl, size = 96)
+                }
+            }
+            Box(
+                Modifier
+                    .then(if (me != null) Modifier.offset(x = (-12).dp) else Modifier)
+                    .clip(CircleShape)
+                    .background(PantopusColors.appBg)
+                    .border(2.dp, PantopusColors.appText, CircleShape)
+                    .padding(4.dp),
+            ) {
+                HandshakeAvatar(met.them?.name, met.them?.portraitUrl, size = 96)
+            }
         }
-        Text("Never the address, the time of day, or who else was there.", style = SourcesType.secondary)
+        Text(
+            met.text,
+            style = SourcesType.h3.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 12.dp).semantics { heading() },
+        )
+        met.detail?.let { Text(it, style = SourcesType.body.copy(color = PantopusColors.appTextSecondary), textAlign = TextAlign.Center) }
+    }
+    Column(
+        Modifier.sourcesCard().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SourcesOverline("What is kept")
+        Row(Modifier.semantics(mergeDescendants = true) { }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.padding(top = 5.dp)) { InkGlyph(ProfileInk.Seen) }
+            Column {
+                Text(if (met.city == null) "That you met, and the day" else "That you met, the day and the city", style = SourcesType.body)
+                Text("Seen · confirmed on both phones", style = SourcesType.caption)
+            }
+        }
+        Text("Never the address, the time of day, or who else was there.", style = SourcesType.caption)
     }
     Column(Modifier.sourcesCard()) {
         SourcesOverline("Who sees it", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp))
-        MetRow("On your profile", "People you're connected to see the names. Everyone else sees a count.")
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }) {
+                Text("On your profile", style = SourcesType.rowTitle)
+                Text("A count. People signed in see the names of those they know.", style = SourcesType.caption)
+            }
+            onChangeWho?.let {
+                TextButton(onClick = it, modifier = Modifier.heightIn(min = 48.dp)) { Text("Change", style = SourcesType.link) }
+            }
+        }
         SourcesDivider()
-        MetRow("On $theirs's profile", "$theirs's choice")
+        Column(
+            Modifier.fillMaxWidth().heightIn(
+                min = 52.dp,
+            ).padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) { },
+        ) {
+            Text("On $first's profile", style = SourcesType.rowTitle)
+            Text("$first's choice", style = SourcesType.caption)
+        }
     }
-    if (met.canUndo) {
+    onConnect?.let {
         GhostButton(
-            title = "Undo",
-            onClick = onUndo,
-            isLoading = s.working,
-            modifier = Modifier.fillMaxWidth().testTag("profileSources.handshake.undo"),
+            title = "Ask $first to connect",
+            onClick = it,
+            modifier = Modifier.fillMaxWidth().testTag("profileSources.handshake.connect"),
         )
     }
-    PrimaryButton(title = "Done", onClick = onDone, modifier = Modifier.fillMaxWidth().testTag("profileSources.handshake.done"))
-    Text("You can undo for 24 hours. Either of you can remove it later.", style = SourcesType.secondary)
 }
 
+/** Undo (24 hours) or Remove beside Done, and what each means, as the web's handshake sheet ends. */
 @Composable
-private fun MetRow(
-    title: String,
-    detail: String,
+internal fun MetFooter(
+    met: HandshakeMet,
+    working: Boolean,
+    onTakeBack: () -> Unit,
+    onDone: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) { }) {
-        Text(title, style = SourcesType.rowTitle)
-        Text(detail, style = SourcesType.caption)
+    val first = met.them?.firstName ?: "their"
+    val large = profileLargeText()
+    Column(
+        Modifier.fillMaxWidth().background(PantopusColors.appBg).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val buttons: @Composable (Modifier) -> Unit = { m ->
+            GhostButton(
+                title = if (met.canUndo) "Undo" else "Remove",
+                onClick = onTakeBack,
+                isLoading = working,
+                modifier = m.testTag(if (met.canUndo) "profileSources.handshake.undo" else "profileSources.handshake.remove"),
+            )
+            PrimaryButton(title = "Done", onClick = onDone, modifier = m.testTag("profileSources.handshake.done"))
+        }
+        if (large) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons(Modifier.fillMaxWidth()) }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons(Modifier.weight(1f)) }
+        }
+        Text(
+            if (met.canUndo) {
+                "You can undo for 24 hours. Either of you can remove it later."
+            } else {
+                "Removing it takes it off your page and $first's."
+            },
+            style = SourcesType.caption,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** Undo or Remove asks first, in the web's words. */
+@Composable
+internal fun TakeBackDialog(
+    met: HandshakeMet,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val first = met.them?.firstName ?: "them"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (met.canUndo) "Undo this handshake?" else "Remove your handshake with $first?") },
+        text = {
+            Text(
+                if (met.canUndo) {
+                    "It goes from your page and $first's, with no trace for either of you."
+                } else {
+                    "It goes from your page and $first's."
+                },
+            )
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(if (met.canUndo) "Undo" else "Remove", color = PantopusColors.error) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+// ── one handshake opened: from your list, or "You and Maria have met" ───────────
+
+data class MetSheetState(
+    val met: HandshakeMet? = null,
+    val loading: Boolean = false,
+    val working: Boolean = false,
+    val problem: String? = null,
+    /** Undone or removed: the sheet closes and the page reads itself again. */
+    val gone: Boolean = false,
+    /** "You and Maria have met" was already taken back: nothing to open, the page reads itself again. */
+    val missing: Boolean = false,
+)
+
+@HiltViewModel
+class ProfileMetSheetViewModel
+    @Inject
+    constructor(
+        private val handshakes: ProfileHandshakeRepository,
+    ) : ViewModel() {
+        private val _state = MutableStateFlow(MetSheetState())
+        val state: StateFlow<MetSheetState> = _state.asStateFlow()
+
+        fun show(met: HandshakeMet) {
+            _state.value = MetSheetState(met = met)
+        }
+
+        /** The viewer's handshake with [personId], read when "You and Maria have met" is opened (as the web does). */
+        fun find(personId: String) {
+            _state.value = MetSheetState(loading = true)
+            viewModelScope.launch {
+                when (val result = handshakes.mine()) {
+                    is NetworkResult.Success -> {
+                        val met = result.data.handshakes.firstOrNull { it.them?.userId == personId }
+                        _state.value = if (met != null) MetSheetState(met = met) else MetSheetState(missing = true)
+                    }
+                    is NetworkResult.Failure ->
+                        _state.value = MetSheetState(problem = "Couldn't open it. Check your connection and try again.")
+                }
+            }
+        }
+
+        fun takeBack() {
+            val met = _state.value.met ?: return
+            if (_state.value.working) return
+            _state.update { it.copy(working = true, problem = null) }
+            viewModelScope.launch {
+                when (val result = handshakes.stop(met.id, unfinished = false)) {
+                    is NetworkResult.Success -> _state.update { it.copy(working = false, gone = true) }
+                    is NetworkResult.Failure ->
+                        _state.update {
+                            it.copy(
+                                working = false,
+                                problem = (result.error as? NetworkError.ClientError)?.message ?: "That didn't work. Try again.",
+                            )
+                        }
+                }
+            }
+        }
+    }
+
+/**
+ * One handshake opened over the page (the web's handshake sheet): [met] from your own list, or, with [personId], the
+ * viewer's handshake with the page's person ("You and Maria have met"). [onGone] after an undo or a remove (or when it
+ * was already gone): the page reads itself again.
+ */
+@Composable
+internal fun ProfileMetSheet(
+    session: String,
+    met: HandshakeMet?,
+    personId: String?,
+    me: HandshakeFace?,
+    onChangeWho: (() -> Unit)?,
+    onConnect: (() -> Unit)?,
+    onGone: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val vm: ProfileMetSheetViewModel = hiltViewModel(key = "met-$session")
+    LaunchedEffect(session) {
+        when {
+            met != null -> vm.show(met)
+            personId != null -> vm.find(personId)
+        }
+    }
+    val s by vm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(s.gone, s.missing) { if (s.gone || s.missing) onGone() }
+    var asking by remember { mutableStateOf(false) }
+    BackHandler(onBack = onClose)
+    Column(Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("profileSources.met")) {
+        EditorTopBar(title = "Handshake", onClose = onClose, onSaveDraft = null, draftEnabled = false)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            s.met?.let { MetDetail(it, me, onChangeWho, onConnect) }
+            if (s.loading) Shimmer(height = 220.dp, cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth())
+            s.problem?.let { Text(it, style = SourcesType.secondary.copy(color = PantopusColors.error)) }
+        }
+        s.met?.let { MetFooter(it, working = s.working, onTakeBack = { asking = true }, onDone = onClose) }
+    }
+    if (asking) {
+        s.met?.let { m ->
+            TakeBackDialog(
+                met = m,
+                onConfirm = {
+                    asking = false
+                    vm.takeBack()
+                },
+                onDismiss = { asking = false },
+            )
+        }
     }
 }
 
@@ -781,112 +1051,120 @@ class ProfileHandshakesListViewModel
     ) : ViewModel() {
         private val _state = MutableStateFlow<HandshakesListState>(HandshakesListState.Loading)
         val state: StateFlow<HandshakesListState> = _state.asStateFlow()
-        private val _working = MutableStateFlow<String?>(null)
-        val working: StateFlow<String?> = _working.asStateFlow()
-        private val _problem = MutableStateFlow<String?>(null)
-        val problem: StateFlow<String?> = _problem.asStateFlow()
-        private val _changed = MutableStateFlow(0)
-        val changed: StateFlow<Int> = _changed.asStateFlow()
 
-        fun load() {
+        fun load(quiet: Boolean = false) {
+            if (!quiet) _state.value = HandshakesListState.Loading
             viewModelScope.launch {
                 when (val result = handshakes.mine()) {
                     is NetworkResult.Success -> _state.value = HandshakesListState.Loaded(result.data)
-                    is NetworkResult.Failure -> if (_state.value !is HandshakesListState.Loaded) _state.value = HandshakesListState.Failed
+                    is NetworkResult.Failure -> if (!quiet) _state.value = HandshakesListState.Failed
                 }
-            }
-        }
-
-        /** Undo (within 24 hours) or remove: the same request; the server decides which. */
-        fun delete(met: HandshakeMet) {
-            if (_working.value != null) return
-            _working.value = met.id
-            _problem.value = null
-            viewModelScope.launch {
-                when (val result = handshakes.stop(met.id, unfinished = false)) {
-                    is NetworkResult.Success -> {
-                        _changed.update { it + 1 }
-                        load()
-                    }
-                    is NetworkResult.Failure ->
-                        _problem.value = (result.error as? NetworkError.ClientError)?.message ?: "Couldn't change that. Try again."
-                }
-                _working.value = null
             }
         }
     }
 
 /**
- * Your own handshakes, from "Met in person" on your page: each person you met, by name, with the day and the city, and
- * Undo for 24 hours after it was made (gone with no trace for either) or Remove after that (it leaves both pages). An
- * unfinished handshake can be picked up again.
+ * Your own handshakes, from "Met in person" on your page (the web's list): everyone you met, newest first, each opening
+ * its handshake (Undo for 24 hours, then Remove), and an unfinished one to pick up again.
  */
 @Composable
 internal fun ProfileHandshakesList(
     session: String,
+    me: HandshakeFace,
     onShakeHands: () -> Unit,
     onOpenPerson: (String) -> Unit,
+    onChangeWho: (() -> Unit)?,
     onChanged: () -> Unit,
     onClose: () -> Unit,
 ) {
     val vm: ProfileHandshakesListViewModel = hiltViewModel(key = "handshakes-$session")
     LaunchedEffect(session) { vm.load() }
     val state by vm.state.collectAsStateWithLifecycle()
-    val working by vm.working.collectAsStateWithLifecycle()
-    val problem by vm.problem.collectAsStateWithLifecycle()
-    val changed by vm.changed.collectAsStateWithLifecycle()
-    LaunchedEffect(changed) { if (changed > 0) onChanged() }
-    var asking by remember { mutableStateOf<HandshakeMet?>(null) }
-    BackHandler(onBack = onClose)
-    Column(Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("profileSources.handshakes")) {
-        EditorTopBar(title = "Met in person", onClose = onClose, onSaveDraft = null, draftEnabled = false)
+    var opened by remember { mutableStateOf<HandshakeMet?>(null) }
+    var openedSession by remember { mutableStateOf(0) }
+    var status by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = opened == null, onBack = onClose)
+    Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier
+                .fillMaxSize()
+                .background(PantopusColors.appBg)
+                .then(if (opened != null) Modifier.clearAndSetSemantics { } else Modifier)
+                .testTag("profileSources.handshakes"),
         ) {
-            Words(
-                "Each person you met, confirmed on both phones. You can undo one for 24 hours; after that, either of you can remove it.",
-            )
-            when (val s = state) {
-                HandshakesListState.Loading ->
-                    repeat(
-                        2,
-                    ) { Shimmer(height = 72.dp, cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) }
-                HandshakesListState.Failed -> {
-                    Words("Couldn't open your handshakes.")
-                    GhostButton(title = "Try again", onClick = vm::load)
+            EditorTopBar(title = "Met in person", onClose = onClose, onSaveDraft = null, draftEnabled = false)
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    "Everyone you shook hands with. Undo one for 24 hours; after that, either of you can remove it.",
+                    style = SourcesType.secondary.copy(color = PantopusColors.appTextSecondary),
+                )
+                status?.let {
+                    Box(
+                        Modifier.size(1.dp).semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = it
+                        },
+                    )
                 }
-                is HandshakesListState.Loaded -> {
-                    val open = s.mine.open
-                    if (open != null && open.state != ProfileHandshakeRepository.ENDED && open.state != ProfileHandshakeRepository.MADE) {
-                        UnfinishedRow(onShakeHands)
+                when (val s = state) {
+                    HandshakesListState.Loading ->
+                        repeat(2) { Shimmer(height = 60.dp, cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) }
+                    HandshakesListState.Failed -> {
+                        Words("Couldn't load your handshakes. Check your connection and try again.")
+                        GhostButton(title = "Try again", onClick = { vm.load() })
                     }
-                    if (s.mine.handshakes.isEmpty()) Words("No handshakes yet.")
-                    s.mine.handshakes.forEach { met ->
-                        MetRowWithAction(met, working = working == met.id, onOpenPerson = onOpenPerson, onAsk = { asking = met })
+                    is HandshakesListState.Loaded -> {
+                        val open = s.mine.open
+                        if (open != null && open.state !in FINISHED) {
+                            UnfinishedRow(onShakeHands)
+                        }
+                        val made = s.mine.handshakes.filter { it.them != null }
+                        if (made.isEmpty()) {
+                            Words("No handshakes yet.")
+                        } else {
+                            Column(Modifier.sourcesCard()) {
+                                made.forEachIndexed { i, met ->
+                                    if (i > 0) SourcesDivider()
+                                    MetListRow(
+                                        met = met,
+                                        onOpenPerson = onOpenPerson,
+                                        onOpen = {
+                                            openedSession += 1
+                                            opened = met
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-            problem?.let { Text(it, style = SourcesType.secondary.copy(color = PantopusColors.error)) }
-            Box(Modifier.height(8.dp))
+        }
+        opened?.let { met ->
+            ProfileMetSheet(
+                session = "$session-$openedSession",
+                met = met,
+                personId = null,
+                me = me,
+                onChangeWho = onChangeWho,
+                onConnect = null,
+                onGone = {
+                    status = if (met.canUndo) "Undone." else "Removed."
+                    opened = null
+                    vm.load(quiet = true)
+                    onChanged()
+                },
+                onClose = { opened = null },
+            )
         }
     }
-    asking?.let { met ->
-        val name = met.them?.name ?: "them"
-        AlertDialog(
-            onDismissRequest = { asking = null },
-            title = { Text(if (met.canUndo) "Undo your handshake with $name?" else "Remove your handshake with $name?") },
-            text = { Text(if (met.canUndo) "It's gone for both of you, with no trace." else "It leaves both your pages.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    asking = null
-                    vm.delete(met)
-                }) { Text(if (met.canUndo) "Undo" else "Remove", color = PantopusColors.error) }
-            },
-            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
-        )
-    }
 }
+
+/** An open handshake that no longer needs picking up. */
+private val FINISHED = setOf(ProfileHandshakeRepository.ENDED, ProfileHandshakeRepository.MADE)
 
 /** "A handshake isn't finished": pick it up again. */
 @Composable
@@ -908,41 +1186,45 @@ private fun UnfinishedRow(onShakeHands: () -> Unit) {
     }
 }
 
-/** One person met: their face, "You and Sam have met", the day and city, and Undo (24 hours) or Remove. */
+/** One person met: their face (to their page), their name and the day, "Can undo" for 24 hours, and the handshake. */
 @Composable
-private fun MetRowWithAction(
+private fun MetListRow(
     met: HandshakeMet,
-    working: Boolean,
     onOpenPerson: (String) -> Unit,
-    onAsk: () -> Unit,
+    onOpen: () -> Unit,
 ) {
-    Column(
-        Modifier.sourcesCard().padding(16.dp).testTag("profileSources.handshakes.row"),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        val target = met.them?.userId
+    val them = met.them ?: return
+    Row(Modifier.fillMaxWidth().testTag("profileSources.handshakes.row"), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .padding(start = 16.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClickLabel = null) { onOpenPerson(them.userId) }
+                .semantics { contentDescription = "${them.name ?: "Their"}'s profile" },
+        ) {
+            HandshakeAvatar(them.name, them.portraitUrl, size = 44)
+        }
         Row(
             Modifier
-                .fillMaxWidth()
-                .then(if (target != null) Modifier.clickable(role = Role.Button) { onOpenPerson(target) } else Modifier)
+                .weight(1f)
+                .heightIn(min = 60.dp)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
                 .semantics(mergeDescendants = true) { },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            HandshakeAvatar(met.them?.name, met.them?.portraitUrl)
             Column(Modifier.weight(1f)) {
-                Text(met.text, style = SourcesType.title)
-                met.detail?.let { Text(it, style = SourcesType.secondary) }
+                Text(them.name ?: "Someone on Pantopus", style = SourcesType.rowTitle)
+                met.detail?.let { Text(it, style = SourcesType.caption) }
             }
+            if (met.canUndo) {
+                Text(
+                    "Can undo",
+                    style = SourcesType.caption.copy(color = PantopusColors.appTextSecondary, fontWeight = FontWeight.SemiBold),
+                )
+            }
+            PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextMuted)
         }
-        GhostButton(
-            title = if (met.canUndo) "Undo" else "Remove",
-            onClick = onAsk,
-            isLoading = working,
-            modifier =
-                Modifier.fillMaxWidth().testTag(
-                    if (met.canUndo) "profileSources.handshakes.undo" else "profileSources.handshakes.remove",
-                ),
-        )
     }
 }
