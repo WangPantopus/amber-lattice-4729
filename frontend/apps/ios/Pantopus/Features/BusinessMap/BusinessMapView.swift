@@ -27,6 +27,9 @@ struct BusinessMapView: View {
     /// 700 pt wide or more: the panel is put away at the left edge.
     @State private var folded = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The map's rest count when the search was made: "Search this area" shows only once the person has moved the map
+    /// since (a glide to a chosen card is not a rest of theirs).
+    @State private var searchedAtRest = 0
     /// The top line and the chips, as drawn (taller with a larger text size).
     @State private var headerHeight: CGFloat = Spacing.s2 + Spacing.s12 + Spacing.s2 + 52 + Spacing.s2
 
@@ -131,7 +134,7 @@ struct BusinessMapView: View {
         .overlay(alignment: .bottom) {
             // Moved by its own height under the chips: an alignment guide isn't followed in an overlay's conditional
             // content (as `ReinventedPulseSheet` notes).
-            if list.movedAway(from: map.restedBox) {
+            if list.isSearching, map.rests != searchedAtRest, list.movedAway(from: map.restedBox) {
                 BusinessMapSearchThisArea(action: search)
                     .offset(y: 44 + Spacing.s1)
                     .transition(.opacity)
@@ -282,6 +285,7 @@ struct BusinessMapView: View {
     }
 
     private func search() {
+        searchedAtRest = map.rests
         Keyboard.close()
         card = nil
         map.chosen = nil

@@ -35,9 +35,9 @@ struct BusinessMapMap: View {
             }
             ForEach(map.groups) { group in
                 // Gathered in a wide view, the pill hangs under its area's count bubble rather than over it.
-                Annotation("", coordinate: group.coordinate, anchor: wide && group.count > 1 ? .top : .center) {
+                let hangs = wide && group.count > 1
+                Annotation("", coordinate: hangs ? map.underBubble(group.coordinate) : group.coordinate, anchor: hangs ? .top : .center) {
                     pin(group, wide: wide)
-                        .padding(.top, wide && group.count > 1 ? Spacing.s6 : 0)
                 }
                 .annotationTitles(.hidden)
             }
@@ -74,7 +74,8 @@ struct BusinessMapMap: View {
                 .accessibilityIdentifier("businessMap.gather.\(group.id)")
         } else if group.count > 1 {
             drawn(group.lead, chosen: chosen)
-                .overlay(alignment: .topTrailing) { ReinventedPinCount(count: group.count).offset(x: 8, y: -8) }
+                // Its own width: on a 26 pt dot "99+" was squeezed to "…".
+                .overlay(alignment: .topTrailing) { ReinventedPinCount(count: group.count).fixedSize().offset(x: 8, y: -8) }
                 .onTapGesture { if !map.zoom(into: group) { onPick(group.lead) } }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(group.count) businesses here, \(group.lead.name) and others")
