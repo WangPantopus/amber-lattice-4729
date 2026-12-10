@@ -553,13 +553,18 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
     public let trustCheckedOn: String?
     /// Its customers can ask it for a quote (business Wave C), whoever reads this.
     public let canAskQuote: Bool
+    /// Its booking page while customers can book it (business map contract §11); nil from an older server.
+    public let booking: BusinessBookingPage?
+    /// Its newest live Business Moments the reader may see, at most two (contract §11).
+    public let activeMoments: [BusinessLiveMoment]
 
     private enum CodingKeys: String, CodingKey {
-        case business, hours, catalog
+        case business, hours, catalog, booking
         case canAskQuote = "can_ask_quote"
         case trustLines = "trust_lines"
         case trustSource = "trust_source"
         case trustCheckedOn = "trust_checked_on"
+        case activeMoments = "active_moments"
     }
 
     private enum BusinessKeys: String, CodingKey {
@@ -576,6 +581,8 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         trustSource = c.lenient(String.self, forKey: .trustSource)
         trustCheckedOn = c.lenient(String.self, forKey: .trustCheckedOn)
         canAskQuote = c.lenient(Bool.self, forKey: .canAskQuote) ?? false
+        booking = c.lenient(BusinessBookingPage.self, forKey: .booking)
+        activeMoments = c.lossyList(BusinessLiveMoment.self, forKey: .activeMoments)
     }
 }
 

@@ -69,6 +69,7 @@ struct BusinessMapDeck: View {
                     Spacer(minLength: Spacing.s0)
                     HStack(spacing: 6) {
                         if item.isOnPantopus { tag("On Pantopus", strong: true) }
+                        if item.hasLiveMoment { tag("Live Moment", strong: true) }
                         if item.openNow == true { tag("Open now", strong: false) }
                     }
                 }

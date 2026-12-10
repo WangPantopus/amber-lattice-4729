@@ -111,6 +111,12 @@ enum BusinessMapItem: Identifiable, Equatable {
         }
     }
 
+    /// A business with a live Moment the person may see (contract §11): "Live Moment" beside "On Pantopus".
+    var hasLiveMoment: Bool {
+        if case let .business(marker) = self { return marker.activeMomentCount > 0 }
+        return false
+    }
+
     var isOnPantopus: Bool {
         if case .business = self { return true }
         return false

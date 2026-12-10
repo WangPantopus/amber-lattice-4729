@@ -62,6 +62,10 @@ public struct BusinessMapMarker: Decodable, Sendable, Hashable, Identifiable {
     public let listingId: String?
     /// The group of section 3 of the contract.
     public let group: String?
+    /// How many live Business Moments the caller may see (contract §11); 0 while Moments are off for them.
+    public let activeMomentCount: Int
+    /// The newest of them, or nil.
+    public let latestMoment: BusinessLiveMoment?
 
     public var id: String {
         businessUserId
@@ -76,6 +80,8 @@ public struct BusinessMapMarker: Decodable, Sendable, Hashable, Identifiable {
         case reviewCount = "review_count"
         case isOpenNow = "is_open_now"
         case listingId = "listing_id"
+        case activeMomentCount = "active_moment_count"
+        case latestMoment = "latest_moment"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -94,6 +100,65 @@ public struct BusinessMapMarker: Decodable, Sendable, Hashable, Identifiable {
         verified = c.lenient(Bool.self, forKey: .verified) ?? false
         listingId = c.lenient(String.self, forKey: .listingId)
         group = c.lenient(String.self, forKey: .group)
+        activeMomentCount = c.lenient(Int.self, forKey: .activeMomentCount) ?? 0
+        latestMoment = c.lenient(BusinessLiveMoment.self, forKey: .latestMoment)
+    }
+}
+
+/// A live Business Moment (Wave B) as the business map shows it (contract §11): on a marker (`latest_moment`, with
+/// `action_label`) and on a business's public profile (`active_moments`, with the hydrated `action`).
+public struct BusinessLiveMoment: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    /// photo, video or text.
+    public let kind: String
+    public let thumbnailUrl: String?
+    /// One line for the card: the caption, or a text Moment's words.
+    public let line: String?
+    /// A text Moment's colour (teal, sky, green, amber, rose, slate).
+    public let background: String?
+    public let expiresAt: String
+    /// The action chip's words while its target is open.
+    public let actionLabel: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, caption, text, background, action
+        case thumbnailUrl = "thumbnail_url"
+        case expiresAt = "expires_at"
+        case actionLabel = "action_label"
+    }
+
+    private struct Action: Decodable {
+        let label: String?
+        let status: String?
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = c.lenient(String.self, forKey: .kind) ?? "photo"
+        thumbnailUrl = c.lenient(String.self, forKey: .thumbnailUrl)
+        line = c.lenient(String.self, forKey: .caption) ?? c.lenient(String.self, forKey: .text)
+        background = c.lenient(String.self, forKey: .background)
+        expiresAt = try c.decode(String.self, forKey: .expiresAt)
+        let action = c.lenient(Action.self, forKey: .action)
+        actionLabel = c.lenient(String.self, forKey: .actionLabel) ?? (action?.status == "active" ? action?.label : nil)
+    }
+
+    /// When it ends, or nil when the time can't be read.
+    public var expiresAtDate: Date? {
+        MomentTime.parse(expiresAt)
+    }
+}
+
+/// A business's booking page while customers can book it (contract §11).
+public struct BusinessBookingPage: Decodable, Sendable, Hashable {
+    public let enabled: Bool
+    public let slug: String
+    public let bookableServiceCount: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, slug
+        case bookableServiceCount = "bookable_service_count"
     }
 }
 
