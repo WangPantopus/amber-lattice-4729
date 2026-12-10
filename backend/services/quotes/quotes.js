@@ -1292,6 +1292,8 @@ async function bill({ businessId, quoteId, actorId, body }) {
     const { invoice, made } = await invoiceSending.sendInvoice({
       businessId, actorId, recipientId: quote.customer_user_id, lineItems: due.lines, dueDate: body.due_date || null, memo: body.memo || null,
       clientRequestId: body.client_request_id, tipsOn: tips.on, taxCents: due.tax, basis: quote.fee_basis, agreed: true,
+      // Accepted before a block between them: billed all the same, out of the chat (invoices.sendingRule).
+      bookedAt: quote.accepted_at || null,
       columns: { quote_id: quote.id, quote_part: 'balance' },
       onMade: async (saved) => {
         if (!(await billLinked(quote.id, saved.id))) throw fail(409, 'QUOTE_CLOSED', 'This quote just changed. Reload to see it.', { quoteId });
