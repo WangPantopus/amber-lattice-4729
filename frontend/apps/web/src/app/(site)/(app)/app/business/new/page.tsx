@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import BusinessAddressFlow from '@/components/business/BusinessAddressFlow';
@@ -31,6 +31,9 @@ const DEFAULT_HOURS: HoursEntry[] = DAY_NAMES.map((_, i) => ({
 // manually" opens the wizard below, as it is with the switch off.
 export default function BusinessOnboardingPage() {
   const router = useRouter();
+  // The business map's "Claim it" (`?claim_candidate_id=cat:<pantopus_id>`, and `name` to type in if it can't be found).
+  const params = useSearchParams();
+  const candidateId = params.get('claim_candidate_id')?.trim() || null;
   const claim = useFeatureFlagState('business_claim');
   const [manualName, setManualName] = useState<string | null>(null);
 
@@ -41,6 +44,8 @@ export default function BusinessOnboardingPage() {
   return (
     <ClaimFlow
       mode="create"
+      initialCandidateId={candidateId}
+      initialQuery={params.get('name')?.trim() || ''}
       onManual={(query) => setManualName(query.trim())}
       onExit={() => router.push('/app/businesses')}
       onDone={(businessId) => router.push(`/app/businesses/${businessId}/dashboard`)}

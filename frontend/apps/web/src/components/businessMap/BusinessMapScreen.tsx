@@ -1,0 +1,716 @@
+'use client';
+
+// The business map (founder, December 9, 2026; docs/product/business-discovery-map): every business the catalog can place
+// and every business on Pantopus, on one map, laid out as the Pulse map is ("basically we want the same, just here for
+// businesses"). The map is the screen. On it: one top line (the search box, and one row of chips), the list as the Pulse
+// sheet (a three-rest sheet on a phone, a panel at the left from 700 px, a window that moves from 1,024 px), the rail at
+// the right edge (locate me, and the map's zoom), and the sources line. A chosen business's card opens in the list.
+// Shown while the server switch `business_map` is on for the person (useBusinessMapOn); off, /app/discover is today's.
+
+import '@/components/reinvented/pulse/pulse.css';
+import './businessMap.css';
+import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { Menu, Search, Store, X } from 'lucide-react';
+import * as api from '@pantopus/api';
+import type { BusinessMapGroup, DiscoverySearchResult, MapBusinessMarker, MapBusinessesResponse, SearchListing } from '@pantopus/api';
+import { useMe } from '@/lib/me';
+import { useMyHomeCenter } from '@/lib/myHomes';
+import { shareBusinessInvite } from '@/lib/businessInvite';
+import ErrorBoundary from '@/components/ui/ErrorBoundary';
+import InquiryChatDrawer from '@/components/discover/InquiryChatDrawer';
+import PulseSheet, { type Rest } from '@/components/reinvented/pulse/PulseSheet';
+import PulseRail from '@/components/reinvented/pulse/PulseRail';
+import { openSideMenu } from '@/components/reinvented/pulse/sideMenu';
+import type { Box, Point } from '@/components/reinvented/pulse/listApi';
+import type { MapEngine } from '@/components/reinvented/pulse/pulseMapEngine';
+import { ListingCard, PantopusCard } from './BusinessCard';
+import { FILTER_CHIPS, GROUP_CHIPS, groupOf, type FilterChip } from './groups';
+import { distanceLine, type Here } from './format';
+import type { FlyTarget, MapState } from './BusinessMapView';
+
+const BusinessMapView = dynamic(() => import('./BusinessMapView'), { ssr: false, loading: () => <div className="rp-map" /> });
+
+/** The Pulse board's own widths: a panel from 700 px (the board), a window that moves from 1,024 px (the window). */
+const WIDE_PX = 700;
+const FLOAT_PX = 1024;
+/** The top line's height: the search box, and on a phone the chips under it. */
+const TOP_WIDE_PX = 64;
+const TOP_PHONE_PX = 112;
+/** Where the map opens with nothing kept and no home: the country, in bubbles. */
+const COUNTRY: { center: Point; zoom: number } = { center: { latitude: 39.5, longitude: -98.35 }, zoom: 4 };
+const HOME_ZOOM = 14;
+/** A row chosen in the list flies to at least this zoom, where its pin has its icon. */
+const ROW_ZOOM = 16;
+const LIST_PAGE = 30;
+/** The search box moved this far (a share of the box) or the zoom this much: "Search this area". */
+const MOVED_SHARE = 0.25;
+
+type Filters = Record<FilterChip, boolean>;
+const NO_FILTERS: Filters = { open_now: false, on_pantopus: false, verified: false };
+
+type Chosen = { kind: 'listing'; id: string } | { kind: 'business'; marker: MapBusinessMarker };
+
+interface Kept {
+  center: Point;
+  zoom: number;
+  groups: BusinessMapGroup[];
+  filters: Filters;
+  find: string;
+  chosen: Chosen | null;
+}
+
+const KEPT = 'pantopus.businessMap.view.';
+function readKept(account: string): Kept | null {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(KEPT + account) || 'null');
+    if (!raw || typeof raw.zoom !== 'number' || typeof raw.center?.latitude !== 'number') return null;
+    return {
+      center: raw.center,
+      zoom: raw.zoom,
+      groups: Array.isArray(raw.groups) ? raw.groups.filter((g: string) => GROUP_CHIPS.some((c) => c.key === g)) : [],
+      filters: { ...NO_FILTERS, ...(raw.filters || {}) },
+      find: typeof raw.find === 'string' ? raw.find : '',
+      chosen: raw.chosen && (raw.chosen.kind === 'listing' ? typeof raw.chosen.id === 'string' : typeof raw.chosen.marker?.business_user_id === 'string') ? raw.chosen : null,
+    };
+  } catch {
+    return null;
+  }
+}
+function keep(account: string, k: Kept) {
+  try {
+    window.localStorage.setItem(KEPT + account, JSON.stringify(k));
+  } catch {
+    // Storage refused: the map opens where it would anyway next time.
+  }
+}
+
+const round = (n: number, by = 1e4) => Math.round(n * by) / by;
+const boxKey = (b: Box) => [b.south, b.west, b.north, b.east].map((n) => round(n)).join(',');
+/** The open part moved enough from where the words were searched to offer "Search this area". */
+function movedFrom(a: Box, b: Box): boolean {
+  const h = Math.max(1e-6, a.north - a.south),
+    w = Math.max(1e-6, a.east - a.west);
+  const dy = Math.abs((a.north + a.south) / 2 - (b.north + b.south) / 2) / h;
+  const dx = Math.abs((a.east + a.west) / 2 - (b.east + b.west) / 2) / w;
+  const scale = Math.abs(Math.log2((b.north - b.south) / h));
+  return dx > MOVED_SHARE || dy > MOVED_SHARE || scale > 0.5;
+}
+
+/** One row of the list: a business on Pantopus or a listing. */
+type Row =
+  | { kind: 'business'; key: string; result: DiscoverySearchResult; marker: MapBusinessMarker | null }
+  | { kind: 'marker'; key: string; marker: MapBusinessMarker }
+  | { kind: 'listing'; key: string; listing: SearchListing };
+
+export default function BusinessMapScreen() {
+  const account = useMe().data?.id ?? null;
+  // The view kept on this device is the account's: the map is made once that is known (the board waits, empty, till then).
+  if (!account) return <div className="rp-board bm-board" data-testid="business-map" />;
+  return <BusinessMap key={account} account={account} />;
+}
+
+function BusinessMap({ account }: { account: string }) {
+  const router = useRouter();
+  const home = useMyHomeCenter();
+  const [kept] = useState(() => readKept(account));
+
+  // ── The board's shape (as the Pulse board reads it) ──
+  const board = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.innerWidth - 64 >= WIDE_PX);
+  const [floatWide, setFloatWide] = useState(() => typeof window !== 'undefined' && window.innerWidth >= FLOAT_PX);
+  useLayoutEffect(() => {
+    const el = board.current;
+    if (!el) return undefined;
+    const read = () => {
+      setWide(el.clientWidth >= WIDE_PX);
+      setFloatWide(window.innerWidth >= FLOAT_PX);
+    };
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    window.addEventListener('resize', read);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener('resize', read);
+    };
+  }, []);
+  const floating = wide && floatWide;
+  const [rest, setRest] = useState<Rest>('half');
+  const [folded, setFolded] = useState(false);
+  const [coverKey, setCoverKey] = useState(0);
+  const placed = useCallback(() => setCoverKey((k) => k + 1), []);
+  const topInset = wide ? TOP_WIDE_PX : TOP_PHONE_PX;
+  const onMoving = useCallback((moving: boolean) => {
+    const el = board.current;
+    if (!el) return;
+    if (moving) el.dataset.moving = '';
+    else delete el.dataset.moving;
+  }, []);
+
+  // ── What is asked for ──
+  const [groups, setGroups] = useState<BusinessMapGroup[]>(kept?.groups ?? []);
+  const [filters, setFilters] = useState<Filters>(kept?.filters ?? NO_FILTERS);
+  const [typed, setTyped] = useState(kept?.find ?? '');
+  /** The words searched, and the part of the map they were searched in. */
+  const [searched, setSearched] = useState<{ q: string; box: Box | null } | null>(kept?.find ? { q: kept.find, box: null } : null);
+  const [chosen, setChosen] = useState<Chosen | null>(kept?.chosen ?? null);
+  const [chatWith, setChatWith] = useState<{ id: string; name: string } | null>(null);
+  const [map, setMap] = useState<MapState | null>(null);
+  const [fly, setFly] = useState<FlyTarget | null>(null);
+  const engine = useRef<MapEngine | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  // The map opens where it was left, else at home, else on the country.
+  const start = useMemo(
+    () => (kept ? { center: kept.center, zoom: kept.zoom } : home ? { center: { latitude: home.lat, longitude: home.lng }, zoom: HOME_ZOOM } : COUNTRY),
+    // Only the first answer counts: the map is made once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  // A home that arrives after the map was made on the country (a first visit): the map goes there once.
+  const wentHome = useRef(!!kept || !!home);
+  useEffect(() => {
+    if (wentHome.current || !home) return;
+    wentHome.current = true;
+    setFly({ latitude: home.lat, longitude: home.lng, zoom: HOME_ZOOM, serial: Date.now() });
+  }, [home]);
+
+  // Where distances are measured from: the home, else where the device said it is.
+  const [device, setDevice] = useState<Point | null>(null);
+  const here: Here | null = home ? { lat: home.lat, lng: home.lng, from: 'home' } : device ? { lat: device.latitude, lng: device.longitude, from: 'you' } : null;
+
+  // Kept on the device, so a reload opens the same view, chips, words and card.
+  useEffect(() => {
+    if (!map) return;
+    keep(account, { center: map.center, zoom: map.zoom, groups, filters, find: searched?.q ?? '', chosen });
+  }, [account, map, groups, filters, searched, chosen]);
+
+  // ── The map's read: listings (pins, or count bubbles) and the businesses on Pantopus in the whole view ──
+  const groupsParam = groups.length ? [...groups].sort().join(',') : undefined;
+  const zoomParam = map ? Math.round(map.zoom * 10) / 10 : 0;
+  const mapRead = useQuery({
+    queryKey: ['businessMap', 'map', map ? boxKey(map.box) : '', zoomParam, groupsParam ?? '', filters.open_now, filters.on_pantopus, filters.verified],
+    queryFn: ({ signal }) =>
+      api.businesses.getBusinessesForMap(
+        {
+          ...map!.box,
+          listings: 1,
+          zoom: zoomParam,
+          ...(groupsParam ? { groups: groupsParam } : {}),
+          ...(filters.open_now ? { open_now: true } : {}),
+          ...(filters.on_pantopus ? { on_pantopus: true } : {}),
+          ...(filters.verified ? { verified: true } : {}),
+          limit: 200,
+        },
+        { signal },
+      ),
+    enabled: !!map,
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60_000,
+    retry: 1,
+  });
+  const answer: MapBusinessesResponse | undefined = mapRead.data;
+  const mode = answer?.listings_mode ?? (answer ? 'pins' : null);
+  const markers = useMemo(() => answer?.markers ?? [], [answer]);
+
+  // ── The list: the search answer for the open part of the map (or the part the words were searched in) ──
+  const words = searched?.q.trim() ?? '';
+  const listBox = words ? searched?.box ?? map?.open ?? null : map?.open ?? null;
+  // A search typed before the map had its box (a reload) takes the box it first gets.
+  useEffect(() => {
+    if (searched && !searched.box && map) setSearched({ q: searched.q, box: map.open });
+  }, [searched, map]);
+  const listing = !!listBox && (!!words || mode === 'pins');
+  // The box alone says where (CONTRACT §7): the businesses on Pantopus and the listings both from the part in view, nearest
+  // its middle first. Distances are worked out here, from the home or the device.
+  const list = useInfiniteQuery({
+    queryKey: ['businessMap', 'list', listBox ? boxKey(listBox) : '', words, groupsParam ?? '', filters.open_now, filters.on_pantopus, filters.verified],
+    initialPageParam: 1,
+    queryFn: ({ pageParam, signal }) =>
+      api.businesses.searchBusinessMap(
+        {
+          ...(words ? { q: words } : {}),
+          ...listBox!,
+          listings: 1,
+          ...(groupsParam ? { groups: groupsParam } : {}),
+          ...(filters.open_now ? { open_now: true } : {}),
+          ...(filters.on_pantopus ? { on_pantopus: true } : {}),
+          ...(filters.verified ? { verified: true, verified_only: true } : {}),
+          page: pageParam,
+          listings_page: pageParam,
+          page_size: LIST_PAGE,
+        },
+        { signal },
+      ),
+    getNextPageParam: (last, pages) => (last.listings_has_more || last.pagination?.has_more ? pages.length + 1 : undefined),
+    enabled: listing,
+    placeholderData: keepPreviousData,
+    staleTime: 2 * 60_000,
+    retry: 1,
+  });
+
+  const markerById = useMemo(() => new Map(markers.map((m) => [m.business_user_id, m])), [markers]);
+  const rows: Row[] = useMemo(() => {
+    const pages = list.data?.pages ?? [];
+    const out: Row[] = [];
+    const seen = new Set<string>();
+    // Businesses on Pantopus first (CONTRACT §7), then listings in the server's order.
+    for (const p of pages)
+      for (const r of p.results || []) {
+        if (seen.has(`b:${r.business_user_id}`)) continue;
+        seen.add(`b:${r.business_user_id}`);
+        out.push({ kind: 'business', key: `b:${r.business_user_id}`, result: r, marker: markerById.get(r.business_user_id) ?? null });
+      }
+    for (const p of pages)
+      for (const l of p.listings || []) {
+        if (seen.has(`l:${l.id}`)) continue;
+        seen.add(`l:${l.id}`);
+        out.push({ kind: 'listing', key: `l:${l.id}`, listing: l });
+      }
+    return out;
+  }, [list.data, markerById]);
+  const firstPage = list.data?.pages?.[0];
+  const pantopusTotal = firstPage?.pagination?.total_count ?? 0;
+  const listingsTotal = firstPage?.listings_total ?? 0;
+
+  // ── What the map draws ──
+  // With words searched, the map shows what they found: the listings the search gave, and the businesses it named.
+  const drawnListings = useMemo(() => {
+    if (!words) return mode === 'pins' ? answer?.listings ?? [] : [];
+    return rows
+      .filter((r): r is Extract<Row, { kind: 'listing' }> => r.kind === 'listing' && r.listing.lat != null && r.listing.lng != null && !r.listing.serves_area)
+      .map((r) => ({ id: r.listing.id, name: r.listing.name, group: r.listing.group, category: r.listing.category, lat: r.listing.lat!, lng: r.listing.lng!, open_now: r.listing.open_now, brand: null }));
+  }, [words, mode, answer, rows]);
+  const drawnMarkers = useMemo(() => {
+    if (!words) return markers;
+    const named = new Set(rows.filter((r) => r.kind === 'business').map((r) => (r as Extract<Row, { kind: 'business' }>).result.business_user_id));
+    return markers.filter((m) => named.has(m.business_user_id));
+  }, [words, markers, rows]);
+  const chosenListing = chosen?.kind === 'listing' ? chosen.id : null;
+  const chosenBusiness = chosen?.kind === 'business' ? chosen.marker.business_user_id : null;
+  const layer = useMemo(
+    () => ({ listings: drawnListings, cells: !words && mode === 'cells' ? answer?.cells ?? [] : [], chosen: chosenListing }),
+    [drawnListings, words, mode, answer, chosenListing],
+  );
+
+  // ── Choosing ──
+  const choose = useCallback(
+    (next: Chosen | null, point?: Point | null) => {
+      setChosen(next);
+      if (!wide && next && rest === 'peek') setRest('half');
+      if (wide && folded && next) setFolded(false);
+      if (next && point) setFly({ ...point, zoom: Math.max(ROW_ZOOM, map?.zoom ?? ROW_ZOOM), ifCovered: true, serial: Date.now() });
+      scroller.current?.scrollTo({ top: 0 });
+    },
+    [wide, rest, folded, map],
+  );
+  const onPickListing = useCallback((id: string) => choose({ kind: 'listing', id }), [choose]);
+  const onPickBusiness = useCallback((marker: MapBusinessMarker) => choose({ kind: 'business', marker }), [choose]);
+  // Escape puts the card away.
+  useEffect(() => {
+    if (!chosen) return undefined;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      setChosen(null);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [chosen]);
+
+  // ── Search ──
+  const submit = () => {
+    const q = typed.trim();
+    setChosen(null);
+    setSearched(q ? { q, box: map?.open ?? null } : null);
+    if (!wide && rest === 'peek') setRest('half');
+  };
+  const clearSearch = () => {
+    setTyped('');
+    setSearched(null);
+  };
+  const searchArea = words && searched?.box && map && movedFrom(searched.box, map.open);
+
+  // ── Locate me ──
+  const [locating, setLocating] = useState(false);
+  const locate = () => {
+    if (!navigator.geolocation) {
+      if (home) setFly({ latitude: home.lat, longitude: home.lng, zoom: HOME_ZOOM, serial: Date.now() });
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setLocating(false);
+        const point = { latitude: p.coords.latitude, longitude: p.coords.longitude };
+        setDevice(point);
+        setFly({ ...point, zoom: Math.max(HOME_ZOOM + 1, engine.current?.zoom() ?? 0), serial: Date.now() });
+      },
+      () => {
+        setLocating(false);
+        // Location refused or unknown: home, where there is one.
+        if (home) setFly({ latitude: home.lat, longitude: home.lng, zoom: HOME_ZOOM, serial: Date.now() });
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60_000 },
+    );
+  };
+
+  // ── Chips ──
+  const toggleGroup = (key: BusinessMapGroup) => {
+    setChosen(null);
+    setGroups((gs) => (gs.includes(key) ? gs.filter((g) => g !== key) : [...gs, key]));
+  };
+  const toggleFilter = (key: FilterChip) => {
+    setChosen(null);
+    setFilters((f) => ({ ...f, [key]: !f[key] }));
+  };
+  const anyFilter = groups.length > 0 || filters.open_now || filters.on_pantopus || filters.verified;
+  const clearAll = () => {
+    setGroups([]);
+    setFilters(NO_FILTERS);
+  };
+
+  // ── The sheet's line ──
+  const cellsTotal = (answer?.cells ?? []).reduce((s, c) => s + c.count, 0);
+  const viewTotal = answer?.listings_total ?? cellsTotal;
+  const waiting = (listing && list.isFetching && !list.isFetchingNextPage) || mapRead.isFetching;
+  let line: string;
+  let sub: string | null = null;
+  if (!answer && !mapRead.isError) line = 'Finding businesses…';
+  else if (mapRead.isError && !answer) line = 'Couldn’t load businesses';
+  else if (!words && mode === 'zoom_in') line = 'Zoom in to see businesses';
+  else if (!words && mode === 'cells') {
+    line = `${viewTotal.toLocaleString('en-US')} businesses in view`;
+    sub = markers.length ? `${markers.length} on Pantopus` : null;
+  } else {
+    const total = listingsTotal + pantopusTotal;
+    line = list.data ? (total ? `${total.toLocaleString('en-US')} business${total === 1 ? '' : 'es'} here` : 'No businesses here') : 'Finding businesses…';
+    sub = list.data && total ? `${pantopusTotal} on Pantopus · ${words ? `“${words}”` : 'nearest first'}` : null;
+  }
+  const tabCount = !words && mode === 'cells' ? viewTotal.toLocaleString('en-US') : list.data ? String(listingsTotal + pantopusTotal) : undefined;
+
+  // ── More of the list as it scrolls ──
+  const onScroll = (top: number) => {
+    const el = scroller.current;
+    if (!el || !list.hasNextPage || list.isFetchingNextPage) return;
+    if (top + el.clientHeight > el.scrollHeight - 400) void list.fetchNextPage();
+  };
+
+  const attribution = answer?.attribution ?? null;
+
+  const rowsFor = () => {
+    if (!words && mode === 'zoom_in')
+      return (
+        <Empty title="Zoom in to see businesses" body="Move in on a town, or search for a kind of business or a name." />
+      );
+    if (!words && mode === 'cells')
+      return (
+        <>
+          <p className="bm-hint">Tap a circle to move in, or search for a kind or a name.</p>
+          {markers.length > 0 && (
+            <ul className="bm-rows" aria-label="Businesses on Pantopus in view">
+              {markers.slice(0, 50).map((m) => (
+                <li key={m.business_user_id}>
+                  <MarkerRow marker={m} here={here} onPick={() => choose({ kind: 'business', marker: m }, { latitude: m.latitude, longitude: m.longitude })} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      );
+    if (list.isError && !list.data)
+      return (
+        <Empty title="Couldn’t load the list" body="Check your connection.">
+          <button type="button" className="bm-action" data-first onClick={() => void list.refetch()}>
+            Try again
+          </button>
+        </Empty>
+      );
+    if (!list.data) return <div className="bm-rows-skeleton" aria-busy="true" />;
+    if (!rows.length) {
+      if (filters.on_pantopus || filters.verified)
+        return (
+          <Empty
+            title={filters.verified ? 'No verified businesses on Pantopus here yet' : 'No businesses on Pantopus here yet'}
+            body="Know one nearby? Send them a link to make their free page."
+          >
+            <button type="button" className="bm-action" data-first onClick={() => void shareBusinessInvite('')}>
+              Invite a business
+            </button>
+          </Empty>
+        );
+      if (words)
+        return (
+          <Empty title={`Nothing found for “${words}” here`} body="Try another word, or move the map and search this area.">
+            <button type="button" className="bm-action" onClick={clearSearch}>
+              Clear the search
+            </button>
+          </Empty>
+        );
+      return (
+        <Empty title="No businesses in view" body={anyFilter ? 'Nothing here matches these chips.' : 'Move the map or zoom out.'}>
+          {anyFilter && (
+            <button type="button" className="bm-action" onClick={clearAll}>
+              Clear the chips
+            </button>
+          )}
+        </Empty>
+      );
+    }
+    return (
+      <>
+        <ul className="bm-rows" aria-label="Businesses">
+          {rows.map((r) => (
+            <li key={r.key}>
+              {r.kind === 'listing' ? (
+                <ListingRow
+                  listing={r.listing}
+                  here={here}
+                  onPick={() =>
+                    choose({ kind: 'listing', id: r.listing.id }, r.listing.lat != null && r.listing.lng != null ? { latitude: r.listing.lat, longitude: r.listing.lng } : null)
+                  }
+                />
+              ) : r.kind === 'business' ? (
+                <BusinessRow
+                  result={r.result}
+                  marker={r.marker}
+                  here={here}
+                  onPick={() => {
+                    if (r.marker) choose({ kind: 'business', marker: r.marker }, { latitude: r.marker.latitude, longitude: r.marker.longitude });
+                    else router.push(`/b/${encodeURIComponent(r.result.username)}`);
+                  }}
+                />
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {list.isFetchingNextPage && <p className="bm-hint">Loading more…</p>}
+      </>
+    );
+  };
+
+  const sheetBody = chosen ? (
+    chosen.kind === 'listing' ? (
+      <ListingCard
+        id={chosen.id}
+        here={here}
+        onBack={() => setChosen(null)}
+        onClaimed={(username) => {
+          setChosen(null);
+          router.push(`/b/${encodeURIComponent(username)}`);
+        }}
+      />
+    ) : (
+      <PantopusCard
+        marker={chosen.marker}
+        here={here}
+        onBack={() => setChosen(null)}
+        onMessage={() => setChatWith({ id: chosen.marker.business_user_id, name: chosen.marker.name })}
+      />
+    )
+  ) : (
+    rowsFor()
+  );
+
+  const chips = (
+    <div className="bm-chips" role="toolbar" aria-label="Kinds of business">
+      {GROUP_CHIPS.map((g) => (
+        <button key={g.key} type="button" className="bm-chip" aria-pressed={groups.includes(g.key)} onClick={() => toggleGroup(g.key)}>
+          {g.label}
+        </button>
+      ))}
+      {FILTER_CHIPS.map((f) => (
+        <button key={f.key} type="button" className="bm-chip" aria-pressed={filters[f.key]} onClick={() => toggleFilter(f.key)}>
+          {f.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  return (
+    <div
+      ref={board}
+      className="rp-board bm-board"
+      data-wide={wide || undefined}
+      data-rest={wide ? undefined : rest}
+      data-testid="business-map"
+    >
+      <div className="bm-top" data-phone={!wide || undefined}>
+        <div className="bm-top-row">
+          {!wide && (
+            <button type="button" className="bm-menu" aria-label="Menu" title="Menu" onClick={(e) => openSideMenu(e.currentTarget)}>
+              <Menu size={20} aria-hidden />
+            </button>
+          )}
+          <form
+            className="bm-search"
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit();
+            }}
+          >
+            <Search size={18} aria-hidden />
+            <input
+              type="search"
+              value={typed}
+              placeholder="Coffee, plumber, a name…"
+              aria-label="Search businesses"
+              enterKeyHint="search"
+              autoComplete="off"
+              onChange={(e) => {
+                setTyped(e.target.value);
+                if (!e.target.value && searched) setSearched(null);
+              }}
+            />
+            {typed && (
+              <button type="button" className="bm-search-clear" aria-label="Clear the search" onClick={clearSearch}>
+                <X size={16} aria-hidden />
+              </button>
+            )}
+          </form>
+          {wide && chips}
+        </div>
+        {!wide && chips}
+      </div>
+
+      {searchArea && (
+        <button
+          type="button"
+          className="bm-search-area"
+          style={{ top: topInset + (wide ? 4 : 8) }}
+          onClick={() => setSearched({ q: words, box: map!.open })}
+        >
+          <Search size={15} aria-hidden />
+          Search this area
+        </button>
+      )}
+
+      <PulseRail count={0} time="all" onTime={() => {}} showWhen={false} onMyPlace={locate} locating={locating} />
+
+      <PulseSheet
+        rest={rest}
+        onRest={setRest}
+        wide={wide}
+        folded={folded}
+        onFold={setFolded}
+        float={floating}
+        storeKey={`business.${account}`}
+        onPlaced={placed}
+        count={tabCount}
+        topInset={topInset}
+        label="Businesses"
+        line={
+          <span className="bm-sheet-line" data-dim={waiting || undefined}>
+            <strong>{line}</strong>
+            {sub && <span>{sub}</span>}
+          </span>
+        }
+        scrollerRef={scroller}
+        onScroll={onScroll}
+        busy={waiting}
+      >
+        {sheetBody}
+        {!wide && attribution && <p className="bm-sources-inline">{attribution}</p>}
+      </PulseSheet>
+
+      {wide && attribution && <p className="bm-sources">{attribution}</p>}
+
+      <div className="rp-map-layer" aria-hidden={(!wide && rest === 'full') || undefined}>
+        <ErrorBoundary fallback={<div className="rp-map" />}>
+          <BusinessMapView
+            start={start}
+            markers={drawnMarkers}
+            layer={layer}
+            chosenBusiness={chosenBusiness}
+            gather={!words && mode !== 'pins'}
+            flyTo={fly}
+            layoutKey={`${wide}|${floating}|${wide ? folded : rest}|${topInset}|${coverKey}`}
+            onState={setMap}
+            onPickListing={onPickListing}
+            onPickBusiness={onPickBusiness}
+            onMoving={onMoving}
+            engine={engine}
+          />
+        </ErrorBoundary>
+      </div>
+
+      {chatWith && <InquiryChatDrawer businessUserId={chatWith.id} businessName={chatWith.name} onClose={() => setChatWith(null)} />}
+    </div>
+  );
+}
+
+function Empty({ title, body, children }: { title: string; body?: string; children?: ReactNode }) {
+  return (
+    <div className="bm-empty">
+      <Store size={28} aria-hidden />
+      <p className="bm-empty-title">{title}</p>
+      {body && <p className="bm-empty-body">{body}</p>}
+      {children && <div className="bm-empty-actions">{children}</div>}
+    </div>
+  );
+}
+
+function OpenWord({ open }: { open: boolean | null | undefined }) {
+  if (open === true) return <span className="bm-row-open" data-open>Open now</span>;
+  if (open === false) return <span className="bm-row-open">Closed now</span>;
+  return null;
+}
+
+function ListingRow({ listing: l, here, onPick }: { listing: SearchListing; here: Here | null; onPick(): void }) {
+  const g = groupOf(l.group);
+  const Icon = g.icon;
+  const where = l.serves_area ? (l.city ? `Serves ${l.city}` : 'Serves this area') : distanceLine(here, l.lat, l.lng)?.replace(/ from .*/, '') ?? l.city;
+  return (
+    <button type="button" className="bm-row" onClick={onPick}>
+      <span className="bm-tile" style={{ background: g.color }} aria-hidden="true">
+        <Icon size={20} />
+      </span>
+      <span className="bm-row-words">
+        <span className="bm-row-name">{l.name}</span>
+        {(l.category || where) && <span className="bm-row-sub">{[l.category, where].filter(Boolean).join(' · ')}</span>}
+        <OpenWord open={l.open_now} />
+      </span>
+      <span className="bm-tag">Listing</span>
+    </button>
+  );
+}
+
+function BusinessRow({ result: r, marker, here, onPick }: { result: DiscoverySearchResult; marker: MapBusinessMarker | null; here: Here | null; onPick(): void }) {
+  const dist = marker ? distanceLine(here, marker.latitude, marker.longitude)?.replace(/ from .*/, '') : null;
+  const kind = r.categories?.[0] || null;
+  return (
+    <button type="button" className="bm-row" onClick={onPick}>
+      <span className="bm-tile bm-tile-pantopus" aria-hidden="true">
+        {r.profile_picture_url ? <img src={r.profile_picture_url} alt="" draggable={false} /> : (r.name.trim()[0] || '?').toUpperCase()}
+      </span>
+      <span className="bm-row-words">
+        <span className="bm-row-name">{r.name}</span>
+        {(kind || dist) && <span className="bm-row-sub">{[kind, dist].filter(Boolean).join(' · ')}</span>}
+        <OpenWord open={r.is_open_now} />
+      </span>
+      <span className="bm-tag bm-tag-pantopus">{r.verification_badge ? 'Verified' : 'On Pantopus'}</span>
+    </button>
+  );
+}
+
+function MarkerRow({ marker: m, here, onPick }: { marker: MapBusinessMarker; here: Here | null; onPick(): void }) {
+  const dist = distanceLine(here, m.latitude, m.longitude)?.replace(/ from .*/, '') ?? null;
+  const kind = m.categories?.[0] || null;
+  return (
+    <button type="button" className="bm-row" onClick={onPick}>
+      <span className="bm-tile bm-tile-pantopus" aria-hidden="true">
+        {m.profile_picture_url ? <img src={m.profile_picture_url} alt="" draggable={false} /> : (m.name.trim()[0] || '?').toUpperCase()}
+      </span>
+      <span className="bm-row-words">
+        <span className="bm-row-name">{m.name}</span>
+        {(kind || dist) && <span className="bm-row-sub">{[kind, dist].filter(Boolean).join(' · ')}</span>}
+        <OpenWord open={m.is_open_now} />
+      </span>
+      <span className="bm-tag bm-tag-pantopus">{m.verified ? 'Verified' : 'On Pantopus'}</span>
+    </button>
+  );
+}

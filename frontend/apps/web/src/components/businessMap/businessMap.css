@@ -1,0 +1,776 @@
+/* The business map (December 9, 2026): the Pulse board's own layout (pulse.css: the board, the sheet, the rail) with the
+   business map's top line, chips, pins, rows and card, as drawn in docs/product/business-discovery-map/screens. Everything
+   here is under .bm-board or a bm- class, so Pulse is untouched. */
+
+.bm-board {
+  --bm-brand: #0369a1;
+  --bm-brand-ink: #075985;
+  --bm-brand-wash: #e0f2fe;
+  --bm-open: #166534;
+  --bm-muted: rgb(var(--app-text-muted));
+  --bm-line: rgb(var(--app-border));
+  --bm-card-shadow: 0 2px 10px rgba(14, 24, 34, 0.16);
+  color: var(--rp-ink);
+}
+@media (prefers-color-scheme: dark) {
+  .bm-board {
+    --bm-brand-ink: #7dd3fc;
+    --bm-brand-wash: color-mix(in srgb, #0369a1 30%, transparent);
+    --bm-open: #4ade80;
+    --bm-card-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+  }
+}
+
+/* ── The top line: the search box, and one row of chips (beside it from 700 px; under it, with ☰, on a phone) ── */
+.bm-top {
+  position: absolute;
+  z-index: 600;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.bm-top > *,
+.bm-top-row > * {
+  pointer-events: auto;
+}
+.bm-top-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  pointer-events: none;
+}
+.bm-top[data-phone] {
+  top: max(8px, env(safe-area-inset-top));
+}
+.bm-menu {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  box-shadow: var(--bm-card-shadow);
+}
+.bm-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  width: 380px;
+  max-width: 100%;
+  height: 48px;
+  box-sizing: border-box;
+  padding: 0 8px 0 16px;
+  border-radius: 24px;
+  background: var(--rp-paper);
+  color: var(--bm-muted);
+  box-shadow: var(--bm-card-shadow);
+}
+.bm-top[data-phone] .bm-search {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.bm-search:focus-within {
+  outline: 3px solid #32aeba;
+  outline-offset: 1px;
+}
+.bm-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--rp-ink);
+  font: inherit;
+  font-size: 15px;
+}
+.bm-search input::placeholder {
+  color: var(--bm-muted);
+}
+.bm-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.bm-search-clear {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--bm-muted);
+}
+.bm-search-clear::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.bm-chips {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 2px 6px;
+  margin: -4px 0 -6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.bm-chips::-webkit-scrollbar {
+  display: none;
+}
+/* Beside the search box the chips stop short of the rail at the right edge. */
+.bm-board[data-wide] .bm-chips {
+  margin-right: 48px;
+}
+.bm-chip {
+  flex: none;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid #d7dfe6;
+  border-radius: 20px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(14, 24, 34, 0.1);
+}
+.bm-top[data-phone] .bm-chip {
+  height: 44px;
+  border-radius: 22px;
+}
+.bm-chip[aria-pressed='true'] {
+  border-color: var(--bm-brand);
+  background: var(--bm-brand);
+  color: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  .bm-chip {
+    border-color: var(--bm-line);
+  }
+}
+
+/* "Search this area": under the top line, in the middle of the map. */
+.bm-search-area {
+  position: absolute;
+  z-index: 590;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--rp-paper);
+  color: var(--bm-brand-ink);
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: var(--bm-card-shadow);
+  transform: translateX(-50%);
+}
+.bm-board[data-wide] .bm-search-area {
+  left: calc(50% + 200px);
+}
+
+/* ── The rail and the map's zoom, down the right edge under the top line ── */
+.bm-board .rp-rail {
+  top: 72px;
+}
+.bm-board:not([data-wide]) .rp-rail {
+  top: calc(max(8px, env(safe-area-inset-top)) + 112px);
+}
+.bm-board .leaflet-top.leaflet-right,
+.bm-board .mapboxgl-ctrl-top-right {
+  top: 116px;
+  right: 8px;
+  left: auto;
+}
+.bm-board:not([data-wide]) :is(.leaflet-top.leaflet-right, .mapboxgl-ctrl-top-right) {
+  top: calc(max(8px, env(safe-area-inset-top)) + 164px);
+}
+.bm-board .mapboxgl-ctrl-top-right .mapboxgl-ctrl,
+.bm-board .leaflet-top.leaflet-right .leaflet-control {
+  margin: 0;
+}
+.bm-board :is(.mapboxgl-ctrl-group, .leaflet-control-zoom) {
+  overflow: hidden;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 18px;
+  background: var(--rp-glass);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: var(--rp-float);
+}
+.bm-board .mapboxgl-ctrl-group button,
+.bm-board .leaflet-control-zoom a {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  background-color: transparent;
+  color: var(--rp-ink);
+  line-height: 36px;
+}
+@media (prefers-color-scheme: dark) {
+  .bm-board .mapboxgl-ctrl-icon {
+    filter: invert(1);
+  }
+}
+.bm-board[data-rest='full'] :is(.leaflet-top.leaflet-right, .mapboxgl-ctrl-top-right) {
+  visibility: hidden;
+}
+
+/* The wide panel sits under the top line, as on the screen (76 px from the top). */
+.bm-board .rp-sheet[data-wide]:not([data-float]) {
+  top: 72px;
+}
+
+/* ── The sheet's line ── */
+.bm-sheet-line {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  transition: opacity 0.15s ease;
+}
+.bm-sheet-line[data-dim] {
+  opacity: 0.6;
+}
+.bm-sheet-line strong {
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+.bm-sheet-line span {
+  overflow: hidden;
+  color: var(--bm-muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.bm-board:not([data-wide]) .rp-sheet[data-rest='peek'] .bm-sheet-line span {
+  display: none;
+}
+
+/* ── The rows ── */
+.bm-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--bm-line);
+}
+.bm-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--bm-line) 70%, transparent);
+  background: transparent;
+  color: var(--rp-ink);
+  text-align: left;
+}
+.bm-row:hover {
+  background: color-mix(in srgb, var(--rp-ink) 4%, transparent);
+}
+.bm-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 12px;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+}
+.bm-tile-pantopus {
+  background: var(--bm-brand);
+}
+.bm-tile img,
+.bm-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bm-row-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.bm-row-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bm-row-sub,
+.bm-row-open {
+  overflow: hidden;
+  color: var(--bm-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bm-row-open[data-open] {
+  color: var(--bm-open);
+}
+.bm-tag {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--rp-ink) 6%, transparent);
+  color: var(--rp-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.bm-tag-pantopus {
+  background: var(--bm-brand-wash);
+  color: var(--bm-brand-ink);
+}
+.bm-hint {
+  margin: 0;
+  padding: 12px 16px;
+  color: var(--bm-muted);
+  font-size: 14px;
+}
+.bm-rows-skeleton {
+  height: 240px;
+  margin: 12px 16px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rp-ink) 5%, transparent), color-mix(in srgb, var(--rp-ink) 9%, transparent), color-mix(in srgb, var(--rp-ink) 5%, transparent));
+  background-size: 200% 100%;
+  animation: bm-shine 1.4s linear infinite;
+}
+@keyframes bm-shine {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bm-rows-skeleton {
+    animation: none;
+  }
+}
+.bm-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 20px;
+  color: var(--bm-muted);
+  text-align: center;
+}
+.bm-empty-title {
+  margin: 4px 0 0;
+  color: var(--rp-ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+.bm-empty-body {
+  margin: 0;
+  font-size: 14px;
+}
+.bm-empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.bm-sources,
+.bm-sources-inline {
+  margin: 0;
+  color: var(--bm-muted);
+  font-size: 11px;
+}
+.bm-sources {
+  position: absolute;
+  z-index: 400;
+  right: 8px;
+  bottom: 30px;
+  max-width: min(420px, calc(100% - 420px));
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--rp-paper) 88%, transparent);
+  color: var(--rp-ink);
+}
+.bm-sources-inline {
+  padding: 12px 16px 24px;
+}
+
+/* ── The card ── */
+.bm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 16px 20px;
+}
+.bm-card-back {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-left: -6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--bm-brand-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.bm-card-skeleton {
+  height: 220px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--rp-ink) 6%, transparent);
+}
+.bm-card-head {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+.bm-card-head-words {
+  min-width: 0;
+}
+.bm-logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--bm-brand);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+}
+.bm-card-name {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.bm-card-badge {
+  margin: 3px 0 0;
+  color: var(--bm-brand-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.bm-card-sub,
+.bm-card-open {
+  margin: 3px 0 0;
+  color: var(--bm-muted);
+  font-size: 14px;
+}
+.bm-card-open {
+  font-weight: 600;
+}
+.bm-card-open[data-open],
+.bm-card-open-inline[data-open] {
+  color: var(--bm-open);
+  font-weight: 600;
+}
+.bm-card-rating {
+  margin: 0;
+  color: var(--rp-ink);
+  font-size: 14px;
+}
+.bm-card-about {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.bm-actions {
+  display: grid;
+  gap: 8px;
+}
+.bm-action {
+  display: inline-grid;
+  place-items: center;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid #cbd5dd;
+  border-radius: 10px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.bm-action[data-first] {
+  border-color: var(--bm-brand);
+  background: var(--bm-brand);
+  color: #fff;
+}
+.bm-action:disabled {
+  opacity: 0.5;
+}
+@media (prefers-color-scheme: dark) {
+  .bm-action {
+    border-color: var(--bm-line);
+  }
+}
+.bm-photos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.bm-photos img {
+  width: 100%;
+  height: 84px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+.bm-facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--bm-line);
+}
+.bm-facts li {
+  padding: 10px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--bm-line) 70%, transparent);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.bm-facts li:last-child {
+  border-bottom: 0;
+}
+.bm-facts a,
+.bm-claim-quiet {
+  color: var(--bm-brand-ink);
+}
+.bm-price {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bm-price span:last-child {
+  font-weight: 600;
+}
+.bm-muted {
+  color: var(--bm-muted);
+}
+.bm-card-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bm-line);
+}
+.bm-fine {
+  margin: 0;
+  color: var(--bm-muted);
+  font-size: 12px;
+}
+.bm-claim {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  border: 2px solid var(--bm-brand);
+  border-radius: 14px;
+  background: var(--bm-brand-wash);
+  color: var(--bm-brand-ink);
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.bm-claim-quiet {
+  font-size: 14px;
+  font-weight: 600;
+}
+.bm-link-quiet {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--bm-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.bm-report {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bm-report fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.bm-report legend {
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.bm-report label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  font-size: 14px;
+}
+.bm-report-note {
+  flex-direction: column;
+  align-items: stretch !important;
+  gap: 4px !important;
+}
+.bm-report-note span {
+  color: var(--bm-muted);
+  font-size: 13px;
+}
+.bm-report textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--bm-line);
+  border-radius: 10px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+.bm-report-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* ── The pins on the map ── */
+.bm-leaflet-icon {
+  border: 0;
+  background: none;
+}
+/* A business on Pantopus: a pill in the brand colour, drawn centred on its point. */
+.bm-pin {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 14px 0 4px;
+  border: 2px solid #fff;
+  border-radius: 20px;
+  background: #0369a1;
+  color: #fff;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(3, 105, 161, 0.4);
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+}
+.bm-pin-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: 15px;
+  background: #fff;
+  color: #0369a1;
+  font-size: 14px;
+  font-weight: 700;
+}
+.bm-pin-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bm-pin-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bm-pin-tick {
+  flex: none;
+}
+.bm-pin-chosen {
+  height: 46px;
+  border-width: 3px;
+  border-radius: 23px;
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: 0 0 0 5px rgba(3, 105, 161, 0.25), 0 3px 12px rgba(3, 105, 161, 0.45);
+}
+.bm-pin-gather {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 17px;
+  font-size: 13px;
+  font-weight: 700;
+}
+/* The flat map's count bubbles and icon pins (the globe draws its own). */
+.bm-bubble {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #33424f;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(14, 24, 34, 0.25);
+  cursor: pointer;
+}
+.bm-flat-pin {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+.bm-flat-pin img {
+  display: block;
+}
+.bm-flat-name {
+  position: absolute;
+  top: 50%;
+  left: calc(100% - 2px);
+  max-width: 160px;
+  overflow: hidden;
+  color: #0e1822;
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff;
+  transform: translateY(-50%);
+}
