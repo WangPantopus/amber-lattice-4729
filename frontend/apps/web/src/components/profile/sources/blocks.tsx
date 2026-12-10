@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type R
 import { ArrowLeftRight, CalendarDays, ChevronRight, Hammer, Mail, MessageCircle, Users } from 'lucide-react';
 import type {
   ProfileBadgeLine, ProfileBlock, ProfileCanDoBlock, ProfileCircleBlock, ProfileDoor, ProfileDoorsBlock, ProfileInCommonBlock,
-  ProfileCardsBlock, ProfileInk, ProfileKnownForBlock, ProfileOpenDoorsBlock, ProfileKnownForLine, ProfileKnownForWriteBlock, ProfileLane, ProfileLinesForYouBlock, ProfileLink, ProfileLinesBlock, ProfileMore, ProfileMoreCloserBlock,
+  ProfileCardsBlock, ProfileInk, ProfileKnownForBlock, ProfileOpenDoorsBlock, ProfileKnownForLine, ProfileKnownForWriteBlock, ProfileKnownForHiddenBlock, ProfileLane, ProfileLinesForYouBlock, ProfileLink, ProfileLinesBlock, ProfileMore, ProfileMoreCloserBlock,
   ProfileOwnsBlock, ProfilePiece, ProfilePiecesBlock, ProfilePinnedPostsBlock, ProfilePromptsBlock,
   ProfileRecordChartBlock, ProfileRoleLine, ProfileRowsBlock, ProfileSaysBlock, ProfileShelfBlock, ProfileWorkRingsBlock,
 } from '@pantopus/api';
@@ -305,6 +305,16 @@ function KnownForWriteBlock({ block, ctx }: { block: ProfileKnownForWriteBlock; 
     <Section title={block.title || 'Known for'}>
       <p className="text-[0.9375rem] leading-[1.375rem] text-app-secondary">One sentence about what {ctx.firstName} did, tied to something you did together.</p>
       <WriteLineButton write={block} ctx={ctx} />
+    </Section>
+  );
+}
+
+/** The person's own page with every line about them hidden (`known_for_hidden`): the server's note and the way back. */
+function KnownForHiddenBlock({ block, ctx }: { block: ProfileKnownForHiddenBlock; ctx: BlockContext }) {
+  if (!block.text?.trim() || ctx.inert) return null;
+  return (
+    <Section title={block.title || 'Known for'} aside={<MoreLink more={block.more} ctx={ctx} />}>
+      <p className="text-[0.9375rem] leading-[1.375rem] text-app-secondary">{block.text}</p>
     </Section>
   );
 }
@@ -1036,6 +1046,7 @@ export function Block({ block, ctx }: { block: ProfileBlock; ctx: BlockContext }
     case 'record_chart': return <RecordChartBlock block={block as ProfileRecordChartBlock} ctx={ctx} />;
     case 'more_closer': return <MoreCloserBlock block={block as ProfileMoreCloserBlock} ctx={ctx} />;
     case 'known_for_write': return <KnownForWriteBlock block={block as ProfileKnownForWriteBlock} ctx={ctx} />;
+    case 'known_for_hidden': return <KnownForHiddenBlock block={block as ProfileKnownForHiddenBlock} ctx={ctx} />;
     case 'open_doors': return <DoorsBlock block={block as ProfileOpenDoorsBlock} ctx={ctx} />;
     case 'cards': return <CardsBlock block={block as ProfileCardsBlock} ctx={ctx} />;
     case 'lines_for_you': return <LinesForYouBlock block={block as ProfileLinesForYouBlock} ctx={ctx} />;
@@ -1047,7 +1058,7 @@ const KNOWN_KINDS = new Set([
   'lines', 'owns', 'says', 'known_for', 'in_common', 'doors', 'shelf', 'prompts', 'pinned_posts', 'rows', 'can_do',
   // Not `notice` (CONTRACT "On by default"): a notice sends a phone user to pantopus.com; on the web it could only point
   // back at the page the person is already on, so the web skips it and names only what it really draws.
-  'pieces', 'work_rings', 'circle', 'record_chart', 'more_closer', 'known_for_write', 'lines_for_you', 'open_doors', 'cards',
+  'pieces', 'work_rings', 'circle', 'record_chart', 'more_closer', 'known_for_write', 'known_for_hidden', 'lines_for_you', 'open_doors', 'cards',
 ]);
 
 /** True when this page can draw the block (a known kind). A tab of unknown kinds only is not drawn. */
