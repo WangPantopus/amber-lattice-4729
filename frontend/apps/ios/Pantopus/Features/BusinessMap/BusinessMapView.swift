@@ -26,6 +26,7 @@ struct BusinessMapView: View {
     @State private var card: BusinessMapCardTarget?
     /// 700 pt wide or more: the panel is put away at the left edge.
     @State private var folded = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The top line and the chips, as drawn (taller with a larger text size).
     @State private var headerHeight: CGFloat = Spacing.s2 + Spacing.s12 + Spacing.s2 + 52 + Spacing.s2
 
@@ -55,6 +56,8 @@ struct BusinessMapView: View {
             }
             .onChange(of: map.chosen?.id) { _, _ in glide(in: geo, wide: wide) }
         }
+        // Typing in the search box at the top moves nothing: the sheet and the map stay where they are.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .task { await map.start() }
         .onChange(of: map.rests) { _, _ in followMap() }
         .onChange(of: map.mode) { _, _ in followMap() }
@@ -83,11 +86,12 @@ struct BusinessMapView: View {
                 .transition(.opacity)
         }
         if height != .full {
+            // Just above the sheet (or the deck at peek), however many lines it takes.
+            let deck = height == .peek && !map.items.isEmpty ? BusinessMapDeck.height + Spacing.s2 : 0
             sources
                 .padding(.horizontal, Spacing.s3)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .offset(y: sheetTop - 22 - (height == .peek && !map.items.isEmpty ? BusinessMapDeck.height + Spacing.s2 : 0))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.bottom, max(geo.size.height - sheetTop + deck + Spacing.s1, 0))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
         ReinventedPulseSheet(
             rest: $height,
@@ -95,7 +99,8 @@ struct BusinessMapView: View {
             fullTop: topHeight,
             line: sheetLine,
             lineDimmed: map.mode == .loading,
-            accessory: accessory,
+            // At full the Pulse sheet's own "+" sits there; without one, the accessory keeps its margin.
+            accessory: accessory.padding(.trailing, height == .full ? Spacing.s3 : 0),
             content: listContent
         ) { _ in EmptyView() }
         header
@@ -108,6 +113,8 @@ struct BusinessMapView: View {
             BusinessMapTopLine(list: list, map: map, onSearch: search, onClear: clearSearch)
             BusinessMapChips(filters: map.filters, onChange: apply)
         }
+        // Grows with the person's text size, but leaves the map most of the screen.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s2)
         // Measured, so the sheet's full rest and the rail follow the person's text size.
@@ -119,9 +126,11 @@ struct BusinessMapView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if list.movedAway(from: map.box) {
+            // Moved by its own height under the chips: an alignment guide isn't followed in an overlay's conditional
+            // content (as `ReinventedPulseSheet` notes).
+            if list.movedAway(from: map.restedBox) {
                 BusinessMapSearchThisArea(action: search)
-                    .alignmentGuide(.bottom) { $0[.top] }
+                    .offset(y: 44 + Spacing.s1)
                     .transition(.opacity)
             }
         }
@@ -148,6 +157,7 @@ struct BusinessMapView: View {
                 .padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: Radii.xs).fill(.regularMaterial))
                 .frame(maxWidth: 320, alignment: .trailing)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .accessibilityIdentifier("businessMap.sources")
         }
     }
@@ -185,14 +195,18 @@ struct BusinessMapView: View {
             } label: {
                 HStack(spacing: Spacing.s1) {
                     Icon(.x, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryTint)
-                    Text("All businesses")
-                        .pulseFont(sized: 12, weight: .semibold)
-                        .foregroundStyle(Theme.Color.primaryTint)
+                    // At the accessibility sizes the line beside it needs the room: the ✕ alone, still named.
+                    if !typeSize.isAccessibilitySize {
+                        Text("All businesses")
+                            .pulseFont(sized: 12, weight: .semibold)
+                            .foregroundStyle(Theme.Color.primaryTint)
+                    }
                 }
-                .frame(minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Back to all businesses")
             .accessibilityIdentifier("businessMap.closeCard")
         } else if map.couldNotRead {
             Button { map.reread() } label: {
@@ -278,7 +292,7 @@ struct BusinessMapView: View {
 
     /// The map rested on another area: the list follows it (not zoomed out, where there is no list to read).
     private func followMap() {
-        guard let box = map.box, map.mode == .pins || map.mode == .pantopusOnly else { return }
+        guard let box = map.restedBox, map.mode == .pins || map.mode == .pantopusOnly else { return }
         list.follow(box, filters: map.filters)
     }
 

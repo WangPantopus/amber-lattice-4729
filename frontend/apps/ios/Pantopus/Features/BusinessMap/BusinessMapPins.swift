@@ -74,28 +74,32 @@ struct BusinessMapListingPin: View {
 
     var body: some View {
         let size: CGFloat = chosen ? 36 : 26
-        HStack(spacing: Spacing.s1) {
-            ZStack {
-                Circle().fill(group.color)
-                if showsIcon || chosen {
-                    Icon(group.icon, size: chosen ? 16 : 12, strokeWidth: 2.4, color: .white)
-                }
+        // The dot alone is the pin's frame, so its middle is the listing's spot; the name hangs to its right.
+        ZStack {
+            Circle().fill(group.color)
+            if showsIcon || chosen {
+                Icon(group.icon, size: chosen ? 16 : 12, strokeWidth: 2.4, color: .white)
             }
-            .frame(width: size, height: size)
-            .overlay(Circle().stroke(.white, lineWidth: chosen ? 3 : 2))
-            .background {
-                if chosen { Circle().fill(group.color.opacity(0.25)).padding(-5) }
-            }
-            .shadow(color: .black.opacity(chosen ? 0 : 0.3), radius: 2, y: 1)
+        }
+        .frame(width: size, height: size)
+        .overlay(Circle().stroke(.white, lineWidth: chosen ? 3 : 2))
+        .background {
+            if chosen { Circle().fill(group.color.opacity(0.25)).padding(-5) }
+        }
+        .shadow(color: .black.opacity(chosen ? 0 : 0.3), radius: 2, y: 1)
+        .overlay(alignment: .leading) {
             if showsName || chosen {
                 Text(listing.name)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                     .lineLimit(1)
-                    .frame(maxWidth: 120, alignment: .leading)
+                    .frame(maxWidth: 110, alignment: .leading)
+                    .fixedSize()
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(Theme.Color.appSurface.opacity(0.9)))
+                    .background(Capsule().fill(Theme.Color.appSurface.opacity(0.92)))
+                    .offset(x: size + Spacing.s1)
+                    .allowsHitTesting(false)
             }
         }
         .animation(.spring(response: 0.3), value: chosen)

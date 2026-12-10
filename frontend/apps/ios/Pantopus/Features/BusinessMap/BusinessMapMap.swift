@@ -34,8 +34,10 @@ struct BusinessMapMap: View {
                 }
             }
             ForEach(map.groups) { group in
-                Annotation("", coordinate: group.coordinate, anchor: .center) {
+                // Gathered in a wide view, the pill hangs under its area's count bubble rather than over it.
+                Annotation("", coordinate: group.coordinate, anchor: wide && group.count > 1 ? .top : .center) {
                     pin(group, wide: wide)
+                        .padding(.top, wide && group.count > 1 ? Spacing.s6 : 0)
                 }
                 .annotationTitles(.hidden)
             }

@@ -40,6 +40,8 @@ final class BusinessMapModel {
     var moving = false
     /// Counts the map's rests, so the list can follow the area.
     private(set) var rests = 0
+    /// The area of the last rest the person moved the map to (a glide to a swiped card is not one).
+    private(set) var restedBox: ReinventedMapBox?
 
     private(set) var mode: Mode = .loading
     private(set) var markers: [BusinessMapMarker] = []
@@ -131,6 +133,7 @@ final class BusinessMapModel {
             return
         }
         rests += 1
+        restedBox = ReinventedMapBox(region)
         defaults.set(
             [region.center.latitude, region.center.longitude, region.span.latitudeDelta, region.span.longitudeDelta],
             forKey: Self.keptKey
@@ -246,14 +249,33 @@ final class BusinessMapModel {
         let all = items
         let businesses = all.filter(\.isOnPantopus)
         let listed = all.filter { !$0.isOnPantopus }
-        let pills = wide ? (perPoint.0 * 60, perPoint.1 * 140) : (perPoint.0 * 40, perPoint.1 * 110)
-        let dots = showsNames ? (perPoint.0 * 30, perPoint.1 * 80) : (perPoint.0 * 28, perPoint.1 * 28)
+        let pills = wide ? (perPoint.0 * 60, perPoint.1 * 140) : (perPoint.0 * 44, perPoint.1 * 120)
+        // With names (zoom 16 and in) a pin needs its name's room to its right.
+        let dots = showsNames ? (perPoint.0 * 36, perPoint.1 * 130) : (perPoint.0 * 34, perPoint.1 * 34)
         let alone = chosen?.id
-        var made = BusinessPinGroup.make(listed, apart: dots, alone: alone)
-            + BusinessPinGroup.make(businesses, apart: pills, alone: alone)
+        let pinned = BusinessPinGroup.make(businesses, apart: pills, alone: alone)
+        let dotted = BusinessPinGroup.make(listed, apart: dots, alone: alone)
+        // MapKit stacks pins by latitude, not by the order they are given: a listing's dot to the south of a Pantopus
+        // pill or the chosen pin would cover it. So a dot under one is not drawn at this zoom (it stays in the list and
+        // the deck, and shows again closer in): Pantopus businesses and the chosen pin are always above listings.
+        let above = pinned.map(\.coordinate) + (chosen.map { [$0.coordinate] } ?? [])
+        let clear = dotted.filter { group in
+            group.id == alone || !above.contains { Self.covers($0, group.coordinate, perPoint: perPoint) }
+        }
+        var made = clear + pinned
         // The chosen pin last, so it is drawn above everything; Pantopus businesses above listings.
         if let alone, let index = made.firstIndex(where: { $0.id == alone }) { made.append(made.remove(at: index)) }
         if made != groups { groups = made }
+    }
+
+    /// A pill (or the chosen pin with its name) drawn at `pill` covers a dot drawn at `dot`: within about a pill's
+    /// half width and its height on screen.
+    private static func covers(
+        _ pill: CLLocationCoordinate2D,
+        _ dot: CLLocationCoordinate2D,
+        perPoint: (Double, Double)
+    ) -> Bool {
+        abs(pill.latitude - dot.latitude) < perPoint.0 * 32 && abs(pill.longitude - dot.longitude) < perPoint.1 * 110
     }
 
     // MARK: - Moving the map

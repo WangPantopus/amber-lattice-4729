@@ -125,17 +125,31 @@ final class BusinessMapListModel {
         failed = false
         self.box = box
         self.page = page
+        let found = Self.held(answer.listings, by: filters)
         if page == 1 {
             results = answer.results
-            listings = answer.listings
+            listings = found
         } else {
             let known = Set(results.map(\.id))
             results += answer.results.filter { !known.contains($0.id) }
             let knownListings = Set(listings.map(\.id))
-            listings += answer.listings.filter { !knownListings.contains($0.id) }
+            listings += found.filter { !knownListings.contains($0.id) }
         }
-        listingsTotal = answer.listingsTotal
-        hasMore = answer.listingsHasMore || answer.hasMoreResults
+        // Held here, the server's total would count listings the list doesn't show.
+        listingsTotal = found.count == answer.listings.count ? answer.listingsTotal : nil
+        // Only while a next page can add something the list shows (held listings add nothing), and never after a
+        // page that added nothing, so the list's last row can't wait forever.
+        let listingsMore = answer.listingsHasMore && !(filters.onPantopus || filters.verified)
+        let added = page == 1 || !answer.results.isEmpty || !found.isEmpty
+        hasMore = added && (listingsMore || (searched != nil && answer.hasMoreResults))
+    }
+
+    /// The filter chips on the list's listings, as the web does, for a search route that doesn't apply them to the
+    /// listings itself: On Pantopus and Verified hold none, Open now only those known to be open.
+    private static func held(_ listings: [BusinessMapSearchListing], by filters: BusinessMapEndpoints.Filters)
+        -> [BusinessMapSearchListing] {
+        if filters.onPantopus || filters.verified { return [] }
+        return filters.openNow ? listings.filter { $0.openNow == true } : listings
     }
 
     /// A search's results as pins: its listings with a point, and its Pantopus businesses the map knows the place of.

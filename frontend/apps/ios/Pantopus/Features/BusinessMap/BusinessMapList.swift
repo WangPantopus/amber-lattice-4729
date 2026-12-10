@@ -92,6 +92,8 @@ struct BusinessMapListContent: View {
             }
         }
         .scrollDismissesKeyboard(.immediately)
+        // A card opens at its top, and back from it the list starts at its own (each its own scroll view).
+        .id(card?.id ?? "list")
         .sheet(isPresented: $inviting) {
             if let text = BusinessMapOpen.inviteText(name: "") {
                 SystemShareSheet(items: [text]).presentationDetents([.medium, .large])
@@ -127,9 +129,9 @@ struct BusinessMapListContent: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s2)
             ForEach(map.markers) { marker in row(.business(marker)) }
-        } else if list.isEmpty, list.loading || map.mode == .loading {
+        } else if isEmpty, list.loading || map.mode == .loading {
             ForEach(0..<4, id: \.self) { _ in BusinessMapRowSkeleton() }
-        } else if list.isEmpty, list.failed {
+        } else if isEmpty, list.failed {
             EmptyState(
                 icon: .wifiOff,
                 headline: "Couldn\u{2019}t load businesses",
@@ -137,19 +139,24 @@ struct BusinessMapListContent: View {
                 cta: .init(title: "Try again") { list.retry() }
             )
             .padding(.top, Spacing.s6)
-        } else if list.isEmpty {
+        } else if isEmpty {
             empty.padding(.top, Spacing.s6)
         } else {
-            ForEach(list.results) { result in
-                if let marker = map.markers.first(where: { $0.businessUserId == result.businessUserId }) {
-                    row(.business(marker))
-                } else {
-                    BusinessMapRow(result: result, map: map) { actions.openBusiness(result.businessUserId) }
+            if list.isSearching {
+                ForEach(list.results) { result in
+                    if let marker = map.markers.first(where: { $0.businessUserId == result.businessUserId }) {
+                        row(.business(marker))
+                    } else {
+                        BusinessMapRow(result: result, map: map) { actions.openBusiness(result.businessUserId) }
+                    }
                 }
+            } else {
+                ForEach(inView) { marker in row(.business(marker)) }
             }
             ForEach(list.listings) { found in row(.listing(BusinessMapListingRef(found)), servesArea: found.servesArea, city: found.city) }
             if list.hasMore {
-                BusinessMapRowSkeleton().onAppear { list.loadMore() }
+                // A new row for each page, so reaching it again asks for the next one.
+                BusinessMapRowSkeleton().id("more-\(list.listings.count)-\(list.results.count)").onAppear { list.loadMore() }
             }
             if let sources = map.attribution {
                 BusinessMapSmallLine(text: sources)
@@ -157,6 +164,16 @@ struct BusinessMapListContent: View {
                     .padding(.vertical, Spacing.s4)
             }
         }
+    }
+
+    /// Following the map, its Pantopus businesses are exactly the ones it holds (verified first), as its header counts them.
+    private var inView: [BusinessMapMarker] {
+        map.markers.sorted { $0.verified && !$1.verified }
+    }
+
+    /// Nothing to list: the search's own answer, or what the map holds and the listings of its box.
+    private var isEmpty: Bool {
+        (list.isSearching ? list.results.isEmpty : map.markers.isEmpty) && list.listings.isEmpty
     }
 
     private func row(_ target: BusinessMapCardTarget, servesArea: Bool = false, city: String? = nil) -> some View {

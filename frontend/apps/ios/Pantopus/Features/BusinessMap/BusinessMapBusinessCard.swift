@@ -17,6 +17,7 @@ struct BusinessMapBusinessCard: View {
     let actions: BusinessMapActions
     @State private var page: BusinessProfileViewModel
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(marker: BusinessMapMarker, map: BusinessMapModel, actions: BusinessMapActions) {
         self.marker = marker
@@ -54,7 +55,11 @@ struct BusinessMapBusinessCard: View {
     }
 
     private var heading: some View {
-        HStack(alignment: .center, spacing: 14) {
+        // At the accessibility sizes the logo goes above the name, which then has the card's width.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+        return layout {
             logo
             VStack(alignment: .leading, spacing: 3) {
                 Text(content?.header.displayName ?? marker.name)
