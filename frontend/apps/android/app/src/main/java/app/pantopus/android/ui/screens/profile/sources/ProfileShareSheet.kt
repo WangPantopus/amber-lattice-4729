@@ -324,6 +324,24 @@ internal fun ProfileShareSheet(
                                                 onToggle = model::setHandshakesEnabled,
                                             )
                                         }
+                                        // P5.3: the person's own choice. Off, nobody can ask about their record.
+                                        share.askEnabled?.let { on ->
+                                            SourcesDivider()
+                                            ShareSwitchRow(
+                                                title = "Let people ask about my record",
+                                                note =
+                                                    if (on) {
+                                                        "Someone signed in can ask Pantopus AI about your Seen and Signed " +
+                                                            "lines they can see. You aren't told who asked."
+                                                    } else {
+                                                        "Off: nobody can ask about your record."
+                                                    },
+                                                on = on,
+                                                enabled = "ask_enabled" !in s.saving,
+                                                tag = "profileSources.share.ask",
+                                                onToggle = model::setAskEnabled,
+                                            )
+                                        }
                                         share.tiesEnabled?.let { on ->
                                             SourcesDivider()
                                             ShareSwitchRow(

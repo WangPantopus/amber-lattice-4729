@@ -303,6 +303,19 @@ interface ProfilePageApi {
         @Query("unfinished") unfinished: String? = null,
     ): Map<String, Any?>
 
+    /** `GET …/id/:id/ask` (P5.3): the Ask the record box; 404 `ASK_CANNOT` for anyone who may not ask. */
+    @GET("api/profile-page/id/{id}/ask")
+    suspend fun askBox(
+        @Path("id") id: String,
+    ): Map<String, Any?>
+
+    /** `POST …/id/:id/ask` (P5.3) `{ question, include_said }`: the answer, from the lines this viewer may see. */
+    @POST("api/profile-page/id/{id}/ask")
+    suspend fun ask(
+        @Path("id") id: String,
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
     /** `GET /api/profile-page/me/share`: the main link's parts, the link, and the page a visitor would see. */
     @GET("api/profile-page/me/share")
     suspend fun share(): ProfileShareDto
