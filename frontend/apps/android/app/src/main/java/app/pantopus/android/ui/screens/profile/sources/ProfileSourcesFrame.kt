@@ -91,7 +91,16 @@ private val PAGE_GAP = 12.dp
 
 /** Block kinds that lead the first tab, above the tab bar (DECISIONS 11-23, boards 1, 2, 4). */
 private fun ProfileBlock.leads(): Boolean =
-    this is ProfileBlock.Says || this is ProfileBlock.KnownFor || this is ProfileBlock.InCommon || this is ProfileBlock.Doors
+    when (this) {
+        // KnownForHidden stands where Known for would be (the owner's row when every line is hidden).
+        is ProfileBlock.Says,
+        is ProfileBlock.KnownFor,
+        is ProfileBlock.KnownForHidden,
+        is ProfileBlock.InCommon,
+        is ProfileBlock.Doors,
+        -> true
+        else -> false
+    }
 
 /** The header card's lines: the first tab's untitled `lines` block that comes first (`key_lines`). */
 private fun ProfilePageTab.keyLines(): ProfileBlock.Lines? =

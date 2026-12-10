@@ -154,6 +154,18 @@ internal fun SourcesBlock(
         is ProfileBlock.Circle -> CircleCard(block, open(ProfilePageLink.Circle))
         is ProfileBlock.Says -> CardColumn { SaysContent(block) }
         is ProfileBlock.KnownFor -> CardColumn { KnownForContent(block, open, actions.knownFor?.takeIf { actions.interactive }) }
+        // The web's KnownForHiddenBlock: the Known for card with the server's note; never in a preview.
+        is ProfileBlock.KnownForHidden ->
+            if (actions.interactive) {
+                CardColumn {
+                    BlockTitle(title = block.title ?: "Known for", more = block.more, onMore = open(block.more?.link))
+                    Text(
+                        block.text,
+                        style = SourcesType.body.copy(lineHeight = 22.sp, color = PantopusColors.appTextSecondary),
+                        modifier = Modifier.testTag("profileSources.knownForHidden"),
+                    )
+                }
+            }
         is ProfileBlock.KnownForWriteOnly ->
             CardColumn {
                 BlockTitle(title = block.title ?: "Known for")

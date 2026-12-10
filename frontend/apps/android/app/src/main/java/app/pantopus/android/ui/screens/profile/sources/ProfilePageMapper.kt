@@ -327,6 +327,8 @@ private fun mapBlock(
                 .takeIf { it.isNotEmpty() }
                 ?.let { ProfileBlock.KnownFor(id, title, it, mapMore(map.obj("more")), mapKnownForWrite(map.obj("write"))) }
         "known_for_write" -> mapKnownForWrite(map)?.let { ProfileBlock.KnownForWriteOnly(id, title, it) }
+        "known_for_hidden" ->
+            map.str("text")?.takeIf { it.isNotBlank() }?.let { ProfileBlock.KnownForHidden(id, title, it, mapMore(map.obj("more"))) }
         "lines_for_you" ->
             map
                 .objs("lines")

@@ -482,6 +482,17 @@ sealed interface ProfileBlock {
         val write: KnownForWrite,
     ) : ProfileBlock
 
+    /**
+     * The person's own page with every line about them hidden (`known_for_hidden`, #5955): the server's note where
+     * Known for would be, and "Show or hide lines" back to the list. Only they see it.
+     */
+    data class KnownForHidden(
+        override val id: String,
+        override val title: String?,
+        val text: String,
+        val more: ProfileMore?,
+    ) : ProfileBlock
+
     /** The person's own page: lines waiting for them to show or keep hidden (`lines_for_you`). */
     data class LinesForYou(
         override val id: String,
