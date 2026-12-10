@@ -40,12 +40,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -76,6 +78,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.R
 import app.pantopus.android.ui.components.InviteLinks
@@ -83,10 +88,12 @@ import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.shareText
+import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
 import app.pantopus.android.ui.screens.businesses.BusinessActionLink
 import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
 import app.pantopus.android.ui.screens.businesses.BusinessChat
 import app.pantopus.android.ui.screens.businesses.rememberBusinessActionOpener
+import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import app.pantopus.android.ui.screens.feed.living.livingMapStyle
 import app.pantopus.android.ui.screens.feed.reinvented.REINVENTED_PANEL
 import app.pantopus.android.ui.screens.feed.reinvented.REINVENTED_SHEET_PEEK
@@ -140,6 +147,17 @@ private val PANEL_GAP = 12.dp
  * its header. At peek the deck shows one card per business; a pin opens its card in the sheet. From 700 dp wide the
  * list is a panel at the left, as on Pulse.
  */
+
+/** Where a card's customer buttons go (Wave C, CONTRACT 11), as the business page's own do. */
+data class BusinessMapCustomerRoutes(
+    /** "Ask for a quote": the chat, the server's words waiting in its box. */
+    val openQuoteChat: (GigOpenChatEvent) -> Unit = {},
+    /** A service's times. */
+    val bookService: (BusinessServiceBooking) -> Unit = {},
+    /** A business's booking page, by its slug. */
+    val bookTimes: (pageSlug: String) -> Unit = {},
+)
+
 @Composable
 @Suppress("LongMethod", "CyclomaticComplexMethod") // The card's actions, the camera, the sheet, and what floats over the map.
 fun BusinessMapScreen(
@@ -147,10 +165,28 @@ fun BusinessMapScreen(
     onOpenBusiness: (String) -> Unit,
     onOpenChat: (BusinessChat) -> Unit,
     onClaim: (candidateId: String, name: String) -> Unit,
+    /** Where a card's Ask for a quote and Book go (Wave C). */
+    customer: BusinessMapCustomerRoutes = BusinessMapCustomerRoutes(),
     viewModel: BusinessMapViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val routes by rememberUpdatedState(customer)
+    LaunchedEffect(viewModel) { viewModel.quoteChats.collect { routes.openQuoteChat(it) } }
+    // Back from a business's live Moment: its card is read again, so one that ended or was muted there leaves it.
+    var watchedMoment by remember { mutableStateOf(false) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME && watchedMoment) {
+                    watchedMoment = false
+                    viewModel.refreshCard()
+                }
+            }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     var note by remember { mutableStateOf<ToastMessage?>(null) }
     LaunchedEffect(viewModel) { viewModel.notes.collect { note = ToastMessage(it) } }
     LaunchedEffect(note) {
@@ -192,6 +228,10 @@ fun BusinessMapScreen(
                 openPage = onOpenBusiness,
                 close = viewModel::closeCard,
                 retry = viewModel::retryCard,
+                askQuote = viewModel::askForQuote,
+                bookService = { routes.bookService(it) },
+                bookPage = { routes.bookTimes(it) },
+                watching = { watchedMoment = true },
             )
         }
 

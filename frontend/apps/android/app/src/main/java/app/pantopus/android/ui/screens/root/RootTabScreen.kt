@@ -146,6 +146,7 @@ import app.pantopus.android.ui.screens.businesses.pages.BUSINESS_PAGES_BUSINESS_
 import app.pantopus.android.ui.screens.businesses.pages.BusinessPagesScreen
 import app.pantopus.android.ui.screens.businesses.payments.BusinessPaymentsScreen
 import app.pantopus.android.ui.screens.businesses.team.BusinessTeamScreen
+import app.pantopus.android.ui.screens.businessmap.BusinessMapCustomerRoutes
 import app.pantopus.android.ui.screens.businessmap.BusinessMapGateViewModel
 import app.pantopus.android.ui.screens.businessmap.BusinessMapScreen
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailViewModel
@@ -4332,6 +4333,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenBusiness = { businessId -> navController.navigate(ChildRoutes.businessProfile(businessId)) },
                         onOpenChat = businessActions.openChat,
                         onClaim = { candidateId, name -> navController.navigate(ChildRoutes.createBusinessClaim(candidateId, name)) },
+                        // Wave C from a card, as the business page does it.
+                        customer =
+                            BusinessMapCustomerRoutes(
+                                openQuoteChat = { chat -> navController.navigate(ChildRoutes.businessChat(chat)) },
+                                bookService = {
+                                    navController.navigate(
+                                        SchedulingRoutes.publicBooking(it.pageSlug, service = it.eventTypeSlug),
+                                    )
+                                },
+                                bookTimes = { pageSlug -> navController.navigate(SchedulingRoutes.publicBooking(pageSlug)) },
+                            ),
                     )
                 }
                 composable(

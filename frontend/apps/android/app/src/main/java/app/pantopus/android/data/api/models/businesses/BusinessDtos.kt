@@ -2,6 +2,8 @@
 
 package app.pantopus.android.data.api.models.businesses
 
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessBookingPageDto
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessLiveMomentDto
 import app.pantopus.android.data.api.models.common.JsonValue
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -358,6 +360,10 @@ data class BusinessPublicResponse(
     @Json(name = "trust_lines") val trustLines: List<BusinessTrustLineDto>? = null,
     @Json(name = "trust_source") val trustSource: String? = null,
     @Json(name = "trust_checked_on") val trustCheckedOn: String? = null,
+    /** Its booking page while customers can book it (business map CONTRACT 11); null from an older server. */
+    @Json(name = "booking") val booking: BusinessBookingPageDto? = null,
+    /** Its newest live Business Moments the reader may see, at most two (CONTRACT 11). */
+    @Json(name = "active_moments") val activeMoments: List<BusinessLiveMomentDto> = emptyList(),
 )
 
 // ---------------------------------------------------------------------------

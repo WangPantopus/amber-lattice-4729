@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.business_profile
 
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogBookingDto
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
@@ -112,8 +113,20 @@ object BusinessProfileMapper {
             bookingPageSlug = services.firstNotNullOfOrNull { it.booking?.pageSlug },
             hasPublicPage = publicResponse != null,
             trust = trustCard(publicResponse),
+            viewerOnTeam = !isCustomer(detail),
+            liveMoments = publicResponse?.activeMoments.orEmpty(),
+            bookingPage = publicResponse?.booking?.takeIf { it.enabled && isCustomer(detail) },
         )
     }
+
+    /**
+     * Whether this app books a service here: while paying to book is off ([paidEnabled]), a service that takes money
+     * isn't booked here, so nobody holds a time they can't pay for. The business page and the business map's card ask this.
+     */
+    fun booksHere(
+        booking: BusinessCatalogBookingDto,
+        paidEnabled: Boolean,
+    ): Boolean = LaunchFeatures.publicScheduling && (paidEnabled || (booking.payNowCents ?: 0) == 0)
 
     /** P1: the official lines the public answer carries (only while `business_claim` is on); none draws nothing. */
     private fun trustCard(response: BusinessPublicResponse?): BusinessTrustCard? {

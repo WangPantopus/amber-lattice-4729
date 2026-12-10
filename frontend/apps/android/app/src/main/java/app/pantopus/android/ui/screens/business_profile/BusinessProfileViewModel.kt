@@ -5,7 +5,6 @@ package app.pantopus.android.ui.screens.business_profile
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogBookingDto
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
 import app.pantopus.android.data.api.models.businesses.BusinessHoursDto
@@ -433,7 +432,7 @@ class BusinessProfileViewModel
 
         /** While paying to book is off, a service that takes money then isn't booked here: nobody holds a time they can't pay for. */
         private fun booksHere(booking: BusinessCatalogBookingDto): Boolean =
-            LaunchFeatures.publicScheduling && (bookingFlags.paidSchedulingEnabled || (booking.payNowCents ?: 0) == 0)
+            BusinessProfileMapper.booksHere(booking, bookingFlags.paidSchedulingEnabled)
 
         /** Shows the page with the reviews as they stand. Until the page's own reads answer, there is no page to show. */
         private fun publish() {
