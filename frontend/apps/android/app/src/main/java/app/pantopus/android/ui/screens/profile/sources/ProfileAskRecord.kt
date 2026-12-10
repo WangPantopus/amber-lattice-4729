@@ -200,8 +200,8 @@ class ProfileAskViewModel
         }
 
         private companion object {
-            const val CANNOT = "You can't ask about this record."
-            const val UNAVAILABLE = "Pantopus AI can't answer right now. Try again later."
+            const val CANNOT = "You can\u2019t ask about this record."
+            const val UNAVAILABLE = "Pantopus AI can\u2019t answer right now. Try again later."
         }
     }
 

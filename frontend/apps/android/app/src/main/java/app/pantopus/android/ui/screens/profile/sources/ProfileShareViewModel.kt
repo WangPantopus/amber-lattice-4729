@@ -167,7 +167,7 @@ class ProfileShareViewModel
                     }
                     is NetworkResult.Failure ->
                         if (_state.value !is ProfileShareUiState.Loaded) {
-                            _state.value = ProfileShareUiState.Error("Your sharing settings can't be loaded right now.")
+                            _state.value = ProfileShareUiState.Error("Couldn't load your link. Check your connection and try again.")
                         }
                 }
             }
