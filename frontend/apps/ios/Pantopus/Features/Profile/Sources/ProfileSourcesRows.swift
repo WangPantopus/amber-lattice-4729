@@ -155,21 +155,31 @@ struct ProfileShelfBlock: View {
                 }
                 if typeSize.isAccessibilitySize {
                     // Five captions side by side break mid-word at the largest sizes: one object a row instead.
-                    ForEach(objects) { object in
+                    ForEach(Array(objects.enumerated()), id: \.element.id) { index, object in
                         HStack(spacing: Spacing.s3) {
                             picture(object)
                                 .frame(width: 64, height: 64)
                                 .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .accessibilityHidden(true)
-                            Text(object.caption)
-                                .scaledFont(12)
-                                .foregroundStyle(Theme.Color.appTextStrong)
-                                .fixedSize(horizontal: false, vertical: true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                caption(object, ink: inks[index])
+                                if oneInk == nil { inkWord(inks[index]) }
+                            }
                         }
                         .accessibilityElement(children: .combine)
                     }
                 } else {
                     shelf
+                }
+                // The web's HowLine: where the captions come from, once, when every object has the same ink.
+                if let oneInk {
+                    HStack(spacing: 6) {
+                        ProfileInkGlyph(ink: oneInk)
+                        Text(oneInk.word)
+                            .scaledFont(12)
+                            .foregroundStyle(Theme.Color.appTextMuted)
+                    }
+                    .accessibilityElement(children: .combine)
                 }
             }
         }
@@ -189,18 +199,51 @@ struct ProfileShelfBlock: View {
                 .fill(Theme.Color.warmAmber.opacity(0.55))
                 .frame(height: 9)
                 .accessibilityHidden(true)
-            // Captions are captions, not lines: no ink is claimed for them (the contract sends none).
+            // Each caption in its ink, as the web's LineText draws it (the server sends Said: the person's own words).
             HStack(alignment: .top, spacing: 4) {
-                ForEach(objects) { object in
-                    Text(object.caption)
-                        .scaledFont(12)
-                        .foregroundStyle(Theme.Color.appTextStrong)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityHidden(true)
+                ForEach(Array(objects.enumerated()), id: \.element.id) { index, object in
+                    VStack(spacing: Spacing.s1) {
+                        caption(object, ink: inks[index])
+                            .multilineTextAlignment(.center)
+                        if oneInk == nil { inkWord(inks[index]) }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
                 }
             }
         }
+    }
+
+    /// Each object's ink, and the one ink when they all share it (then it is written once, under the shelf).
+    private var inks: [ProfileInk] {
+        objects.map { ProfileInk(serverValue: $0.ink) }
+    }
+
+    private var oneInk: ProfileInk? {
+        inks.allSatisfy { $0 == inks.first } ? inks.first : nil
+    }
+
+    /// A caption in its ink: a Said one in the person's serif, anything else plainly.
+    @ViewBuilder
+    private func caption(_ object: ProfileShelfObjectDTO, ink: ProfileInk) -> some View {
+        if ink == .said {
+            Text(object.caption)
+                .profileSaidFont(12)
+                .foregroundStyle(Theme.Color.appTextStrong)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(object.caption)
+                .scaledFont(12)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Under each caption when the inks differ: "Said", "Seen" or "Signed".
+    private func inkWord(_ ink: ProfileInk) -> some View {
+        Text(ink.word)
+            .scaledFont(11)
+            .foregroundStyle(Theme.Color.appTextMuted)
     }
 
     private func picture(_ object: ProfileShelfObjectDTO) -> some View {
