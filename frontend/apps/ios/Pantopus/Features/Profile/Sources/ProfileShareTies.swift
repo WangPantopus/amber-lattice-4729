@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  The person's own switches in Share your profile: "Let people name me on their work" (P2.5), "Let people write
-//  lines about me" (P3.2) and "Let people leave me a card" (P3.3). Each is drawn only while the server sends it.
+//  lines about me" (P3.2), "Let people leave me a card" (P3.3), "Let people shake hands with me" (P4.5) and "Let
+//  people ask about my record" (P5.3). Each is drawn only while the server sends it.
 //  They are the person's choices, not Pantopus-wide switches. Also the main link's helpers and Show code.
 //
 
@@ -67,6 +68,11 @@ extension ProfileShareModel {
     func setHandshakesEnabled(_ on: Bool) async {
         await saveSwitch("handshakes_enabled", ProfilePageEndpoints.setHandshakesEnabled(on))
     }
+
+    /// "Let people ask about my record" (P5.3).
+    func setAskEnabled(_ on: Bool) async {
+        await saveSwitch("ask_enabled", ProfilePageEndpoints.setAskEnabled(on))
+    }
 }
 
 struct ProfileShareTiesRow: View {
@@ -126,6 +132,17 @@ struct ProfileShareTiesRow: View {
                     : "Off: nobody can shake hands with you, and your handshakes stop showing.",
                 identifier: "profileShareHandshakesEnabled"
             )) { on in await model.setHandshakesEnabled(on) }
+        }
+        if let askEnabled = share.askEnabled {
+            row(Switch(
+                key: "ask_enabled",
+                on: askEnabled,
+                title: "Let people ask about my record",
+                detail: askEnabled
+                    ? "Someone signed in can ask Pantopus AI about your Seen and Signed lines they can see. You aren't told who asked."
+                    : "Off: nobody can ask about your record.",
+                identifier: "profileShareAskEnabled"
+            )) { on in await model.setAskEnabled(on) }
         }
     }
 

@@ -201,6 +201,9 @@ public enum ProfilePageActionDTO: Decodable, Sendable, Hashable {
     case leaveCard(note: String?)
     /// "Shake hands" (P4.1): on your own page while you may, on another's when both of you may.
     case handshake(text: String)
+    /// "Ask the record" (P5.3): a signed-in viewer other than the person, no block either way, their switch on; never
+    /// on a link or in a preview.
+    case ask(text: String)
 
     enum CodingKeys: String, CodingKey {
         case kind, views, url, state, phone, email, note, text
@@ -218,6 +221,7 @@ public enum ProfilePageActionDTO: Decodable, Sendable, Hashable {
         case "email": self = try .email(email: c.decode(String.self, forKey: .email))
         case "leave_card": self = .leaveCard(note: try? c.decodeIfPresent(String.self, forKey: .note))
         case "handshake": self = .handshake(text: (try? c.decode(String.self, forKey: .text)) ?? "Shake hands")
+        case "ask": self = .ask(text: (try? c.decode(String.self, forKey: .text)) ?? "Ask the record")
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "Unknown action")
         }
     }
