@@ -21,10 +21,24 @@ export function AskForQuoteButton({ businessId, itemId, signedIn, className, con
   /** Whether this viewer may ask, when the page isn't sure yet (it was first read signed out). Throws when it can't tell. */
   confirm?: () => Promise<boolean>;
 }) {
+  const { ask, busy } = useAskForQuote({ businessId, signedIn, confirm });
+  return (
+    <button type="button" onClick={() => void ask(itemId)} disabled={busy} data-testid={itemId ? `ask-quote-${itemId}` : 'ask-quote'} className={className}>
+      {busy ? 'Opening…' : 'Ask for a quote'}
+    </button>
+  );
+}
+
+/** What "Ask for a quote" does, for a button drawn elsewhere (the business map's card): `ask(itemId?)`, and whether it is opening. */
+export function useAskForQuote({ businessId, signedIn, confirm }: {
+  businessId: string;
+  signedIn: boolean;
+  confirm?: () => Promise<boolean>;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const [busy, setBusy] = useState(false);
-  const ask = async () => {
+  const ask = async (itemId?: string) => {
     if (!signedIn) { router.push(authPageHref('/login', pathname)); return; }
     setBusy(true);
     if (confirm) {
@@ -45,11 +59,7 @@ export function AskForQuoteButton({ businessId, itemId, signedIn, className, con
       setBusy(false);
     }
   };
-  return (
-    <button type="button" onClick={() => void ask()} disabled={busy} data-testid={itemId ? `ask-quote-${itemId}` : 'ask-quote'} className={className}>
-      {busy ? 'Opening…' : 'Ask for a quote'}
-    </button>
-  );
+  return { ask, busy };
 }
 
 /** Only a page of ours: the server's booking link, opened here rather than as another site. */
@@ -73,7 +83,7 @@ interface ServiceItem {
  * Where Book goes, or null. The booking pages have their own switch on the web, and taking money for a booking a second
  * one: while that is off, a service that asks for money isn't booked here, so nobody holds a time they can't pay for.
  */
-function bookPath(item: ServiceItem): string | null {
+export function bookPath(item: ServiceItem): string | null {
   if (!launchFeatures.publicScheduling || !webFeatureFlags.scheduling) return null;
   // `pay_text` can also say "Pay after the visit", so it decides only for a server that doesn't send the amount.
   const payNow = item.booking?.pay_now_cents !== undefined ? item.booking.pay_now_cents : item.booking?.pay_text;

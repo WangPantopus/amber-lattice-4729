@@ -4,6 +4,7 @@
 // ============================================================
 
 import { get, post, put, del, patch } from '../client';
+import type { BusinessMomentAction } from './moments';
 import type {
   ValidateBusinessAddressRequest,
   BusinessAddressVerdict,
@@ -693,6 +694,33 @@ export async function getPageRevisions(businessId: string, pageId: string): Prom
 
 // ---- Public Profile ----
 
+/** A catalog item as a business's public profile answers it (Wave C): whether it can be asked about or booked online. */
+export interface PublicCatalogItem extends CatalogItem {
+  can_ask_quote?: boolean;
+  book_url?: string | null;
+  booking?: { page_slug: string; event_type_slug: string; duration_min?: number | null; pay_now_cents?: number | null; pay_text?: string | null } | null;
+}
+
+/** The business's booking page, while customers can book it (business-discovery-map CONTRACT §11). */
+export interface PublicBusinessBooking {
+  enabled: boolean;
+  slug: string;
+  bookable_service_count: number;
+}
+
+/** A live Business Moment as a business's card shows it (CONTRACT §11). */
+export interface BusinessLiveMoment {
+  id: string;
+  kind: 'photo' | 'video' | 'text';
+  thumbnail_url: string | null;
+  caption: string | null;
+  text: string | null;
+  background: string | null;
+  created_at: string;
+  expires_at: string;
+  action: BusinessMomentAction | null;
+}
+
 export async function getPublicBusinessProfile(username: string): Promise<{
   business: BusinessUser;
   profile: BusinessProfile;
@@ -700,8 +728,14 @@ export async function getPublicBusinessProfile(username: string): Promise<{
   hours: BusinessHours[];
   pages: BusinessPage[];
   defaultPage: (BusinessPage & { blocks: PageBlock[] }) | null;
-  catalog: CatalogItem[];
+  catalog: PublicCatalogItem[];
   founding_slot?: { slot_number: number } | null;
+  /** "Ask for a quote" for this viewer (Wave C). */
+  can_ask_quote?: boolean;
+  /** Its booking page, or null (CONTRACT §11). Absent from an older server. */
+  booking?: PublicBusinessBooking | null;
+  /** Its newest live Business Moments this viewer may see, at most two (CONTRACT §11). */
+  active_moments?: BusinessLiveMoment[];
 }> {
   return get(`/api/businesses/public/${username}`);
 }
@@ -835,6 +869,23 @@ export interface MapBusinessMarker {
   listing_id?: string | null;
   /** The business map: its group (BusinessMapGroup), as the listings carry it. */
   group?: BusinessMapGroup | null;
+  /** The business map: how many live Business Moments the caller may see (CONTRACT §11); absent while Moments are off. */
+  active_moment_count?: number;
+  /** The business map: the newest of them, or null. */
+  latest_moment?: MapLatestMoment | null;
+}
+
+/** The newest live Business Moment on a map marker (CONTRACT §11). */
+export interface MapLatestMoment {
+  id: string;
+  kind: 'photo' | 'video' | 'text';
+  thumbnail_url: string | null;
+  /** One line: the caption, or a text Moment's words. */
+  caption: string | null;
+  text: string | null;
+  background: string | null;
+  expires_at: string;
+  action_label: string | null;
 }
 
 export interface MapBusinessesResponse {

@@ -11,10 +11,20 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Flag } from 'lucide-react';
 import * as api from '@pantopus/api';
-import { getAuthToken, type BusinessListing, type ListingReportKind, type MapBusinessMarker } from '@pantopus/api';
+import {
+  getAuthToken,
+  type BusinessListing,
+  type ListingReportKind,
+  type MapBusinessMarker,
+  type PublicCatalogItem,
+} from '@pantopus/api';
+import type { Background } from '@pantopus/api/endpoints/moments';
 import { shareBusinessInvite } from '@/lib/businessInvite';
-import { launchFeatures } from '@/lib/featureFlags';
+import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
+import { useMe } from '@/lib/me';
 import { toast } from '@/components/ui/toast-store';
+import { bookPath, businessBookPath, useAskForQuote } from '@/components/business/public/AskForQuote';
+import { colors as momentColors } from '@/components/moments/momentState';
 import { groupOf } from './groups';
 import { clock, distanceLine, monthYear, phoneDisplay, priceLine, routeHref, websiteDisplay, websiteHref, weekdayIn, type Here } from './format';
 
@@ -244,14 +254,69 @@ export function ListingCard({ id, here, onBack, onClaimed }: { id: string; here:
 
 // ── A business on Pantopus ───────────────────────────────────────────────────────────────────────────────────────────
 
+/** A live Business Moment as the card draws it: from the business's page once read, from the map's marker until then. */
+interface LiveMomentLine {
+  id: string;
+  kind: 'photo' | 'video' | 'text';
+  thumbnail_url: string | null;
+  line: string | null;
+  background: string | null;
+  expires_at: string;
+  action_label: string | null;
+}
+
+/** "4h left", "40m left", as the Moments viewer says it; null once it has ended. */
+function timeLeft(expiresAt: string, now = Date.now()): string | null {
+  const left = Math.ceil((Date.parse(expiresAt) - now) / 60_000);
+  if (!(left > 0)) return null;
+  return left > 59 ? `${Math.ceil(left / 60)}h left` : `${left}m left`;
+}
+
+/**
+ * The business's live Moment (Wave B, CONTRACT §11): its picture or its text's colour, "Live · 4h left", one line, and
+ * its action chip's words. A tap opens the Moments viewer on the business's ring, where the chip, reactions and replies are.
+ */
+function LiveMoment({ moment, name, onOpen }: { moment: LiveMomentLine; name: string; onOpen(): void }) {
+  const left = timeLeft(moment.expires_at);
+  if (!left) return null;
+  const swatch = moment.kind === 'text' ? momentColors[(moment.background || 'teal') as Background] || momentColors.teal : undefined;
+  return (
+    <button type="button" className="bm-live" onClick={onOpen} aria-label={`Watch ${name}’s live Moment`} data-testid="business-map-live-moment">
+      <span className="bm-live-thumb" aria-hidden="true" style={swatch ? { background: swatch } : undefined}>
+        {moment.kind !== 'text' && moment.thumbnail_url && <img src={moment.thumbnail_url} alt="" draggable={false} />}
+      </span>
+      <span className="bm-live-words">
+        <span className="bm-live-eyebrow">Live · {left}</span>
+        {moment.line && <span className="bm-live-line">{moment.line}</span>}
+        {moment.action_label && <span className="bm-tag bm-tag-pantopus bm-live-chip">{moment.action_label}</span>}
+      </span>
+      <span className="bm-live-go" aria-hidden="true">›</span>
+    </button>
+  );
+}
+
 export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapBusinessMarker; here: Here | null; onBack(): void; onMessage(): void }) {
   const router = useRouter();
   const page = useQuery({
     queryKey: ['businessMap', 'business', marker.username],
     queryFn: () => api.businesses.getPublicBusinessProfile(marker.username),
     staleTime: 5 * 60_000,
+    // Read again each time the card opens (shown from what was kept meanwhile): a Moment that ended or was muted in the
+    // viewer leaves the card when the person comes back to it.
+    refetchOnMount: 'always',
     retry: false,
   });
+  // The business's own team reads its card without the customer's buttons (Book, Ask for a quote, Message, Follow).
+  const me = useMe();
+  const mine = useQuery({
+    queryKey: ['businessMap', 'myBusinesses'],
+    queryFn: () => api.businesses.getMyBusinesses(),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const team =
+    me.data?.id === marker.business_user_id || !!mine.data?.businesses?.some((m) => m.business_user_id === marker.business_user_id);
+  const quote = useAskForQuote({ businessId: marker.business_user_id, signedIn: !!getAuthToken() });
   const follow = useQuery({
     queryKey: ['businessMap', 'follow', marker.business_user_id],
     queryFn: () => api.businesses.getFollowStatus(marker.business_user_id),
@@ -295,6 +360,57 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
   const priced = (page.data?.catalog || [])
     .filter((i) => i.status === 'active' && priceLine(i.price_cents, i.price_max_cents, i.price_unit, i.currency))
     .slice(0, 3);
+  // Wave C (CONTRACT §11): Book while its booking page takes bookings here, else Ask for a quote, else Message.
+  const canAsk = !team && page.data?.can_ask_quote === true;
+  const booking = page.data?.booking;
+  // The first service booked here (the business page's own rule), else the booking page while paid bookings are on here.
+  const bookPage =
+    !team && booking?.enabled
+      ? (businessBookPath(page.data?.catalog) ??
+        (launchFeatures.publicScheduling && webFeatureFlags.schedulingPaid ? `/book/${encodeURIComponent(booking.slug)}` : null))
+      : null;
+  const serviceTap = (i: PublicCatalogItem): (() => void) | null => {
+    if (team) return null;
+    const book = bookPath(i);
+    if (book) return () => router.push(book);
+    if (canAsk && i.can_ask_quote) return () => void quote.ask(i.id);
+    return null;
+  };
+  // The live Moment (Wave B): the page's answer once read (it may say none now), the map marker's until then.
+  const live: LiveMomentLine | null = (() => {
+    if (page.data?.active_moments) {
+      const m = page.data.active_moments[0];
+      return m
+        ? {
+            id: m.id,
+            kind: m.kind,
+            thumbnail_url: m.thumbnail_url,
+            line: m.caption || m.text,
+            background: m.background,
+            expires_at: m.expires_at,
+            action_label: m.action?.status === 'active' ? m.action.label : null,
+          }
+        : null;
+    }
+    const m = marker.latest_moment;
+    return m ? { id: m.id, kind: m.kind, thumbnail_url: m.thumbnail_url, line: m.caption, background: m.background, expires_at: m.expires_at, action_label: m.action_label } : null;
+  })();
+  const watch = () =>
+    router.push(`/app/moments?person=${encodeURIComponent(marker.business_user_id)}&returnTo=${encodeURIComponent(window.location.pathname)}`);
+  // At most four buttons, the first filled; with five, Follow goes beside the name (one tap away, CONTRACT §11).
+  const primary = bookPage
+    ? { label: 'Book', onClick: () => router.push(bookPage) }
+    : canAsk
+      ? { label: quote.busy ? 'Opening…' : 'Ask for a quote', onClick: () => void quote.ask() }
+      : null;
+  const followButton = !team && { label: isFollowing ? 'Following' : 'Follow', onClick: () => void toggleFollow() };
+  const rest = [
+    !team && { label: 'Message', onClick: onMessage, wide: !primary },
+    !!phone && { label: 'Call', href: `tel:${phone}` },
+    { label: 'Route', href: routeHref(marker.latitude, marker.longitude), external: true },
+  ].filter(Boolean);
+  const followBesideName = !!followButton && !!primary && rest.length + 2 > 4;
+  const buttons = [primary && { ...primary, wide: true }, ...rest, !followBesideName && followButton];
   const description = profile?.description || b?.bio || null;
   // A home-based business shows its town, never its street (the business page's own rule).
   const where = location
@@ -332,21 +448,19 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
             </p>
           )}
         </div>
+        {followBesideName && followButton && (
+          <button type="button" className="bm-follow-mini" aria-pressed={isFollowing} onClick={followButton.onClick}>
+            {followButton.label}
+          </button>
+        )}
       </div>
       {rating != null && reviews > 0 && (
         <p className="bm-card-rating">
           <strong>{rating.toFixed(1)}</strong> · {reviews} review{reviews === 1 ? '' : 's'} from paying customers
         </p>
       )}
-      <Actions
-        items={[
-          { label: 'Message', onClick: onMessage, wide: true },
-          !!phone && { label: 'Call', href: `tel:${phone}` },
-          { label: 'Route', href: routeHref(marker.latitude, marker.longitude), external: true },
-          { label: isFollowing ? 'Following' : 'Follow', onClick: () => void toggleFollow() },
-          launchFeatures.publicScheduling && { label: 'Book', onClick: () => router.push(`/book/${encodeURIComponent(marker.username)}`) },
-        ]}
-      />
+      {live && <LiveMoment moment={live} name={name} onOpen={watch} />}
+      <Actions items={buttons} />
       {description && <p className="bm-card-about">{description}</p>}
       {photos.length > 0 && (
         <div className="bm-photos">
@@ -357,12 +471,35 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
       )}
       {(priced.length > 0 || site || phone) && (
         <ul className="bm-facts">
-          {priced.map((i) => (
-            <li key={i.id} className="bm-price">
-              <span>{i.name}</span>
-              <span>{priceLine(i.price_cents, i.price_max_cents, i.price_unit, i.currency)}</span>
-            </li>
-          ))}
+          {priced.map((i) => {
+            const tap = serviceTap(i);
+            const words = (
+              <>
+                <span>{i.name}</span>
+                <span>{priceLine(i.price_cents, i.price_max_cents, i.price_unit, i.currency)}</span>
+              </>
+            );
+            return (
+              <li key={i.id} className="bm-price">
+                {tap ? (
+                  <button
+                    type="button"
+                    className="bm-price-tap"
+                    onClick={tap}
+                    aria-label={`${bookPath(i) ? 'Book' : 'Ask for a quote for'} ${i.name}`}
+                    data-testid={`business-map-service-${i.id}`}
+                  >
+                    {words}
+                    <span className="bm-price-go" aria-hidden="true">
+                      ›
+                    </span>
+                  </button>
+                ) : (
+                  words
+                )}
+              </li>
+            );
+          })}
           {phone && (
             <li>
               <a href={`tel:${phone}`}>{phoneDisplay(phone)}</a>
