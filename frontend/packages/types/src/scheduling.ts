@@ -473,6 +473,8 @@ export interface OwnerBookingDetail {
   actions?: BookingActions;
   /** For the cancel confirmation: "Priya gets $60.00 back." */
   cancel_text?: string | null;
+  /** A cancelled or declined business booking that took a payment: where that payment is now. */
+  cancellation_payment?: BookingManageView["cancellation_payment"];
   where_text?: string | null;
   /** What a payment link would ask for; null when `actions.pay_link` is false. */
   pay_link?: { booking_id?: string; amount_cents: number; label: string } | null;
@@ -738,6 +740,10 @@ export interface BookingManageView {
     amount_cents?: number;
     can_retry: boolean;
     message: string;
+    /** The same, for the business that cancelled it (a business's booking): the one wording every app draws. */
+    business_message?: string | null;
+    /** Where "Contact Pantopus support" in these sentences goes (a mailto:); null when they don't say it. */
+    support_url?: string | null;
   } | null;
   eventType: PublicEventType | null;
   page:

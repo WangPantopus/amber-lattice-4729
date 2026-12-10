@@ -23,6 +23,7 @@ import type { Booking, BookingManageView, SchedulingOwnerRef } from "@pantopus/t
 import BottomSheet from "@/components/ui/BottomSheet";
 import { decodeError } from "@/components/scheduling/decodeError";
 import { formatCents } from "@/components/money/money";
+import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
 import type { Pillar } from "@/components/scheduling/pillarTokens";
 import { Banner, ReasonChips } from "./primitives";
 import { formatWhen, inviteeDisplay, viewerTz } from "./format";
@@ -37,9 +38,10 @@ const CANCEL_REASONS = [
 type CancelOutcome = NonNullable<BookingManageView["cancellation_payment"]>;
 
 /** True while what the customer paid is still on its way back, or couldn't be checked. */
-const isUnsettled = (outcome: CancelOutcome) => !["succeeded", "not_required"].includes(outcome.status);
+export const isUnsettled = (outcome: CancelOutcome) => !["succeeded", "not_required"].includes(outcome.status);
 
-// The server's own words are for the customer ("your refund"). These are for whoever cancelled on them.
+// A business's booking has the server's own sentence for whoever cancelled it (`business_message`). A person's or a home's
+// doesn't: the server's `message` is for the customer ("your refund"), so these are for whoever cancelled on them.
 function unsettledText(outcome: CancelOutcome): string {
   if (outcome.status === "pending") {
     if (outcome.operation === "release") return "The hold on their card hasn't come off yet. We'll keep trying, and you can try again here.";
@@ -194,7 +196,8 @@ export default function CancelRefundSheet({
               {terminalState === "already"
                 ? "This booking has already been cancelled."
                 : unsettled
-                  ? `The booking has been cancelled. ${unsettledText(unsettled)}`
+                  // What the business reads of the payment is the server's sentence (`business_message`), as on the phones.
+                  ? <>The booking has been cancelled.{" "}<SupportLinkedText text={unsettled.business_message || unsettledText(unsettled)} url={unsettled.business_message ? unsettled.support_url : null} /></>
                   : refundIssued
                     ? "The booking has been cancelled and a refund has been issued to the card on file."
                     : "The booking has been cancelled."}

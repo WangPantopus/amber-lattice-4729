@@ -280,6 +280,20 @@ export default function BookingDetailPage() {
     }
   };
 
+  // Try again on a cancelled booking whose refund hasn't gone through: the cancel once more, which never cancels or
+  // refunds twice; the page then reads where the refund is now.
+  const retryRefund = async () => {
+    setBusy(true);
+    try {
+      await api.scheduling.cancelBooking(id, undefined, owner);
+    } catch (err) {
+      toast.error(decodeError(err).message);
+    } finally {
+      setBusy(false);
+      refetch();
+    }
+  };
+
   const nudge = async () => {
     setMenuOpen(false);
     setBusy(true);
@@ -576,6 +590,8 @@ export default function BookingDetailPage() {
             tz={tz}
             ownerLabel={PILLAR_LABEL[pillar]}
             onMessage={onMessage}
+            onRetryRefund={() => void retryRefund()}
+            retryingRefund={busy}
           />
 
           {accessUnread && (
