@@ -909,14 +909,14 @@ const LISTABLE_V1 = `geohash6 IS NOT NULL AND coalesce(open_status, 'open') <> '
  * Listings in a box for the list and search (§7): pinnable and home-like rows, each word stem the start of a word of
  * the folded name, brand or kind. Each as { row, group }; stops after `most` rows and says so.
  */
-function listRows(handle, view, { stems = [], groups: wanted = null, most = Infinity } = {}) {
+function listRows(handle, view, { stems = [], groups: wanted = null, most = Infinity, withHours = false } = {}) {
   const cells = cellsCovering(view, coveringPrecision(view));
   const hasGroup = extrasOf(handle).group;
   const groupSql = hasGroup && wanted ? ` AND category_group IN (${wanted.map(() => '?').join(',')})` : '';
   const stemSql = stems.map(() => ' AND instr(name_fold, ?) > 0').join('');
   const statement = prepared(handle, `SELECT ${MAP_COLUMNS(handle)}, city, is_home_like FROM places
     WHERE ${IN_CELL} AND ${handle.schema >= 2 ? LISTABLE_V2 : LISTABLE_V1}
-      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${stemSql}${groupSql}`);
+      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${stemSql}${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`);
   const out = [];
   let more = false;
   for (const row of eachInCells(statement, cells, [view.south, view.north, view.west, view.east,

@@ -46,12 +46,14 @@ function boxAround(center, halfM, within) {
  *   now?: Date }} params
  * @returns {Promise<{ listings, listings_total, listings_page, listings_has_more }>}
  */
-async function listingsForSearch({ q = '', view, center, groups = null, page = 1, pageSize = 20, now = new Date() }) {
+async function listingsForSearch({ q = '', view, center, groups = null, page = 1, pageSize = 20, openNow = false,
+  onPantopus = false, verified = false, now = new Date() }) {
   const size = Math.max(1, Math.min(Number(pageSize) || 20, MAX_PAGE_SIZE));
   const pageNo = Math.max(1, Number(page) || 1);
   const none = { listings: [], listings_total: 0, listings_page: pageNo, listings_has_more: false };
   const map = catalog.mapHandle();
-  if (!map || !view) return none;
+  // The chips (CONTRACT.md §3): a listing is never on Pantopus and never verified.
+  if (!map || !view || onPantopus || verified) return none;
   const { handle } = map;
   const stems = fold(q).split(' ').filter(Boolean).slice(0, 6).map(stemOf);
   const ex = await exclusions.current();
@@ -60,7 +62,7 @@ async function listingsForSearch({ q = '', view, center, groups = null, page = 1
   // Read the box whole when its cells are small enough (an index-only count first); otherwise, or when it holds more
   // than can be read in time, the nearest part of it, growing from the centre until the page is full.
   let read = catalog.roughCount(handle, view) <= ROUGH_MOST
-    ? catalog.listRows(handle, view, { stems, groups, most: READ_MOST })
+    ? catalog.listRows(handle, view, { stems, groups, most: READ_MOST, withHours: openNow })
     : { rows: [], more: true };
   const complete = !read.more;
   let radius = Infinity;
@@ -69,7 +71,7 @@ async function listingsForSearch({ q = '', view, center, groups = null, page = 1
     for (let half = 400; half < 200000; half *= 2) {
       const box = boxAround(center, half, view);
       if (!box) break;
-      const next = catalog.listRows(handle, box, { stems, groups, most: READ_MOST });
+      const next = catalog.listRows(handle, box, { stems, groups, most: READ_MOST, withHours: openNow });
       if (next.more) break; // denser than can be read in time: keep the last whole read
       best = { read: next, half };
       const inside = next.rows.filter((r) => metres(center.lat, center.lng, r.row.lat, r.row.lng) <= half);
@@ -79,12 +81,19 @@ async function listingsForSearch({ q = '', view, center, groups = null, page = 1
     read = best ? best.read : { rows: [], more: true };
     radius = best ? best.half : 0;
   }
+  const hoursOf = (row) => {
+    if (!row.hours_json) return null;
+    try { return JSON.parse(row.hours_json); } catch { return null; }
+  };
   const entries = [];
   for (const { row, group } of read.rows) {
     if (exclusions.hides(ex, row.pantopus_id)) continue;
     const distance = metres(center.lat, center.lng, row.lat, row.lng);
     if (distance > radius) continue;
-    entries.push({ row, group, distance });
+    // Open now: only listings known to be open (hours known and open at this moment).
+    const open = row.hours_json ? openState(hoursOf(row), row.lat, row.lng, now).open_now : null;
+    if (openNow && open !== true) continue;
+    entries.push({ row, group, distance, open });
   }
   entries.sort((a, b) => a.distance - b.distance || (b.row.confidence ?? 0.5) - (a.row.confidence ?? 0.5));
   // A partial read knows only what it found: a lower bound, with more to come.
@@ -92,10 +101,8 @@ async function listingsForSearch({ q = '', view, center, groups = null, page = 1
   const hasMore = complete ? pageNo * size < total : true;
   const pageRows = entries.slice((pageNo - 1) * size, pageNo * size);
   return {
-    listings: pageRows.map(({ row, group, distance }) => {
+    listings: pageRows.map(({ row, group, distance, open }) => {
       const servesArea = row.is_home_like === 1;
-      let hours = null;
-      if (row.hours_json) { try { hours = JSON.parse(row.hours_json); } catch { hours = null; } }
       return {
         id: row.pantopus_id,
         name: row.name,
@@ -105,7 +112,7 @@ async function listingsForSearch({ q = '', view, center, groups = null, page = 1
         lat: servesArea ? null : row.lat,
         lng: servesArea ? null : row.lng,
         serves_area: servesArea,
-        open_now: hours ? openState(hours, row.lat, row.lng, now).open_now : null,
+        open_now: open,
         distance_m: servesArea ? null : distance,
       };
     }),
