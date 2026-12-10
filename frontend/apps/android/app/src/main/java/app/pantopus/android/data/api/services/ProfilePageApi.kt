@@ -229,6 +229,45 @@ interface ProfilePageApi {
         @Body body: RequestBody,
     ): Map<String, Any?>
 
+    /** `GET /me/doors` (P3.3): the person's doors `{ key, end, text, open_to, note }`, in their order. */
+    @GET("api/profile-page/me/doors")
+    suspend fun myDoors(): Map<String, Any?>
+
+    /** `PUT /me/doors` (P3.3): the whole list `{ doors: [{ key, end, open_to }] }`. */
+    @PUT("api/profile-page/me/doors")
+    suspend fun saveDoors(
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
+    /** `GET /me/cards` (P3.3): the cards left for the person, each with the visitor's line as their page shows them. */
+    @GET("api/profile-page/me/cards")
+    suspend fun myCards(): Map<String, Any?>
+
+    /** `POST /me/cards/:id/write-back` (P3.3): the person's one reply; the answer's `link` names who to message. */
+    @POST("api/profile-page/me/cards/{id}/write-back")
+    suspend fun writeBack(
+        @Path("id") id: String,
+    ): Map<String, Any?>
+
+    /** `DELETE /me/cards/:id` (P3.3). */
+    @DELETE("api/profile-page/me/cards/{id}")
+    suspend fun removeCard(
+        @Path("id") id: String,
+    ): Map<String, Any?>
+
+    /** `GET …/:username/card` (P3.3): the Leave your card sheet; 404 `CARD_CANNOT_LEAVE` for anyone who may not. */
+    @GET("api/profile-page/{username}/card")
+    suspend fun cardSheet(
+        @Path("username") username: String,
+    ): Map<String, Any?>
+
+    /** `POST …/:username/card` (P3.3) `{ text }`: one card a visitor a person every 30 days. */
+    @POST("api/profile-page/{username}/card")
+    suspend fun leaveCard(
+        @Path("username") username: String,
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
     /** `GET /api/profile-page/me/share`: the main link's parts, the link, and the page a visitor would see. */
     @GET("api/profile-page/me/share")
     suspend fun share(): ProfileShareDto

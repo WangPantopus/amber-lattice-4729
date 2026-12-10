@@ -98,8 +98,9 @@ private fun ProfilePageTab.keyLines(): ProfileBlock.Lines? =
         it.title == null || it.id == "key_lines"
     }
 
-/** What waits for the owner (notices, "Lines for you"): drawn right under the header card, before the key lines. */
-private fun ProfileBlock.waitsForOwner(): Boolean = this is ProfileBlock.Notice || this is ProfileBlock.LinesForYou
+/** What waits for the owner (notices, "Lines for you", cards left): drawn right under the header card, before the key lines. */
+private fun ProfileBlock.waitsForOwner(): Boolean =
+    this is ProfileBlock.Notice || this is ProfileBlock.LinesForYou || this is ProfileBlock.Cards
 
 /** What the page around the blocks needs from today's screen. */
 internal class SourcesFrameSlots(

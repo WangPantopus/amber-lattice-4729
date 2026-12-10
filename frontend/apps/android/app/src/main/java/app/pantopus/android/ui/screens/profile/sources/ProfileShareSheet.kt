@@ -108,8 +108,10 @@ private val WHAT_YOU_DID =
         "reviews" to PartWords("Reviews", "Job reviews, all of them or none"),
     )
 
-// Doors (phase 3) are not in the 2.1.6 apps; this group keeps its fixed "Phone and email" row.
-private val REACHING_YOU = linkedMapOf<String, PartWords>()
+private val REACHING_YOU =
+    linkedMapOf(
+        "doors" to PartWords("Doors", "A visitor signs in to use one."),
+    )
 
 /** Every part's words, in board 21's order (a link for one purpose lists them the same way). */
 internal val PART_WORDS: Map<String, PartWords> = ABOUT_YOU + WHAT_YOU_DID + REACHING_YOU
@@ -291,7 +293,26 @@ internal fun ProfileShareSheet(
                                     words = REACHING_YOU,
                                     share = share,
                                     saving = s.saving,
-                                    trailing = { FixedShareRow("Phone and email", "Never on a link. Connections only.") },
+                                    trailing = {
+                                        FixedShareRow("Phone and email", "Never on a link. Connections only.")
+                                        // P3.3: the person's own choice. Off, nobody can leave a card.
+                                        share.cardsEnabled?.let { on ->
+                                            SourcesDivider()
+                                            ShareSwitchRow(
+                                                title = "Let people leave me a card",
+                                                note =
+                                                    if (on) {
+                                                        "Someone signed in can leave you a plain hello. Only you see your cards."
+                                                    } else {
+                                                        "Off: nobody can leave you a card."
+                                                    },
+                                                on = on,
+                                                enabled = "cards_enabled" !in s.saving,
+                                                tag = "profileSources.share.cards",
+                                                onToggle = model::setCardsEnabled,
+                                            )
+                                        }
+                                    },
                                     onToggle = model::setPart,
                                 )
                                 Column(Modifier.sourcesCard()) {

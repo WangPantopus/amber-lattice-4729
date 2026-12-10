@@ -91,6 +91,8 @@ fun YouScreen(
     onQuotePost: ((String) -> Unit)? = null,
     /** "View" on the "Saved." toast: My posts on its Saved tab. */
     onOpenSavedPosts: (() -> Unit)? = null,
+    /** A card left for you, written back (P3.3): the conversation with its visitor. */
+    onOpenConversation: (userId: String, name: String?, draft: String?) -> Unit = { _, _, _ -> },
 ) {
     // The debug "Invite owner" dialog fills in the signed-in email.
     val signedIn = viewModel.authState.collectAsStateWithLifecycle().value as? AuthRepository.State.SignedIn
@@ -121,6 +123,7 @@ fun YouScreen(
         expandMonthlyReceipt = expandMonthlyReceipt,
         onQuotePost = onQuotePost,
         onOpenSavedPosts = onOpenSavedPosts,
+        onOpenConversation = onOpenConversation,
         ownerNavigation =
             OwnerNavigation(
                 onSeeAllPosts = onOpenMyPosts,

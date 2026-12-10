@@ -158,6 +158,8 @@ internal fun mapLink(map: Map<String, Any?>?): ProfilePageLink? {
         "support_train" -> map.str("id")?.let { ProfilePageLink.SupportTrain(it) }
         "posts" -> map.str("user_id")?.let { ProfilePageLink.Posts(it) }
         "moments" -> map.str("user_id")?.let { ProfilePageLink.Moments(it) }
+        "message" -> map.str("user_id")?.let { ProfilePageLink.Message(it, map.str("text")) }
+        "send_card" -> map.str("user_id")?.let { ProfilePageLink.SendCard(it, map.str("name")) }
         "url" ->
             map.str(
                 "url",
@@ -202,6 +204,24 @@ private fun mapRole(map: Map<String, Any?>): ProfileRole? {
         mineShowNameOnLinks = map.obj("mine")?.get("show_name_on_links") as? Boolean,
     )
 }
+
+/** The cards left for the person (the `cards` block and `GET /me/cards`, P3.3). */
+internal fun mapCards(map: Map<String, Any?>): List<ProfileCard> =
+    map.objs("cards").mapNotNull { c ->
+        val id = c.str("id") ?: return@mapNotNull null
+        val from = c.obj("from")
+        ProfileCard(
+            id = id,
+            fromName = from?.str("name"),
+            fromUserId = from?.str("user_id"),
+            fromUsername = from?.str("username"),
+            fromPortraitUrl = from?.str("portrait_url"),
+            seenAs = from?.str("seen_as"),
+            text = c.str("text"),
+            leftAt = c.str("left_at"),
+            writtenBack = c["written_back"] == true,
+        )
+    }
 
 /** A Known-for line (P3.2): the line, who wrote it (by name where this view may), when, what it is tied to. */
 internal fun mapKnownForLine(line: Map<String, Any?>): KnownForLine? {
@@ -284,9 +304,6 @@ private fun mapBlock(
     inCommon: (Map<String, Any?>) -> ProfileInCommonResponse?,
 ): ProfileBlock? {
     val kind = map.str("kind") ?: return null
-    // What this app doesn't draw yet (phase 3: doors and the cards left) is not shown even where a server sends it,
-    // so nothing on the page mentions it; the owner gets a `notice` row for anything waiting on them instead.
-    if (kind in NOT_IN_THIS_RELEASE) return null
     val id = map.str("id") ?: kind
     val title = map.str("title")
     return when (kind) {
@@ -315,7 +332,8 @@ private fun mapBlock(
                 .takeIf { it.isNotEmpty() }
                 ?.let { ProfileBlock.LinesForYou(id, title, it) }
         "in_common" -> inCommon(map)?.takeIf { it.hasAnything() }?.let { ProfileBlock.InCommon(id, title, it) }
-        "doors" -> {
+        // Doors (P3.3) come as `open_doors`, a kind released apps skip; `doors` is v1's, drawn the same.
+        "doors", "open_doors" -> {
             val doors =
                 map.objs("doors").mapNotNull { door ->
                     val text = door.str("text") ?: return@mapNotNull null
@@ -325,9 +343,18 @@ private fun mapBlock(
             if (doors.isEmpty() && leave == null) {
                 null
             } else {
-                ProfileBlock.Doors(id, title, doors, leave?.str("text"), leave?.str("note"), map.str("sign_in_note"))
+                ProfileBlock.Doors(
+                    id = id,
+                    title = title,
+                    doors = doors,
+                    leaveCardText = leave?.str("text"),
+                    leaveCardNote = leave?.str("note"),
+                    signInNote = map.str("sign_in_note"),
+                    leaveCardLeftAt = leave?.str("left_at"),
+                )
             }
         }
+        "cards" -> mapCards(map).takeIf { it.isNotEmpty() }?.let { ProfileBlock.Cards(id, title, it) }
         "shelf" ->
             map
                 .objs("objects")
@@ -647,7 +674,6 @@ private fun mapWorkRings(
 }
 
 private const val YEAR_CHARS = 4
-private val NOT_IN_THIS_RELEASE = setOf("doors", "cards_for_you")
 private val PIECE_FILTERS = setOf("all", "did", "built", "owns")
 
 private fun mapRecordChart(
