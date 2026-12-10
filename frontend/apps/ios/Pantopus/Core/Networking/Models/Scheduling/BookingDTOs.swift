@@ -132,12 +132,16 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
     public var cancelText: String?
     /// Where it happens, in the server's words.
     public var whereText: String?
+    /// A business's cancelled or declined booking that took a payment: how giving it back stands now, with the
+    /// business's sentence (`business_message`) and whether Try again is offered.
+    public var cancellationPayment: BookingCancellationDTO?
 
     private enum CodingKeys: String, CodingKey {
         case booking, attendees, eventType, participant, money, actions
         case payLink = "pay_link"
         case whereText = "where_text"
         case cancelText = "cancel_text"
+        case cancellationPayment = "cancellation_payment"
     }
 }
 

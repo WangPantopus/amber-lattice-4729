@@ -26,6 +26,8 @@ final class BookingDetailViewModel {
     private(set) var detail: BookingDetailResponse?
     var activeSheet: BookingActionSheet?
     var actionError: String?
+    /// Try again on a cancelled booking's refund is going through.
+    private(set) var retryingRefund = false
     /// "Mark as a no-show?"
     var asksNoShow = false
     private(set) var savingRsvp = false
@@ -403,6 +405,38 @@ extension BookingDetailViewModel {
     }
 
     // MARK: - The business
+
+    /// A business's cancelled booking that took a payment: what came of it, in the server's words for the business
+    /// (decision 10). Nil anywhere else.
+    var refundWords: String? {
+        guard participant == nil, let words = detail?.cancellationPayment?.businessMessage?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return nil }
+        return words
+    }
+
+    /// What "Contact Pantopus support" in those words opens.
+    var refundSupportUrl: URL? {
+        RefundSupport.url(detail?.cancellationPayment?.supportUrl, bookingId: bookingId)
+    }
+
+    /// The money is still on its way back: asking again tries again.
+    var canRetryRefund: Bool {
+        refundWords != nil && detail?.cancellationPayment?.canRetry == true
+    }
+
+    /// Cancelling what is cancelled only tries its refund again; the booking is read again for how it stands.
+    func retryRefund() async {
+        guard !retryingRefund else { return }
+        retryingRefund = true
+        defer { retryingRefund = false }
+        do {
+            _ = try await actions.cancel(id: bookingId, reason: nil)
+        } catch {
+            actionError = "Couldn't try again. Check your connection and try again."
+            return
+        }
+        await refresh()
+    }
 
     /// The business this booking is with; nil for a person's or a home's.
     var businessId: String? {

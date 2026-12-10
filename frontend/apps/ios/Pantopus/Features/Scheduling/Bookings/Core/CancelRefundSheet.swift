@@ -12,6 +12,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 // swiftlint:disable file_length
 
@@ -97,9 +98,23 @@ final class CancelRefundViewModel {
         cancelText = detail?.cancelText
     }
 
-    /// After a business cancels: where the money hasn't simply gone back, what the server's answer says of it. The
-    /// server's own sentence is written for the customer, so only its state is read. Nil: as it was said before.
-    var refundProblem: String? {
+    /// After a business cancels: what came of the money, in the server's words for the business (`business_message`),
+    /// else, from a server that doesn't word it, where the money hasn't simply gone back. Nil: as it was said before.
+    var refundWords: String? {
+        guard isBusiness else { return nil }
+        if let words = outcome?.businessMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
+            return words
+        }
+        return refundProblem
+    }
+
+    /// What "Contact Pantopus support" in the server's sentence opens.
+    var supportUrl: URL? {
+        outcome?.supportUrl
+    }
+
+    /// Where the money hasn't simply gone back, from the state alone (`message` is written for the customer).
+    private var refundProblem: String? {
         guard isBusiness else { return nil }
         let who = customer ?? "the customer"
         switch outcome?.status {
@@ -276,6 +291,7 @@ struct CancelRefundSheet: View {
         .presentationDragIndicator(.visible)
         .background(Theme.Color.appSurface)
         .task { await viewModel.readCancelText() }
+        .opensSupportMail()
         .accessibilityIdentifier("scheduling.cancelSheet")
     }
 
@@ -507,7 +523,7 @@ struct CancelRefundSheet: View {
             return "No refund was due per your cancellation policy. The invitee has been notified."
         }
         // A refund that didn't go through isn't promised a second time.
-        if let problem = viewModel.refundProblem { return "\(problem) \(viewModel.toldText)" }
+        if let words = viewModel.refundWords { return "\(words) \(viewModel.toldText)" }
         return [viewModel.cancelText, viewModel.toldText].compactMap { $0 }.joined(separator: " ")
     }
 }
@@ -544,10 +560,11 @@ private extension CancelRefundSheet {
                 Text(title)
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text(body)
+                Text(RefundSupport.linking(body, url: RefundSupport.url(viewModel.supportUrl, bookingId: viewModel.booking.id)))
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("scheduling.cancel.outcome")
             }
             if showsRefundRow {
                 // E5 frame 8 · "Refunded to card" summary. The row only renders when a
@@ -625,3 +642,53 @@ private extension CancelRefundViewModel {
     }
 }
 #endif
+
+/// "Contact Pantopus support" in a sentence about a business's refund (decision 10): a link that opens an email to
+/// support.
+enum RefundSupport {
+    static let address = "support@pantopus.com"
+
+    /// The server's `support_url`, else (from a server that doesn't send one) the same email it would give.
+    static func url(_ given: URL?, bookingId: String) -> URL? {
+        if let given { return given }
+        var mail = URLComponents()
+        mail.scheme = "mailto"
+        mail.path = address
+        mail.queryItems = [URLQueryItem(name: "subject", value: "Refund for booking \(bookingId.prefix(8))")]
+        return mail.url
+    }
+
+    /// The sentence as the server wrote it, with "Contact Pantopus support" (any case; else "Pantopus support", as in
+    /// "…goes through Pantopus support.") made a link.
+    static func linking(_ text: String, url: URL?) -> AttributedString {
+        var words = AttributedString(text)
+        guard let url, let range = words.range(of: "Contact Pantopus support", options: .caseInsensitive)
+            ?? words.range(of: "Pantopus support", options: .caseInsensitive) else { return words }
+        words[range].link = url
+        words[range].foregroundColor = Theme.Color.business
+        words[range].font = .system(size: 12.5, weight: .semibold)
+        return words
+    }
+}
+
+/// Opens a support email from a link in the text inside it; with no mail app, the address is shown to copy.
+private struct SupportMailLinks: ViewModifier {
+    @State private var showsEmailFallback = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.openURL, OpenURLAction { url in
+                guard url.scheme == "mailto" else { return .systemAction }
+                Task { if await !UIApplication.shared.open(url) { showsEmailFallback = true } }
+                return .handled
+            })
+            .emailFallbackAlert(address: RefundSupport.address, isPresented: $showsEmailFallback)
+    }
+}
+
+extension View {
+    /// "Contact Pantopus support" links inside this view open an email to support.
+    func opensSupportMail() -> some View {
+        modifier(SupportMailLinks())
+    }
+}
