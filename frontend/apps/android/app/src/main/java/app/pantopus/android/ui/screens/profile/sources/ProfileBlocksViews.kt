@@ -23,6 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -196,6 +200,7 @@ private fun CardColumn(
 }
 
 /** A block's title row: the over-line, and a quiet note or a link on the right. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BlockTitle(
     title: String?,
@@ -214,6 +219,23 @@ internal fun BlockTitle(
         }
         return
     }
+    if (more == null) {
+        // The title and its note at the two ends (the web's Section: justify-between); the note goes under the title
+        // when both don't fit.
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (title != null) {
+                SourcesOverline(title, modifier = Modifier.alignByBaseline().padding(end = 12.dp), color = color)
+            } else {
+                Spacer(Modifier)
+            }
+            trailing?.let { Text(it, style = SourcesType.caption, modifier = Modifier.alignByBaseline()) }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         title?.let { SourcesOverline(it, modifier = Modifier.weight(1f), color = color) } ?: Spacer(Modifier.weight(1f))
         trailing?.let {
@@ -224,17 +246,15 @@ internal fun BlockTitle(
                 modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false),
             )
         }
-        if (more != null) {
-            Box(
-                modifier =
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .then(if (onMore != null) Modifier.clickable(role = Role.Button, onClick = onMore) else Modifier)
-                        .padding(start = 8.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Text(more.text, style = SourcesType.link)
-            }
+        Box(
+            modifier =
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .then(if (onMore != null) Modifier.clickable(role = Role.Button, onClick = onMore) else Modifier)
+                    .padding(start = 8.dp),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Text(more.text, style = SourcesType.link)
         }
     }
 }
@@ -341,7 +361,7 @@ private fun KnownForContent(
     actions: KnownForActions?,
 ) {
     BlockTitle(title = block.title, more = block.more, onMore = open(block.more?.link))
-    block.lines.forEach { item -> KnownForLineView(item, onTakeBack = actions?.let { a -> { a.onTakeBack(item) } }) }
+    block.lines.forEach { item -> KnownForLineView(item, onTakeBack = actions?.let { a -> { a.onTakeBack(item) } }, showTie = false) }
     block.write?.let { WriteLineRow(it, actions?.onWrite) }
 }
 
@@ -975,7 +995,11 @@ private fun inkCounts(skill: CanDoSkill): String =
         .filter { (n, _) -> n > 0 }
         .joinToString(" · ") { (n, ink) -> "$n ${ink.word}" }
 
-/** A skill's name and its ink note: side by side, the note never wider than half; stacked at the largest text. */
+/**
+ * A skill's name and its ink note at the two ends of the line ("1 piece" on the right, the web's justify-between); the
+ * note goes under the name when both don't fit, and always at the largest text.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SkillNameAndInk(
     name: String,
@@ -988,9 +1012,14 @@ private fun SkillNameAndInk(
             Text(how, style = SourcesType.caption)
         }
     } else {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(name, style = style, modifier = Modifier.weight(1f))
-            Text(how, style = SourcesType.caption, textAlign = TextAlign.End, modifier = Modifier.weight(1f, fill = false))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            // The name keeps 12 dp from the note (the web's gap-x-3): SpaceBetween alone has no least gap.
+            Text(name, style = style, modifier = Modifier.alignByBaseline().padding(end = 12.dp))
+            Text(how, style = SourcesType.caption, modifier = Modifier.alignByBaseline())
         }
     }
 }
@@ -1017,25 +1046,30 @@ private fun PieceCover(
     piece: WorkPiece,
     height: androidx.compose.ui.unit.Dp,
     withMedia: Boolean,
+    onCoverFailed: (() -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(16.dp)).background(PantopusColors.businessBg),
     ) {
-        PieceImage(piece.coverUrl, iconSize = 32.dp)
-        // Board 7: the kind and the year ("Built · 2026").
-        val tagText = listOfNotNull(pieceKindWord(piece.kind), piece.year?.toString() ?: piece.whenText).joinToString(" · ")
-        tagText.takeIf { it.isNotEmpty() }?.let { tag ->
+        PieceImage(piece.coverUrl, iconSize = 32.dp, onFailed = onCoverFailed)
+        pieceTag(piece).takeIf { it.isNotEmpty() }?.let { tag ->
             PictureTag(tag, Modifier.align(Alignment.BottomStart))
         }
         if (withMedia) pieceMedia(piece)?.let { PictureTag(it, Modifier.align(Alignment.BottomEnd)) }
     }
 }
 
+/** Board 7: a piece's kind and year ("Built · 2026"), on its picture or, with none, over its title. */
+private fun pieceTag(piece: WorkPiece): String =
+    listOfNotNull(pieceKindWord(piece.kind), piece.year?.toString() ?: piece.whenText).joinToString(" · ")
+
 /** A piece's picture; with none (or one that doesn't load), the work tile's hammer on its violet tint. */
 @Composable
 internal fun PieceImage(
     url: String?,
     iconSize: androidx.compose.ui.unit.Dp,
+    /** The picture didn't load (the pinned card then drops its picture box, as the web does). */
+    onFailed: (() -> Unit)? = null,
 ) {
     val placeholder: @Composable () -> Unit = {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1052,6 +1086,7 @@ internal fun PieceImage(
             modifier = Modifier.fillMaxSize(),
             loading = { placeholder() },
             error = { placeholder() },
+            onError = onFailed?.let { failed -> { failed() } },
         )
     }
 }
@@ -1104,6 +1139,11 @@ private fun PinnedPieces(
     }
 }
 
+/**
+ * A pinned piece (board 7): its picture with the kind and year on it, the title and the ink. With no picture, or one
+ * that doesn't load, there is no picture box: the kind and year ("Built · 2025") sit over the title, as the web's
+ * PieceCard draws it.
+ */
 @Composable
 private fun PieceTile(
     piece: WorkPiece,
@@ -1112,6 +1152,8 @@ private fun PieceTile(
     open: (ProfilePageLink?) -> (() -> Unit)?,
 ) {
     val onOpen = open(piece.line.link ?: ProfilePageLink.Piece(piece.id))
+    var coverFailed by remember(piece.coverUrl) { mutableStateOf(false) }
+    val hasCover = piece.coverUrl != null && !coverFailed
     Column(
         modifier =
             Modifier
@@ -1121,8 +1163,13 @@ private fun PieceTile(
                 .testTag("profileSources.piece.${piece.id}"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        PieceCover(piece, height, withMedia = large)
+        if (hasCover) PieceCover(piece, height, withMedia = large, onCoverFailed = { coverFailed = true })
         Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (!hasCover) {
+                pieceTag(piece).takeIf { it.isNotEmpty() }?.let { tag ->
+                    Text(tag, style = SourcesType.caption.copy(fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary))
+                }
+            }
             Text(piece.title, style = if (large) SourcesType.title.copy(fontSize = 17.sp, lineHeight = 23.sp) else SourcesType.rowTitle)
             PieceInk(piece)
         }

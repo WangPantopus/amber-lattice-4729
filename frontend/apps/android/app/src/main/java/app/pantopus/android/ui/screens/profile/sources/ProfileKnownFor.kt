@@ -265,11 +265,15 @@ internal class KnownForActions(
     val busy: Set<String>,
 )
 
-/** A Known-for line: the words, who wrote it (by name where this view may) and when, and what it is tied to. */
+/**
+ * A Known-for line: the words, who wrote it (by name where this view may) and when, and what it is tied to. The page's
+ * own Known for card leaves the tie out ([showTie] false), as the web's KnownForBlock does; All lines shows it.
+ */
 @Composable
 internal fun KnownForLineView(
     item: KnownForLine,
     onTakeBack: (() -> Unit)?,
+    showTie: Boolean = true,
 ) {
     var confirm by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -282,7 +286,7 @@ internal fun KnownForLineView(
                 val who = listOfNotNull(item.whoName, item.whoDid, item.whenText).joinToString(" · ")
                 Text(text = listOf(item.line.ink.word, who).filter { it.isNotEmpty() }.joinToString(" · "), style = SourcesType.caption)
             }
-            item.tiedTo?.let { Text(it, style = SourcesType.caption.copy(color = PantopusColors.appTextMuted)) }
+            item.tiedTo?.takeIf { showTie }?.let { Text(it, style = SourcesType.caption.copy(color = PantopusColors.appTextMuted)) }
         }
         if (item.mine && onTakeBack != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

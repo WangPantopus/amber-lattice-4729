@@ -256,10 +256,12 @@ internal fun OwnerTips(
     tips: List<OwnerTip>,
     onOpen: (OwnerTip) -> Unit,
     onDismiss: (OwnerTip) -> Unit,
+    /** The gap above: under the actions today; none under the sources page's header card, which has its own. */
+    topPadding: androidx.compose.ui.unit.Dp = Spacing.s4,
 ) {
     if (tips.isEmpty()) return
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = Spacing.s4).testTag("ownerTips"),
+        modifier = Modifier.fillMaxWidth().padding(top = topPadding).testTag("ownerTips"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         tips.forEach { tip ->
