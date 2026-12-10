@@ -716,6 +716,7 @@ function BusinessRow({ result: r, marker, here, onPick }: { result: DiscoverySea
         <span className="bm-row-name">{r.name}</span>
         {(kind || dist) && <span className="bm-row-sub">{[kind, dist].filter(Boolean).join(' · ')}</span>}
         <OpenWord open={r.is_open_now} />
+        {(marker?.active_moment_count ?? 0) > 0 && <span className="bm-tag bm-tag-pantopus bm-row-live">Live Moment</span>}
       </span>
       <span className="bm-tag bm-tag-pantopus">{r.verification_badge ? 'Verified' : 'On Pantopus'}</span>
     </button>
@@ -734,6 +735,7 @@ function MarkerRow({ marker: m, here, onPick }: { marker: MapBusinessMarker; her
         <span className="bm-row-name">{m.name}</span>
         {(kind || dist) && <span className="bm-row-sub">{[kind, dist].filter(Boolean).join(' · ')}</span>}
         <OpenWord open={m.is_open_now} />
+        {(m.active_moment_count ?? 0) > 0 && <span className="bm-tag bm-tag-pantopus bm-row-live">Live Moment</span>}
       </span>
       <span className="bm-tag bm-tag-pantopus">{m.verified ? 'Verified' : 'On Pantopus'}</span>
     </button>
