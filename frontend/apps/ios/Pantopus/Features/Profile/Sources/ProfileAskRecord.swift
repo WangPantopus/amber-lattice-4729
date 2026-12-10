@@ -355,7 +355,12 @@ struct ProfileAskRecordScreen: View {
                     placeholder,
                     text: Binding(
                         get: { model.text },
-                        set: { model.text = String($0.replacingOccurrences(of: "\n", with: " ").prefix(model.maxChars)) }
+                        set: { typed in
+                            model.text = String(typed.replacingOccurrences(of: "\n", with: " ").prefix(model.maxChars))
+                            // Return from a hardware keyboard arrives as a new line in a box that grows: it asks, once
+                            // the field has taken the change (so the box empties).
+                            if typed.contains("\n") { Task { @MainActor in model.send() } }
+                        }
                     ),
                     axis: .vertical
                 )
