@@ -625,6 +625,10 @@ class WalletService {
       const wallet = await this.getWallet(userId);
       const availableCents = Math.max(0, Number(wallet?.balance || 0) - hold.cents);
       if (amount > availableCents) {
+        // The same key sent again while its first request was debiting: that debit is why less is free now. Its
+        // answer is that first withdrawal (the lookup above ran before the row was there).
+        const raced = await findWithdrawalByKey(idempotencyKey);
+        if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
         throw Object.assign(new Error('Funds are on hold for a payment dispute'), {
           code: 'FUNDS_ON_HOLD', holdCents: hold.cents, availableCents,
         });
