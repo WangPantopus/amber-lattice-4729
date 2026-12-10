@@ -537,6 +537,7 @@ app.use('/api/transaction-reviews', transactionReviewRoutes); // Transaction rev
 // Mount routers with static paths BEFORE businessRoutes so they don't get
 // captured by /:businessId (AUTH-2.2)
 app.use('/api/businesses', businessDiscoveryRoutes); // Neighbor trust + discovery search (static: /search, /map)
+app.use('/api/businesses', require('./routes/businessListings')); // The business map's catalog listings (switch business_map; static: /listings/*)
 app.use('/api/businesses', businessFoundingRoutes); // Founding business offer (static: /founding-offer/status)
 app.use('/api/businesses', businessSeatRoutes); // Business Seats — MUST be before businessRoutes (static: /my-seats, /seats/*)
 app.use('/api/businesses', businessVerificationRoutes); // Business verification (param: /:businessId/verify/*)

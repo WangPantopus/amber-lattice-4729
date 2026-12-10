@@ -17,6 +17,9 @@ const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
+const optionalAuth = require('../middleware/optionalAuth');
+const { isFeatureEnabled } = require('../services/featureFlagService');
+const businessGroups = require('../services/businessCatalog/groups');
 const logger = require('../utils/logger');
 const verificationAge = require('../utils/verificationAge');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
@@ -347,7 +350,23 @@ function formatSearchResult(row, kThreshold) {
  *   open_now                 — boolean
  *   limit                    — max results (default 500)
  */
-router.get('/map', async (req, res) => {
+// With listings=1 the caller is read (optional sign-in) to check the business_map switch; without it nothing about
+// the caller is read and the answer is today's.
+const readCallerForListings = (req, res, next) => (req.query.listings === '1' ? optionalAuth(req, res, next) : next());
+
+/** Is the business map on for this signed-in caller? Anything but a clear yes is off. */
+async function businessMapOn(user) {
+  if (!user?.id) return false;
+  try {
+    // Optional sign-in carries no role: by id, the flag service reads it (for the internal-team setting).
+    return (await isFeatureEnabled('business_map', user.role === undefined ? user.id : user)) === true;
+  } catch (err) {
+    logger.warn('business_map.flag_failed', { error: err.message });
+    return false;
+  }
+}
+
+router.get('/map', readCallerForListings, async (req, res) => {
   const startTime = process.hrtime.bigint();
   try {
     const south = parseFloat(req.query.south);
@@ -372,6 +391,27 @@ router.get('/map', async (req, res) => {
       : null;
     const openNow = req.query.open_now === 'true';
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 500, 1), 1000);
+
+    // The business map (switch business_map, CONTRACT.md §5): catalog listings beside the markers, read at the same
+    // time as them.
+    const listingsOn = req.query.listings === '1' && await businessMapOn(req.user);
+    const mapGroups = listingsOn ? businessGroups.parseGroups(req.query.groups) : null;
+    const listingsPart = listingsOn ? (() => {
+      const businessMap = require('../services/businessMap/map');
+      const view = require('../services/businessCatalog').viewOf({ south, west, north, east });
+      if (!view) return Promise.resolve(null);
+      return businessMap.listingsForMap({
+        view,
+        zoom: req.query.zoom,
+        groups: mapGroups,
+        openNow,
+        onPantopus: req.query.on_pantopus === 'true',
+        verified: req.query.verified === 'true',
+      });
+    })().catch((err) => {
+      logger.warn('business_map.listings_failed', { error: err.message });
+      return null;
+    }) : null;
 
     const { data: rows, error: rpcErr } = await supabaseAdmin.rpc(
       'find_businesses_in_bounds',
@@ -407,7 +447,7 @@ router.get('/map', async (req, res) => {
     }
 
     // Compute pin tier and verified flag for each marker
-    const markers = (rows || []).map(row => {
+    let markers = (rows || []).map(row => {
       const gigs = parseInt(row.completed_gigs, 10) || 0;
       let pinTier = 'small';
       if (gigs >= 10) pinTier = 'large';
@@ -431,6 +471,22 @@ router.get('/map', async (req, res) => {
         verified: verifiedSet.has(row.business_user_id),
       };
     });
+
+    // The business map: each marker says the catalog listing it claimed and its group, and takes the map's chips.
+    let listings = null;
+    if (listingsOn) {
+      const exclusions = require('../services/businessMap/exclusions');
+      const ex = await exclusions.current().catch(() => null);
+      markers = markers
+        .map(marker => ({
+          ...marker,
+          listing_id: ex?.byBusiness.get(marker.business_user_id) || null,
+          group: businessGroups.groupOf(marker.categories) || 'other',
+        }))
+        .filter(marker => (!mapGroups || mapGroups.includes(marker.group))
+          && (req.query.verified !== 'true' || marker.verified));
+      listings = await listingsPart;
+    }
 
     // When viewport is empty, find the nearest activity center
     let nearest_activity_center = null;
@@ -460,6 +516,16 @@ router.get('/map', async (req, res) => {
       zoom_level: zoomLevel,
     });
 
+    if (listingsOn) {
+      const businessMap = require('../services/businessMap/map');
+      return res.json({
+        markers, count: markers.length, nearest_activity_center,
+        ...(listings || {
+          listings_mode: 'pins', listings: [], cells: [], listings_total: 0, listings_truncated: false,
+          release: null, attribution: businessMap.ATTRIBUTION,
+        }),
+      });
+    }
     res.json({ markers, count: markers.length, nearest_activity_center });
   } catch (err) {
     const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
