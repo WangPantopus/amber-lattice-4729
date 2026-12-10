@@ -568,13 +568,16 @@ class BusinessMapViewModel
             }
         }
 
-        /** Reads the open business's card again (back from its Moments: one that ended or was muted leaves it). */
+        /**
+         * Reads the open business's card again (back from its Moments: one that ended or was muted leaves it). A read
+         * that fails keeps what the card already shows.
+         */
         fun refreshCard() {
             val card = _state.value.card as? BusinessCard.OnPantopus ?: return
             cardJob?.cancel()
             cardJob =
                 viewModelScope.launch {
-                    val fresh = pantopusCard(card.pin)
+                    val fresh = pantopusCard(card.pin, kept = card)
                     _state.update { s ->
                         val now = s.card as? BusinessCard.OnPantopus
                         if (now?.pin?.key == card.pin.key) s.copy(card = fresh.copy(following = now.following)) else s
@@ -634,18 +637,19 @@ class BusinessMapViewModel
                 is NetworkResult.Failure -> BusinessCard.Failed(pin)
             }
 
-        private suspend fun pantopusCard(pin: BusinessPin.OnPantopus): BusinessCard.OnPantopus {
-            val detail = viewModelScope.async { (businesses.business(pin.business.id) as? NetworkResult.Success)?.data }
-            val page =
-                viewModelScope.async {
-                    pin.business.username?.let {
-                        (
-                            businesses.publicBusiness(
-                                it,
-                            ) as? NetworkResult.Success
-                        )?.data
-                    }
-                }
+        /** A read's answer. One that failed keeps what the card had ([kept]), unless the server says it is gone. */
+        private fun <T> NetworkResult<T>.orKept(kept: T?): T? =
+            when (this) {
+                is NetworkResult.Success -> data
+                is NetworkResult.Failure -> kept.takeUnless { error is NetworkError.NotFound }
+            }
+
+        private suspend fun pantopusCard(
+            pin: BusinessPin.OnPantopus,
+            kept: BusinessCard.OnPantopus? = null,
+        ): BusinessCard.OnPantopus {
+            val detail = viewModelScope.async { businesses.business(pin.business.id).orKept(kept?.detail) }
+            val page = viewModelScope.async { pin.business.username?.let { businesses.publicBusiness(it).orKept(kept?.page) } }
             val read = detail.await()
             return BusinessCard.OnPantopus(pin, read, page.await())
         }

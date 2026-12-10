@@ -83,6 +83,8 @@ data class BusinessBookingPageDto(
     @Json(name = "enabled") val enabled: Boolean = false,
     @Json(name = "slug") val slug: String,
     @Json(name = "bookable_service_count") val bookableServiceCount: Int = 0,
+    /** How many of them take no money to book; 0 from an older server. */
+    @Json(name = "free_service_count") val freeServiceCount: Int = 0,
 )
 
 /** A catalog listing not claimed yet: a pin (CONTRACT 5). */

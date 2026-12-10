@@ -39,6 +39,8 @@ import app.pantopus.android.ui.screens.moments.components.momentCardGradient
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.Radii
+import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -59,7 +61,7 @@ internal fun FollowMini(
     Box(
         modifier =
             Modifier
-                .heightIn(min = 48.dp)
+                .heightIn(min = Spacing.s12)
                 .clickable(role = Role.Button, onClick = onClick)
                 .testTag("businessMap.card.follow"),
         contentAlignment = Alignment.Center,
@@ -74,7 +76,7 @@ internal fun FollowMini(
                     .clip(CircleShape)
                     .background(if (following) PantopusColors.primary50 else PantopusColors.appSurface)
                     .border(1.dp, PantopusColors.primary600, CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = Spacing.s3, vertical = 6.dp),
         )
     }
 }
@@ -104,7 +106,7 @@ internal fun LiveMoment(
     val rings by entry.rings.collectAsStateWithLifecycle()
     val ring = rings[business.id] ?: return
     val play = LocalWindowRingPlayer.current ?: entry.play
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(Radii.lg)
     Row(
         modifier =
             Modifier
@@ -120,7 +122,7 @@ internal fun LiveMoment(
                 .semantics(mergeDescendants = true) {}
                 .testTag("businessMap.card.liveMoment"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         val thumb = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
         if (moment.kind == "text") {
@@ -146,7 +148,11 @@ internal fun LiveMoment(
                     color = PantopusColors.primary700,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clip(CircleShape).background(PantopusColors.primary50).padding(horizontal = 8.dp, vertical = 2.dp),
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .background(PantopusColors.primary50)
+                            .padding(horizontal = Spacing.s2, vertical = 2.dp),
                 )
             }
         }
