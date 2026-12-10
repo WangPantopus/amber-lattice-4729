@@ -466,13 +466,14 @@ struct ProfileAskAnswerCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if answer.note != nil, let onAskSaid {
-                Button("Ask again with Said lines", action: onAskSaid)
-                    .scaledFont(13, weight: .semibold)
-                    .multilineTextAlignment(.leading)
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .frame(minHeight: 44)
-                    .disabled(busy)
-                    .accessibilityIdentifier("profileAskWithSaid")
+                Button(action: onAskSaid) {
+                    Text("Ask again with Said lines").multilineTextAlignment(.leading)
+                }
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(Theme.Color.primaryInk)
+                .frame(minHeight: 44)
+                .disabled(busy)
+                .accessibilityIdentifier("profileAskWithSaid")
             }
         }
         .padding(.horizontal, Spacing.s4)
