@@ -242,7 +242,8 @@ export default function BookingDetailPage() {
     }
   };
 
-  // "Collect $160.00": an ordinary invoice for what's left. One id, so a second press is the same bill.
+  // "Collect $160.00": an ordinary invoice for what's left. One id until it is sent, so a retry is the same bill; a sent
+  // bill ends it, and the next one gets its own.
   const collectId = useRef<string | null>(null);
   const collect = async () => {
     if (!detail || detail.participant || !detail.money) return;
@@ -257,6 +258,7 @@ export default function BookingDetailPage() {
     setBusy(true);
     try {
       await api.scheduling.collectBookingBalance(id, (collectId.current ??= requestId()), owner);
+      collectId.current = null;
       toast.success("Bill sent.");
       refetch();
     } catch (err) {
