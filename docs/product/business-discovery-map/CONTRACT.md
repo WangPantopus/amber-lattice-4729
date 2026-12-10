@@ -21,7 +21,7 @@ on it:
 | One top line | Scope pill, Map \| Atlas, the search lens | The search box ("Coffee, plumber, a name…") and, under it, one row of chips. No Atlas. On phones the side menu button sits at its left |
 | The list | A sheet with three rests: peek (64 px: a grabber and one line), half (about 45%), full. It moves only by its header; scrolling the list never moves it. From 700 px wide it is a floating panel at the left, 380 px wide, that folds away; from 1,024 px on the web it is a window that can be moved and put away | The same sheet, the same rests, the same rules. Its header says "214 businesses here · 9 on Pantopus". A chosen business's card opens in it |
 | The right edge | A rail of small round buttons | Locate me and zoom, and the sources line at the bottom |
-| The peek deck | At peek, one card per pin, swiped while the map glides | The same, one card per business |
+| The peek deck | At peek, one card per pin, swiped while the map glides (iPhone and Android; the web's Pulse has no deck in use) | The same, one card per business, on the phones. On the web the sheet's peek is its one line |
 
 Where the Pulse pieces live, to read first:
 
@@ -56,8 +56,10 @@ One `FeatureFlag` row, `business_map`: off, chosen accounts, or everyone. Added 
 the way they read `pulse_reinvented` (`GET /api/feature-flags/business_map`; anything but a clear `true` is off).
 
 - **Off:** every app and every answer is exactly today's. The new routes answer 404; `listings=1` is ignored.
-- **On for the person:** the way in appears where discovery lives today (the web sidebar's Discover and `/app/discover`;
-  the phones' side menu), whatever the build key `business_directory` says, and it opens the map of section 1.
+- **On for the person:** the way in appears where discovery lives today (the web sidebar and `/app/discover`; the
+  phones' side menu), whatever the build key `business_directory` says, and it opens the map of section 1. The web
+  sidebar had no Discover entry, so the web adds one after Messages, shown only while the switch is on. Only
+  `/app/discover` with no search words and no scope opens the map; the top bar's search opens today's search.
 - `business_directory` keeps hiding the rest of the old directory (the Discover hub, businesses in universal search,
   the Explore map's business layer) until the founder says otherwise.
 - No tab is added or moved. The side menu button stays on the screen's top line on phones.

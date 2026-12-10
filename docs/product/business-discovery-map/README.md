@@ -1,7 +1,8 @@
 # The business map: every business on one map (plan, December 9, 2026)
 
 **Status: approved by the founder on December 9; being built by four sessions against the
-[build contract](CONTRACT.md).** The founder asked on December 9 for every business in the catalog to appear on the
+[build contract](CONTRACT.md). On December 10 the server, the catalog file's additions and the web map are in `dev`
+behind `business_map`, which is off everywhere; iPhone and Android are still in their sessions (section 5).** The founder asked on December 9 for every business in the catalog to appear on the
 business discovery map, where a business can claim its listing and customers find the ones that have. The founder's
 words for the experience: the best there is, concise, easy to use, rich in content, a big screen with a full map view,
 all available businesses on the map. The same day the founder approved the drawn screens and the seven
@@ -127,7 +128,7 @@ Reuse first. No new database table is needed to draw the map.
 Two additions, both additive, so servers that don't know them read the file as before:
 
 1. **A group for each business** (`category_group`): Overture's roughly 2,000 kinds folded into the dozen chips.
-2. **Counts by area** (`cell_counts`): how many businesses of each group sit in each map cell, at three cell sizes.
+2. **Counts by area** (`cell_counts`): how many businesses of each group sit in each map cell, at four cell sizes.
    Count bubbles for a state come from a few hundred rows, not from counting millions.
 
 The file's own rules already do the rest: registry-only rows and individuals have no map cell, and home-like rows
@@ -174,10 +175,22 @@ business at "Is this you?" with that candidate, on each app, and through sign-up
 | 3 | **Web.** The full-map screen, the card, search and chips. | Checked in a browser against a local server with a regional catalog: pan, zoom, search, a listing card, a claimed card, reload. |
 | 4 | **iPhone and Android**, in parallel sessions. | The same walk on the simulator and the emulator, light and dark, largest text. |
 | 5 | **Claim and invite from a card.** | A listing is claimed from its pin on each app and its pin changes for a second account. |
-| 6 | **Search work** (the [search guide](../../seo/README.md) checklist) and the store text drafts. | `/businesses` names the map; the guide's tables are updated. |
+| 6 | **Search work** (the [search guide](../../seo/README.md) checklist) and the store text drafts. | The guide's tables are updated, and the `/businesses` wording and the store text are written as drafts. No public wording changes while `business_map` is off in production (the guide: nothing switched off is made public to win a search); the drafts go live when the founder turns it on. |
 | 7 | **Staging, then the founder.** | The founder walks it on staging with chosen accounts. |
 
 Steps 3 and 4 can run at the same time once step 2's answers are fixed.
+
+**Where the steps stand (December 10).**
+
+| Step | Stands |
+| --- | --- |
+| 1 | Measured on a regional file (New York, Washington and Oregon; 1.25 million pins), not the whole country: the numbers are in the [contract](CONTRACT.md), section 5. A street view of pins answered in 1 to 57 ms and stored bubbles in under 10 ms on a laptop. 16.9% of that file's place listings are home-like and have no pin. |
+| 2 | In `dev` (pull requests 5929, 5930, 5931 and 5932). |
+| 3 | In `dev` (pull request 5926). Walked in a browser on the flat map against the regional file. Not looked at: the globe with real Mapbox tiles, and Claim through sign-up for someone new. |
+| 4 | iPhone: pull request 5927 is open; walked in the simulator against a made-up catalog. Android: runs on the emulator; its walk and pull request are not finished. |
+| 5 | Claim reaches "Is this you?" from a card on the web and on iPhone. Not done on any app: a listing claimed to the end, and its pin seen changing by a second account. |
+| 6 | The guide's tables are updated; the drafts are in pull request 5926's description. |
+| 7 | Not started. Staging has the server and the web with the switch off. Staging reads the same catalog file as production and only a run from `master` publishes one, so until the server work is promoted and the catalog is run by hand, a wide view on staging says "Zoom in" (pins close in work). The switch is off in production, so promoting first changes nothing for people. |
 
 ## 6. What the founder decided
 
@@ -199,9 +212,11 @@ the switch goes on for people in production.
 
 ## 7. Not checked
 
-- How fast the whole-country file answers a map view. Find answers in 14 ms at most; a view reads more rows.
-- How many place listings are home-based, and so how many pins there really are.
-- How well Overture's kinds fold into a dozen groups.
+- How fast the whole-country file answers a map view. The regional file is measured (section 5); the whole
+  country's first reads come from disk and are not.
+- How many place listings are home-based in the whole country. In the regional file it is 16.9%, and most home
+  trades, so **Home services** shows few pins and most of its businesses in the list.
+- **Open now** against real hours: the regional file was built without AllThePlaces, so it has almost none.
 - MapKit and Google Maps with several hundred pins and count bubbles on older phones.
 - The sources' attribution wording for a public map (Overture, AllThePlaces, OpenStreetMap for hours).
 - Mapbox's cost for more map loads on the web.

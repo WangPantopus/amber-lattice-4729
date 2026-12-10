@@ -1850,15 +1850,16 @@ These steps are yours, when you want staging, then production:
 The plan is [docs/product/business-discovery-map](docs/product/business-discovery-map/README.md) and what the sessions build against is its [contract](docs/product/business-discovery-map/CONTRACT.md). Four sessions build it into `dev` behind `business_map`: the server and the catalog file, the web, iPhone and Android. Nothing is switched on anywhere.
 
 - [x] Found December 9: the old discovery is still built on all three apps behind `business_directory`, but its map had nothing to show (`GET /api/businesses/map` returned 0 pins for the whole country on production and staging), and no catalog business appeared on any map or list.
-- [ ] Server and catalog: the map, listing, search, claim-by-id and report answers; the switch and the table; the group and the counts in the monthly file.
-- [ ] Web: the full map at `/app/discover`, and the search work.
-- [ ] iPhone.
-- [ ] Android.
+- [x] Server and catalog (PRs 5929, 5930, 5931 and 5932, in `dev` December 10): the map, listing, search, claim-by-id and report answers; the switch `business_map` (off) and the table `BusinessListingReport`, with an admin's accept and reject; the group and the counts in the monthly file. Checked on a local backend with a catalog built for New York, Washington and Oregon (1.25 million pins): a street view of pins answered in 1 to 57 ms. Not measured: the whole-country file. Not checked: **Open now** against real hours (that file was built without AllThePlaces).
+- [x] Web (PR 5926, in `dev` December 10): the full map at `/app/discover` and a Discover entry in the sidebar, both only while the switch is on. Walked in a browser on the flat map against that local backend. Not looked at: the globe with real Mapbox tiles, and Claim through sign-up for someone new. The `/businesses` wording and the store text are drafts in the PR's description; nothing public changes until the switch is on in production.
+- [ ] iPhone: PR 5927 is open. Walked in the simulator against a made-up catalog; a recheck on the regional catalog and the merge are left.
+- [ ] Android: runs on the emulator against the local backend; the rest of its walk and its pull request are left.
+- [ ] Not done on any app: a listing claimed to the end from its pin, and the pin seen changing by a second account.
 
 These steps are yours:
 
 - [ ] A lawyer's read on showing unclaimed listings, before `business_map` goes on for people in production.
-- [ ] A catalog run by hand from `master` once the server work is promoted, so the live file carries groups and counts (until then a wide view says "Zoom in").
+- [ ] A catalog run by hand from `master` once the server work is promoted, so the live file carries groups and counts (until then a wide view says "Zoom in"). Staging reads the same file, so it is the same there until that run: to walk the whole map on staging, promote first (the switch is off in production, so nothing changes for people), run the catalog, then turn `business_map` on for your accounts on staging.
 - [ ] Store builds that carry the new screens.
 
 ## Retiring CloudWatch for Grafana Cloud (added December 1)
