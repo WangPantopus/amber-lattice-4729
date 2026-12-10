@@ -136,6 +136,8 @@ internal fun ProfileShareSheet(
     reloadKey: Int = 0,
     /** Who sees what's "See your profile as" (phase 5): the owner's Preview as at that distance; null leaves it out. */
     onPreview: ((PreviewAudience) -> Unit)? = null,
+    /** Settings → Privacy, for the city note's "Change it" in Who sees what (phase 5). */
+    onOpenPrivacy: (() -> Unit)? = null,
     model: ProfileShareViewModel = hiltViewModel(),
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -196,6 +198,7 @@ internal fun ProfileShareSheet(
                     saving = "reach" in loaded.saving,
                     onPick = model::setReach,
                     onPreview = onPreview,
+                    onOpenPrivacy = onOpenPrivacy,
                     onClose = { showWho = false },
                 )
             } else if (showVisitor && visitor != null) {

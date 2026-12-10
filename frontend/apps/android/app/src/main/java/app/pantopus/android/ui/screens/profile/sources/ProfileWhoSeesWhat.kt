@@ -103,6 +103,8 @@ internal fun WhoSeesWhatScreen(
     onPick: (key: String, setting: String) -> Unit,
     onPreview: ((PreviewAudience) -> Unit)?,
     onClose: () -> Unit,
+    /** The city note's "Change it": Settings → Privacy. */
+    onOpenPrivacy: (() -> Unit)? = null,
 ) {
     val rows =
         PART_WORDS.mapNotNull { (key, words) ->
@@ -138,6 +140,7 @@ internal fun WhoSeesWhatScreen(
                             part = part,
                             label = words.title,
                             note = cityNote(share).takeIf { part.key == "city" },
+                            onNote = onOpenPrivacy,
                             enabled = !saving,
                             onPick = { onPick(part.key, it) },
                         )
@@ -290,6 +293,8 @@ private fun Track(
     note: String?,
     enabled: Boolean,
     onPick: (String) -> Unit,
+    /** "Change it" after the note (the city's: Settings → Privacy). */
+    onNote: (() -> Unit)? = null,
 ) {
     val stops = part.stops()
     val current = part.reach
@@ -372,6 +377,20 @@ private fun Track(
                 }
             }
         }
-        note?.let { Text(it, style = SourcesType.caption) }
+        note?.let {
+            Text(it, style = SourcesType.caption)
+            onNote?.let { open ->
+                Text(
+                    "Change it",
+                    style = SourcesType.link,
+                    modifier =
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button, onClick = open)
+                            .padding(vertical = 14.dp)
+                            .testTag("profileSources.whoSeesWhat.city.change"),
+                )
+            }
+        }
     }
 }

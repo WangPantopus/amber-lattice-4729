@@ -2535,6 +2535,7 @@ private fun OwnProfile(
             navController.navigate(ChildRoutes.EDIT_PROFILE)
         },
         onOpenSettings = { navController.navigate(ChildRoutes.MENU) },
+        onOpenPrivacy = { navController.navigate(ChildRoutes.SETTINGS_PRIVACY) },
         onOpenHelp = { navController.navigate(ChildRoutes.SETTINGS_HELP) },
         onOpenMyPosts = { navController.navigate(ChildRoutes.MY_POSTS) },
         onOpenConnections = { navController.navigate(ChildRoutes.CONNECTIONS) },
@@ -6373,6 +6374,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 onOpenSupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
                                 onOpenSavedPlaces = { navController.navigate(ChildRoutes.SAVED_PLACES) },
                                 onOpenSettings = { navController.navigate(ChildRoutes.MENU) },
+                                onOpenPrivacy = { navController.navigate(ChildRoutes.SETTINGS_PRIVACY) },
                                 onOpenHelp = { navController.navigate(ChildRoutes.SETTINGS_HELP) },
                                 onLogOut = { youViewModel.signOut() },
                             ),

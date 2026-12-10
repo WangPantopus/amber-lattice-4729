@@ -615,6 +615,11 @@ fun PublicProfileScreen(
                         showSourcesShare = false
                         startSourcesPreview(audience)
                     },
+                    // Who sees what's "Change it" on the city note: Settings → Privacy, as on the web.
+                    onOpenPrivacy = {
+                        showSourcesShare = false
+                        ownerNavigation.onOpenPrivacy()
+                    },
                 )
             }
         }
