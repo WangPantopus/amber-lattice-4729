@@ -358,10 +358,11 @@ public enum BusinessReviewsRead: Sendable, Hashable {
 
 // MARK: - Action dock
 
-/// The sticky bottom dock. Primary is "Ask for a quote" (business Wave C),
-/// with "Contact" (message) beside it, or "Contact" alone where no quote can
-/// be asked for; the secondary swaps between "Book" (open, established) and
-/// "Call" (newly-claimed / closed), with an optional closed note.
+/// The sticky bottom dock. Primary is "Book" where a service books online,
+/// else "Ask for a quote" (business Wave C), with "Contact" (message) beside
+/// it, or "Contact" alone where neither is offered; the secondary swaps
+/// between "Book" (open, established) and "Call" (newly-claimed / closed),
+/// with an optional closed note.
 public struct BusinessActionDock: Sendable, Hashable {
     public enum Secondary: Sendable, Hashable {
         case book
@@ -373,11 +374,15 @@ public struct BusinessActionDock: Sendable, Hashable {
     /// Closed note ("Closed now — messages answered at 8 AM"); `nil` when open.
     public let note: String?
     public let asksQuote: Bool
+    /// The business's booking page, where one of its services books online: "Book" takes the place of "Ask for a
+    /// quote".
+    public let bookingPageSlug: String?
 
-    public init(secondary: Secondary?, note: String?, asksQuote: Bool = false) {
+    public init(secondary: Secondary?, note: String?, asksQuote: Bool = false, bookingPageSlug: String? = nil) {
         self.secondary = secondary
         self.note = note
         self.asksQuote = asksQuote
+        self.bookingPageSlug = bookingPageSlug
     }
 }
 

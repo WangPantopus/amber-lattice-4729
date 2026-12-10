@@ -26,8 +26,8 @@ public struct BusinessProfileView: View {
     @State private var showsReportSheet = false
     /// Writing, seeing and reporting reviews (business Wave C).
     @State private var reviewing = BusinessReviewPresenter()
-    /// The service a time is being picked for.
-    @State private var bookingService: BusinessServiceBooking?
+    /// Where a time is being picked: one service's times, or the business's booking page (the dock's "Book").
+    @State private var bookingStart: ServiceBookingStart?
     private let onBack: @MainActor () -> Void
     /// Host pushes the chat conversation after Contact resolves a room.
     private let onOpenMessages: @MainActor (InboxConversationDestination) -> Void
@@ -103,8 +103,8 @@ public struct BusinessProfileView: View {
         // POST /api/users/:id/report cover them.
         .sheet(isPresented: $showsReportSheet) { reportSheet }
         .modifier(BusinessReviewSheets(presenter: reviewing, viewModel: viewModel))
-        .fullScreenCover(item: $bookingService) { service in
-            ServiceBookingFlow(service: service) { bookingService = nil }
+        .fullScreenCover(item: $bookingStart) { start in
+            ServiceBookingFlow(start: start) { bookingStart = nil }
         }
         .sheet(item: $savedBindable.pendingSave) { pending in
             SavePlaceSheet(
@@ -230,7 +230,8 @@ public struct BusinessProfileView: View {
                 onCall: callBusiness,
                 onReport: openReport,
                 onAskQuote: { service in Task { await askQuote(service) } },
-                onBookService: { bookingService = $0 },
+                onBookService: { bookingStart = .service($0) },
+                onBookPage: { bookingStart = .page(slug: $0) },
                 reviews: reviewing.actions(for: payload, viewModel: viewModel),
                 onRetryReviews: retryReviews
             )
@@ -300,6 +301,8 @@ struct BusinessProfileLoadedView: View {
     var onAskQuote: @MainActor (BusinessServiceRow?) -> Void = { _ in }
     /// "Book" on a service. The owner preview leaves it inert.
     var onBookService: @MainActor (BusinessServiceBooking) -> Void = { _ in }
+    /// The dock's "Book": the business's booking page, by its slug. The owner preview leaves it inert.
+    var onBookPage: @MainActor (String) -> Void = { _ in }
     /// Writing, seeing and reporting reviews (business Wave C). The owner preview offers none of it.
     var reviews = BusinessReviewActions()
     /// Reads the reviews again. The owner preview has none, so its Reviews section offers no retry.
@@ -365,6 +368,7 @@ struct BusinessProfileLoadedView: View {
                 onContact: onContact,
                 onBook: onBook,
                 onAskQuote: { onAskQuote(nil) },
+                onBookPage: onBookPage,
                 onCall: onCall
             )
         }
