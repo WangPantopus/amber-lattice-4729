@@ -284,7 +284,7 @@ private fun mapBlock(
     inCommon: (Map<String, Any?>) -> ProfileInCommonResponse?,
 ): ProfileBlock? {
     val kind = map.str("kind") ?: return null
-    // What this app doesn't draw yet (phase 3: Known for, doors, the shelf) is not shown even where a server sends it,
+    // What this app doesn't draw yet (phase 3: doors and the cards left) is not shown even where a server sends it,
     // so nothing on the page mentions it; the owner gets a `notice` row for anything waiting on them instead.
     if (kind in NOT_IN_THIS_RELEASE) return null
     val id = map.str("id") ?: kind
@@ -647,7 +647,7 @@ private fun mapWorkRings(
 }
 
 private const val YEAR_CHARS = 4
-private val NOT_IN_THIS_RELEASE = setOf("doors", "shelf", "cards_for_you")
+private val NOT_IN_THIS_RELEASE = setOf("doors", "cards_for_you")
 private val PIECE_FILTERS = setOf("all", "did", "built", "owns")
 
 private fun mapRecordChart(

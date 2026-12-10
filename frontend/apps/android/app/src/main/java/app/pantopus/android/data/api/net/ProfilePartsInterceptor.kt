@@ -21,7 +21,7 @@ class ProfilePartsInterceptor(private val origin: ApiOrigin) : Interceptor {
         const val HEADER = "X-Pantopus-Profile-Parts"
         private const val PATH = "/api/profile-page"
 
-        /** What this build draws. Later: doors, shelf, each with its screens. */
-        val PARTS = listOf("pieces", "credits", "roles", "circle", "known_for")
+        /** What this build draws. Later: doors, each with its screens. */
+        val PARTS = listOf("pieces", "credits", "roles", "circle", "shelf", "known_for")
     }
 }

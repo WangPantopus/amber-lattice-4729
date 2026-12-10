@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +64,7 @@ import app.pantopus.android.ui.screens.profile.sources.ProfilePieceEditor
 import app.pantopus.android.ui.screens.profile.sources.ProfilePieceScreen
 import app.pantopus.android.ui.screens.profile.sources.ProfilePieceState
 import app.pantopus.android.ui.screens.profile.sources.ProfileRoleEditor
+import app.pantopus.android.ui.screens.profile.sources.ProfileShelfEditor
 import app.pantopus.android.ui.screens.profile.sources.ProfileSourcesFrame
 import app.pantopus.android.ui.screens.profile.sources.ProfileTiesViewModel
 import app.pantopus.android.ui.screens.profile.sources.RecordMonth
@@ -77,6 +79,7 @@ import app.pantopus.android.ui.screens.profile.sources.SourcesVisitorBar
 import app.pantopus.android.ui.screens.profile.sources.WORKED_LEARNED
 import app.pantopus.android.ui.screens.profile.sources.WriteLineSheet
 import app.pantopus.android.ui.screens.profile.sources.newRoleEditor
+import app.pantopus.android.ui.screens.profile.sources.withOwnShelf
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import kotlinx.coroutines.flow.StateFlow
@@ -193,6 +196,11 @@ internal fun ProfileSourcesPage(
     LaunchedEffect(knownForChanged) { if (knownForChanged > 0) host.onPiecesChanged() }
     // Roles and schools (P2.6): the owner's role editor over the page.
     var roleEditor by rememberSaveable(stateSaver = RoleEditorRequestSaver) { mutableStateOf<RoleEditorRequest?>(null) }
+    // The shelf (P3.1): the owner's shelf editor over the page (its session keys the editor's view-model).
+    var shelfEditor by rememberSaveable { mutableStateOf<String?>(null) }
+    val ownPage = owner != null && preview == null
+    // The owner's first tab has a shelf to fill even where the server sent none.
+    val drawnPage = remember(page, ownPage) { if (ownPage) page.withOwnShelf() else page }
 
     fun openEditor(
         pieceId: String?,
@@ -247,6 +255,7 @@ internal fun ProfileSourcesPage(
                         busy = knownForBusy,
                     )
                 },
+            onEditShelf = if (ownPage) ({ shelfEditor = UUID.randomUUID().toString() }) else null,
         )
     // With no roles yet, the owner's Work still ends with the way to add one.
     val workHasRoles = page.tabs.firstOrNull { it.key == "work" }?.blocks?.any { it.id == WORKED_LEARNED } == true
@@ -349,10 +358,10 @@ internal fun ProfileSourcesPage(
     // An opened piece covers the page, which stays where it was underneath (its scroll, its tab) for Back.
     Box(Modifier.fillMaxSize()) {
         // Whatever is open over the page hides the page from TalkBack.
-        val covered = listOfNotNull(piece, editor, circle, roleEditor, knownForList).isNotEmpty()
+        val covered = listOfNotNull(piece, editor, circle, roleEditor, knownForList, shelfEditor).isNotEmpty()
         Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) {
             ProfileSourcesFrame(
-                page = page,
+                page = drawnPage,
                 selectedTab = selectedTab,
                 onSelectTab = host.onSelectTab,
                 slots = slots,
@@ -425,6 +434,15 @@ internal fun ProfileSourcesPage(
                             else -> host.onRetryPiece()
                         }
                     }
+                },
+            )
+        }
+        shelfEditor?.let { session ->
+            ProfileShelfEditor(
+                session = session,
+                onClose = { saved ->
+                    shelfEditor = null
+                    if (saved) host.onPiecesChanged()
                 },
             )
         }

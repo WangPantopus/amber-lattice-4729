@@ -219,6 +219,16 @@ interface ProfilePageApi {
         @Body body: RequestBody,
     ): Map<String, Any?>
 
+    /** `GET /me/shelf` (P3.1): the owner's shelf, up to five `{ id, picture_url, caption }` in their order. */
+    @GET("api/profile-page/me/shelf")
+    suspend fun myShelf(): Map<String, Any?>
+
+    /** `PUT /me/shelf` (P3.1): the whole shelf `{ objects: [{ file_id, caption }] }`; a picture left out is deleted. */
+    @PUT("api/profile-page/me/shelf")
+    suspend fun saveShelf(
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
     /** `GET /api/profile-page/me/share`: the main link's parts, the link, and the page a visitor would see. */
     @GET("api/profile-page/me/share")
     suspend fun share(): ProfileShareDto

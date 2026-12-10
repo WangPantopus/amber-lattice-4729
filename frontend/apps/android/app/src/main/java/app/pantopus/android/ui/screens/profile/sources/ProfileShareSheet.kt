@@ -93,6 +93,7 @@ private val ABOUT_YOU =
     linkedMapOf(
         "says" to PartWords("Says", "Your one line"),
         "prompts" to PartWords("Get to know", "Your answers"),
+        "shelf" to PartWords("Shelf", null),
         "city" to PartWords("City", null),
     )
 
