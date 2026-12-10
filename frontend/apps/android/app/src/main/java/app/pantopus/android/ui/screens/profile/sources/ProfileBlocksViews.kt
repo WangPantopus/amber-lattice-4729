@@ -4,7 +4,6 @@ package app.pantopus.android.ui.screens.profile.sources
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +72,10 @@ internal class SourcesBlockActions(
     val knownFor: KnownForActions? = null,
     /** The owner's own page: open the shelf editor (P3.1); null elsewhere. */
     val onEditShelf: (() -> Unit)? = null,
+    /** The owner's own page: open the doors editor (P3.3); null elsewhere. */
+    val onEditDoors: (() -> Unit)? = null,
+    /** The owner's own page: "Cards left for you" (P3.3) write back, remove and block; null elsewhere. */
+    val cardsForYou: CardsForYouActions? = null,
 )
 
 /** A notice (something waiting on pantopus.com): its words in a row that opens the page in the browser. */
@@ -145,6 +148,7 @@ internal fun SourcesBlock(
         is ProfileBlock.InCommon -> InCommonCard(block, page, actions)
         is ProfileBlock.Doors -> DoorsCard(block, actions, open)
         is ProfileBlock.Shelf -> ShelfCard(block, actions.onEditShelf?.takeIf { actions.interactive })
+        is ProfileBlock.Cards -> CardsForYouCard(block, actions.cardsForYou?.takeIf { actions.interactive })
         is ProfileBlock.Prompts -> PromptsCard(block)
         is ProfileBlock.PinnedPosts -> slots.pinnedPosts()
         is ProfileBlock.Rows -> RowsCard(block, open)
@@ -423,25 +427,83 @@ private fun doorTile(key: String): Triple<PantopusIcon, Color, Color> =
         else -> Triple(PantopusIcon.Mail, PantopusColors.appSurfaceSunken, PantopusColors.appTextStrong)
     }
 
-/** Doors (board 1, phase 3): the person's chosen ways in, then Leave your card. */
+/**
+ * Doors (board 1, phase 3): the person's chosen ways in, then Leave your card. On the owner's own page
+ * ([SourcesBlockActions.onEditDoors]) the rows only show what the doors say, with Change, or, with none yet, a way to
+ * choose them.
+ */
 @Composable
 private fun DoorsCard(
     block: ProfileBlock.Doors,
     actions: SourcesBlockActions,
     open: (ProfilePageLink?) -> (() -> Unit)?,
 ) {
-    Column(Modifier.sourcesCard()) {
-        block.title?.let { SourcesOverline(it, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp)) }
+    val onEdit = actions.onEditDoors?.takeIf { actions.interactive }
+    val owner = actions.onEditDoors != null
+    // A visitor's page with nothing to draw draws nothing; the owner's always offers their doors.
+    val nothingToDraw = block.doors.isEmpty() && block.leaveCardText == null && block.signInNote == null
+    if (nothingToDraw && !owner) return
+    Column(Modifier.sourcesCard().testTag("profileSources.doors")) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 16.dp,
+                        end = 8.dp,
+                        top = if (onEdit != null && block.doors.isNotEmpty()) 2.dp else 14.dp,
+                        bottom = 2.dp,
+                    ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            block.title?.let { SourcesOverline(it, modifier = Modifier.weight(1f)) } ?: Spacer(Modifier.weight(1f))
+            if (onEdit != null && block.doors.isNotEmpty()) {
+                Box(
+                    modifier =
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button, onClick = onEdit)
+                            .semantics { contentDescription = "Change your doors" }
+                            .padding(horizontal = 8.dp)
+                            .testTag("profileSources.doors.change"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Change", style = SourcesType.link)
+                }
+            }
+        }
+        if (block.doors.isEmpty() && owner) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    "Up to five ways people can reach you: hire you, ask you, borrow, invite you, or send you a card.",
+                    style = SourcesType.body,
+                )
+                onEdit?.let {
+                    GhostButton(
+                        title = "Choose your doors",
+                        onClick = it,
+                        modifier = Modifier.fillMaxWidth().testTag("profileSources.doors.choose"),
+                    )
+                }
+            }
+        }
         block.doors.forEachIndexed { index, door ->
             if (index > 0) SourcesDivider()
-            val onOpen = open(door.link)
+            // The owner's own rows only show what their doors say; Change is in the title row.
+            val onOpen = if (owner) null else open(door.link)
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .semantics(mergeDescendants = true) { }
+                        .testTag("profileSources.door.${door.key}"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -461,27 +523,36 @@ private fun DoorsCard(
                 }
             }
         }
-        // Leave your card does something only from phase 3: until then neither the button nor its note shows.
-        val leave = block.leaveCardText?.takeIf { actions.onLeaveCard != null }
+        // Leave your card (or the day this visitor left one), then the note for a visitor who isn't signed in.
+        val leave = block.leaveCardText
         if (leave != null || block.signInNote != null) {
+            if (block.doors.isNotEmpty()) SourcesDivider()
             Column(
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (leave != null) {
-                    val onLeave = actions.onLeaveCard?.takeIf { actions.interactive }
+                val leftOn = profileDayText(block.leaveCardLeftAt)
+                if (leave != null && leftOn != null) {
                     Box(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, PantopusColors.appBorderStrong, RoundedCornerShape(12.dp))
-                                .then(if (onLeave != null) Modifier.clickable(role = Role.Button, onClick = onLeave) else Modifier),
+                                .background(PantopusColors.appSurfaceSunken)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .testTag("profileSources.doors.cardLeft"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(text = leave, style = SourcesType.title)
+                        Text("You left a card on $leftOn", style = SourcesType.body.copy(color = PantopusColors.appTextSecondary))
                     }
+                } else if (leave != null) {
+                    GhostButton(
+                        title = leave,
+                        onClick = { actions.onLeaveCard?.invoke() },
+                        isEnabled = actions.interactive && actions.onLeaveCard != null,
+                        modifier = Modifier.fillMaxWidth().testTag("profileSources.doors.leaveCard"),
+                    )
                     block.leaveCardNote?.let {
                         Text(
                             it,

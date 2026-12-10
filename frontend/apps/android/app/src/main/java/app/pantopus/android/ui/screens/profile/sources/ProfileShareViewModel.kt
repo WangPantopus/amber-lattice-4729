@@ -65,6 +65,8 @@ data class ProfileShareState(
     val tiesEnabled: Boolean? = null,
     /** P3.2: "Let people write lines about me"; null where Known for isn't served (no row). */
     val knownForEnabled: Boolean? = null,
+    /** P3.3: "Let people leave me a card"; null from a server without cards (no row). */
+    val cardsEnabled: Boolean? = null,
 )
 
 /** A link's page as its visitor gets it, or why it isn't there. */
@@ -205,6 +207,15 @@ class ProfileShareViewModel
             save(ProfileShareUpdateBody(knownForEnabled = on), KNOWN_FOR, before)
         }
 
+        /** "Let people leave me a card": off, nobody can leave one (the cards already left stay the person's). */
+        fun setCardsEnabled(on: Boolean) {
+            val loaded = _state.value as? ProfileShareUiState.Loaded ?: return
+            if (CARDS in loaded.saving) return
+            val before = loaded.share
+            _state.value = loaded.copy(share = before.copy(cardsEnabled = on), saving = loaded.saving + CARDS)
+            save(ProfileShareUpdateBody(cardsEnabled = on), CARDS, before)
+        }
+
         fun setLinksEnabled(on: Boolean) {
             val loaded = _state.value as? ProfileShareUiState.Loaded ?: return
             if (LINKS in loaded.saving) return
@@ -340,6 +351,7 @@ class ProfileShareViewModel
                 links = dto.links.orEmpty().mapNotNull(::mapLink),
                 tiesEnabled = dto.tiesEnabled,
                 knownForEnabled = dto.knownForEnabled,
+                cardsEnabled = dto.cardsEnabled,
                 workPieces =
                     dto.workPieces?.let { counts ->
                         val total = counts.total ?: return@let null
@@ -367,6 +379,7 @@ class ProfileShareViewModel
             const val LINKS = "links_enabled"
             const val TIES = "ties_enabled"
             const val KNOWN_FOR = "known_for_enabled"
+            const val CARDS = "cards_enabled"
             const val DAY_CHARS = 10
         }
     }

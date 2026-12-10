@@ -103,6 +103,8 @@ import kotlinx.coroutines.flow.Flow
 fun PublicProfileScreen(
     onBack: () -> Unit,
     onOpenMessages: (app.pantopus.android.data.api.models.profile.PublicProfileDto) -> Unit = {},
+    /** A door or a card's write back (profile with sources, P3.3): the conversation with someone, words in the box, unsent. */
+    onOpenConversation: (userId: String, name: String?, draft: String?) -> Unit = { _, _, _ -> },
     onOpenHandshake: (String, Int?) -> Unit = { _, _ -> },
     onOpenInsights: () -> Unit = {},
     onEditPersona: () -> Unit = {},
@@ -451,6 +453,8 @@ fun PublicProfileScreen(
                                                 onOpenMoments = { userId ->
                                                     MomentRingsHolder.current?.let { entry -> entry.rings.value[userId]?.let(entry.play) }
                                                 },
+                                                onOpenConversation = onOpenConversation,
+                                                onSendCard = { userId, name -> onSendCard?.invoke(userId, name.orEmpty()) },
                                             ),
                                     )
                                 else ->

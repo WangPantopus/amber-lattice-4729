@@ -85,6 +85,18 @@ sealed interface ProfilePageLink {
         val url: String,
         val site: String?,
     ) : ProfilePageLink
+
+    /** A door (P3.3): today's conversation with the person, the door's sentence in the box, unsent. */
+    data class Message(
+        val userId: String,
+        val text: String?,
+    ) : ProfilePageLink
+
+    /** "Send a card" (P3.3): today's card flow, to the person. */
+    data class SendCard(
+        val userId: String,
+        val name: String?,
+    ) : ProfilePageLink
 }
 
 /** "All 6 lines" and where it goes. */
@@ -180,6 +192,23 @@ data class ProfileDoor(
     val note: String?,
     val link: ProfilePageLink?,
 )
+
+/** A card left for the person (P3.3): who left it (as their page shows them to the person), their words, the day. */
+data class ProfileCard(
+    val id: String,
+    val fromName: String?,
+    val fromUserId: String?,
+    val fromUsername: String?,
+    val fromPortraitUrl: String?,
+    /** `GET /me/cards` only: the visitor's strongest line as their page shows it to the person. */
+    val seenAs: String?,
+    val text: String?,
+    /** `YYYY-MM-DD` */
+    val leftAt: String?,
+    val writtenBack: Boolean,
+) {
+    val displayName: String get() = fromName ?: "Someone on Pantopus"
+}
 
 data class ShelfObject(
     val id: String,
@@ -463,6 +492,15 @@ sealed interface ProfileBlock {
         val leaveCardText: String?,
         val leaveCardNote: String?,
         val signInNote: String?,
+        /** The day (`YYYY-MM-DD`) this viewer left a card in the last 30 days, when they did. */
+        val leaveCardLeftAt: String? = null,
+    ) : ProfileBlock
+
+    /** "Cards left for you" (P3.3): the person's own page only, while there are cards. */
+    data class Cards(
+        override val id: String,
+        override val title: String?,
+        val cards: List<ProfileCard>,
     ) : ProfileBlock
 
     data class Shelf(

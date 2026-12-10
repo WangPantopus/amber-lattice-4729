@@ -40,9 +40,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.profile.sources.AskedOfYou
+import app.pantopus.android.ui.screens.profile.sources.CardsForYouActions
 import app.pantopus.android.ui.screens.profile.sources.CirclePerson
 import app.pantopus.android.ui.screens.profile.sources.KnownForActions
 import app.pantopus.android.ui.screens.profile.sources.KnownForListScreen
+import app.pantopus.android.ui.screens.profile.sources.LeaveCardSheet
 import app.pantopus.android.ui.screens.profile.sources.OwnerRolesCard
 import app.pantopus.android.ui.screens.profile.sources.OwnerWorkStart
 import app.pantopus.android.ui.screens.profile.sources.PieceCreditActions
@@ -53,6 +55,7 @@ import app.pantopus.android.ui.screens.profile.sources.PieceOffer
 import app.pantopus.android.ui.screens.profile.sources.ProfileBlock
 import app.pantopus.android.ui.screens.profile.sources.ProfileCircleScreen
 import app.pantopus.android.ui.screens.profile.sources.ProfileCircleState
+import app.pantopus.android.ui.screens.profile.sources.ProfileDoorsEditor
 import app.pantopus.android.ui.screens.profile.sources.ProfileKnownForViewModel
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonthSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonthState
@@ -79,6 +82,7 @@ import app.pantopus.android.ui.screens.profile.sources.SourcesVisitorBar
 import app.pantopus.android.ui.screens.profile.sources.WORKED_LEARNED
 import app.pantopus.android.ui.screens.profile.sources.WriteLineSheet
 import app.pantopus.android.ui.screens.profile.sources.newRoleEditor
+import app.pantopus.android.ui.screens.profile.sources.withOwnDoors
 import app.pantopus.android.ui.screens.profile.sources.withOwnShelf
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -120,6 +124,10 @@ internal class SourcesHostCallbacks(
     val onOpenCircle: () -> Unit = {},
     val onChooseInCircle: (CirclePerson) -> Unit = {},
     val onCloseCircle: () -> Unit = {},
+    /** Today's conversation with someone ([userId], their [name]), with [draft] in the box, unsent (a door, a write back). */
+    val onOpenConversation: (userId: String, name: String?, draft: String?) -> Unit = { _, _, _ -> },
+    /** Today's card flow, to someone (a "Send a card" door). */
+    val onSendCard: (userId: String, name: String?) -> Unit = { _, _ -> },
 )
 
 /**
@@ -196,11 +204,16 @@ internal fun ProfileSourcesPage(
     LaunchedEffect(knownForChanged) { if (knownForChanged > 0) host.onPiecesChanged() }
     // Roles and schools (P2.6): the owner's role editor over the page.
     var roleEditor by rememberSaveable(stateSaver = RoleEditorRequestSaver) { mutableStateOf<RoleEditorRequest?>(null) }
-    // The shelf (P3.1): the owner's shelf editor over the page (its session keys the editor's view-model).
+    // The shelf (P3.1) and doors (P3.3): the owner's editors over the page (each session keys its view-model).
     var shelfEditor by rememberSaveable { mutableStateOf<String?>(null) }
+    var doorsEditor by rememberSaveable { mutableStateOf<String?>(null) }
+    // Leave your card (P3.3, board 20) on someone else's page.
+    var leaveCard by rememberSaveable { mutableStateOf<String?>(null) }
     val ownPage = owner != null && preview == null
-    // The owner's first tab has a shelf to fill even where the server sent none.
-    val drawnPage = remember(page, ownPage) { if (ownPage) page.withOwnShelf() else page }
+    // A signed-in visitor on a page with a username to leave the card at.
+    val canLeaveCard = viewerId != null && header.username != null
+    // The owner's first tab has a shelf and doors to fill even where the server sent none.
+    val drawnPage = remember(page, ownPage) { if (ownPage) page.withOwnShelf().withOwnDoors() else page }
 
     fun openEditor(
         pieceId: String?,
@@ -229,6 +242,8 @@ internal fun ProfileSourcesPage(
             is ProfilePageLink.Posts -> host.onOpenPosts()
             is ProfilePageLink.Moments -> host.onOpenMoments(link.userId)
             is ProfilePageLink.Url -> host.onOpenUrl(link.url)
+            is ProfilePageLink.Message -> host.onOpenConversation(link.userId, header.name, link.text)
+            is ProfilePageLink.SendCard -> host.onSendCard(link.userId, link.name ?: header.name)
             ProfilePageLink.Circle -> host.onOpenCircle()
             ProfilePageLink.KnownFor -> knownFor?.openList(header.userId, owner = owner != null, audience = null)
             ProfilePageLink.KnownForWrite -> header.username?.let { knownFor?.openSheet(it) }
@@ -256,6 +271,22 @@ internal fun ProfileSourcesPage(
                     )
                 },
             onEditShelf = if (ownPage) ({ shelfEditor = UUID.randomUUID().toString() }) else null,
+            onEditDoors = if (ownPage) ({ doorsEditor = UUID.randomUUID().toString() }) else null,
+            onLeaveCard =
+                if (owner == null && preview == null && canLeaveCard) {
+                    { leaveCard = UUID.randomUUID().toString() }
+                } else {
+                    null
+                },
+            cardsForYou =
+                if (ownPage) {
+                    CardsForYouActions(
+                        onReply = { userId, name -> host.onOpenConversation(userId, name, null) },
+                        onChanged = host.onPiecesChanged,
+                    )
+                } else {
+                    null
+                },
         )
     // With no roles yet, the owner's Work still ends with the way to add one.
     val workHasRoles = page.tabs.firstOrNull { it.key == "work" }?.blocks?.any { it.id == WORKED_LEARNED } == true
@@ -358,7 +389,7 @@ internal fun ProfileSourcesPage(
     // An opened piece covers the page, which stays where it was underneath (its scroll, its tab) for Back.
     Box(Modifier.fillMaxSize()) {
         // Whatever is open over the page hides the page from TalkBack.
-        val covered = listOfNotNull(piece, editor, circle, roleEditor, knownForList, shelfEditor).isNotEmpty()
+        val covered = listOfNotNull(piece, editor, circle, roleEditor, knownForList, shelfEditor, doorsEditor).isNotEmpty()
         Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) {
             ProfileSourcesFrame(
                 page = drawnPage,
@@ -446,6 +477,16 @@ internal fun ProfileSourcesPage(
                 },
             )
         }
+        doorsEditor?.let { session ->
+            ProfileDoorsEditor(
+                session = session,
+                firstName = header.firstName,
+                onClose = { saved ->
+                    doorsEditor = null
+                    if (saved) host.onPiecesChanged()
+                },
+            )
+        }
         roleEditor?.let { request ->
             ProfileRoleEditor(
                 request = request,
@@ -453,6 +494,17 @@ internal fun ProfileSourcesPage(
                     roleEditor = null
                     if (result != RoleEditorResult.Cancelled) host.onPiecesChanged()
                 },
+            )
+        }
+    }
+    leaveCard?.let { session ->
+        header.username?.let { username ->
+            LeaveCardSheet(
+                session = session,
+                username = username,
+                firstName = header.firstName,
+                onChanged = host.onPiecesChanged,
+                onDismiss = { leaveCard = null },
             )
         }
     }

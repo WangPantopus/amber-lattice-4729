@@ -2065,10 +2065,16 @@ private object ChildRoutes {
     }
 
     /** A customer's chat with a business, from its page; "Ask for a quote" puts words in its box ([CHAT_DRAFT_KEY]). */
-    fun businessChat(chat: GigOpenChatEvent): String {
-        val route = chatConversationRoom(chat.roomId, chat.displayName, chat.initials, chat.verified)
-        val draft = chat.draftText ?: return route
-        return "$route&$CHAT_DRAFT_KEY=${java.net.URLEncoder.encode(draft, "UTF-8").replace("+", "%20")}"
+    fun businessChat(chat: GigOpenChatEvent): String =
+        withDraft(chatConversationRoom(chat.roomId, chat.displayName, chat.initials, chat.verified), chat.draftText)
+
+    /** A chat route with [draft] put in its message box, unsent ([CHAT_DRAFT_KEY]); the route as it is without one. */
+    fun withDraft(
+        route: String,
+        draft: String?,
+    ): String {
+        val words = draft?.takeIf { it.isNotBlank() } ?: return route
+        return "$route&$CHAT_DRAFT_KEY=${java.net.URLEncoder.encode(words, "UTF-8").replace("+", "%20")}"
     }
 
     /** Build the chat-conversation path for a Chat Search result. Carries
@@ -2536,6 +2542,18 @@ private fun OwnProfile(
         onOpenSavedPlaces = { navController.navigate(ChildRoutes.SAVED_PLACES) },
         onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
         onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
+        // A card left for you, written back: the thread with its visitor.
+        onOpenConversation = { userId, name, draft ->
+            val route =
+                ChildRoutes.chatConversationFromPicker(
+                    userId = userId,
+                    displayName = name.orEmpty(),
+                    initials = initialsFromName(name.orEmpty()),
+                    verified = false,
+                    locality = null,
+                )
+            navController.navigate(ChildRoutes.withDraft(route, draft))
+        },
     )
 }
 
@@ -6276,6 +6294,19 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onBack = { navController.popBackStack() },
                         onOpenHandshake = { handle, tierRank ->
                             navController.navigate(ChildRoutes.privacyHandshake(handle, tierRank))
+                        },
+                        // A door ("Hire Maria for …") or a card's write back: the person thread, the words unsent.
+                        onOpenConversation = openConversation@{ userId, name, draft ->
+                            if (navController.currentBackStackEntry?.id != profileEntry.id) return@openConversation
+                            val route =
+                                ChildRoutes.chatConversationFromPicker(
+                                    userId = userId,
+                                    displayName = name.orEmpty(),
+                                    initials = initialsFromName(name.orEmpty()),
+                                    verified = false,
+                                    locality = null,
+                                )
+                            navController.navigate(ChildRoutes.withDraft(route, draft))
                         },
                         onOpenMessages = openMessages@{ profile ->
                             if (navController.currentBackStackEntry?.id != profileEntry.id) return@openMessages
