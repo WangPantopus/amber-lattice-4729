@@ -67,6 +67,8 @@ data class ProfileShareState(
     val knownForEnabled: Boolean? = null,
     /** P3.3: "Let people leave me a card"; null from a server without cards (no row). */
     val cardsEnabled: Boolean? = null,
+    /** P4.5: "Let people shake hands with me"; null from a server without handshakes (no row). */
+    val handshakesEnabled: Boolean? = null,
 )
 
 /** A link's page as its visitor gets it, or why it isn't there. */
@@ -216,6 +218,15 @@ class ProfileShareViewModel
             save(ProfileShareUpdateBody(cardsEnabled = on), CARDS, before)
         }
 
+        /** "Let people shake hands with me": off, nobody can shake hands with this person and their handshakes stop showing. */
+        fun setHandshakesEnabled(on: Boolean) {
+            val loaded = _state.value as? ProfileShareUiState.Loaded ?: return
+            if (HANDSHAKES in loaded.saving) return
+            val before = loaded.share
+            _state.value = loaded.copy(share = before.copy(handshakesEnabled = on), saving = loaded.saving + HANDSHAKES)
+            save(ProfileShareUpdateBody(handshakesEnabled = on), HANDSHAKES, before)
+        }
+
         fun setLinksEnabled(on: Boolean) {
             val loaded = _state.value as? ProfileShareUiState.Loaded ?: return
             if (LINKS in loaded.saving) return
@@ -352,6 +363,7 @@ class ProfileShareViewModel
                 tiesEnabled = dto.tiesEnabled,
                 knownForEnabled = dto.knownForEnabled,
                 cardsEnabled = dto.cardsEnabled,
+                handshakesEnabled = dto.handshakesEnabled,
                 workPieces =
                     dto.workPieces?.let { counts ->
                         val total = counts.total ?: return@let null
@@ -380,6 +392,7 @@ class ProfileShareViewModel
             const val TIES = "ties_enabled"
             const val KNOWN_FOR = "known_for_enabled"
             const val CARDS = "cards_enabled"
+            const val HANDSHAKES = "handshakes_enabled"
             const val DAY_CHARS = 10
         }
     }

@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -74,6 +75,7 @@ import app.pantopus.android.ui.screens.profile.profileLargeText
 import app.pantopus.android.ui.screens.scheduling.bookingpage.QrCanvas
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -138,6 +140,7 @@ internal fun ProfileShareSheet(
     val notice by model.notice.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     var showVisitor by rememberSaveable { mutableStateOf(false) }
     var showCode by rememberSaveable { mutableStateOf<String?>(null) }
     // A link for one purpose: "new" to make one, else the open link's id.
@@ -236,6 +239,11 @@ internal fun ProfileShareSheet(
                                     onSend = { guard { context.shareText(mainUrl) } },
                                     onShowCode = { guard { showCode = mainUrl } },
                                 )
+                                // "Your card" (board 17, P4.4): the printable card of what the main link shows, made on
+                                // the web; it opens there in the browser, where Save as PDF prints it.
+                                if (!share.usernameIsMadeUp) {
+                                    YourCardRow(onOpen = { runCatching { uriHandler.openUri("$mainUrl?card=1") } })
+                                }
                                 Text(
                                     text = SWITCHED_OFF_NOTE,
                                     style = SourcesType.secondary.copy(color = PantopusColors.primary900),
@@ -273,6 +281,23 @@ internal fun ProfileShareSheet(
                                                 enabled = "known_for_enabled" !in s.saving,
                                                 tag = "profileSources.share.knownFor",
                                                 onToggle = model::setKnownForEnabled,
+                                            )
+                                        }
+                                        // P4.5: the person's own choice. Off, nobody can shake hands with them.
+                                        share.handshakesEnabled?.let { on ->
+                                            SourcesDivider()
+                                            ShareSwitchRow(
+                                                title = "Let people shake hands with me",
+                                                note =
+                                                    if (on) {
+                                                        "Someone with a verified home beside you can confirm you met, on both phones."
+                                                    } else {
+                                                        "Off: nobody can shake hands with you, and your handshakes stop showing."
+                                                    },
+                                                on = on,
+                                                enabled = "handshakes_enabled" !in s.saving,
+                                                tag = "profileSources.share.handshakes",
+                                                onToggle = model::setHandshakesEnabled,
                                             )
                                         }
                                         share.tiesEnabled?.let { on ->
@@ -532,6 +557,32 @@ private fun PartsCard(
             )
         }
         trailing()
+    }
+}
+
+@Composable
+private fun YourCardRow(onOpen: () -> Unit) {
+    Row(
+        modifier =
+            Modifier
+                .sourcesCard()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .semantics(mergeDescendants = true) { }
+                .testTag("profileSources.share.yourCard"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SourcesTile(PantopusIcon.IdCard, PantopusColors.appSurfaceSunken, PantopusColors.appTextStrong)
+        Column(Modifier.weight(1f)) {
+            Text("Your card", style = SourcesType.rowTitle)
+            Text(
+                "Your record on one card to hand over, send or print. Only what your link shows. Opens in your browser.",
+                style = SourcesType.caption,
+            )
+        }
+        PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextMuted)
     }
 }
 

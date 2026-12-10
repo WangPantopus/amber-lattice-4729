@@ -268,6 +268,41 @@ interface ProfilePageApi {
         @Body body: RequestBody,
     ): Map<String, Any?>
 
+    /** `GET /me/handshakes` (P4.2): the caller's handshakes by name, newest first, and their unfinished one. */
+    @GET("api/profile-page/me/handshakes")
+    suspend fun myHandshakes(): Map<String, Any?>
+
+    /** `POST /me/handshakes` (P4.2) `{ with_user_id? }`: show a code; it ends the caller's earlier unfinished ones. */
+    @POST("api/profile-page/me/handshakes")
+    suspend fun startHandshake(
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
+    /** `POST /me/handshakes/read` (P4.2) `{ code }`: the code read off the other phone. */
+    @POST("api/profile-page/me/handshakes/read")
+    suspend fun readHandshake(
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
+    /** `GET /me/handshakes/:id` (P4.2): the caller's side of one handshake; an ended one answers once, then 404. */
+    @GET("api/profile-page/me/handshakes/{id}")
+    suspend fun handshake(
+        @Path("id") id: String,
+    ): Map<String, Any?>
+
+    /** `POST /me/handshakes/:id/yes` (P4.2): the reader's "We met", then the shower's "Yes". */
+    @POST("api/profile-page/me/handshakes/{id}/yes")
+    suspend fun sayYesToHandshake(
+        @Path("id") id: String,
+    ): Map<String, Any?>
+
+    /** `DELETE /me/handshakes/:id` (P4.2): stop, undo (24 hours) or remove; `unfinished=1` never undoes a made one. */
+    @DELETE("api/profile-page/me/handshakes/{id}")
+    suspend fun stopHandshake(
+        @Path("id") id: String,
+        @Query("unfinished") unfinished: String? = null,
+    ): Map<String, Any?>
+
     /** `GET /api/profile-page/me/share`: the main link's parts, the link, and the page a visitor would see. */
     @GET("api/profile-page/me/share")
     suspend fun share(): ProfileShareDto

@@ -92,6 +92,9 @@ sealed interface ProfilePageLink {
         val text: String?,
     ) : ProfilePageLink
 
+    /** Your own handshakes ("Met in person" on your page, P4.2 `GET /me/handshakes`). */
+    data object Handshakes : ProfilePageLink
+
     /** "Send a card" (P3.3): today's card flow, to the person. */
     data class SendCard(
         val userId: String,
@@ -156,6 +159,11 @@ sealed interface ProfilePageAction {
 
     data class LeaveCard(
         val note: String?,
+    ) : ProfilePageAction
+
+    /** "Shake hands" (P4.1): on your own page while you may, on someone's while you both may and haven't met. */
+    data class Handshake(
+        val text: String,
     ) : ProfilePageAction
 }
 
