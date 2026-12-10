@@ -103,6 +103,27 @@ data class BookingDetailResponse(
     @Json(name = "cancel_text") val cancelText: String? = null,
     /** A cancelled or declined business booking that took a payment: what came of it, read only (Stripe isn't asked). */
     @Json(name = "cancellation_payment") val cancellationPayment: CancellationPaymentDto? = null,
+    /** A quote's visit: its quote and what Cancel offers (Wave C follow-up 1). Null on any other booking. */
+    @Json(name = "quote_visit") val quoteVisit: QuoteVisitDto? = null,
+)
+
+/** A quote's visit: never cancelled alone, so Cancel offers [cancelChoices] (empty while it can't be cancelled). */
+@JsonClass(generateAdapter = true)
+data class QuoteVisitDto(
+    @Json(name = "quote_id") val quoteId: String? = null,
+    @Json(name = "room_id") val roomId: String? = null,
+    @Json(name = "cancel_choices") val cancelChoices: List<CancelChoiceDto> = emptyList(),
+)
+
+/** "Unschedule visit" or "Cancel job and refund deposit", in the server's words; one that's off says why. */
+@JsonClass(generateAdapter = true)
+data class CancelChoiceDto(
+    /** `unschedule` · `cancel_job`: sent back as the cancel's `intent`. */
+    val key: String = "",
+    val label: String? = null,
+    val detail: String? = null,
+    val available: Boolean? = null,
+    @Json(name = "why_not") val whyNot: String? = null,
 )
 
 /** Minimal signed-in participant capability; no owner or invitee details. */
@@ -227,6 +248,8 @@ data class CreateRecurringRequest(
 @JsonClass(generateAdapter = true)
 data class BookingReasonRequest(
     val reason: String? = null,
+    /** Cancel on a quote's visit only: `unschedule` or `cancel_job`. */
+    val intent: String? = null,
 )
 
 /** Body for `POST /bookings/:id/reschedule` (host). */

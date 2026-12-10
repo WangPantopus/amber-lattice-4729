@@ -373,7 +373,10 @@ open class SchedulingRepository
             owner: SchedulingOwner,
             bookingId: String,
             reason: String? = null,
-        ): NetworkResult<BookingResponse> = safeApiCall { api.cancelBooking(owner.basePath, bookingId, BookingReasonRequest(reason)) }
+            /** On a quote's visit: `unschedule` or `cancel_job`. */
+            intent: String? = null,
+        ): NetworkResult<BookingResponse> =
+            safeApiCall { api.cancelBooking(owner.basePath, bookingId, BookingReasonRequest(reason, intent)) }
 
         open suspend fun rescheduleBooking(
             owner: SchedulingOwner,

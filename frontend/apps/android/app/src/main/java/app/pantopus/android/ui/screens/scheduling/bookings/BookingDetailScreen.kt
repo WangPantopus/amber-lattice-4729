@@ -238,6 +238,7 @@ fun BookingDetailScreen(
                         alreadyCancelled =
                             d.status == BookingStatus.Cancelled ||
                                 d.status == BookingStatus.Declined,
+                        choices = d.cancelChoices,
                     )
                 },
                 onDecline = viewModel::openDecline,
@@ -377,6 +378,7 @@ fun BookingDetailScreen(
             onConfirm = cancelViewModel::confirm,
             onDone = cancelViewModel::done,
             onRetryRefund = cancelViewModel::retryRefund,
+            onSelectChoice = cancelViewModel::selectChoice,
         )
     }
 }
