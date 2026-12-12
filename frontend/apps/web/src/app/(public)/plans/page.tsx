@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+import PublicPlanBuilder from '@/components/plans/PublicPlanBuilder';
 import PillarPage from '../_components/PillarPage';
 import { pageMetadata } from '../_lib/seo';
 import { PLANS } from './content';
@@ -10,5 +12,14 @@ export const metadata = pageMetadata({
 });
 
 export default function PlansPage() {
-  return <PillarPage c={PLANS} />;
+  return (
+    <PillarPage
+      c={PLANS}
+      heroExtra={(
+        <Suspense fallback={null}>
+          <PublicPlanBuilder />
+        </Suspense>
+      )}
+    />
+  );
 }

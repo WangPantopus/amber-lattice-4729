@@ -76,7 +76,7 @@ export interface PillarContent {
   close: { title: ReactNode; text?: string };
 }
 
-export default function PillarPage({ c }: { c: PillarContent }) {
+export default function PillarPage({ c, heroExtra }: { c: PillarContent; heroExtra?: ReactNode }) {
   const deeper = c.deeper && liveLinks(c.deeper.links).length ? c.deeper : null;
   const toc = [
     { id: 'what-you-can-do', label: 'What you can do' },
@@ -107,6 +107,7 @@ export default function PillarPage({ c }: { c: PillarContent }) {
             </div>
             <div className={styles.heroVisual}>{c.clip ? <PillarClip {...c.clip} eager /> : c.visual}</div>
           </div>
+          {heroExtra}
           <AtAGlance items={c.glance} />
           <OnThisPage items={toc} />
         </div>
