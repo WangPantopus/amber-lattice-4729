@@ -160,12 +160,16 @@ function withLimit(promise, fallback, name, businessId) {
 }
 
 /** One section with the time limit: its value, or a rejection (logged), for Promise.allSettled. */
-function timed(name, businessId, run) {
+function timed(name, businessId, run, timings = null) {
   let timer;
+  const started = performance.now();
   const limit = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`timed out after ${SECTION_TIMEOUT_MS} ms`)), SECTION_TIMEOUT_MS);
   });
-  return Promise.race([Promise.resolve().then(run), limit]).finally(() => clearTimeout(timer)).catch((err) => {
+  return Promise.race([Promise.resolve().then(run), limit]).finally(() => {
+    clearTimeout(timer);
+    if (timings) timings[name] = performance.now() - started;
+  }).catch((err) => {
     logger.warn('businessInsights.section_failed', { section: name, businessId, error: err.message });
     throw err;
   });
@@ -173,7 +177,10 @@ function timed(name, businessId, run) {
 
 /** The cached part of the payload: every section for this business, period and money view. */
 async function computePayload(businessId, period, hasFinance, { freshPotential = false } = {}) {
+  const timings = {};
+  const tzStarted = performance.now();
   const timezone = await withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId);
+  timings.timezone = performance.now() - tzStarted;
   const w = windowFor(period, timezone);
   const jobs = {
     views: () => viewsSection(businessId, w),
@@ -187,7 +194,7 @@ async function computePayload(businessId, period, hasFinance, { freshPotential =
     action_queue: () => actionQueueSection(businessId),
   };
   const names = Object.keys(jobs);
-  const settled = await Promise.allSettled(names.map((name) => timed(name, businessId, jobs[name])));
+  const settled = await Promise.allSettled(names.map((name) => timed(name, businessId, jobs[name], timings)));
   const out = {};
   const failed = [];
   names.forEach((name, i) => {
@@ -202,6 +209,7 @@ async function computePayload(businessId, period, hasFinance, { freshPotential =
     generated_at: new Date().toISOString(),
     window: w,
     failed,
+    timings,
     views,
     followers: out.audience ? out.audience.followers : null,
     reviews: out.audience ? out.audience.reviews : null,
@@ -253,9 +261,11 @@ async function accessOf(businessId, userId) {
 /** GET /:businessId/insights (v2). */
 async function respond(req, res) {
   const started = performance.now();
+  const marks = {};
   // One spelling of the id everywhere (the cache key, every read): metadata->>business_user_id compares text.
   const businessId = String(req.params.businessId).toLowerCase();
   const access = await accessOf(businessId, req.user.id);
+  marks.access = performance.now() - started;
   if (!access) return res.status(503).json({ error: "We couldn't check your access right now. Please try again.", code: 'AUTHORIZATION_UNAVAILABLE' });
   if (!access.insights) return res.status(403).json({ error: 'You do not have permission to view insights' });
   const period = Object.prototype.hasOwnProperty.call(PERIODS, req.query.period) ? req.query.period : '30d';
@@ -273,8 +283,11 @@ async function respond(req, res) {
   const w = value.window;
   res.set('Cache-Control', 'private, no-store');
   res.set('X-Insights-Cache', cached ? 'hit' : 'miss');
-  // This handler's own time (access check, cache or sections), apart from sign-in and the rest of the request.
-  res.set('Server-Timing', `insights;dur=${(performance.now() - started).toFixed(1)}`);
+  // This handler's own time (access check, cache or sections), apart from sign-in and the rest of the request; on a
+  // computed answer, each section's too.
+  const parts = [`insights;dur=${(performance.now() - started).toFixed(1)}`, `access;dur=${marks.access.toFixed(1)}`];
+  if (!cached) for (const [name, ms] of Object.entries(value.timings || {})) parts.push(`${name};dur=${ms.toFixed(1)}`);
+  res.set('Server-Timing', parts.join(', '));
   return res.json({
     period,
     days: w.days,
