@@ -45,10 +45,21 @@
 .stop span { flex: none; font-size: 0.71875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .fine { margin: 1.25rem 0 0; text-align: center; font-size: 0.65625rem; line-height: 1.5; color: var(--muted); }
 .goal { margin: 0.5rem 0 0; text-align: center; font: italic 0.9375rem/1.4 var(--serif); color: #f4ecdd; }
+.actions {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.625rem; margin-top: 1.25rem;
+}
 .start {
-  display: flex; align-items: center; justify-content: center; width: fit-content; max-width: 100%; min-height: 2.75rem; margin: 1.25rem auto 0;
+  display: flex; align-items: center; justify-content: center; width: fit-content; max-width: 100%; min-height: 2.75rem;
   padding: 0.6875rem 1.375rem; border-radius: 999px; background: var(--cream); color: #2a1a10; text-decoration: none;
   font: 600 0.84375rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 .start:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.storyBtn {
+  display: flex; align-items: center; justify-content: center; width: fit-content; max-width: 100%; min-height: 2.75rem;
+  padding: 0.6875rem 1.25rem; border-radius: 999px; border: 1px solid rgba(220, 185, 108, 0.45);
+  background: rgba(220, 185, 108, 0.12); color: var(--gold); cursor: pointer;
+  font: 600 0.84375rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+.storyBtn:hover { background: rgba(220, 185, 108, 0.22); }
+.storyBtn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .trouble { margin: 4rem auto 0; max-width: 26rem; text-align: center; color: var(--muted); }
