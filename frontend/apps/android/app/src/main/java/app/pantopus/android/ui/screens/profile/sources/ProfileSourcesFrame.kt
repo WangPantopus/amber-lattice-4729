@@ -3,6 +3,9 @@
 
 package app.pantopus.android.ui.screens.profile.sources
 
+import android.app.Activity
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,15 +20,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,14 +42,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -51,12 +68,15 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import app.pantopus.android.ui.components.CutoutBand
+import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.screens.moments.components.momentsRing
 import app.pantopus.android.ui.screens.profile.ProfileAvatar
-import app.pantopus.android.ui.screens.profile.ProfileIconButton
 import app.pantopus.android.ui.screens.profile.profileLargeText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -71,10 +91,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /*
- * The profile with sources, drawn from the server's blocks (boards 1–4, 12, 13). The page's chrome (the header card,
- * the tab bar, the bars) is the app's; everything in it is the server's, in its order (contract §0). The actions under
- * the name, the sheets and the owner's extras are today's (`PublicProfileScreen`), passed in as slots, so Connect,
+ * The profile with sources, drawn from the server's blocks (boards 1–4, 12, 13). The page's chrome (the hero, the tab
+ * bar, the bars) is the app's; everything in it is the server's, in its order (contract §0). The actions under the
+ * name, the sheets and the owner's extras are today's (`PublicProfileScreen`), passed in as slots, so Connect,
  * Message, the Connect sheet, Edit profile, Preview as, tips, the account list and Log out work exactly as they do.
+ *
+ * On a phone the header is a full-bleed hero (phone profile spec, option C): no card around it, the sky edge to edge
+ * and up under the status bar and the bar's round glass controls, the bar turning solid once the sky has gone under it,
+ * and the tab bar flush under the hero. The first tab's lead blocks (Says, Known for…) sit below the tab bar.
  */
 
 /** The card the boards draw every block on (`.card`). */
@@ -89,7 +113,26 @@ internal fun Modifier.sourcesCard(shape: Shape = RoundedCornerShape(20.dp)): Mod
 private val PAGE_SIDE = 16.dp
 private val PAGE_GAP = 12.dp
 
-/** Block kinds that lead the first tab, above the tab bar (DECISIONS 11-23, boards 1, 2, 4). */
+/** The bar laid over the page: 48 dp controls and a little air (its height until it is measured). */
+private val BAR_HEIGHT = 52.dp
+
+/** The sky seen under the bar (spec §2: about 76); the bar turns solid once all but the last 24 of it has gone under. */
+private val SKY_BELOW_BAR = 76.dp
+private val SKY_LEFT_WHEN_SOLID = 24.dp
+
+/** The sky in a preview, whose banner sits above the page (the web's phone band). */
+private val PREVIEW_SKY = 120.dp
+
+/** The mark around the portrait: 140, 120 at the largest text sizes; the portrait is 88 of its 140. */
+private val MARK = 140.dp
+private val MARK_LARGE_TEXT = 120.dp
+private const val PORTRAIT_RATIO = 88f / 140f
+
+/** The bar's round glass controls over the sky (as the business page's floating controls). */
+private val GLASS = 34.dp
+private const val GLASS_ALPHA = 0.32f
+
+/** Block kinds that lead the first tab, right under the tab bar (DECISIONS 11-23, boards 1, 2, 4). */
 private fun ProfileBlock.leads(): Boolean =
     when (this) {
         // KnownForHidden stands where Known for would be (the owner's row when every line is hidden).
@@ -102,23 +145,26 @@ private fun ProfileBlock.leads(): Boolean =
         else -> false
     }
 
-/** The header card's lines: the first tab's untitled `lines` block that comes first (`key_lines`). */
+/** The hero's lines: the first tab's untitled `lines` block that comes first (`key_lines`). */
 private fun ProfilePageTab.keyLines(): ProfileBlock.Lines? =
     (blocks.firstOrNull { !it.waitsForOwner() } as? ProfileBlock.Lines)?.takeIf {
         it.title == null || it.id == "key_lines"
     }
 
-/** What waits for the owner (notices, "Lines for you", cards left): drawn right under the header card, before the key lines. */
+/** What waits for the owner (notices, "Lines for you", cards left): drawn first on the first tab, under the tab bar. */
 private fun ProfileBlock.waitsForOwner(): Boolean =
     this is ProfileBlock.Notice || this is ProfileBlock.LinesForYou || this is ProfileBlock.Cards
 
 /** What the page around the blocks needs from today's screen. */
 internal class SourcesFrameSlots(
-    /** The bar over the page on the first tab (today's visitor bar with Share, the owner's ✕ + Share, a preview's banner). */
+    /** Above the page, when it has no [bar]: a preview's banner. */
     val topBar: @Composable () -> Unit,
     /** Under the name: today's actions for this relationship, the owner's Edit profile + Preview as, or a preview's note. */
     val headerActions: @Composable () -> Unit,
-    /** Under the header card: what only the owner sees (their tips), as the web's `afterHeader`; nothing for anyone else. */
+    /**
+     * What only the owner sees (their tips), as the web's `afterHeader`: on the first tab, after its lead blocks (Says,
+     * Known for…); nothing for anyone else.
+     */
     val afterHeader: @Composable () -> Unit = {},
     /** The pinned posts row (today's), where the `pinned_posts` block stands. */
     val pinnedPosts: @Composable () -> Unit,
@@ -137,6 +183,30 @@ internal class SourcesFrameSlots(
     /** Share this page; null leaves it out. (The top bar carries it; Work and Record keep that bar.) */
     val onShare: (() -> Unit)?,
     val onBack: () -> Unit,
+    /**
+     * The bar laid over the page on every tab (spec §9): your own page's ☰ (or ✕, Back) and a visitor's Back, then
+     * Shake hands, Share and ⋯. Null in a preview, whose banner ([topBar]) sits above the page instead.
+     */
+    val bar: SourcesBar? = null,
+)
+
+/** What the bar over the page carries (spec §5, §9), each control left out when null. */
+internal class SourcesBar(
+    /** ☰, the side menu (your own page on the bar's Profile tab); null puts Back, or ✕ with [closes], there. */
+    val onMenu: (() -> Unit)?,
+    val onBack: () -> Unit,
+    /** ✕ rather than Back: your own page opened as a cover. */
+    val closes: Boolean = false,
+    val backTag: String,
+    /** Shake hands, while the page's actions offer it, and what TalkBack calls it. */
+    val onShakeHands: (() -> Unit)? = null,
+    val shakeHandsLabel: String = "Shake hands",
+    val onShare: (() -> Unit)? = null,
+    val shareLabel: String = "Share",
+    val shareTag: String = "profileSources.share",
+    /** ⋯: follow, block, report and the rest. */
+    val onMore: (() -> Unit)? = null,
+    val tag: String? = null,
 )
 
 /**
@@ -153,14 +223,26 @@ internal fun ProfileSourcesFrame(
     month: RecordMonth? = null,
     /** The bar's Profile tab tapped again (your own page): back to the top of the page; the open tab stays, as on iPhone. */
     scrollToTop: Flow<Unit>? = null,
+    /** Something is open over the page (a piece, an editor): the status bar is the app's own again. */
+    covered: Boolean = false,
 ) {
     val ownerWork = slots.workEnd != null || slots.workStart != null
     val tabs = remember(page.tabs, ownerWork) { tabsWithOwnerWork(page, ownerWork) }
     val tab = tabs.firstOrNull { it.key == selectedTab } ?: tabs.firstOrNull()
     val first = tab == null || tab == tabs.firstOrNull()
     val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val bar = slots.bar
+    val place = page.header.place
+    // The bar lies over the page: the sky runs on under it, and the tabs pin under it. Its height once laid out.
+    var barHeightPx by remember { mutableIntStateOf(with(density) { BAR_HEIGHT.roundToPx() }) }
+    val overBar = if (bar != null) barHeightPx else 0
+    val barHeight = with(density) { overBar.toDp() }
     // Where the tab bar sits in the page: once it scrolls under the top bar, a copy stays there (as on iPhone).
     var tabBarY by remember { mutableIntStateOf(-1) }
+    // The bottoms of the name and of the bar on screen: the small picture and name show in the bar once the name is under it.
+    var nameBottom by remember { mutableFloatStateOf(Float.MAX_VALUE) }
+    var barBottom by remember { mutableFloatStateOf(0f) }
     // A tab picked here (the tab bar, "On record") brings the tab bar to the top, as the web and iPhone do.
     var picked by remember { mutableStateOf(false) }
     val select: (String) -> Unit = { key ->
@@ -170,12 +252,22 @@ internal fun ProfileSourcesFrame(
     LaunchedEffect(tab?.key) {
         if (picked || !first) {
             val y = snapshotFlow { tabBarY }.first { it >= 0 }
-            scroll.scrollTo(minOf(y, scroll.maxValue))
+            val under = if (bar != null) barHeightPx else 0
+            scroll.scrollTo(minOf((y - under).coerceAtLeast(0), scroll.maxValue))
         }
         picked = false
     }
     LaunchedEffect(scrollToTop) {
         scrollToTop?.collect { scroll.animateScrollTo(0) }
+    }
+    val solidAfterPx = with(density) { (SKY_BELOW_BAR - SKY_LEFT_WHEN_SOLID).toPx() }
+    // The sky is under the bar until it has scrolled away beneath it (as on iPhone); with no sky the bar is always solid.
+    val onSky by remember(place != null, solidAfterPx) { derivedStateOf { place != null && scroll.value < solidAfterPx } }
+    val scrolled by remember { derivedStateOf { scroll.value > 0 } }
+    val headerGone by remember { derivedStateOf { nameBottom < barBottom } }
+    val tabBarPassed by remember(overBar) { derivedStateOf { tabBarY >= 0 && scroll.value > tabBarY - overBar } }
+    if (bar != null && place != null) {
+        SkyUnderStatusBar(color = skyOf(place).top.takeIf { onSky && !covered })
     }
     Column(
         modifier =
@@ -184,8 +276,8 @@ internal fun ProfileSourcesFrame(
                 .background(PantopusColors.appBg)
                 .testTag("profileSources"),
     ) {
-        // The same bar on every tab: the side menu on your own Profile tab, Back on a page opened from elsewhere.
-        slots.topBar()
+        // A preview's banner sits above the page; the bar on your own page and on someone else's lies over it.
+        if (bar == null) slots.topBar()
         Box(Modifier.fillMaxSize()) {
             Column(
                 modifier =
@@ -200,14 +292,35 @@ internal fun ProfileSourcesFrame(
                     onSelectTab = select,
                     slots = slots,
                     actions = actions,
+                    barHeight = barHeight,
+                    onNamePlaced = { nameBottom = it },
                     onTabBarPlaced = { tabBarY = it },
                 )
                 TabBody(page = page, tab = tab, first = first, tabs = tabs, slots = slots, actions = actions, month = month)
                 Spacer(Modifier.height(40.dp))
             }
-            val tabBarPassed = tabBarY >= 0 && scroll.value > tabBarY
             if (tabs.size > 1 && tabBarPassed) {
-                SourcesTabBar(tabs = tabs, selected = tab?.key, onSelect = select, modifier = Modifier.align(Alignment.TopCenter))
+                SourcesTabBar(
+                    tabs = tabs,
+                    selected = tab?.key,
+                    onSelect = select,
+                    modifier = Modifier.align(Alignment.TopCenter).offset(y = barHeight),
+                )
+            }
+            if (bar != null) {
+                SourcesTopBar(
+                    bar = bar,
+                    header = page.header,
+                    onSky = onSky,
+                    // The pinned tabs draw their own line under the bar.
+                    hairline = !onSky && scrolled && !(tabs.size > 1 && tabBarPassed),
+                    showTitle = headerGone,
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .onSizeChanged { barHeightPx = it.height }
+                            .onGloballyPositioned { barBottom = it.boundsInRoot().bottom },
+                )
             }
         }
     }
@@ -224,20 +337,20 @@ private fun tabsWithOwnerWork(
     return listOf(page.tabs.first(), ProfilePageTab(WORK_TAB, "Work", emptyList())) + page.tabs.drop(1)
 }
 
-/** The first tab's lead blocks, split off once: the header card's key lines, the notices, the blocks over the tab bar, the rest. */
+/** The first tab's lead blocks, split off once: the hero's key lines, the notices, the lead blocks, the rest. */
 private class FirstTabParts(
     tab: ProfilePageTab?,
 ) {
     val keyLines = tab?.keyLines()
 
-    // Notices (things waiting for the owner that this app can't show yet) stand right under the header card.
+    // Notices (things waiting for the owner that this app can't show yet) come first on the first tab.
     val notices = tab?.blocks.orEmpty().filter { it.waitsForOwner() }
     private val rest = tab?.blocks.orEmpty().filterNot { it.waitsForOwner() }.let { if (keyLines != null) it.drop(1) else it }
     val leading = rest.takeWhile { it.leads() }
     val after = rest.drop(leading.size)
 }
 
-/** What stays over every tab: the header card, the owner's tips, the notices and lead blocks, then the tab bar. */
+/** What stays over every tab: the hero, then the tab bar flush under it (spec §8). */
 @Composable
 private fun PageTop(
     page: ProfilePage,
@@ -246,27 +359,23 @@ private fun PageTop(
     onSelectTab: (String) -> Unit,
     slots: SourcesFrameSlots,
     actions: SourcesBlockActions,
+    /** The bar laid over the page (0 with a preview's banner above it instead). */
+    barHeight: Dp,
+    onNamePlaced: (Float) -> Unit,
     onTabBarPlaced: (Int) -> Unit,
 ) {
     val parts = remember(tabs.firstOrNull()) { FirstTabParts(tabs.firstOrNull()) }
     val record = tabs.firstOrNull { it.key == "record" }
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(start = PAGE_SIDE, end = PAGE_SIDE, top = PAGE_GAP),
-        verticalArrangement = Arrangement.spacedBy(PAGE_GAP),
-    ) {
-        HeaderCard(
-            page = page,
-            keyLines = parts.keyLines,
-            onOpenRecord = record?.let { { onSelectTab(it.key) } },
-            headerActions = slots.headerActions,
-            actions = actions,
-        )
-        slots.afterHeader()
-        SourcesBlocks(blocks = parts.notices, page = page, actions = actions, slots = slots)
-        SourcesBlocks(blocks = parts.leading, page = page, actions = actions, slots = slots)
-    }
+    Hero(
+        page = page,
+        keyLines = parts.keyLines,
+        onOpenRecord = record?.let { { onSelectTab(it.key) } },
+        headerActions = slots.headerActions,
+        actions = actions,
+        barHeight = barHeight,
+        onNamePlaced = onNamePlaced,
+    )
     if (tabs.size > 1) {
-        Spacer(Modifier.height(16.dp))
         SourcesTabBar(
             tabs = tabs,
             selected = tab?.key,
@@ -276,7 +385,10 @@ private fun PageTop(
     }
 }
 
-/** The picked tab's blocks (the first tab's after its lead blocks), the page's footer, then the owner's account list. */
+/**
+ * The picked tab's blocks, the page's footer, then the owner's account list. The first tab opens with what waits for
+ * the owner, its lead blocks (Says, Known for…) and the owner's tips, then the rest of its blocks (spec §8).
+ */
 @Composable
 private fun TabBody(
     page: ProfilePage,
@@ -293,6 +405,9 @@ private fun TabBody(
         verticalArrangement = Arrangement.spacedBy(PAGE_GAP),
     ) {
         if (first) {
+            SourcesBlocks(blocks = parts.notices, page = page, actions = actions, slots = slots)
+            SourcesBlocks(blocks = parts.leading, page = page, actions = actions, slots = slots)
+            slots.afterHeader()
             SourcesBlocks(blocks = parts.after, page = page, actions = actions, slots = slots)
         } else if (tab != null) {
             if (tab.key == WORK_TAB) slots.workStart?.invoke()
@@ -341,33 +456,52 @@ private fun SourcesBlocks(
     }
 }
 
-/** The header card (board 1): the sky band, the mark around the portrait, the name, the actions, the record and the key lines. */
+/**
+ * The hero (board 1, phone profile spec §1–7): one full-width surface from the top of the page to the tab bar. The sky
+ * edge to edge (up under the bar), the mark around the portrait half over it, the name, the headline, the city and its
+ * clock with how this viewer sees the page, the actions, the record strip and the key lines. With no place, no sky:
+ * the mark starts just under the bar.
+ */
 @Composable
-private fun HeaderCard(
+private fun Hero(
     page: ProfilePage,
     keyLines: ProfileBlock.Lines?,
     onOpenRecord: (() -> Unit)?,
     headerActions: @Composable () -> Unit,
     actions: SourcesBlockActions,
+    barHeight: Dp,
+    /** The name's bottom on screen, as the page scrolls. */
+    onNamePlaced: (Float) -> Unit,
 ) {
     val header = page.header
-    // At the largest text sizes the city and "Seen as" chips leave the band for a row under the name (PRF: nothing cut off).
     val large = profileLargeText()
+    val markSize = if (large) MARK_LARGE_TEXT else MARK
+    // The year the record starts: the rings' first year, or as many years back as the summary counts.
+    val since = header.rings.from.takeIf { it > 0 } ?: (header.rings.now.year - page.summary.years + 1)
     Column(
-        modifier = Modifier.sourcesCard(),
+        modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val place = header.place
         val mark: @Composable () -> Unit = {
             ProfileRingMark(
                 rings = header.rings,
-                contentDescription = "${header.firstName}'s rings: ${yearsOnRecord(header.rings.years.size)}",
+                contentDescription = "${header.name}'s photo, in rings: on record since $since",
+                size = markSize,
+                portraitRatio = PORTRAIT_RATIO,
+                // The mark opens the record, as the strip does; the portrait keeps its own tap (Moments).
+                modifier =
+                    if (onOpenRecord != null) {
+                        Modifier.clip(CircleShape).clickable(onClickLabel = "Open the record", role = Role.Button, onClick = onOpenRecord)
+                    } else {
+                        Modifier
+                    },
             ) {
                 ProfileAvatar(
                     name = header.name,
                     photoUrl = header.portraitUrl,
                     seed = header.userId,
-                    size = 80.dp,
+                    size = markSize * PORTRAIT_RATIO,
                     // The portrait sits inside the whole mark: the Moments ring only, no outer mark ring.
                     modifier =
                         Modifier.momentsRing(
@@ -380,17 +514,14 @@ private fun HeaderCard(
             }
         }
         if (place != null) {
-            // The mark sits half over the band (board 1: a 132 band, a 176 mark 88 into it).
-            Box(Modifier.fillMaxWidth().height(132.dp + 88.dp)) {
-                Box(Modifier.align(Alignment.TopCenter)) { SkyBand(place = place, seenAs = header.seenAs, chips = !large) }
+            // The sky runs under the bar (about 76 of it below the bar); the mark sits half over it.
+            val skyHeight = if (barHeight > 0.dp) barHeight + SKY_BELOW_BAR else PREVIEW_SKY
+            Box(Modifier.fillMaxWidth().height(skyHeight + markSize / 2)) {
+                SkyBand(place = place, height = skyHeight, modifier = Modifier.align(Alignment.TopCenter), underBar = barHeight)
                 Box(Modifier.align(Alignment.BottomCenter)) { mark() }
             }
         } else {
-            header.seenAs?.takeIf { !large }?.let { seen ->
-                Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp), horizontalArrangement = Arrangement.End) {
-                    SeenAsChip(seen, onSky = false)
-                }
-            }
+            Spacer(Modifier.height(barHeight + if (barHeight > 0.dp) 8.dp else 16.dp))
             mark()
         }
         Column(
@@ -405,21 +536,17 @@ private fun HeaderCard(
                 text = header.name,
                 style = SourcesType.name,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() }.testTag("profileSources.name"),
+                modifier =
+                    Modifier
+                        .semantics { heading() }
+                        .testTag("profileSources.name")
+                        .onGloballyPositioned { onNamePlaced(it.boundsInRoot().bottom) },
             )
             header.headline?.let {
                 Text(text = it, style = SourcesType.secondary.copy(fontSize = 15.sp, lineHeight = 21.sp), textAlign = TextAlign.Center)
             }
-            if (large && (place != null || header.seenAs != null)) {
-                FlowRow(
-                    modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    place?.let { PlaceChip(it) }
-                    header.seenAs?.let { SeenAsChip(it, onSky = false) }
-                }
-            }
+            // The owner's own page says nothing about how it is seen; a preview says its audience's phrase.
+            PlaceLine(place = place, seenAs = header.seenAs?.takeIf { !page.isOwner })
             if (page.isOwner) {
                 header.accountName?.takeIf { it != header.name }?.let { account ->
                     Text(
@@ -433,34 +560,27 @@ private fun HeaderCard(
         }
         Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) { headerActions() }
         if (page.summary.totalMonths > 0) {
-            RecordWell(
+            RecordStrip(
                 summary = page.summary,
+                since = since,
                 onOpenRecord = onOpenRecord,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
             )
         }
         if (keyLines != null) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 keyLines.lines.forEach { line -> InkLineRow(line = line, onOpen = line.link?.let { { actions.onOpenLink(it) } }) }
             }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
     }
 }
 
-/**
- * The sky over the person's city right now (board 1): its colours by the time of day, a line of trees, the city and
- * its running clock on the left, how the viewer sees the page on the right. Only when the city reaches this viewer.
- */
-@Composable
-private fun SkyBand(
-    place: ProfilePlace,
-    seenAs: String?,
-    chips: Boolean,
-) {
+/** The sky's colours for the city's time of day. */
+private fun skyOf(place: ProfilePlace): SkyPalette.Sky {
     val phase =
         when (place.sky) {
             "dawn" -> SkyPalette.Phase.DAWN
@@ -468,95 +588,126 @@ private fun SkyBand(
             "night" -> SkyPalette.Phase.NIGHT
             else -> SkyPalette.Phase.DAY
         }
-    val sky = SkyPalette.sky(phase, SkyPalette.Weather.CLEAR)
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .height(132.dp)
-                .semantics(mergeDescendants = true) { }
-                .testTag("profileSources.sky"),
+    return SkyPalette.sky(phase, SkyPalette.Weather.CLEAR)
+}
+
+/**
+ * The sky over the person's city right now (board 1): its colours by the time of day, stars at night, and two soft
+ * hills with a mist along the horizon. Nothing is drawn on it. Only when the city reaches this viewer.
+ */
+@Composable
+private fun SkyBand(
+    place: ProfilePlace,
+    height: Dp,
+    modifier: Modifier = Modifier,
+    /** The top of the sky the bar lies over: the stars keep clear of its controls. */
+    underBar: Dp = 0.dp,
+) {
+    val sky = skyOf(place)
+    val night = place.sky == "night"
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .testTag("profileSources.sky")
+            .clearAndSetSemantics { },
     ) {
-        Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
-            drawRect(Brush.verticalGradient(listOf(sky.top, sky.mid, sky.bottom)))
-            if (phase == SkyPalette.Phase.NIGHT) {
-                listOf(0.08f to 0.2f, 0.22f to 0.12f, 0.37f to 0.3f, 0.61f to 0.16f, 0.78f to 0.26f, 0.9f to 0.1f).forEach { (x, y) ->
-                    drawCircle(
-                        PantopusColors.appTextInverse.copy(alpha = 0.8f),
-                        radius = 1.2.dp.toPx(),
-                        center = Offset(size.width * x, size.height * y),
-                    )
-                }
-            }
-            // A line of firs along the bottom, darker than the horizon.
-            val ground = Color(red = sky.bottom.red * 0.35f, green = sky.bottom.green * 0.42f, blue = sky.bottom.blue * 0.4f)
-            val trees = Path()
-            val base = size.height
-            var x = -6.dp.toPx()
-            var n = 0
-            while (x < size.width + 12.dp.toPx()) {
-                val h = (14 + (n * 37 % 11)).dp.toPx()
-                val w = (8 + (n * 23 % 5)).dp.toPx()
-                trees.moveTo(x, base)
-                trees.lineTo(x + w / 2, base - h)
-                trees.lineTo(x + w, base)
-                trees.close()
-                x += w * 0.8f
-                n++
-            }
-            drawPath(trees, ground)
-        }
-        if (chips) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Box(Modifier.weight(1f, fill = false)) { PlaceChip(place) }
-                seenAs?.let {
-                    Spacer(Modifier.size(8.dp))
-                    SeenAsChip(it, onSky = true)
-                }
+        drawRect(Brush.verticalGradient(listOf(sky.top, sky.mid, sky.bottom)))
+        if (night) {
+            val top = underBar.toPx()
+            listOf(0.08f to 0.2f, 0.22f to 0.12f, 0.37f to 0.3f, 0.61f to 0.16f, 0.78f to 0.26f, 0.9f to 0.1f).forEach { (x, y) ->
+                drawCircle(
+                    PantopusColors.appTextInverse.copy(alpha = 0.8f),
+                    radius = 1.2.dp.toPx(),
+                    center = Offset(size.width * x, top + (size.height - top) * y),
+                )
             }
         }
+        // Two soft hills along the bottom (the sketch's 340-wide horizon), the horizon's colour darkened, then a mist.
+        val w = size.width / 340f
+        val b = size.height
+        val u = 1.dp.toPx()
+
+        fun shade(k: Float) = Color(red = sky.bottom.red * k, green = sky.bottom.green * (k + 0.05f), blue = sky.bottom.blue * (k + 0.04f))
+
+        val back =
+            Path().apply {
+                moveTo(0f, b)
+                lineTo(0f, b - 26 * u)
+                quadraticTo(58 * w, b - 42 * u, 118 * w, b - 24 * u)
+                quadraticTo(178 * w, b - 6 * u, 248 * w, b - 29 * u)
+                quadraticTo(318 * w, b - 52 * u, 340 * w, b - 20 * u)
+                lineTo(340 * w, b)
+                close()
+            }
+        drawPath(back, shade(0.4f), alpha = 0.4f)
+        val front =
+            Path().apply {
+                moveTo(0f, b)
+                lineTo(0f, b - 15 * u)
+                quadraticTo(82 * w, b - 27 * u, 166 * w, b - 15 * u)
+                quadraticTo(250 * w, b - 3 * u, 340 * w, b - 17 * u)
+                lineTo(340 * w, b)
+                close()
+            }
+        drawPath(front, shade(0.28f), alpha = 0.6f)
+        drawRect(
+            PantopusColors.appTextInverse.copy(alpha = 0.15f),
+            topLeft = Offset(0f, b - 10 * u),
+            size = Size(size.width, 10 * u),
+        )
     }
 }
 
-/** "Camas, WA · 7:12 PM": the city and its clock, light on dark. */
+/**
+ * Under the headline, one centred line that wraps at large text: "Camas, WA · 7:32 AM" (the clock keeps running from
+ * the city's time zone), and for anyone but the owner how they see the page, a small sunken pill after a "·".
+ */
 @Composable
-private fun PlaceChip(place: ProfilePlace) {
-    val clock = rememberCityClock(place)
-    val label = listOfNotNull(place.label, clock).joinToString(" · ")
-    Box(
-        modifier =
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(PantopusColors.appText)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-                .testTag("profileSources.place"),
+private fun PlaceLine(
+    place: ProfilePlace?,
+    seenAs: String?,
+) {
+    if (place == null && seenAs == null) return
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(text = label, style = SourcesType.caption.copy(fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextInverse))
+        place?.let {
+            val clock = rememberCityClock(it)
+            Text(
+                text = listOfNotNull(it.label, clock).joinToString(" · "),
+                style = SourcesType.secondary.copy(fontWeight = FontWeight.Medium),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.CenterVertically).testTag("profileSources.place"),
+            )
+        }
+        if (place != null && seenAs != null) {
+            Text(text = "·", style = SourcesType.secondary, modifier = Modifier.align(Alignment.CenterVertically).clearAndSetSemantics { })
+        }
+        seenAs?.let { SeenAsPill(it, Modifier.align(Alignment.CenterVertically)) }
     }
 }
 
-/** "Seen as a connection": how this page was drawn for the viewer. */
+/** "Seen as a connection": how this page was drawn for the viewer, a small sunken pill with the eye. */
 @Composable
-private fun SeenAsChip(
+private fun SeenAsPill(
     text: String,
-    onSky: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     Row(
         modifier =
-            Modifier
+            modifier
                 .clip(RoundedCornerShape(50))
-                .background(if (onSky) PantopusColors.appSurface else PantopusColors.appSurfaceSunken)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .background(PantopusColors.appSurfaceSunken)
+                .padding(horizontal = 8.dp, vertical = 3.dp)
                 .testTag("profileSources.seenAs"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        PantopusIconImage(icon = PantopusIcon.Eye, contentDescription = null, size = 13.dp, tint = PantopusColors.appText)
-        Text(text = text, style = SourcesType.caption.copy(fontWeight = FontWeight.SemiBold, color = PantopusColors.appText))
+        PantopusIconImage(icon = PantopusIcon.Eye, contentDescription = null, size = 12.dp, tint = PantopusColors.appTextSecondary)
+        Text(text = text, style = SourcesType.caption.copy(fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary))
     }
 }
 
@@ -577,18 +728,25 @@ private fun rememberCityClock(place: ProfilePlace): String? {
 
 private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
-/** "12 years on record · Open the record", the meter, and the three inks in words (board 1). */
+/**
+ * The record strip (spec §6): "On record since 2023" with Record › when there is a Record tab, the ink meter, and the
+ * inks' months on one line. The whole strip is one button that opens the Record tab.
+ */
 @Composable
-private fun RecordWell(
+private fun RecordStrip(
     summary: ProfileSummary,
+    since: Int,
     onOpenRecord: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val spoken =
+        (listOf("On record since $since") + summary.inkMonths().map { (ink, months) -> "${ink.word}, ${monthsInWords(months)}" })
+            .joinToString(". ")
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(PantopusColors.appSurfaceSunken)
                 .then(
                     if (onOpenRecord != null) {
@@ -596,16 +754,37 @@ private fun RecordWell(
                     } else {
                         Modifier
                     },
-                ).padding(horizontal = 14.dp, vertical = 12.dp)
+                ).semantics(mergeDescendants = true) { contentDescription = spoken }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("profileSources.recordWell"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(yearsOnRecord(summary.years), style = SourcesType.title, modifier = Modifier.weight(1f))
-            if (onOpenRecord != null) Text("Open the record", style = SourcesType.link)
+        // Said once, in [spoken].
+        Column(Modifier.clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "On record since $since",
+                        style = SourcesType.secondary.copy(fontWeight = FontWeight.SemiBold, color = PantopusColors.appText),
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    PantopusIconImage(icon = PantopusIcon.Info, contentDescription = null, size = 13.dp, tint = PantopusColors.appTextMuted)
+                }
+                if (onOpenRecord != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Record", style = SourcesType.link.copy(fontSize = 12.sp, lineHeight = 16.sp))
+                        PantopusIconImage(
+                            icon = PantopusIcon.ChevronRight,
+                            contentDescription = null,
+                            size = 13.dp,
+                            tint = PantopusColors.primary600,
+                        )
+                    }
+                }
+            }
+            InkMeter(summary, seenWidth = 4.dp)
+            InkCounts(summary, stacked = profileLargeText())
         }
-        InkMeter(summary)
-        InkCounts(summary)
     }
 }
 
@@ -671,43 +850,155 @@ private fun FooterLine(text: String) {
     )
 }
 
-/** The visitor's bar on the first tab (board 1): Back; Share and ⋯ on the right. */
+/**
+ * The bar laid over the page (spec §9): ☰ or Back/✕ on the left; Shake hands, Share and ⋯ on the right. While the sky is
+ * under it, it is clear and its controls are round glass buttons; once the sky has gone under it, it turns solid (the
+ * hero's surface, a hairline once the page moves) with plain controls, and the small portrait and name show once the
+ * hero has scrolled away.
+ */
 @Composable
-internal fun SourcesVisitorBar(
-    firstName: String,
-    onBack: () -> Unit,
-    onShare: (() -> Unit)?,
-    onMore: (() -> Unit)?,
+private fun SourcesTopBar(
+    bar: SourcesBar,
+    header: ProfilePageHeader,
+    onSky: Boolean,
+    hairline: Boolean,
+    showTitle: Boolean,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val glass by animateFloatAsState(if (onSky) 1f else 0f, tween(150), label = "profileBarGlass")
+    val titleAlpha by animateFloatAsState(if (showTitle) 1f else 0f, tween(150), label = "profileBarTitle")
+    val line by animateFloatAsState(if (hairline) 1f else 0f, tween(150), label = "profileBarLine")
+    val tint = lerp(PantopusColors.appText, PantopusColors.appTextInverse, glass)
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .background(PantopusColors.appSurface.copy(alpha = 1f - glass))
+                .then(bar.tag?.let { Modifier.testTag(it) } ?: Modifier),
     ) {
-        ProfileIconButton(
-            icon = PantopusIcon.ChevronLeft,
-            label = "Back",
-            onClick = onBack,
-            iconSize = 26.dp,
-            testTag = "publicProfileBack",
-        )
-        Spacer(Modifier.weight(1f))
-        if (onShare != null) {
-            ProfileIconButton(
-                icon = PantopusIcon.Share,
-                label = "Share $firstName's page",
-                onClick = onShare,
-                iconSize = 20.dp,
-                testTag = "profileSources.share",
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = BAR_HEIGHT).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (bar.onMenu != null) {
+                NavigationMenuButton(onClick = bar.onMenu, testTag = "profile.menu", modifier = Modifier.glassBehind(glass), tint = tint)
+            } else {
+                SourcesBarButton(
+                    icon = if (bar.closes) PantopusIcon.X else PantopusIcon.ChevronLeft,
+                    label = if (bar.closes) "Close" else "Back",
+                    glass = glass,
+                    tint = tint,
+                    onClick = bar.onBack,
+                    testTag = bar.backTag,
+                    iconSize = 22.dp,
+                )
+            }
+            // Decorative: the page's heading says the name.
+            Row(
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp).alpha(titleAlpha).clearAndSetSemantics { },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                if (titleAlpha > 0f) {
+                    ProfileAvatar(name = header.name, photoUrl = header.portraitUrl, seed = header.userId, size = 26.dp)
+                    Text(
+                        text = header.name,
+                        style = SourcesType.title.copy(fontSize = 16.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+            }
+            bar.onShakeHands?.let {
+                SourcesBarButton(
+                    icon = PantopusIcon.QrCode,
+                    label = bar.shakeHandsLabel,
+                    glass = glass,
+                    tint = tint,
+                    onClick = it,
+                    testTag = "profileShakeHands",
+                )
+            }
+            bar.onShare?.let {
+                SourcesBarButton(
+                    icon = PantopusIcon.Share,
+                    label = bar.shareLabel,
+                    glass = glass,
+                    tint = tint,
+                    onClick = it,
+                    testTag = bar.shareTag,
+                )
+            }
+            bar.onMore?.let {
+                SourcesBarButton(
+                    icon = PantopusIcon.MoreHorizontal,
+                    label = "More: share, follow, block or report",
+                    glass = glass,
+                    tint = tint,
+                    onClick = it,
+                    testTag = "publicProfileMore",
+                )
+            }
         }
-        if (onMore != null) {
-            ProfileIconButton(
-                icon = PantopusIcon.MoreHorizontal,
-                label = "More: share, follow, block or report",
-                onClick = onMore,
-                iconSize = 24.dp,
-                testTag = "publicProfileMore",
-            )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder.copy(alpha = line)))
+    }
+}
+
+/** One of the bar's controls: a 48 dp target, drawn as a round glass button over the sky ([glass] 1) or plain (0). */
+@Composable
+private fun SourcesBarButton(
+    icon: PantopusIcon,
+    label: String,
+    glass: Float,
+    tint: Color,
+    onClick: () -> Unit,
+    testTag: String,
+    iconSize: Dp = 19.dp,
+) {
+    Box(
+        modifier =
+            Modifier
+                .size(48.dp)
+                .glassBehind(glass)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = label }
+                .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        PantopusIconImage(icon = icon, contentDescription = null, size = iconSize, tint = tint)
+    }
+}
+
+/** The round glass behind a bar control while the sky is under the bar: the app's text colour at 32 %. */
+private fun Modifier.glassBehind(glass: Float): Modifier =
+    if (glass <= 0f) {
+        this
+    } else {
+        drawBehind { drawCircle(PantopusColors.appText.copy(alpha = GLASS_ALPHA * glass), radius = GLASS.toPx() / 2) }
+    }
+
+/**
+ * While the sky is under the status bar ([color], its top colour): light status-bar icons, and the band behind the
+ * status bar in the sky's colour, so the sky runs on up to the top of the screen. Null, or leaving the page, gives the
+ * app's own band and dark icons back (the app is edge to edge and always light).
+ */
+@Composable
+private fun SkyUnderStatusBar(color: Color?) {
+    val view = LocalView.current
+    DisposableEffect(view, color) {
+        val window = if (color != null) (view.context as? Activity)?.window else null
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (controller != null) {
+            controller.isAppearanceLightStatusBars = false
+            CutoutBand.color = color
+        }
+        onDispose {
+            if (controller != null) {
+                controller.isAppearanceLightStatusBars = true
+                CutoutBand.color = null
+            }
         }
     }
 }
