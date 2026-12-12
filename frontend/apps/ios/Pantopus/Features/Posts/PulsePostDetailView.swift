@@ -639,6 +639,8 @@ extension PulsePostDetailView {
                 }
             }
         default:
+            // The page opened from the business's Pulse reply (Wave F).
+            BusinessPageOpenSource.mark(.pulseReply, businessKey: businessId)
             onOpenBusiness(businessId)
         }
     }

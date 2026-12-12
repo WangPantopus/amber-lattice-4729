@@ -49,15 +49,16 @@ public final class BusinessInboxViewModel {
     /// The business reply being sent, kept for a second try with the same id.
     private var pendingReply: (postId: String, body: PostCommentRequest)?
 
-    public convenience init(businessId: String) {
-        self.init(businessId: businessId, client: .shared)
+    public convenience init(businessId: String, initialSection: BusinessInboxSection = .messages) {
+        self.init(businessId: businessId, client: .shared, initialSection: initialSection)
     }
 
     /// Designated initializer — internal because `APIClient` is
     /// module-internal.
-    init(businessId: String, client: APIClient) {
+    init(businessId: String, client: APIClient, initialSection: BusinessInboxSection = .messages) {
         self.businessId = businessId
         self.client = client
+        section = initialSection
         accountSession = AuthManager.shared.requestSessionGeneration
     }
 

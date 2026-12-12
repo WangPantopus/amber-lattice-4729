@@ -6,6 +6,8 @@
 //  something with the business, by first name — a search box, chips with the
 //  server's counts, one row per person (how they first found you, what they
 //  bought, since when) and the lock note. A row opens that person's history.
+//  Wave F: the team's tags on each row and as filter chips, a Repeat badge,
+//  and a person's dollar total only with `finance.view`.
 //
 
 import SwiftUI
@@ -14,14 +16,18 @@ public struct BusinessCustomersView: View {
     @State private var viewModel: BusinessCustomersViewModel
     @State private var selected: BusinessCustomerDTO?
     private let onOpenPayouts: (@MainActor () -> Void)?
+    /// Opens a chat as the business from a person's history (Wave F); nil hides Message and Send quote.
+    private let onOpenChat: (@MainActor (InboxConversationDestination) -> Void)?
 
     public init(
         businessId: String,
         filter: BusinessCustomerFilter = .all,
-        onOpenPayouts: (@MainActor () -> Void)? = nil
+        onOpenPayouts: (@MainActor () -> Void)? = nil,
+        onOpenChat: (@MainActor (InboxConversationDestination) -> Void)? = nil
     ) {
         _viewModel = State(initialValue: BusinessCustomersViewModel(businessId: businessId, filter: filter))
         self.onOpenPayouts = onOpenPayouts
+        self.onOpenChat = onOpenChat
     }
 
     public var body: some View {
@@ -30,6 +36,7 @@ public struct BusinessCustomersView: View {
                 intro
                 searchField
                 chips
+                tagChips
                 stateBody
                 lockNote
             }
@@ -52,12 +59,21 @@ public struct BusinessCustomersView: View {
                 businessId: viewModel.businessId,
                 customer: customer,
                 access: viewModel.access,
+                canEditMeta: viewModel.canEditMeta,
                 onOpenPayouts: onOpenPayouts.map { open in
                     {
                         selected = nil
                         open()
                     }
-                }
+                },
+                onOpenChat: onOpenChat.map { open in
+                    { destination in
+                        selected = nil
+                        open(destination)
+                    }
+                },
+                onUpdated: { viewModel.replace($0) },
+                onGone: { viewModel.remove(userId: $0) }
             )
         }
     }
@@ -123,6 +139,39 @@ public struct BusinessCustomersView: View {
         }
     }
 
+    /// The team's tags, once any customer has one (Wave F): a tap shows only the people with it.
+    @ViewBuilder private var tagChips: some View {
+        if !viewModel.knownTags.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.s2) {
+                    Icon(.tag, size: 14, color: Theme.Color.appTextSecondary)
+                        .accessibilityHidden(true)
+                    ForEach(viewModel.knownTags, id: \.self) { tag in
+                        let isOn = viewModel.tag == tag
+                        Button { Task { await viewModel.selectTag(tag) } } label: {
+                            Text(tag)
+                                .scaledFont(14, weight: .semibold)
+                                .foregroundStyle(isOn ? Theme.Color.appTextInverse : Theme.Color.business)
+                                .padding(.horizontal, Spacing.s3)
+                                .padding(.vertical, 6)
+                                .background(isOn ? Theme.Color.businessSolid : Theme.Color.businessBg)
+                                .clipShape(Capsule())
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Tag \(tag)")
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
+                        .accessibilityIdentifier("customers.tag.\(tag)")
+                    }
+                }
+                .padding(.vertical, 1)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("customers.tags")
+        }
+    }
+
     @ViewBuilder private var stateBody: some View {
         switch viewModel.state {
         case .loading:
@@ -133,10 +182,10 @@ public struct BusinessCustomersView: View {
         case .empty:
             EmptyState(
                 icon: .usersRound,
-                headline: viewModel.query.isEmpty ? "No one here yet" : "No one by that name",
-                subcopy: viewModel.query.isEmpty
+                headline: emptyHeadline,
+                subcopy: viewModel.query.isEmpty && viewModel.tag == nil
                     ? "People show up here once they pay, book or join something with you."
-                    : "Try another first name.",
+                    : "Try another first name or tag.",
                 tint: Theme.Color.businessBg,
                 accent: Theme.Color.business
             )
@@ -157,7 +206,7 @@ public struct BusinessCustomersView: View {
                     if index > 0 {
                         Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
                     }
-                    CustomerRow(customer: customer, index: index) { selected = customer }
+                    CustomerRow(customer: customer, index: index, showsMoney: viewModel.canSeeMoney) { selected = customer }
                         .onAppear {
                             if customer.id == customers.last?.id {
                                 Task { await viewModel.loadMoreIfNeeded() }
@@ -174,6 +223,12 @@ public struct BusinessCustomersView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("customers.list")
         }
+    }
+
+    private var emptyHeadline: String {
+        if !viewModel.query.isEmpty { return "No one by that name" }
+        if let tag = viewModel.tag { return "No one tagged \u{201C}\(tag)\u{201D}" }
+        return "No one here yet"
     }
 
     private var lockNote: some View {
@@ -198,6 +253,8 @@ public struct BusinessCustomersView: View {
 struct CustomerRow: View {
     let customer: BusinessCustomerDTO
     let index: Int
+    /// The person's dollar total, with `finance.view` only.
+    var showsMoney = false
     let onOpen: @MainActor () -> Void
 
     private static let tints: [(Color, Color)] = [
@@ -222,9 +279,20 @@ struct CustomerRow: View {
                 .padding(.top, 4)
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text(customer.firstName)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
+                    HStack(spacing: Spacing.s2) {
+                        Text(customer.firstName)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Theme.Color.appText)
+                        if customer.paidCount >= 2 {
+                            Text("Repeat")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.Color.successDk)
+                                .padding(.horizontal, Spacing.s2)
+                                .padding(.vertical, 2)
+                                .background(Theme.Color.successBg)
+                                .clipShape(Capsule())
+                        }
+                    }
                     Text(["\(customer.paidCount) paid", customer.lastText].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.Color.appTextSecondary)
@@ -236,8 +304,27 @@ struct CustomerRow: View {
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                         }
                     }
+                    if !customer.tags.isEmpty {
+                        HStack(spacing: Spacing.s1) {
+                            ForEach(customer.tags.prefix(3), id: \.self) { CustomerTagPill(text: $0) }
+                            if customer.tags.count > 3 {
+                                Text("+\(customer.tags.count - 3)")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Theme.Color.appTextSecondary)
+                            }
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Tagged \(customer.tags.joined(separator: ", "))")
+                    }
                 }
                 Spacer(minLength: Spacing.s0)
+                if showsMoney, let paid = customer.paidText {
+                    Text(paid)
+                        .font(.system(size: 15, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Color.appText)
+                        .padding(.top, 4)
+                }
             }
             .padding(Spacing.s4)
             .contentShape(Rectangle())

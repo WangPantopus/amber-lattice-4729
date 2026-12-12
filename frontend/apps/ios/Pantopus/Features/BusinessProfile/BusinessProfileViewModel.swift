@@ -71,6 +71,18 @@ public final class BusinessProfileViewModel {
     private let client: APIClient
     /// The owner's preview: the page as a customer sees it, though its own team reads it.
     private let isPreview: Bool
+    /// The id or username the page was opened with, which a source mark is keyed by.
+    private let openedWith: String
+    /// Where the page was opened from (Wave F): the host's, else a mark its opener left, else a direct link. The
+    /// server counts a page view only for a read that names a source, so only the first read of this page's visit
+    /// names it; returning to the page or refreshing it counts nothing more.
+    private var source: BusinessPageSource?
+    private var sourceTaken = false
+    /// A page view was counted for this visit.
+    private var viewCounted = false
+    /// The business map's card reads the page for its own content: that read is not a page view (the card's opening
+    /// is counted on its own, `map_card_open`).
+    private let countsView: Bool
     private let logger = Logger(label: "app.pantopus.ios.BusinessProfile")
     private var isStartingInquiry = false
 
@@ -88,11 +100,21 @@ public final class BusinessProfileViewModel {
     private var reviewsRead: BusinessReviewsRead = .loading
     private var reviewsGeneration = 0
 
-    init(businessId: String, pageSlug: String? = nil, client: APIClient = .shared, isPreview: Bool = false) {
+    init(
+        businessId: String,
+        pageSlug: String? = nil,
+        client: APIClient = .shared,
+        isPreview: Bool = false,
+        source: BusinessPageSource? = nil,
+        countsView: Bool = true
+    ) {
         self.businessId = businessId
         self.pageSlug = pageSlug
         self.client = client
         self.isPreview = isPreview
+        openedWith = businessId
+        self.source = source
+        self.countsView = countsView && !isPreview
         if let pageSlug, !pageSlug.isEmpty {
             namedPage = .loading(title: pageSlug)
         }
@@ -113,6 +135,24 @@ public final class BusinessProfileViewModel {
     /// The Reviews section's retry; the rest of the page stays as it is.
     public func retryReviews() async {
         await readReviews()
+    }
+
+    /// Counts a tap on the page's Call, Directions, Message, Ask for a quote or Book for the business's funnel
+    /// (Wave F): fire-and-forget, never from the owner's preview.
+    public func beacon(_ event: BusinessPublicEvent) {
+        guard !isPreview, case let .loaded(content) = state, !content.viewerOnTeam else { return }
+        BusinessBeacon.send(event, businessId: businessId, source: .businessPage, client: client)
+    }
+
+    /// The source to name on this public read: only until one read has counted this visit's page view, and never
+    /// for the owner's preview or the map card.
+    private func viewSource() -> BusinessPageSource? {
+        guard countsView, !viewCounted else { return nil }
+        if !sourceTaken {
+            sourceTaken = true
+            source = source ?? BusinessPageOpenSource.take(openedWith) ?? .directLink
+        }
+        return source
     }
 
     /// Save/follow this business through the backend.
@@ -165,7 +205,13 @@ public final class BusinessProfileViewModel {
         }()
         do {
             let response: StartBusinessInquiryResponse = try await client.request(
-                BusinessesEndpoints.startInquiry(businessId: businessId, subject: subject, catalogItemId: service?.id)
+                BusinessesEndpoints.startInquiry(
+                    businessId: businessId,
+                    subject: subject,
+                    catalogItemId: service?.id,
+                    // A quote request for the business's Insights (Wave F), with or without a service.
+                    intent: asksQuote ? "quote" : nil
+                )
             )
             if asksQuote {
                 let words = service.map { "Hi! I\u{2019}d like a quote for \($0.name)." } ?? "Hi! I\u{2019}d like a quote."
@@ -281,10 +327,13 @@ public final class BusinessProfileViewModel {
     private func loadPublic(username: String?) async -> BusinessPublicResponse? {
         guard let username, !username.isEmpty else { return nil }
         do {
-            return try await client.request(
-                BusinessesEndpoints.publicBusiness(username: username, signedIn: !isPreview),
+            let source = viewSource()
+            let response = try await client.request(
+                BusinessesEndpoints.publicBusiness(username: username, signedIn: !isPreview, source: source),
                 as: BusinessPublicResponse.self
             )
+            if source != nil { viewCounted = true }
+            return response
         } catch APIError.notFound {
             return nil
         } catch {

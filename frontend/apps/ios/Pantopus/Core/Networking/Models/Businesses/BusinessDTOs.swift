@@ -645,41 +645,7 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     }
 }
 
-// MARK: - /:businessId/insights (P1-C — owner dashboard tiles)
-
-/// `views` block — total + week-over-week trend percentage.
-public struct BusinessInsightsViewsDTO: Decodable, Sendable, Hashable {
-    public let total: Int
-    public let trend: Int
-}
-
-/// `followers` block — running total, new in-period, and trend.
-public struct BusinessInsightsFollowersDTO: Decodable, Sendable, Hashable {
-    public let total: Int
-    public let new: Int
-    public let trend: Int
-}
-
-/// `reviews` block — in-period count, trend, and the period average.
-public struct BusinessInsightsReviewsDTO: Decodable, Sendable, Hashable {
-    public let count: Int
-    public let trend: Int
-    public let averageRating: Double?
-
-    private enum CodingKeys: String, CodingKey {
-        case count, trend
-        case averageRating = "average_rating"
-    }
-}
-
-/// `GET /api/businesses/:businessId/insights` response (subset). Drives the
-/// owner dashboard's "This week" insight tiles. Route
-/// `backend/routes/businesses.js:3915`.
-public struct BusinessInsightsResponse: Decodable, Sendable, Hashable {
-    public let views: BusinessInsightsViewsDTO
-    public let followers: BusinessInsightsFollowersDTO
-    public let reviews: BusinessInsightsReviewsDTO
-}
+// The insights DTOs (owner tiles and the Business Insights screen) live in `BusinessInsightsDTOs.swift`.
 
 // MARK: - /:businessId/reviews (P1-C — owner reviews + reply)
 
@@ -726,15 +692,18 @@ public struct StartBusinessInquiryBody: Encodable, Sendable {
     public let subject: String?
     /// The service a quote is asked for (business Wave C).
     public let catalogItemId: String?
+    /// `quote` when the person asked for a quote (Wave F counts it for the business).
+    public let intent: String?
 
     private enum CodingKeys: String, CodingKey {
-        case subject
+        case subject, intent
         case catalogItemId = "catalog_item_id"
     }
 
-    public init(subject: String? = nil, catalogItemId: String? = nil) {
+    public init(subject: String? = nil, catalogItemId: String? = nil, intent: String? = nil) {
         self.subject = subject
         self.catalogItemId = catalogItemId
+        self.intent = intent
     }
 }
 

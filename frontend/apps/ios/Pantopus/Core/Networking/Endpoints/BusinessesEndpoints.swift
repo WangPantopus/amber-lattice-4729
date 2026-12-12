@@ -49,10 +49,16 @@ public enum BusinessesEndpoints {
     /// see, `booking` and `can_ask_quote` say nothing to the business's own team); the owner's preview reads it signed
     /// out, as a customer would.
     /// Route `backend/routes/businesses.js:3277`.
-    public static func publicBusiness(username: String, signedIn: Bool = false) -> Endpoint {
+    /// `source` (Wave F, spec §4.1) says where the page was opened from, for the business's "where people found you".
+    public static func publicBusiness(
+        username: String,
+        signedIn: Bool = false,
+        source: BusinessPageSource? = nil
+    ) -> Endpoint {
         Endpoint(
             method: .get,
             path: "/api/businesses/public/\(username)",
+            query: source.map { ["source": $0.rawValue] } ?? [:],
             authenticated: signedIn
         )
     }
@@ -79,15 +85,19 @@ public enum BusinessesEndpoints {
         Endpoint(method: .get, path: "/api/businesses/\(businessId)/dashboard")
     }
 
-    /// `GET /api/businesses/:businessId/insights` — the owner analytics fetch
-    /// (views / followers / reviews + week-over-week trends) that backs the
-    /// owner dashboard's "This week" tiles. `period` is `7d | 30d | 90d`.
-    /// Route `backend/routes/businesses.js:3915`.
-    public static func insights(businessId: String, period: String = "30d") -> Endpoint {
-        Endpoint(
+    /// `GET /api/businesses/:businessId/insights` — the owner analytics fetch: views / followers / reviews with
+    /// trends against the previous window, and with `business_insights_v2` on the Wave F sections (funnel, Moments and
+    /// Pulse, quotes and bookings, customers, revenue for `finance.view`, Local Potential, the action queue). `period`
+    /// is `7d | 30d | 90d`; `refresh` (pull to refresh) skips the server's 60-second cache. Backs the owner
+    /// dashboard's tiles and Business Insights. Route `backend/routes/businesses.js:4506`.
+    public static func insights(businessId: String, period: String = "30d", refresh: Bool = false) -> Endpoint {
+        var query = ["period": period]
+        if refresh { query["refresh"] = "1" }
+        return Endpoint(
             method: .get,
             path: "/api/businesses/\(businessId)/insights",
-            query: ["period": period]
+            query: query,
+            cachePolicy: .reloadIgnoringLocalCacheData
         )
     }
 
@@ -125,13 +135,19 @@ public enum BusinessesEndpoints {
     }
 
     /// `POST /api/businesses/:businessId/inbox/start` — open (or resume) a
-    /// direct inquiry chat with a business. Body `{ subject?, catalog_item_id? }`;
-    /// returns `{ roomId, existing, draft_text }`. Route `backend/routes/businesses.js:3939`.
-    public static func startInquiry(businessId: String, subject: String? = nil, catalogItemId: String? = nil) -> Endpoint {
+    /// direct inquiry chat with a business. Body `{ subject?, catalog_item_id?, intent? }`
+    /// (`intent: "quote"` counts a quote request in the business's Insights, Wave F);
+    /// returns `{ roomId, existing, draft_text }`. Route `backend/routes/businesses.js:4442`.
+    public static func startInquiry(
+        businessId: String,
+        subject: String? = nil,
+        catalogItemId: String? = nil,
+        intent: String? = nil
+    ) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/businesses/\(businessId)/inbox/start",
-            body: StartBusinessInquiryBody(subject: subject, catalogItemId: catalogItemId)
+            body: StartBusinessInquiryBody(subject: subject, catalogItemId: catalogItemId, intent: intent)
         )
     }
 

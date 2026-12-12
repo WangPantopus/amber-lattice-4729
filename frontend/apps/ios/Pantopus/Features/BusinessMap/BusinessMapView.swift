@@ -71,6 +71,12 @@ struct BusinessMapView: View {
         .onChange(of: list.searched) { _, _ in showSearchOnMap() }
         .onChange(of: list.listings) { _, _ in showSearchOnMap() }
         .onChange(of: list.results) { _, _ in showSearchOnMap() }
+        // A business's card opened (a pin, a card of the deck, a row of the list): once per opening, for its funnel.
+        .onChange(of: card?.id) { _, _ in
+            if case let .business(marker) = card {
+                BusinessBeacon.send(.mapCardOpen, businessId: marker.businessUserId, source: .businessMap)
+            }
+        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("businessMap")
     }

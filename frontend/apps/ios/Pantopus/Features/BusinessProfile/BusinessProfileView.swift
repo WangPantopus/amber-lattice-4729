@@ -48,10 +48,11 @@ public struct BusinessProfileView: View {
         onShare: @escaping @MainActor (String) -> Void = { _ in },
         onOpenWebsite: @escaping @MainActor (URL) -> Void = { _ in },
         onBook: @escaping @MainActor () -> Void = {},
-        onEdit: @escaping @MainActor (String) -> Void = { _ in }
+        onEdit: @escaping @MainActor (String) -> Void = { _ in },
+        source: BusinessPageSource? = nil
     ) {
         _viewModel = State(
-            initialValue: BusinessProfileViewModel(businessId: businessId, pageSlug: pageSlug)
+            initialValue: BusinessProfileViewModel(businessId: businessId, pageSlug: pageSlug, source: source)
         )
         self.onBack = onBack
         self.onOpenMessages = onOpenMessages
@@ -97,6 +98,8 @@ public struct BusinessProfileView: View {
             Button("Cancel", role: .cancel) {}
         }
         .accessibilityIdentifier("businessProfile")
+        // Taps that count for the business's funnel (Wave F); the owner's preview sets none.
+        .environment(\.businessPageTap) { viewModel.beacon($0) }
         .task { await viewModel.load() }
         .task { await savedStore.loadIfNeeded() }
         // Businesses are User rows, so the existing report sheet and
@@ -225,13 +228,31 @@ public struct BusinessProfileView: View {
                         savedStore.toggle(pending)
                     }
                 },
-                onContact: { Task { await openContact() } },
-                onBook: onBook,
-                onCall: callBusiness,
+                onContact: {
+                    viewModel.beacon(.message)
+                    Task { await openContact() }
+                },
+                onBook: {
+                    viewModel.beacon(.book)
+                    onBook()
+                },
+                onCall: {
+                    viewModel.beacon(.call)
+                    callBusiness()
+                },
                 onReport: openReport,
-                onAskQuote: { service in Task { await askQuote(service) } },
-                onBookService: { bookingStart = .service($0) },
-                onBookPage: { bookingStart = .page(slug: $0) },
+                onAskQuote: { service in
+                    viewModel.beacon(.quote)
+                    Task { await askQuote(service) }
+                },
+                onBookService: {
+                    viewModel.beacon(.book)
+                    bookingStart = .service($0)
+                },
+                onBookPage: {
+                    viewModel.beacon(.book)
+                    bookingStart = .page(slug: $0)
+                },
                 reviews: reviewing.actions(for: payload, viewModel: viewModel),
                 onRetryReviews: retryReviews
             )
@@ -771,6 +792,7 @@ private struct JustOpenedNote: View {
 private struct ServiceAreaCard: View {
     let area: BusinessServiceArea
     @Environment(\.openURL) private var openURL
+    @Environment(\.businessPageTap) private var countTap
 
     /// Apple Maps directions to the crew's exact point; none for a home-based crew's approximate one.
     private var directionsURL: URL? {
@@ -808,7 +830,10 @@ private struct ServiceAreaCard: View {
                 }
                 Spacer(minLength: Spacing.s0)
                 if let directionsURL {
-                    Button { openURL(directionsURL) } label: { directionsButton }
+                    Button {
+                        countTap?(.directions)
+                        openURL(directionsURL)
+                    } label: { directionsButton }
                         .buttonStyle(.plain)
                         .accessibilityHint("Opens Maps")
                         .accessibilityIdentifier("businessProfile.directions")

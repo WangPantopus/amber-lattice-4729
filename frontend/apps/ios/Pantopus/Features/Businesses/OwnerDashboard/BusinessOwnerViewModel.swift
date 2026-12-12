@@ -9,7 +9,9 @@
 //      describe exactly one business (no projection duplication);
 //    · live status + edit recency + the profile-strength checklist come from
 //      `GET /:businessId/dashboard`;
-//    · the "This week" tiles come from `GET /:businessId/insights`;
+//    · the "This week" tiles come from `GET /:businessId/insights?period=7d`
+//      (Wave F: live Views · Actions · Customers with real trend pills, the
+//      action queue, and the answer Business Insights opens with);
 //    · the reply composer reads `GET /:businessId/reviews` and commits via
 //      `POST /:businessId/reviews/:reviewId/respond` (optimistic + rollback).
 //
@@ -269,7 +271,7 @@ public final class BusinessOwnerViewModel {
         // A refresh keeps the sections already on screen until their new reads finish.
         if case let .loaded(previous) = state {
             content = content
-                .withAdditionalContent(insights: previous.insights, reviews: previous.reviews)
+                .withAdditionalContent(insights: previous.insights, reviews: previous.reviews, liveInsights: .some(previous.liveInsights))
                 .withFoundingOffer(isOwner ? previous.foundingOffer : nil)
         }
         state = .loaded(content)
@@ -308,8 +310,9 @@ public final class BusinessOwnerViewModel {
                 guard case let .loaded(content) = await profile.state else { return .publicProfile(nil) }
                 return .publicProfile(content)
             }
+            // The strip says "this week": its numbers are the last 7 days.
             group.addTask { [client, businessId] in
-                await .insights(try? client.request(BusinessesEndpoints.insights(businessId: businessId)))
+                await .insights(try? client.request(BusinessesEndpoints.insights(businessId: businessId, period: "7d")))
             }
             group.addTask { [client, businessId] in
                 let response: BusinessOwnerReviewsResponse? = try? await client.request(
@@ -338,7 +341,12 @@ public final class BusinessOwnerViewModel {
                 case let .publicProfile(publicProfile):
                     state = .loaded(current.withAdditionalContent(publicProfile: publicProfile))
                 case let .insights(insights):
-                    state = .loaded(current.withAdditionalContent(insights: insightTiles(from: insights)))
+                    // A failed read keeps the tiles on screen.
+                    guard let insights else { continue }
+                    state = .loaded(current.withAdditionalContent(
+                        insights: insightTiles(from: insights),
+                        liveInsights: .some(insights)
+                    ))
                 case let .reviews(reviews):
                     state = .loaded(current.withAdditionalContent(reviews: reviews.map(ownerReview)))
                 case let .founding(offer):
@@ -388,35 +396,82 @@ extension BusinessOwnerViewModel {
                 isOwner: dashboard.access?.isOwner,
                 roleBase: dashboard.access?.roleBase,
                 permissions: dashboard.access?.permissions ?? []
-            )
+            ),
+            liveInsights: insights
         )
     }
 
-    private func insightTiles(from insights: BusinessInsightsResponse?) -> [OwnerInsightTile] {
+    func insightTiles(from insights: BusinessInsightsResponse?) -> [OwnerInsightTile] {
         guard let insights else { return [] }
+        guard insights.isWaveF else { return legacyTiles(from: insights) }
+        // Wave F: the last 7 days' views and action taps against the 7 days before (no pill when there is no trend),
+        // and the all-time customer count with this week's newcomers.
+        let week = BusinessInsightsPeriod.week
+        let views = insights.views
+        let taps = insights.funnel?.actionTaps
+        let customers = insights.customers
         return [
             OwnerInsightTile(
                 id: "views",
                 icon: .eye,
-                value: formatCount(insights.views.total),
+                value: views.map { formatCount($0.total) } ?? "\u{2014}",
                 label: "Views",
-                delta: trendLabel(insights.views.trend)
+                trend: BusinessTrendPill(views?.trendPct),
+                spoken: views.map { tileSpoken("\(BusinessInsightsFormat.count($0.total, "page view")) in \(week.phrase)", $0.trendPct) }
+                    ?? "Views aren\u{2019}t available right now"
+            ),
+            OwnerInsightTile(
+                id: "actions",
+                icon: .handPointer,
+                value: taps.map { formatCount($0.total) } ?? "\u{2014}",
+                label: "Actions",
+                trend: BusinessTrendPill(taps?.trend),
+                spoken: taps.map { tileSpoken("\(BusinessInsightsFormat.count($0.total, "action tap")) in \(week.phrase)", $0.trend) }
+                    ?? "Actions aren\u{2019}t available right now"
+            ),
+            OwnerInsightTile(
+                id: "customers",
+                icon: .usersRound,
+                value: customers.map { formatCount($0.total) } ?? "\u{2014}",
+                label: "Customers",
+                note: customers.map { "All-time \u{00B7} +\($0.newInPeriod) new" },
+                spoken: customers.map {
+                    "\(BusinessInsightsFormat.count($0.total, "customer")) all-time, \($0.newInPeriod) new in \(week.phrase)"
+                } ?? "Customers aren\u{2019}t available right now"
+            )
+        ]
+    }
+
+    /// An older server, or `business_insights_v2` off: the tiles as they were.
+    private func legacyTiles(from insights: BusinessInsightsResponse) -> [OwnerInsightTile] {
+        [
+            OwnerInsightTile(
+                id: "views",
+                icon: .eye,
+                value: formatCount(insights.views?.total ?? 0),
+                label: "Views",
+                delta: trendLabel(insights.views?.legacyTrend)
             ),
             OwnerInsightTile(
                 id: "followers",
                 icon: .users,
-                value: formatCount(insights.followers.total),
+                value: formatCount(insights.followers?.total ?? 0),
                 label: "Followers",
-                delta: trendLabel(insights.followers.trend)
+                delta: trendLabel(insights.followers?.legacyTrend)
             ),
             OwnerInsightTile(
                 id: "reviews",
                 icon: .star,
-                value: formatCount(insights.reviews.count),
+                value: formatCount(insights.reviews?.count ?? 0),
                 label: "Reviews",
-                delta: trendLabel(insights.reviews.trend)
+                delta: trendLabel(insights.reviews?.legacyTrend)
             )
         ]
+    }
+
+    private func tileSpoken(_ base: String, _ trend: Int?) -> String {
+        guard let pill = BusinessTrendPill(trend) else { return base }
+        return "\(base), \(pill.spoken(comparedWith: .week))"
     }
 
     private func profileStrength(from onboarding: BusinessOnboardingDTO?) -> OwnerProfileStrength {
@@ -469,8 +524,9 @@ extension BusinessOwnerViewModel {
     }
 
     /// Only positive trends render a pill — the tile draws a fixed up-arrow.
-    private func trendLabel(_ trend: Int) -> String? {
-        trend > 0 ? "\(trend)%" : nil
+    private func trendLabel(_ trend: Int?) -> String? {
+        guard let trend, trend > 0 else { return nil }
+        return "\(trend)%"
     }
 
     private func nonEmpty(_ value: String?) -> String? {

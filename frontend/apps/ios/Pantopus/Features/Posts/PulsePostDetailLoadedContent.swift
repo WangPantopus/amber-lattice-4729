@@ -277,7 +277,11 @@ public struct PulsePostDetailLoadedContent: View {
                     composerPrompt: story == nil ? nil : "What do you think? People around here can read your reply…",
                     aboveComposer: aboveComposer,
                     onCommentPenNameTap: replyPenNameTap,
-                    onCommentBusinessTap: onOpenBusiness,
+                    onCommentBusinessTap: { businessId in
+                        // A business's page opened from its Pulse reply (Wave F).
+                        BusinessPageOpenSource.mark(.pulseReply, businessKey: businessId)
+                        onOpenBusiness(businessId)
+                    },
                     onCommentActionTap: onBusinessAction
                 ) { userId in
                     onOpenProfile(userId)

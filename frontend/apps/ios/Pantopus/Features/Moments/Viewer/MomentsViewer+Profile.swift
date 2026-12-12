@@ -221,7 +221,9 @@ struct MomentsProfilePage: View {
                 onBack: back,
                 onOpenMessages: { path.append(.chat($0)) },
                 onShare: { shared = SharedLink(link: $0) },
-                onEdit: { _ in }
+                onEdit: { _ in },
+                // A business page opened over its Moment (Wave F).
+                source: .businessMoment
             )
             .toolbar(.hidden, for: .navigationBar)
         case let .chat(destination):

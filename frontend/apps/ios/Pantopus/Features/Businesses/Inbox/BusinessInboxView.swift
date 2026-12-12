@@ -24,13 +24,15 @@ public struct BusinessInboxView: View {
     /// Opens a matched neighborhood post by id.
     private let onOpenPost: @MainActor (String) -> Void
 
+    /// `initialSection`: Mentions when the inbox opens from a nearby Pulse ask (Wave F's action queue).
     public init(
         businessId: String,
+        initialSection: BusinessInboxSection = .messages,
         onBack: @escaping @MainActor () -> Void,
         onOpenRoom: @escaping @MainActor (String, String, String) -> Void = { _, _, _ in },
         onOpenPost: @escaping @MainActor (String) -> Void = { _ in }
     ) {
-        _viewModel = State(initialValue: BusinessInboxViewModel(businessId: businessId))
+        _viewModel = State(initialValue: BusinessInboxViewModel(businessId: businessId, initialSection: initialSection))
         self.onBack = onBack
         self.onOpenRoom = onOpenRoom
         self.onOpenPost = onOpenPost
