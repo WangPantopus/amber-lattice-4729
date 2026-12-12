@@ -353,4 +353,7 @@ function statementCsv(statement) {
   return `${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
 
-module.exports = { statementFor, statementCsv, monthRange, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, csvCell, FEATURE_LABELS };
+// monthPayments reads any range ({ from, to }): Insights revenue (services/businessInsights/revenue.js) reads its window
+// with it and sums lineOf, so the two always agree to the cent.
+module.exports = { statementFor, statementCsv, monthRange, monthPayments, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, csvCell,
+  FEATURE_LABELS, CAPTURED };

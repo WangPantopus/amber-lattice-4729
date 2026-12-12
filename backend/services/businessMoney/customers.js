@@ -80,19 +80,128 @@ function rowView(c, names, lastWords = null) {
     last_text: `${c.paid_count > 1 ? 'last ' : ''}${lastWords?.get(c.user_id) || FEATURE_WORDS[c.last_feature] || 'a sale'}, ${c.last_activity_at
       ? new Date(c.last_activity_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : ''}`.trim(),
     can_invoice: true,
+    // The team's own tags and private note (Wave F, decision F2): never shown to the person, wiped when they hide or
+    // a block is made.
+    tags: Array.isArray(c.tags) ? c.tags : [],
+    private_note: c.private_note || null,
+    note_updated_at: c.note_updated_at || null,
   };
+}
+
+// ── Money for finance.view only (F-INV-4) ────────────────────
+
+const ROW_MONEY = ['paid_cents', 'paid_text'];
+const ITEM_MONEY = ['amount_cents', 'amount_text', 'tip_cents', 'refunded_cents'];
+
+/** A customer row without what they paid (paid_count stays): for staff without finance.view. */
+function rowWithoutMoney(row) {
+  const out = { ...row };
+  for (const key of ROW_MONEY) delete out[key];
+  return out;
+}
+
+/** A customer's dealings without any amount (kinds, dates and statuses stay): for staff without finance.view. */
+function historyWithoutMoney(found) {
+  return {
+    ...found,
+    customer: rowWithoutMoney(found.customer),
+    history: found.history.map((item) => {
+      const out = { ...item };
+      for (const key of ITEM_MONEY) delete out[key];
+      return out;
+    }),
+  };
+}
+
+// ── Tags and the private note (Wave F, spec 4.2.4) ────────────
+
+const MAX_TAGS = 5;
+const MAX_TAG_LENGTH = 24;
+const MAX_NOTE_LENGTH = 500;
+const TAG_FORM = /^[\p{L}\p{N}][\p{L}\p{N} -]*$/u;
+
+function metaError(field, message) {
+  return Object.assign(new Error(message), { statusCode: 422, code: 'VALIDATION', field });
+}
+
+/**
+ * The tags and note a PATCH asks for, checked: undefined where it doesn't change one. Throws a 422 error.
+ * tags: up to 5, each trimmed, 1–24 letters, digits, spaces or hyphens, the same tag (any case) once.
+ * private_note: up to 500 characters, trimmed; null or "" clears it.
+ */
+function checkedMeta(body = {}) {
+  const out = {};
+  if (Object.prototype.hasOwnProperty.call(body, 'tags')) {
+    if (!Array.isArray(body.tags)) throw metaError('tags', 'Tags must be a list.');
+    const seen = new Set();
+    const tags = [];
+    for (const raw of body.tags) {
+      if (typeof raw !== 'string') throw metaError('tags', 'Each tag must be text.');
+      const tag = raw.trim().replace(/\s+/g, ' ');
+      if (!tag || tag.length > MAX_TAG_LENGTH || !TAG_FORM.test(tag)) {
+        throw metaError('tags', `A tag is 1 to ${MAX_TAG_LENGTH} letters, numbers, spaces or hyphens.`);
+      }
+      if (seen.has(tag.toLowerCase())) continue;
+      seen.add(tag.toLowerCase());
+      tags.push(tag);
+    }
+    if (tags.length > MAX_TAGS) throw metaError('tags', `Up to ${MAX_TAGS} tags.`);
+    out.tags = tags;
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'private_note')) {
+    const raw = body.private_note;
+    if (raw !== null && typeof raw !== 'string') throw metaError('private_note', 'The note must be text.');
+    const note = raw === null ? '' : raw.trim();
+    if (note.length > MAX_NOTE_LENGTH) throw metaError('private_note', `The note is at most ${MAX_NOTE_LENGTH} characters.`);
+    out.privateNote = note || null;
+  }
+  if (out.tags === undefined && out.privateNote === undefined) throw metaError('tags', 'Send tags or private_note.');
+  return out;
+}
+
+/**
+ * Sets the team's tags and/or private note on one customer. Answers the customer row as the list shows it, or null
+ * when there is no such customer to the business (none, hidden themselves, or a block either way). The audit line
+ * names who changed what, never the note's words or the tags.
+ */
+async function updateMeta(businessId, userId, { tags, privateNote }, actorId) {
+  if (!UUID.test(String(userId || ''))) return null;
+  const { data: record, error } = await supabaseAdmin.from('BusinessCustomer').select('user_id, hidden_at')
+    .eq('business_user_id', businessId).eq('user_id', userId).maybeSingle();
+  if (error) throw new Error(`Failed to read the customer: ${error.message}`);
+  if (!record || record.hidden_at) return null;
+  if ((await blockedWith(businessId)).has(String(userId))) return null;
+  const now = new Date().toISOString();
+  const patch = { updated_at: now };
+  if (tags !== undefined) patch.tags = tags;
+  if (privateNote !== undefined) Object.assign(patch, { private_note: privateNote, note_updated_at: now, note_updated_by: actorId });
+  // Not over a hide that landed meanwhile.
+  const { data: saved, error: saveError } = await supabaseAdmin.from('BusinessCustomer').update(patch)
+    .eq('business_user_id', businessId).eq('user_id', userId).is('hidden_at', null).select('*').maybeSingle();
+  if (saveError) throw new Error(`Failed to save: ${saveError.message}`);
+  if (!saved) return null;
+  const { audit } = require('../businessActing');
+  await audit({ businessUserId: businessId, actorUserId: actorId, action: 'customers.meta_update', targetType: 'User', targetId: userId,
+    metadata: { ...(tags !== undefined ? { tag_count: tags.length } : {}),
+      ...(privateNote !== undefined ? { note: privateNote ? 'set' : 'cleared' } : {}) } });
+  const names = await shared.personNames([userId]);
+  return rowView(saved, names, await lastInvoiceWords(businessId, [saved]));
 }
 
 /**
  * A page of the business's customers, most recent first. filter: all | pantopus | own | repeat | new (met this month).
- * q matches the first name shown. `cursor` is the last row's "<last_activity_at>|<user_id>".
+ * q matches the first name shown; `tag` keeps those the team tagged so (any case). `cursor` is the last row's
+ * "<last_activity_at>|<user_id>". Also answers the chips' counts and the tags the team uses (`tags_used`, most used
+ * first).
  */
-async function listCustomers(businessId, { q = '', filter = 'all', cursor = null, limit = 50 } = {}) {
+async function listCustomers(businessId, { q = '', filter = 'all', cursor = null, limit = 50, tag = null } = {}) {
   const page = Math.min(100, Math.max(1, Number(limit) || 50));
   const blocked = await blockedWith(businessId);
   const query = String(q || '').trim().toLowerCase().slice(0, 40);
+  const wantedTag = typeof tag === 'string' ? tag.trim().replace(/\s+/g, ' ').toLowerCase().slice(0, 40) : '';
   const base = () => {
     let x = supabaseAdmin.from('BusinessCustomer').select('*').eq('business_user_id', businessId).is('hidden_at', null);
+    if (wantedTag) x = x.neq('tags', '{}');
     if (filter === 'pantopus') x = x.eq('first_basis', 'pantopus');
     if (filter === 'own') x = x.eq('first_basis', 'own');
     if (filter === 'repeat') x = x.gte('paid_count', 2);
@@ -121,6 +230,7 @@ async function listCustomers(businessId, { q = '', filter = 'all', cursor = null
     const [names, lastWords] = await Promise.all([shared.personNames(visible.map((r) => r.user_id)), lastInvoiceWords(businessId, visible)]);
     for (const r of visible) {
       if (query && !(names.get(String(r.user_id))?.first || '').toLowerCase().startsWith(query)) continue;
+      if (wantedTag && !(r.tags || []).some((t) => String(t).toLowerCase() === wantedTag)) continue;
       out.push(rowView(r, names, lastWords));
       if (out.length >= page) {
         scanFrom = { at: new Date(r.last_activity_at).toISOString(), id: r.user_id };
@@ -129,34 +239,52 @@ async function listCustomers(businessId, { q = '', filter = 'all', cursor = null
       }
     }
   }
-  const counts = await customerCounts(businessId, blocked);
+  const { counts, tagsUsed } = await customerSummary(businessId, blocked);
   return {
     customers: out,
     next_cursor: out.length >= page && scanFrom ? `${scanFrom.at}|${scanFrom.id}` : null,
     counts,
+    tags_used: tagsUsed,
   };
 }
 
-/** The chips' numbers: everyone, new this month, from Pantopus, yours, repeat (blocked and hidden people left out). */
-async function customerCounts(businessId, blocked) {
+/** The chips' numbers and the team's tags in use (most used first, up to 20), over every visible customer. */
+async function customerSummary(businessId, blocked) {
   // Every customer, however many (read in ranges: the database's API answers at most 1,000 rows at a time).
   let data;
   try {
     data = await shared.readAllRows((from, to) => supabaseAdmin.from('BusinessCustomer')
-      .select('user_id, first_basis, paid_count, first_met_at', { count: 'exact' })
+      .select('user_id, first_basis, paid_count, first_met_at, tags', { count: 'exact' })
       .eq('business_user_id', businessId).is('hidden_at', null).order('user_id').range(from, to));
   } catch (err) {
     throw new Error(`Failed to count customers: ${err.message}`);
   }
   const rows = data.filter((r) => !blocked.has(String(r.user_id)));
   const since = monthStart();
+  const tagUse = new Map();
+  for (const r of rows) {
+    for (const t of r.tags || []) {
+      const key = String(t).toLowerCase();
+      const seen = tagUse.get(key) || { tag: t, n: 0 };
+      seen.n += 1;
+      tagUse.set(key, seen);
+    }
+  }
   return {
-    all: rows.length,
-    new: rows.filter((r) => r.first_met_at >= since).length,
-    pantopus: rows.filter((r) => r.first_basis === 'pantopus').length,
-    own: rows.filter((r) => r.first_basis === 'own').length,
-    repeat: rows.filter((r) => (r.paid_count || 0) >= 2).length,
+    counts: {
+      all: rows.length,
+      new: rows.filter((r) => r.first_met_at >= since).length,
+      pantopus: rows.filter((r) => r.first_basis === 'pantopus').length,
+      own: rows.filter((r) => r.first_basis === 'own').length,
+      repeat: rows.filter((r) => (r.paid_count || 0) >= 2).length,
+    },
+    tagsUsed: [...tagUse.values()].sort((a, b) => b.n - a.n || a.tag.localeCompare(b.tag)).slice(0, 20).map((x) => x.tag),
   };
+}
+
+/** The chips' numbers: everyone, new this month, from Pantopus, yours, repeat (blocked and hidden people left out). */
+async function customerCounts(businessId, blocked) {
+  return (await customerSummary(businessId, blocked)).counts;
 }
 
 /**
@@ -294,4 +422,5 @@ async function hideMe(userId, businessUserId) {
   return { hidden_at: hiddenAt, text: HIDE_TEXT.replace('{name}', name) };
 }
 
-module.exports = { listCustomers, customerCounts, history, myBusinesses, myBusinessesOn, hideMe, rowView, WAY_WORDS, CUSTOMER_SWITCHES };
+module.exports = { listCustomers, customerCounts, history, myBusinesses, myBusinessesOn, hideMe, rowView, rowWithoutMoney, historyWithoutMoney,
+  checkedMeta, updateMeta, WAY_WORDS, CUSTOMER_SWITCHES, MAX_TAGS, MAX_NOTE_LENGTH };
