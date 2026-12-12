@@ -385,11 +385,12 @@ $$;
 
 -- Insights revenue's payments: exactly the monthly statement's set (services/businessStatement.js monthPayments: a
 -- status in p_statuses, which the server passes as the statement's CAPTURED list; paid to the business, or for it to
--- someone else), captured in either window, with only the fields the statement's lineOf reads. Rows are compact arrays
--- (services/businessStatement.js linePayments names them): [window (1 this one, 0 the previous one), amount_total,
--- refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, fee_basis, and
--- metadata's business_card_fee_cents, card_fee_cents, card_fee_by, tip_card_fee_by, tip_card_fee_cents, tax_cents].
--- The sums are lineOf's, in the server; nothing is priced here.
+-- someone else). For the window [p_from, p_to) its rows, with only the fields the statement's lineOf reads, as compact
+-- arrays (services/businessStatement.js linePayments names them): [amount_total, refunded_amount, amount_platform_fee,
+-- amount_processing_fee, tip_cents, payment_status, sold_type, fee_basis, and metadata's business_card_fee_cents,
+-- card_fee_cents, card_fee_by, tip_card_fee_by, tip_card_fee_cents, tax_cents]. For [p_prev_from, p_prev_to) only
+-- what the trend compares, the sum of amount_total (the statement's paid_cents, a plain sum). One read; the sums of
+-- the window's rows are lineOf's, in the server.
 CREATE OR REPLACE FUNCTION public.business_insights_payments(
   p_business_user_id uuid, p_statuses text[], p_from timestamptz, p_to timestamptz, p_prev_from timestamptz, p_prev_to timestamptz)
 RETURNS json LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
@@ -408,13 +409,15 @@ RETURNS json LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
        AND p.payment_status = ANY (p_statuses)
        AND ((p.captured_at >= p_from AND p.captured_at < p_to) OR (p.captured_at >= p_prev_from AND p.captured_at < p_prev_to))
   )
-  SELECT COALESCE(json_agg(json_build_array(
-           CASE WHEN p.captured_at >= p_from THEN 1 ELSE 0 END,
-           p.amount_total, p.refunded_amount, p.amount_platform_fee, p.amount_processing_fee, p.tip_cents,
-           p.payment_status, p.sold_type, p.fee_basis,
-           p.metadata->'business_card_fee_cents', p.metadata->'card_fee_cents', p.metadata->>'card_fee_by',
-           p.metadata->>'tip_card_fee_by', p.metadata->'tip_card_fee_cents', p.metadata->'tax_cents')), '[]'::json)
-    FROM paid p;
+  SELECT json_build_object(
+    'rows', COALESCE(json_agg(json_build_array(
+              p.amount_total, p.refunded_amount, p.amount_platform_fee, p.amount_processing_fee, p.tip_cents,
+              p.payment_status, p.sold_type, p.fee_basis,
+              p.metadata->'business_card_fee_cents', p.metadata->'card_fee_cents', p.metadata->>'card_fee_by',
+              p.metadata->>'tip_card_fee_by', p.metadata->'tip_card_fee_cents', p.metadata->'tax_cents'))
+              FILTER (WHERE p.captured_at >= p_from AND p.captured_at < p_to), '[]'::json),
+    'previous_paid_cents', COALESCE(sum(p.amount_total) FILTER (WHERE p.captured_at >= p_prev_from AND p.captured_at < p_prev_to), 0)
+  ) FROM paid p;
 $$;
 
 -- Verified-home counts of the given geohash-6 cells, for services/place/densityReader.js only (it bands them; a raw
