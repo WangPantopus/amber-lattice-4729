@@ -108,6 +108,8 @@ const businessActing = require('../services/businessActing');
 const serviceBooking = require('../services/scheduling/serviceBooking');
 const { businessCardExtras } = require('../services/businessMap/live');
 const { schedulingOn } = require('../services/scheduling/schedulingShared');
+const businessInsights = require('../services/businessInsights');
+const insightSources = require('../services/businessInsights/sources');
 
 
 // ============ CONSTANTS ============
@@ -3898,6 +3900,17 @@ router.post('/:businessId/pages/:pageId/revisions/:rev/restore', verifyToken, as
 //  PUBLIC BUSINESS PROFILE (no auth required)
 // ================================================================
 
+/** One page view from an app's open (never who viewed: F-INV-2), unless the reader is on the business's team. */
+async function logPublicView(businessId, viewerId, source) {
+  try {
+    if (viewerId && await require('../services/businessMoney/shared').isBusinessInsider(businessId, viewerId)) return;
+    const { error } = await supabaseAdmin.from('BusinessProfileView').insert({ business_user_id: businessId, viewer_user_id: null, source });
+    if (error) throw error;
+  } catch (err) {
+    logger.warn('Business page view not logged', { businessId, error: err.message });
+  }
+}
+
 /**
  * GET /public/:username — Public business profile
  */
@@ -3933,6 +3946,11 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     }
     // The server's own attributes (proofs, the owner's business-file answers) are never public.
     if (profile.attributes) profile.attributes = withoutServerKeys(profile.attributes);
+    // An app opening the page says where from (?source=, allowlisted): that open is a page view (Wave F). Without a
+    // source nothing is counted, as before; the business's own team never is.
+    if (insightSources.VIEW_SOURCES.includes(String(req.query.source || ''))) {
+      void logPublicView(bizUser.id, req.user?.id || null, req.query.source);
+    }
 
     // Get active locations, as anyone outside the business may see them
     const { data: locationRows } = await supabaseAdmin
@@ -4401,18 +4419,24 @@ router.patch('/:businessId/private', verifyToken, async (req, res) => {
 
 /**
  * POST /:businessId/views — Log a profile view
- * No auth required — accepts optional viewer context.
+ * No auth required — accepts optional viewer context. `source` is one of the allowlisted sources
+ * (services/businessInsights/sources.js); any other is stored as direct_link.
  */
 router.post('/:businessId/views', optionalAuth, async (req, res) => {
   try {
     const { businessId } = req.params;
     const userId = req.user?.id || null;
-    const source = req.body.source || 'direct_link';
+    const source = insightSources.viewSourceOr(req.body?.source, 'direct_link');
     const viewerHomeId = req.body.viewer_home_id || null;
 
     // Don't log views from the business owner viewing their own profile
     if (userId && userId === businessId) {
       return res.json({ logged: false });
+    }
+    // Nor from its team (Wave F: its numbers are other people's visits). A check that fails logs nothing.
+    if (userId) {
+      const insider = await require('../services/businessMoney/shared').isBusinessInsider(businessId, userId).catch(() => true);
+      if (insider) return res.json({ logged: false });
     }
 
     const { error } = await supabaseAdmin
@@ -4433,6 +4457,20 @@ router.post('/:businessId/views', optionalAuth, async (req, res) => {
 });
 
 // ============ BUSINESS INBOX ============
+
+/**
+ * A quote request for the business's Insights (services.quote_requests): an audit line, as a one-tap service request
+ * already writes. Not for its own team. Never throws.
+ */
+async function recordQuoteAsk(businessId, userId, itemId) {
+  try {
+    if (await require('../services/businessMoney/shared').isBusinessInsider(businessId, userId)) return;
+    await writeAuditLog(businessId, userId, 'quote.asked', itemId ? 'BusinessCatalogItem' : null, itemId || null,
+      itemId ? { item_id: itemId } : {});
+  } catch (err) {
+    logger.warn('Quote ask not recorded', { businessId, error: err.message });
+  }
+}
 
 /**
  * POST /:businessId/inbox/start — Open (or start) the signed-in person's conversation with a business.
@@ -4490,6 +4528,8 @@ router.post('/:businessId/inbox/start', verifyToken, async (req, res) => {
     }
 
     res.json({ roomId, existing, draft_text: askForQuote.draftText(item?.name) });
+    // "Ask for a quote" (the app says so, or names a service) is a quote request in the business's Insights (Wave F).
+    if (req.body?.intent === 'quote' || item) void recordQuoteAsk(businessId, userId, item ? itemId : null);
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Business inbox start error', { error: err.message });
@@ -4502,11 +4542,16 @@ router.post('/:businessId/inbox/start', verifyToken, async (req, res) => {
 /**
  * GET /:businessId/insights — Profile views, followers, review trends
  * Query: ?period=7d|30d|90d (default 30d)
+ *
+ * While business_insights_v2 is on (Wave F), the full Insights payload (services/businessInsights): these keys keep
+ * their shapes and the Wave F sections are added. Off, the payload below, unchanged.
  */
 router.get('/:businessId/insights', verifyToken, async (req, res) => {
   try {
     const { businessId } = req.params;
     const userId = req.user.id;
+
+    if (await businessInsights.v2On(businessId, req.user)) return await businessInsights.respond(req, res);
 
     // Permission check
     const access = await checkBusinessPermission(businessId, userId, 'insights.view');
@@ -4667,6 +4712,60 @@ router.get('/:businessId/insights', verifyToken, async (req, res) => {
   } catch (err) {
     logger.error('Insights error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch insights' });
+  }
+});
+
+/**
+ * GET /:businessId/local-potential — verified homes near the business, banded (never a count below 10 or an exact
+ * one above), and the local requests in its categories (Wave F, spec 4.3). insights.view; behind business_insights_v2.
+ */
+router.get('/:businessId/local-potential', verifyToken, async (req, res) => {
+  try {
+    if (!(await businessInsights.v2On(req.params.businessId, req.user))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    return await businessInsights.respondLocalPotential(req, res);
+  } catch (err) {
+    logger.error('Local potential error', { error: err.message });
+    return res.status(500).json({ error: 'Failed to load local potential' });
+  }
+});
+
+/**
+ * Rate limiter for public events: 60 a minute per network address and signed-in person (they are fire-and-forget
+ * taps; a real person never needs more).
+ */
+const publicEventLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `business-public-event:${req.ip}:${req.user?.id || ''}`,
+  message: { error: 'Too many requests. Please try again in a minute.', code: 'RATE_LIMITED' },
+});
+
+const publicEventSchema = Joi.object({
+  event: Joi.string().valid(...insightSources.PUBLIC_EVENTS).required(),
+  source: Joi.string().valid(...insightSources.PUBLIC_EVENT_SOURCES).required(),
+});
+
+/**
+ * POST /:businessId/public-events — { event, source }: a tap on a business's map card or page (Wave F, spec 4.1).
+ * Counted for the business only (AnalyticsEvent with user_id = the business, the event and the source; never who
+ * tapped, their address or their device), and only for a published business. Taps by its own team, and the same tap
+ * again within a few seconds, aren't counted. Always 204 once the body is valid: the app never waits on it.
+ */
+router.post('/:businessId/public-events', optionalAuth, publicEventLimiter, validate(publicEventSchema), async (req, res) => {
+  const { businessId } = req.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(businessId))) return res.status(204).end();
+  res.status(204).end();
+  try {
+    if (!(await businessInsights.v2On(businessId, req.user))) return;
+    // Who tapped, only to tell a repeated tap apart, and only in this process's memory.
+    const viewerKey = req.user?.id ? `u:${req.user.id}` : `a:${req.ip}:${req.get('user-agent') || ''}`;
+    await require('../services/businessInsights/funnel').recordPublicEvent({
+      businessId, event: req.body.event, source: req.body.source, viewerId: req.user?.id || null, viewerKey,
+    });
+  } catch (err) {
+    logger.warn('Business public event not counted', { businessId, error: err.message });
   }
 });
 
