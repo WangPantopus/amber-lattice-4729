@@ -11,17 +11,17 @@ export default function HomeHero() {
     <header className={styles.hero} data-u="5" data-scrim=".5">
       <div className={styles.wrap}>
         <div className={styles.heroInner}>
-          <span className={styles.eyebrow}>Real life, connected</span>
+          <span className={styles.eyebrow}>Real life, without the noise</span>
           <h1 className={styles.h1}>
             Real people.
             <br />
             Real places.
             <br />
-            <em>Right now.</em>
+            <em>Zero ads.</em>
           </h1>
           <p className={styles.lede}>
-            Pantopus is one app for the place where your life actually happens. Every account starts at a real home, so the
-            people, the mail and the news around you are real.
+            Look up any U.S. address, make plans friends actually answer, send keepsake cards, or check a business’s real
+            state license — free, with nobody paying to rank.
           </p>
           <HeroLookup />
         </div>

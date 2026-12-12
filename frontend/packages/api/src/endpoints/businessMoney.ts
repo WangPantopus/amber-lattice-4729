@@ -66,6 +66,15 @@ export interface PaidScreen {
   lines: MoneyLine[];
   show_staff_text: string;
   receipt: { text: string; link: string | null } | null;
+  review?: {
+    eligible: boolean;
+    post?: Record<string, string> | null;
+    invoice_id: string;
+    prompt: string | null;
+    detail_text: string | null;
+    paid_customer: boolean;
+    already_reviewed: boolean;
+  } | null;
   refunded_cents?: number;
   refunded_text?: string;
   problem: { text: string; business_user_id: string; business_username: string | null; prefill: string };

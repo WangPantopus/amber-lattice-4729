@@ -1785,3 +1785,40 @@ export const getReceivedInvoice = (invoiceId: string) =>
 
 export const confirmInvoicePayment = (invoiceId: string) =>
   post<{ invoice: BusinessInvoice }>(`/api/businesses/invoices/${invoiceId}/confirm`, {});
+
+// ---- Signed-out public catalog & registry search (Track G2: /businesses + homepage door) ----
+
+export interface PublicBusinessBadge {
+  label: string;
+  status: string | null;
+  checked_on: string | null;
+}
+
+export interface PublicBusinessSearchCandidate {
+  candidate_id: string;
+  claim_candidate_id: string | null;
+  name: string;
+  category: string | null;
+  kind: string | null;
+  city: string | null;
+  state: string | null;
+  zipcode: string | null;
+  already_claimed: boolean;
+  claimed_username: string | null;
+  badges: PublicBusinessBadge[];
+  has_website: boolean;
+  proof_methods: string[];
+}
+
+export interface PublicBusinessSearchResponse {
+  results: PublicBusinessSearchCandidate[];
+  phone_requires_signin: boolean;
+  sources: { records: string; catalog: string; map: string };
+}
+
+export const findPublicBusinesses = (params: { q: string; city?: string; state?: string }) =>
+  get<PublicBusinessSearchResponse>('/api/public/businesses/find', {
+    q: params.q,
+    ...(params.city ? { city: params.city } : {}),
+    ...(params.state ? { state: params.state } : {}),
+  });

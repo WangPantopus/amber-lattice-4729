@@ -5,6 +5,8 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const geo = require('../services/geo');
 const signedOutBudget = require('../services/geo/signedOutBudget');
 const optionalAuth = require('../middleware/optionalAuth');
+const rateLimit = require('express-rate-limit');
+const { clientIpKey } = require('../utils/clientIpKey');
 const { placeLookupKey, placeLookupLimiter, shareCardRenderLimiter } = require('../middleware/rateLimiter');
 const { bucketForCount } = require('../services/place/densityReader');
 const {
@@ -1428,6 +1430,175 @@ router.post('/block-invites/opt-out/:code', async (req, res) => {
   } catch (err) {
     console.error('[public/block-invites] Error:', err.message);
     return res.status(500).json({ error: 'Could not process the request. Try again.' });
+  }
+});
+
+// ============================================================
+// GET /api/public/businesses/find?q=&city=&state= — signed-out
+// preview search over the public business catalog & registries
+// (Track G2: /businesses hero + homepage Business door).
+//
+// Strict signed-out privacy contract:
+//   - Reuses services/businessClaim/find.js (which excludes
+//     private_people / individual credentials from name search).
+//   - Rejects pure phone-number queries so personal phones can
+//     never be reverse-searched without signing in.
+//   - Strips every phone, street address, website domain, and
+//     proof detail from the response: returns only business name,
+//     category, city/state/zip, official badge labels/status/date,
+//     claimed state (and published username when live), and a
+//     safe claim handoff candidate id.
+// ============================================================
+const publicBizFindMinuteLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `pub-biz-find-m:${clientIpKey(req)}`,
+  message: { error: 'Too many searches. Wait a moment and try again.', code: 'rate_limited' },
+});
+const publicBizFindHourLimiter = rateLimit({
+  windowMs: 60 * 60_000,
+  limit: 200,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `pub-biz-find-h:${clientIpKey(req)}`,
+  message: { error: 'Hourly search limit reached. Sign in to keep searching.', code: 'rate_limited' },
+});
+
+const CAT_ID_RE = /^cat:biz_[a-z0-9]{1,40}$/;
+const PROOF_LABEL = {
+  registry_phone: 'Phone on record',
+  listing_phone: 'Business phone',
+  domain_email: 'Domain email',
+  dns_txt: 'Website DNS / meta tag',
+  mail_code: 'Commercial postcard',
+  document: 'Official document',
+};
+
+function sanitizePublicBusinessCandidate(r, claimedUsernames) {
+  const catId = CAT_ID_RE.test(String(r.candidate_id || ''))
+    ? r.candidate_id
+    : (Array.isArray(r.also) ? r.also.find((a) => CAT_ID_RE.test(String(a?.candidate_id || '')))?.candidate_id || null : null);
+  const badges = [];
+  if (r.source_label) {
+    badges.push({
+      label: r.source_label,
+      status: r.status || null,
+      checked_on: r.checked_on || null,
+    });
+  }
+  for (const extra of Array.isArray(r.also) ? r.also : []) {
+    if (!extra?.source_label || extra.source_label === 'Business listing') continue;
+    if (!badges.some((b) => b.label === extra.source_label)) {
+      badges.push({ label: extra.source_label, status: null, checked_on: null });
+    }
+  }
+  const proofMethods = [...new Set(
+    (Array.isArray(r.available_proofs) ? r.available_proofs : [])
+      .map((p) => PROOF_LABEL[p?.method])
+      .filter(Boolean),
+  )];
+  return {
+    candidate_id: r.candidate_id,
+    claim_candidate_id: catId,
+    name: r.name,
+    category: r.category || null,
+    kind: r.kind || null,
+    city: r.city || null,
+    state: r.state || null,
+    zipcode: r.zipcode || null,
+    already_claimed: Boolean(r.already_claimed),
+    claimed_username: (catId && claimedUsernames.get(catId)) || null,
+    badges: badges.slice(0, 4),
+    has_website: Boolean(r.website_domain),
+    proof_methods: proofMethods,
+  };
+}
+
+async function publishedUsernamesForCatalogIds(catIds) {
+  const out = new Map();
+  const ids = [...new Set(catIds.filter((id) => CAT_ID_RE.test(String(id || ''))).map((id) => id.slice(4)))];
+  if (!ids.length) return out;
+  try {
+    const { data: profiles } = await supabaseAdmin
+      .from('BusinessProfile')
+      .select('business_user_id, attributes')
+      .eq('is_published', true)
+      .in('attributes->catalog_ids->>pantopus_id', ids)
+      .limit(20);
+    if (!profiles?.length) return out;
+    const userIds = profiles.map((p) => p.business_user_id).filter(Boolean);
+    const { data: users } = await supabaseAdmin
+      .from('User')
+      .select('id, username')
+      .in('id', userIds)
+      .limit(20);
+    const byId = new Map((users || []).map((u) => [u.id, u.username]));
+    for (const p of profiles) {
+      const pid = p.attributes?.catalog_ids?.pantopus_id;
+      const uname = byId.get(p.business_user_id);
+      if (pid && uname) out.set(`cat:${pid}`, uname);
+    }
+  } catch (err) {
+    console.warn('[public/businesses/find] username lookup skipped:', err.message);
+  }
+  return out;
+}
+
+router.get('/businesses/find', publicBizFindMinuteLimiter, publicBizFindHourLimiter, async (req, res) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.set('Cache-Control', 'private, max-age=60');
+  try {
+    const on = await featureFlagService.isFeatureEnabled('business_claim', null);
+    if (!on) return res.status(404).json({ error: 'Not found' });
+
+    const businessClaimFind = require('../services/businessClaim/find');
+    const q = String(req.query?.q || '').trim().slice(0, 100);
+    const city = String(req.query?.city || '').trim().slice(0, 80);
+    const state = /^[A-Za-z]{2}$/.test(String(req.query?.state || '').trim())
+      ? String(req.query.state).trim().toUpperCase()
+      : '';
+
+    const parsed = businessClaimFind.readQuery(q);
+    // Block anonymous reverse phone lookup so personal phones can never be probed signed out.
+    if (parsed.phone && !parsed.isName) {
+      return res.json({
+        results: [],
+        phone_requires_signin: true,
+        sources: { records: 'ok', catalog: 'ok', map: 'ok' },
+      });
+    }
+    if (!parsed.isName && !parsed.number) {
+      return res.json({
+        results: [],
+        phone_requires_signin: false,
+        sources: { records: 'ok', catalog: 'ok', map: 'ok' },
+      });
+    }
+
+    const found = await businessClaimFind.find({
+      q,
+      city: city || undefined,
+      state: state || undefined,
+    });
+    const raw = (found.results || []).slice(0, 6);
+    const claimedCatIds = raw
+      .filter((r) => r.already_claimed)
+      .map((r) => (CAT_ID_RE.test(String(r.candidate_id || ''))
+        ? r.candidate_id
+        : (r.also || []).find((a) => CAT_ID_RE.test(String(a?.candidate_id || '')))?.candidate_id))
+      .filter(Boolean);
+    const claimedUsernames = await publishedUsernamesForCatalogIds(claimedCatIds);
+
+    return res.json({
+      results: raw.map((r) => sanitizePublicBusinessCandidate(r, claimedUsernames)),
+      phone_requires_signin: false,
+      sources: found.sources,
+    });
+  } catch (err) {
+    console.error('[public/businesses/find] Error:', err.message);
+    return res.status(500).json({ error: 'Could not search businesses right now. Try again.' });
   }
 });
 

@@ -153,11 +153,50 @@ async function paidScreen(invoice, business = null) {
     paidText = when.toISOString().slice(0, 16).replace('T', ' ');
   }
   const refunded = payment?.refunded_amount || 0;
+  const state = payment?.payment_status === 'refunded_full' ? 'refunded' : 'paid';
   const priced = invoicePayments.quote(invoice, biz?.name);
   const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
   const receiptId = payment?.metadata?.receipt_mail_id || null;
+  let review = null;
+  if (state === 'paid' && invoice.recipient_user_id && invoice.id) {
+    try {
+      const businessReviews = require('../businessReviews');
+      const elig = await businessReviews.eligible({
+        userId: invoice.recipient_user_id,
+        businessUserId: invoice.business_user_id,
+      });
+      if (elig?.status === 200 && elig.body) {
+        const openings = elig.body.eligible || [];
+        const opening = openings.find((item) => item?.post?.invoice_id === String(invoice.id))
+          || (invoice.quote_id ? openings.find((item) => item?.post?.quote_id === String(invoice.quote_id)) : null);
+        if (opening && opening.post) {
+          review = {
+            eligible: true,
+            post: opening.post,
+            invoice_id: String(invoice.id),
+            prompt: opening.prompt || `How was ${biz?.name || 'this business'}?`,
+            detail_text: opening.detail_text || null,
+            paid_customer: Boolean(opening.paid_customer),
+            already_reviewed: false,
+          };
+        } else if (elig.body.my_review) {
+          review = {
+            eligible: false,
+            post: null,
+            invoice_id: String(invoice.id),
+            prompt: null,
+            detail_text: null,
+            paid_customer: true,
+            already_reviewed: true,
+          };
+        }
+      }
+    } catch (err) {
+      logger.warn('payLinks.paidScreen_review_check_failed', { invoiceId: invoice.id, error: err.message });
+    }
+  }
   return {
-    state: payment?.payment_status === 'refunded_full' ? 'refunded' : 'paid',
+    state,
     amount_cents: invoice.total_cents,
     amount_text: `Paid ${shared.money(invoice.total_cents)}`,
     payer: await shared.payerShortName(invoice.recipient_user_id),
@@ -167,6 +206,7 @@ async function paidScreen(invoice, business = null) {
     lines: priced.lines,
     show_staff_text: 'Show this to your staff',
     receipt: isLaunchFeatureEnabled('mailbox') ? { text: 'Receipt saved in Pantopus Mail', link: receiptId ? `/app/mailbox/${receiptId}` : null } : null,
+    ...(review ? { review } : {}),
     ...(refunded ? { refunded_cents: refunded, refunded_text: `${biz?.name || 'The business'} refunded ${shared.money(refunded)}` } : {}),
     problem: {
       text: "Something's wrong with this payment",
