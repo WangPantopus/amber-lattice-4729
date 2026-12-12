@@ -22,7 +22,9 @@
  *     GET   /:businessId/payments             its captured payments across every rail; /:paymentId one in full
  *     POST  /:businessId/payments/:paymentId/refund   all or part, until paid out (business_invoice_refunds)
  *     GET   /:businessId/statement            the month (business_statement); statement.csv the same as a spreadsheet
- *     GET   /:businessId/customers            people you know (business_statement); /:userId/history their dealings
+ *     GET   /:businessId/customers            people you know (business_statement or business_insights_v2; insights.view,
+ *                                             money for finance.view); /:userId/history their dealings
+ *     PATCH /:businessId/customers/:userId/meta  the team's tags and private note on a customer (business_insights_v2)
  *
  *   The counter (a signed-in customer paying the business in person)
  *     POST /:businessId/counter-pay/quote     { amount_cents, tip_cents }: the server's lines; nothing saved
@@ -54,6 +56,7 @@ const senderQuote = require('../services/businessMoney/senderQuote');
 const quoteCards = require('../services/quotes/quoteCards');
 const quotes = require('../services/quotes/quotes');
 const { financialWriteLimiter } = require('../middleware/rateLimiter');
+const { hasPermission, canReplyInInbox } = require('../utils/businessPermissions');
 
 const { knownInvoiceRecipients, subtotalOf, MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT } = invoiceSending;
 
@@ -874,34 +877,96 @@ router.get('/:businessId/statement.csv', verifyToken, async (req, res) => {
   }
 });
 
-// ============ PEOPLE YOU KNOW (business_statement) ============
+// ============ PEOPLE YOU KNOW (business_statement or business_insights_v2) ============
 
-/** GET /:businessId/customers?q=&filter=all|pantopus|own|repeat|new&cursor=&limit= — first names only (insights.view). */
+/** Whether the business has its customer list: the monthly statement's switch or Insights v2's (Wave F). */
+async function customersOn(businessId) {
+  const on = await Promise.all(customers.CUSTOMER_SWITCHES.map((flag) => isFeatureEnabled(flag, String(businessId))));
+  return on.some(Boolean);
+}
+
+/** Whether the acting staff member may see money (finance.view; F-INV-4). Throws a 503 when it can't be checked. */
+async function seesMoney(acting, businessId) {
+  if (acting.actor.role_base === 'owner') return true;
+  return hasPermission(businessId, acting.actor.user_id, 'finance.view', { throwOnError: true });
+}
+
+/** Whether the acting staff member may write the team's tags and notes: an owner or admin, or who answers the inbox. */
+async function editsNotes(acting, businessId) {
+  if (['owner', 'admin'].includes(acting.actor.role_base)) return true;
+  return canReplyInInbox(businessId, acting.actor.user_id);
+}
+
+/**
+ * GET /:businessId/customers?q=&filter=all|pantopus|own|repeat|new&tag=&cursor=&limit= — first names only
+ * (insights.view). What each person paid (paid_cents, paid_text) only for staff with finance.view. Answers too the
+ * team's tags in use (tags_used) and what the caller may do (can_view_finance, can_edit_notes).
+ */
 router.get('/:businessId/customers', verifyToken, async (req, res) => {
   try {
     const { businessId } = req.params;
-    if (!(await isFeatureEnabled('business_statement', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
-    if (!(await actingFor(req, res, 'insights.view'))) return;
+    if (!(await customersOn(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const acting = await actingFor(req, res, 'insights.view');
+    if (!acting) return;
     const filter = ['all', 'pantopus', 'own', 'repeat', 'new'].includes(req.query.filter) ? req.query.filter : 'all';
-    res.json(await customers.listCustomers(businessId, { q: req.query.q, filter, cursor: req.query.cursor, limit: req.query.limit }));
+    const [list, money, notes] = await Promise.all([
+      customers.listCustomers(businessId, { q: req.query.q, filter, cursor: req.query.cursor, limit: req.query.limit,
+        tag: typeof req.query.tag === 'string' ? req.query.tag : null }),
+      seesMoney(acting, businessId),
+      editsNotes(acting, businessId),
+    ]);
+    res.json({ ...(money ? list : { ...list, customers: list.customers.map(customers.rowWithoutMoney) }),
+      // What this staff member may do here, so the apps show only what the server allows.
+      can_view_finance: money, can_edit_notes: notes });
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: "Couldn't load people right now. Please try again.", code: err.code });
     sendError(res, err, 'Failed to load customers', 'Customer list error');
   }
 });
 
-/** GET /:businessId/customers/:userId/history — this customer's dealings with the business (finance.view). */
+/**
+ * GET /:businessId/customers/:userId/history — this customer's dealings with the business (insights.view; amounts only
+ * for staff with finance.view).
+ */
 router.get('/:businessId/customers/:userId/history', verifyToken, async (req, res) => {
   try {
     const { businessId, userId } = req.params;
-    if (!(await isFeatureEnabled('business_statement', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
-    if (!(await actingFor(req, res, 'finance.view'))) return;
-    const found = await customers.history(businessId, userId);
+    if (!(await customersOn(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const acting = await actingFor(req, res, 'insights.view');
+    if (!acting) return;
+    const [found, money] = await Promise.all([customers.history(businessId, userId), seesMoney(acting, businessId)]);
     if (!found) return res.status(404).json({ error: 'Customer not found', code: 'NOT_FOUND' });
-    res.json(found);
+    res.json(money ? found : customers.historyWithoutMoney(found));
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: "Couldn't load this right now. Please try again.", code: err.code });
     sendError(res, err, 'Failed to load the customer', 'Customer history error');
+  }
+});
+
+/**
+ * PATCH /:businessId/customers/:userId/meta — { tags?, private_note? }: the team's own tags (up to 5) and private note
+ * (up to 500 characters; null or "" clears it) on a customer (Wave F, decision F2). For staff with insights.view who
+ * may answer in the business's inbox, or an owner or admin. 404 when the person isn't the business's customer to see
+ * (none, hidden themselves, or a block either way). Behind business_insights_v2.
+ */
+router.patch('/:businessId/customers/:userId/meta', verifyToken, async (req, res) => {
+  try {
+    const { businessId, userId } = req.params;
+    if (!(await isFeatureEnabled('business_insights_v2', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const acting = await actingFor(req, res, 'insights.view');
+    if (!acting) return;
+    if (!(await editsNotes(acting, businessId))) {
+      return res.status(403).json({ error: "Your role on this business's team doesn't allow that.", code: 'not_allowed' });
+    }
+    const meta = customers.checkedMeta(req.body || {});
+    const saved = await customers.updateMeta(businessId, userId, meta, acting.actor.user_id);
+    if (!saved) return res.status(404).json({ error: 'Customer not found', code: 'NOT_FOUND' });
+    res.json({ customer: (await seesMoney(acting, businessId)) ? saved : customers.rowWithoutMoney(saved) });
+  } catch (err) {
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE' || err.code === 'AUTHORIZATION_UNAVAILABLE') {
+      return res.status(503).json({ error: "Couldn't save this right now. Please try again.", code: err.code });
+    }
+    sendError(res, err, 'Failed to save', 'Customer meta error');
   }
 });
 
