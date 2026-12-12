@@ -100,6 +100,16 @@ function rowWithoutMoney(row) {
   return out;
 }
 
+// The team's tags and note, which show only while business_insights_v2 is on (its kill switch takes them away too).
+const NOTE_FIELDS = ['tags', 'private_note', 'note_updated_at'];
+
+/** A customer row without the team's tags and note. */
+function rowWithoutNotes(row) {
+  const out = { ...row };
+  for (const key of NOTE_FIELDS) delete out[key];
+  return out;
+}
+
 /** A customer's dealings without any amount (kinds, dates and statuses stay): for staff without finance.view. */
 function historyWithoutMoney(found) {
   return {
@@ -180,6 +190,12 @@ async function updateMeta(businessId, userId, { tags, privateNote }, actorId) {
     .eq('business_user_id', businessId).eq('user_id', userId).is('hidden_at', null).select('*').maybeSingle();
   if (saveError) throw new Error(`Failed to save: ${saveError.message}`);
   if (!saved) return null;
+  // A block made while this was saved found nothing to wipe (its trigger runs once): wipe what was just written.
+  if ((await blockedWith(businessId)).has(String(userId))) {
+    await supabaseAdmin.from('BusinessCustomer').update({ tags: [], private_note: null, note_updated_at: null, note_updated_by: null })
+      .eq('business_user_id', businessId).eq('user_id', userId);
+    return null;
+  }
   const { audit } = require('../businessActing');
   await audit({ businessUserId: businessId, actorUserId: actorId, action: 'customers.meta_update', targetType: 'User', targetId: userId,
     metadata: { ...(tags !== undefined ? { tag_count: tags.length } : {}),
@@ -242,7 +258,8 @@ async function listCustomers(businessId, { q = '', filter = 'all', cursor = null
   const { counts, tagsUsed } = await customerSummary(businessId, blocked);
   return {
     customers: out,
-    next_cursor: out.length >= page && scanFrom ? `${scanFrom.at}|${scanFrom.id}` : null,
+    // A full page, or a scan that stopped before the end (a name or tag filter dropped rows): there may be more.
+    next_cursor: (out.length >= page || !exhausted) && scanFrom ? `${scanFrom.at}|${scanFrom.id}` : null,
     counts,
     tags_used: tagsUsed,
   };
@@ -423,4 +440,5 @@ async function hideMe(userId, businessUserId) {
 }
 
 module.exports = { listCustomers, customerCounts, history, myBusinesses, myBusinessesOn, hideMe, rowView, rowWithoutMoney, historyWithoutMoney,
+  rowWithoutNotes,
   checkedMeta, updateMeta, WAY_WORDS, CUSTOMER_SWITCHES, MAX_TAGS, MAX_NOTE_LENGTH };

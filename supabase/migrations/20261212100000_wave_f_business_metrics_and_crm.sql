@@ -82,6 +82,10 @@ CREATE TRIGGER business_customer_block_wipe
 CREATE INDEX IF NOT EXISTS idx_analytics_event_biz_event_created
   ON public."AnalyticsEvent" (user_id, event, created_at DESC);
 
+-- Page views in a window, by day and source, read from the index alone.
+CREATE INDEX IF NOT EXISTS idx_bpv_business_viewed_source
+  ON public."BusinessProfileView" (business_user_id, viewed_at) INCLUDE (source);
+
 -- The business's Pulse replies in a window.
 CREATE INDEX IF NOT EXISTS idx_post_comment_biz_created
   ON public."PostComment" (user_id, created_at DESC)
@@ -96,6 +100,11 @@ CREATE INDEX IF NOT EXISTS idx_business_customer_biz_first_met
 CREATE INDEX IF NOT EXISTS idx_post_matched_business_ids
   ON public."Post" USING gin (matched_business_ids)
   WHERE archived_at IS NULL;
+
+-- Local asks near a point (local potential's category demand): only posts that ask for a kind of service.
+CREATE INDEX IF NOT EXISTS idx_post_ask_location
+  ON public."Post" USING gist (location)
+  WHERE archived_at IS NULL AND service_category IS NOT NULL;
 
 -- A business's captured sales in a window (Insights revenue reads them as the monthly statement does).
 CREATE INDEX IF NOT EXISTS idx_payment_payee_captured
@@ -135,20 +144,23 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   );
 $$;
 
--- AnalyticsEvent counts keyed by the business, per event name, in the window and in the previous window.
+-- AnalyticsEvent counts keyed by the business, per event name, in the window and in the previous window. One count
+-- per event so each is a range of idx_analytics_event_biz_event_created (index only).
 CREATE OR REPLACE FUNCTION public.business_insights_events(
   p_business_user_id uuid, p_events text[], p_from timestamptz, p_to timestamptz, p_prev_from timestamptz, p_prev_to timestamptz)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   SELECT jsonb_build_object(
-    'current', COALESCE((SELECT jsonb_object_agg(x.event, x.n) FROM (
-      SELECT e.event, count(*) AS n FROM "AnalyticsEvent" e
-       WHERE e.user_id = p_business_user_id AND e.event = ANY (p_events) AND e.created_at >= p_from AND e.created_at < p_to
-       GROUP BY e.event) x), '{}'::jsonb),
-    'previous', COALESCE((SELECT jsonb_object_agg(x.event, x.n) FROM (
-      SELECT e.event, count(*) AS n FROM "AnalyticsEvent" e
-       WHERE e.user_id = p_business_user_id AND e.event = ANY (p_events) AND e.created_at >= p_prev_from AND e.created_at < p_prev_to
-       GROUP BY e.event) x), '{}'::jsonb)
-  );
+    'current', COALESCE(jsonb_object_agg(x.ev, x.cur) FILTER (WHERE x.cur > 0), '{}'::jsonb),
+    'previous', COALESCE(jsonb_object_agg(x.ev, x.prev) FILTER (WHERE x.prev > 0), '{}'::jsonb)
+  )
+  FROM (
+    SELECT ev,
+           (SELECT count(*) FROM "AnalyticsEvent" e
+             WHERE e.user_id = p_business_user_id AND e.event = ev AND e.created_at >= p_from AND e.created_at < p_to) AS cur,
+           (SELECT count(*) FROM "AnalyticsEvent" e
+             WHERE e.user_id = p_business_user_id AND e.event = ev AND e.created_at >= p_prev_from AND e.created_at < p_prev_to) AS prev
+      FROM unnest(p_events) AS ev
+  ) x;
 $$;
 
 -- Business Moments live right now (counted as the viewer's lists show them: live, shared, not ended, not held), a
@@ -182,7 +194,7 @@ RETURNS integer LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
 $$;
 
 -- Business Moments posted in the window (a video's parts as one; not ones its team deleted), their unique viewers
--- outside the business's own team, Action Chip taps in the window, the top Moment, and the business's Pulse replies.
+-- outside the business's own team and seat holders, Action Chip taps in the window, the top Moment, and the business's Pulse replies.
 CREATE OR REPLACE FUNCTION public.business_insights_presence(p_business_user_id uuid, p_from timestamptz, p_to timestamptz)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   WITH m AS (
@@ -194,7 +206,11 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
        AND (p.archive_reason IS NULL OR p.archive_reason <> 'manual')
   ),
   team AS (
+    -- Whoever public.business_insider counts as the business's own: its active team and its seat holders.
     SELECT t.user_id FROM "BusinessTeam" t WHERE t.business_user_id = p_business_user_id AND t.is_active = true
+    UNION
+    SELECT sb.user_id FROM "BusinessSeat" s JOIN "SeatBinding" sb ON sb.seat_id = s.id
+     WHERE s.business_user_id = p_business_user_id AND s.is_active = true AND sb.user_id IS NOT NULL
   ),
   views AS (
     SELECT pv.post_id, count(*) AS n
@@ -288,7 +304,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
 $$;
 
 -- The customer list's numbers: visible customers only (not hidden, no block either way). total, paid and repeat are
--- all-time; new is the window's and the previous window's.
+-- all-time; new is the window's and the previous window's (ranges of idx_business_customer_biz_first_met).
 CREATE OR REPLACE FUNCTION public.business_insights_customers(
   p_business_user_id uuid, p_from timestamptz, p_to timestamptz, p_prev_from timestamptz, p_prev_to timestamptz)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
@@ -297,21 +313,31 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
     UNION
     SELECT b.blocker_user_id FROM "UserBlock" b WHERE b.blocked_user_id = p_business_user_id
   ),
-  c AS (
-    SELECT bc.first_met_at, bc.first_basis, bc.paid_count
+  everyone AS (
+    SELECT count(*) AS total,
+           count(*) FILTER (WHERE bc.paid_count >= 1) AS paid,
+           count(*) FILTER (WHERE bc.paid_count >= 2) AS repeat,
+           count(*) FILTER (WHERE bc.first_basis = 'pantopus') AS pantopus,
+           count(*) FILTER (WHERE bc.first_basis = 'own') AS own
       FROM "BusinessCustomer" bc
      WHERE bc.business_user_id = p_business_user_id AND bc.hidden_at IS NULL
        AND bc.user_id NOT IN (SELECT user_id FROM blocked)
   )
   SELECT jsonb_build_object(
-    'total', count(*),
-    'new_in_period', count(*) FILTER (WHERE first_met_at >= p_from AND first_met_at < p_to),
-    'new_previous', count(*) FILTER (WHERE first_met_at >= p_prev_from AND first_met_at < p_prev_to),
-    'paid_customers', count(*) FILTER (WHERE paid_count >= 1),
-    'repeat_customers', count(*) FILTER (WHERE paid_count >= 2),
-    'pantopus', count(*) FILTER (WHERE first_basis = 'pantopus'),
-    'own', count(*) FILTER (WHERE first_basis = 'own')
-  ) FROM c;
+    'total', e.total,
+    'new_in_period', (SELECT count(*) FROM "BusinessCustomer" bc
+                       WHERE bc.business_user_id = p_business_user_id AND bc.hidden_at IS NULL
+                         AND bc.first_met_at >= p_from AND bc.first_met_at < p_to
+                         AND bc.user_id NOT IN (SELECT user_id FROM blocked)),
+    'new_previous', (SELECT count(*) FROM "BusinessCustomer" bc
+                      WHERE bc.business_user_id = p_business_user_id AND bc.hidden_at IS NULL
+                        AND bc.first_met_at >= p_prev_from AND bc.first_met_at < p_prev_to
+                        AND bc.user_id NOT IN (SELECT user_id FROM blocked)),
+    'paid_customers', e.paid,
+    'repeat_customers', e.repeat,
+    'pantopus', e.pantopus,
+    'own', e.own
+  ) FROM everyone e;
 $$;
 
 -- What waits on the business now.
@@ -356,20 +382,22 @@ RETURNS TABLE (geohash text, verified_users_count integer) LANGUAGE sql STABLE S
   SELECT n.geohash, n.verified_users_count FROM "NeighborhoodPreview" n WHERE n.geohash = ANY (p_cells);
 $$;
 
--- Open Pulse asks in the business's categories posted within p_radius_m of a point since p_since (services/place/
--- densityReader.js bands the count).
+-- Pulse asks in the business's categories posted within p_radius_m of a point since p_since, answered or not (local
+-- demand; services/place/densityReader.js bands the count).
 CREATE OR REPLACE FUNCTION public.local_ask_demand_count(
   p_latitude double precision, p_longitude double precision, p_radius_m double precision, p_categories text[], p_since timestamptz)
 RETURNS integer LANGUAGE sql STABLE SET search_path = public, extensions, pg_temp AS $$
+  WITH wanted AS (
+    SELECT array_agg(DISTINCT public.business_category_key(c)) AS keys FROM unnest(p_categories) AS c
+  )
   SELECT count(*)::integer
-    FROM "Post" p
-   WHERE p.archived_at IS NULL AND p.location IS NOT NULL
-     AND ST_DWithin(p.location, ST_SetSRID(ST_MakePoint(p_longitude, p_latitude), 4326)::geography, p_radius_m)
+    FROM "Post" p, wanted w
+   WHERE public.business_category_key(p.service_category) = ANY (w.keys)
+     AND p.archived_at IS NULL AND p.service_category IS NOT NULL
      AND p.created_at >= p_since
      AND (p.post_type = 'ask_local' OR p.purpose = 'ask')
-     AND p.service_category IS NOT NULL
-     AND public.business_category_key(p.service_category) IN (
-           SELECT public.business_category_key(c) FROM unnest(p_categories) AS c);
+     AND p.location IS NOT NULL
+     AND ST_DWithin(p.location, ST_SetSRID(ST_MakePoint(p_longitude, p_latitude), 4326)::geography, p_radius_m);
 $$;
 
 REVOKE ALL ON FUNCTION public.business_insights_views(uuid, timestamptz, timestamptz, timestamptz, timestamptz, text) FROM PUBLIC, anon, authenticated;

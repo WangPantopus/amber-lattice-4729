@@ -111,7 +111,9 @@ async function monthPayments(businessId, range) {
   try {
     [toBusiness, forBusiness] = await Promise.all([
       read((q) => q.eq('payee_id', businessId)),
-      read((q) => q.eq('metadata->>business_user_id', businessId)),
+      // For it, to someone else (an invoice paid to its owner's wallet before it had a payout account): a payment to the
+      // business itself is the read above's already.
+      read((q) => q.eq('metadata->>business_user_id', businessId).neq('payee_id', businessId)),
     ]);
   } catch (err) {
     throw new Error(`Failed to read the month's sales: ${err.message}`);
