@@ -663,7 +663,7 @@ function BusinessMap({ account }: { account: string }) {
       {/* Over the app's top bar too (data-covers-shell lifts the page's layer), so its own header and close button show. */}
       {chatWith && (
         <div data-covers-shell="">
-          <InquiryChatDrawer businessUserId={chatWith.id} businessName={chatWith.name} onClose={() => setChatWith(null)} />
+          <InquiryChatDrawer businessUserId={chatWith.id} businessName={chatWith.name} source="business_map" onClose={() => setChatWith(null)} />
         </div>
       )}
     </div>

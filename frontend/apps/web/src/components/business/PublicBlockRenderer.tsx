@@ -12,6 +12,7 @@ import { formatTime } from '@/components/scheduling/business/weeklyHours';
 import { streetLine } from './shared/streetLine';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ServiceAction } from './public/AskForQuote';
+import type { InquirySource } from '@pantopus/api';
 
 interface BlockData {
   id?: string;
@@ -36,6 +37,8 @@ interface BusinessContext {
   canAskQuote?: boolean;
   /** This viewer's own answer, for a tap that comes before it is in. */
   confirmCanAsk?: () => Promise<boolean>;
+  /** Where a conversation started from this page came from (Wave F). */
+  getInquirySource?: () => InquirySource;
 }
 
 /**
@@ -275,7 +278,7 @@ function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; 
                 </div>
               )}
               {ctx.signedIn !== undefined && ctx.business?.id && (
-                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} />
+                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} getSource={ctx.getInquirySource} />
               )}
             </div>
           </div>

@@ -1275,11 +1275,17 @@ export async function logProfileView(businessId: string, source?: string): Promi
 
 // ---- Business Inbox ----
 
-export async function startBusinessInquiry(businessId: string, subject?: string): Promise<{
+/**
+ * Where a conversation with a business was opened from (Wave F): the page's own origin when it is known, else the
+ * business page itself. The latest one becomes the way in of someone who then accepts a quote.
+ */
+export type InquirySource = BusinessPageSource | 'business_page';
+
+export async function startBusinessInquiry(businessId: string, subject?: string, source?: InquirySource | null): Promise<{
   roomId: string;
   existing: boolean;
 }> {
-  return post(`/api/businesses/${businessId}/inbox/start`, { subject });
+  return post(`/api/businesses/${businessId}/inbox/start`, { subject, ...(source ? { source } : {}) });
 }
 
 // ---- Insights (Wave F: GET /api/businesses/:businessId/insights, spec §4.4) ----

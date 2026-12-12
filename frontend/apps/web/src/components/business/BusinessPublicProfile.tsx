@@ -114,12 +114,24 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
   // Where this visit came from (?source=, Wave F; a direct link when the address doesn't say), sent with the one read
   // that counts the visit. Every later read of this page (a refresh, a retry) says it isn't a new visit.
+  // The page's origin is read from the address once (and taken out of it); the visit's count and every conversation
+  // started here use it.
+  const origin = useRef<api.BusinessPageSource | null | undefined>(undefined);
+  const pageOrigin = useCallback((): api.BusinessPageSource | null => {
+    if (origin.current === undefined) origin.current = takePageSource();
+    return origin.current;
+  }, []);
   const sourceRead = useRef(false);
   const consumeSource = useCallback((): api.BusinessPageSource | null => {
     if (sourceRead.current) return null;
     sourceRead.current = true;
-    return takePageSource() || 'direct_link';
-  }, []);
+    return pageOrigin() || 'direct_link';
+  }, [pageOrigin]);
+  // Where a conversation started here came from (Wave F): what opened the page, else the page itself.
+  const inquirySource = useCallback((): api.InquirySource => {
+    const from = pageOrigin();
+    return from && from !== 'direct_link' ? from : 'business_page';
+  }, [pageOrigin]);
 
   const loadBusinessProfile = useCallback(async (background = false) => {
     if (!background) setLoading(true);
@@ -277,7 +289,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     if (!business?.id) return;
     setOpeningChat(true);
     try {
-      const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`) as Record<string, any>;
+      const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
       if (!resp?.roomId) throw new Error('Chat room was not created');
       router.push(`/app/chat/${resp.roomId}`);
     } catch (e: unknown) {
@@ -291,7 +303,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     if (!currentUser) { router.push(authPageHref('/login', pathname)); return false; }
     if (!business?.id) return false;
     try {
-      const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`) as Record<string, any>;
+      const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
       if (!resp?.roomId) throw new Error('Chat room was not created');
       await api.chat.sendMessage({ roomId: resp.roomId, messageText: text, messageType: 'text' });
       router.push(`/app/chat/${resp.roomId}`);
@@ -348,6 +360,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     signedIn: !!currentUser,
     canAskQuote,
     confirmCanAsk,
+    getInquirySource: inquirySource,
   };
   const websiteHref = safeHttpUrl(profile.website);
 
@@ -449,7 +462,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                   Book
                 </Link>
               ) : canAskQuote && (
-                <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk}
+                <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk} getSource={inquirySource}
                   className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-60" />
               )}
               {currentUser?.id !== business.id && (
@@ -614,7 +627,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} />
+          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
         )}
 
         {/* Reviews */}
@@ -729,7 +742,7 @@ function LocationsHoursTab({ locations, hours }: { locations: BusinessLocation[]
 
 /* ─── Catalog Tab ──────────────────────────── */
 
-function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean> }) {
+function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
   const linkedItem = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     linkedItem.current?.scrollIntoView({ block: 'center' });
@@ -788,7 +801,7 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
                   {item.duration_minutes && (
                     <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
                   )}
-                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} />
+                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} getSource={getSource} />
                 </div>
               </div>
             ))}

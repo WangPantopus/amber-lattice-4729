@@ -493,6 +493,7 @@ export default function CommentThread({
                           const started = await api.businesses.startBusinessInquiry(
                             businessAttachment.business_id!,
                             post?.title ? `Quote inquiry: ${post.title}` : 'Quote inquiry from Pulse',
+                            'pulse_reply',
                           );
                           router.push(`/app/chat/${encodeURIComponent(started.roomId)}`);
                         } catch {

@@ -522,6 +522,7 @@ export default function MomentViewer(props: Props) {
                         const started = await businesses.startBusinessInquiry(
                           moment.business!.id,
                           `About your Moment at ${moment.place_label || moment.author.name}`,
+                          'business_moment',
                         );
                         // Never closed first: closing puts the page's own address back, and the way out was lost.
                         router.push(`/app/chat/${encodeURIComponent(started.roomId)}`);

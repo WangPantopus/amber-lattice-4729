@@ -332,7 +332,7 @@ export function PantopusCard({ marker, here, onBack, onMessage }: { marker: MapB
     counted.current = bizId;
     trackBusinessTap(bizId, 'map_card_open', 'business_map');
   }, [bizId]);
-  const quote = useAskForQuote({ businessId: marker.business_user_id, signedIn: !!getAuthToken() });
+  const quote = useAskForQuote({ businessId: marker.business_user_id, signedIn: !!getAuthToken(), getSource: () => 'business_map' });
   const follow = useQuery({
     queryKey: ['businessMap', 'follow', marker.business_user_id],
     queryFn: () => api.businesses.getFollowStatus(marker.business_user_id),
