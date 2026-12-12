@@ -56,11 +56,10 @@ const serif = localFont({
 // differently and the hero moved when the font landed. A Courier New face with Plex Mono's advance stands in.
 const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--home-mono', display: 'swap', adjustFontFallback: false });
 
-// The words people type first; "Real life, connected" stays the first line of the description and on the page.
-const TITLE = 'Pantopus: the social network that starts at a real home';
-const SHARE_TITLE = 'Real people. Real places. Right now.';
+const TITLE = 'Pantopus: your home, your plans, your cards, and honest local businesses';
+const SHARE_TITLE = 'Real people. Real places. Zero ads.';
 const DESCRIPTION =
-  "Real life, connected. A social network that starts at a real home: free property records for any U.S. address, your household's day, mail, plans and stories.";
+  'Real life, without the noise. Free public records for any U.S. address, effortless plans with no app needed to RSVP, keepsake cards, and 30.9M verified local businesses.';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://pantopus.com'),
@@ -119,7 +118,7 @@ export default function HomePage() {
             Sign in
           </Link>
           <Link className={styles.navBtn} href="/start">
-            See your place
+            Try free
           </Link>
         </div>
       </nav>

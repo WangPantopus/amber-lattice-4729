@@ -12,7 +12,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { PantopusMark } from '@/components/brand/PantopusMark';
 import home from '../../_components/home.module.css';
-import { PILLARS, pillarHref } from '../_lib/pillars';
+import { HOME_MENU } from '../../_components/pillarLinks';
 import styles from './public.module.css';
 
 export default function PublicNav() {
@@ -29,15 +29,11 @@ export default function PublicNav() {
           Pantopus
         </Link>
         <div className={styles.navLinks}>
-          {PILLARS.map((p) => {
-            const href = pillarHref(p);
-            if (!href) return null;
-            return (
-              <Link key={p.key} href={href} aria-current={pathname === p.path ? 'page' : undefined}>
-                {p.label}
-              </Link>
-            );
-          })}
+          {HOME_MENU.map(({ label, href }) => (
+            <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined}>
+              {label}
+            </Link>
+          ))}
         </div>
         {signedIn ? (
           <Link className={`${home.navBtn} ${styles.navOpen}`} href="/app/place">
@@ -49,7 +45,7 @@ export default function PublicNav() {
               Sign in
             </Link>
             <Link className={home.navBtn} href="/start">
-              See your place
+              Try free
             </Link>
           </>
         )}

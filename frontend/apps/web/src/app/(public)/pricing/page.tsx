@@ -35,6 +35,8 @@ const FREE = [
   { href: '/download', label: 'The app', text: 'Free on iPhone and Android.' },
   { href: '/register', label: 'An account', text: 'Free, and it asks for no card.' },
   { href: '/start', label: 'Looking up an address', text: 'The public record for any U.S. address, with every source named. No account needed.' },
+  { href: '/plans', label: 'Plans & guest RSVPs', text: 'Make plans with bring lists, date polls and chip-in. Guests RSVP from a link with no app.' },
+  { href: '/businesses', label: 'Verified business page', text: 'Claim your business, link state licenses and publish pantopus.com/b/your-name for $0 forever. Nobody pays to rank.' },
   { href: '/mail', label: 'Letters', text: 'Letters are free. Sending one takes a verified home, so every letter comes from a real address.' },
   { href: '/support-train', label: 'Support Train', text: 'Starting a Support Train and signing up to help are free.' },
   ...(CARDS_ON ? [{ href: '/cards', label: `Your first ${FREE_CARDS} Christmas cards`, text: `Pick a card, write a few words, sign it and seal it. The first ${FREE_CARDS} cost nothing.` }] : []),
@@ -72,6 +74,10 @@ const questions = (round: Round) => [
       ]
     : []),
   { q: 'Does a Support Train cost anything?', a: 'No. Starting a Support Train and signing up to help are free.' },
+  {
+    q: 'What does a local business pay on Pantopus?',
+    a: 'Claiming your business, your Business File and your public page at pantopus.com/b/your-name are $0 forever, and nobody can pay to rank higher. When your own customer pays an invoice, pay link or counter QR, Pantopus keeps 0% in your founding year (standard card processing of 2.9% + 30¢ applies) and 2% plus card processing after. When Pantopus brings you a new customer, the fee is 10% for founding businesses or 15% standard, with card processing included. Pantopus takes 0% of tips. Customers never pay an added fee, and payouts run 48 hours after payment.',
+  },
   { q: 'Does Pantopus sell my address?', a: 'No. Addresses are never sold and never used for ads.' },
 ];
 
@@ -127,11 +133,32 @@ export default async function PricingPage() {
         </Section>
       ) : null}
 
+      <Section id="businesses" kicker="For local businesses" icon="shield" title="Honest fees for local businesses">
+        <div className={r.column}>
+          <Blocks
+            blocks={[
+              { p: 'Your verified page at [pantopus.com/b/your-name](/businesses), your Business File, and appearing on the map cost $0 forever. Nobody can buy ads or pay to rank above you.' },
+              { p: 'You pay only when a customer pays you by card through Pantopus:' },
+              {
+                ul: [
+                  'Your own customers (invoices, payment links & counter QR): 0% Pantopus fee in your founding year (standard card processing of 2.9% + 30¢ applies); 2% + card processing after.',
+                  'New customers Pantopus brings you: 10% for founding businesses or 15% standard (card processing included).',
+                  'Customer tips: 0% Pantopus fee — every tip goes to your business less card processing.',
+                  'What your customer pays: the exact amount on the bill, with $0 added Pantopus fee.',
+                  'Payouts: released 48 hours after payment to your bank through Stripe.',
+                ],
+              },
+              { p: 'Search 30.9 million U.S. businesses and [claim yours free](/businesses).' },
+            ]}
+          />
+        </div>
+      </Section>
+
       <Section id="questions" kicker="Questions people ask" title="Questions people ask">
         <Questions items={questions(round)} />
       </Section>
 
-      <Close title={<>Pantopus starts with your home.</>} text="Start with your address, or get the app." route="page:pricing" />
+      <Close title={<>Start wherever life is happening today.</>} text="Check an address, make a plan, send a card, or claim your business." route="page:pricing" />
     </>
   );
 }
