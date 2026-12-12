@@ -296,8 +296,12 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   const way = wayOf(invoice);
   // Who brought the customer (W1): a named invoice tied to a Pantopus lead, or a customer Pantopus brought making their
   // first purchase, is Pantopus's; a pay-link or the counter is the business's own. A quote's final bill is charged as
-  // its deposit was: one sale, so a small deposit never buys the rest a lower rate.
-  const quoteBasis = invoice.quote_id && !isDeposit(invoice) ? await quotes().feeBasisOf(invoice.quote_id) : null;
+  // its deposit was: one sale, so a small deposit never buys the rest a lower rate. A quote's invoice without that (its
+  // deposit, or the bill of a quote with no deposit) is charged at the basis it was made with (quotes.quoteFeeBasis, as
+  // its preview showed): it never changes between the quote and the payment.
+  const quoteBasis = invoice.quote_id
+    ? (!isDeposit(invoice) && await quotes().feeBasisOf(invoice.quote_id)) || invoice.fee_basis || null
+    : null;
   const basis = quoteBasis || (way === 'invoice'
     ? await shared.feeBasisFor({ businessUserId: invoice.business_user_id, customerUserId: viewer.id, lead: Boolean(invoice.gig_id) })
     : 'own');
@@ -621,9 +625,11 @@ async function afterPaid(invoice, payment, source) {
     // has no bill, so its receipt is filed in the payer's Receipts instead.
     if (wayOf(invoice) === 'invoice' && !isDeposit(invoice)) await invoiceBills.onInvoicePaid(invoice.id);
     else await fileReceipt(invoice, payment);
-    // The customer record sets what the business pays on this customer's next sale (who brought them, first sale).
+    // The customer record sets what the business pays on this customer's next sale (who brought them, first sale). A
+    // quote's invoice came by the quote: its way in is where the customer opened that conversation, when they said.
+    const quoteWay = invoice.quote_id ? await quotes().wayInOf(invoice.quote_id).catch(() => null) : null;
     const customer = await require('../businessCustomers').recordBusinessContact({
-      businessUserId: invoice.business_user_id, userId: payment.payer_id, feature: 'invoice', wayIn: wayOf(invoice),
+      businessUserId: invoice.business_user_id, userId: payment.payer_id, feature: 'invoice', wayIn: quoteWay || wayOf(invoice),
       basis: payment.fee_basis || 'own', at: invoice.paid_at,
     });
     if (!customer) done = false;

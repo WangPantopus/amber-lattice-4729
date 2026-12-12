@@ -286,7 +286,7 @@ async function preview(businessId, body) {
   const wrong = total > 0 ? depositError(subtotal, tax, asked) : null;
   const deposit = wrong || total === 0 ? 0 : asked;
   const [basis, ready, zone] = await Promise.all([
-    shared.feeBasisFor({ businessUserId: businessId, customerUserId: body.customer_user_id || null }),
+    quoteFeeBasis({ businessUserId: businessId, customerUserId: body.customer_user_id || null }),
     shared.payoutAccountReady(businessId).then(Boolean),
     businessZone(businessId),
   ]);
@@ -633,7 +633,7 @@ async function accept({ quoteId, customerId, expectedTotalCents }) {
     if (!(await shared.payoutAccountReady(quote.business_user_id))) {
       throw fail(shared.CANNOT_RECEIVE.status, shared.CANNOT_RECEIVE.code, "This business can't take card payments right now, so the deposit can't be paid.", { quoteId });
     }
-    basis = await shared.feeBasisFor({ businessUserId: quote.business_user_id, customerUserId: customerId });
+    basis = await quoteFeeBasis({ businessUserId: quote.business_user_id, customerUserId: customerId });
     const whole = quote.deposit_cents === quote.total_cents;
     fee = await invoiceSending.feeEstimate(quote.business_user_id, 'invoice', basis, whole ? quote.subtotal_cents : quote.deposit_cents, whole ? quote.tax_cents : 0);
   }
@@ -677,19 +677,52 @@ const WAY_IN_OF_SOURCE = {
 };
 const WAY_IN_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** The way in an accepted quote's customer came by: the latest conversation they opened with a source, or null. */
-async function quoteWayIn(quote) {
-  const until = Date.parse(quote.accepted_at || '') || Date.now();
+/**
+ * Where the customer last opened a conversation with this business from (POST /:businessId/inbox/start `source`, kept
+ * on its quote.asked / inbox.started audit line), within 30 days before `until`; null when they didn't say or it can't
+ * be read.
+ */
+async function latestInquirySource(businessUserId, customerUserId, until = null) {
+  if (!businessUserId || !customerUserId) return null;
+  const end = Date.parse(until || '') || Date.now();
   const { data, error } = await supabaseAdmin.from('BusinessAuditLog').select('metadata')
-    .eq('business_user_id', quote.business_user_id).eq('actor_user_id', quote.customer_user_id)
+    .eq('business_user_id', businessUserId).eq('actor_user_id', customerUserId)
     .in('action', ['quote.asked', 'inbox.started']).not('metadata->>source', 'is', null)
-    .gte('created_at', new Date(until - WAY_IN_LOOKBACK_MS).toISOString()).lte('created_at', new Date(until).toISOString())
+    .gte('created_at', new Date(end - WAY_IN_LOOKBACK_MS).toISOString()).lte('created_at', new Date(end).toISOString())
     .order('created_at', { ascending: false }).limit(1);
   if (error) {
-    logger.warn('quotes.way_in_unread', { quoteId: quote.id, error: error.message });
+    logger.warn('quotes.inquiry_source_unread', { businessUserId, error: error.message });
     return null;
   }
-  return WAY_IN_OF_SOURCE[data?.[0]?.metadata?.source] || null;
+  return data?.[0]?.metadata?.source || null;
+}
+
+/** The way in an accepted quote's customer came by: the latest conversation they opened with a source, or null. */
+async function quoteWayIn(quote) {
+  return WAY_IN_OF_SOURCE[await latestInquirySource(quote.business_user_id, quote.customer_user_id, quote.accepted_at)] || null;
+}
+
+/** quoteWayIn by the quote's id (for its invoices' customer record); null when there is none to tell. */
+async function wayInOf(quoteId) {
+  const quote = await readQuote(quoteId);
+  return quote ? quoteWayIn(quote) : null;
+}
+
+// The places a customer opens a conversation from where Pantopus found them the business (founder decision, Wave F):
+// the Business Map and Search. A quote's customer who came from one of them and is new to the business is charged as
+// one Pantopus brought (feeBasisFor's `discovered`, as a booking from the directory is). Every other place keeps the
+// business's own rate.
+const DISCOVERED_SOURCES = new Set(['business_map', 'search']);
+
+/**
+ * Who brought a quote's customer, for its price, its deposit, its final bill and its customer record alike:
+ * feeBasisFor, with `discovered` when they opened the conversation from the Business Map or Search. feeBasisFor's own
+ * order decides the rest, so this only ever reaches someone the business has no record of: an existing customer keeps
+ * their record's basis. A source that can't be read counts as none ('own'): nobody pays a newcomer's rate on a guess.
+ */
+async function quoteFeeBasis({ businessUserId, customerUserId, at = null }) {
+  const source = customerUserId ? await latestInquirySource(businessUserId, customerUserId, at) : null;
+  return shared.feeBasisFor({ businessUserId, customerUserId, discovered: DISCOVERED_SOURCES.has(source) });
 }
 
 /**
@@ -703,7 +736,7 @@ async function recordQuoteCustomer(quote) {
   try {
     if (!quote?.business_user_id || !quote.customer_user_id || !['accepted', 'done'].includes(quote.status)) return;
     const [basis, wayIn] = await Promise.all([
-      quote.fee_basis || shared.feeBasisFor({ businessUserId: quote.business_user_id, customerUserId: quote.customer_user_id }),
+      quote.fee_basis || quoteFeeBasis({ businessUserId: quote.business_user_id, customerUserId: quote.customer_user_id, at: quote.accepted_at }),
       quoteWayIn(quote),
     ]);
     await require('../businessCustomers').recordBusinessContact({
@@ -1329,7 +1362,7 @@ async function billPreview({ businessId, quoteId, actorId, body }) {
   const tax = Math.min(bill.tax, bill.subtotal);
   if (bill.subtotal + tax > invoicePayments.MAX_INVOICE_CENTS) throw fail(400, 'INVOICE_TOO_LARGE', "An invoice can't come to more than $999,999.99.");
   const [basis, ready, tips] = await Promise.all([
-    row.quote.fee_basis || shared.feeBasisFor({ businessUserId: businessId, customerUserId: row.quote.customer_user_id }),
+    row.quote.fee_basis || quoteFeeBasis({ businessUserId: businessId, customerUserId: row.quote.customer_user_id }),
     shared.payoutAccountReady(businessId).then(Boolean),
     billTips(businessId, body.tips_on),
   ]);
@@ -1373,11 +1406,16 @@ async function bill({ businessId, quoteId, actorId, body }) {
   if (quote.status !== 'accepted') throw closedError(quote.status, quoteId, 'business');
   const due = billOf(row, { extraLines: body.extra_lines, taxCents: body.tax_cents ?? null });
   if (due.lines.length === 0) throw fail(409, 'NOTHING_TO_BILL', 'This quote is already paid in full. Mark it as done.', { quoteId });
-  const tips = await billTips(businessId, body.tips_on);
+  // The basis its preview showed: the one its deposit was charged at, or the one quoteFeeBasis gives (for a quote with
+  // no deposit, the customer record its acceptance made says the same).
+  const [tips, basis] = await Promise.all([
+    billTips(businessId, body.tips_on),
+    quote.fee_basis || quoteFeeBasis({ businessUserId: businessId, customerUserId: quote.customer_user_id }),
+  ]);
   try {
     const { invoice, made } = await invoiceSending.sendInvoice({
       businessId, actorId, recipientId: quote.customer_user_id, lineItems: due.lines, dueDate: body.due_date || null, memo: body.memo || null,
-      clientRequestId: body.client_request_id, tipsOn: tips.on, taxCents: due.tax, basis: quote.fee_basis, agreed: true,
+      clientRequestId: body.client_request_id, tipsOn: tips.on, taxCents: due.tax, basis, agreed: true,
       // Accepted before a block between them: billed all the same, out of the chat (invoices.sendingRule).
       bookedAt: quote.accepted_at || null,
       columns: { quote_id: quote.id, quote_part: 'balance' },
@@ -1412,4 +1450,5 @@ module.exports = {
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
   customerCancel, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid,
+  quoteFeeBasis, wayInOf, DISCOVERED_SOURCES,
 };
