@@ -122,37 +122,34 @@ async function monthPayments(businessId, range) {
   return [...byId.values()].sort((a, b) => String(a.captured_at).localeCompare(String(b.captured_at)));
 }
 
-// What business_insights_payments answers for each payment after its window flag: the fields lineOf reads, then the
-// metadata keys it reads (migration 20261212100000).
+// What business_insights_payments answers for each payment of the window: the fields lineOf reads, then the metadata
+// keys it reads (migration 20261212100000).
 const LINE_FIELDS = ['amount_total', 'refunded_amount', 'amount_platform_fee', 'amount_processing_fee', 'tip_cents', 'payment_status',
   'sold_type', 'fee_basis'];
 const LINE_METADATA = ['business_card_fee_cents', 'card_fee_cents', 'card_fee_by', 'tip_card_fee_by', 'tip_card_fee_cents', 'tax_cents'];
 
 /**
- * For summing lineOf over a window and the one before it (Insights revenue): the payments monthPayments reads for each
- * range (a CAPTURED status, to the business or for it to someone else), read with only the fields lineOf uses, so a
- * window's sums and the statement's for the same days agree to the cent. Answers { current: [...], previous: [...] }.
+ * For summing lineOf over a window, and comparing its paid total with the window before (Insights revenue): the
+ * payments monthPayments reads for those ranges (a CAPTURED status, to the business or for it to someone else), in one
+ * read. The window's payments come with only the fields lineOf uses, so its sums and the statement's for the same days
+ * agree to the cent; the previous window comes as its paid total only (the statement's paid_cents: a plain sum of
+ * amount_total). Answers { current: [...payments], previousPaidCents }.
  */
 async function linePayments(businessId, { from, to, prevFrom, prevTo }) {
-  // Each window its own read, side by side: disjoint ranges, so nothing is read twice (the second range of each read is
-  // empty).
-  const read = async (start, end) => {
-    const { data, error } = await require('./businessInsights/db').rpc('business_insights_payments', {
-      p_business_user_id: businessId, p_statuses: CAPTURED, p_from: start, p_to: end, p_prev_from: end, p_prev_to: end,
+  const { data, error } = await require('./businessInsights/db').rpc('business_insights_payments', {
+    p_business_user_id: businessId, p_statuses: CAPTURED, p_from: from, p_to: to, p_prev_from: prevFrom, p_prev_to: prevTo,
+  });
+  if (error) throw new Error(`Failed to read the sales: ${error.message}`);
+  const current = (data?.rows || []).map((row) => {
+    const p = { metadata: {} };
+    LINE_FIELDS.forEach((field, i) => { p[field] = row[i]; });
+    LINE_METADATA.forEach((key, i) => {
+      const value = row[i + LINE_FIELDS.length];
+      if (value !== null && value !== undefined) p.metadata[key] = value;
     });
-    if (error) throw new Error(`Failed to read the sales: ${error.message}`);
-    return (data || []).map((row) => {
-      const p = { metadata: {} };
-      LINE_FIELDS.forEach((field, i) => { p[field] = row[i + 1]; });
-      LINE_METADATA.forEach((key, i) => {
-        const value = row[i + 1 + LINE_FIELDS.length];
-        if (value !== null && value !== undefined) p.metadata[key] = value;
-      });
-      return p;
-    });
-  };
-  const [current, previous] = await Promise.all([read(from, to), read(prevFrom, prevTo)]);
-  return { current, previous };
+    return p;
+  });
+  return { current, previousPaidCents: Number(data?.previous_paid_cents) || 0 };
 }
 
 /**

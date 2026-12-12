@@ -4,7 +4,7 @@
  * Revenue in a business's Insights (spec 4.4 `revenue`), for staff with finance.view only (F-INV-4; the caller decides).
  *
  * The same payments as the monthly statement (services/businessStatement.js linePayments: monthPayments' set, every
- * captured payment to or for the business, each window read once with only the fields lineOf uses), and the same
+ * captured payment to or for the business, with only the fields lineOf uses; the previous window as its paid total), and the same
  * per-payment figures (its lineOf). Nothing is priced here, so a window's revenue and the statement for the same days
  * agree to the cent:
  *   gross_cents        Σ amount_total                         (the statement's paid_cents)
@@ -38,10 +38,9 @@ function totalsOf(payments) {
 }
 
 async function revenueSection(businessId, w) {
-  // Both windows, read side by side (disjoint ranges: nothing is read twice).
+  // One read: this window's payments, and the previous window's paid total for the trend.
   const payments = await linePayments(businessId, w);
   const current = totalsOf(payments.current);
-  const previous = totalsOf(payments.previous);
   return {
     gross_cents: current.gross,
     net_cents: current.net,
@@ -50,7 +49,7 @@ async function revenueSection(businessId, w) {
     tips_cents: current.tips,
     paid_transactions: current.count,
     avg_order_cents: current.count ? Math.round(current.gross / current.count) : null,
-    trend: trendPct(current.gross, previous.gross),
+    trend: trendPct(current.gross, payments.previousPaidCents),
     by_basis: { pantopus_cents: current.pantopus, own_cents: current.own },
   };
 }

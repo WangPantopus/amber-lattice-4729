@@ -187,7 +187,7 @@ function timed(name, businessId, run, timings = null) {
 }
 
 /** The cached part of the payload: every section for this business, period and money view. */
-async function computePayload(businessId, period, hasFinance, { freshPotential = false, zone = null } = {}) {
+async function computePayload(businessId, period, hasFinance, { zone = null } = {}) {
   const timings = {};
   const tzStarted = performance.now();
   const timezone = await (zone || withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId));
@@ -201,7 +201,8 @@ async function computePayload(businessId, period, hasFinance, { freshPotential =
     services: () => servicesSection(businessId, w),
     customers: () => customersSection(businessId, w),
     revenue: hasFinance ? () => revenueSection(businessId, w) : () => null,
-    local_potential: () => localPotentialSection(businessId, { fresh: freshPotential }),
+    // Its own cache (5 minutes, then served while recomputed): ?refresh=1 recomputes this payload, not the bands.
+    local_potential: () => localPotentialSection(businessId),
     action_queue: () => actionQueueSection(businessId),
   };
   const names = Object.keys(jobs);
@@ -299,7 +300,7 @@ async function respond(req, res) {
   const fresh = req.query.refresh === '1';
   const key = `${businessId}:${period}:${access.finance ? 'f' : 'o'}`;
   const [{ value, cached, stale }, capabilities] = await Promise.all([
-    insightsCache.getOrCompute(key, () => computePayload(businessId, period, access.finance, { freshPotential: fresh, zone }), {
+    insightsCache.getOrCompute(key, () => computePayload(businessId, period, access.finance, { zone }), {
       fresh, minAgeMs: REFRESH_MIN_AGE_MS, ttlOf: (p) => (p.failed.length ? DEGRADED_TTL_MS : CACHE_TTL_MS),
       // A complete payload is served up to 5 minutes past its minute while a fresh one is computed; one with a failed
       // section never is.
