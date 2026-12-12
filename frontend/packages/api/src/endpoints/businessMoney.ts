@@ -280,31 +280,78 @@ export interface Customer {
   way_text?: string | null;
   brought_by: 'pantopus' | 'own';
   paid_count: number;
-  paid_cents: number;
-  paid_text: string;
+  /** Money (Wave F, F-INV-4): left out for a team member without finance.view. */
+  paid_cents?: number;
+  paid_text?: string;
   last_activity: string | null;
   last_feature: string;
   last_text: string;
   can_invoice: boolean;
+  /** The team's own words for this person (Wave F): at most five short tags, and a private note. */
+  tags?: string[];
+  private_note?: string | null;
+  note_updated_at?: string | null;
 }
 
 export type CustomerFilter = 'all' | 'new' | 'pantopus' | 'own' | 'repeat';
 
-export const listCustomers = (businessId: string, params?: { q?: string; filter?: CustomerFilter; cursor?: string; limit?: number }) =>
-  get<{ customers: Customer[]; next_cursor: string | null; counts: Record<CustomerFilter, number> }>(`/api/businesses/${businessId}/customers`, params);
+export interface CustomerList {
+  customers: Customer[];
+  next_cursor: string | null;
+  counts: Record<CustomerFilter, number>;
+  /** The tags this business has used, for its filter chips (Wave F); absent from older servers. */
+  tags_used?: string[];
+  /** What this member may do here (Wave F): see money (finance.view), and write the team's tags and note. */
+  can_view_finance?: boolean;
+  can_edit_notes?: boolean;
+}
+
+export const listCustomers = (businessId: string, params?: { q?: string; filter?: CustomerFilter; tag?: string; cursor?: string; limit?: number }) =>
+  get<CustomerList>(`/api/businesses/${businessId}/customers`, params);
+
+/** Tags a team can pick from (spec §4.2.4); any other short tag is allowed too. */
+export const CUSTOMER_TAG_PRESETS = ['Regular', 'VIP', 'Morning', 'Weekend', 'Commercial', 'Follow up'] as const;
+export const CUSTOMER_TAG_LIMIT = 5;
+export const CUSTOMER_TAG_MAX_LENGTH = 24;
+export const CUSTOMER_NOTE_MAX_LENGTH = 500;
+/** Letters, numbers, spaces and hyphens, starting with a letter or number (the server's rule). */
+export const CUSTOMER_TAG_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} -]*$/u;
+
+export interface CustomerMetaInput {
+  tags?: string[];
+  /** null or "" clears it. */
+  private_note?: string | null;
+}
+
+export interface CustomerMeta {
+  tags: string[];
+  private_note: string | null;
+  note_updated_at?: string | null;
+}
+
+/** Save the team's tags and private note on one customer (insights.view and inbox.reply, or owner/admin). */
+export const updateCustomerMeta = (businessId: string, userId: string, data: CustomerMetaInput) =>
+  patch<CustomerMeta | { customer: CustomerMeta }>(`/api/businesses/${businessId}/customers/${userId}/meta`, data).then(
+    (res) => ('customer' in res && res.customer ? res.customer : (res as CustomerMeta)),
+  );
 
 export interface CustomerHistoryItem {
   at: string;
+  /** invoice, pay_link, booking, package, plan, quote (Wave F) … a later server may add more. */
   kind: string;
   what: string;
-  amount_cents: number;
-  amount_text: string | null;
+  /** Money (Wave F, F-INV-4): left out for a team member without finance.view. */
+  amount_cents?: number | null;
+  amount_text?: string | null;
   tip_cents?: number;
   refunded_cents?: number;
   status: string;
   payment_id: string | null;
   invoice_id?: string | null;
   booking_id?: string | null;
+  /** A quote's id and the conversation it was sent in (Wave F). */
+  quote_id?: string | null;
+  chat_room_id?: string | null;
 }
 
 export const getCustomerHistory = (businessId: string, userId: string) =>

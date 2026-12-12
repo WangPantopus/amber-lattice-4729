@@ -11,6 +11,7 @@ import CustomersView from '@/components/business/money/CustomersView';
 import PaymentPanel from '@/components/business/money/PaymentPanel';
 import CounterQrPanel from '@/components/business/money/CounterQrPanel';
 import { LINK_FOR_BOOKING } from '@/components/business/money/payLinkForBooking';
+import { canEditCustomerMeta, useCustomerActions, type CustomerAccess } from './CustomersTab';
 
 export type MoneySection = 'overview' | 'invoices' | 'statement' | 'customers' | 'payouts';
 
@@ -19,11 +20,13 @@ export type MoneySection = 'overview' | 'invoices' | 'statement' | 'customers' |
  * and payouts, shown while any of its money switches is on (otherwise the workspace keeps today's Invoices and Payments
  * tabs). Sections a role or a switch doesn't allow are not drawn; the server checks every call again.
  */
-export default function MoneyTab({ businessId, businessName, hub, isOwner, chatInvoice = null }: {
+export default function MoneyTab({ businessId, businessName, hub, isOwner, chatInvoice = null, customerAccess }: {
   businessId: string;
   businessName: string;
   hub: businessMoney.MoneyHub;
   isOwner: boolean;
+  /** The member's role, for the Customers section's Message, Send Quote and team notes (Wave F). */
+  customerAccess?: CustomerAccess;
   /** "Send invoice" from a conversation with a customer: Invoices opens its form with that person. */
   chatInvoice?: { personId: string; back: string | null } | null;
 }) {
@@ -50,6 +53,8 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
   const [version, setVersion] = useState(0);
   const presetUsed = useCallback(() => setPreset(null), []);
   const canRefund = hub.can_manage && hub.switches.invoice_refunds;
+  const noAccess: CustomerAccess = { isOwner, can: () => false };
+  const customerActions = useCustomerActions(businessId, customerAccess || noAccess);
   const openPayment = hub.switches.invoice_refunds || hub.switches.statement ? setPaymentId : undefined;
 
   return (
@@ -73,6 +78,9 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
       {section === 'statement' && <StatementView key={version} businessId={businessId} />}
       {section === 'customers' && (
         <CustomersView businessId={businessId} onOpenPayment={setPaymentId}
+          actions={customerAccess?.notesOn ? customerActions : undefined}
+          notesOn={customerAccess?.notesOn === true}
+          canEditMeta={customerAccess ? canEditCustomerMeta(customerAccess) : false}
           onInvoice={hub.can_manage ? (c) => {
             setPreset({ id: c.user_id, name: c.first_name, username: '', profile_picture_url: null, relation: 'customer' });
             go('invoices');

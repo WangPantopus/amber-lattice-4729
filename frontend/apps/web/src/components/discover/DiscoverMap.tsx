@@ -12,6 +12,7 @@ import type { Bounds } from '@/components/map';
 import type { NearestActivityCenter } from '@/components/map';
 import { launchFeatures } from '@/lib/featureFlags';
 import { chosenUsername } from '@pantopus/utils';
+import { businessPagePath } from '@/components/business/public/publicEvents';
 
 // ─── Types ───────────────────────────────────────────────────
 
@@ -656,7 +657,7 @@ function BusinessPinPopup({
           Contact
         </button>
         <a
-          href={`/b/${marker.username}`}
+          href={businessPagePath(marker.username, 'search')}
           className="flex-1 text-xs font-semibold text-app-text-secondary hover:text-app-text transition text-right"
         >
           Profile →

@@ -12,6 +12,7 @@ import { formatTime } from '@/components/scheduling/business/weeklyHours';
 import { streetLine } from './shared/streetLine';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ServiceAction } from './public/AskForQuote';
+import type { InquirySource } from '@pantopus/api';
 
 interface BlockData {
   id?: string;
@@ -36,6 +37,8 @@ interface BusinessContext {
   canAskQuote?: boolean;
   /** This viewer's own answer, for a tap that comes before it is in. */
   confirmCanAsk?: () => Promise<boolean>;
+  /** Where a conversation started from this page came from (Wave F). */
+  getInquirySource?: () => InquirySource;
 }
 
 /**
@@ -158,7 +161,7 @@ function CtaButton({ target, className, children }: { target: CtaTarget; classNa
     );
   }
   return (
-    <button type="button" onClick={() => void target.onClick()} className={className}>
+    <button type="button" onClick={() => void target.onClick()} className={className} data-cta="cta_message">
       {children}
     </button>
   );
@@ -275,7 +278,7 @@ function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; 
                 </div>
               )}
               {ctx.signedIn !== undefined && ctx.business?.id && (
-                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} />
+                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} getSource={ctx.getInquirySource} />
               )}
             </div>
           </div>
@@ -560,6 +563,7 @@ function PublicContactForm({
           type="button"
           onClick={() => void send()}
           disabled={canContact && (!message || sending)}
+          data-cta={canContact ? 'cta_message' : undefined}
           className="px-5 py-2.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {canContact ? (sending ? 'Sending…' : 'Send Message') : 'Log in to Contact'}

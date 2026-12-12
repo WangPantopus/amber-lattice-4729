@@ -39,6 +39,8 @@ export interface UseBusinessDataReturn {
   access: BusinessAccess;
   onboarding: OnboardingStatus | null;
   foundingOffer: FoundingOfferStatus | null;
+  /** Switches the server decided for this business (Wave F); null until read or from an older server. */
+  features: BusinessDashboardResponse['features'] | null;
   loading: boolean;
   error: string;
   refresh: () => Promise<void>;
@@ -59,6 +61,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
   const [access, setAccess] = useState<BusinessAccess>({ hasAccess: false, isOwner: false, role_base: null, permissions: [] });
   const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null);
   const [foundingOffer, setFoundingOffer] = useState<FoundingOfferStatus | null>(null);
+  const [features, setFeatures] = useState<BusinessDashboardResponse['features'] | null>(null);
   const reads = useRef({ generation: 0 }).current;
 
   const refresh = useCallback(async () => {
@@ -85,6 +88,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
       setPages(res.pages || []);
       setAccess(currentAccess);
       setOnboarding(res.onboarding || null);
+      setFeatures(res.features || null);
       // This owner-only banner must not hold up the dashboard or any of its tabs.
       // A reply from before another refresh, business or account cannot restore it.
       if (currentAccess.isOwner) {
@@ -116,6 +120,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
     access,
     onboarding,
     foundingOffer,
+    features,
     loading,
     error,
     refresh,

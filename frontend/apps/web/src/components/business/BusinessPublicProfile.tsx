@@ -34,6 +34,7 @@ import TrustLinesList from './claim/TrustLines';
 import { AskForQuoteButton, ServiceAction, businessBookPath } from './public/AskForQuote';
 import BusinessReviews from './reviews/BusinessReviews';
 import type { TrustLine } from './claim/claimApi';
+import { ctaEventOf, takePageSource, trackBusinessTap } from './public/publicEvents';
 
 interface BusinessPublicProfileProps {
   username: string;
@@ -111,12 +112,34 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     retry: false,
   });
 
+  // Where this visit came from (?source=, Wave F; a direct link when the address doesn't say), sent with the one read
+  // that counts the visit. Every later read of this page (a refresh, a retry) says it isn't a new visit.
+  // The page's origin is read from the address once (and taken out of it); the visit's count and every conversation
+  // started here use it.
+  const origin = useRef<api.BusinessPageSource | null | undefined>(undefined);
+  const pageOrigin = useCallback((): api.BusinessPageSource | null => {
+    if (origin.current === undefined) origin.current = takePageSource();
+    return origin.current;
+  }, []);
+  const sourceRead = useRef(false);
+  const consumeSource = useCallback((): api.BusinessPageSource | null => {
+    if (sourceRead.current) return null;
+    sourceRead.current = true;
+    return pageOrigin() || 'direct_link';
+  }, [pageOrigin]);
+  // Where a conversation started here came from (Wave F): what opened the page, else the page itself.
+  const inquirySource = useCallback((): api.InquirySource => {
+    const from = pageOrigin();
+    return from && from !== 'direct_link' ? from : 'business_page';
+  }, [pageOrigin]);
+
   const loadBusinessProfile = useCallback(async (background = false) => {
     if (!background) setLoading(true);
     setError('');
     setLoadFailed(false);
     try {
-      const res = await api.businesses.getPublicBusinessPage(username);
+      const source = consumeSource();
+      const res = await api.businesses.getPublicBusinessPage(username, source ? { source } : { countView: false });
       setBusiness(res.business);
       setProfile(res.profile);
       setLocations(res.locations || []);
@@ -149,13 +172,13 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     } finally {
       setLoading(false);
     }
-  }, [username, initialSlug]);
+  }, [username, initialSlug, consumeSource]);
 
   // A tap on "Ask for a quote" before this viewer's own answer is in (the read above hasn't landed, or failed) waits
   // for that answer, so the business's own team, or someone blocked, never gets a conversation out of the first page.
   const confirmCanAsk = useCallback(async (): Promise<boolean> => {
     if (askAnswered.current || !api.getAuthToken()) return true;
-    const res = await api.businesses.getPublicBusinessPage(username);
+    const res = await api.businesses.getPublicBusinessPage(username, { countView: false });
     const can = Boolean(res.can_ask_quote ?? res.business?.can_ask_quote);
     askAnswered.current = true;
     setCanAskQuote(can);
@@ -179,8 +202,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   useEffect(() => {
     if (!seededBusinessId || lastLoggedBizId.current === seededBusinessId || api.getAuthToken()) return;
     lastLoggedBizId.current = seededBusinessId;
-    api.businesses.logProfileView(seededBusinessId, 'public_page').catch(() => {});
-  }, [seededBusinessId]);
+    api.businesses.logProfileView(seededBusinessId, consumeSource() || 'direct_link').catch(() => {});
+  }, [seededBusinessId, consumeSource]);
 
   useEffect(() => {
     let ignore = false;
@@ -266,7 +289,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     if (!business?.id) return;
     setOpeningChat(true);
     try {
-      const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`) as Record<string, any>;
+      const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
       if (!resp?.roomId) throw new Error('Chat room was not created');
       router.push(`/app/chat/${resp.roomId}`);
     } catch (e: unknown) {
@@ -280,7 +303,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     if (!currentUser) { router.push(authPageHref('/login', pathname)); return false; }
     if (!business?.id) return false;
     try {
-      const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`) as Record<string, any>;
+      const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
       if (!resp?.roomId) throw new Error('Chat room was not created');
       await api.chat.sendMessage({ roomId: resp.roomId, messageText: text, messageType: 'text' });
       router.push(`/app/chat/${resp.roomId}`);
@@ -337,11 +360,20 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     signedIn: !!currentUser,
     canAskQuote,
     confirmCanAsk,
+    getInquirySource: inquirySource,
   };
   const websiteHref = safeHttpUrl(profile.website);
 
   return (
-    <div className="bg-app-surface-raised min-h-screen">
+    <div
+      className="bg-app-surface-raised min-h-screen"
+      // Wave F: a tap on Call, Directions, Website, Message, Ask for a quote or Book is counted for the business
+      // (never who tapped), on its way to where the button goes. Its own team's taps aren't counted.
+      onClickCapture={(e) => {
+        const event = ctaEventOf(e.target);
+        if (event && currentUser?.id !== business.id) trackBusinessTap(String(business.id), event, 'business_page');
+      }}
+    >
       {/* ===== Business Header ===== */}
       <div className="bg-app-surface border-b border-app-border">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
@@ -430,7 +462,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                   Book
                 </Link>
               ) : canAskQuote && (
-                <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk}
+                <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk} getSource={inquirySource}
                   className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-60" />
               )}
               {currentUser?.id !== business.id && (
@@ -457,6 +489,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               <button
                 onClick={handleOpenInquiry}
                 disabled={openingChat}
+                data-cta="cta_message"
                 // One filled button: Book or Ask for a quote where there is one, otherwise Message.
                 className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${bookPage || canAskQuote ? 'border border-app-border text-app-text-strong hover:bg-app-hover' : 'bg-violet-600 text-white hover:bg-violet-700'}`}
               >
@@ -556,7 +589,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               {profile.website && (
                 <InfoCard icon="🌐" label="Website">
                   {websiteHref ? (
-                    <a href={websiteHref} target="_blank" rel="noopener noreferrer" className="text-violet-600 hover:underline text-sm truncate">
+                    <a href={websiteHref} target="_blank" rel="noopener noreferrer" data-cta="cta_website" className="text-violet-600 hover:underline text-sm truncate">
                       {profile.website.replace(/^https?:\/\//, '')}
                     </a>
                   ) : (
@@ -594,7 +627,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} />
+          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
         )}
 
         {/* Reviews */}
@@ -709,7 +742,7 @@ function LocationsHoursTab({ locations, hours }: { locations: BusinessLocation[]
 
 /* ─── Catalog Tab ──────────────────────────── */
 
-function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean> }) {
+function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
   const linkedItem = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     linkedItem.current?.scrollIntoView({ block: 'center' });
@@ -768,7 +801,7 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
                   {item.duration_minutes && (
                     <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
                   )}
-                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} />
+                  <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} getSource={getSource} />
                 </div>
               </div>
             ))}
@@ -806,7 +839,8 @@ function CustomPageTab({
     (async () => {
       setLoading(true);
       try {
-        const res = await api.businesses.getPublicBusinessPageBySlug(username, pageSlug);
+        // Another tab of the page already open: not a new visit.
+        const res = await api.businesses.getPublicBusinessPageBySlug(username, pageSlug, { countView: false });
         setBlocks(res.currentPage?.blocks || []);
       } catch {
         setBlocks([]);
