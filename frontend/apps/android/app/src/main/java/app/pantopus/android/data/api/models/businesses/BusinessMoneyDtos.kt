@@ -310,6 +310,12 @@ data class BusinessCustomersResponse(
     val customers: List<BusinessCustomerDto> = emptyList(),
     @Json(name = "next_cursor") val nextCursor: String? = null,
     val counts: BusinessCustomerCountsDto = BusinessCustomerCountsDto(),
+    /** Wave F: the tags this business's team uses, most used first, for the quick chips; null from an older server. */
+    @Json(name = "tags_used") val tagsUsed: List<String>? = null,
+    /** Wave F: whether this person sees money (finance.view); null from an older server. */
+    @Json(name = "can_view_finance") val canViewFinance: Boolean? = null,
+    /** Wave F: whether this person may edit tags and the private note; null from a server that doesn't say. */
+    @Json(name = "can_edit_notes") val canEditNotes: Boolean? = null,
 )
 
 /** A person the business knows: a first name, how they first found it and what they bought. */
@@ -326,13 +332,19 @@ data class BusinessCustomerDto(
     /** `pantopus` · `own`. */
     @Json(name = "brought_by") val broughtBy: String? = null,
     @Json(name = "paid_count") val paidCount: Int = 0,
-    @Json(name = "paid_cents") val paidCents: Int = 0,
+    /** Absent or null without `finance.view` (F-INV-4): no dollar figure is drawn then. */
+    @Json(name = "paid_cents") val paidCents: Int? = null,
     @Json(name = "paid_text") val paidText: String? = null,
     /** `YYYY-MM-DD`. */
     @Json(name = "last_activity") val lastActivity: String? = null,
     @Json(name = "last_feature") val lastFeature: String? = null,
     @Json(name = "last_text") val lastText: String? = null,
     @Json(name = "can_invoice") val canInvoice: Boolean = false,
+    /** Wave F: the team's private tags (at most five); wiped by the server when the person hides or a block exists. */
+    val tags: List<String>? = null,
+    /** Wave F: the team's private service note (at most 500 characters). Visible only to the business's team. */
+    @Json(name = "private_note") val privateNote: String? = null,
+    @Json(name = "note_updated_at") val noteUpdatedAt: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -357,7 +369,8 @@ data class BusinessCustomerHistoryItemDto(
     val at: String? = null,
     val kind: String = "",
     val what: String = "",
-    @Json(name = "amount_cents") val amountCents: Int = 0,
+    /** Absent or null without `finance.view` (F-INV-4). */
+    @Json(name = "amount_cents") val amountCents: Int? = null,
     @Json(name = "amount_text") val amountText: String? = null,
     @Json(name = "tip_cents") val tipCents: Int? = null,
     @Json(name = "refunded_cents") val refundedCents: Int? = null,
@@ -366,6 +379,9 @@ data class BusinessCustomerHistoryItemDto(
     @Json(name = "payment_id") val paymentId: String? = null,
     @Json(name = "invoice_id") val invoiceId: String? = null,
     @Json(name = "booking_id") val bookingId: String? = null,
+    /** Wave F: a quote row's id and the chat it lives in. */
+    @Json(name = "quote_id") val quoteId: String? = null,
+    @Json(name = "chat_room_id") val chatRoomId: String? = null,
 )
 
 // ─── Businesses that know me (the person's side) ──────────────────────

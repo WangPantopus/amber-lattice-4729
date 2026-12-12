@@ -5,11 +5,13 @@ import app.pantopus.android.data.api.models.businesses.BusinessDashboardResponse
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
 import app.pantopus.android.data.api.models.businesses.BusinessFollowResponse
 import app.pantopus.android.data.api.models.businesses.BusinessInsightsResponse
+import app.pantopus.android.data.api.models.businesses.BusinessLocalPotentialResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocationHoursResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocationUpdateResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocationsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessMutationMessageResponse
 import app.pantopus.android.data.api.models.businesses.BusinessOwnerReviewsResponse
+import app.pantopus.android.data.api.models.businesses.BusinessPublicEventRequest
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.businesses.BusinessReviewRespondRequest
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullRequest
@@ -27,6 +29,7 @@ import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.Headers
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -100,16 +103,28 @@ interface BusinessesApi :
     ): BusinessCatalogItemsResponse
 
     /**
-     * `GET /api/businesses/:businessId/insights` — owner analytics (views /
-     * followers / reviews + week-over-week trends) behind the dashboard's
-     * "This week" tiles. `period` is `7d | 30d | 90d`. Route
-     * `backend/routes/businesses.js:3915`.
+     * `GET /api/businesses/:businessId/insights` — owner analytics behind the dashboard's "This week" tiles and the
+     * Insights screen. `period` is `7d | 30d | 90d`; `refresh=1` (pull-to-refresh) skips the server's 60-second cache.
+     * `insights.view`. Route `backend/routes/businesses.js:4506` (Wave F: `backend/services/businessInsights/`).
+     * Not cached on the device: the numbers are per person (finance isolation) and must not outlive the screen.
      */
+    @Headers("Cache-Control: no-store")
     @GET("api/businesses/{businessId}/insights")
     suspend fun insights(
         @Path("businessId") businessId: String,
         @Query("period") period: String = "30d",
+        @Query("refresh") refresh: Int? = null,
     ): BusinessInsightsResponse
+
+    /**
+     * `GET /api/businesses/:businessId/local-potential` — Wave F banded verified-home reach (§4.3). `insights.view`.
+     * The Insights screen reads it only when the insights answer's `local_potential` section came back empty.
+     */
+    @Headers("Cache-Control: no-store")
+    @GET("api/businesses/{businessId}/local-potential")
+    suspend fun localPotential(
+        @Path("businessId") businessId: String,
+    ): BusinessLocalPotentialResponse
 
     /**
      * `PATCH /api/businesses/:businessId` — update business profile fields.
@@ -181,7 +196,22 @@ interface BusinessVisitorApi {
     @GET("api/businesses/public/{username}")
     suspend fun publicBusiness(
         @Path("username") username: String,
+        /**
+         * Wave F: where an app's open of the page came from (allowlisted server-side). With it, the read counts one
+         * page view from there; without it nothing is counted (the owner's own screens, a map card, a quiet refresh).
+         */
+        @Query("source") source: String? = null,
     ): BusinessPublicResponse
+
+    /**
+     * `POST /api/businesses/:businessId/public-events` — Wave F privacy-safe funnel beacon (§4.1): a map card opened
+     * or a page button tapped. The server stores no viewer identity and answers 204. Fire-and-forget.
+     */
+    @POST("api/businesses/{businessId}/public-events")
+    suspend fun publicEvent(
+        @Path("businessId") businessId: String,
+        @Body body: BusinessPublicEventRequest,
+    ): Response<Unit>
 
     /**
      * `POST /api/businesses/:businessId/follow` — save/follow a public

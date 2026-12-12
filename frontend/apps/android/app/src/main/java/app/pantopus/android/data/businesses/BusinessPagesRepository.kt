@@ -82,8 +82,13 @@ open class BusinessPagesRepository
         ): NetworkResult<RestoreBusinessPageRevisionResponse> = safeApiCall { api.restoreRevision(businessId, pageId, revision) }
 
         /** `GET /api/b/:username/:slug` — public named page + published blocks. */
+
+        /**
+         * A named page's blocks, read without counting a view (Wave F): the business page's own read already counted
+         * this visit, with where it came from, so a second count would double it.
+         */
         open suspend fun publicPage(
             username: String,
             slug: String,
-        ): NetworkResult<PublicBusinessPageResponse> = safeApiCall { api.publicPage(username, slug) }
+        ): NetworkResult<PublicBusinessPageResponse> = safeApiCall { api.publicPage(username, slug, countView = 0) }
     }

@@ -173,7 +173,7 @@ class BusinessProfileViewModelTest {
     fun load_projectsHeaderStatsCategoriesHoursServicesAndReviews() =
         runTest {
             coEvery { businesses.business("biz-1") } returns NetworkResult.Success(sampleDetail())
-            coEvery { businesses.publicBusiness("elmpark-coffee") } returns NetworkResult.Success(samplePublic())
+            coEvery { businesses.publicBusiness("elmpark-coffee", any(), any()) } returns NetworkResult.Success(samplePublic())
             coEvery { profiles.publicProfile("biz-1") } returns NetworkResult.Success(samplePublicProfile())
             coEvery { businesses.followBusiness("biz-1") } returns NetworkResult.Success(BusinessFollowResponse(following = true))
 
@@ -225,7 +225,7 @@ class BusinessProfileViewModelTest {
         runTest {
             coEvery { businesses.business("biz-1") } returns
                 NetworkResult.Success(sampleDetail().copy(access = BusinessAccessDto(hasAccess = true, isOwner = true)))
-            coEvery { businesses.publicBusiness("elmpark-coffee") } returns NetworkResult.Success(samplePublic())
+            coEvery { businesses.publicBusiness("elmpark-coffee", any(), any()) } returns NetworkResult.Success(samplePublic())
             coEvery { profiles.publicProfile("biz-1") } returns NetworkResult.Success(samplePublicProfile())
 
             val vm = makeVm()
@@ -240,7 +240,7 @@ class BusinessProfileViewModelTest {
     fun load_emptyPublicResponseLeavesServicesAndHoursEmpty() =
         runTest {
             coEvery { businesses.business("biz-1") } returns NetworkResult.Success(sampleDetail())
-            coEvery { businesses.publicBusiness("elmpark-coffee") } returns
+            coEvery { businesses.publicBusiness("elmpark-coffee", any(), any()) } returns
                 NetworkResult.Success(BusinessPublicResponse(emptyList(), emptyList()))
             coEvery { profiles.publicProfile("biz-1") } returns NetworkResult.Success(samplePublicProfile())
 
@@ -281,7 +281,7 @@ class BusinessProfileViewModelTest {
             val emptyProfile =
                 samplePublicProfile().copy(reviewCount = 0, averageRating = null, reviews = emptyList())
             coEvery { businesses.business("biz-1") } returns NetworkResult.Success(newDetail)
-            coEvery { businesses.publicBusiness("elmpark-coffee") } returns
+            coEvery { businesses.publicBusiness("elmpark-coffee", any(), any()) } returns
                 NetworkResult.Success(BusinessPublicResponse(emptyList(), emptyList()))
             coEvery { profiles.publicProfile("biz-1") } returns NetworkResult.Success(emptyProfile)
 
@@ -303,7 +303,7 @@ class BusinessProfileViewModelTest {
         runTest {
             coEvery { businesses.business("biz-1") } returns NetworkResult.Failure(NetworkError.NotFound)
             // "biz-1" isn't a UUID, so the not-found detail read also tries it as a `/b/` username.
-            coEvery { businesses.publicBusiness("biz-1") } returns NetworkResult.Failure(NetworkError.NotFound)
+            coEvery { businesses.publicBusiness("biz-1", any(), any()) } returns NetworkResult.Failure(NetworkError.NotFound)
 
             val vm = makeVm()
             vm.load()
@@ -362,7 +362,7 @@ class BusinessProfileViewModelTest {
     fun save_movesIdleToSavedAndEmitsToast() =
         runTest {
             coEvery { businesses.business("biz-1") } returns NetworkResult.Success(sampleDetail())
-            coEvery { businesses.publicBusiness("elmpark-coffee") } returns NetworkResult.Success(samplePublic())
+            coEvery { businesses.publicBusiness("elmpark-coffee", any(), any()) } returns NetworkResult.Success(samplePublic())
             coEvery { profiles.publicProfile("biz-1") } returns NetworkResult.Success(samplePublicProfile())
             coEvery { businesses.followBusiness("biz-1") } returns NetworkResult.Success(BusinessFollowResponse(following = true))
 

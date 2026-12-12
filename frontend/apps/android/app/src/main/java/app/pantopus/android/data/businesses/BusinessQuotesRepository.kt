@@ -111,8 +111,12 @@ open class BusinessQuotesRepository
             businessId: String,
             subject: String?,
             catalogItemId: String?,
+            /** Wave F: where the person opened it from (allowlisted server-side). */
+            source: String? = null,
         ): NetworkResult<AskForBusinessQuoteDto> =
-            safeApiCall { api.ask(businessId, AskForBusinessQuoteRequest(subject = subject, catalogItemId = catalogItemId)) }
+            safeApiCall {
+                api.ask(businessId, AskForBusinessQuoteRequest(subject = subject, catalogItemId = catalogItemId, source = source))
+            }
 
         private fun <T> NetworkResult<T>.sharing(card: (T) -> BusinessQuoteCardDto): NetworkResult<T> {
             val answered =

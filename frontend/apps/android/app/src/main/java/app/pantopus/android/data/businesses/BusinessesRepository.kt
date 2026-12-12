@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessDashboardResponse
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
 import app.pantopus.android.data.api.models.businesses.BusinessFollowResponse
 import app.pantopus.android.data.api.models.businesses.BusinessInsightsResponse
+import app.pantopus.android.data.api.models.businesses.BusinessLocalPotentialDto
 import app.pantopus.android.data.api.models.businesses.BusinessLocationHoursResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocationUpdateResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocationsResponse
@@ -61,6 +62,17 @@ open class BusinessesRepository
         open suspend fun publicBusiness(username: String): NetworkResult<BusinessPublicResponse> =
             safeApiCall { api.publicBusiness(username) }
 
+        /**
+         * Wave F: the public page read with how it counts. [source] (allowlisted server-side) counts it as one page
+         * view from there; [countsView] false reads it without counting (an owner's own screens, a map card, a quiet
+         * refresh), so profile views measure people opening the page.
+         */
+        open suspend fun publicBusiness(
+            username: String,
+            source: String?,
+            countsView: Boolean,
+        ): NetworkResult<BusinessPublicResponse> = safeApiCall { api.publicBusiness(username, source = source.takeIf { countsView }) }
+
         /** A13.10 — owner/staff catalog list. Answers before the profile is
          *  published, unlike [publicBusiness]. */
         open suspend fun catalogItems(businessId: String): NetworkResult<BusinessCatalogItemsResponse> =
@@ -69,11 +81,16 @@ open class BusinessesRepository
         /** P1-C — owner-scoped dashboard (publish state + onboarding). */
         open suspend fun dashboard(businessId: String): NetworkResult<BusinessDashboardResponse> = safeApiCall { api.dashboard(businessId) }
 
-        /** P1-C — owner analytics behind the "This week" tiles. */
+        /** P1-C / Wave F — owner analytics: the "This week" tiles (7d) and the Insights screen; [refresh] skips the server's cache. */
         open suspend fun insights(
             businessId: String,
             period: String = "30d",
-        ): NetworkResult<BusinessInsightsResponse> = safeApiCall { api.insights(businessId, period) }
+            refresh: Boolean = false,
+        ): NetworkResult<BusinessInsightsResponse> = safeApiCall { api.insights(businessId, period, if (refresh) 1 else null) }
+
+        /** Wave F — banded verified-home reach (`GET /:businessId/local-potential`). */
+        open suspend fun localPotential(businessId: String): NetworkResult<BusinessLocalPotentialDto?> =
+            safeApiCall { api.localPotential(businessId).localPotential }
 
         /** P1-C — owner reviews list behind the reply composer. */
         open suspend fun reviews(businessId: String): NetworkResult<BusinessOwnerReviewsResponse> = safeApiCall { api.reviews(businessId) }
@@ -97,7 +114,15 @@ open class BusinessesRepository
         open suspend fun startInquiry(
             businessId: String,
             subject: String? = null,
-        ): NetworkResult<StartBusinessInquiryResponse> = safeApiCall { api.startInquiry(businessId, StartBusinessInquiryRequest(subject)) }
+            source: String? = null,
+            asksForQuote: Boolean = false,
+        ): NetworkResult<StartBusinessInquiryResponse> =
+            safeApiCall {
+                api.startInquiry(
+                    businessId,
+                    StartBusinessInquiryRequest(subject, intent = "quote".takeIf { asksForQuote }, source = source),
+                )
+            }
 
         /** Adds the business's primary location (`POST /:businessId/locations`). */
         open suspend fun createLocation(

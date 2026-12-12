@@ -25,8 +25,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.screens.businesses.insights.TrendDirection
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.OwnerInsightTile
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -38,14 +40,16 @@ import app.pantopus.android.ui.theme.Spacing
  * A10.7 — the owner's "This week" insight strip: a bordered card with a
  * header row ("This week" + an "Insights" link) over equal-width Views /
  * Saves / Contacts tiles, each a value with an optional week-over-week delta
- * pill. Sample-driven in B3.2. Mirrors iOS `InsightTiles.swift`. A null
- * [onOpenInsights] hides the link (no native Insights screen yet).
+ * pill. Mirrors iOS `InsightTiles.swift`. A null [onOpenInsights] hides
+ * the link. Wave F: on a v2 server the strip is the last 7 days ([title]),
+ * a trend may point down or be level, and a tile may carry a note line.
  */
 @Composable
 fun InsightTiles(
     insights: List<OwnerInsightTile>,
     onOpenInsights: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    title: String = "This week",
 ) {
     Column(
         modifier =
@@ -65,7 +69,7 @@ fun InsightTiles(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "This week",
+                text = title,
                 color = PantopusColors.appTextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -152,27 +156,50 @@ private fun Metric(
                 letterSpacing = 0.3.sp,
             )
             tile.delta?.let { delta ->
+                val tint =
+                    when (tile.deltaDirection) {
+                        TrendDirection.Up -> PantopusColors.success
+                        TrendDirection.Down -> PantopusColors.error
+                        TrendDirection.Flat -> PantopusColors.appTextSecondary
+                    }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.ArrowUp,
-                        contentDescription = null,
-                        size = 9.dp,
-                        strokeWidth = 3f,
-                        tint = PantopusColors.success,
-                    )
+                    val arrow =
+                        when (tile.deltaDirection) {
+                            TrendDirection.Up -> PantopusIcon.ArrowUp
+                            TrendDirection.Down -> PantopusIcon.ArrowDown
+                            TrendDirection.Flat -> null
+                        }
+                    arrow?.let {
+                        PantopusIconImage(
+                            icon = it,
+                            contentDescription = null,
+                            size = 9.dp,
+                            strokeWidth = 3f,
+                            tint = tint,
+                        )
+                    }
                     Text(
                         text = delta,
-                        color = PantopusColors.success,
+                        color = tint,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
             }
         }
+        tile.note?.let {
+            Text(
+                text = it,
+                color = PantopusColors.appTextSecondary,
+                fontSize = 10.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
 private fun metricLabel(tile: OwnerInsightTile): String {
+    tile.spoken?.let { return it }
     var label = "${tile.value} ${tile.label}"
     tile.delta?.let { label += ", up $it" }
     return label

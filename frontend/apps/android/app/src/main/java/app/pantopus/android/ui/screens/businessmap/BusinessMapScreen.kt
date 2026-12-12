@@ -83,6 +83,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.R
+import app.pantopus.android.data.businesses.BusinessBeaconEvent
+import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastMessage
@@ -203,13 +205,20 @@ fun BusinessMapScreen(
         )
     val actions =
         remember(context, message) {
+            // Wave F §4.1: each customer button on a Pantopus business's card counts one tap for it, fire-and-forget
+            // (the view-model sends nothing for a listing that isn't on Pantopus), before the phone's own app opens.
             BusinessCardActions(
-                call = { phone -> context.open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))) },
+                call = { phone ->
+                    viewModel.tapped(BusinessBeaconEvent.Call)
+                    context.open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")))
+                },
                 website = {
                         url ->
+                    viewModel.tapped(BusinessBeaconEvent.Website)
                     context.open(Intent(Intent.ACTION_VIEW, Uri.parse(if (url.startsWith("http")) url else "https://$url")))
                 },
                 directions = { name, point, address ->
+                    viewModel.tapped(BusinessBeaconEvent.Directions)
                     val uri =
                         if (point != null) {
                             "geo:${point.latitude},${point.longitude}?q=${point.latitude},${point.longitude}(${Uri.encode(name)})"
@@ -223,14 +232,31 @@ fun BusinessMapScreen(
                 },
                 claim = onClaim,
                 report = { id, name -> reporting = id to name },
-                message = { b -> message(BusinessActionLink(type = "message", id = null, businessId = b.id, businessName = b.name)) },
+                message = { b ->
+                    viewModel.tapped(BusinessBeaconEvent.Message)
+                    message(
+                        BusinessActionLink(
+                            type = "message",
+                            id = null,
+                            businessId = b.id,
+                            businessName = b.name,
+                            source = BusinessBeaconSource.BusinessMap.key,
+                        ),
+                    )
+                },
                 follow = viewModel::follow,
                 openPage = onOpenBusiness,
                 close = viewModel::closeCard,
                 retry = viewModel::retryCard,
                 askQuote = viewModel::askForQuote,
-                bookService = { routes.bookService(it) },
-                bookPage = { routes.bookTimes(it) },
+                bookService = {
+                    viewModel.tapped(BusinessBeaconEvent.Book)
+                    routes.bookService(it)
+                },
+                bookPage = {
+                    viewModel.tapped(BusinessBeaconEvent.Book)
+                    routes.bookTimes(it)
+                },
                 watching = { watchedMoment = true },
             )
         }
