@@ -26,7 +26,7 @@ const WAY_WORDS = {
   booking_link: 'your booking link', directory: 'the directory', package_link: 'your package link',
   // Wave F: the discovery surfaces a first meeting can come from.
   business_map: 'the Business Map', pulse_reply: 'a Pulse reply', business_moment: 'a Business Moment',
-  mail_coupon: 'a Digital Mail offer',
+  mail_coupon: 'a Digital Mail offer', search: 'a search',
 };
 
 function monthOf(at) {
